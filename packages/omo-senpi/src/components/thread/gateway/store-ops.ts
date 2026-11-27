@@ -123,6 +123,24 @@ const DELIVERY_COLUMNS = [
 
 const DURABLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
 
+function retiredRefusal(ctx: StoreContext, target: string): StoreRefusal | undefined {
+  const row = ctx.sql.one(
+    ["retired_at", "reason", "successor"],
+    "SELECT retired_at, reason, successor FROM retired_sessions WHERE durable_id = ?",
+    [target],
+  )
+  if (row === undefined || typeof row.retired_at !== "number") return undefined
+  return refused(
+    "not_resumable",
+    `Thread ${target} was retired (${row.reason === "takeover" ? "its seat was taken over" : "closed on request"}); nothing was sent.`,
+    {
+      reason: "retired",
+      retired_at: new Date(row.retired_at).toISOString(),
+      ...(typeof row.successor === "string" ? { successor: row.successor } : {}),
+    },
+  )
+}
+
 function refused(
   code: StoreRefusal["code"],
   message: string,
@@ -785,6 +803,12 @@ export async function enqueue(
       return outcome
     }
     const bytes = Buffer.byteLength(request.body)
+    // #15211: a retired session takes no delivery, whatever sent it; refused in the same transaction that would queue it.
+    const retired = retiredRefusal(ctx, request.target_durable_id)
+    if (retired !== undefined) {
+      rollbackQuietly(ctx)
+      return retired
+    }
     const full = backlogRefusal(ctx, {
       target: request.target_durable_id,
       mode: request.mode,

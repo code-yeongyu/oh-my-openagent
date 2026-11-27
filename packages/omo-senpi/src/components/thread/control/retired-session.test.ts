@@ -15,7 +15,7 @@ describe("#given a session closed with thread_close #when a later delivery names
     const tools = surface(account().remote)
     expect(await tools.run("thread_close", { thread: "dur-local" })).toMatchObject({ kind: "ok", closed: true })
     expect(await tools.run("thread_send", { thread: "dur-local", message: "synthetic" })).toMatchObject(RETIRED)
-    expect(tools.enqueuedFor("dur-local")).toBe(0)
+    expect(await tools.store.list({ target_durable_id: "dur-local" })).toEqual([])
   })
 
   // The same answer sdk.test.ts asserts for the SDK and `omo thread close`: no surface answers not_live for a file here.
@@ -30,7 +30,7 @@ describe("#given a session closed with thread_close #when a later delivery names
       engine_enforced: false,
     })
     expect(await tools.run("thread_send", { thread: "dur-saved", message: "synthetic" })).toMatchObject(RETIRED)
-    expect(tools.enqueuedFor("dur-saved")).toBe(0)
+    expect(await tools.store.list({ target_durable_id: "dur-saved" })).toEqual([])
   })
 
   test("#given a retired session #when thread_close names it again #then it answers closed, already retired, not not_live", async () => {

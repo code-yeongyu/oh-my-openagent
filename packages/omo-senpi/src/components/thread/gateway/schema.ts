@@ -457,7 +457,6 @@ export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
       reason TEXT NOT NULL CHECK (reason IN ('close', 'takeover')),
       successor TEXT
     )`,
-    "INSERT OR IGNORE INTO extension_objects (type, name, owner) VALUES ('table', 'retired_sessions', NULL)",
   ],
 ]
 
