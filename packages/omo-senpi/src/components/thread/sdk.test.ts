@@ -21,6 +21,14 @@ const HOST_SOCKET = "/tmp/i-0123456789abcdef.sock"
 
 const directories: string[] = []
 const sdks: ThreadSdk[] = []
+const RETIRED_CLOSE = (thread: string, reason: "retired" | "already_retired") => ({
+  kind: "ok" as const,
+  thread,
+  closed: true,
+  reason,
+  dropped_deliveries: [],
+  engine_enforced: false,
+})
 afterEach(async () => {
   await Promise.all(sdks.splice(0).map((sdk) => sdk.dispose()))
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true })
@@ -738,12 +746,25 @@ describe("thread SDK: session controls (#13413)", () => {
       closed: true,
       reason: "closed",
       dropped_deliveries: [],
+      engine_enforced: false,
     })
     expect(await sdk.close({ thread: "my-tui" })).toMatchObject({
       kind: "error",
       error: { code: "unsupported", details: { command: "close_session" } },
     })
     expect(calls).toEqual([["closeSession", "rpc-1", "dur-host", {}]])
+  })
+
+  // #15211: `omo thread close` prints this answer unchanged; control/retired-session.test.ts asserts the tool's.
+  test("#given a thread here that only a session file holds #when a script closes it twice #then it is retired, then already retired, and a send to it is refused", async () => {
+    const { sdk, store } = fixture({ diskOnly: ["dur-off"] })
+    expect(await sdk.close({ thread: "dur-off" })).toEqual(RETIRED_CLOSE("dur-off", "retired"))
+    expect(await sdk.close({ thread: "dur-off" })).toEqual(RETIRED_CLOSE("dur-off", "already_retired"))
+    expect(await sdk.send({ thread: "dur-off", text: "ping" })).toMatchObject({
+      kind: "error",
+      error: { code: "not_resumable", details: { reason: "retired" } },
+    })
+    expect(await store.list({ target_durable_id: "dur-off" })).toEqual([])
   })
 
   test("#given a host session here #when a script renames it, then to a name another thread holds, then with nothing to change #then the first is set on the host and the others are refused as data before anything changes", async () => {

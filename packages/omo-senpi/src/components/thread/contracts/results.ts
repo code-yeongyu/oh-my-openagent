@@ -372,8 +372,11 @@ export type ThreadCloseResult =
       readonly kind: "ok"
       readonly thread: string
       readonly closed: boolean
-      readonly reason: "closed" | "not_live"
+      /** `retired`: a thread here no engine ran is retired by this close; `already_retired`: an earlier close retired it (#15211). */
+      readonly reason: "closed" | "not_live" | "retired" | "already_retired"
       readonly dropped_deliveries: readonly string[]
+      /** With a retirement: whether the engine itself refuses to reopen the session; false until it advertises `session_retirement`. */
+      readonly engine_enforced?: boolean
       readonly graceful?: {
         readonly turn: number
         readonly waited_ms: number

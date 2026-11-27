@@ -34,6 +34,7 @@ describe("thread_close: close a thread on this device or on another one", () => 
       closed: true,
       reason: "closed",
       dropped_deliveries: [],
+      engine_enforced: false,
     })
     expect(await run("thread_close", input)).toEqual({
       kind: "ok",
@@ -41,6 +42,7 @@ describe("thread_close: close a thread on this device or on another one", () => 
       closed: true,
       reason: "closed",
       dropped_deliveries: [],
+      engine_enforced: false,
     })
     expect(closed).toEqual([["route-local", "dur-local"]])
     expect(a.sent).toEqual([])
@@ -160,15 +162,16 @@ describe("thread_close: close a thread on this device or on another one", () => 
     })
   })
 
-  test("#given a thread with a session file but no live owner #when thread_close names it #then it answers closed false and closes nothing", async () => {
+  test("#given a thread with a session file but no live owner #when thread_close names it #then it is retired (#15211) and nothing is closed on a host", async () => {
     const a = account()
     const { run, closed } = surface(a.remote, { diskSessions: ["dur-saved"] })
     expect(await run("thread_close", { thread: "dur-saved" })).toEqual({
       kind: "ok",
       thread: "dur-saved",
-      closed: false,
-      reason: "not_live",
+      closed: true,
+      reason: "retired",
       dropped_deliveries: [],
+      engine_enforced: false,
     })
     expect(closed).toEqual([])
   })
@@ -206,6 +209,7 @@ describe("thread_close: close a thread on this device or on another one", () => 
       closed: true,
       reason: "closed",
       dropped_deliveries: [],
+      engine_enforced: false,
     })
     expect(closed).toEqual([["route-tui", "dur-tui"]])
     expect(closeRequests).toEqual([{ graceful: true, wait_ms: 5000 }])
@@ -255,6 +259,7 @@ describe("thread_close: close a thread on this device or on another one", () => 
       closed: true,
       reason: "closed",
       dropped_deliveries: [],
+      engine_enforced: false,
     })
     expect(closed).toEqual([["route-local", "dur-local"]])
   })
@@ -268,6 +273,7 @@ describe("thread_close: close a thread on this device or on another one", () => 
       closed: true,
       reason: "closed",
       dropped_deliveries: [],
+      engine_enforced: false,
     })
     expect(closed).toEqual([["route-local", "dur-local"]])
   })

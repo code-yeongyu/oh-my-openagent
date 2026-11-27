@@ -447,6 +447,18 @@ export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
     "ALTER TABLE deliveries ADD COLUMN collapse_key TEXT",
     "CREATE INDEX deliveries_collapse ON deliveries (target_durable_id, sender, collapse_key) WHERE collapse_key IS NOT NULL",
   ],
+
+  // v17 (#15211): a session closed on request or taken over is retired; deliveries to it are refused until an explicit reopen.
+  // Its own table, created if absent, so a store rewound to an earlier version re-runs the step without error.
+  [
+    `CREATE TABLE IF NOT EXISTS retired_sessions (
+      durable_id TEXT PRIMARY KEY,
+      retired_at INTEGER NOT NULL,
+      reason TEXT NOT NULL CHECK (reason IN ('close', 'takeover')),
+      successor TEXT
+    )`,
+    "INSERT OR IGNORE INTO extension_objects (type, name, owner) VALUES ('table', 'retired_sessions', NULL)",
+  ],
 ]
 
 /**
@@ -468,7 +480,7 @@ export const GATEWAY_TABLE_REBUILDS: ReadonlyMap<number, string> = new Map([
  * Only a binary that reads the floor relies on it (#14622 review M6): binaries released before it, schema 14 included,
  * refuse every store newer than their own schema whatever floor it carries.
  */
-const GATEWAY_READER_FLOORS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14]
+const GATEWAY_READER_FLOORS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14]
 
 export const GATEWAY_READER_FLOOR_KEY = "reader_floor"
 
@@ -506,4 +518,5 @@ export const GATEWAY_TABLES = [
   "wake_counts",
   "intake_marks",
   "intake_commands",
+  "retired_sessions",
 ] as const

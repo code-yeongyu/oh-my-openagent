@@ -22,9 +22,10 @@ import {
 import { createThread } from "./control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "./control/prompt-start"
 import { locateControl } from "./control/locate"
-import { answered, closeOptions, closeThread, interruptThread, NOT_LIVE, setModelOn } from "./control/operations"
+import { answered, interruptThread, NOT_LIVE, setModelOn } from "./control/operations"
+import { closeRetiring, reopenOnCreate } from "./control/retire"
 import { renameThread } from "./control/rename"
-import { controlIdentity, controlRefusalOf } from "./control/port"
+import { controlRefusalOf } from "./control/port"
 import { inSendResultOrder } from "./contracts/send-result-order"
 import { gatewaySchemaRefusal, threadToolFailure, type ThreadToolFailure } from "./errors"
 import type { ReleaseSessionReply, ReleaseSessionRequest } from "./gateway/adapter"
@@ -457,7 +458,7 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
       }),
     create: (request) =>
       control(threadToolParamSchemas.thread_create, request, async (value) =>
-        createThread(controls, await view(), value, {
+        reopenOnCreate(store, value, await createThread(controls, await view(), value, {
           operationId: value.idempotency_key ?? `auto:${randomUUID()}`,
           callerId: UNKNOWN_CALLER,
           view,
@@ -486,7 +487,7 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
                 FIRST_PROMPT_START_RESERVE_MS,
               ),
             ),
-        }),
+        })),
       ),
     interrupt: (request) =>
       control(threadToolParamSchemas.thread_interrupt, request, async (value) => {
@@ -499,10 +500,7 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
       control(threadToolParamSchemas.thread_close, request, async (value) => {
         const found = await located(value.thread ?? "self", value.all_scope)
         if (found.kind === "error") return found.result
-        // Nothing live holds it: there is nothing to close, and the thread stays resumable from its session file.
-        if (found.kind === "not_live")
-          return { kind: "ok", ...controlIdentity(found), closed: false, reason: "not_live", dropped_deliveries: [] }
-        return await closeThread(found.control, closeOptions(value))
+        return await closeRetiring(store, found, value, now())
       }),
     rename: (request) =>
       control(threadToolParamSchemas.thread_rename, request, async (value) =>

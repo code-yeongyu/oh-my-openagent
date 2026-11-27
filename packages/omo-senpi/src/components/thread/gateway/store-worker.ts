@@ -20,6 +20,7 @@ import { readTargetBacklogs } from "./backlog"
 import * as ops from "./store-ops"
 import * as receipts from "./store-tool-receipts"
 import * as ownership from "./store-ownership"
+import * as retirements from "./store-retirement"
 import { StoreExtensions } from "./store-extension-ops"
 import * as sessions from "./store-extension-session-ops"
 import { listSessionOps } from "./extension-registrations"
@@ -972,6 +973,12 @@ async function dispatchOp(ctx: ops.StoreContext, op: string, args: unknown): Pro
       return await ownership.clearEndpoint(ctx, args as Parameters<typeof ownership.clearEndpoint>[1])
     case "session_owner":
       return ownership.sessionOwner(ctx, args as string)
+    case "retire_session":
+      return await retirements.retire(ctx, args as Parameters<typeof retirements.retire>[1])
+    case "session_retirement":
+      return retirements.retirement(ctx, args as string)
+    case "unretire_session":
+      return await retirements.unretire(ctx, args as string)
     default:
       throw new Error(`unknown gateway store op: ${op}`)
   }

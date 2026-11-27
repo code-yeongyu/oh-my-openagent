@@ -55,7 +55,7 @@ export type GatewayEngineOptions = {
   readonly senderProvenance?: () => Promise<Provenance>
   readonly store: Pick<
     GatewayStore,
-    "now" | "enqueue" | "completeReceipt" | "deliveryView" | "abandonReceipt" | "receiptOutcome"
+    "now" | "enqueue" | "completeReceipt" | "deliveryView" | "abandonReceipt" | "receiptOutcome" | "retirement"
   >
   readonly endpoints: GatewayEndpointPort
   readonly resolve: GatewayResolve
@@ -162,6 +162,24 @@ export function createGatewayEngine(options: GatewayEngineOptions): GatewayEngin
     const resolved = await options.resolve(request.target, { all_scope: request.all_scope })
     if (resolved.kind === "error") return resolved
     const target = resolved.target
+    // #15211: a retired session takes no delivery; it would otherwise be resumed to read it.
+    const retired = await store.retirement(target.durable_id)
+    if (retired !== null)
+      return {
+        kind: "error",
+        error: threadToolFailure(
+          "not_resumable",
+          `Thread ${target.durable_id} was retired (${retired.reason === "takeover" ? "its seat was taken over" : "closed on request"}); nothing was sent.`,
+          retired.successor === undefined
+            ? "Reopen it with tool.thread_create({ thread }) in an eval cell if it should run again."
+            : `Send to ${retired.successor} instead; it holds this work now.`,
+          {
+            reason: "retired",
+            retired_at: new Date(retired.retired_at).toISOString(),
+            ...(retired.successor === undefined ? {} : { successor: retired.successor }),
+          },
+        ),
+      }
     const endpoint = target.liveness === "routable" ? target.endpoint : null
     if (
       endpoint === null &&

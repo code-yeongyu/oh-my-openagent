@@ -53,16 +53,10 @@ import { rowCreatedAt, rowFolder } from "./remote/ports"
 import { locateControl } from "./control/locate"
 import { createThread } from "./control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "./control/prompt-start"
-import {
-  closeOptions,
-  closeThread,
-  interruptThread,
-  NOT_LIVE,
-  setModelOn,
-  setThinkingLevelOn,
-} from "./control/operations"
+import { interruptThread, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
 import { renameThread } from "./control/rename"
-import { controlIdentity, controlRefusalOf } from "./control/port"
+import { controlRefusalOf } from "./control/port"
+import { closeRetiring, reopenOnCreate } from "./control/retire"
 import { registerExtensionTools, type ExtensionToolHost } from "./tools/extension-tools"
 import { createMonitorTargetResolver, installMonitorTargetResolution } from "./tools/monitor-target"
 export type { ThreadHost, ThreadHostSession, ThreadToolSurfaceOptions } from "./tools/ports"
@@ -405,8 +399,8 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
     parameters: threadToolParamSchemas.thread_create,
     promptGuidelines: [THREAD_FAMILY_PROMPT_GUIDELINES],
     execute: (id: string, args: ThreadCreateInput, _signal, _onUpdate, ectx) =>
-      execute("thread_create", id, args, ectx, async (current, value, operationId, callerId, retrying) =>
-        createThread(options, current, value, {
+      execute("thread_create", id, args, ectx, async (current, value, operationId, callerId, retrying) => {
+        const created = await createThread(options, current, value, {
           operationId,
           callerId,
           retrying,
@@ -422,8 +416,9 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
                 FIRST_PROMPT_START_RESERVE_MS,
               ),
             ),
-        }),
-      ),
+        })
+        return await reopenOnCreate(store, value, created)
+      }),
   }
   const list: AnyTool = {
     ...metadata("thread_list"),
@@ -488,10 +483,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       execute("thread_close", id, args, ectx, async (current, value, _operationId, callerId) => {
         const located = await locateControl(options, current, value.thread ?? "self", value.all_scope, callerId)
         if (located.kind === "error") return located.result
-        // Nothing live holds it: there is nothing to close, and the thread stays resumable from its session file.
-        if (located.kind === "not_live")
-          return { kind: "ok", ...controlIdentity(located), closed: false, reason: "not_live", dropped_deliveries: [] }
-        return await closeThread(located.control, closeOptions(value))
+        return await closeRetiring(store, located, value, now())
       }),
   }
   const handoff: AnyTool = {
