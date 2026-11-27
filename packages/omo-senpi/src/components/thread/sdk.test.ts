@@ -911,7 +911,7 @@ describe("thread SDK: session controls (#13413)", () => {
     ).toEqual(["interrupt", "set_session_name", "get_available_models", "set_model", "unload_session"])
   })
 
-  test("#given a thread that ended on device b #when a script closes it #then it answers closed false for device b and nothing reaches b's engine", async () => {
+  test("#given a thread that ended on device b #when a script closes it #then it answers closed false and not retired (#15268) for device b, and nothing reaches b's engine", async () => {
     const account = remoteFixture.account({
       rowState: "ended",
       aliases: new Map([["lane-b", { session_id: "dur-on-b", device: "b" }]]),
@@ -924,6 +924,8 @@ describe("thread SDK: session controls (#13413)", () => {
       closed: false,
       reason: "not_live",
       dropped_deliveries: [],
+      retired: false,
+      next_action: expect.stringContaining("tool.thread_close"),
     })
     expect(account.sent.filter((entry) => entry.via === "session")).toEqual([])
   })
