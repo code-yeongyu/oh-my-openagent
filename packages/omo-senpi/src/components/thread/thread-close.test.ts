@@ -135,7 +135,7 @@ describe("thread_close: close a thread on this device or on another one", () => 
     expect(a.live.has("rk-on-b")).toBe(true)
   })
 
-  test("#given a thread on device b whose session has ended #when thread_close names it #then it answers closed false and sends nothing", async () => {
+  test("#given a thread on device b whose session has ended #when thread_close names it #then it answers closed false, not retired (#15268), and sends nothing", async () => {
     const a = account({ rowState: "ended", live: [] })
     const { run } = surface(a.remote)
     expect(await run("thread_close", { thread: "dur-on-b" })).toEqual({
@@ -145,6 +145,8 @@ describe("thread_close: close a thread on this device or on another one", () => 
       reason: "not_live",
       dropped_deliveries: [],
       device: "b",
+      retired: false,
+      next_action: expect.stringContaining("tool.thread_close"),
     })
     expect(a.sent).toEqual([])
   })

@@ -377,6 +377,10 @@ export type ThreadCloseResult =
       readonly dropped_deliveries: readonly string[]
       /** With a retirement: whether the engine itself refuses to reopen the session; false until it advertises `session_retirement`. */
       readonly engine_enforced?: boolean
+      /** false for a thread another device holds that runs nowhere: this close did not retire it there (#15268). */
+      readonly retired?: boolean
+      /** With `retired: false`: how to retire it (close it on the device that holds it). */
+      readonly next_action?: string
       readonly graceful?: {
         readonly turn: number
         readonly waited_ms: number

@@ -1316,11 +1316,12 @@ describe("remote == local: the same call answers the same on b as on this device
   // The one close ladder on both legs: the same code for the same engine answer, with the thread named (and its device on b).
   test.each([
     ["a live thread", {}, {}, { kind: "ok", closed: true }],
+    // #15211 retires the file here; b's ended session is not retired from here until #15268, so the legs differ.
     [
       "a thread that is no longer live (its session file here; an ended session on b)",
       { rowState: "ended", live: [] },
       { local: false },
-      { kind: "ok", closed: false },
+      { here: { kind: "ok", closed: true }, there: { kind: "ok", closed: false } },
     ],
     [
       "a thread with no session file yet that another client still holds",
@@ -1356,7 +1357,10 @@ describe("remote == local: the same call answers the same on b as on this device
           : { kind: "ok", closed: (result as { closed?: boolean }).closed }
       const local = await run("thread_close", { thread: "dur-local" })
       const remote = await run("thread_close", { thread: "dur-on-b" })
-      expect([shape(local), shape(remote)]).toEqual([expected, expected])
+      const legs = expected as { readonly here?: unknown; readonly there?: unknown }
+      expect([shape(local), shape(remote)] as unknown[]).toEqual(
+        legs.here === undefined ? [expected, expected] : [legs.here, legs.there],
+      )
       expect(
         (remote as { device?: string; error?: { details?: { device?: string } } }).device ??
           (remote as { error?: { details?: { device?: string } } }).error?.details?.device,

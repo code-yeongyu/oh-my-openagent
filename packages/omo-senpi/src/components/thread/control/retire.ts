@@ -44,8 +44,17 @@ export async function closeRetiring(
   now: number,
 ): Promise<ThreadToolResult> {
   if (located.kind === "not_live") {
+    // Only the holder can retire it (#15268); the answer says it was not retired and where to close it.
     if (located.device !== undefined)
-      return { kind: "ok", ...controlIdentity(located), closed: false, reason: "not_live", dropped_deliveries: [] }
+      return {
+        kind: "ok",
+        ...controlIdentity(located),
+        closed: false,
+        reason: "not_live",
+        dropped_deliveries: [],
+        retired: false,
+        next_action: `Not retired: device ${located.device} holds this session. Close it from that device (tool.thread_close in an eval cell there) to retire it.`,
+      }
     const retired = await retireSession(store, located.thread_id, "close", now)
     return {
       kind: "ok",

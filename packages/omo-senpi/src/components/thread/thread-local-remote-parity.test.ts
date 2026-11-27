@@ -188,11 +188,21 @@ describe("#13215: a session another device holds but lists nowhere answers read 
       expect(here?.code).toBe("not_resumable")
       expect(there).toEqual(here)
     }
-    const withoutDevice = ({ device: _device, ...rest }: Record<string, unknown>) => rest
-    const closedHere = (await local.run("thread_close", { thread: CLOSED })) as Record<string, unknown>
-    const closedThere = (await remote.run("thread_close", { thread: CLOSED })) as Record<string, unknown>
-    expect(closedHere).toMatchObject({ kind: "ok", closed: false, reason: "not_live" })
-    expect(withoutDevice(closedThere)).toEqual(withoutDevice(closedHere))
+    // #15211 retires the session here; on b only b can retire it (#15268), so b's leg says it did not, and how to.
+    expect(await local.run("thread_close", { thread: CLOSED })).toMatchObject({
+      kind: "ok",
+      closed: true,
+      reason: "retired",
+      engine_enforced: false,
+    })
+    expect(await remote.run("thread_close", { thread: CLOSED })).toMatchObject({
+      kind: "ok",
+      closed: false,
+      reason: "not_live",
+      retired: false,
+      device: "b",
+      next_action: expect.stringContaining("tool.thread_close"),
+    })
   })
 })
 
