@@ -95,9 +95,25 @@ const heldRead = () => {
 const unhandled: unknown[] = []
 const onUnhandled = (reason: unknown) => unhandled.push(reason)
 
+// account.devices is the shipped member whose account read takes no signal (omo-sdk/account/index.ts): it must stay on the
+// raced list, or the cases below run for nothing and its caller's signal is ignored (security review 6083883051, L2).
+test("#given the contract's raced-call list #then it holds account.devices and the harness covers exactly that list", () => {
+  expect(ROOT_RACED_CALLS).toContain("account.devices")
+  expect(Object.keys(RACED).toSorted()).toEqual([...ROOT_RACED_CALLS].toSorted())
+})
+
 for (const key of ROOT_RACED_CALLS) {
   const { call, late } = RACED[key]
   describe(`${key} honours signal and deadline_ms on its answer`, () => {
+    // An already-aborted signal answers cancelled without starting the read (security review 6083883051, L1).
+    test("#given a signal aborted before the call #then the answer is cancelled and the read never starts", async () => {
+      const { sdk, uses } = heldRead()
+      const stop = new AbortController()
+      stop.abort()
+      expect(await call(sdk, { signal: stop.signal })).toMatchObject({ kind: "error", error: { code: "cancelled" } })
+      expect(uses).toEqual([])
+    })
+
     test("#given a read in flight #when the caller's signal aborts #then the answer is cancelled and a late answer of the read is dropped", async () => {
       process.on("unhandledRejection", onUnhandled)
       try {

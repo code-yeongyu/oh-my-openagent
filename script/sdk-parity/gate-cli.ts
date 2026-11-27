@@ -1,4 +1,4 @@
-import { headRefusal } from "./head-check"
+import { stopAtWrongHead } from "./head-check"
 import { execFileSync } from "node:child_process"
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -52,11 +52,10 @@ function runSide(tree: string): { outcomes: Record<string, Outcome>; tools: Disc
 }
 
 const started = Date.now()
-const refusal = headRefusal(git("rev-parse", "HEAD").trim(), arg("--expect-head"))
-if (refusal !== undefined) {
-  process.stderr.write(refusal)
-  process.exit(1)
-}
+stopAtWrongHead(git("rev-parse", "HEAD").trim(), arg("--expect-head"), {
+  write: (text) => process.stderr.write(text),
+  exit: (code) => process.exit(code),
+})
 const mergeBase = git("merge-base", arg("--base") ?? "origin/dev", "HEAD").trim()
 // A run stopped by a signal skips the finally below, which left the base worktree and its scratch directory behind; the
 // handler removes them and exits with the signal's code.

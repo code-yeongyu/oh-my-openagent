@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { headRefusal } from "./head-check"
+import { headRefusal, stopAtWrongHead } from "./head-check"
 
 import { candidateDigest, gateReport, renderReport } from "./gate"
 import { EARLIER, HEAD, input } from "./gate-fixture"
@@ -63,6 +63,24 @@ describe("negative controls: the candidate verifier (7.4, 7.6, review 6061267823
     )
     expect(headRefusal("a".repeat(40), "a".repeat(40))).toBeUndefined()
     expect(headRefusal("a".repeat(40), undefined)).toBeUndefined()
+  })
+
+  test("#given a refused head #when the gate's entry checks it #then it writes the refusal and exits 1 before comparing", () => {
+    const written: string[] = []
+    const exits: number[] = []
+    const stopped = new Error("exited")
+    const io = {
+      write: (text: string) => written.push(text),
+      exit: (code: number): never => {
+        exits.push(code)
+        throw stopped
+      },
+    }
+    expect(() => stopAtWrongHead("a".repeat(40), "0".repeat(40), io)).toThrow(stopped)
+    expect(exits).toEqual([1])
+    expect(written).toEqual([headRefusal("a".repeat(40), "0".repeat(40))])
+    stopAtWrongHead("a".repeat(40), "a".repeat(40), io)
+    expect(exits).toEqual([1])
   })
 })
 
