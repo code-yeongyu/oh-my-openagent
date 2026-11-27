@@ -35,7 +35,9 @@ export async function runPendingSweep(options: PendingSweepOptions): Promise<voi
   }
   for (const session of await store.intakeMarks.openSessions()) {
     const closedAt = options.closedAt(session.durable_id)
-    if (closedAt !== undefined && (await settleClosedIntake(store, session.durable_id, closedAt)).length === 0) continue
+    // #15211: a recorded close or a retirement leaves nothing to wake; settleClosedIntake refuses what was queued.
+    const settles = closedAt !== undefined || (await store.retirement(session.durable_id)) !== null
+    if (settles && (await settleClosedIntake(store, session.durable_id, closedAt)).length === 0) continue
     // Local first: a session that is not local can never wake this way, so its project's setting is never read.
     let wake = session.local && options.sameDevice(session.durable_id)
     for (const device of session.devices) {

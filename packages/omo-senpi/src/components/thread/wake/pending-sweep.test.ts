@@ -129,7 +129,8 @@ describe("the pending sweep", () => {
     expect(await store.intakeMarks.openSessions()).toEqual([])
   })
 
-  test("#given a closed thread that is sent to after its close #when the sweep runs #then only the row from before the close is refused and the later send wakes it", async () => {
+  // #15211 reverses #14273 here: a send after a close on request no longer wakes the thread; an explicit reopen does.
+  test("#given a closed thread that is sent to after its close #when the sweep runs #then both rows are refused and nothing wakes until an explicit reopen", async () => {
     const h = (harness = createGatewayHarness())
     const store = h.store()
     const path = writeSessionFile(join(h.agentDir, "sessions"), "t-closed")
@@ -139,13 +140,17 @@ describe("the pending sweep", () => {
     h.clock.now += 60_000
     await store.intake(intake(h, "d-after", "dev-b", "t-closed"))
 
-    expect(await sweep(h, () => "admitted")).toEqual(["t-closed"])
-
-    const rows = [...(await store.list({ target_durable_id: "t-closed" }))].sort((a, b) => a.created_at - b.created_at)
-    expect(rows.map((row) => [row.state, row.reason ?? null])).toEqual([
+    expect(await sweep(h, () => "admitted")).toEqual([])
+    expect((await store.list({ target_durable_id: "t-closed" })).map((row) => [row.state, row.reason ?? null])).toEqual([
       ["refused", "target_closed"],
-      ["queued", null],
+      ["refused", "target_closed"],
     ])
+
+    h.clock.now += 60_000
+    expect(await store.unretire({ durable_id: "t-closed", now: h.clock.now })).toBe(true)
+    h.clock.now += 60_000
+    await store.intake(intake(h, "d-reopened", "dev-b", "t-closed"))
+    expect(await sweep(h, () => "admitted")).toEqual(["t-closed"])
   })
 
   test("#given a close the holder refused #when the sweep runs #then the queued send still wakes the thread", async () => {

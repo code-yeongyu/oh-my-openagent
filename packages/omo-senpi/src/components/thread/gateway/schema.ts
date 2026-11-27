@@ -455,7 +455,8 @@ export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
       durable_id TEXT PRIMARY KEY,
       retired_at INTEGER NOT NULL,
       reason TEXT NOT NULL CHECK (reason IN ('close', 'takeover')),
-      successor TEXT
+      successor TEXT,
+      reopened_at INTEGER
     )`,
   ],
 ]

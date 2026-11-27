@@ -19,7 +19,7 @@ export async function retireSession(
   reason: RetirementReason,
   now: number,
   successor?: string,
-): Promise<{ readonly already: boolean; readonly retirement: Retirement }> {
+): Promise<{ readonly already: boolean; readonly retirement: Retirement | null }> {
   const prior = await store.retirement(durableId)
   if (prior !== null) return { already: true, retirement: prior }
   return {
@@ -85,6 +85,6 @@ export async function reopenOnCreate(
     typeof created.thread === "string" &&
     !("device" in created && created.device !== undefined)
   )
-    await store.unretire(created.thread)
+    await store.unretire({ durable_id: created.thread, now: store.now() })
   return created
 }

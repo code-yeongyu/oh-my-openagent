@@ -110,9 +110,9 @@ export type GatewayStore = ExtensionFacade & {
   readonly registerIncarnation: (request: RegisterIncarnationRequest) => Promise<void>
   readonly clearEndpoint: (request: ClearEndpointRequest) => Promise<void>
   readonly sessionOwner: (durableId: string) => Promise<SessionOwner | null>
-  readonly retire: (request: RetireRequest) => Promise<Retirement>
+  readonly retire: (request: RetireRequest) => Promise<Retirement | null>
   readonly retirement: (durableId: string) => Promise<Retirement | null>
-  readonly unretire: (durableId: string) => Promise<boolean>
+  readonly unretire: (request: { readonly durable_id: string; readonly now: number }) => Promise<boolean>
   readonly onEvent: (listener: (event: GatewayStoreEvent) => void) => () => void
   /** Releases a `pause` test hook. */
   readonly resume: (hook: "beforeDbCommit" | "afterDbCommit") => void

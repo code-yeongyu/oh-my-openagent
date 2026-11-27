@@ -978,7 +978,7 @@ async function dispatchOp(ctx: ops.StoreContext, op: string, args: unknown): Pro
     case "session_retirement":
       return retirements.retirement(ctx, args as string)
     case "unretire_session":
-      return await retirements.unretire(ctx, args as string)
+      return await retirements.unretire(ctx, args as Parameters<typeof retirements.unretire>[1])
     default:
       throw new Error(`unknown gateway store op: ${op}`)
   }

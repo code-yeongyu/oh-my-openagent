@@ -126,7 +126,7 @@ const DURABLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
 function retiredRefusal(ctx: StoreContext, target: string): StoreRefusal | undefined {
   const row = ctx.sql.one(
     ["retired_at", "reason", "successor"],
-    "SELECT retired_at, reason, successor FROM retired_sessions WHERE durable_id = ?",
+    "SELECT retired_at, reason, successor FROM retired_sessions WHERE durable_id = ? AND (reopened_at IS NULL OR reopened_at < retired_at)",
     [target],
   )
   if (row === undefined || typeof row.retired_at !== "number") return undefined

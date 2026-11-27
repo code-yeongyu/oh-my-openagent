@@ -367,7 +367,7 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
     sessionOwner: (durableId) => call("session_owner", durableId),
     retire: (request) => call("retire_session", request),
     retirement: (durableId) => call("session_retirement", durableId),
-    unretire: (durableId) => call("unretire_session", durableId),
+    unretire: (request) => call("unretire_session", request),
     onEvent: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)

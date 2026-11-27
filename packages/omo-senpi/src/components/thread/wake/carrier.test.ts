@@ -201,7 +201,8 @@ describe("the carrier lifts, reads finished, and hands back", () => {
     expect(await store.woken.list()).toEqual([])
   })
 
-  test("#given rows queued for a session that was then closed on request #when it is woken #then nothing opens, the rows are refused target_closed, and a send after the close opens it (#14273)", async () => {
+  // #15211 reverses #14273's last step: a send after the close on request is refused too; only an explicit reopen opens it.
+  test("#given rows queued for a session that was then closed on request #when it is woken #then nothing opens and the rows are refused target_closed, a send after the close opens nothing, and one after an explicit reopen opens it", async () => {
     const { fake, h, store, carrier, path, intakeRow } = await setup({
       remoteWake: () => true,
       admitIntake: async () => "admitted",
@@ -219,8 +220,33 @@ describe("the carrier lifts, reads finished, and hands back", () => {
       ["refused", "target_closed"],
     ])
 
-    await intakeRow("s1", "d-after")
+    await expect(intakeRow("s1", "d-after")).rejects.toThrow("refused")
+    expect(await carrier.wake("s1")).toEqual({ kind: "nothing_queued" })
+    expect(sent(fake, "open_session")).toEqual([])
+
+    h.clock.now += 60_000
+    expect(await store.unretire({ durable_id: "s1", now: h.clock.now })).toBe(true)
+    await intakeRow("s1", "d-reopened")
     expect(await carrier.wake("s1")).toMatchObject({ kind: "open" })
+  })
+
+  // #15211: whether a retired session revives is decided by the process that WAKES it. A row written without regard to
+  // the mark (an older omo's sender, or the intake path) is refused by this waker and opens nothing.
+  test("#given a session retired in the store and a row written without regard to the mark #when it is woken #then nothing opens and the row is refused target_closed", async () => {
+    const { fake, h, store, carrier, path, intakeRow } = await setup({
+      remoteWake: () => true,
+      admitIntake: async () => "admitted",
+    })
+    path("s1")
+    await intakeRow("s1", "d-old-writer")
+    h.clock.now += 60_000
+    await store.retire({ durable_id: "s1", now: h.clock.now, reason: "takeover", successor: "s2" })
+
+    expect(await carrier.wake("s1")).toEqual({ kind: "nothing_queued" })
+    expect(sent(fake, "open_session")).toEqual([])
+    expect((await store.list({ target_durable_id: "s1" })).map((row) => [row.state, row.reason])).toEqual([
+      ["refused", "target_closed"],
+    ])
   })
 
   test("#given rows queued before a close on request that another path settles first #when it is woken #then the rows it lost are not counted queued and nothing opens (#14273 follow-up)", async () => {
