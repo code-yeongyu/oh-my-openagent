@@ -369,12 +369,15 @@ describe("memory filesystem policy walk pruning (#12466)", () => {
     const setup = policyFixture(roots)
     const pi = new PruningHostFakeExtensionAPI()
 
-    expect(registerMemoryFilesystemPolicy(pi, () => setup.own)).toEqual({ status: "registered", entryPruning: true })
+    expect(registerMemoryFilesystemPolicy(pi, () => setup.own, setup.memoryRoot)).toEqual({
+      status: "registered",
+      entryPruning: true,
+    })
   })
 
   test("#given a bound identity #when walked entries are asked about #then only other identities are excluded, including one created after registration", () => {
     const setup = policyFixture(roots)
-    registerMemoryFilesystemPolicy(setup.pi, () => setup.own)
+    registerMemoryFilesystemPolicy(setup.pi, () => setup.own, setup.memoryRoot)
     const policy = registeredPolicy(setup)
     const excludes = (path: string) => policy.excludesEntry?.(path, "grep")
     const late = buildIdentityPaths(setup.memoryRoot, "late-id")
@@ -389,7 +392,7 @@ describe("memory filesystem policy walk pruning (#12466)", () => {
 
   test("#given a bound identity #when a walk root is asked about #then only roots that can reach another identity prune", () => {
     const setup = policyFixture(roots)
-    registerMemoryFilesystemPolicy(setup.pi, () => setup.own)
+    registerMemoryFilesystemPolicy(setup.pi, () => setup.own, setup.memoryRoot)
     const policy = registeredPolicy(setup)
     const prunes = (path: string) => policy.prunesBelow?.(path, "grep")
 
@@ -402,7 +405,7 @@ describe("memory filesystem policy walk pruning (#12466)", () => {
 
   test("#given no bound identity #when entries or roots are asked about #then nothing is pruned, as a host with no policy", () => {
     const setup = policyFixture(roots)
-    registerMemoryFilesystemPolicy(setup.pi, () => undefined)
+    registerMemoryFilesystemPolicy(setup.pi, () => undefined, setup.memoryRoot)
     const policy = registeredPolicy(setup)
 
     expect(policy.excludesEntry?.(canonical(setup.foreignFile), "grep")).toBe(false)
