@@ -147,14 +147,13 @@ export const {
   writeSync,
 } = sync
 
-// omo#15455 (S22): a memory store is owner-only whatever the process umask. Every file this boundary creates is 0600
-// and every directory 0700; an explicit mode keeps only its owner bits, so a caller cannot widen one.
+// #15472: a memory store is owner-only whatever the process umask. A file this boundary creates without an explicit
+// mode is 0600 and a directory 0700. An explicit mode is kept exactly: path-state restores recorded identities.
 export const OWNER_FILE_MODE = 0o600
 export const OWNER_DIRECTORY_MODE = 0o700
 
-export function ownerOnlyMode(mode: fsSync.Mode | undefined | null, fallback: number): number {
-  if (mode === undefined || mode === null) return fallback
-  return (typeof mode === "string" ? Number.parseInt(mode, 8) : mode) & 0o700
+function ownerOnlyMode(mode: fsSync.Mode | undefined | null, fallback: number): fsSync.Mode {
+  return mode === undefined || mode === null ? fallback : mode
 }
 
 type MkdirOptions = Parameters<typeof fsSync.mkdirSync>[1]
@@ -178,10 +177,8 @@ export const mkdir = ((path: fsSync.PathLike, options?: MkdirOptions) =>
 export const mkdirSync = ((path: fsSync.PathLike, options?: MkdirOptions) =>
   sync.mkdirSync(path, ownerOnlyMkdirOptions(options))) as typeof fsSync.mkdirSync
 
-export const chmod: typeof fsp.chmod = (path, mode) => promises.chmod(path, ownerOnlyMode(mode, OWNER_FILE_MODE))
-
-export const chmodSync: typeof fsSync.chmodSync = (path, mode) =>
-  sync.chmodSync(path, ownerOnlyMode(mode, OWNER_FILE_MODE))
+export const { chmod } = promises
+export const { chmodSync } = sync
 
 export const writeFileSync: typeof fsSync.writeFileSync = (file, data, options) =>
   sync.writeFileSync(

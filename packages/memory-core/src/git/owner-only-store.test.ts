@@ -10,7 +10,7 @@ import { buildDefaultSeedFiles } from "../seeds"
 import { removeTree } from "../../../../test-support/remove-tree"
 import { GitMemoryRepo } from "./repo"
 
-// omo#15455 (S22): a memory store is owner-only whatever the process umask. Measured on a real engine: a facts note
+// #15472: a memory store is owner-only whatever the process umask. Measured on a real engine: a facts note
 // created 0644 and the repository's git hooks readable by others. The contract is checked by walking every entry of
 // the repository (worktree and .git), never by listing known files.
 const AUTHOR = { agentId: "owner-only-agent", authorName: "Owner Only" }

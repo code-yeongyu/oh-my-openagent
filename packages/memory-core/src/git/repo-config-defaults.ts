@@ -41,7 +41,7 @@ export async function ensureRepoConfigDefaults(
   ) {
     await port.configSet("core.autocrlf", "false")
   }
-  // omo#15455 (S22): a repository created before the store was owner-only may hold files and directories that
+  // #15472: a repository created before the store was owner-only may hold files and directories that
   // others can read (git objects, hooks, notes). One walk drops those bits; an incomplete walk leaves the key
   // unset so the next open retries. New writes are owner-only already (fs/resilient, git under umask 077).
   if ((await configGet("omo.ownerOnly")) !== "1" && (await restrictToOwner(port.dir).catch(() => false))) {

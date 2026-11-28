@@ -55,6 +55,7 @@ export interface NodeGitExecRuntime {
     argv: readonly string[],
     options: GitExecOptions,
     environment: NodeJS.ProcessEnv,
+    platform?: NodeJS.Platform,
   ) => Promise<GitExecResult>
 }
 
@@ -102,10 +103,11 @@ async function runGitCommand(
   argv: readonly string[],
   options: GitExecOptions,
   environment: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
 ): Promise<GitExecResult> {
   const activity = await holdGitActivityShared(options.cwd)
   try {
-    return await spawnGitCommand(executable, argv, options, environment, activity?.fd)
+    return await spawnGitCommand(executable, argv, options, environment, activity?.fd, platform !== "win32")
   } finally {
     await activity?.release()
   }
@@ -120,6 +122,7 @@ function spawnGitCommand(
   options: GitExecOptions,
   environment: NodeJS.ProcessEnv,
   activityFd: number | undefined,
+  ownerOnly: boolean,
 ): Promise<GitExecResult> {
   return new Promise((resolve, reject) => {
     const startedAt = Date.now()
@@ -127,10 +130,9 @@ function spawnGitCommand(
     // git.exe is a console-subsystem binary: without windowsHide every memory auto-commit and
     // sync allocates a fresh console window that Windows foregrounds, stealing the user's focus
     // (#8501). Inert on posix, load-bearing on win32 - do not drop it.
-    // omo#15455 (S22): git creates objects, refs, the index and checked-out files under the process umask, so a
+    // #15472: git creates objects, refs, the index and checked-out files under the process umask, so a
     // memory store would be readable by others under the usual 022. On POSIX git runs under umask 077 through a
     // shell that execs it in place (same pid, same signals); win32 has no such modes.
-    const ownerOnly = process.platform !== "win32"
     const child = spawn(ownerOnly ? "/bin/sh" : executable, ownerOnly ? ["-c", OWNER_ONLY_EXEC, executable, ...argv] : [...argv], {
       cwd: options.cwd,
       env: environment,
@@ -267,13 +269,13 @@ export function createNodeGitExec(runtime: NodeGitExecRuntime = {}): GitExec {
       // Never the caller's raw environment: an inherited GIT_CONFIG_* or GIT_DIR would redirect this git (#12354).
       const environment = memoryGitEnvironment(options.env ?? process.env, platform)
       try {
-        return await runCommand("git", argv, options, environment)
+        return await runCommand("git", argv, options, environment, platform)
       } catch (error) {
         if (platform !== "win32" || !isGitNotFoundFromEnoent(error)) throw error
 
         for (const fallback of windowsGitExecutables(environment)) {
           try {
-            return await runCommand(fallback, argv, options, environment)
+            return await runCommand(fallback, argv, options, environment, platform)
           } catch (fallbackError) {
             if (isGitNotFoundFromEnoent(fallbackError)) continue
             throw fallbackError
