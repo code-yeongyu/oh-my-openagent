@@ -176,10 +176,17 @@ async function verifyAstGrepRuntimeIntegrity(pluginPath: string, platform: NodeJ
   }
 }
 
+<<<<<<< HEAD
 function isAstGrepRuntimeManifest(
   value: unknown,
 ): value is { readonly sha256: string; readonly mode: number; readonly stagedAtUtc: string } {
+||||||| 8c08758867
+function isAstGrepRuntimeManifest(value: unknown): value is { readonly sha256: string; readonly mode: number; readonly stagedAtUtc: string } {
+=======
+function isAstGrepRuntimeManifest(value: unknown): value is { readonly sha256: string; readonly mode: number } {
+>>>>>>> tianye/12240
   if (!isRecord(value)) return false
+<<<<<<< HEAD
   return (
     typeof value.sha256 === "string" &&
     /^[a-f0-9]{64}$/.test(value.sha256) &&
@@ -188,6 +195,19 @@ function isAstGrepRuntimeManifest(
     typeof value.stagedAtUtc === "string" &&
     !Number.isNaN(Date.parse(value.stagedAtUtc))
   )
+||||||| 8c08758867
+  return typeof value.sha256 === "string"
+    && /^[a-f0-9]{64}$/.test(value.sha256)
+    && typeof value.mode === "number"
+    && Number.isInteger(value.mode)
+    && typeof value.stagedAtUtc === "string"
+    && !Number.isNaN(Date.parse(value.stagedAtUtc))
+=======
+  return typeof value.sha256 === "string"
+    && /^[a-f0-9]{64}$/.test(value.sha256)
+    && typeof value.mode === "number"
+    && Number.isInteger(value.mode)
+>>>>>>> tianye/12240
 }
 
 function astGrepIntegrityError(runtimeEntry: string, reason: string): Error {

@@ -98,6 +98,7 @@ async function makePackagedPlugin(): Promise<string> {
   await chmod(astGrepRuntime, 0o755)
   await writeFixtureFile(
     join(pluginPath, "runtime", "ast-grep-mcp", "manifest.json"),
+<<<<<<< HEAD
     `${JSON.stringify(
       {
         sha256: createHash("sha256")
@@ -109,6 +110,18 @@ async function makePackagedPlugin(): Promise<string> {
       null,
       2,
     )}\n`,
+||||||| 8c08758867
+    `${JSON.stringify({
+      sha256: createHash("sha256").update(await readFile(astGrepRuntime)).digest("hex"),
+      mode: 0o755,
+      stagedAtUtc: "2026-08-03T00:00:00.000Z",
+    }, null, 2)}\n`,
+=======
+    `${JSON.stringify({
+      sha256: createHash("sha256").update(await readFile(astGrepRuntime)).digest("hex"),
+      mode: 0o755,
+    }, null, 2)}\n`,
+>>>>>>> tianye/12240
   )
   const toolkitDispatcher = join(pluginPath, "runtime", "agent-toolkit", "cli.js")
   await writeFixtureFile(toolkitDispatcher, "console.log('agent-toolkit')\n")
