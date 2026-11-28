@@ -539,6 +539,11 @@ function writePostEditUserConfig(homeDir, tsServer, failingSentinel) {
             extensions: [".boom"],
             priority: 1000,
           },
+          "qa-missing": {
+            command: [join(dirname(failingSentinel), "missing-language-server")],
+            extensions: [".missing"],
+            priority: 1000,
+          },
         },
       },
       null,
@@ -548,6 +553,7 @@ function writePostEditUserConfig(homeDir, tsServer, failingSentinel) {
 }
 
 function writePostEditProject(projectDir) {
+  writeFileSync(join(projectDir, "package.json"), "{}\n")
   writeFileSync(
     join(projectDir, "tsconfig.json"),
     `${JSON.stringify({ compilerOptions: { strict: true, noEmit: true } }, null, 2)}\n`,
@@ -715,8 +721,12 @@ async function runPostEdit(evidenceDir) {
   let inspect
   let senpi
   try {
+    const candidateBytes = readFileSync(join(pluginRoot, "extensions", "omo.js"))
+    const candidateExtensionSha256 = createHash("sha256").update(candidateBytes).digest("hex")
     const packed = packAndExtract(workRoot)
     extractedPlugin = packed.extractedPlugin
+    const extractedBytes = readFileSync(join(extractedPlugin, "extensions", "omo.js"))
+    const extractedExtensionSha256 = createHash("sha256").update(extractedBytes).digest("hex")
     const runtimeDist = join(extractedPlugin, "runtime", "lsp-daemon", "dist")
     await verifyRuntimeDist(runtimeDist)
     const packageJson = JSON.parse(readFileSync(join(runtimeDist, "package.json"), "utf8"))
@@ -769,6 +779,8 @@ async function runPostEdit(evidenceDir) {
       shutdownDelete: injected.shutdownDelete === true,
       childIsolation: injected.childIsolation === true,
       realSenpiPostEdit: senpi.postEditObserved === true,
+      realSenpiGuidance: senpi.guidanceObserved === true,
+      candidateArtifact: candidateExtensionSha256 === extractedExtensionSha256,
       noDaemonStop:
         status.first.pid === status.second.pid && status.first.endpoint.path === status.second.endpoint.path,
       realHomesUnchanged:
@@ -785,6 +797,9 @@ async function runPostEdit(evidenceDir) {
       typescriptLanguageServer: tsServer,
       extractedPlugin,
       extractedExtension: join(extractedPlugin, "extensions", "omo.js"),
+      candidateExtensionSha256,
+      extractedExtensionSha256,
+      extractedBuildMarker: extractedBytes.toString("utf8").split("\n", 1)[0],
       extractedRuntime: runtimeDist,
       isolatedAgentDir: agentDir,
       isolatedHomeDir: homeDir,
@@ -797,6 +812,8 @@ async function runPostEdit(evidenceDir) {
         argv: senpi.argv,
         postEditObserved: senpi.postEditObserved,
         writeEvent: senpi.writeEvent,
+        guidanceObserved: senpi.guidanceObserved,
+        guidanceEvent: senpi.guidanceEvent,
       },
       directStatus: {
         sameOwner: status.first.pid === status.second.pid,
@@ -859,6 +876,11 @@ function runSenpiPostEditProof(input) {
             name: "write",
             arguments: { path: samplePath, content: "export const senpiValue: string = 1\\n" },
           },
+          {
+            type: "tool_call",
+            name: "write",
+            arguments: { path: join(input.projectDir, "guidance.missing"), content: "plain text\n" },
+          },
           { type: "text", text: "post-edit scenario complete" },
         ],
       },
@@ -882,14 +904,26 @@ function runSenpiPostEditProof(input) {
     maxBuffer: 64 * 1024 * 1024,
   })
   const events = parseJsonEvents(result.stdout ?? "")
-  const writeEvent = findToolExecution(events, "write")
+  const writeEvents = events.filter((event) => event?.type === "tool_execution_end" && event.toolName === "write")
+  const writeEvent = writeEvents[0]
+  const guidanceEvent = writeEvents[1]
   const writeText = JSON.stringify(writeEvent?.result ?? {})
+  const guidanceText = JSON.stringify(guidanceEvent?.result ?? {})
   return {
     exitStatus: result.status,
     argv,
     stdout: result.stdout ?? "",
     stderr: result.stderr ?? "",
     writeEvent,
+    guidanceEvent,
+    guidanceObserved:
+      result.status === 0 &&
+      writeEvents.length === 2 &&
+      guidanceEvent?.result?.isError !== true &&
+      guidanceText.includes("LSP note for") &&
+      guidanceText.includes("guidance.missing") &&
+      guidanceText.includes("NOT INSTALLED") &&
+      !guidanceText.includes("LSP errors detected"),
     postEditObserved:
       result.status === 0 &&
       writeText.includes("LSP errors detected") &&
