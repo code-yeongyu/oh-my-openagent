@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:edb67c6de85816650fba60dea0933f4d5ef3389c471c21977961b15ec9229bf8:7b13d42f7bc0b8809f0de100dbcdb9ea0a359874f3812dc75cace89a02f57509
+// omo-codex-install:9a417b3bee6d175aa564eb410ca56ac3ca83a7132cd2040c427325556f436d83:997c73cc279cdd4be5673d087c690b125391de234ab1e5f09ed979c96f325fee
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -23683,13 +23683,15 @@ function validateLocalSourcePath(path) {
 // packages/omo-codex/src/install/lazycodex-version-stamp.ts
 import { readdir as readdir9, readFile as readFile19, writeFile as writeFile10 } from "node:fs/promises";
 import { join as join27 } from "node:path";
-async function readDistributionManifest(repoRoot) {
+async function readDistributionManifest(repoRoot, env = {}) {
   try {
     const parsed = JSON.parse(await readFile19(join27(repoRoot, "package.json"), "utf8"));
     if (!isPlainRecord(parsed) || typeof parsed.version !== "string" || parsed.version.trim().length === 0)
       return;
+    const launcherName = env.OMO_DISTRIBUTION_NAME?.trim();
+    const manifestName = typeof parsed.name === "string" && parsed.name.trim().length > 0 ? parsed.name.trim() : undefined;
     return {
-      name: typeof parsed.name === "string" && parsed.name.trim().length > 0 ? parsed.name.trim() : "lazycodex-ai",
+      name: launcherName || manifestName || "lazycodex-ai",
       version: parsed.version.trim()
     };
   } catch (error) {
@@ -24619,7 +24621,7 @@ async function runCodexInstaller(options = {}) {
   const marketplace = await readMarketplace(repoRoot, {
     marketplacePath: join39(codexPackageRoot, "marketplace.json")
   });
-  const distributionManifest = await readDistributionManifest(repoRoot);
+  const distributionManifest = await readDistributionManifest(repoRoot, env);
   const installed = [];
   const pluginSources = [];
   for (const entry of marketplace.plugins) {

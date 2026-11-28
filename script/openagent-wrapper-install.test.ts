@@ -18,6 +18,7 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }))
 const WRAPPER_BINS = ["oh-my-opencode", "oh-my-openagent", "omo-agent-toolkit", "lazycodex", "lazycodex-ai"]
 const FAKE_PLATFORM_BIN = `console.log(JSON.stringify({
   invocation: process.env.OMO_INVOCATION_NAME,
+  distribution: process.env.OMO_DISTRIBUTION_NAME,
   packageRoot: process.env.OMO_WRAPPER_PACKAGE_ROOT,
   args: process.argv.slice(2),
 }))
@@ -67,6 +68,7 @@ describe.each(["hoisted", "nested"] as const)("oh-my-openagent wrapper installed
     (bin) => {
       expect(runBin(wrapperRoot, bin)).toEqual({
         invocation: bin,
+        distribution: "oh-my-openagent",
         packageRoot: `${payloadRoot}/`,
         args: ["--version"],
       })

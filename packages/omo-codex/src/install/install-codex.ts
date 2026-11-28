@@ -62,7 +62,7 @@ export async function runCodexInstaller(options: CodexInstallOptions = {}): Prom
   const marketplace = await readMarketplace(repoRoot, {
     marketplacePath: join(codexPackageRoot, "marketplace.json"),
   })
-  const distributionManifest = await readDistributionManifest(repoRoot)
+  const distributionManifest = await readDistributionManifest(repoRoot, env)
 
   const installed: InstalledPlugin[] = []
   const pluginSources: MarketplaceSnapshotPluginSource[] = []
