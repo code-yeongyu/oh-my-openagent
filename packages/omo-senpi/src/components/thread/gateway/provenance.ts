@@ -60,6 +60,17 @@ export function renderDeliveryDisplayText(row: {
     : `${deliveryProvenanceLine(row.envelope.provenance)}\n${row.body}`
 }
 
+const HEADER_NOTICE = / hop=\d+ notice=([^\s\]"]+)\]$/
+
+/**
+ * The delivery id a sub-session notice reports (#15221 row 25), read from the header line only: the body is a JSON string
+ * on its own line, and `notice=` is the header's last field, right after the numeric `hop=`, so neither a body nor a quoted
+ * workspace or project name can put one where this reads it.
+ */
+export function deliveryNoticeOf(text: string): string | undefined {
+  return HEADER_NOTICE.exec(text.split("\n", 1)[0] ?? "")?.[1]
+}
+
 export function renderDeliveryText(row: RenderedDelivery): string {
   const envelope = row.envelope
   if (envelope.authority === "creator") return renderCreatorPrompt(row)
@@ -89,6 +100,7 @@ export function renderDeliveryText(row: RenderedDelivery): string {
     `effective=${effective}`,
     `root=${headerValue(envelope.root_id)}`,
     `hop=${envelope.hop}`,
+    ...(envelope.notice === undefined ? [] : [`notice=${headerValue(envelope.notice)}`]),
   ].join(" ")
   // One header line, workspace and project first: readers split the text as header, sentence, body. Every label is
   // quoted with its brackets escaped, so the line still ends at the header's own `]`.

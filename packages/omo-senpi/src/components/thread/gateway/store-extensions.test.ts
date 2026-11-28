@@ -23,6 +23,7 @@ const extension = (name = "alpha"): StoreExtensionRegistration => ({
 /** Undoes v17 (#15221 row 25) by hand, as the rewinds below undo every later step: the ledger columns and the metadata table. */
 function rewindSubsessionLedger(db: Database): void {
   db.exec("DROP TABLE thread_metadata")
+  db.exec("DROP TABLE subsession_notices")
   const columns = db.query("SELECT name FROM pragma_table_info('thread_creations')").all() as { name: string }[]
   if (!columns.some((column) => column.name === "creator_device")) return
   db.exec("DROP INDEX thread_creations_created")

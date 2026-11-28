@@ -465,6 +465,17 @@ export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
       updated_at INTEGER NOT NULL
     )`,
   ],
+
+  // v18 (#15221 row 25): which outside send's notice a session already passed on to its opener, so a repeat or a cycle of
+  // openers ends. Its own step, after the ledger's: a store that reached v17 gains only this table.
+  [
+    `CREATE TABLE IF NOT EXISTS subsession_notices (
+      durable_id TEXT NOT NULL,
+      notice_id TEXT NOT NULL,
+      seen_at INTEGER NOT NULL,
+      PRIMARY KEY (durable_id, notice_id)
+    )`,
+  ],
 ]
 
 /**
@@ -487,7 +498,7 @@ export const GATEWAY_TABLE_REBUILDS: ReadonlyMap<number, string> = new Map([
  * Only a binary that reads the floor relies on it (#14622 review M6): binaries released before it, schema 14 included,
  * refuse every store newer than their own schema whatever floor it carries.
  */
-const GATEWAY_READER_FLOORS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14]
+const GATEWAY_READER_FLOORS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14]
 
 export const GATEWAY_READER_FLOOR_KEY = "reader_floor"
 
@@ -519,6 +530,7 @@ export const GATEWAY_TABLES = [
   "extension_objects",
   "thread_creations",
   "thread_metadata",
+  "subsession_notices",
   "extension_registrations",
   "toolkit_replay_receipts",
   "woken_sessions",

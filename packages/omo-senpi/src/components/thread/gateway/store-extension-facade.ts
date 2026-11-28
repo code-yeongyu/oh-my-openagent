@@ -56,6 +56,7 @@ export type ExtensionFacade = StoreExtensionApi &
       readonly updated_by?: string
     }) => Promise<SetMetadataResult>
     readonly threadMetadata: (durableId: string) => Promise<ThreadMetadata | undefined>
+    readonly markNoticeSeen: (request: { readonly durable_id: string; readonly notice_id: string }) => Promise<boolean>
   }
 
 type FacadeDeps = {
@@ -183,5 +184,6 @@ export function createExtensionFacade(deps: FacadeDeps): ExtensionFacade {
     handOverThread: (request) => call("hand_over_thread", { ...request, now: now() }),
     setThreadMetadata: (request) => call("set_thread_metadata", { ...request, now: now() }),
     threadMetadata: (durableId) => call("thread_metadata", { durable_id: durableId }),
+    markNoticeSeen: (request) => call("mark_notice_seen", { ...request, now: now() }),
   }
 }

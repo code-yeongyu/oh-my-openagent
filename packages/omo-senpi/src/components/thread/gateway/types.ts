@@ -86,6 +86,8 @@ export type DeliveryEnvelope = {
   readonly hop: number
   readonly delivery_id: string
   readonly authority?: DeliveryAuthority
+  /** A sub-session notice (#15221 row 25): the delivery id of the outside send it reports, rendered as `notice=` in the header. */
+  readonly notice?: string
 }
 
 /** JSON written before provenance was recorded remains readable, never attributed to the receiver. */

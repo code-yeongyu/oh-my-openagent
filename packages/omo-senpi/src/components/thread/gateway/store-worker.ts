@@ -931,6 +931,8 @@ async function dispatchOp(ctx: ops.StoreContext, op: string, args: unknown): Pro
       return await ledger.setThreadMetadata(ctx, args as Parameters<typeof ledger.setThreadMetadata>[1])
     case "thread_metadata":
       return ledger.threadMetadata(ctx, (args as { readonly durable_id: string }).durable_id)
+    case "mark_notice_seen":
+      return await ledger.markNoticeSeen(ctx, args as Parameters<typeof ledger.markNoticeSeen>[1])
     case "enqueue":
       return await ops.enqueue(ctx, args as Parameters<typeof ops.enqueue>[1])
     case "intake":
