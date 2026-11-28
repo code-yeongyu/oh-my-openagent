@@ -6,7 +6,8 @@ import { join } from "node:path"
 import { type Baseline, baselineProblems, ORIGINAL_PATH, PIN_PATH, UNRESOLVED_PATH } from "./baseline"
 import { isolationProblems, prepareBaseTree, showAtRef } from "./base-tree"
 import { capabilityClosures, ImportGraph } from "./closures"
-import { gateReport, goldenProblems, renderReport, type Side } from "./gate"
+import { gateReport, renderReport, type Side } from "./gate"
+import { goldenProblems } from "./golden-check"
 import { NATIVE_ENTRY_POINTS, nativeArgvInventory } from "./native-inventory"
 import { loadPresentation, parsePresentation } from "./presentation"
 import { readDeclaredVersions } from "./version-mask"
@@ -164,7 +165,7 @@ try {
     ...report.failures,
     ...baselineFailures,
     ...baseFailures,
-    ...goldenProblems(goldens, headSide.outcomes),
+    ...goldenProblems(goldens, headSide.outcomes, headVersions),
   ]
   const text = `${renderReport({ ...report, failures })}\nMerge base ${mergeBase.slice(0, 10)}; ${baseScenarios === undefined ? "no scenario table at the merge base" : `${baseScenarios.length} merge-base scenarios bound`}; ${SCENARIOS.length} scenarios on both trees in ${(comparedMs / 1000).toFixed(1)} s; gate total ${((Date.now() - started) / 1000).toFixed(1)} s.\n`
   process.stdout.write(text)
