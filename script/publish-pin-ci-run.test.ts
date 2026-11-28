@@ -248,6 +248,7 @@ describe("publish.yml pin-ci (#15094)", () => {
       status: "completed",
       conclusion: "success",
       head_branch: `release-ci/${sha}-500-1`,
+      head_repository: { full_name: REPO },
       triggering_actor: { login: "github-actions[bot]" },
       created_at: "2026-01-01T00:05:00Z",
       ...change,
@@ -272,6 +273,7 @@ describe("publish.yml pin-ci (#15094)", () => {
     ["its ref names another source", { head_branch: "release-ci/0123456789abcdef0123456789abcdef01234567-500-1" }, {}],
     ["a person dispatched it", { triggering_actor: { login: "maint" } }, {}],
     ["it is another workflow's run", { workflow_id: 99 }, {}],
+    ["its head is a fork's", { head_repository: { full_name: "someone/oh-my-openagent" } }, {}],
     ["its ref names no publish.yml attempt", {}, { parentWorkflow: "99" }],
     ["the attempt its ref names started after it", {}, { parentCreated: "2026-01-01T00:10:00Z" }],
     ["the runs cannot be listed", {}, { reuseList: "error" as const }],
@@ -285,6 +287,27 @@ describe("publish.yml pin-ci (#15094)", () => {
       expect(result.ghCalls).toContain("actions/workflows/ci.yml/dispatches")
     },
   )
+
+  test.each([
+    ["a later release-ci run at the pin concluded red", "failure", "77"],
+    ["a later release-ci run at the pin timed out", "timed_out", "77"],
+    ["a later release-ci run at the pin was only cancelled", "cancelled", "60"],
+  ] as const)(
+    "#when %s #then the earlier green run is reused only if that later run gave no verdict",
+    (_name, later, chosen) => {
+      const newer = listedRun(fixture.sha.B, { id: 61, conclusion: later, created_at: "2026-01-01T00:08:00Z" })
+      const result = pinCi({ pin: fixture.sha.B, reuseRuns: `${listedRun(fixture.sha.B)},${newer}` })
+      expect(result.status, result.output).toBe(0)
+      expect(result.outputs.ci_run_id).toBe(chosen)
+    },
+  )
+
+  test("#when a green release-ci run is newer than a red one at the pin #then the green one is reused", () => {
+    const older = listedRun(fixture.sha.B, { id: 59, conclusion: "failure", created_at: "2026-01-01T00:02:00Z" })
+    const result = pinCi({ pin: fixture.sha.B, reuseRuns: `${older},${listedRun(fixture.sha.B)}` })
+    expect(result.status, result.output).toBe(0)
+    expect(result.outputs.ci_run_id).toBe("60")
+  })
 
   test("#when the pin is given in uppercase #then the ref, dispatch and outputs use the canonical SHA", () => {
     const result = pinCi({ pin: fixture.sha.B.toUpperCase() })

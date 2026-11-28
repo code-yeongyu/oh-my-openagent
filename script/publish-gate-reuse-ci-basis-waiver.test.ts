@@ -68,7 +68,7 @@ const GH_STUB = [
   "owned_state() {",
   '  local n=0 IFS=,; [ -f "$STATE_DIR/owned-reads" ] && n=$(cat "$STATE_DIR/owned-reads"); printf "%s" $((n + 1)) > "$STATE_DIR/owned-reads"',
   "  local states=($OWNED_STATES) state; state=${states[$n]:-${states[${#states[@]}-1]}}",
-  '  printf \'{"id":55,"workflow_id":%s,"created_at":"2026-01-01T00:05:00Z","run_attempt":1,"head_sha":"%s","event":"workflow_dispatch","head_branch":"%s","triggering_actor":{"login":"%s"},"status":"%s","conclusion":%s}\' "${OWNED_WORKFLOW:-11}" "$SOURCE_SHA_LOWER" "${OWNED_BRANCH:-release-ci/$SOURCE_SHA_LOWER-1-1}" "${OWNED_ACTOR:-github-actions[bot]}" "${state%%:*}" "$([ -n "${state#*:}" ] && printf \'"%s"\' "${state#*:}" || printf null)"',
+  '  printf \'{"id":55,"workflow_id":%s,"created_at":"2026-01-01T00:05:00Z","run_attempt":1,"head_sha":"%s","event":"workflow_dispatch","head_branch":"%s","head_repository":{"full_name":"code-yeongyu/oh-my-openagent"},"triggering_actor":{"login":"%s"},"status":"%s","conclusion":%s}\' "${OWNED_WORKFLOW:-11}" "$SOURCE_SHA_LOWER" "${OWNED_BRANCH:-release-ci/$SOURCE_SHA_LOWER-1-1}" "${OWNED_ACTOR:-github-actions[bot]}" "${state%%:*}" "$([ -n "${state#*:}" ] && printf \'"%s"\' "${state#*:}" || printf null)"',
   "}",
   "leg_jobs() {",
   '  local test_step="$1" conclusion="$1"',

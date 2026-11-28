@@ -15,11 +15,12 @@ release_ci_parent_ok() {
     [[ "$parent_attempt" =~ ^[0-9]+$ ]] && [ "$parent_attempt" -ge "$attempt" ] && ! [[ "$parent_created" > "$created" ]]
 }
 
-# Prints "<run id><TAB><branch>" for the newest finished, successful ci.yml run of <repo> at exactly <sha> that its
-# workflow token dispatched on a release-ci ref for <sha> naming a real publish.yml attempt; prints nothing when there
-# is none. Fails only when GitHub cannot be read.
+# Prints "<run id><TAB><branch>" for the newest ci.yml run of <repo> at exactly <sha> that its workflow token dispatched
+# on a release-ci ref for <sha> naming a real publish.yml attempt and that reached a verdict, when that verdict is
+# success; prints nothing otherwise, so a green run superseded by a later red one at the same SHA is never reused. A
+# cancelled or skipped run is no verdict. Fails only when GitHub cannot be read.
 reusable_release_ci() {
-  local repo="$1" sha="$2" ci_workflow publish_workflow runs id branch created
+  local repo="$1" sha="$2" ci_workflow publish_workflow runs id branch created conclusion
   ci_workflow="$(gh api "repos/${repo}/actions/workflows/ci.yml" --jq .id)" || return 1
   publish_workflow="$(gh api "repos/${repo}/actions/workflows/publish.yml" --jq .id)" || return 1
   [[ "$ci_workflow" =~ ^[0-9]+$ ]] || return 1
@@ -27,14 +28,15 @@ reusable_release_ci() {
     -f status=completed -f per_page=100 --jq "
       [.workflow_runs[]
         | select(.head_sha == \"${sha}\" and .event == \"workflow_dispatch\" and .status == \"completed\"
-            and .conclusion == \"success\" and .workflow_id == ${ci_workflow}
+            and .conclusion != \"cancelled\" and .conclusion != \"skipped\" and .workflow_id == ${ci_workflow}
+            and .head_repository.full_name == \"${repo}\"
             and .triggering_actor.login == \"github-actions[bot]\"
             and ((.head_branch // \"\") | test(\"^release-ci/${sha}-[0-9]+-[0-9]+$\")))]
-      | sort_by(.created_at) | reverse | .[] | [.id, .head_branch, .created_at] | @tsv")" || return 1
-  while IFS=$'\t' read -r id branch created; do
+      | sort_by(.created_at) | reverse | .[] | [.id, .head_branch, .created_at, (.conclusion // \"none\")] | @tsv")" || return 1
+  while IFS=$'\t' read -r id branch created conclusion; do
     [ -n "$id" ] || continue
     if release_ci_parent_ok "$repo" "$branch" "$created" "$publish_workflow"; then
-      printf '%s\t%s\n' "$id" "$branch"
+      [ "$conclusion" = success ] && printf '%s\t%s\n' "$id" "$branch"
       return 0
     fi
   done <<< "$runs"
