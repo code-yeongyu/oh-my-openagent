@@ -1,6 +1,6 @@
 {
   "name": "oh-my-opencode",
-  "version": "5.1.85",
+  "version": "5.1.86",
   "description": "The Best AI Agent Harness - Batteries-Included OpenCode Plugin with Multi-Model Orchestration, Parallel Background Agents, and Crafted LSP/AST Tools",
   "main": "./dist/index.js",
   "types": "dist/index.d.ts",
@@ -87,6 +87,7 @@
     "packages/shared-skills/skill-source-filter.d.ts",
     "packages/shared-skills/skill-source-filter.mjs",
     "packages/shared-skills/skills",
+    "!dist/skills",
     "packages/omo-codex/THIRD-PARTY-NOTICES.md",
     "packages/omo-codex/marketplace.json",
     "packages/omo-codex/lazycodex-repository",
@@ -110,7 +111,10 @@
     "!packages/omo-codex/plugin/**/node_modules",
     "!packages/omo-codex/plugin/components/workflow-selector",
     "packages/omo-codex/scripts",
-    "!packages/omo-codex/scripts/install"
+    "!packages/omo-codex/scripts/install",
+    "!**/*.test.*",
+    "!**/__tests__/**",
+    "!**/scripts/tests/**"
   ],
   "exports": {
     ".": {
@@ -201,7 +205,7 @@
   },
   "devDependencies": {
     "@clack/prompts": "^1.8.1",
-    "@code-yeongyu/senpi": "2026.11.28-1",
+    "@code-yeongyu/senpi": "2026.11.23",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@oh-my-opencode/agents-md-core": "workspace:*",
     "@oh-my-opencode/ast-grep-mcp": "workspace:*",
@@ -276,18 +280,18 @@
     "typescript": "^7.0.2"
   },
   "optionalDependencies": {
-    "oh-my-opencode-darwin-arm64": "5.1.85",
-    "oh-my-opencode-darwin-x64": "5.1.85",
-    "oh-my-opencode-darwin-x64-baseline": "5.1.85",
-    "oh-my-opencode-linux-arm64": "5.1.85",
-    "oh-my-opencode-linux-arm64-musl": "5.1.85",
-    "oh-my-opencode-linux-x64": "5.1.85",
-    "oh-my-opencode-linux-x64-baseline": "5.1.85",
-    "oh-my-opencode-linux-x64-musl": "5.1.85",
-    "oh-my-opencode-linux-x64-musl-baseline": "5.1.85",
-    "oh-my-opencode-windows-arm64": "5.1.85",
-    "oh-my-opencode-windows-x64": "5.1.85",
-    "oh-my-opencode-windows-x64-baseline": "5.1.85"
+    "oh-my-opencode-darwin-arm64": "5.1.86",
+    "oh-my-opencode-darwin-x64": "5.1.86",
+    "oh-my-opencode-darwin-x64-baseline": "5.1.86",
+    "oh-my-opencode-linux-arm64": "5.1.86",
+    "oh-my-opencode-linux-arm64-musl": "5.1.86",
+    "oh-my-opencode-linux-x64": "5.1.86",
+    "oh-my-opencode-linux-x64-baseline": "5.1.86",
+    "oh-my-opencode-linux-x64-musl": "5.1.86",
+    "oh-my-opencode-linux-x64-musl-baseline": "5.1.86",
+    "oh-my-opencode-windows-arm64": "5.1.86",
+    "oh-my-opencode-windows-x64": "5.1.86",
+    "oh-my-opencode-windows-x64-baseline": "5.1.86"
   },
   "overrides": {
     "hono": "^4.13.8",
