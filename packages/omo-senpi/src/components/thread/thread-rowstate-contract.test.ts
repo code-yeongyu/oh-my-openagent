@@ -5,6 +5,7 @@ import { createConnection, createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fakeHostTransport } from "../../../../senpi-task/src/runners/rpc-host/__fixtures__/fake-host-transport"
+import { createThreadComponent } from "./component"
 import { createGatewayStore } from "./gateway/store"
 import { createLiveThreadSurface } from "./live-surface"
 import { createThreadTools } from "./tools"
@@ -14,6 +15,89 @@ import { createThreadSdk } from "./sdk"
 
 const fixture = createRemoteThreadFixture()
 afterEach(fixture.cleanup)
+
+type PermissionParser = (input: Record<string, unknown>, cwd: string) => readonly unknown[]
+
+/** The registered thread tools' permission parsers, with the component's own delivery bookkeeping driving the reply allowance. */
+function permissionParsers(agentDir: string) {
+  const handlers = new Map<string, ((payload: unknown, ctx?: unknown) => unknown)[]>()
+  const parsers = new Map<string, PermissionParser>()
+  const unused = async (): Promise<never> => {
+    throw new Error("unused host operation")
+  }
+  const pi = {
+    cwd: process.cwd(),
+    registerTool: (tool: { name: string; permissionParser?: PermissionParser }) => {
+      if (tool.permissionParser) parsers.set(tool.name, tool.permissionParser)
+    },
+    on: (event: string, handler: (payload: unknown, ctx?: unknown) => unknown) => {
+      handlers.set(event, [...(handlers.get(event) ?? []), handler])
+    },
+    registerCommand() {},
+    registerFlag() {},
+    getFlag: () => undefined,
+    sendMessage() {},
+    sendUserMessage() {},
+  }
+  createThreadComponent({
+    host: {
+      socket: join(agentDir, "rpc.sock"),
+      listSessions: async () => [],
+      openSession: unused,
+      getMessages: unused,
+      getState: unused,
+      prompt: unused,
+      interrupt: unused,
+      setSessionName: unused,
+      setModel: unused,
+      getAvailableModels: unused,
+      setThinkingLevel: unused,
+      getAvailableThinkingLevels: unused,
+    },
+    stateDirectory: join(agentDir, "state"),
+    agentDir: () => agentDir,
+    store: createGatewayStore({ agentDir }),
+  }).register(
+    pi as never,
+    { logger: { info() {}, error() {}, warn() {} }, config: { getFlag: () => undefined } } as never,
+  )
+  const ctx = { sessionManager: { getSessionId: () => "receiver" } }
+  const dispatch = async (event: string, payload: Record<string, unknown> = {}) => {
+    for (const handler of handlers.get(event) ?? []) await handler({ type: event, ...payload }, ctx)
+  }
+  const parser = (name: string): PermissionParser => {
+    const found = parsers.get(name)
+    if (!found) throw new Error(`${name} declares no permission parser`)
+    return found
+  }
+  return { dispatch, parser }
+}
+
+test("a resume asks under its own permission: neither a peer's reply allowance nor a thread_send rule covers it", async () => {
+  const agentDir = mkdtempSync(join(tmpdir(), "thr-resume-permission-"))
+  try {
+    const sender = "0195f0c2-1a2b-7c3d-8e4f-a1b2c3d4e5f6"
+    const { dispatch, parser } = permissionParsers(agentDir)
+    await dispatch("agent_start")
+    await dispatch("message_start", {
+      message: {
+        role: "custom",
+        customType: "session_control_delivery",
+        details: { delivery_id: "d-1", sender: { kind: "agent", session_id: sender } },
+      },
+    })
+    // The consumed delivery gives its sender a reply allowance, so a send back needs no prompt.
+    expect(parser("thread_send")({ thread: sender, message: "answer" }, process.cwd())).toEqual([
+      { permission: "thread_send", patterns: [sender], always: [sender], autoApproveAsk: true },
+    ])
+    // Resuming that sender's interrupted run is a stronger act than a reply: it asks under thread_resume, unapproved.
+    expect(parser("thread_create")({ thread: sender, resume: true }, process.cwd())).toEqual([
+      { permission: "thread_resume", patterns: ["*"], always: ["*"] },
+    ])
+  } finally {
+    rmSync(agentDir, { recursive: true, force: true })
+  }
+})
 
 test("human resume output reports the hold release, never delivery, and prints each refusal", async () => {
   const { runThreadCommand } = await import(new URL("../../../../omo-native/bin/lib/thread.js", import.meta.url).href)

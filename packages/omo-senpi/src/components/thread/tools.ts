@@ -404,8 +404,9 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
    */
   const create: AnyTool = {
     ...metadata("thread_create"),
+    // A resume can start a turn in another session: its own permission, never a reply allowance or a thread_send rule.
     permissionParser: (input) =>
-      (input.resume === true ? threadSendPermission(options) : threadToolPermission("thread_create", options))(input),
+      threadToolPermission(input.resume === true ? "thread_resume" : "thread_create", options)(input),
     parameters: threadToolParamSchemas.thread_create,
     promptGuidelines: [THREAD_FAMILY_PROMPT_GUIDELINES],
     execute: (id: string, args: ThreadCreateInput, _signal, _onUpdate, ectx) =>
