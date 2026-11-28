@@ -132,6 +132,8 @@ export async function guardedResume(
   if (!holds.length) return denied(thread, state.engineTurnCap ? "engine_turn_cap" : "not_paused")
   const interrupted = holds.filter((h) => h?.key === "interrupted-run").length
   const unattended = holds.filter((h) => h?.key === "unattended").length
+  // An unattended hold beside the interrupted run only records that nobody was attached when it stopped. The engine's
+  // resume lifts every hold but a parent's (senpi EngineTurnHold.releaseAll), so this resume lifts that one too.
   if (state.paused !== true || interrupted !== 1 || unattended > 1 || holds.length !== interrupted + unattended)
     return denied(thread, "unrecognized_hold")
   let response: RecordData
