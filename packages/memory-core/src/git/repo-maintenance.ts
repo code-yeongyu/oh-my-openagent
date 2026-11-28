@@ -26,9 +26,9 @@ const MAX_PACKS_BEFORE_REPACK = 16
  * objects of a writer committing during the pass are never pruned. Pruning comes before the loose pass:
  * that pass packs every loose object, unreachable ones included, and `git prune` deletes loose objects only.
  */
-export const REFLOG_EXPIRE = "30.days.ago"
-export const REFLOG_EXPIRE_UNREACHABLE = "1.day.ago"
-export const PRUNE_EXPIRE = "2.weeks.ago"
+const REFLOG_EXPIRE = "30.days.ago"
+const REFLOG_EXPIRE_UNREACHABLE = "1.day.ago"
+const PRUNE_EXPIRE = "2.weeks.ago"
 
 export async function runMemoryRepoMaintenance(
   git: MaintenanceGit,
