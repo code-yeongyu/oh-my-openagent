@@ -89,6 +89,8 @@
         "script/test-fast.ts",
         "script/verify-npm-payload.mjs",
         "script/verify-omo-ai-payload.mjs",
+        // run by path from publish.yml's publish-wrapper job before the oh-my-openagent publish
+        "script/verify-openagent-wrapper.mjs",
         "script/wait-registry-versions.mjs",
       ],
       "ignoreFiles": [
@@ -204,12 +206,16 @@
         "script/qa/web-terminal-redaction.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/qa/xterm-live-terminal.d.mts",
+        // type declarations for script/release-state-paths.mjs, which publish.yml runs by path and only a test imports
+        "script/release-state-paths.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/release-version.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/review-claim-gate.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/update-frontend-upstreams.mjs",
+        // type declarations for script/verify-openagent-wrapper.mjs, which publish.yml runs by path and only a test imports
+        "script/verify-openagent-wrapper.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/wait-registry-versions.d.mts",
       ]
