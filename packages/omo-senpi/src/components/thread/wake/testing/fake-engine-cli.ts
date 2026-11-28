@@ -1,6 +1,6 @@
 import { createConnection } from "node:net"
 
-// Stands in for the engine CLI: it hands its argv and the two host-ensure env vars to the test's control socket,
+// Stands in for the engine CLI: it hands its argv and the host-ensure env vars to the test's control socket,
 // prints the JSON line the test answers with, and exits with the code the test names.
 const control = process.env.FAKE_ENGINE_CLI_CONTROL
 if (control === undefined) process.exit(2)
@@ -12,6 +12,8 @@ socket.on("connect", () =>
       env: {
         OMO_AGENT_DIR: process.env.OMO_AGENT_DIR,
         SENPI_RPC_HOST_IDLE_EXIT_MS: process.env.SENPI_RPC_HOST_IDLE_EXIT_MS,
+        OMO_CONTEXT_FILES_AGENT_DIR_ONLY: process.env.OMO_CONTEXT_FILES_AGENT_DIR_ONLY,
+        OMO_CONTEXT_FILES_STOP_AT: process.env.OMO_CONTEXT_FILES_STOP_AT,
       },
     })}\n`,
   ),
