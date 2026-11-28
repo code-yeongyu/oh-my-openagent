@@ -62,12 +62,7 @@ export async function waitOutBusyHost<T>(attempt: BusyHostAttempt<T>, options: B
 }
 
 type BusyHostCause =
-  | "host_busy"
-  | "open_timed_out"
-  | "session_path_in_use"
-  | "host_draining"
-  | "cut_at_connect"
-  | "cut_during_open"
+  "host_busy" | "open_timed_out" | "session_path_in_use" | "host_draining" | "cut_at_connect" | "cut_during_open"
 
 async function busyHostCause(
   error: unknown,

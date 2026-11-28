@@ -56,12 +56,11 @@ export async function openHostSessionConnection(input: HostSessionOpenInput, por
     ports.bindClient(undefined)
     await client.stop()
     const { isTransportGoneError } = await loadSenpiBarrel()
-    if (isTransportGoneError(error)) {
-      throw new HostUnavailableError("host_unreachable", {
-        fallbackAllowed: false,
-        detail: `the host went away during open_session: ${error instanceof Error ? error.message : String(error)}`,
-      })
-    }
+    // A transport-gone open is a cut, not a host verdict (omo#14538): rethrow it raw so the open
+    // failure keeps the step (`open_session`) and the socket, and the runner's busy-host
+    // classification waits out a host whose socket still accepts and reopens the same path.
+    // Wrapping it as host_unreachable here would hand a live-but-cut host to the dead-host path.
+    if (isTransportGoneError(error)) throw error
     throw toOpenFailure(error, input.sessionPath)
   })
   return { opened, identity }

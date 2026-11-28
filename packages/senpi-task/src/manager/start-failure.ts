@@ -70,7 +70,10 @@ export function describeStartFailure(error: unknown): StartFailureDescription {
       ? openLocation(error.failure)
       : undefined
   return {
-    errorMessage: located === undefined ? errorMessage : `${errorMessage.replace(/\.$/, "")} (host ${located.host_socket}, step ${located.open_step}).`,
+    errorMessage:
+      located === undefined
+        ? errorMessage
+        : `${errorMessage.replace(/\.$/, "")} (host ${located.host_socket}, step ${located.open_step}).`,
     failureKind,
     ...(reason === undefined ? {} : { failureReason: reason }),
     eventFacts: {

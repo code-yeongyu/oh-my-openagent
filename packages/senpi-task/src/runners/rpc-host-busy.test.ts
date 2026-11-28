@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
 import { RunnerError } from "./in-process/runner-error"
+import { loadSenpiBarrel } from "../lazy/senpi-barrel"
 import type { FakeHost } from "./rpc-host/__fixtures__/fake-host"
 import { HostUnavailableError } from "./rpc-host/daemon"
 import { HostSessionClient } from "./rpc-host/session-client"
@@ -251,14 +252,23 @@ describe("RpcHostRunner transient open failures (omo#14538)", () => {
   // the client sees the connection end before any coded answer, while the host socket still accepts.
   const CUT = "the connection ended before the host answered"
 
-  function cutAt(step: "connect" | "open_session", host: FakeHost, socketPath: string, paths: string[] = []): HostSessionClient {
+  // The real engine client rejects a pending open_session with the engine's own transport-gone
+  // error when the host ends the connection (senpi rpc-client notifyDisconnect ->
+  // rejectPendingRequests), so a cut fixture rejects with that shape, never an invented one.
+  function cutAt(
+    step: "connect" | "open_session",
+    host: FakeHost,
+    socketPath: string,
+    paths: string[] = [],
+    openSessionCut: Error = new Error(CUT),
+  ): HostSessionClient {
     const cut = {
       start: () => (step === "connect" ? Promise.reject(new Error(CUT)) : Promise.resolve()),
       stop: () => Promise.resolve(),
       onEvent: () => () => undefined,
       openSession: (wire: { sessionPath?: string }) => {
         if (wire.sessionPath !== undefined) paths.push(wire.sessionPath)
-        return Promise.reject(new Error(CUT))
+        return Promise.reject(openSessionCut)
       },
     } as unknown as HostRpcClient
     const client = new HostSessionClient({
@@ -301,14 +311,21 @@ describe("RpcHostRunner transient open failures (omo#14538)", () => {
   test("#given the host drops the connection during open_session #when the start retries #then it reopens the SAME session path and the host holds one session", async () => {
     // given
     const host = await fakeHost()
+    const { RpcTransportGoneError } = await loadSenpiBarrel()
     const cutPaths: string[] = []
+    const waits: number[] = []
     let clients = 0
     const runner = runnerOver(host, {
       createClient: (socketPath) => {
         clients += 1
-        return clients === 1 ? cutAt("open_session", host, socketPath, cutPaths) : realClient(host)
+        return clients === 1
+          ? cutAt("open_session", host, socketPath, cutPaths, new RpcTransportGoneError())
+          : realClient(host)
       },
-      sleep: () => Promise.resolve(),
+      sleep: (ms) => {
+        waits.push(ms)
+        return Promise.resolve()
+      },
     })
 
     // when
@@ -316,8 +333,44 @@ describe("RpcHostRunner transient open failures (omo#14538)", () => {
 
     // then
     expect(cutPaths).toHaveLength(1)
+    expect(waits).toEqual([1_000])
     expect(host.sessions()).toHaveLength(1)
     expect(host.sessions()[0]?.sessionPath).toBe(cutPaths[0])
+    await handle.terminate()
+  })
+
+  test("#given the real engine client's open is cut by the host twice mid open_session #when the start retries #then each cut waits with backoff and the third open holds one session on the same path", async () => {
+    // given - the runner's own client (the real engine RpcClient over the host socket), an
+    // open_session the host never answers, and a host that ends that connection twice while its
+    // socket still accepts: the exact cut senpi reports as RpcTransportGoneError.
+    const host = await fakeHost()
+    host.withholdReply("open_session")
+    const waits: number[] = []
+    const runner = runnerOver(host, {
+      sleep: (ms) => {
+        waits.push(ms)
+        return Promise.resolve()
+      },
+    })
+    const firstOpen = host.waitForCommand("open_session")
+    const started = runner.start(childSpec())
+
+    // when
+    const cut = firstOpen.then((command) => {
+      host.cutConnections()
+      return command
+    })
+    const firstPath = (await cut).payload["sessionPath"]
+    await host.waitForCommand("open_session")
+    host.cutConnections()
+    host.allowReply("open_session")
+    const handle = await started
+
+    // then
+    expect(typeof firstPath).toBe("string")
+    expect(waits).toEqual([1_000, 2_000])
+    expect(host.sessions()).toHaveLength(1)
+    expect(host.sessions()[0]?.sessionPath).toBe(firstPath as string)
     await handle.terminate()
   })
 

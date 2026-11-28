@@ -12,7 +12,7 @@ const { fakeHost, hostClient } = harness
 afterEach(harness.release)
 
 describe("open_session when the host dies mid-open", () => {
-  test("#given an open in flight #when the host process dies #then the session client rejects with host_unreachable", async () => {
+  test("#given an open in flight #when the host process dies #then the session client rejects with the engine's transport-gone cut, unwrapped", async () => {
     // given
     const host = await fakeHost()
     host.withholdReply("open_session")
@@ -24,12 +24,14 @@ describe("open_session when the host dies mid-open", () => {
     host.crash()
     const failure = await opening
 
-    // then
-    expect(failure).toBeInstanceOf(HostUnavailableError)
-    expect(failure).toMatchObject({ reason: "host_unreachable", fallbackAllowed: false })
+    // then - the cut stays the engine's own error (omo#14538 M1): a synthesized host_unreachable
+    // here would route a live-but-cut host down the dead-host path instead of the busy-host wait.
+    expect(failure).toBeInstanceOf(Error)
+    expect(failure).not.toBeInstanceOf(HostUnavailableError)
+    expect((failure as Error).name).toBe("RpcTransportGoneError")
   })
 
-  test("#given a child start whose host dies mid-open #when the start fails #then the runner error carries the host_unreachable reason", async () => {
+  test("#given a child start whose host dies mid-open #when the start fails #then the runner error names the open_session step and the host socket", async () => {
     // given
     const host = await fakeHost()
     host.withholdReply("open_session")
@@ -46,8 +48,11 @@ describe("open_session when the host dies mid-open", () => {
     const failure = await starting
 
     // then
-    expect(failure).toBeInstanceOf(HostUnavailableError)
-    expect(RunnerError.is(failure)).toBe(false)
-    expect(failure).toMatchObject({ reason: "host_unreachable" })
+    expect(RunnerError.is(failure)).toBe(true)
+    expect(RunnerError.is(failure) ? failure.failure : undefined).toMatchObject({
+      kind: "session_unavailable",
+      open_step: "open_session",
+      host_socket: host.socketPath,
+    })
   })
 })
