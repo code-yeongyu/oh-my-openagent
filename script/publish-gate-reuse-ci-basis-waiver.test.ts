@@ -62,11 +62,13 @@ const GH_STUB = [
   // read, the last one repeating; OWNED_BRANCH / OWNED_ACTOR override its branch and triggering actor; OWNED_RED_JOB is a
   // job of it that already failed. ci.yml is workflow 11 and publish.yml workflow 12; run 1 is the parent release attempt
   // the default ref names, of workflow PARENT_WORKFLOW; PARENT_RECEIPT is the one receipt artifact it recorded (by default
-  // the one dispatch-provenance-safe-publish uploads for this source, this prepared SHA and run 55).
+  // the one dispatch-provenance-safe-publish uploads for this source, this prepared SHA and run 55), recorded by run
+  // RECEIPT_RUN (1 by default; run 2 is a later publish attempt of workflow RECEIPT_RUN_WORKFLOW that reused run 55).
+  // DISCOVERABLE lists run 55 among the source's finished workflow_dispatch runs (#15454).
   "owned_state() {",
   '  local n=0 IFS=,; [ -f "$STATE_DIR/owned-reads" ] && n=$(cat "$STATE_DIR/owned-reads"); printf "%s" $((n + 1)) > "$STATE_DIR/owned-reads"',
   "  local states=($OWNED_STATES) state; state=${states[$n]:-${states[${#states[@]}-1]}}",
-  '  printf \'{"id":55,"workflow_id":%s,"created_at":"2026-01-01T00:05:00Z","run_attempt":1,"head_sha":"%s","event":"workflow_dispatch","head_branch":"%s","triggering_actor":{"login":"%s"},"status":"%s","conclusion":%s}\' "${OWNED_WORKFLOW:-11}" "$SOURCE_SHA_LOWER" "${OWNED_BRANCH:-release-ci/$SOURCE_SHA_LOWER-1-1}" "${OWNED_ACTOR:-github-actions[bot]}" "${state%%:*}" "$([ -n "${state#*:}" ] && printf \'"%s"\' "${state#*:}" || printf null)"',
+  '  printf \'{"id":55,"workflow_id":%s,"created_at":"2026-01-01T00:05:00Z","run_attempt":1,"head_sha":"%s","event":"workflow_dispatch","head_branch":"%s","head_repository":{"full_name":"code-yeongyu/oh-my-openagent"},"triggering_actor":{"login":"%s"},"status":"%s","conclusion":%s}\' "${OWNED_WORKFLOW:-11}" "$SOURCE_SHA_LOWER" "${OWNED_BRANCH:-release-ci/$SOURCE_SHA_LOWER-1-1}" "${OWNED_ACTOR:-github-actions[bot]}" "${state%%:*}" "$([ -n "${state#*:}" ] && printf \'"%s"\' "${state#*:}" || printf null)"',
   "}",
   "leg_jobs() {",
   '  local test_step="$1" conclusion="$1"',
@@ -83,7 +85,9 @@ const GH_STUB = [
   '    *"/actions/runs/55 "*) owned_state | jq -r "$filter" ;;',
   '    *"/actions/workflows/ci.yml "*) echo \'{"id":11}\' | jq -r "$filter" ;;',
   '    *"/actions/workflows/publish.yml "*) echo \'{"id":12}\' | jq -r "$filter" ;;',
-  '    *"/actions/runs/1/artifacts "*) [ -n "$RECEIPT_API_DOWN" ] && return 1; local wanted="$*"; wanted="${wanted##*name=}"; wanted="${wanted%% *}"; local n=0; [ "$wanted" = "$PARENT_RECEIPT" ] && n=1; printf \'{"artifacts":[%s]}\' "$([ "$n" = 1 ] && printf \'{"name":"%s","workflow_run":{"id":1}}\' "$wanted")" | jq -r "$filter" ;;',
+  '    *"/actions/artifacts "*) [ -n "$RECEIPT_API_DOWN" ] && return 1; local wanted="$*"; wanted="${wanted##*name=}"; wanted="${wanted%% *}"; local n=0; [ "$wanted" = "$PARENT_RECEIPT" ] && n=1; printf \'{"artifacts":[%s]}\' "$([ "$n" = 1 ] && printf \'{"name":"%s","expired":false,"workflow_run":{"id":%s}}\' "$wanted" "${RECEIPT_RUN:-1}")" | jq -r "$filter" ;;',
+  '    *"/actions/runs/2 "*) printf \'{"workflow_id":%s,"event":"workflow_dispatch","run_attempt":1,"created_at":"2026-01-01T00:10:00Z"}\' "${RECEIPT_RUN_WORKFLOW:-12}" | jq -r "$filter" ;;',
+  '    *"actions/workflows/ci.yml/runs "*"event=workflow_dispatch -f status=completed"*) printf \'{"workflow_runs":[%s]}\' "$([ -n "$DISCOVERABLE" ] && owned_state)" | jq -r "$filter" ;;',
   '    *"/actions/runs/1 "*) [ -n "$PARENT_API_DOWN" ] && return 1; printf \'{"workflow_id":%s,"event":"workflow_dispatch","run_attempt":1,"created_at":"2026-01-01T00:00:00Z"}\' "${PARENT_WORKFLOW:-12}" | jq -r "$filter" ;;',
   '    *"/actions/runs/55/jobs?filter=latest"*) if [ -n "$OWNED_RED_JOB" ]; then printf \'{"jobs":[{"name":"%s","status":"completed","conclusion":"failure"}]}\' "$OWNED_RED_JOB"; else printf \'{"jobs":[{"name":"typecheck","status":"in_progress","conclusion":null}]}\'; fi | jq -r "$filter" ;;',
   '    *"/actions/runs/55/attempts/1/jobs?"*) cat "$OWNED_JOBS" ;;',
@@ -115,6 +119,7 @@ const STEP_FILES = [
   ".github/scripts/release-source-admission.sh",
   ".github/scripts/platform-jobs.jq",
   ".github/scripts/base-platform-green.sh",
+  ".github/scripts/release-ci-reuse.sh",
   "script/release-state-paths.mjs",
 ]
 
@@ -156,6 +161,10 @@ interface Dispatch {
   readonly ownedRedJob?: string
   /** The tagged child carries the parent's run id without its ref name; the parent knows the exact ref. */
   readonly ownedInChild?: boolean
+  /** The tagged child carries no run id; run 55 is only listed among the source's finished dispatch runs. */
+  readonly ownedDiscoverable?: boolean
+  readonly receiptRun?: string
+  readonly receiptRunWorkflow?: string
   // Replaces the step's own LC_ALL=C. Git Bash on windows-latest keeps classifying UTF-8 characters under LC_ALL=C, so
   // its [[:print:]] matches "\u00e9" (#13955); a UTF-8 locale reproduces that on any host.
   readonly classLocale?: string
@@ -241,10 +250,15 @@ function dispatch(input: Dispatch): Outcome {
       CI_CONCLUSION: input.ciConclusion ?? "success",
       RUN_LEGS: input.runLegs ?? "success",
       BASE_LEGS: input.baseLegs ?? "success",
-      RELEASE_CI_RUN: input.ownedStates ? "55" : "",
+      RELEASE_CI_RUN: input.ownedStates && !input.ownedDiscoverable ? "55" : "",
+      DISCOVERABLE: input.ownedDiscoverable ? "1" : "",
+      RECEIPT_RUN: input.receiptRun ?? "",
+      RECEIPT_RUN_WORKFLOW: input.receiptRunWorkflow ?? "",
       OWNED_STATES: (input.ownedStates ?? []).join(","),
       RELEASE_CI_REF:
-        input.ownedStates && !input.ownedInChild ? `release-ci/${(input.pin ?? "").toLowerCase()}-1-1` : "",
+        input.ownedStates && !input.ownedInChild && !input.ownedDiscoverable
+          ? `release-ci/${(input.pin ?? "").toLowerCase()}-1-1`
+          : "",
       OWNED_BRANCH: input.ownedBranch ?? "",
       OWNED_ACTOR: input.ownedActor ?? "",
       OWNED_WORKFLOW: input.ownedWorkflow ?? "",
@@ -373,7 +387,9 @@ describe("#given a pinned release", () => {
       ["accepted", {}],
       ["refused for a foreign branch", { ownedBranch: "release-ci/elsewhere" }],
       ["refused when the ref names no publish.yml attempt", { parentWorkflow: "99" }],
-      ["refused when a person dispatched the child", { triggeringActor: "maint" }],
+      ["accepted when a person reran or dispatched the child (#15454)", { triggeringActor: "maint" }],
+      ["accepted when a later attempt that reused the run recorded the receipt (#15454)", { receiptRun: "2" }],
+      ["refused when the receipt's run is not a publish.yml release", { receiptRun: "2", receiptRunWorkflow: "99" }],
       ["refused for another workflow's run", { ownedWorkflow: "99" }],
       ["refused when the parent recorded no receipt", { parentReceipt: "" }],
       ["refused when the parent's receipt names another CI run", { parentReceipt: "release-ci-receipt-x-y-56" }],
@@ -391,7 +407,7 @@ describe("#given a pinned release", () => {
           triggeringActor: "github-actions[bot]",
           ...change,
         })
-        if (name === "accepted") {
+        if (name.startsWith("accepted")) {
           expect(result.status, result.output).toBe(0)
           expect(result.output).toContain(`CI workflow run 55 ran and passed required validation for ${fixture.sha.B}.`)
         } else {
@@ -400,6 +416,37 @@ describe("#given a pinned release", () => {
         }
       },
     )
+  })
+
+  describe("#given a tagged child dispatched without the parent's run id (#15454)", () => {
+    test.each([
+      ["accepted", {}],
+      ["refused when that run concluded red", { ownedStates: ["completed:failure"] }],
+      [
+        "refused when its ref names another source",
+        { ownedBranch: "release-ci/0123456789abcdef0123456789abcdef01234567-1-1" },
+      ],
+      ["refused when a person dispatched that run", { ownedActor: "maint" }],
+      ["refused when its ref names no publish.yml attempt", { parentWorkflow: "99" }],
+      ["refused when no release recorded a receipt for it", { parentReceipt: "" }],
+    ] as const)("#when the source's finished release-ci run is the only green CI #then it is %s", (name, change) => {
+      const result = dispatch({
+        pin: fixture.sha.B,
+        prepared: fixture.sha.T,
+        pushConclusion: "failure",
+        ownedDiscoverable: true,
+        ownedStates: ["completed:success"],
+        triggeringActor: "maint",
+        ...change,
+      })
+      if (name === "accepted") {
+        expect(result.status, result.output).toBe(0)
+        expect(result.output).toContain(`CI workflow run 55 ran and passed required validation for ${fixture.sha.B}.`)
+      } else {
+        expect(result.status).not.toBe(0)
+        expect(result.output).not.toContain("ran and passed required validation")
+      }
+    })
   })
 
   test("#when only non-push CI is green #then neither dispatch can proceed", () => {
