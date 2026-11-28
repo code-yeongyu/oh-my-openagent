@@ -1287,7 +1287,13 @@ jobs:
 
   verify-exact-pinned-stamp:
     needs: [prepare-release-state, release-metadata]
-    if: inputs.source_sha != ''
+    # always(): pin-ci never runs in a tagged child, and without a status function that skip upstream would skip this
+    # job, then tag-prepared-source and every publisher (run 46188516505). Its own needs decide instead.
+    if: >-
+      always() &&
+      inputs.source_sha != '' &&
+      needs.prepare-release-state.result == 'success' &&
+      needs.release-metadata.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

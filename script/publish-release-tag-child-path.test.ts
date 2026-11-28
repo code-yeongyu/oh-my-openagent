@@ -306,6 +306,24 @@ describe("publish.yml child path release tag", () => {
     }
   })
 
+  // GitHub runs a job whose `if` has no status function only when every job it waits for, directly or not, succeeded:
+  // one skipped job anywhere upstream skips it. pin-ci never runs in a tagged child, so any job on the child's publish
+  // path below it must say how it treats that skip, or the child skips the tag job and publishes nothing (run
+  // 46188516505: verify-exact-pinned-stamp, the tag job and every publisher skipped, and the run reported success).
+  test("#given a tagged child, where pin-ci never runs #then no job on its publish path is skipped because of that", () => {
+    expect(workflow.jobs["pin-ci"]?.if).toContain("inputs.prepared_release_sha == ''")
+    const { publishers } = publishersOf(workflow)
+    const childPath = new Set([TAG_JOB, ...upstreamOf(workflow, TAG_JOB)])
+    for (const publisher of publishers.filter((name) => upstreamOf(workflow, name).has(TAG_JOB))) {
+      childPath.add(publisher)
+      for (const job of upstreamOf(workflow, publisher)) childPath.add(job)
+    }
+    const exposed = [...childPath]
+      .filter((name) => name !== "pin-ci" && upstreamOf(workflow, name).has("pin-ci"))
+      .filter((name) => !/(?:always|success|failure|cancelled)\(\)/.test(workflow.jobs[name]?.if ?? ""))
+    expect(exposed).toEqual([])
+  })
+
   test.each(Object.keys(PRE_TAG_WRITERS))(
     "#given the pre-tag writer %s #then its guard keeps every write off the child run",
     (name) => {
