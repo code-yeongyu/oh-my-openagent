@@ -197,6 +197,7 @@ export type EnqueueRequest = {
   /** The highest hop an input of the sender's run arrived with from another device (no row here); the chain continues from it (K8). */
   readonly inbound_hop?: number
   readonly authority?: DeliveryAuthority
+  readonly notice?: string
   readonly claimed_root_id: string | null
   readonly origin: EnvelopeOrigin
   readonly actor: string

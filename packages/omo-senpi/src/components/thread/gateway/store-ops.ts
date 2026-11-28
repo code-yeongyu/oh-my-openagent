@@ -830,6 +830,7 @@ export async function enqueue(
         hop: placement.hop,
         delivery_id: request.delivery_id,
         ...(request.authority === undefined ? {} : { authority: request.authority }),
+        ...(request.notice === undefined ? {} : { notice: request.notice }),
       },
       body: request.body,
       bytes,

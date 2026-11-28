@@ -11,8 +11,12 @@ import { deliveryNoticeOf } from "./gateway/provenance"
 export type OutsideSend = { readonly delivery_id: string; readonly child: string; readonly destination: string }
 
 export type NoticeSend = (notice: {
+  /** The session the notice is sent as: the one whose engine walks (the child that sent, or the session it reached). */
+  readonly from: string
   readonly target: string
   readonly device: string
+  /** The address the send takes: `target` itself on this device, `<device>/<target>` on another. */
+  readonly address: string
   readonly text: string
   readonly idempotency_key: string
   readonly notice: string
@@ -37,8 +41,10 @@ async function walk(deps: SubsessionNoticeDeps, from: string, noticeId: string, 
     if (!(await deps.store.markNoticeSeen({ durable_id: opener.creator_durable_id, notice_id: noticeId }))) return
     const device = opener.creator_device ?? here
     await deps.send({
+      from,
       target: opener.creator_durable_id,
       device,
+      address: device === here ? opener.creator_durable_id : `${device}/${opener.creator_durable_id}`,
       text,
       idempotency_key: `subsession-notice:${noticeId}`,
       notice: noticeId,

@@ -40,9 +40,11 @@ test("#given root, lead and child on this device #when child makes an outside se
   await store.recordThreadCreation({ creator_durable_id: "root", created_durable_id: "lead", creator_device: "dev-a" })
   await store.recordThreadCreation({ creator_durable_id: "lead", created_durable_id: "child", creator_device: "dev-a" })
   await originateSubsessionNotice(deps, OUTSIDE)
-  expect(sent.map((notice) => [notice.target, notice.device, notice.idempotency_key, notice.notice])).toEqual([
-    ["lead", "dev-a", "subsession-notice:dlv-1", "dlv-1"],
-    ["root", "dev-a", "subsession-notice:dlv-1", "dlv-1"],
+  expect(
+    sent.map((notice) => [notice.from, notice.target, notice.device, notice.idempotency_key, notice.notice]),
+  ).toEqual([
+    ["child", "lead", "dev-a", "subsession-notice:dlv-1", "dlv-1"],
+    ["child", "root", "dev-a", "subsession-notice:dlv-1", "dlv-1"],
   ])
   expect(sent[0]?.text).toBe(sent[1]?.text)
   for (const value of ["child", "chat:C123", "dlv-1"]) expect(sent[0]?.text).toContain(value)
