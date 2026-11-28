@@ -1,0 +1,3 @@
+### Added
+
+- A built-in `omo` skill for omo's own configuration. In a session it answers which model each category and agent uses and why, which layer wins, why a session switched to another model, and what the compaction and model-fallback settings do. It checks every routing or engine-settings change against the configuration rules, writes only after you say yes, hands you a receipt, and undoes the change from that receipt. It works only through the omo SDK's allowlist (model routing and the typed compaction and retry settings), never opens a configuration file itself, and tells you which keys you change by hand. For another device or every machine it points to the `omo-relay` skill.

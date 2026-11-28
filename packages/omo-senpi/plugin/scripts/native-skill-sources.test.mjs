@@ -19,6 +19,7 @@ describe("createNativeSkillSources", () => {
     "hyperplan",
     "init-deep",
     "mass-ulw",
+    "omo",
     "omo-relay",
     "onboarding",
     "ultrawork",
