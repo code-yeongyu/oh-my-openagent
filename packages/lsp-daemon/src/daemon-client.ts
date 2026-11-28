@@ -6,6 +6,7 @@ import { type LspRequestContext, parseLspRequestContext } from "@oh-my-opencode/
 import type { ToolExecutionResult } from "@oh-my-opencode/lsp-core/tools";
 import { isPlainRecord } from "@oh-my-opencode/mcp-stdio-core/record";
 
+import { isCallerScoped, registerDaemonCaller } from "./caller-scope.js";
 import { daemonFailureResult } from "./daemon-failure-result.js";
 import {
 	DaemonAuthenticationRejectedError,
@@ -44,6 +45,7 @@ export async function callToolViaDaemon(
 ): Promise<ToolExecutionResult> {
 	const context = requireContext(options.context);
 	const paths = options.paths ?? daemonPaths();
+	if (isCallerScoped()) registerDaemonCaller(paths);
 	const ensure =
 		options.ensure ??
 		((ensurePaths: DaemonPaths, signal?: AbortSignal) =>

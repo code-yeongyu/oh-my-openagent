@@ -2,6 +2,7 @@ import { chmodSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 
 import { disposeDefaultLspManager, getLspManager } from "@oh-my-opencode/lsp-core/lsp/manager";
+import { countLiveCallers } from "./caller-scope.js";
 import { pingDaemon } from "./ensure-daemon.js";
 import { setPrivateFileMode } from "./ipc-protocol.js";
 import {
@@ -26,6 +27,9 @@ export interface DaemonServerOptions {
 	idleShutdownMs?: number;
 	idleCheckIntervalMs?: number;
 	onIdleShutdown?: () => void;
+	/** #15470: end once no registered caller is alive (see caller-scope.ts), whatever language servers still run. */
+	callerScoped?: boolean;
+	isCallerAlive?: (pid: number) => boolean;
 }
 
 export interface DaemonServerHandle {
@@ -100,6 +104,15 @@ export async function startDaemonServer(
 
 	const idleTimer = setInterval(() => {
 		if (connections.size > 0) return;
+		if (options.callerScoped === true) {
+			if (countLiveCallers(paths, options.isCallerAlive) > 0) return;
+			if (options.onIdleShutdown) {
+				options.onIdleShutdown();
+				return;
+			}
+			void close().then(() => process.exit(0));
+			return;
+		}
 		if (getLspManager().clientCount() > 0) {
 			touch();
 			return;

@@ -4,6 +4,8 @@ import { isAbsolute } from "node:path";
 export const OMO_LSP_DAEMON_DIR = "OMO_LSP_DAEMON_DIR";
 export const OMO_LSP_DAEMON_CLI = "OMO_LSP_DAEMON_CLI";
 export const OMO_LSP_DAEMON_VERSION = "OMO_LSP_DAEMON_VERSION";
+/** #15470: "1" makes the daemon its callers' own: it ends once no registered caller process is alive. */
+export const OMO_LSP_DAEMON_CALLER_SCOPED = "OMO_LSP_DAEMON_CALLER_SCOPED";
 
 const DAEMON_VERSION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/;
 
