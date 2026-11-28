@@ -2,10 +2,9 @@ import { describe, expect, test } from "bun:test"
 import { type Baseline, baselineProblems, PIN_PATH, sha256 } from "./baseline"
 import type { EffectEvidence } from "./conformance"
 import { candidateDigest, type GateInput, gateReport, renderReport } from "./gate"
-import { HEAD, input, original, rows, text, unresolved } from "./gate-fixture"
+import { HEAD, input, liveGolden, original, rows, text, unresolved } from "./gate-fixture"
 import { presentationInput, train12 } from "./presentation-fixture"
 import type { Row } from "./schema"
-import type { Outcome } from "./scenario-run"
 import { SCENARIOS } from "./scenarios"
 import { readDeclaredVersions } from "./version-mask"
 import { verifyReview } from "./verify-review"
@@ -138,10 +137,9 @@ describe("negative controls: the changed-capability gate (7.6)", () => {
   // per such tier, the same assertion each (security review of the merge of #15208).
   const versionMasked = (): GateInput => {
     const id = "native-version"
-    const committed = JSON.parse(text("script/sdk-parity/goldens.json")) as Record<string, Outcome>
-    const before = committed[id] ?? {}
     const declared = readDeclaredVersions(".")
     if (declared === undefined) throw new Error("the repository has no native package manifest")
+    const before = liveGolden(id, declared)
     const after = { ...before, stdout: `${before["stdout"]}`.split(declared.engine).join("2099.1.2") }
     return input({
       scenarios: SCENARIOS.filter((scenario) => scenario.id === id),
