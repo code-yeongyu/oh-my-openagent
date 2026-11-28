@@ -5,7 +5,8 @@ import { conformanceProblems, type EffectEvidence } from "./conformance"
 import { runEffectScenarios, type ScenarioRun } from "./conformance-run"
 import { expectationProblems, type ObservedCall, portProblems, type TableScenario } from "./expectation"
 import { built, builtRows, CONTEXT, open, pair, run, scenario } from "./conformance-fixture"
-import { gateReport, goldenProblems } from "./gate"
+import { gateReport } from "./gate"
+import { goldenProblems } from "./golden-check"
 import { input, original, rows, text, unresolved } from "./gate-fixture"
 
 // Negative controls of design 7.2, 7.3 and 7.6 for what builds a row (reviews 6061267823 H1/H3, 6061624223 H1, amendment
@@ -14,7 +15,7 @@ import { input, original, rows, text, unresolved } from "./gate-fixture"
 
 describe("negative controls: goldens, evidence and the first closure (7.6)", () => {
   test("#given a stored golden edited with the behaviour unchanged #then it differs from the live outcome", () => {
-    expect(goldenProblems({ s1: { exit: 3 } }, { s1: { exit: 2 } })).toEqual([
+    expect(goldenProblems({ s1: { exit: 3 } }, { s1: { exit: 2 } }, undefined)).toEqual([
       "goldens.json s1 differs from the scenario's live outcome; regenerate with bun script/sdk-parity/scenario-run.ts --out script/sdk-parity/goldens.json",
     ])
   })
