@@ -59,6 +59,7 @@ describe("#given a newly scaffolded TypeScript project", () => {
     const tsconfig = await Bun.file(join(project, "tsconfig.json")).json()
     expect(tsconfig.include).toEqual(["src/**/*.ts", "src/**/*.tsx"])
     expect(tsconfig.compilerOptions.jsx).toBe("react-jsx")
+    expect(tsconfig.compilerOptions.jsxImportSource).toBe("hono/jsx")
   })
 
   test("#when visiting copy offline #then the generated plugin reports em dashes", async () => {
@@ -101,6 +102,7 @@ describe("#given a newly scaffolded TypeScript project", () => {
       expect(clean.code).toBe(0)
       const formatted = await run([process.execPath, "run", "fmt:check"])
       expect(formatted.code).toBe(0)
+      writeFileSync(join(project, "src/view.tsx"), "export const view = <p>Hello</p>\n")
       const typed = await run([process.execPath, "run", "typecheck"])
       expect(typed.code).toBe(0)
       writeFileSync(join(project, "src/copy.ts"), 'export const copy = "Hello\\u2014world"\n')
