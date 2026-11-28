@@ -111,6 +111,9 @@ async function runGitCommand(
   }
 }
 
+const OWNER_ONLY_EXEC = 'umask 077 && exec "$0" "$@"'
+const SHELL_COMMAND_NOT_FOUND = 127
+
 function spawnGitCommand(
   executable: string,
   argv: readonly string[],
@@ -124,7 +127,11 @@ function spawnGitCommand(
     // git.exe is a console-subsystem binary: without windowsHide every memory auto-commit and
     // sync allocates a fresh console window that Windows foregrounds, stealing the user's focus
     // (#8501). Inert on posix, load-bearing on win32 - do not drop it.
-    const child = spawn(executable, [...argv], {
+    // omo#15455 (S22): git creates objects, refs, the index and checked-out files under the process umask, so a
+    // memory store would be readable by others under the usual 022. On POSIX git runs under umask 077 through a
+    // shell that execs it in place (same pid, same signals); win32 has no such modes.
+    const ownerOnly = process.platform !== "win32"
+    const child = spawn(ownerOnly ? "/bin/sh" : executable, ownerOnly ? ["-c", OWNER_ONLY_EXEC, executable, ...argv] : [...argv], {
       cwd: options.cwd,
       env: environment,
       shell: false,
@@ -206,6 +213,12 @@ function spawnGitCommand(
         return
       }
       const stdoutBytes = Buffer.concat(stdout)
+      if (ownerOnly && code === SHELL_COMMAND_NOT_FOUND && stdoutBytes.length === 0) {
+        const missing: NodeJS.ErrnoException = new Error(`spawn ${executable} ENOENT`)
+        missing.code = "ENOENT"
+        reject(new GitNotFoundError({ cause: missing }))
+        return
+      }
       resolve({
         code: code ?? 1,
         stdout: stdoutBytes.toString("utf8"),
