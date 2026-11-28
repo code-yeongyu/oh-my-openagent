@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "0124586099bf514a056fb484417f7f2fef572f440741141afaca9dbcaaab2050",
+  "workflowSha256": "58ec838d8db17e702f30d749631168ee085f86ef1f7fd9758cec2c613f171592",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -201,6 +201,7 @@
       "Type check",
       "Lint",
       "Lint ratchet",
+      "Raw TLS client guard",
       "Dead-code check (knip)",
       "Write job summary"
     ],
