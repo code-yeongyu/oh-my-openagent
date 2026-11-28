@@ -3,11 +3,12 @@ import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { SENPI_LOADER_ALIASES } from "../plugin/scripts/build-extension.mjs"
+import { type buildExtension, SENPI_LOADER_ALIASES } from "../plugin/scripts/build-extension.mjs"
 import { BUILD_HOOK_OUTER_BOUND_MS, createBuildFixture } from "../plugin/scripts/build-extension.test-support.mjs"
 
 // The same build the build-extension tests read, made once per test process (#15460).
 const fixture = createBuildFixture()
+type SharedBuild = Awaited<ReturnType<typeof buildExtension>> & { readonly telemetryRecoveryOutputPath: string }
 
 const packageRoot = fileURLToPath(new URL("..", import.meta.url))
 const builtExtensionPath = join(packageRoot, "plugin", "extensions", "omo.js")
@@ -65,7 +66,7 @@ describe("omo-senpi bundle purity", () => {
         expect(imports.length).toBeGreaterThan(0)
         expect(imports.filter((specifier) => !specifier.startsWith("node:"))).toEqual([])
       }
-      const built = await fixture.sharedOutputs()
+      const built: SharedBuild = await fixture.sharedOutputs()
       const { toolkitSdkInputs } = built
       expect(toolkitSdkInputs.length).toBeGreaterThan(0)
       expect(toolkitSdkInputs.filter((input) => input.replaceAll("\\\\", "/").includes("node_modules/"))).toEqual([])
