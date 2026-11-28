@@ -1,5 +1,5 @@
 import type { GatewayStore } from "./gateway/store"
-import { deliveryNoticeOf } from "./gateway/provenance"
+import { deliveryBodyOf, deliveryNoticeOf } from "./gateway/provenance"
 
 /**
  * A child session's outside send told up its chain of openers (#15221 row 25), hop by hop. A device walks the openers
@@ -60,13 +60,17 @@ export async function originateSubsessionNotice(deps: SubsessionNoticeDeps, outs
   await walk(deps, outside.child, outside.delivery_id, subsessionNoticeText(outside))
 }
 
-/** A delivery `receiver` was given: when its header carries a notice this session has not passed on, it goes on up. */
+/**
+ * A delivery admitted into `receiver` (senpi `external_message_admitted`, the text the model reads): when its header
+ * carries a notice this session has not passed on, the same notice goes on up.
+ */
 export async function forwardReceivedNotice(
   deps: SubsessionNoticeDeps,
-  received: { readonly receiver: string; readonly text: string; readonly body: string },
+  received: { readonly receiver: string; readonly text: string },
 ): Promise<void> {
   const noticeId = deliveryNoticeOf(received.text)
-  if (noticeId === undefined) return
+  const body = deliveryBodyOf(received.text)
+  if (noticeId === undefined || body === undefined) return
   if (!(await deps.store.markNoticeSeen({ durable_id: received.receiver, notice_id: noticeId }))) return
-  await walk(deps, received.receiver, noticeId, received.body)
+  await walk(deps, received.receiver, noticeId, body)
 }

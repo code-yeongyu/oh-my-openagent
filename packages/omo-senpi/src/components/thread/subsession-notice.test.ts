@@ -82,7 +82,7 @@ test("#given two devices #when the notice arrives on the opener's device #then t
       notice: arriving.notice,
     },
   })
-  await forwardReceivedNotice(b.deps, { receiver: "lead", text, body: arriving.text })
+  await forwardReceivedNotice(b.deps, { receiver: "lead", text })
   expect(b.sent.map((notice) => [notice.target, notice.idempotency_key, notice.notice, notice.text])).toEqual([
     ["root", "subsession-notice:dlv-1", "dlv-1", arriving.text],
   ])
@@ -107,7 +107,7 @@ test("#given a received notice #when the same delivery's notice arrives at the s
       notice: "dlv-1",
     },
   })
-  const received = { receiver: "lead", text, body: "Sub-session notice: thread child sent delivery dlv-1 to chat:C123." }
+  const received = { receiver: "lead", text }
   await forwardReceivedNotice(deps, received)
   await forwardReceivedNotice(deps, received)
   expect(sent.map((notice) => notice.target)).toEqual(["root"])
@@ -124,7 +124,7 @@ test("#given openers that form a cycle on this device #when a notice starts in i
 
 test("#given an ordinary delivery or a thread with no opener #when handled #then nothing is sent", async () => {
   const { sent, deps } = device("dev-a")
-  await forwardReceivedNotice(deps, { receiver: "lead", text: "From w / p [OMO_GATEWAY v=1 hop=1]\nx\n\"hi\"", body: "hi" })
+  await forwardReceivedNotice(deps, { receiver: "lead", text: "From w / p [OMO_GATEWAY v=1 hop=1]\nx\n\"hi\"" })
   await originateSubsessionNotice(deps, { ...OUTSIDE, child: "orphan" })
   expect(sent).toEqual([])
 })

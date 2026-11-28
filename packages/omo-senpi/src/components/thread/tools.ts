@@ -875,7 +875,7 @@ export function registerThreadTools(
   pi: ExtensionToolHost,
   options: ThreadToolSurfaceOptions,
   log: (line: string) => void = () => undefined,
-): { readonly sendAs: ThreadSendAs; readonly dispose: () => void } {
+): { readonly sendAs: ThreadSendAs; readonly notices: SubsessionNoticeDeps; readonly dispose: () => void } {
   const built = buildThreadTools(options)
   // Thread tools run on the loop side of a split session (engine `ToolDefinition.runs`).
   for (const tool of built.tools) pi.registerTool({ ...tool, runs: "brain" })
@@ -884,7 +884,7 @@ export function registerThreadTools(
     registerExtensionTools(host, options, log, built.notices)
     installMonitorTargetResolution(host, createMonitorTargetResolver(options), options.callerSessionId)
   }
-  return { sendAs: built.sendAs, dispose: built.dispose }
+  return { sendAs: built.sendAs, notices: built.notices, dispose: built.dispose }
 }
 
 type ConsumedSender = { readonly session_id: string; readonly device?: string }
