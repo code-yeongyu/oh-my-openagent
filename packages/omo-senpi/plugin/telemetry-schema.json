@@ -3123,6 +3123,7 @@
           "init-deep",
           "lsp-setup",
           "mass-ulw",
+          "omo",
           "omo-relay",
           "onboarding",
           "programming",
@@ -3950,5 +3951,5 @@
       }
     }
   },
-  "sha256": "155c525648b8d4628308237b1191abe600896599502bc01c95eab0f3ab638191"
+  "sha256": "1d49c19a573ca06c690db4057102e0128bd07c65ddca5efa84518da5c46a7f39"
 }
