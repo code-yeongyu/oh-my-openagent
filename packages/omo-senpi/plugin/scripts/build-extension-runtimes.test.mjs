@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, te
 import { existsSync, readFileSync } from "node:fs"
 import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
@@ -27,7 +27,8 @@ import { createBuildFixture, BUILD_HOOK_OUTER_BOUND_MS } from "./build-extension
 const fixture = createBuildFixture()
 const { perTestRoots, sharedOutputs, mutableOutputs } = fixture
 
-setDefaultTimeout(90_000)
+const TEST_BUDGET_MS = 90_000
+setDefaultTimeout(TEST_BUDGET_MS)
 
 /**
  * stderr less the one warning node 24.0.x prints when a module imports `node:sqlite` (later 24.x
@@ -49,7 +50,10 @@ function unexpectedStderr(stderr) {
 }
 
 // Runs a probe as a plain node script (`--input-type=module -e`) or as a bun process, the way an eval cell runs one.
-const runProbe = async (runtime, probe) => {
+// A probe is a child process the test waits on: it gets its own bound inside the test's budget, so a probe that never exits
+// is killed and reported with the last thing it printed instead of leaving a running child behind a test timeout.
+const PROBE_BOUND_MS = TEST_BUDGET_MS - 15_000
+const runProbe = async (runtime, probe, boundMs = PROBE_BOUND_MS) => {
   const child = spawn(runtime, runtime === "node" ? ["--input-type=module", "-e", probe] : ["-e", probe], {
     stdio: ["ignore", "pipe", "pipe"],
   })
@@ -61,8 +65,20 @@ const runProbe = async (runtime, probe) => {
   child.stderr.on("data", (chunk) => {
     stderr += chunk
   })
-  const exitCode = await new Promise((resolve) => child.once("close", resolve))
-  return { exitCode, stderr: unexpectedStderr(stderr), stdout: stdout.trim() }
+  const closed = new Promise((resolve) => child.once("close", resolve))
+  let timer
+  const exceeded = new Promise((resolve) => {
+    timer = setTimeout(() => resolve("exceeded"), boundMs)
+  })
+  const outcome = await Promise.race([closed, exceeded])
+  clearTimeout(timer)
+  if (outcome === "exceeded") {
+    child.kill("SIGKILL")
+    await closed
+    const step = stdout.trim().split("\n").at(-1) ?? ""
+    throw new Error(`probe exceeded ${boundMs} ms at step ${JSON.stringify(step)}`)
+  }
+  return { exitCode: outcome, stderr: unexpectedStderr(stderr), stdout: stdout.trim() }
 }
 // #13965: the cold builds run once as setup, bounded by their progress and CPU use, not this hook's outer bound.
 beforeAll(() => fixture.warmBuilds({ reproduction: false }), BUILD_HOOK_OUTER_BOUND_MS)
@@ -183,12 +199,22 @@ describe("shipped SDK runtimes inline a pinned set of packages", () => {
 // commit's PR body); P1b's own code on the new base is 218,319 B over train 14's runtime. Ruling (a): base bytes move the pin
 // in the merge commit only.
 // 892,630 with the thread client's refusal text reading 'omo installation' (thread/sdk-core/failures.ts +5 B; ruling (a)).
+// 902,248 at the merge of train 15's dev (with #15215 and #15217), measured: P1b's head 9d66e8d17d alone builds 893,460 B
+// (+830 B own: the root principal check, root-principal.ts, and the dispose and thread-failure fixes after 892,630); the merge
+// adds +8,788 B. By the metafile's per-input bytes (before the final minify pass, so they do not sum to the file's delta)
+// the growth is base-brought: thread/tools/row-liveness.ts, read-liveness.ts, session-error.ts,
+// thread/remote/listing-liveness.ts, senpi-task rpc-host/socket-auth.ts, memory-core locks/process-identity.ts,
+// device-service-core state-dir.ts and engine-endpoint.ts, the rest each under 700 B (per-input table in the PR body); plus
+// #15215's state-dir rule in root/shipped.ts and assembly.ts and dev's send key order (#15233) in sdk-core/send.ts. Ruling (a).
 // 896,370 with #15033 merged onto P1b's 699c480398: revision 22's matrix lines and the held cells, +3,740 B over P1b's head
 // (on a8ac23291f they were +3,742, 751,758 -> 755,500; per input, unminified: principal-matrix/threads.ts +1,596, account.ts
 // +1,452, host.ts +639, root/pending-cells.ts -481, root/held-allows.ts +659, root/authority.ts +108; ruling (a)).
 // 896,429 with held cells answering their own text and account.devices on its 4.2 line (root/held-allows.ts, root/authority.ts;
 // root/pending-cells.ts -3 entries; net +59 B; ruling (a)).
-const OMO_SDK_RUNTIME_BYTES = 896_429
+// 906,047 with #15033 merged onto P1b's merge of train 15's dev (1d56ce93d5, 902,248 B): +3,799 B, all #15033's own (per input,
+// unminified: principal-matrix/threads.ts +1,596, account.ts +1,350, host.ts +639, root/held-allows.ts +1,296,
+// root/authority.ts +262, root/pending-cells.ts -992; ruling (a)).
+const OMO_SDK_RUNTIME_BYTES = 906_047
 const DEFERRED = ["omo-sdk/contract/calls.ts", "components/thread/contracts/", "components/thread/sdk-core/index.ts"]
 
 // What ships and runs at import (design lane ruling of record): the built runtime's inputs that keep bytes in its output,
@@ -243,7 +269,7 @@ describe("the provisioned SDK root runtime's cold import (P1b decision)", () => 
   // Two-way pin (design lane ruling): deferred by P1b's design, static on dev since train 14. Red when the remote-client
   // runtime-file slice (omo#15190) defers them again, so this list is emptied and deleted, and red when any of them
   // reaches the entry by another path than train 14's devices.list.
-  test("#given the runtime entry #then the eight thread-contract modules are static by train 14's devices.list and by no other path", async () => {
+  test("#given the runtime entry #then the listed thread-contract modules are static by train 14's devices.list and by no other path", async () => {
     const { reached, entry, staticEdges } = await staticModuleSet()
     expect(STATIC_SINCE_TRAIN_14.filter((path) => !reached.includes(path))).toEqual([])
     // Every module the entry reaches by static edges when one module is taken out of the walk.
@@ -703,5 +729,32 @@ describe("omo SDK runtime", () => {
       reason: "missing-output",
       output: outputs.omoSdkOutputPath,
     })
+  })
+})
+
+describe("a probe that never exits", () => {
+  test("#given a probe that hangs after its first step #when it passes its bound #then it is reported with that step and no child survives", async () => {
+    const marker = `probe-bound-${process.pid}-${Date.now()}`
+    const probe = [`console.log("step one ${marker}")`, "setInterval(() => {}, 1000)"].join("\n")
+    // Time is the behaviour under test: the probe's own deadline is tiny, and the test waits at most a few times longer, so
+    // a probe that is never killed fails here by assertion, not by hanging until an outer timeout.
+    let stop
+    const waited = new Promise((resolve) => {
+      stop = setTimeout(() => resolve("still running after 10x its bound"), 2_000)
+    })
+    try {
+      const outcome = await Promise.race([
+        runProbe("node", probe, 200).then(
+          () => "returned",
+          (error) => error.message,
+        ),
+        waited,
+      ])
+      expect(outcome).toBe(`probe exceeded 200 ms at step "step one ${marker}"`)
+      expect(spawnSync("pgrep", ["-f", marker], { encoding: "utf8" }).stdout.trim()).toBe("")
+    } finally {
+      clearTimeout(stop)
+      spawnSync("pkill", ["-KILL", "-f", marker])
+    }
   })
 })

@@ -47,6 +47,7 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
   const shipped = shippedNamespaces({
     access,
     env,
+    envGiven: options.env !== undefined,
     cwd,
     ...(options.home === undefined ? {} : { home: options.home }),
     ...(ports.signInProcess === undefined ? {} : { signInProcess: ports.signInProcess }),
