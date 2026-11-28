@@ -175,6 +175,21 @@ function diagnosticsOf(context: ConfigContext, target: EditTarget, content: stri
   return loaded.diagnostics.filter((diagnostic) => diagnostic.path === target.path)
 }
 
+/**
+ * The diagnostics the edit adds: a kind counts only by how many more of it the edited file has than the file as it was,
+ * so an unrelated problem already in the file does not refuse an edit that leaves it as it was.
+ */
+function addedDiagnostics(before: readonly Diagnostic[], after: readonly Diagnostic[]): readonly Diagnostic[] {
+  const remaining = new Map<Diagnostic["kind"], number>()
+  for (const { kind } of before) remaining.set(kind, (remaining.get(kind) ?? 0) + 1)
+  return after.filter(({ kind }) => {
+    const left = remaining.get(kind) ?? 0
+    if (left === 0) return true
+    remaining.set(kind, left - 1)
+    return false
+  })
+}
+
 const invalidConfig = <T>(diagnostics: readonly Diagnostic[]): OmoResult<T> =>
   refused(
     "invalid_config",
@@ -215,7 +230,10 @@ function planEdit(
     if (error instanceof OmoConfigWriteError && error.operation === "parse") return invalidConfig([{ kind: "parse" }])
     throw error
   }
-  const diagnostics = diagnosticsOf(context, target, after)
+  const diagnostics = addedDiagnostics(
+    beforeText === undefined ? [] : diagnosticsOf(context, target, beforeText),
+    diagnosticsOf(context, target, after),
+  )
   if (diagnostics.length > 0) return invalidConfig(diagnostics)
   if (after === beforeText)
     return refused("unchanged", "the file already holds these values", "nothing to do; no backup or record was written")
