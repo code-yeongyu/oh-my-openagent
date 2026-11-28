@@ -43,18 +43,24 @@ async function validatedRun(parent: Parent, runId: string, path: string) {
 // The parent's commit-msg hook stands in for a concurrent writer: on its first run it takes
 // index.lock and refuses with git's own lock error, exactly where a merge has already staged.
 async function lockOnceInCommitMsg(parent: Parent): Promise<void> {
-  const hooksDir = resolve(parent.parentDir, (await git(parent.parentDir, ["rev-parse", "--git-path", "hooks"])).stdout.trim())
+  const hooksDir = resolve(
+    parent.parentDir,
+    (await git(parent.parentDir, ["rev-parse", "--git-path", "hooks"])).stdout.trim(),
+  )
   await mkdir(hooksDir, { recursive: true })
   const hook = join(hooksDir, "commit-msg")
   const sentinel = join(parent.root, "commit-msg-locked-once")
-  await writeFile(hook, [
-    "#!/bin/sh",
-    `if [ -f '${sentinel}' ]; then exit 0; fi`,
-    `touch '${sentinel}' '${parent.lockPath}'`,
-    `echo "fatal: Unable to create '${parent.lockPath}': File exists." >&2`,
-    "exit 1",
-    "",
-  ].join("\n"))
+  await writeFile(
+    hook,
+    [
+      "#!/bin/sh",
+      `if [ -f '${sentinel}' ]; then exit 0; fi`,
+      `touch '${sentinel}' '${parent.lockPath}'`,
+      `echo "fatal: Unable to create '${parent.lockPath}': File exists." >&2`,
+      "exit 1",
+      "",
+    ].join("\n"),
+  )
   chmodSync(hook, 0o755)
 }
 
@@ -69,7 +75,12 @@ async function parentState(parentDir: string) {
   }
 }
 
-function integrate(worktree: ReflectionWorktree, runId: string, validated: { tipSha: string; changedPaths: readonly string[] }, sleep: (ms: number) => Promise<void>) {
+function integrate(
+  worktree: ReflectionWorktree,
+  runId: string,
+  validated: { tipSha: string; changedPaths: readonly string[] },
+  sleep: (ms: number) => Promise<void>,
+) {
   return integrateValidatedReflection(worktree, {
     mode: "auto",
     runId,
@@ -91,7 +102,10 @@ describe("reflection integration under a held index.lock (#11993)", () => {
     await lockOnceInCommitMsg(parent)
     let waits = 0
     // The injected wait is the clock: the concurrent holder releases the lock while we wait.
-    const releaseOnWait = async () => { waits += 1; await rm(parent.lockPath, { force: true }) }
+    const releaseOnWait = async () => {
+      waits += 1
+      await rm(parent.lockPath, { force: true })
+    }
 
     const result = await integrate(worktree, "run-1", validated, releaseOnWait)
 
@@ -108,7 +122,9 @@ describe("reflection integration under a held index.lock (#11993)", () => {
     await lockOnceInCommitMsg(parent)
     let waits = 0
 
-    const failed = await integrate(first.worktree, "run-1", first.validated, async () => { waits += 1 })
+    const failed = await integrate(first.worktree, "run-1", first.validated, async () => {
+      waits += 1
+    })
 
     expect(failed.outcome).toBe("failed")
     expect(failed.detail).toContain("index.lock")
