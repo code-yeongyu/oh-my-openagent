@@ -1,12 +1,16 @@
 import { describe, expect, test } from "bun:test"
 import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import { createOmoSdk, type DeviceServiceStatusPort, type OmoSdk } from ".."
 import type { CallOptions } from "../contract"
 import { ROOT_RACED_CALLS } from "../contract/cancellation"
 import { ROOT_DISPOSED } from "./assemble"
 
-const env = { OMO_SERVICE_API_URL: "https://accounts.example.test" }
+// The env names a home of its own: a root given an env resolves its device service there, never this process's home
+// (#15214); the injected status port answers before any service is reached.
+const SANDBOX_HOME = join(tmpdir(), "omo-sdk-call-conventions-home")
+const env = { OMO_SERVICE_API_URL: "https://accounts.example.test", HOME: SANDBOX_HOME, USERPROFILE: SANDBOX_HOME }
 
 // The port answers no_answer once the signal it was handed aborts, as the real reader does when its wait is stopped.
 function signalledPort() {

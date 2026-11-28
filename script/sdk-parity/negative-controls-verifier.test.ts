@@ -65,3 +65,30 @@ describe("negative controls: the candidate verifier (7.4, 7.6, review 6061267823
     expect(headRefusal("a".repeat(40), undefined)).toBeUndefined()
   })
 })
+
+// Three classes in the review tool (security review of the merge of #15208): declared scenarios, declared rows, the rest.
+// A row changed on purpose is never covered by the author's Unchanged line, and the body's rows equal the printed ones.
+describe("negative controls: the verifier's cleared rows", () => {
+  const { unresolved: open } = input().head
+  const head = { ...input().head, unresolved: open.filter((entry) => entry.id !== "threads.locate") }
+  const rowBody = "SDK-Parity-Row-Cleared: threads.locate\n"
+  const output = renderReport(gateReport(input({ head, body: rowBody })))
+  const digest = candidateDigest(HEAD, ["threads.locate#row-cleared"])
+  const verdict = `Verdict: CLEAR at ${HEAD}\nSDK-Parity-Reviewed: ${digest}\n`
+
+  test("#given only a declared row printed #when the body also carries Unchanged #then withheld; without it accepted", () => {
+    expect(verifyReview(output, `SDK-Parity-Unchanged: yes\n${rowBody}`, verdict)).toEqual({
+      decision: "withheld",
+      reason: "the body carries SDK-Parity-Unchanged: yes, but it covers no candidate",
+    })
+    expect(verifyReview(output, rowBody, verdict).decision).toBe("accepted")
+  })
+
+  test("#given a row added to or removed from the body after the review #then the verifier withholds", () => {
+    expect(verifyReview(output, `${rowBody}SDK-Parity-Row-Cleared: threads.close\n`, verdict).decision).toBe("withheld")
+    expect(verifyReview(output, "", verdict)).toEqual({
+      decision: "withheld",
+      reason: "the body names no row cleared, the check printed threads.locate",
+    })
+  })
+})

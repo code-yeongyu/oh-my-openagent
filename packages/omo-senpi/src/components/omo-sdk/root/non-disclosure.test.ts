@@ -853,3 +853,43 @@ describe("the scan finds a canary that rides a field the answer carries", () => 
     }
   })
 })
+
+// A root given an env that names no home and no device-service state dir has no device service (#15214): devices.list and
+// deviceService.status refuse no_home before any port or socket, and that refusal carries nothing of the env it was given.
+describe("the root's no_home refusal", () => {
+  test("#given an env with canaries and no home #when the device reads run #then each answers no_home carrying no canary and touching no port", async () => {
+    const touched: string[] = []
+    const env = { OMO_SERVICE_API_URL: "https://accounts.example.test", OMO_CANARY_TOKEN: "CANARY-no-home-env" }
+    const root = assembleOmoSdk(
+      {
+        env,
+        cwd: tmpdir(),
+        agentDir: tmpdir(),
+        ports: {
+          desktopLaunch: () => false,
+          credentialStore: {
+            read: async () =>
+              ({ device: { id: "dev-1", name: "laptop" }, accessToken: "CANARY-no-home-token" }) as never,
+          },
+          deviceServiceStatus: async () => {
+            touched.push("deviceServiceStatus")
+            throw new Error("CANARY-no-home-port")
+          },
+        },
+      },
+      {},
+    )
+    try {
+      for (const answer of [await root.devices.list(), await root.deviceService.status()]) {
+        expect(answer).toMatchObject({
+          kind: "error",
+          error: { code: "device_service_unavailable", details: { code: "no_home" } },
+        })
+        expect(JSON.stringify(answer)).not.toMatch(/CANARY|\/tmp|\/home\//)
+      }
+      expect(touched).toEqual([])
+    } finally {
+      await root.dispose()
+    }
+  })
+})

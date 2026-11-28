@@ -183,7 +183,14 @@ describe("shipped SDK runtimes inline a pinned set of packages", () => {
 // commit's PR body); P1b's own code on the new base is 218,319 B over train 14's runtime. Ruling (a): base bytes move the pin
 // in the merge commit only.
 // 892,630 with the thread client's refusal text reading 'omo installation' (thread/sdk-core/failures.ts +5 B; ruling (a)).
-const OMO_SDK_RUNTIME_BYTES = 892_630
+// 902,248 at the merge of train 15's dev (with #15215 and #15217), measured: P1b's head 9d66e8d17d alone builds 893,460 B
+// (+830 B own: the root principal check, root-principal.ts, and the dispose and thread-failure fixes after 892,630); the merge
+// adds +8,788 B. By the metafile's per-input bytes (before the final minify pass, so they do not sum to the file's delta)
+// the growth is base-brought: thread/tools/row-liveness.ts, read-liveness.ts, session-error.ts,
+// thread/remote/listing-liveness.ts, senpi-task rpc-host/socket-auth.ts, memory-core locks/process-identity.ts,
+// device-service-core state-dir.ts and engine-endpoint.ts, the rest each under 700 B (per-input table in the PR body); plus
+// #15215's state-dir rule in root/shipped.ts and assembly.ts and dev's send key order (#15233) in sdk-core/send.ts. Ruling (a).
+const OMO_SDK_RUNTIME_BYTES = 902_248
 const DEFERRED = ["omo-sdk/contract/calls.ts", "components/thread/contracts/", "components/thread/sdk-core/index.ts"]
 
 // What ships and runs at import (design lane ruling of record): the built runtime's inputs that keep bytes in its output,
@@ -238,7 +245,7 @@ describe("the provisioned SDK root runtime's cold import (P1b decision)", () => 
   // Two-way pin (design lane ruling): deferred by P1b's design, static on dev since train 14. Red when the remote-client
   // runtime-file slice (omo#15190) defers them again, so this list is emptied and deleted, and red when any of them
   // reaches the entry by another path than train 14's devices.list.
-  test("#given the runtime entry #then the eight thread-contract modules are static by train 14's devices.list and by no other path", async () => {
+  test("#given the runtime entry #then the listed thread-contract modules are static by train 14's devices.list and by no other path", async () => {
     const { reached, entry, staticEdges } = await staticModuleSet()
     expect(STATIC_SINCE_TRAIN_14.filter((path) => !reached.includes(path))).toEqual([])
     // Every module the entry reaches by static edges when one module is taken out of the walk.

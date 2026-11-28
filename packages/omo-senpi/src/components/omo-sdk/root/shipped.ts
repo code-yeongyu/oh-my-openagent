@@ -3,7 +3,7 @@ import { createAccountApi, type SignInProcess } from "../account"
 import { launcherSignInProcess } from "../account/sign-in-process"
 import { createConfigApi } from "../config"
 import { homedir } from "node:os"
-import { deviceServiceStateDir } from "@oh-my-opencode/device-service-core/state-dir"
+import { deviceServiceStateDir, deviceServiceStateDirIn } from "@oh-my-opencode/device-service-core/state-dir"
 import type { CallOptions } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import { createDeviceServiceApi, type DeviceServiceApi, type DeviceServiceStatusPort } from "../device-service"
@@ -69,6 +69,8 @@ function answeredInTime<T>(read: () => Promise<T>): (input?: unknown, options?: 
 export function shippedNamespaces(options: {
   readonly access: AccountAccess
   readonly env: Env
+  /** Whether the caller gave the root an environment; one built with neither env nor home reads this process's home. */
+  readonly envGiven: boolean
   readonly cwd: string
   readonly home?: string
   readonly signInProcess?: SignInProcess
@@ -79,8 +81,13 @@ export function shippedNamespaces(options: {
     process: options.signInProcess ?? launcherSignInProcess(options.env["OMO_BIN"]),
     env: options.env,
   })
-  // The state dir rule the fleet SDK's transport picker uses (#13597): status and devices.list read the same service.
-  const stateDir = () => deviceServiceStateDir(process.platform, options.env, options.home ?? homedir())
+  // The state dir rule the fleet SDK's transport picker uses (#13597): status and devices.list read the same service. A
+  // root given an environment reaches the service that environment names (its state dir, else its home), never this
+  // process's own home; one with neither has no device service and refuses with no_home (#15214).
+  const stateDir = () =>
+    !options.envGiven && options.home === undefined
+      ? deviceServiceStateDir(process.platform, options.env, homedir())
+      : deviceServiceStateDirIn(process.platform, options.env, options.home)
   const devices = createDevicesApi(options.access, {
     stateDir,
     ...(options.remoteTimers === undefined ? {} : { timers: options.remoteTimers }),

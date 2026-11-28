@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 
-import { CANDIDATES_LINE } from "./gate"
+import { parseDeclarations } from "./declared-change"
+import { CANDIDATES_LINE, parseRowDeclarations } from "./gate"
 
 // Design 7.4 (amendment 3) with review 6061267823 H4: the candidate tier is a merge requirement carried by two people.
 // Given the check's output at the pull request's own head, the pull request body and a review verdict, the verdict is
@@ -24,7 +25,46 @@ export function verifyReview(checkOutput: string, body: string, verdict: string)
   const [, head = "", digest = "", count = "0"] = printed
   if (Number(count) === 0)
     return { decision: "accepted", reason: `no candidate at ${head.slice(0, 10)}; nothing to review` }
-  if (!UNCHANGED_LINE.test(body)) return withheld("the pull request body lacks the author's SDK-Parity-Unchanged: yes")
+  // Exempt scenarios (#15199) are printed as '<scenario>#exempt=<provider>[:<detail>]'. Those of the provider 'declared'
+  // must be exactly the body's SDK-Parity-Changed lines, kinds and arguments included; every exempt id is bound by the
+  // digest; the author's SDK-Parity-Unchanged line covers the remaining ids only.
+  const ids = (printed[4] ?? "").split(",").filter((id) => id !== "")
+  const DECLARED = "#exempt=declared:"
+  // A mark is '<scenario>#exempt=<provider>[:<detail>]' with the first '#exempt=' as its separator.
+  const printedChanged = ids
+    .filter((id) => id.slice(id.indexOf("#exempt=")).startsWith(DECLARED))
+    .map((id) => {
+      const at = id.indexOf(DECLARED)
+      return `${id.slice(0, at)} ${id.slice(at + DECLARED.length, id.lastIndexOf("@"))}`
+    })
+    .toSorted()
+  // Rows cleared here are printed as '<row>#row-cleared': a third class. The body's SDK-Parity-Row-Cleared rows, read by
+  // the gate's own parser, must be exactly the printed ones, and the author's Unchanged line never covers them.
+  const ROW = "#row-cleared"
+  const printedRows = ids
+    .filter((id) => id.endsWith(ROW))
+    .map((id) => id.slice(0, -ROW.length))
+    .toSorted()
+  // A gate-change file needs the signed review over the digest, not the author's Unchanged line.
+  const others = ids.filter((id) => !id.includes("#exempt=") && !id.endsWith(ROW) && !id.endsWith("#gate-change"))
+  const parsedRows = parseRowDeclarations(body, new Set(printedRows))
+  if (parsedRows.problems.length > 0 || JSON.stringify(parsedRows.written) !== JSON.stringify(printedRows))
+    return withheld(
+      `the body names ${parsedRows.written.length === 0 ? "no row" : parsedRows.written.join(", ")} cleared, the check printed ${printedRows.length === 0 ? "none" : printedRows.join(", ")}`,
+    )
+  const parsed = parseDeclarations(body)
+  if (parsed.problems.length > 0) return withheld(`the body's declarations do not parse: ${parsed.problems[0]}`)
+  const bodyChanged = parsed.declarations
+    .map((declaration) => [declaration.scenario, declaration.kind, ...declaration.args].join(" "))
+    .toSorted()
+  if (JSON.stringify(bodyChanged) !== JSON.stringify(printedChanged))
+    return withheld(
+      `the body declares ${bodyChanged.length === 0 ? "no scenario" : bodyChanged.join("; ")} changed, the check printed ${printedChanged.length === 0 ? "none" : printedChanged.join("; ")}`,
+    )
+  if (others.length > 0 && !UNCHANGED_LINE.test(body))
+    return withheld("the pull request body lacks the author's SDK-Parity-Unchanged: yes")
+  if (others.length === 0 && UNCHANGED_LINE.test(body))
+    return withheld("the body carries SDK-Parity-Unchanged: yes, but it covers no candidate")
   if (!CLEAR_VERDICT.test(verdict)) return withheld("the verdict is not a CLEAR")
   const reviewed = [...verdict.matchAll(REVIEWED_LINE)].map((match) => match[1])
   if (reviewed.length === 0)
@@ -40,7 +80,10 @@ export function verifyReview(checkOutput: string, body: string, verdict: string)
     )
   return {
     decision: "accepted",
-    reason: `the CLEAR at ${head.slice(0, 10)} reviewed the ${count} candidate(s) of digest ${digest}`,
+    reason:
+      printedChanged.length === 0 && printedRows.length === 0
+        ? `the CLEAR at ${head.slice(0, 10)} reviewed the ${count} candidate(s) of digest ${digest}`
+        : `the CLEAR at ${head.slice(0, 10)} reviewed ${others.length} unchanged candidate(s), ${printedChanged.length} declared change(s) and ${printedRows.length} cleared row(s) of digest ${digest}`,
   }
 }
 
