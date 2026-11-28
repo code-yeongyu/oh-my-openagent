@@ -154,19 +154,22 @@ describe("config.edit", () => {
   test.each([
     ["an unknown key beside the edit", JSON.stringify({ zz_unknown_key: 1, categories: {} }), "unknown-keys"],
     ["a file that does not parse", '{ "categories": ', "parse"],
-  ])("#given %s #when an allowlisted key is edited #then it answers invalid_config by kind and count and writes nothing", async (_label, body, kind) => {
-    sandbox = configSandbox()
-    sandbox.userConfig(body)
-    const before = sandbox.snapshot()
+  ])(
+    "#given %s #when an allowlisted key is edited #then it answers invalid_config by kind and count and writes nothing",
+    async (_label, body, kind) => {
+      sandbox = configSandbox()
+      sandbox.userConfig(body)
+      const before = sandbox.snapshot()
 
-    const error = errorOf(
-      await sandbox.config().edit({ file: "omo_user", edits: [{ path: "categories.quick.model", value: GPT_55 }] }),
-    )
+      const error = errorOf(
+        await sandbox.config().edit({ file: "omo_user", edits: [{ path: "categories.quick.model", value: GPT_55 }] }),
+      )
 
-    expect(error.code).toBe("invalid_config")
-    expect(error.details).toEqual({ diagnostics: [{ kind, count: 1 }] })
-    expect(sandbox.snapshot()).toEqual(before)
-  })
+      expect(error.code).toBe("invalid_config")
+      expect(error.details).toEqual({ diagnostics: [{ kind, count: 1 }] })
+      expect(sandbox.snapshot()).toEqual(before)
+    },
+  )
 
   test("#given an engine file with a mistyped typed setting #when another setting is edited #then it answers invalid_config and writes nothing", async () => {
     sandbox = configSandbox()

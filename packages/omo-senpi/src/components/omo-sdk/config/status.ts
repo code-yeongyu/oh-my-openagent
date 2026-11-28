@@ -36,7 +36,9 @@ export type ConfigStatus = {
   readonly engine: EngineView
 }
 
-function byKind(diagnostics: readonly OmoConfigDiagnostic[]): ConfigStatus["diagnostics"] {
+export function byKind(
+  diagnostics: readonly { readonly kind: OmoConfigDiagnostic["kind"] }[],
+): ConfigStatus["diagnostics"] {
   const counts = new Map<OmoConfigDiagnostic["kind"], number>()
   for (const { kind } of diagnostics) counts.set(kind, (counts.get(kind) ?? 0) + 1)
   return [...counts].map(([kind, count]) => ({ kind, count }))

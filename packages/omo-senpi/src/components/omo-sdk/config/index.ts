@@ -1,10 +1,16 @@
+import { launchCarriedPrivateTable } from "../../memory/desktop-sync/launchClassification"
 import { failure } from "../access"
 import { ok, type OmoResult, refused } from "../result"
+import { type EditOptions, type EditReceipt, type EditResult, editConfig } from "./edit"
 import { type EngineLocation, installedEngineVersion } from "./engine"
 import { type ConfigExplanation, explainConfig } from "./explain"
 import { type ModelSwaps, readModelSwaps, sessionFileFor } from "./model-swaps"
 import { type CheckOptions, checkPolicy, type PolicyCheck } from "./policy"
+import { type RevertResult, revertConfig } from "./revert"
 import { type ConfigStatus, configStatus } from "./status"
+
+export type { EditFile, EditOptions, EditReceipt, EditResult } from "./edit"
+export type { RevertResult } from "./revert"
 
 export type { ConfigExplanation, ConfigScope, ExplainedLayer, ExplainedValue } from "./explain"
 export type { ModelSwap, ModelSwaps } from "./model-swaps"
@@ -17,11 +23,14 @@ export type ConfigPorts = {
   readonly engineVersion?: () => string | undefined
   /** The calling session's record path or id; by default `PI_SESSION_FILE`, else `PI_SESSION_ID`. */
   readonly currentSession?: () => string | undefined
+  /** Whether the desktop app launched this engine, whose global engine settings are then the app's own store. */
+  readonly desktopLaunch?: () => boolean
 }
 
 export type ConfigContext = EngineLocation & {
   readonly engineVersion: () => string | undefined
   readonly currentSession: () => string | undefined
+  readonly desktopLaunch: () => boolean
 }
 
 /**
@@ -37,11 +46,19 @@ export type ConfigApi = {
   readonly check: (options?: CheckOptions) => Promise<OmoResult<PolicyCheck>>
   /** The model swaps a session record shows; the calling session's when `session` (a path or id) is omitted. */
   readonly modelSwaps: (options?: { readonly session?: string }) => Promise<OmoResult<ModelSwaps>>
+  /**
+   * Writes allowlisted keys to one omo or engine settings file the SDK resolves, never auth or key files: refused
+   * before any write unless the path, value, edited file and policy check all pass; otherwise a backup beside the file,
+   * an atomic write that keeps comments and untouched keys, and a receipt for `revert`.
+   */
+  readonly edit: (options: EditOptions) => Promise<OmoResult<EditResult>>
+  /** Restores the file an edit's receipt names from its backup, only while the file is still as the edit left it. */
+  readonly revert: (options: { readonly receipt: EditReceipt }) => Promise<OmoResult<RevertResult>>
 }
 
-async function guarded<T>(run: () => OmoResult<T>): Promise<OmoResult<T>> {
+async function guarded<T>(run: () => OmoResult<T> | Promise<OmoResult<T>>): Promise<OmoResult<T>> {
   try {
-    return run()
+    return await run()
   } catch (error) {
     return failure(error)
   }
@@ -60,6 +77,7 @@ export function createConfigApi(options: {
     currentSession:
       options.ports?.currentSession ??
       (() => env["PI_SESSION_FILE"]?.trim() || env["PI_SESSION_ID"]?.trim() || undefined),
+    desktopLaunch: options.ports?.desktopLaunch ?? launchCarriedPrivateTable,
   }
   return {
     status: () => guarded(() => ok(configStatus(context))),
@@ -76,5 +94,7 @@ export function createConfigApi(options: {
             )
           : ok(readModelSwaps(file))
       }),
+    edit: (editOptions) => guarded(() => editConfig(context, editOptions)),
+    revert: (revertOptions) => guarded(() => revertConfig(context, revertOptions?.receipt)),
   }
 }
