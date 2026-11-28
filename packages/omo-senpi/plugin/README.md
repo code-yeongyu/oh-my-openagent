@@ -4,7 +4,7 @@
 
 ## Shipped skills
 
-The plugin ships 28 skills by default:
+The plugin ships 29 skills by default:
 
 - `ast-grep` — structural code search and rewrites
 - `browser` — drive a real browser from the js eval kernel: signed-in sites, forms, screenshots, web QA
@@ -20,6 +20,7 @@ The plugin ships 28 skills by default:
 - `init-deep` — deep project initialization and scaffold setup
 - `lsp-setup` — Language Server configuration and troubleshooting
 - `mass-ulw` — dependency-ordered child work through the native workflow tool, plus saved graphs re-run by name
+- `omo` — read, explain and safely edit omo's configuration: model routing, fallback and compaction
 - `omo-relay` — work on the account's other machines and threads, one at a time or all at once
 - `onboarding` — guide a first-time omo user through setup and the core workflow
 - `programming` — type-strict, modern-stack programming guidance

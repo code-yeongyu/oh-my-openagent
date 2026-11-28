@@ -44,6 +44,10 @@ export function createNativeSkillSources(repoRoot) {
       source: join(nativeSkillsRoot, "mass-ulw"),
     },
     {
+      name: "omo",
+      source: join(nativeSkillsRoot, "omo"),
+    },
+    {
       name: "omo-relay",
       source: join(nativeSkillsRoot, "omo-relay"),
     },

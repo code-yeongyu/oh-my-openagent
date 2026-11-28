@@ -1,6 +1,6 @@
 # skills
 
-Native Senpi skills authored directly against the Senpi tool surface (not ported from Codex or the shared pool). `plugin/scripts/sync-skills.mjs` ships the native registry verbatim; shared-pool skills (ulw-execute, git, ...) get senpi overlays at sync time. Earned by score: 11 skill dirs with their own authoring contract.
+Native Senpi skills authored directly against the Senpi tool surface (not ported from Codex or the shared pool). `plugin/scripts/sync-skills.mjs` ships the native registry verbatim; shared-pool skills (ulw-execute, git, ...) get senpi overlays at sync time. Earned by score: 12 skill dirs with their own authoring contract.
 
 ## WHERE TO LOOK
 
@@ -15,6 +15,7 @@ Native Senpi skills authored directly against the Senpi tool surface (not ported
 | `init-deep/` | Hierarchical AGENTS.md generation via a size-formula dag map-reduce (quick scanners -> high writers, ALWAYS-REDUCE); senpi-local override shadowing the shared-pool copy. |
 | `onboarding/` | First-run onboarding; `qa-validator.sh` pins the skill contract (front matter `name: onboarding`), `qa-savings-fixture.sh` expects `qa-savings-fixture: OK`. |
 | `visualize/` | Builds a self-contained HTML page to show inline in a thread (`show_html_page`, previewed with the OmO desktop's `desktop_html_preview`): a short router to `data-scientist` (figures, traceable query) and `frontend` (design), plus the inline-page constraints (no network, host theme tokens, scripts-off render, render-and-look in both themes at 390 px and the reply width). |
+| `omo/` | omo's own configuration from a js eval cell through the shipped omo SDK (`OMO_SDK_ROOT`): status, explain, the policy check, model swaps, edit with a receipt, revert. Typed helpers in `scripts/sdk/` (strict TypeScript, a port over the config API held to the SDK type by `src/components/omo-sdk/skill-port.conformance.test.ts`; `reviewedEdit` checks, then edits); `references/` teach only the SDK's allowlist (routing keys of builtin categories and agents, typed `engine:` compaction and retry settings), never a file path or a file tool. |
 | `omo-relay/` | Work on the account's other devices from a js eval cell: typed helpers in `scripts/sdk/` (strict TypeScript, ports over the shipped fleet client and the thread tools) run one operation on every machine, chosen machines or several threads and answer one outcome per target; `references/` hold the observed machine calls, the parallel shapes and the error codes. |
 | `give-me-tips/` | Explains any senpi tip in depth (`Tip:` lines incl. the Fable-5-refusal fallback tip and the kibitzer `Aha moment!` recall notice); queries the product's tip list first (`omo --list-tips` on OmO Native, `senpi --list-tips` on a plain senpi install), checks what THIS user can see, verifies feature code before explaining. |
 
