@@ -1,26 +1,18 @@
 /// <reference types="bun-types" />
 
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { join } from "node:path"
 import { runSenpiInstaller, runSenpiUninstaller } from "./install-senpi"
-import { createPluginFixture } from "./install-test-fixture"
 import { localLauncherPath } from "./local-launcher"
+import { createSenpiInstallSandbox, type SenpiInstallSandbox } from "./senpi-install-sandbox"
 
-const repoRoot = resolve(import.meta.dir, "../../../..")
-const tempDirs: string[] = []
+const sandboxes: SenpiInstallSandbox[] = []
 
-async function makeTempDir(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), prefix))
-  tempDirs.push(dir)
-  return dir
-}
-
-async function makePluginFixture(): Promise<string> {
-  const pluginPath = await createPluginFixture()
-  tempDirs.push(pluginPath)
-  return pluginPath
+async function makeSandbox(): Promise<SenpiInstallSandbox> {
+  const sandbox = await createSenpiInstallSandbox()
+  sandboxes.push(sandbox)
+  return sandbox
 }
 
 async function readSettings(agentDir: string): Promise<Record<string, unknown>> {
@@ -28,22 +20,17 @@ async function readSettings(agentDir: string): Promise<Record<string, unknown>> 
 }
 
 afterEach(async () => {
-  await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+  await Promise.all(sandboxes.splice(0).map((sandbox) => sandbox.dispose()))
 })
 
 describe("runSenpiInstaller local launcher", () => {
   test("#given a sandbox home #when installing #then the launcher is written under that home and reported", async () => {
     // given
-    const agentDir = await makeTempDir("omo-senpi-launcher-agent-")
-    const homeDir = await makeTempDir("omo-senpi-launcher-home-")
-    const pluginPath = await makePluginFixture()
+    const sandbox = await makeSandbox()
+    const { homeDir } = sandbox
 
     // when
-    const result = await runSenpiInstaller({
-      env: { HOME: homeDir, SENPI_CODING_AGENT_DIR: agentDir },
-      repoRoot,
-      pluginPath,
-    })
+    const result = await runSenpiInstaller(sandbox.installerOptions())
 
     // then
     expect(result.launcherPath).toBe(localLauncherPath(homeDir))
@@ -52,20 +39,17 @@ describe("runSenpiInstaller local launcher", () => {
 
   test("#given a foreign omo launcher #when installing #then the plugin is registered and the launcher is left untouched", async () => {
     // given
-    const agentDir = await makeTempDir("omo-senpi-launcher-agent-")
-    const homeDir = await makeTempDir("omo-senpi-launcher-home-")
-    const pluginPath = await makePluginFixture()
+    const sandbox = await makeSandbox()
+    const { agentDir, homeDir } = sandbox
+    const pluginPath = sandbox.pluginPath
+    if (pluginPath === undefined) throw new Error("sandbox plugin fixture missing")
     const foreignLauncher = "#!/bin/sh\necho foreign\n"
     await mkdir(join(homeDir, ".local", "bin"), { recursive: true })
     await writeFile(localLauncherPath(homeDir), foreignLauncher)
     await writeFile(join(agentDir, "settings.json"), JSON.stringify({ packages: ["keep-me"] }))
 
     // when
-    const result = await runSenpiInstaller({
-      env: { HOME: homeDir, SENPI_CODING_AGENT_DIR: agentDir },
-      repoRoot,
-      pluginPath,
-    })
+    const result = await runSenpiInstaller(sandbox.installerOptions())
 
     // then
     expect(result.launcherPath).toBeUndefined()
@@ -75,14 +59,14 @@ describe("runSenpiInstaller local launcher", () => {
 
   test("#given an installed launcher #when uninstalling #then the launcher under that home is removed", async () => {
     // given
-    const agentDir = await makeTempDir("omo-senpi-launcher-agent-")
-    const homeDir = await makeTempDir("omo-senpi-launcher-home-")
-    const pluginPath = await makePluginFixture()
-    const env = { HOME: homeDir, SENPI_CODING_AGENT_DIR: agentDir }
-    await runSenpiInstaller({ env, repoRoot, pluginPath })
+    const sandbox = await makeSandbox()
+    const { homeDir } = sandbox
+    const pluginPath = sandbox.pluginPath
+    if (pluginPath === undefined) throw new Error("sandbox plugin fixture missing")
+    await runSenpiInstaller(sandbox.installerOptions())
 
     // when
-    await runSenpiUninstaller({ env, repoRoot, pluginPath })
+    await runSenpiUninstaller(sandbox.uninstallerOptions())
 
     // then
     await expect(readFile(localLauncherPath(homeDir), "utf8")).rejects.toThrow()

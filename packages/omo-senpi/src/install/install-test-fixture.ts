@@ -26,9 +26,15 @@ const REQUIRED_SKILL_NAMES = [
 ] as const
 
 export async function createPluginFixture(
-  options: { readonly runtime?: boolean } = { runtime: true },
+  options: { readonly runtime?: boolean; readonly root?: string } = { runtime: true },
 ): Promise<string> {
-  const pluginPath = await mkdtemp(join(tmpdir(), "omo-senpi-plugin-fixture-"))
+  // A sandbox root keeps the fixture inside the same tracked tree the install tests dispose of;
+  // without one the fixture is its own temp directory, as every existing caller expects.
+  const pluginPath = await mkdtemp(
+    options.root === undefined
+      ? join(tmpdir(), "omo-senpi-plugin-fixture-")
+      : join(options.root, "plugin-fixture-"),
+  )
   await writeFixtureFile(join(pluginPath, "package.json"), JSON.stringify({ name: "@code-yeongyu/omo-senpi" }))
   await writeFixtureFile(join(pluginPath, "extensions", "omo.js"), "export default {}\n")
   await writeFixtureFile(
