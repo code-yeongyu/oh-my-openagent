@@ -456,8 +456,9 @@ test("#given the caller creates a child with thread_create #when it opens a thre
 })
 
 // #15221 row 25 (slice C), at the session boundary: an op declared outbound that commits a send tells the caller's opener,
-// once per delivery id, queued behind the opener's turn with `notice=` in the header; an undeclared op tells nobody.
-test("#given a child opened by root #when the child runs an outbound op, repeats it, and runs an undeclared op #then root gets exactly one follow-up notice for that delivery", async () => {
+// once per delivery id, queued behind the opener's turn with `notice=` in the header; an undeclared op tells nobody, and
+// neither does an outbound op whose send failed.
+test("#given a child opened by root #when the child runs an outbound op, repeats it, runs an undeclared op and a failing outbound op #then root gets exactly one follow-up notice, for the committed send", async () => {
   const root = { ...caller, sessionId: "route-root", durableSessionId: "dur-root", name: "root" }
   const child = { ...caller, sessionId: "route-child", durableSessionId: "dur-child", name: "child" }
   const agentDir = tempDir("extension-tools-notice-")
@@ -476,6 +477,7 @@ test("#given a child opened by root #when the child runs an outbound op, repeats
       sessionCallable: [
         { op: "postMessage", toolName: "post", description: "Post to a chat.", parameters, outbound: true },
         { op: "logOnly", toolName: "log", description: "Post and report it yourself.", parameters },
+        { op: "failedPost", toolName: "fail", description: "A post the chat refuses.", parameters, outbound: true },
       ],
     }),
   ).toMatchObject({ kind: "ok" })
@@ -493,7 +495,7 @@ test("#given a child opened by root #when the child runs an outbound op, repeats
     },
     (line) => logs.push(line),
   )
-  await host.start("ext_ob_log")
+  await host.start("ext_ob_fail")
   const run = async (name: string, deliveryId: string) => {
     const tool = host.tools.get(name) as unknown as AnyTool | undefined
     if (tool === undefined) throw new Error(`${name} was not registered at session_start`)
@@ -504,6 +506,7 @@ test("#given a child opened by root #when the child runs an outbound op, repeats
   expect(await run("ext_ob_post", "dlv-1")).toMatchObject({ kind: "ok" })
   expect(await run("ext_ob_post", "dlv-1")).toMatchObject({ kind: "ok" })
   expect(await run("ext_ob_log", "dlv-2")).toMatchObject({ kind: "ok" })
+  expect((await run("ext_ob_fail", "dlv-3")).kind).not.toBe("ok")
   expect(logs).toEqual([])
   const db = new Database(gatewayDatabasePath(agentDir), { readonly: true })
   try {

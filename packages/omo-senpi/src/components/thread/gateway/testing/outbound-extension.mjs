@@ -8,4 +8,9 @@ export function postMessage(tx, args) {
 
 export const logOnly = postMessage
 
+/** A send the chat refused: the op throws, so nothing commits and no notice may go. */
+export function failedPost() {
+  throw new Error("the chat refused the post")
+}
+
 export const migrations = [["CREATE TABLE ob_posts (id INTEGER PRIMARY KEY, delivery_id TEXT NOT NULL, channel TEXT NOT NULL)"]]
