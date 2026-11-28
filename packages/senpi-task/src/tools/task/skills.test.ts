@@ -237,8 +237,8 @@ describe("createFsSkillLoader without home skills", () => {
     )
 
     // then
-    expect(withHome.resolved.sort()).toEqual(["agent-skill", "home-skill", "workspace-skill"])
-    expect(withoutHome.resolved.sort()).toEqual(["agent-skill", "workspace-skill"])
+    expect([...withHome.resolved].sort()).toEqual(["agent-skill", "home-skill", "workspace-skill"])
+    expect([...withoutHome.resolved].sort()).toEqual(["agent-skill", "workspace-skill"])
     expect(withoutHome.missing).toEqual(["home-skill"])
   })
 })
