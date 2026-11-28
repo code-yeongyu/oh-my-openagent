@@ -179,7 +179,7 @@ function diagnosticsOf(context: ConfigContext, target: EditTarget, content: stri
  * The diagnostics the edit adds: a kind counts only by how many more of it the edited file has than the file as it was,
  * so an unrelated problem already in the file does not refuse an edit that leaves it as it was.
  */
-function addedDiagnostics(before: readonly Diagnostic[], after: readonly Diagnostic[]): readonly Diagnostic[] {
+export function addedDiagnostics(before: readonly Diagnostic[], after: readonly Diagnostic[]): readonly Diagnostic[] {
   const remaining = new Map<Diagnostic["kind"], number>()
   for (const { kind } of before) remaining.set(kind, (remaining.get(kind) ?? 0) + 1)
   return after.filter(({ kind }) => {

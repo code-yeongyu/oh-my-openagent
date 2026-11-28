@@ -1,3 +1,4 @@
+import { addedDiagnostics } from "./edit"
 import { afterEach, describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import {
@@ -163,6 +164,15 @@ describe("config.edit", () => {
     expect(error.code).toBe("invalid_config")
     expect(error.details).toEqual({ diagnostics: [{ kind: "parse", count: 1 }] })
     expect(sandbox.snapshot()).toEqual(before)
+  })
+
+  test("#given diagnostics before and after an edit #when they are compared #then only the ones the edit adds refuse it", () => {
+    const unknown = { kind: "unknown-keys" } as const
+    const parse = { kind: "parse" } as const
+    expect(addedDiagnostics([unknown], [unknown])).toEqual([])
+    expect(addedDiagnostics([], [unknown])).toEqual([unknown])
+    expect(addedDiagnostics([unknown], [unknown, unknown])).toEqual([unknown])
+    expect(addedDiagnostics([unknown], [parse])).toEqual([parse])
   })
 
   test("#given an unknown key the edit does not touch #when an allowlisted key is edited #then the edit writes and the unknown key stays as it was", async () => {
