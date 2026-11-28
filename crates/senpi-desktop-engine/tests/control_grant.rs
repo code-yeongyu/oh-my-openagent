@@ -22,7 +22,10 @@ fn state(engine: &mut Engine) -> Value {
 
 fn foreground_click(engine: &mut Engine) -> Value {
     let opts = json!({"deliveryMode": "foreground"});
-    engine.invoke("click", json!({"target": WINDOW, "x": 10.0, "y": 10.0, "opts": opts}))
+    engine.invoke(
+        "click",
+        json!({"target": WINDOW, "x": 10.0, "y": 10.0, "opts": opts}),
+    )
 }
 
 #[test]
@@ -40,23 +43,38 @@ fn foreground_control_flows_over_the_wire() {
     // When: granted
     let granted = grant(&mut engine, "with the human watching");
     assert_eq!(granted["result"]["active"], json!(true));
-    assert_eq!(granted["result"]["reason"], json!("with the human watching"));
+    assert_eq!(
+        granted["result"]["reason"],
+        json!("with the human watching")
+    );
     assert_eq!(state(&mut engine)["result"]["active"], json!(true));
     // Then: foreground is admitted
     assert_eq!(foreground_click(&mut engine)["result"], json!(null));
     // When: revoked (twice, idempotent)
-    assert_eq!(engine.invoke("control.revoke", json!({}))["result"], json!(null));
-    assert_eq!(engine.invoke("control.revoke", json!({}))["result"], json!(null));
+    assert_eq!(
+        engine.invoke("control.revoke", json!({}))["result"],
+        json!(null)
+    );
+    assert_eq!(
+        engine.invoke("control.revoke", json!({}))["result"],
+        json!(null)
+    );
     assert_eq!(state(&mut engine)["result"]["active"], json!(false));
     // Then: foreground is refused again
-    assert_eq!(error_code(&foreground_click(&mut engine)), &json!("ControlRequired"));
+    assert_eq!(
+        error_code(&foreground_click(&mut engine)),
+        &json!("ControlRequired")
+    );
     // When: re-granted, then suspended and resumed
     grant(&mut engine, "again");
     engine.invoke("stopPath.stop", json!({"source": "api"}));
     engine.invoke("stopPath.resume", json!({"token": token}));
     // Then: the grant did not survive the stop
     assert_eq!(state(&mut engine)["result"]["active"], json!(false));
-    assert_eq!(error_code(&foreground_click(&mut engine)), &json!("ControlRequired"));
+    assert_eq!(
+        error_code(&foreground_click(&mut engine)),
+        &json!("ControlRequired")
+    );
 }
 
 #[test]
@@ -75,9 +93,15 @@ fn grant_and_revoke_are_audited_without_the_raw_reason() {
     engine.request(11, "control.revoke", json!({}));
     let messages = engine.drain();
     // Then: both requests answered; one audit each; the reason only as a digest
-    let replies: Vec<&Value> = messages.iter().filter(|message| message.get("id").is_some()).collect();
+    let replies: Vec<&Value> = messages
+        .iter()
+        .filter(|message| message.get("id").is_some())
+        .collect();
     assert_eq!(replies.len(), 2, "{messages:?}");
-    assert!(replies.iter().all(|reply| reply.get("error").is_none()), "{replies:?}");
+    assert!(
+        replies.iter().all(|reply| reply.get("error").is_none()),
+        "{replies:?}"
+    );
     let audits: Vec<Value> = messages
         .iter()
         .filter(|message| message["method"] == json!("audit"))

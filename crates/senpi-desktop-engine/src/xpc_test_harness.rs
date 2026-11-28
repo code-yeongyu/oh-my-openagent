@@ -6,8 +6,10 @@ use std::path::PathBuf;
 pub(crate) struct Observers(std::sync::Arc<std::sync::Mutex<Vec<std::thread::JoinHandle<()>>>>);
 
 impl senpi_desktop_session::BackendFactory for Observers {
-    fn create(&self, _: &senpi_desktop_core::types::DesktopSessionOptions)
-        -> senpi_desktop_core::error::CoreResult<Box<dyn senpi_desktop_core::backend::Backend>> {
+    fn create(
+        &self,
+        _: &senpi_desktop_core::types::DesktopSessionOptions,
+    ) -> senpi_desktop_core::error::CoreResult<Box<dyn senpi_desktop_core::backend::Backend>> {
         use senpi_desktop_backend_fake::{FakeBackend, FakeScenario, SinkOp};
         let backend = FakeBackend::new(FakeScenario::default());
         let events = backend.sink().subscribe();
@@ -28,7 +30,9 @@ impl Observers {
     pub(crate) fn finish(&self) {
         // Engine shutdown has dropped this connection's backends. Joining the
         // subscribed observers makes SESSION_CLOSED follow every actual key-up.
-        for observer in self.0.lock().unwrap().drain(..) { observer.join().unwrap(); }
+        for observer in self.0.lock().unwrap().drain(..) {
+            observer.join().unwrap();
+        }
         println!("XPC_TEST_SESSION_CLOSED");
     }
 }

@@ -73,11 +73,21 @@ fn every_redacted_channel_is_cut_hashed_or_nulled() {
     assert_eq!(report["note"], json!(cut));
     assert_eq!(report["warning"], json!(cut));
     assert_eq!(report["openedSurfaces"][0]["title"], json!(cut));
-    assert_eq!(report["event"]["text"]["length"], json!(SECRET.chars().count()));
-    assert_eq!(report["event"]["text"]["sha256"].as_str().map(str::len), Some(16));
+    assert_eq!(
+        report["event"]["text"]["length"],
+        json!(SECRET.chars().count())
+    );
+    assert_eq!(
+        report["event"]["text"]["sha256"].as_str().map(str::len),
+        Some(16)
+    );
     assert_eq!(report["event"]["url"], json!("https://example.test/short"));
     assert_eq!(
-        (&report["node"]["value"], &report["node"]["title"], &report["node"]["children"][0]["label"]),
+        (
+            &report["node"]["value"],
+            &report["node"]["title"],
+            &report["node"]["children"][0]["label"]
+        ),
         (&Value::Null, &Value::Null, &Value::Null)
     );
     assert_eq!(report["node"]["children"][0]["role"], json!("text"));
@@ -91,7 +101,10 @@ fn a_note_under_a_secure_ancestor_is_nulled() {
     // When
     redact(&mut report);
     // Then
-    assert_eq!(report, json!({ "node": { "secure": true, "note": null, "warning": null } }));
+    assert_eq!(
+        report,
+        json!({ "node": { "secure": true, "note": null, "warning": null } })
+    );
 }
 
 #[test]
@@ -101,7 +114,10 @@ fn note_and_warning_keep_their_text_when_short() {
     // When
     redact(&mut report);
     // Then
-    assert_eq!(report, json!({ "note": "short", "warning": "secure_field" }));
+    assert_eq!(
+        report,
+        json!({ "note": "short", "warning": "secure_field" })
+    );
 }
 
 #[test]
@@ -121,18 +137,30 @@ fn a_trace_open_writes_the_meta_line_first_and_redacted_replies() {
     sink.reply(
         Method::Click,
         Duration::from_micros(5),
-        &Err(Failure::Engine(DesktopError::new(ErrorCode::ScreenLocked, "locked"))),
+        &Err(Failure::Engine(DesktopError::new(
+            ErrorCode::ScreenLocked,
+            "locked",
+        ))),
     );
     // Then
     let path = sink.path().expect("the trace is open");
-    assert_eq!(path.parent().and_then(|parent| parent.file_name()), Some(std::ffi::OsStr::new("trace")));
+    assert_eq!(
+        path.parent().and_then(|parent| parent.file_name()),
+        Some(std::ffi::OsStr::new("trace"))
+    );
     let lines = lines(&sink);
-    assert_eq!((lines[0]["type"].clone(), lines[0]["schema"].clone()), (json!("trace.meta"), json!(SCHEMA)));
+    assert_eq!(
+        (lines[0]["type"].clone(), lines[0]["schema"].clone()),
+        (json!("trace.meta"), json!(SCHEMA))
+    );
     assert_eq!(lines[1]["method"], json!("typeText"));
     assert_eq!(lines[1]["durationUs"], json!(40));
     assert_eq!(lines[1]["report"]["auditIds"], json!(["01AUDIT"]));
     assert_eq!(lines[1]["report"]["timings"], json!({ "dispatch": 12 }));
-    assert_eq!((lines[2]["ok"].clone(), lines[2]["code"].clone()), (json!(false), json!("ScreenLocked")));
+    assert_eq!(
+        (lines[2]["ok"].clone(), lines[2]["code"].clone()),
+        (json!(false), json!("ScreenLocked"))
+    );
 }
 
 #[test]
@@ -142,7 +170,10 @@ fn trace_off_or_no_audit_path_writes_nothing() {
     let sink = TraceSink::new();
     // When
     sink.configure(&options(dir.path(), false));
-    sink.configure(&DesktopSessionOptions { trace: true, ..DesktopSessionOptions::default() });
+    sink.configure(&DesktopSessionOptions {
+        trace: true,
+        ..DesktopSessionOptions::default()
+    });
     sink.reply(Method::Click, Duration::ZERO, &Ok(Value::Null));
     // Then
     assert!(sink.path().is_none());
@@ -155,9 +186,13 @@ fn two_engines_sharing_one_trace_file_write_whole_lines_and_one_meta_line() {
     let dir = Scratch::new();
     let started_unix_ms = super::unix_now_ms();
     let sinks: Vec<TraceSink> = (0..2)
-        .map(|_| TraceSink { started_unix_ms, file: parking_lot::Mutex::new(None) })
+        .map(|_| TraceSink {
+            started_unix_ms,
+            file: parking_lot::Mutex::new(None),
+        })
         .collect();
-    let report = json!({ "auditIds": ["01AUDIT"], "note": "n".repeat(200), "timings": { "dispatch": 1 } });
+    let report =
+        json!({ "auditIds": ["01AUDIT"], "note": "n".repeat(200), "timings": { "dispatch": 1 } });
     let per_sink = 200;
     // When both open and write at once
     let barrier = std::sync::Barrier::new(sinks.len());
@@ -177,7 +212,13 @@ fn two_engines_sharing_one_trace_file_write_whole_lines_and_one_meta_line() {
     assert_eq!(sinks[0].path(), sinks[1].path());
     let lines = lines(&sinks[0]);
     assert_eq!(lines.len(), 1 + 2 * per_sink);
-    assert_eq!(lines.iter().filter(|line| line["type"] == "trace.meta").count(), 1);
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line["type"] == "trace.meta")
+            .count(),
+        1
+    );
     assert_eq!(lines[0]["type"], json!("trace.meta"));
 }
 
@@ -192,6 +233,9 @@ fn reopening_the_same_trace_appends_without_a_second_meta_line() {
     sink.configure(&options(dir.path(), true));
     sink.reply(Method::Click, Duration::ZERO, &Ok(Value::Null));
     // Then
-    let metas = lines(&sink).iter().filter(|line| line["type"] == "trace.meta").count();
+    let metas = lines(&sink)
+        .iter()
+        .filter(|line| line["type"] == "trace.meta")
+        .count();
     assert_eq!(metas, 1);
 }

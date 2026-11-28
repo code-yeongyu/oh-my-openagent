@@ -17,9 +17,18 @@ fn real_directory() -> PathBuf {
     let mut result = std::ptr::null_mut();
     // SAFETY: all outputs are writable; the buffer outlives every read of the record.
     let status = unsafe {
-        libc::getpwuid_r(account::uid(), record.as_mut_ptr(), storage.as_mut_ptr().cast(), storage.len(), &mut result)
+        libc::getpwuid_r(
+            account::uid(),
+            record.as_mut_ptr(),
+            storage.as_mut_ptr().cast(),
+            storage.len(),
+            &mut result,
+        )
     };
-    assert!(status == 0 && !result.is_null(), "the test account has a passwd record");
+    assert!(
+        status == 0 && !result.is_null(),
+        "the test account has a passwd record"
+    );
     // SAFETY: a successful getpwuid_r with a non-null result initialized the record.
     let home = unsafe { CStr::from_ptr(record.assume_init().pw_dir) };
     PathBuf::from(OsStr::from_bytes(home.to_bytes()))
@@ -79,7 +88,10 @@ fn malformed_marker_starts_stopped_without_rewriting_it() {
     fs::write(&marker, b"not a valid marker").unwrap();
     fs::set_permissions(&marker, fs::Permissions::from_mode(0o600)).unwrap();
     let opened = files::directory(temp.path(), account::uid()).unwrap();
-    assert_eq!(files::read(&opened, account::uid()).unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+    assert_eq!(
+        files::read(&opened, account::uid()).unwrap_err().kind(),
+        std::io::ErrorKind::InvalidData
+    );
     // when
     let latch = isolated_latch(temp.path());
     // then
@@ -173,7 +185,10 @@ fn r2_l4_read_stays_with_the_validated_directory_after_path_replacement() {
     fs::create_dir(&original).unwrap();
     fs::set_permissions(&original, fs::Permissions::from_mode(0o700)).unwrap();
     // then
-    assert!(files::read(&opened, account::uid()).unwrap(), "read followed the replacement pathname");
+    assert!(
+        files::read(&opened, account::uid()).unwrap(),
+        "read followed the replacement pathname"
+    );
 }
 
 #[test]
@@ -188,7 +203,10 @@ fn r2_l4_write_stays_with_the_validated_directory_after_path_replacement() {
     fs::create_dir(&original).unwrap();
     files::commit_at(&opened).unwrap();
     // then
-    assert!(moved.join(files::MARKER).exists(), "commit followed the replacement pathname");
+    assert!(
+        moved.join(files::MARKER).exists(),
+        "commit followed the replacement pathname"
+    );
     assert!(!original.join(files::MARKER).exists());
 }
 
@@ -202,7 +220,11 @@ fn stop_latch_tests_leave_no_file_under_the_real_per_user_directory() {
     stopped.persist().unwrap();
     // then
     assert!(isolated_latch(temp.path()).is_stopped());
-    assert_eq!(real_entries(), before, "a stop-latch test changed the real per-user directory");
+    assert_eq!(
+        real_entries(),
+        before,
+        "a stop-latch test changed the real per-user directory"
+    );
 }
 
 #[test]

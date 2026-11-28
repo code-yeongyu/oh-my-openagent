@@ -81,7 +81,10 @@ pub fn snapshot_ref(engine: &mut Engine, target: &str, label: &str) -> String {
 
 /// Captures `target` and returns the frame id.
 pub fn capture(engine: &mut Engine, target: &str) -> String {
-    let captured = engine.invoke("capture", json!({"target": target, "caps": {"maxWidth": 320}}));
+    let captured = engine.invoke(
+        "capture",
+        json!({"target": target, "caps": {"maxWidth": 320}}),
+    );
     captured["result"]["frameId"]
         .as_str()
         .unwrap_or_else(|| panic!("capture of {target} failed: {captured}"))

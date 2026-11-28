@@ -61,7 +61,10 @@ impl TraceSink {
         *file = wanted.and_then(|path| match open(&path, self.started_unix_ms) {
             Ok(opened) => Some((path, opened)),
             Err(error) => {
-                eprintln!("senpi-desktop-engine: trace file {} cannot be opened: {error}", path.display());
+                eprintln!(
+                    "senpi-desktop-engine: trace file {} cannot be opened: {error}",
+                    path.display()
+                );
                 None
             }
         });
@@ -78,8 +81,11 @@ impl TraceSink {
 
     fn path_for(&self, audit: &Path) -> PathBuf {
         let dir = audit.parent().unwrap_or_else(|| Path::new("."));
-        dir.join("trace")
-            .join(format!("{}-{}.jsonl", std::process::id(), self.started_unix_ms))
+        dir.join("trace").join(format!(
+            "{}-{}.jsonl",
+            std::process::id(),
+            self.started_unix_ms
+        ))
     }
 
     /// One line per `audit` notification.
@@ -94,7 +100,10 @@ impl TraceSink {
             let mut line = Map::new();
             line.insert("type".to_owned(), json!("reply"));
             line.insert("method".to_owned(), json!(method.spec().name));
-            line.insert("durationUs".to_owned(), json!(u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX)));
+            line.insert(
+                "durationUs".to_owned(),
+                json!(u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX)),
+            );
             line.insert("ok".to_owned(), json!(outcome.is_ok()));
             match outcome {
                 Ok(result) => {
@@ -122,7 +131,10 @@ impl TraceSink {
             members.insert("atMs".to_owned(), json!(unix_now_ms()));
         }
         if let Err(error) = write_line(opened, &line) {
-            eprintln!("senpi-desktop-engine: trace write failed ({}): {error}", path.display());
+            eprintln!(
+                "senpi-desktop-engine: trace write failed ({}): {error}",
+                path.display()
+            );
         }
     }
 }
@@ -213,7 +225,9 @@ fn redact_within(value: &mut Value, secure: bool) {
                 }
             }
         }
-        Value::Array(items) => items.iter_mut().for_each(|item| redact_within(item, secure)),
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|item| redact_within(item, secure)),
         _ => {}
     }
 }
@@ -230,7 +244,10 @@ fn redact_member(key: &str, member: &mut Value, secure: bool) {
     *member = if key == "text" {
         json!({ "length": text.chars().count(), "sha256": sha256_prefix(text) })
     } else if text.chars().count() > MAX_CHARS {
-        Value::String(format!("{}[truncated]", text.chars().take(MAX_CHARS).collect::<String>()))
+        Value::String(format!(
+            "{}[truncated]",
+            text.chars().take(MAX_CHARS).collect::<String>()
+        ))
     } else {
         return;
     };

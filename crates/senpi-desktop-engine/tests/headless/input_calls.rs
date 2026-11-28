@@ -22,7 +22,10 @@ pub fn input_calls() -> [(&'static str, Value); 14] {
         ("typeText", json!({"target": WINDOW, "text": "hi"})),
         ("keyChord", json!({"target": WINDOW, "keys": ["ctrl", "a"]})),
         ("raiseWindow", json!({"windowId": WINDOW})),
-        ("menus.select", json!({"windowId": WINDOW, "path": ["File", "Save"]})),
+        (
+            "menus.select",
+            json!({"windowId": WINDOW, "path": ["File", "Save"]}),
+        ),
         ("ax.perform", json!({"ref": "e1", "action": "press"})),
         ("ax.setValue", json!({"ref": "e1", "value": "hi"})),
         ("ax.focus", json!({"ref": "e1"})),

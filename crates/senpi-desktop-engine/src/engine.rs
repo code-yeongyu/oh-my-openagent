@@ -7,9 +7,9 @@ use std::time::Instant;
 
 use senpi_desktop_core::error::{CoreResult, DesktopError};
 use senpi_desktop_core::methods::{Effect, Method, Notification};
-use senpi_desktop_core::report::ReportMode;
 use senpi_desktop_core::protocol::{ABI, FEATURES, PROTOCOL_VERSION};
 use senpi_desktop_core::protocol_results::{HelloResult, SessionOpenResult};
+use senpi_desktop_core::report::ReportMode;
 use senpi_desktop_core::types::{DesktopCapabilities, DesktopSessionOptions};
 use senpi_desktop_safety::{Clock, FakeClock, MonotonicClock, ResumeToken, Supervisor};
 use senpi_desktop_session::{Op, Pending, Response, Session, SessionSafety};
@@ -64,7 +64,11 @@ impl Engine {
         let supervisor = Arc::new(Supervisor::new(clock));
         // Per-process and random; only the `session.open` reply carries it.
         let resume = ResumeToken::new(format!("{}{}", Ulid::generate(), Ulid::generate()));
-        let stop_paths = Arc::new(StopPaths::new(Arc::clone(&supervisor), &config.selection, resume));
+        let stop_paths = Arc::new(StopPaths::new(
+            Arc::clone(&supervisor),
+            &config.selection,
+            resume,
+        ));
         Self::start_bound(config, stop_paths, fake_clock, false)
     }
 
@@ -133,7 +137,12 @@ impl Engine {
                 .unwrap_or("unknown")
                 .to_owned(),
             abi: ABI.to_owned(),
-            features: Some(FEATURES.iter().map(|feature| (*feature).to_owned()).collect()),
+            features: Some(
+                FEATURES
+                    .iter()
+                    .map(|feature| (*feature).to_owned())
+                    .collect(),
+            ),
         }
     }
 
@@ -146,7 +155,9 @@ impl Engine {
         &self.stop_paths
     }
 
-    pub const fn shared_agent(&self) -> bool { self.shared_agent }
+    pub const fn shared_agent(&self) -> bool {
+        self.shared_agent
+    }
 
     pub fn outbox(&self) -> &Outbox {
         &self.outbox
@@ -256,7 +267,12 @@ impl Started {
     /// so an open applied after it started cannot re-shape it.
     pub fn reports_action(&self, method: Method) -> impl Fn() -> bool {
         let mode = self.pending.request_mode();
-        move || method.reports_action() && mode.as_ref().is_some_and(|mode| mode.get() == ReportMode::Object)
+        move || {
+            method.reports_action()
+                && mode
+                    .as_ref()
+                    .is_some_and(|mode| mode.get() == ReportMode::Object)
+        }
     }
 
     /// # Errors

@@ -61,7 +61,13 @@ pub(super) async fn dispatch(
             let current = engine.stop_paths().generation();
             // This request's own mode: an open applied after it started does not count.
             let outcome = if method.reports_action() && current != generation {
-                quarantine(reports_action(), &id, method, (generation, current), &outcome)
+                quarantine(
+                    reports_action(),
+                    &id,
+                    method,
+                    (generation, current),
+                    &outcome,
+                )
             } else if reports_action() {
                 outcome.map_err(Failure::with_unreported_disposition)
             } else {

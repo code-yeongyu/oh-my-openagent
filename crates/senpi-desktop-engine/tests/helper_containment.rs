@@ -4,7 +4,10 @@
 //! canary's `osascript` is covered in the macOS backend's unit tests.
 #![cfg(target_os = "macos")]
 
-#[allow(dead_code, reason = "these tests read the ready reply and send no command")]
+#[allow(
+    dead_code,
+    reason = "these tests read the ready reply and send no command"
+)]
 #[path = "../../senpi-desktop-backend-macos/src/overlay/wire.rs"]
 mod overlay_wire;
 
@@ -45,7 +48,8 @@ fn start_helper(kind: &str, scratch: &std::path::Path) -> (Child, Option<UnixStr
                 .spawn()
                 .expect("the overlay starts");
             let mut output = child.stdout.take().expect("stdout is piped");
-            let ready = overlay_wire::read::<overlay_wire::Reply>(&mut output).is_ok_and(|reply| reply.token == 0);
+            let ready = overlay_wire::read::<overlay_wire::Reply>(&mut output)
+                .is_ok_and(|reply| reply.token == 0);
             (child, None, ready)
         }
         "keymap" => {
@@ -59,7 +63,10 @@ fn start_helper(kind: &str, scratch: &std::path::Path) -> (Child, Option<UnixStr
                 .spawn()
                 .expect("the keymap helper starts");
             let output = BufReader::new(child.stdout.take().expect("stdout is piped"));
-            let stalled = output.lines().map_while(Result::ok).any(|line| line == "stalled");
+            let stalled = output
+                .lines()
+                .map_while(Result::ok)
+                .any(|line| line == "stalled");
             assert!(stalled, "the keymap helper never reached its stall");
             (child, None, true)
         }
@@ -67,7 +74,13 @@ fn start_helper(kind: &str, scratch: &std::path::Path) -> (Child, Option<UnixStr
             let (mut stream, theirs) = UnixStream::pair().expect("socket pair");
             let token: String = TOKEN.iter().map(|byte| format!("{byte:02x}")).collect();
             let child = Command::new(BINARY)
-                .args(["--release-helper", "--parent", &std::process::id().to_string(), "--token", &token])
+                .args([
+                    "--release-helper",
+                    "--parent",
+                    &std::process::id().to_string(),
+                    "--token",
+                    &token,
+                ])
                 .stdin(Stdio::from(OwnedFd::from(theirs)))
                 .stdout(Stdio::null())
                 .stderr(Stdio::inherit())
@@ -76,13 +89,23 @@ fn start_helper(kind: &str, scratch: &std::path::Path) -> (Child, Option<UnixStr
                 .spawn()
                 .expect("the release helper starts");
             let mut bytes = Vec::new();
-            for record in [Record::Hello { version: VERSION, token: TOKEN }, Record::Observe] {
+            for record in [
+                Record::Hello {
+                    version: VERSION,
+                    token: TOKEN,
+                },
+                Record::Observe,
+            ] {
                 record.encode(&mut bytes);
             }
-            stream.write_all(&bytes).expect("the helper reads its stream");
+            stream
+                .write_all(&bytes)
+                .expect("the helper reads its stream");
             stream.set_read_timeout(Some(HANG_GUARD)).expect("timeout");
             let mut answer = [0u8];
-            stream.read_exact(&mut answer).expect("the helper follows the user");
+            stream
+                .read_exact(&mut answer)
+                .expect("the helper follows the user");
             assert_eq!(answer[0], READY);
             (child, Some(stream), true)
         }
@@ -98,10 +121,16 @@ fn helper_engine_stand_in() {
     let kind = std::env::var(KIND_ENV).expect("started by a containment test");
     let scratch = tempfile::tempdir().expect("temp dir");
     let (mut child, _stdin, ready) = start_helper(&kind, scratch.path());
-    println!("HELPER {} {}", child.id(), if ready { "ready" } else { "exited" });
+    println!(
+        "HELPER {} {}",
+        child.id(),
+        if ready { "ready" } else { "exited" }
+    );
     std::io::stdout().flush().expect("stdout");
     let mut never = Vec::new();
-    std::io::stdin().read_to_end(&mut never).expect("killed before stdin ends");
+    std::io::stdin()
+        .read_to_end(&mut never)
+        .expect("killed before stdin ends");
     child.wait().expect("the helper exits");
 }
 
@@ -110,7 +139,13 @@ fn helper_engine_stand_in() {
 fn assert_contained(kind: &str) {
     // Given: an engine stand-in whose helper runs
     let mut engine = Command::new(std::env::current_exe().expect("test binary"))
-        .args(["--ignored", "--exact", "helper_engine_stand_in", "--nocapture", "--test-threads=1"])
+        .args([
+            "--ignored",
+            "--exact",
+            "helper_engine_stand_in",
+            "--nocapture",
+            "--test-threads=1",
+        ])
         .env(KIND_ENV, kind)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

@@ -51,7 +51,8 @@ pub async fn open_daemon_session(engine: &Engine, options: &DaemonOptions) -> Re
         .stop_chord
         .clone()
         .unwrap_or_else(|| default_stop_chord().to_owned());
-    let chord = Chord::parse(&chord_text).map_err(|error| format!("--stop-chord {chord_text}: {error}"))?;
+    let chord =
+        Chord::parse(&chord_text).map_err(|error| format!("--stop-chord {chord_text}: {error}"))?;
     engine.stop_paths().set_policy(StopPolicy {
         allow_host_relay_only: options.allow_host_relay_only_stop,
     });

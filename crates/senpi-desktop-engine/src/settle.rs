@@ -1,9 +1,9 @@
 //! How a waiter settles a request that may be cancelled while it runs.
 
-use std::future::Future;
+use crate::rpc::Failure;
 use senpi_desktop_core::error::DesktopError;
 use senpi_desktop_core::holds::reports_release_failure;
-use crate::rpc::Failure;
+use std::future::Future;
 
 /// Holds keep their receiver alive until cleanup replies, bounded by the
 /// configured close budget (`SENPI_DESKTOP_CLOSE_TIMEOUT_MS`, the same budget
@@ -82,7 +82,10 @@ mod tests {
         // Given a cancelled hold whose worker has not replied yet.
         let (released, reply) = tokio::sync::oneshot::channel::<()>();
         let result = super::settle_hold(
-            async { reply.await.unwrap(); Ok::<_, crate::rpc::Failure>(()) },
+            async {
+                reply.await.unwrap();
+                Ok::<_, crate::rpc::Failure>(())
+            },
             ready(()),
             || {},
             senpi_desktop_session::CLOSE_TIMEOUT,
@@ -92,7 +95,8 @@ mod tests {
         std::future::poll_fn(|cx| {
             assert!(result.as_mut().poll(cx).is_pending());
             Poll::Ready(())
-        }).await;
+        })
+        .await;
         // Then settlement requires the worker's actual reply.
         released.send(()).unwrap();
         assert_eq!(result.await, Err(crate::rpc::Failure::cancelled()));
@@ -103,9 +107,14 @@ mod tests {
         use senpi_desktop_core::error::{CoreResult, DesktopError, ErrorCode};
         use senpi_desktop_core::holds::merge_release;
         // Given a cancelled hold whose worker also failed to release the input.
-        let mut outcome: CoreResult<()> =
-            Err(DesktopError::new(ErrorCode::Cancelled, "the hold request was cancelled"));
-        merge_release(&mut outcome, Err(DesktopError::input_failed("key up failed")));
+        let mut outcome: CoreResult<()> = Err(DesktopError::new(
+            ErrorCode::Cancelled,
+            "the hold request was cancelled",
+        ));
+        merge_release(
+            &mut outcome,
+            Err(DesktopError::input_failed("key up failed")),
+        );
         let reported = outcome.unwrap_err();
         // When the cancel lands first.
         let result = super::settle_hold(

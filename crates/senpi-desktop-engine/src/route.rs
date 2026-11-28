@@ -5,7 +5,8 @@
 use senpi_desktop_core::methods::{Effect, Method};
 use senpi_desktop_core::protocol::{MethodRejection, RequestId};
 use senpi_desktop_core::protocol_params::{
-    AdvanceClockParams, CancelParams, EmptyParams, StopPathResumeParams, StopPathStartParams, StopPathStopParams,
+    AdvanceClockParams, CancelParams, EmptyParams, StopPathResumeParams, StopPathStartParams,
+    StopPathStopParams,
 };
 use senpi_desktop_core::types::DesktopSessionOptions;
 use senpi_desktop_safety::{Chord, StopPolicy};
@@ -44,7 +45,9 @@ impl Engine {
             // Only pending stops bypass a potentially stuck worker. Committed
             // stops keep normal session dispatch and its refusal audit.
             if widens_input && self.stop_paths().supervisor().stop_pending() {
-                return Err(Failure::Engine(senpi_desktop_safety::GateError::Suspended.into()));
+                return Err(Failure::Engine(
+                    senpi_desktop_safety::GateError::Suspended.into(),
+                ));
             }
             Ok(Route::Session(SessionCall::Op(op)))
         };
@@ -65,7 +68,9 @@ impl Engine {
                 Ok(Route::Session(SessionCall::Close))
             }
             Method::ControlGrant => op(Op::ControlGrant(parse(params)?)),
-            Method::ControlRevoke => parse::<EmptyParams>(params).and_then(|_| op(Op::ControlRevoke)),
+            Method::ControlRevoke => {
+                parse::<EmptyParams>(params).and_then(|_| op(Op::ControlRevoke))
+            }
             Method::ControlState => parse::<EmptyParams>(params).and_then(|_| op(Op::ControlState)),
             Method::Capabilities => {
                 parse::<EmptyParams>(params)?;
@@ -124,7 +129,8 @@ impl Engine {
             }
             Method::StopPathStart => {
                 let chord = parse::<StopPathStartParams>(params)?.chord;
-                let chord = Chord::parse(&chord).map_err(|error| Failure::InvalidParams(error.to_string()))?;
+                let chord = Chord::parse(&chord)
+                    .map_err(|error| Failure::InvalidParams(error.to_string()))?;
                 Ok(self.stop_path_changed(to_result(self.stop_paths().start(&chord))))
             }
             Method::StopPathHeartbeat => {
@@ -140,14 +146,18 @@ impl Engine {
             Method::StopPathResume => {
                 let token = parse::<StopPathResumeParams>(params)?.token;
                 if self.shared_agent() {
-                    return Err(Failure::Engine(senpi_desktop_core::error::DesktopError::permission_denied(
-                        "a connection cannot clear the shared agent stop latch",
-                    )));
+                    return Err(Failure::Engine(
+                        senpi_desktop_core::error::DesktopError::permission_denied(
+                            "a connection cannot clear the shared agent stop latch",
+                        ),
+                    ));
                 }
                 let resumed = self.stop_paths().resume(&token).map_err(Failure::Engine);
                 Ok(self.stop_path_changed(resumed.and_then(to_result)))
             }
-            Method::ClipboardRead => parse::<EmptyParams>(params).and_then(|_| op(Op::ClipboardRead)),
+            Method::ClipboardRead => {
+                parse::<EmptyParams>(params).and_then(|_| op(Op::ClipboardRead))
+            }
             Method::ClipboardWrite => op(Op::ClipboardWrite(parse(params)?)),
             Method::MenusItems => op(Op::MenuItems(parse(params)?)),
             Method::MenusSelect => op(Op::MenusSelect(parse(params)?)),
@@ -183,5 +193,6 @@ fn parse<T: DeserializeOwned>(params: Value) -> Result<T, Failure> {
         Value::Null => Value::Object(Map::new()),
         present => present,
     };
-    serde_json::from_value(params).map_err(|error| Failure::InvalidParams(format!("invalid params: {error}")))
+    serde_json::from_value(params)
+        .map_err(|error| Failure::InvalidParams(format!("invalid params: {error}")))
 }

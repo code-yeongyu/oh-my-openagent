@@ -9,9 +9,18 @@ use super::{before_reply, is_reset_before_reply, retry_reset_once};
 fn t25_24_only_a_unix_socket_reset_before_any_reply_byte_is_retryable() {
     use io::ErrorKind::{BrokenPipe, ConnectionReset, UnexpectedEof};
     for kind in [ConnectionReset, BrokenPipe] {
-        assert!(is_reset_before_reply(&kind.into(), 0, true), "{kind:?} on a unix socket");
-        assert!(!is_reset_before_reply(&kind.into(), 0, false), "{kind:?} on a named pipe");
-        assert!(!is_reset_before_reply(&kind.into(), 1, true), "{kind:?} after a reply byte");
+        assert!(
+            is_reset_before_reply(&kind.into(), 0, true),
+            "{kind:?} on a unix socket"
+        );
+        assert!(
+            !is_reset_before_reply(&kind.into(), 0, false),
+            "{kind:?} on a named pipe"
+        );
+        assert!(
+            !is_reset_before_reply(&kind.into(), 1, true),
+            "{kind:?} after a reply byte"
+        );
     }
     assert!(!is_reset_before_reply(&UnexpectedEof.into(), 0, true));
 }
@@ -42,5 +51,8 @@ fn t25_24_a_unix_socket_reset_before_the_first_reply_byte_is_retried_once() {
 fn t25_24_a_named_pipe_reset_before_the_first_reply_byte_is_returned_unretried() {
     // The daemon may have read and run the request before its pipe closed.
     let (outcome, attempts) = reset_then_served();
-    assert_eq!((outcome.expect_err("not retried").kind(), attempts), (io::ErrorKind::ConnectionReset, 1));
+    assert_eq!(
+        (outcome.expect_err("not retried").kind(), attempts),
+        (io::ErrorKind::ConnectionReset, 1)
+    );
 }

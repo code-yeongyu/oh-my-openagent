@@ -180,7 +180,11 @@ where
 }
 
 #[cfg(any(test, target_os = "macos"))]
-pub async fn serve_session_connection<R, W>(engine: Arc<Engine>, reader: R, writer: W) -> io::Result<()>
+pub async fn serve_session_connection<R, W>(
+    engine: Arc<Engine>,
+    reader: R,
+    writer: W,
+) -> io::Result<()>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin + Send + 'static,
@@ -218,13 +222,28 @@ where
     }
     // A session connection's disconnect cancels everything; otherwise only
     // holds are interrupted so their input is released before draining.
-    if disconnect_cancels { in_flight.cancel_all(); } else { in_flight.cancel_holds(); }
+    if disconnect_cancels {
+        in_flight.cancel_all();
+    } else {
+        in_flight.cancel_holds();
+    }
     drop((queue, out));
     let dispatched = dispatcher.await.map_err(io::Error::other);
-    let written = writer.await.map_err(io::Error::other).and_then(|written| written);
+    let written = writer
+        .await
+        .map_err(io::Error::other)
+        .and_then(|written| written);
     let result = read.and(dispatched).and(written);
     match result {
-        Err(error) if disconnect_cancels && matches!(error.kind(), io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset) => Ok(()),
+        Err(error)
+            if disconnect_cancels
+                && matches!(
+                    error.kind(),
+                    io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+                ) =>
+        {
+            Ok(())
+        }
         other => other,
     }
 }
@@ -241,7 +260,10 @@ async fn read_requests<R: AsyncRead + Unpin>(
     loop {
         let reply = match read_line(&mut reader, &mut line).await? {
             Line::End => return Ok(()),
-            Line::TooLarge(Sniffed::Id(id)) => Some(failure_line(Some(id), Failure::Engine(request_too_large(true)))),
+            Line::TooLarge(Sniffed::Id(id)) => Some(failure_line(
+                Some(id),
+                Failure::Engine(request_too_large(true)),
+            )),
             // A notification is never answered, oversized or not.
             Line::TooLarge(Sniffed::Notification) => None,
             Line::TooLarge(Sniffed::Unknown) => {
@@ -280,7 +302,10 @@ enum Line {
 /// Reads one line into `line`, keeping at most [`MAX_REQUEST_BYTES`] of it in
 /// memory; the rest of an oversized line is consumed and dropped, its id read
 /// on the way.
-async fn read_line<R: AsyncBufRead + Unpin>(reader: &mut R, line: &mut Vec<u8>) -> io::Result<Line> {
+async fn read_line<R: AsyncBufRead + Unpin>(
+    reader: &mut R,
+    line: &mut Vec<u8>,
+) -> io::Result<Line> {
     line.clear();
     let mut sniff: Option<IdSniff> = None;
     loop {
@@ -426,7 +451,8 @@ impl IdSniff {
                 b',' | b'}' if self.depth == 0 => {
                     self.state = match (id, byte) {
                         (true, _) => SniffState::Done(
-                            serde_json::from_slice(self.held.trim_ascii()).map_or(Sniffed::Unknown, Sniffed::Id),
+                            serde_json::from_slice(self.held.trim_ascii())
+                                .map_or(Sniffed::Unknown, Sniffed::Id),
                         ),
                         (false, b',') => SniffState::Key,
                         (false, _) => SniffState::Done(Sniffed::Notification),
@@ -499,7 +525,8 @@ fn handle_line(
             }
             let holds_input = matches!(method, Method::HoldKeys | Method::HoldMouse);
             let Some(cancel) = in_flight.register(&id, holds_input) else {
-                let duplicate = Failure::InvalidRequest("a request with this id is already in flight".into());
+                let duplicate =
+                    Failure::InvalidRequest("a request with this id is already in flight".into());
                 return Some(failure_line(Some(id), duplicate));
             };
             let queued = Queued {
@@ -526,8 +553,12 @@ pub(crate) fn parse_request(text: &[u8]) -> Result<RpcRequest, ParseFailure> {
     let id = value
         .get("id")
         .and_then(|id| serde_json::from_value(id.clone()).ok());
-    serde_json::from_value(value)
-        .map_err(|error| Box::new((id, Failure::InvalidRequest(format!("invalid request: {error}")))))
+    serde_json::from_value(value).map_err(|error| {
+        Box::new((
+            id,
+            Failure::InvalidRequest(format!("invalid request: {error}")),
+        ))
+    })
 }
 
 /// Writes `reply`, then every notification queued so far.
@@ -571,7 +602,10 @@ mod line_cap_tests {
         let mut line = Vec::new();
         let mut read = Vec::new();
         loop {
-            match read_line(&mut reader, &mut line).await.expect("in-memory reads succeed") {
+            match read_line(&mut reader, &mut line)
+                .await
+                .expect("in-memory reads succeed")
+            {
                 Line::End => return read,
                 Line::TooLarge(_) => read.push((true, line.len())),
                 Line::Read => read.push((false, line.len())),
@@ -591,23 +625,40 @@ mod line_cap_tests {
     #[test]
     fn the_top_level_id_is_read_wherever_it_sits() {
         let big = "x".repeat(4096);
-        assert_eq!(sniffed(r#"{"jsonrpc":"2.0","id":42,"method":"m","params":{}}"#), Sniffed::Id(RequestId::Number(42)));
         assert_eq!(
-            sniffed(&format!(r#"{{ "params" : {{"id":1,"t":"{big}\"}}","a":[{{}}]}} , "id" : "req-7" }}"#)),
+            sniffed(r#"{"jsonrpc":"2.0","id":42,"method":"m","params":{}}"#),
+            Sniffed::Id(RequestId::Number(42))
+        );
+        assert_eq!(
+            sniffed(&format!(
+                r#"{{ "params" : {{"id":1,"t":"{big}\"}}","a":[{{}}]}} , "id" : "req-7" }}"#
+            )),
             Sniffed::Id(RequestId::String("req-7".to_owned()))
         );
         // The id is known before the rest of the line arrives.
-        assert_eq!(sniffed(&format!(r#"{{"id":-3,"params":{{"t":"{big}"#)), Sniffed::Id(RequestId::Number(-3)));
+        assert_eq!(
+            sniffed(&format!(r#"{{"id":-3,"params":{{"t":"{big}"#)),
+            Sniffed::Id(RequestId::Number(-3))
+        );
     }
 
     #[test]
     fn a_line_without_a_readable_id_is_a_notification_or_unknown() {
-        assert_eq!(sniffed(r#"{"method":"m","params":{"id":1}}"#), Sniffed::Notification);
+        assert_eq!(
+            sniffed(r#"{"method":"m","params":{"id":1}}"#),
+            Sniffed::Notification
+        );
         assert_eq!(sniffed(r#"{"method":"m","params":{"t":"#), Sniffed::Unknown);
         assert_eq!(sniffed(r#"[{"id":1}]"#), Sniffed::Unknown);
         assert_eq!(sniffed(r#"{"id":null,"method":"m"}"#), Sniffed::Unknown);
         assert_eq!(sniffed(r#"{"id" 1}"#), Sniffed::Unknown);
-        assert_eq!(sniffed(&format!(r#"{{"id":"{}"}}"#, "x".repeat(super::MAX_ID_BYTES))), Sniffed::Unknown);
+        assert_eq!(
+            sniffed(&format!(
+                r#"{{"id":"{}"}}"#,
+                "x".repeat(super::MAX_ID_BYTES)
+            )),
+            Sniffed::Unknown
+        );
     }
 
     #[tokio::test]
@@ -635,6 +686,9 @@ mod line_cap_tests {
     #[tokio::test]
     async fn an_unterminated_last_line_is_still_read_or_refused() {
         assert_eq!(lines(b"tail".to_vec()).await, vec![(false, 4)]);
-        assert_eq!(lines(vec![b'x'; MAX_REQUEST_BYTES + 7]).await, vec![(true, 0)]);
+        assert_eq!(
+            lines(vec![b'x'; MAX_REQUEST_BYTES + 7]).await,
+            vec![(true, 0)]
+        );
     }
 }

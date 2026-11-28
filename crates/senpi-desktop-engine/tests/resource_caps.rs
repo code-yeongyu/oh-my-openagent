@@ -13,7 +13,12 @@ const MINUTE_MS: u64 = 60_000;
 /// Sends `method` and, once it is answered, `engine.hello`; returns the reply
 /// to `method` plus every notification written before the hello's reply,
 /// which flushes whatever `method` queued.
-fn call_with_notifications(engine: &mut Engine, id: i64, method: &str, params: Value) -> (Value, Vec<Value>) {
+fn call_with_notifications(
+    engine: &mut Engine,
+    id: i64,
+    method: &str,
+    params: Value,
+) -> (Value, Vec<Value>) {
     let mut notifications = Vec::new();
     let mut reply_to = |engine: &mut Engine, id: i64, method: &str, params: Value| {
         engine.request(id, method, params);
@@ -46,7 +51,10 @@ fn advance(engine: &mut Engine, minutes: u64) {
 
 fn focused_ref(engine: &mut Engine) -> String {
     let focused = engine.invoke("ax.focused", json!({}));
-    focused["result"]["ref"].as_str().unwrap_or_else(|| panic!("no focused ref in {focused}")).to_owned()
+    focused["result"]["ref"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no focused ref in {focused}"))
+        .to_owned()
 }
 
 fn engine(report_mode: &str) -> (Engine, Scenario) {
@@ -71,20 +79,33 @@ fn an_object_session_idle_for_fifteen_minutes_flushes_its_refs_and_announces_idl
     let (windows, notifications) = call_with_notifications(&mut engine, 1, "windows", json!({}));
     // Then: nothing is flushed
     assert!(windows.get("error").is_none(), "{windows}");
-    assert!(epoch_changes(&notifications).is_empty(), "{notifications:?}");
+    assert!(
+        epoch_changes(&notifications).is_empty(),
+        "{notifications:?}"
+    );
     let node = engine.invoke("ax.node", json!({"ref": before}));
-    assert!(node.get("error").is_none(), "a 14 minute pause expired the ref: {node}");
+    assert!(
+        node.get("error").is_none(),
+        "a 14 minute pause expired the ref: {node}"
+    );
     // When: 15 minutes pass since that request
     advance(&mut engine, 15);
     let (windows, notifications) = call_with_notifications(&mut engine, 3, "windows", json!({}));
     // Then: one idle_flush move, and the ref taken before it is stale
     assert!(windows.get("error").is_none(), "{windows}");
-    assert_eq!(epoch_changes(&notifications), vec![&json!({"reason": "idle_flush"})], "{notifications:?}");
+    assert_eq!(
+        epoch_changes(&notifications),
+        vec![&json!({"reason": "idle_flush"})],
+        "{notifications:?}"
+    );
     let node = engine.invoke("ax.node", json!({"ref": before}));
     assert_eq!(common::error_code(&node), &json!("StaleRef"), "{node}");
     // And: the next request is not idle, so nothing more is announced
     let (_, notifications) = call_with_notifications(&mut engine, 5, "windows", json!({}));
-    assert!(epoch_changes(&notifications).is_empty(), "{notifications:?}");
+    assert!(
+        epoch_changes(&notifications).is_empty(),
+        "{notifications:?}"
+    );
     engine.drain();
 }
 
@@ -98,8 +119,14 @@ fn a_null_mode_session_is_never_idle_flushed() {
     let (windows, notifications) = call_with_notifications(&mut engine, 1, "windows", json!({}));
     // Then
     assert!(windows.get("error").is_none(), "{windows}");
-    assert!(epoch_changes(&notifications).is_empty(), "{notifications:?}");
+    assert!(
+        epoch_changes(&notifications).is_empty(),
+        "{notifications:?}"
+    );
     let node = engine.invoke("ax.node", json!({"ref": before}));
-    assert!(node.get("error").is_none(), "a null-mode ref expired: {node}");
+    assert!(
+        node.get("error").is_none(),
+        "a null-mode ref expired: {node}"
+    );
     engine.drain();
 }

@@ -91,7 +91,10 @@ fn a_host_relay_alone_never_enables_input_without_the_policy() {
     );
     assert_eq!(
         stop_path_unavailable(&refused),
-        (&json!("StopPathUnavailable"), &json!("host-relay-not-allowed"))
+        (
+            &json!("StopPathUnavailable"),
+            &json!("host-relay-not-allowed")
+        )
     );
 }
 
@@ -180,7 +183,10 @@ fn capabilities_report_the_stop_path_and_why_it_is_not_global() {
         )
     };
     assert_eq!(stop(&before), (json!("none"), json!("no-global-listener")));
-    assert_eq!(stop(&after), (json!("host-relay"), json!("no-global-listener")));
+    assert_eq!(
+        stop(&after),
+        (json!("host-relay"), json!("no-global-listener"))
+    );
 }
 
 #[test]

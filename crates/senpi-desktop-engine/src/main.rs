@@ -18,15 +18,15 @@ mod route;
 mod rpc;
 mod selftest;
 mod serve;
-mod settle;
-mod stop_path;
-mod trace;
 #[cfg(any(test, target_os = "macos"))]
 mod sessions;
-#[cfg(target_os = "macos")]
-mod xpc;
+mod settle;
 #[cfg(target_os = "macos")]
 mod stop_latch;
+mod stop_path;
+mod trace;
+#[cfg(target_os = "macos")]
+mod xpc;
 #[cfg(all(test, target_os = "macos"))]
 mod xpc_test_harness;
 
@@ -76,12 +76,19 @@ fn main() -> ExitCode {
         Mode::XpcAgent { .. } => fail("--xpc-agent must be the first argument"),
         Mode::Schema => print_schema(),
         Mode::DaemonDisabled { flag } => {
-            eprintln!("senpi-desktop-engine: {flag} is off by default; pass --enable-daemon to use it");
+            eprintln!(
+                "senpi-desktop-engine: {flag} is off by default; pass --enable-daemon to use it"
+            );
             ExitCode::from(USAGE_ERROR)
         }
-        Mode::Oneshot { endpoint, serve_args } => match endpoint.map_or_else(client::default_endpoint, Ok) {
+        Mode::Oneshot {
+            endpoint,
+            serve_args,
+        } => match endpoint.map_or_else(client::default_endpoint, Ok) {
             Ok(endpoint) => {
-                match oneshot::run(|request| client::exchange_or_start(&endpoint, &serve_args, request)) {
+                match oneshot::run(|request| {
+                    client::exchange_or_start(&endpoint, &serve_args, request)
+                }) {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(error) => fail(&format!("--oneshot: {error}")),
                 }
@@ -94,9 +101,10 @@ fn main() -> ExitCode {
             allow_host_relay_only_stop,
         } => match endpoint.map_or_else(client::default_endpoint, Ok) {
             Ok(endpoint) => {
-                let server = mcp::Server::new(allow_host_relay_only_stop, |request: &serde_json::Value| {
-                    client::exchange_or_start(&endpoint, &serve_args, request)
-                });
+                let server =
+                    mcp::Server::new(allow_host_relay_only_stop, |request: &serde_json::Value| {
+                        client::exchange_or_start(&endpoint, &serve_args, request)
+                    });
                 match server.run(std::io::stdin().lock(), std::io::stdout().lock()) {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(error) => fail(&format!("--mcp: {error}")),
@@ -120,9 +128,12 @@ fn main() -> ExitCode {
                 .map(|()| println!("engine: selftest ok"))
         }),
         Mode::Stdio => with_engine(|engine| async move {
-            let served =
-                connection::serve_connection(Arc::clone(&engine), tokio::io::stdin(), tokio::io::stdout())
-                    .await;
+            let served = connection::serve_connection(
+                Arc::clone(&engine),
+                tokio::io::stdin(),
+                tokio::io::stdout(),
+            )
+            .await;
             engine.shutdown().await;
             served.map_err(|error| error.to_string())
         }),
@@ -136,7 +147,9 @@ fn main() -> ExitCode {
             daemon::open_daemon_session(&engine, &daemon).await?;
             bound
                 .write_token(engine.stop_paths().resume_token())
-                .map_err(|error| format!("--serve {endpoint}: cannot write the resume token: {error}"))?;
+                .map_err(|error| {
+                    format!("--serve {endpoint}: cannot write the resume token: {error}")
+                })?;
             serve::run_serve(engine, bound, idle).await.map_err(failed)
         }),
     }

@@ -187,7 +187,10 @@ impl DaemonDir {
 #[cfg(unix)]
 fn private_dir(dir: &std::path::Path) {
     use std::os::unix::fs::DirBuilderExt;
-    std::fs::DirBuilder::new().mode(0o700).create(dir).expect("private temp dir");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(dir)
+        .expect("private temp dir");
 }
 
 #[cfg(not(unix))]
@@ -221,9 +224,9 @@ impl ServeDaemon {
             }
         });
         let daemon = Self(child);
-        ready
-            .recv_timeout(HANG_GUARD)
-            .map_err(|_| "--serve did not announce `serving on` within the hang guard".to_owned())?;
+        ready.recv_timeout(HANG_GUARD).map_err(|_| {
+            "--serve did not announce `serving on` within the hang guard".to_owned()
+        })?;
         Ok(daemon)
     }
 }
@@ -368,12 +371,10 @@ impl Driver {
                 *daemon = Some(ServeDaemon::start(env, &socket)?);
             }
             Control::Resume => {
-                let output = engine_command(
-                    env,
-                    &["--enable-daemon", "--resume", "--endpoint", &socket],
-                )
-                .output()
-                .map_err(|error| format!("--resume runs: {error}"))?;
+                let output =
+                    engine_command(env, &["--enable-daemon", "--resume", "--endpoint", &socket])
+                        .output()
+                        .map_err(|error| format!("--resume runs: {error}"))?;
                 if !output.status.success() {
                     return Err(format!("--resume failed: {output:?}"));
                 }
@@ -519,7 +520,11 @@ struct LockDir(PathBuf);
 
 impl LockDir {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("senpi-v1c-lock-{}-{}", std::process::id(), ulid::Ulid::generate()));
+        let dir = std::env::temp_dir().join(format!(
+            "senpi-v1c-lock-{}-{}",
+            std::process::id(),
+            ulid::Ulid::generate()
+        ));
         std::fs::create_dir_all(&dir).expect("lock dir");
         Self(dir)
     }
@@ -532,13 +537,18 @@ impl LockDir {
         entries
             .filter_map(Result::ok)
             .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|extension| extension == "lock"))
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "lock")
+            })
             .any(|path| {
                 std::fs::OpenOptions::new()
                     .read(true)
                     .write(true)
                     .open(path)
-                    .is_ok_and(|file| matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
+                    .is_ok_and(|file| {
+                        matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+                    })
             })
     }
 }
@@ -556,11 +566,17 @@ fn null_mode_engine(scenario: &Scenario, dir: &LockDir) -> Engine {
     let mut engine = Engine::spawn(&[
         scenario.backend(),
         ("SENPI_DESKTOP_FAKE_STOP_PATH", "live".to_owned()),
-        ("SENPI_DESKTOP_FAKE_RUNTIME_DIR", dir.0.to_str().expect("utf-8 path").to_owned()),
+        (
+            "SENPI_DESKTOP_FAKE_RUNTIME_DIR",
+            dir.0.to_str().expect("utf-8 path").to_owned(),
+        ),
     ]);
     engine.invoke("session.open", json!({}));
     engine.invoke("stopPath.start", json!({"chord": common::scenario::CHORD}));
-    engine.invoke("capture", json!({"target": "101", "caps": {"maxWidth": 64}}));
+    engine.invoke(
+        "capture",
+        json!({"target": "101", "caps": {"maxWidth": 64}}),
+    );
     engine
 }
 
@@ -577,14 +593,20 @@ fn two_null_mode_engines_serialize_their_clicks_and_both_succeed() {
     // Given
     let scenario = Scenario::two_displays_with(&json!({"delay_ms": {"click": CLICK_MS}}));
     let dir = LockDir::new();
-    let mut engines = [null_mode_engine(&scenario, &dir), null_mode_engine(&scenario, &dir)];
+    let mut engines = [
+        null_mode_engine(&scenario, &dir),
+        null_mode_engine(&scenario, &dir),
+    ];
     // When: both click at once
     let replied: Vec<(Value, Instant)> = thread::scope(|scope| {
         let clicks: Vec<_> = engines
             .iter_mut()
             .map(|engine| scope.spawn(move || (click(engine), Instant::now())))
             .collect();
-        clicks.into_iter().map(|click| click.join().expect("click thread")).collect()
+        clicks
+            .into_iter()
+            .map(|click| click.join().expect("click thread"))
+            .collect()
     });
     // Then: both succeed with v1's null result, and the replies land at least
     // half a click apart. This bounds, but does not prove, non-overlap across
@@ -595,7 +617,10 @@ fn two_null_mode_engines_serialize_their_clicks_and_both_succeed() {
         assert!(reply.get("error").is_none(), "{reply}");
     }
     let gap = replied[0].1.max(replied[1].1) - replied[0].1.min(replied[1].1);
-    assert!(gap >= Duration::from_millis(CLICK_MS / 2), "the clicks overlapped: replies {gap:?} apart");
+    assert!(
+        gap >= Duration::from_millis(CLICK_MS / 2),
+        "the clicks overlapped: replies {gap:?} apart"
+    );
     for engine in engines {
         engine.drain();
     }
@@ -611,7 +636,10 @@ fn a_second_engine_is_refused_input_busy_while_the_first_holds_the_lock_then_pro
     first.request(77, "click", json!({"target": "101", "x": 10, "y": 10}));
     let deadline = Instant::now() + HANG_GUARD;
     while !dir.held() {
-        assert!(Instant::now() < deadline, "the first engine never took the lock");
+        assert!(
+            Instant::now() < deadline,
+            "the first engine never took the lock"
+        );
         thread::yield_now();
     }
     // When
@@ -648,7 +676,11 @@ fn a_null_mode_session_takes_a_900_kib_request_and_refuses_a_2_mib_one_and_stays
     // Then: today's v1 reply
     assert_eq!(written["result"], Value::Null, "{}", written["error"]);
     // When: a request line over the cap
-    engine.request(7, "clipboard.write", json!({"text": "b".repeat(OVER_CAP_BYTES)}));
+    engine.request(
+        7,
+        "clipboard.write",
+        json!({"text": "b".repeat(OVER_CAP_BYTES)}),
+    );
     let refused = loop {
         let message = engine.next();
         if message.get("id").is_some() {
@@ -657,10 +689,21 @@ fn a_null_mode_session_takes_a_900_kib_request_and_refuses_a_2_mib_one_and_stays
     };
     // Then: a structured error under the request's own id; the request never ran
     assert_eq!(refused["id"], json!(7), "{refused}");
-    assert_eq!(refused["error"]["data"]["code"], json!("Internal"), "{refused}");
-    assert_eq!(refused["error"]["data"]["reason"], json!("request_too_large"), "{refused}");
+    assert_eq!(
+        refused["error"]["data"]["code"],
+        json!("Internal"),
+        "{refused}"
+    );
+    assert_eq!(
+        refused["error"]["data"]["reason"],
+        json!("request_too_large"),
+        "{refused}"
+    );
     let read = engine.invoke("clipboard.read", json!({}));
-    assert_eq!(read["result"]["text"].as_str().map(str::len), Some(UNDER_CAP_BYTES));
+    assert_eq!(
+        read["result"]["text"].as_str().map(str::len),
+        Some(UNDER_CAP_BYTES)
+    );
     engine.drain();
 }
 
@@ -676,7 +719,11 @@ fn an_oversized_request_whose_id_follows_its_params_is_still_answered_under_that
     let refused = engine.next();
     // Then
     assert_eq!(refused["id"], json!("late"), "{refused}");
-    assert_eq!(refused["error"]["data"]["reason"], json!("request_too_large"), "{refused}");
+    assert_eq!(
+        refused["error"]["data"]["reason"],
+        json!("request_too_large"),
+        "{refused}"
+    );
     engine.drain();
 }
 
@@ -687,12 +734,22 @@ fn an_oversized_line_without_a_readable_id_is_refused_and_the_connection_closes(
     let mut engine = null_mode_engine(&Scenario::two_displays_with(&json!({})), &dir);
     // When: an object cut short, so no id can be read from it
     let text = "d".repeat(OVER_CAP_BYTES);
-    engine.send_raw(format!(r#"{{"jsonrpc":"2.0","method":"clipboard.write","params":{{"text":"{text}"#).as_bytes());
+    engine.send_raw(
+        format!(r#"{{"jsonrpc":"2.0","method":"clipboard.write","params":{{"text":"{text}"#)
+            .as_bytes(),
+    );
     engine.send_raw(b"\n");
     // Then: one typed refusal, then the engine closes its output with stdin still open
     let written = engine.until_closed();
-    let refusals: Vec<&Value> = written.iter().filter(|message| message.get("id").is_some()).collect();
+    let refusals: Vec<&Value> = written
+        .iter()
+        .filter(|message| message.get("id").is_some())
+        .collect();
     assert_eq!(refusals.len(), 1, "{written:?}");
     assert_eq!(refusals[0]["id"], Value::Null, "{written:?}");
-    assert_eq!(refusals[0]["error"]["data"]["reason"], json!("request_too_large"), "{written:?}");
+    assert_eq!(
+        refusals[0]["error"]["data"]["reason"],
+        json!("request_too_large"),
+        "{written:?}"
+    );
 }

@@ -17,7 +17,10 @@ impl BackendFactory for Factory {
 /// How long the fixture hold lasts, in seconds; a hold's deadline is the operation timeout plus this.
 const HOLD_SECS: u64 = 100;
 
-pub(super) async fn held_client(owner: &Sessions, timeout: Duration) -> (Client, mpsc::Receiver<SinkOp>) {
+pub(super) async fn held_client(
+    owner: &Sessions,
+    timeout: Duration,
+) -> (Client, mpsc::Receiver<SinkOp>) {
     let (tx, rx) = mpsc::channel();
     let mut config = config();
     config.timeouts.operation = timeout;

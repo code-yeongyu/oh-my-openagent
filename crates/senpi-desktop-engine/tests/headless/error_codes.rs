@@ -10,7 +10,10 @@ use crate::common::scenario::{capture, headless, make_stop_path_live, snapshot_r
 use crate::common::{error_code, Engine};
 use crate::WINDOW;
 
-const ERROR_RS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../senpi-desktop-core/src/error.rs");
+const ERROR_RS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../senpi-desktop-core/src/error.rs"
+);
 
 /// The variants of `enum ErrorCode`, in declaration order. The body ends at
 /// the enum's own closing line, not at the first `}`: a doc comment may hold
@@ -55,7 +58,10 @@ fn foreground_click(engine: &mut Engine) -> Value {
         json!({"reason": "restore failure cases", "confirmationId": "confirm-1"}),
     );
     let opts = json!({"deliveryMode": "foreground"});
-    engine.invoke("click", json!({"target": WINDOW, "x": 10.0, "y": 10.0, "opts": opts}))
+    engine.invoke(
+        "click",
+        json!({"target": WINDOW, "x": 10.0, "y": 10.0, "opts": opts}),
+    )
 }
 
 fn fail_next(method: &str) -> Value {
@@ -98,15 +104,23 @@ fn cases() -> Vec<Case> {
                 click(e, "desktop")
             },
         ),
-        case("CaptureFailed", json!({"capabilities": {"capture": false}}), |e| {
-            open(e);
-            e.invoke("capture", json!({"target": "desktop"}))
-        }),
-        case("InputFailed", json!({"capabilities": {"input": false}}), |e| {
-            make_stop_path_live(e);
-            capture(e, WINDOW);
-            click(e, WINDOW)
-        }),
+        case(
+            "CaptureFailed",
+            json!({"capabilities": {"capture": false}}),
+            |e| {
+                open(e);
+                e.invoke("capture", json!({"target": "desktop"}))
+            },
+        ),
+        case(
+            "InputFailed",
+            json!({"capabilities": {"input": false}}),
+            |e| {
+                make_stop_path_live(e);
+                capture(e, WINDOW);
+                click(e, WINDOW)
+            },
+        ),
         case(
             "BackgroundUnavailable",
             json!({"capabilities": {"backgroundWindowInput": false}}),
@@ -122,7 +136,10 @@ fn cases() -> Vec<Case> {
         }),
         case("InvalidTarget", json!({}), |e| {
             open(e);
-            e.invoke("capture", json!({"target": "desktop", "caps": {"maxWidth": 0}}))
+            e.invoke(
+                "capture",
+                json!({"target": "desktop", "caps": {"maxWidth": 0}}),
+            )
         }),
         case("InvalidKey", json!({}), |e| {
             make_stop_path_live(e);
@@ -136,14 +153,21 @@ fn cases() -> Vec<Case> {
             open(e);
             e.invoke("ax.node", json!({"ref": "e9999"}))
         }),
-        case("AxUnsupported", json!({"capabilities": {"ax": false}}), |e| {
-            open(e);
-            e.invoke("ax.snapshot", json!({"target": WINDOW}))
-        }),
+        case(
+            "AxUnsupported",
+            json!({"capabilities": {"ax": false}}),
+            |e| {
+                open(e);
+                e.invoke("ax.snapshot", json!({"target": WINDOW}))
+            },
+        ),
         case("AxFailed", json!({}), |e| {
             make_stop_path_live(e);
             let textarea = snapshot_ref(e, WINDOW, "textarea");
-            e.invoke("ax.perform", json!({"ref": textarea, "action": "increment"}))
+            e.invoke(
+                "ax.perform",
+                json!({"ref": textarea, "action": "increment"}),
+            )
         }),
         Case {
             env: SHORT_DEADLINE,
@@ -174,28 +198,43 @@ fn cases() -> Vec<Case> {
             e.invoke("stopPath.stop", json!({"source": "api"}));
             click(e, "desktop")
         }),
-        case("ScreenLocked", json!({"capabilities": {"screenLocked": true}}), |e| {
-            make_stop_path_live(e);
-            click(e, "desktop")
-        }),
+        case(
+            "ScreenLocked",
+            json!({"capabilities": {"screenLocked": true}}),
+            |e| {
+                make_stop_path_live(e);
+                click(e, "desktop")
+            },
+        ),
         case("Cancelled", json!({"delay_ms": {"capture": 5000}}), |e| {
             open(e);
             e.request(10, "capture", json!({"target": WINDOW}));
             e.send(&json!({"jsonrpc": "2.0", "method": "$/cancel", "params": {"id": 10}}));
             e.next()
         }),
-        case("CursorRestoreFailed", fail_next("warp_cursor"), foreground_click),
+        case(
+            "CursorRestoreFailed",
+            fail_next("warp_cursor"),
+            foreground_click,
+        ),
         case(
             "FocusRestoreFailed",
             fail_next("restore_front_window"),
             foreground_click,
         ),
-        case("TransactionFailed", fail_next("front_window"), foreground_click),
+        case(
+            "TransactionFailed",
+            fail_next("front_window"),
+            foreground_click,
+        ),
         case("ControlRequired", json!({}), |e| {
             make_stop_path_live(e);
             capture(e, WINDOW);
             let opts = json!({"deliveryMode": "foreground"});
-            e.invoke("click", json!({"target": WINDOW, "x": 10.0, "y": 10.0, "opts": opts}))
+            e.invoke(
+                "click",
+                json!({"target": WINDOW, "x": 10.0, "y": 10.0, "opts": opts}),
+            )
         }),
         case(
             "CaptureUnavailable",
@@ -205,17 +244,45 @@ fn cases() -> Vec<Case> {
                 e.invoke("capture", json!({"target": WINDOW}))
             },
         ),
-        case("UserIntervened", fail_next_with("click", "UserIntervened"), window_click),
-        case("AxUnconfirmed", fail_next_with("ax_perform", "AxUnconfirmed"), |e| {
-            make_stop_path_live(e);
-            let textarea = snapshot_ref(e, WINDOW, "textarea");
-            e.invoke("ax.perform", json!({"ref": textarea, "action": "press"}))
-        }),
-        case("SpaceUnsupported", fail_next_with("windows", "SpaceUnsupported"), list_windows),
-        case("SpaceMoveDenied", fail_next_with("windows", "SpaceMoveDenied"), list_windows),
-        case("AmbiguousTarget", fail_next_with("windows", "AmbiguousTarget"), list_windows),
-        case("CaptureConsentRequired", fail_next_with("windows", "CaptureConsentRequired"), list_windows),
-        case("ProtectedProcess", fail_next_with("windows", "ProtectedProcess"), list_windows),
+        case(
+            "UserIntervened",
+            fail_next_with("click", "UserIntervened"),
+            window_click,
+        ),
+        case(
+            "AxUnconfirmed",
+            fail_next_with("ax_perform", "AxUnconfirmed"),
+            |e| {
+                make_stop_path_live(e);
+                let textarea = snapshot_ref(e, WINDOW, "textarea");
+                e.invoke("ax.perform", json!({"ref": textarea, "action": "press"}))
+            },
+        ),
+        case(
+            "SpaceUnsupported",
+            fail_next_with("windows", "SpaceUnsupported"),
+            list_windows,
+        ),
+        case(
+            "SpaceMoveDenied",
+            fail_next_with("windows", "SpaceMoveDenied"),
+            list_windows,
+        ),
+        case(
+            "AmbiguousTarget",
+            fail_next_with("windows", "AmbiguousTarget"),
+            list_windows,
+        ),
+        case(
+            "CaptureConsentRequired",
+            fail_next_with("windows", "CaptureConsentRequired"),
+            list_windows,
+        ),
+        case(
+            "ProtectedProcess",
+            fail_next_with("windows", "ProtectedProcess"),
+            list_windows,
+        ),
     ]
 }
 
@@ -232,7 +299,10 @@ fn spawn(case: Case) -> thread::JoinHandle<Value> {
 /// process holds one session, so a second session's grant cannot be driven
 /// here; the session crate drives it with two sessions sharing one slot.
 fn driven_codes() -> Vec<String> {
-    cases().into_iter().map(|case| case.code.to_owned()).collect()
+    cases()
+        .into_iter()
+        .map(|case| case.code.to_owned())
+        .collect()
 }
 
 #[test]
@@ -244,16 +314,22 @@ fn every_error_code_reaches_the_wire_with_its_numeric_code() {
         i64::try_from(ordinal).ok().map(|ordinal| -32_000 - ordinal)
     };
     // When: every case runs concurrently on its own engine
-    let running: Vec<_> = cases().into_iter().map(|case| (case.code, spawn(case))).collect();
+    let running: Vec<_> = cases()
+        .into_iter()
+        .map(|case| (case.code, spawn(case)))
+        .collect();
     let failures: Vec<String> = running
         .into_iter()
         .filter_map(|(code, driver)| {
             let Ok(reply) = driver.join() else {
-                return Some(format!("{code}: the driver panicked (see its output above)"));
+                return Some(format!(
+                    "{code}: the driver panicked (see its output above)"
+                ));
             };
             let expected = numeric(code).map(|numeric| (json!(code), json!(numeric)));
             let actual = (error_code(&reply).clone(), reply["error"]["code"].clone());
-            (expected.as_ref() != Some(&actual)).then(|| format!("{code}: expected {expected:?}, got {reply}"))
+            (expected.as_ref() != Some(&actual))
+                .then(|| format!("{code}: expected {expected:?}, got {reply}"))
         })
         .collect();
     // Then

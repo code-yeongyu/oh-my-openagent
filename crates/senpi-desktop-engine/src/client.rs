@@ -36,7 +36,10 @@ fn unix_endpoint() -> io::Result<String> {
 
 #[cfg(not(unix))]
 fn unix_endpoint() -> io::Result<String> {
-    Err(io::Error::new(io::ErrorKind::Unsupported, "no unix socket endpoint on this platform"))
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "no unix socket endpoint on this platform",
+    ))
 }
 
 /// The resume token file beside `endpoint` (Windows: under the temp dir).
@@ -69,7 +72,11 @@ struct ResetBeforeReply(io::Error);
 
 impl std::fmt::Display for ResetBeforeReply {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "the daemon reset the connection before replying: {}", self.0)
+        write!(
+            f,
+            "the daemon reset the connection before replying: {}",
+            self.0
+        )
     }
 }
 
@@ -79,7 +86,13 @@ impl std::error::Error for ResetBeforeReply {}
 /// other failure, a second reset, or a reset after a reply byte is returned.
 fn retry_reset_once<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     match attempt() {
-        Err(error) if error.get_ref().is_some_and(|inner| inner.is::<ResetBeforeReply>()) => attempt(),
+        Err(error)
+            if error
+                .get_ref()
+                .is_some_and(|inner| inner.is::<ResetBeforeReply>()) =>
+        {
+            attempt()
+        }
         outcome => outcome,
     }
 }
@@ -121,14 +134,22 @@ fn before_reply(error: io::Error, read: usize) -> io::Error {
 /// Whether `error` after `read` reply bytes proves no daemon read the request:
 /// never off a `unix_socket` (see [`ResetBeforeReply`]); the platform picks it.
 fn is_reset_before_reply(error: &io::Error, read: usize, unix_socket: bool) -> bool {
-    unix_socket && read == 0 && matches!(error.kind(), io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe)
+    unix_socket
+        && read == 0
+        && matches!(
+            error.kind(),
+            io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe
+        )
 }
 
 /// Writes `request` and returns the first reply line. Notifications of the
 /// shared session (another client's audit or stop change) can arrive first
 /// and are skipped.
 fn exchange_over(stream: impl io::Read + Write, request: &Value) -> io::Result<Value> {
-    let mut stream = Counted { inner: stream, read: 0 };
+    let mut stream = Counted {
+        inner: stream,
+        read: 0,
+    };
     // One write for the whole line: the daemon never sees part of a request.
     stream
         .write_all(format!("{request}\n").as_bytes())
@@ -213,7 +234,10 @@ fn connect_checked(
 
 #[cfg(not(unix))]
 fn connect(endpoint: &str) -> io::Result<std::fs::File> {
-    std::fs::OpenOptions::new().read(true).write(true).open(endpoint)
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(endpoint)
 }
 
 /// Connects to the daemon at `endpoint`, starting it detached with
@@ -221,7 +245,11 @@ fn connect(endpoint: &str) -> io::Result<std::fs::File> {
 ///
 /// # Errors
 /// The daemon could not be started or never accepted within the guard.
-pub fn exchange_or_start(endpoint: &str, serve_args: &[String], request: &Value) -> io::Result<Value> {
+pub fn exchange_or_start(
+    endpoint: &str,
+    serve_args: &[String],
+    request: &Value,
+) -> io::Result<Value> {
     retry_reset_once(|| {
         // The connection that finds the daemon carries the request: a separate probe would take a
         // named pipe's only free instance, and the real connect would then find it busy.
@@ -295,9 +323,9 @@ fn detach(_command: &mut Command) {}
 /// # Errors
 /// The token file is unreadable, the daemon is unreachable, or it refused.
 pub fn resume(endpoint: &str) -> Result<Value, String> {
-    let token = read_token(endpoint).map_err(|error| format!("cannot read the resume token of {endpoint}: {error}"))?;
-    let request =
-        json!({"jsonrpc": "2.0", "id": 1, "method": "stopPath.resume", "params": {"token": token.trim()}});
+    let token = read_token(endpoint)
+        .map_err(|error| format!("cannot read the resume token of {endpoint}: {error}"))?;
+    let request = json!({"jsonrpc": "2.0", "id": 1, "method": "stopPath.resume", "params": {"token": token.trim()}});
     let reply = exchange(endpoint, &request).map_err(|error| format!("{endpoint}: {error}"))?;
     match reply.get("error") {
         Some(error) => Err(format!("resume refused: {error}")),

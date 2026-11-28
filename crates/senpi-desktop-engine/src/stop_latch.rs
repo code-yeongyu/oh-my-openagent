@@ -30,17 +30,16 @@ impl StopLatch {
 
     fn load(directory: PathBuf) -> Self {
         let uid = account::uid();
-        let stopped = match files::directory(&directory, uid)
-            .and_then(|opened| files::read(&opened, uid))
-        {
-            Ok(stopped) => stopped,
-            Err(error) => {
-                eprintln!(
+        let stopped =
+            match files::directory(&directory, uid).and_then(|opened| files::read(&opened, uid)) {
+                Ok(stopped) => stopped,
+                Err(error) => {
+                    eprintln!(
                     "senpi-desktop-engine: invalid global stop state; starting stopped: {error}"
                 );
-                true
-            }
-        };
+                    true
+                }
+            };
         Self {
             directory,
             committed: AtomicBool::new(stopped),

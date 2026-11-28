@@ -25,7 +25,11 @@ fn host_only_methods_are_refused_by_the_bridge() {
         "desktop.stopPath.heartbeat",
         "desktop.stopPath.resume",
     ] {
-        assert_eq!(rejected(method), Some(MethodRejection::HostOnly), "{method}");
+        assert_eq!(
+            rejected(method),
+            Some(MethodRejection::HostOnly),
+            "{method}"
+        );
     }
 }
 

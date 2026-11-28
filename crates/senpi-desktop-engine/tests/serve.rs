@@ -28,7 +28,10 @@ impl PrivateDir {
     fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("senpi-serve-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::DirBuilder::new().mode(0o700).create(&dir).expect("private dir");
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&dir)
+            .expect("private dir");
         Self(dir)
     }
 
@@ -67,7 +70,9 @@ fn serve_command(socket: &Path, idle_ms: u64) -> Command {
 
 /// Starts `--serve` and waits for its readiness line.
 fn serve(socket: &Path, idle_ms: u64) -> Child {
-    let mut child = serve_command(socket, idle_ms).spawn().expect("engine spawns");
+    let mut child = serve_command(socket, idle_ms)
+        .spawn()
+        .expect("engine spawns");
     let mut stderr = BufReader::new(child.stderr.take().expect("stderr is piped"));
     let mut ready = String::new();
     stderr.read_line(&mut ready).expect("readiness line");
@@ -87,7 +92,9 @@ fn serve_refused(socket: &Path) -> String {
 fn exits_within_guard(mut child: Child) -> std::process::ExitStatus {
     let (sender, exited) = mpsc::channel();
     thread::spawn(move || sender.send(child.wait().expect("engine exits")));
-    exited.recv_timeout(HANG_GUARD).expect("engine exits within the hang guard")
+    exited
+        .recv_timeout(HANG_GUARD)
+        .expect("engine exits within the hang guard")
 }
 
 /// One raw NDJSON client of the daemon.
@@ -100,7 +107,9 @@ struct Client {
 impl Client {
     fn connect(socket: &Path) -> Self {
         let stream = UnixStream::connect(socket).expect("client connects");
-        stream.set_read_timeout(Some(HANG_GUARD)).expect("read timeout");
+        stream
+            .set_read_timeout(Some(HANG_GUARD))
+            .expect("read timeout");
         Self {
             writer: stream.try_clone().expect("clone"),
             reader: BufReader::new(stream),
@@ -115,7 +124,9 @@ impl Client {
 
     fn line(&mut self) -> Value {
         let mut line = String::new();
-        self.reader.read_line(&mut line).expect("a line within the hang guard");
+        self.reader
+            .read_line(&mut line)
+            .expect("a line within the hang guard");
         serde_json::from_str(&line).unwrap_or_else(|error| panic!("{error}: {line:?}"))
     }
 
@@ -139,7 +150,10 @@ impl Client {
 
     /// Waits for a `stopPath.changed` with `suspended`, skipping other lines.
     fn stop_changed(&mut self, suspended: bool) -> Value {
-        let wanted = |line: &Value| line["method"] == json!("stopPath.changed") && line["params"]["suspended"] == json!(suspended);
+        let wanted = |line: &Value| {
+            line["method"] == json!("stopPath.changed")
+                && line["params"]["suspended"] == json!(suspended)
+        };
         if let Some(found) = self.notifications.iter().position(wanted) {
             return self.notifications.remove(found);
         }
@@ -163,7 +177,11 @@ fn serve_shares_one_session_across_successive_clients_and_exits_when_idle() {
     let displays = Client::connect(&socket).call(2, "displays", json!({}));
     // Then
     assert_eq!(opened["result"]["capabilities"]["backend"], json!("fake"));
-    assert_eq!(displays["result"].as_array().map(Vec::len), Some(2), "{displays}");
+    assert_eq!(
+        displays["result"].as_array().map(Vec::len),
+        Some(2),
+        "{displays}"
+    );
     assert!(exits_within_guard(child).success());
     assert!(!socket.exists(), "the socket file is removed at exit");
     assert!(!dir.token().exists(), "the token file is removed at exit");
@@ -182,30 +200,57 @@ fn concurrent_clients_share_frames_stop_and_notifications_with_their_own_replies
         let hello = client.call(1, "engine.hello", json!({}));
         assert_eq!(hello["result"]["protocolVersion"], json!("1"), "{hello}");
         let capabilities = client.call(2, "capabilities", json!({}));
-        assert_eq!(capabilities["result"]["backend"], json!("fake"), "{capabilities}");
+        assert_eq!(
+            capabilities["result"]["backend"],
+            json!("fake"),
+            "{capabilities}"
+        );
     }
     // T25-3: the same id on both connections, interleaved, gets each its own reply.
     first.send(7, "displays", json!({}));
     second.send(7, "windows", json!({}));
     let displays = first.reply();
     let windows = second.reply();
-    assert_eq!(displays["result"].as_array().map(Vec::len), Some(2), "{displays}");
+    assert_eq!(
+        displays["result"].as_array().map(Vec::len),
+        Some(2),
+        "{displays}"
+    );
     assert_eq!(windows["result"][0]["id"], json!("101"), "{windows}");
     // T25-2: client 2 clicks a frame client 1 captured.
-    let captured = first.call(3, "capture", json!({"target": "101", "caps": {"maxWidth": 320}}));
-    let frame = captured["result"]["frameId"].as_str().expect("frame id").to_owned();
-    let clicked = second.call(4, "click", json!({"target": "101", "x": 10.0, "y": 10.0, "frameId": frame}));
+    let captured = first.call(
+        3,
+        "capture",
+        json!({"target": "101", "caps": {"maxWidth": 320}}),
+    );
+    let frame = captured["result"]["frameId"]
+        .as_str()
+        .expect("frame id")
+        .to_owned();
+    let clicked = second.call(
+        4,
+        "click",
+        json!({"target": "101", "x": 10.0, "y": 10.0, "frameId": frame}),
+    );
     assert!(clicked.get("error").is_none(), "{clicked}");
     // T25-14 residual pin: a raw same-uid client is answered for a host-only method.
     let heartbeat = second.call(5, "stopPath.heartbeat", json!({}));
-    assert_ne!(heartbeat["error"]["data"]["reason"], json!("hostOnly"), "{heartbeat}");
+    assert_ne!(
+        heartbeat["error"]["data"]["reason"],
+        json!("hostOnly"),
+        "{heartbeat}"
+    );
     // T25-5 + T25-18: a stop from client 1 suspends client 2, and its notification reaches client 2.
     let stopped = first.call(6, "stopPath.stop", json!({"source": "api"}));
     assert!(stopped.get("error").is_none(), "{stopped}");
     let changed = second.stop_changed(true);
     assert_eq!(changed["params"]["stopPath"], json!("global"), "{changed}");
     let refused = second.call(8, "click", json!({"target": "101", "x": 10.0, "y": 10.0}));
-    assert_eq!(refused["error"]["data"]["code"], json!("Suspended"), "{refused}");
+    assert_eq!(
+        refused["error"]["data"]["code"],
+        json!("Suspended"),
+        "{refused}"
+    );
     // T25-9: client 1 leaving does not end client 2.
     drop(first);
     let still = second.call(9, "displays", json!({}));
@@ -224,8 +269,16 @@ fn t25_4_exec_requests_from_two_clients_run_one_after_the_other() {
     let mut second = Client::connect(&socket);
     // When: each sends a one-second hold at once (the hold's duration is the behavior under test).
     let started = std::time::Instant::now();
-    first.send(1, "holdKeys", json!({"target": "101", "keys": ["shift"], "duration": 1}));
-    second.send(1, "holdKeys", json!({"target": "101", "keys": ["alt"], "duration": 1}));
+    first.send(
+        1,
+        "holdKeys",
+        json!({"target": "101", "keys": ["shift"], "duration": 1}),
+    );
+    second.send(
+        1,
+        "holdKeys",
+        json!({"target": "101", "keys": ["alt"], "duration": 1}),
+    );
     let replies = [first.reply(), second.reply()];
     // Then: both are answered on their own connection, and the second ran only
     // after the first released the exec permit.
@@ -233,7 +286,11 @@ fn t25_4_exec_requests_from_two_clients_run_one_after_the_other() {
         assert_eq!(reply["id"], json!(1), "{reply}");
         assert!(reply.get("error").is_none(), "{reply}");
     }
-    assert!(started.elapsed() >= Duration::from_millis(1_900), "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() >= Duration::from_millis(1_900),
+        "{:?}",
+        started.elapsed()
+    );
     drop((first, second));
     assert!(exits_within_guard(child).success());
 }
@@ -246,7 +303,11 @@ fn t25_23_two_daemons_over_a_stale_socket_leave_exactly_one_serving() {
     drop(std::os::unix::net::UnixListener::bind(&socket).expect("stale bind"));
     // When: two daemons start together.
     let started: Vec<(Child, String)> = (0..2)
-        .map(|_| serve_command(&socket, 1_000).spawn().expect("engine spawns"))
+        .map(|_| {
+            serve_command(&socket, 1_000)
+                .spawn()
+                .expect("engine spawns")
+        })
         .map(|mut child| {
             let mut stderr = BufReader::new(child.stderr.take().expect("stderr is piped"));
             let mut first = String::new();
@@ -256,7 +317,9 @@ fn t25_23_two_daemons_over_a_stale_socket_leave_exactly_one_serving() {
         })
         .collect();
     // Then: one serves, the other was refused the instance lock and exits non-zero.
-    let (serving, refused): (Vec<_>, Vec<_>) = started.into_iter().partition(|(_, line)| line.contains("serving on"));
+    let (serving, refused): (Vec<_>, Vec<_>) = started
+        .into_iter()
+        .partition(|(_, line)| line.contains("serving on"));
     assert_eq!((serving.len(), refused.len()), (1, 1), "{refused:?}");
     let (loser, line) = refused.into_iter().next().expect("loser");
     assert!(line.contains("instance lock"), "{line}");
@@ -266,7 +329,12 @@ fn t25_23_two_daemons_over_a_stale_socket_leave_exactly_one_serving() {
     let stopped = client.call(1, "stopPath.stop", json!({"source": "api"}));
     assert!(stopped.get("error").is_none(), "{stopped}");
     let resumed = Command::new(BINARY)
-        .args(["--enable-daemon", "--resume", "--endpoint", socket.to_str().expect("utf-8 path")])
+        .args([
+            "--enable-daemon",
+            "--resume",
+            "--endpoint",
+            socket.to_str().expect("utf-8 path"),
+        ])
         .output()
         .expect("--resume runs");
     assert!(resumed.status.success(), "{resumed:?}");
@@ -325,7 +393,10 @@ fn t25_16_the_token_never_goes_through_a_symlink_or_into_an_existing_inode() {
     // Then
     assert_eq!(std::fs::read_to_string(&victim).expect("victim"), "victim");
     let token = std::fs::symlink_metadata(dir.token()).expect("token");
-    assert!(token.file_type().is_file(), "the token is a new regular file");
+    assert!(
+        token.file_type().is_file(),
+        "the token is a new regular file"
+    );
     assert_eq!(token.mode() & 0o777, 0o600);
     assert_eq!(token.uid(), std::fs::metadata(&dir.0).expect("dir").uid());
     assert!(exits_within_guard(child).success());
@@ -341,7 +412,11 @@ fn t25_16_the_token_never_goes_through_a_symlink_or_into_an_existing_inode() {
     let token = std::fs::metadata(dir.token()).expect("token");
     assert_ne!(token.ino(), stale, "the token is a new inode");
     assert_eq!(token.mode() & 0o777, 0o600);
-    assert_eq!(std::fs::read_to_string(&kept).expect("old inode"), "stale", "nothing was written into it");
+    assert_eq!(
+        std::fs::read_to_string(&kept).expect("old inode"),
+        "stale",
+        "nothing was written into it"
+    );
     assert!(exits_within_guard(child).success());
 }
 
@@ -397,5 +472,8 @@ fn t25_24_an_exiting_daemon_removes_only_the_socket_and_token_it_created() {
     assert!(exits_within_guard(child).success());
     // Then
     assert_eq!(std::fs::read_to_string(&socket).expect("kept"), "successor");
-    assert_eq!(std::fs::read_to_string(dir.token()).expect("kept"), "successor");
+    assert_eq!(
+        std::fs::read_to_string(dir.token()).expect("kept"),
+        "successor"
+    );
 }

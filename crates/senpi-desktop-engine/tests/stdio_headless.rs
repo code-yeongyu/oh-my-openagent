@@ -47,7 +47,10 @@ fn capture_reports_the_source_size_and_an_inline_base64_png() {
     let mut engine = two_displays();
     engine.invoke("session.open", json!({}));
     // When
-    let captured = engine.invoke("capture", json!({"target": "desktop", "caps": {"maxWidth": 320}}));
+    let captured = engine.invoke(
+        "capture",
+        json!({"target": "desktop", "caps": {"maxWidth": 320}}),
+    );
     // Then: the composite of both displays' pixels, downscaled to the cap
     let result = &captured["result"];
     assert_eq!(
@@ -55,7 +58,9 @@ fn capture_reports_the_source_size_and_an_inline_base64_png() {
         (&json!(4800), &json!(1800))
     );
     assert_eq!(result["width"], json!(320), "{captured}");
-    let data = result["data"].as_str().expect("inline capture carries data");
+    let data = result["data"]
+        .as_str()
+        .expect("inline capture carries data");
     assert!(
         data.starts_with(PNG_BASE64_PREFIX),
         "not a base64 PNG: {data:.32}"
@@ -135,7 +140,10 @@ fn session_close_is_idempotent_and_later_requests_fail_closed() {
         (&Value::Null, &Value::Null),
         "{second}"
     );
-    assert_eq!(error_code(&engine.invoke("windows", json!({}))), &json!("Closed"));
+    assert_eq!(
+        error_code(&engine.invoke("windows", json!({}))),
+        &json!("Closed")
+    );
     assert!(engine.finish().success());
 }
 
@@ -260,7 +268,10 @@ fn menus_items_and_select_against_the_scripted_tree() {
     // When: the menu bar, a submenu, and one command
     let root = engine.invoke("menus.items", json!({"windowId": WINDOW, "path": []}));
     let file = engine.invoke("menus.items", json!({"windowId": WINDOW, "path": ["File"]}));
-    let selected = engine.invoke("menus.select", json!({"windowId": WINDOW, "path": ["File", "Save"]}));
+    let selected = engine.invoke(
+        "menus.select",
+        json!({"windowId": WINDOW, "path": ["File", "Save"]}),
+    );
     // Then
     let titles = |reply: &Value| {
         reply["result"]
@@ -282,7 +293,10 @@ fn menus_items_and_select_against_the_scripted_tree() {
     );
     assert_eq!(normalized["result"], Value::Null, "{normalized}");
     // And: a disabled submenu refuses without dispatching anything
-    let refused = engine.invoke("menus.select", json!({"windowId": WINDOW, "path": ["Edit", "Undo"]}));
+    let refused = engine.invoke(
+        "menus.select",
+        json!({"windowId": WINDOW, "path": ["Edit", "Undo"]}),
+    );
     assert_eq!(error_code(&refused), &json!("AxFailed"), "{refused}");
     assert!(engine.finish().success());
 }
@@ -295,7 +309,8 @@ fn without_a_backend_capture_fails_and_every_input_stops_at_the_stop_path() {
     engine.invoke("session.open", json!({}));
     // When
     let captured = engine.invoke("capture", json!({"target": "desktop"}));
-    let inputs = input_calls::input_calls().map(|(method, params)| (method, engine.invoke(method, params)));
+    let inputs =
+        input_calls::input_calls().map(|(method, params)| (method, engine.invoke(method, params)));
     // Then: the gate refuses before any backend call
     assert_eq!(capabilities["result"]["backend"], json!("unavailable"));
     assert_eq!(error_code(&captured), &json!("CaptureFailed"));

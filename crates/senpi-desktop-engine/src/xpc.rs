@@ -22,14 +22,19 @@ impl FrameStream for Incoming {
     fn send(&self, frame: &[u8]) -> Result<(), senpi_desktop_xpc::TransportError> {
         Incoming::send(self, frame)
     }
-    fn close(&self) { Incoming::close(self); }
+    fn close(&self) {
+        Incoming::close(self);
+    }
 }
 
 pub(crate) async fn run(name: &str) -> Result<(), String> {
     let latch = crate::stop_latch::StopLatch::open().map_err(|error| error.to_string())?;
     let sessions = Arc::new(Sessions::persistent(latch));
     #[cfg(test)]
-    println!("XPC_TEST_READY stopped={}", sessions.stopped_before_connection());
+    println!(
+        "XPC_TEST_READY stopped={}",
+        sessions.stopped_before_connection()
+    );
     let transport = AgentTransport::start(name).map_err(|error| error.to_string())?;
     let mut tasks = JoinSet::new();
     loop {
@@ -125,12 +130,21 @@ async fn serve(
     let input = async move {
         let mut first = Some(first);
         let source = &input_stream;
-        if let Err(error) = senpi_desktop_xpc::forward_frames(incoming, || {
-            let first = first.take();
-            async move {
-                match first { Some(frame) => Some(frame), None => source.receive().await }
-            }
-        }, |frame| sessions.classify(frame).is_ok()).await {
+        if let Err(error) = senpi_desktop_xpc::forward_frames(
+            incoming,
+            || {
+                let first = first.take();
+                async move {
+                    match first {
+                        Some(frame) => Some(frame),
+                        None => source.receive().await,
+                    }
+                }
+            },
+            |frame| sessions.classify(frame).is_ok(),
+        )
+        .await
+        {
             eprintln!("senpi-desktop-engine: closing XPC input failed: {error}");
         }
         input_stream.close();

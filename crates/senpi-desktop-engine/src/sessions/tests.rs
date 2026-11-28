@@ -194,15 +194,20 @@ async fn r3_pending_stop_refuses_input_without_wire_publication() {
     let engine = owner.open(config()).unwrap();
     engine.stop_paths().supervisor().suspend_input();
     // when: admission must not enqueue behind a stuck foreground preparation.
-    let routed = engine.route(Method::ControlGrant, json!({
-        "reason":"pending stop", "confirmationId":"fixture",
-    }));
+    let routed = engine.route(
+        Method::ControlGrant,
+        json!({
+            "reason":"pending stop", "confirmationId":"fixture",
+        }),
+    );
     let published = engine.stop_paths().status().suspended;
     let changed = engine.stop_paths().transition();
     engine.shutdown().await;
     // then: refusal is immediate, but status/notifications are still uncommitted.
-    assert!(matches!(routed, Route::Immediate(Err(Failure::Engine(ref error))) if error.code == ErrorCode::Suspended),
-        "pending stop enqueued new input: {routed:?}");
+    assert!(
+        matches!(routed, Route::Immediate(Err(Failure::Engine(ref error))) if error.code == ErrorCode::Suspended),
+        "pending stop enqueued new input: {routed:?}"
+    );
     assert!(!published);
     assert!(changed.is_none());
 }
@@ -214,9 +219,14 @@ async fn r2_l1_session_policy_is_private() {
     let a = owner.open(config()).unwrap();
     let b = owner.open(config()).unwrap();
     // when
-    a.route(senpi_desktop_core::methods::Method::SessionOpen, json!({"allowHostRelayOnlyStop":true}));
+    a.route(
+        senpi_desktop_core::methods::Method::SessionOpen,
+        json!({"allowHostRelayOnlyStop":true}),
+    );
     b.route(senpi_desktop_core::methods::Method::SessionOpen, json!({}));
-    a.stop_paths().supervisor().set_live(senpi_desktop_safety::StopPathId::HostRelay, true);
+    a.stop_paths()
+        .supervisor()
+        .set_live(senpi_desktop_safety::StopPathId::HostRelay, true);
     // then
     assert!(a.stop_paths().status().reason.is_none());
     assert!(b.stop_paths().status().reason.is_some());
@@ -231,12 +241,17 @@ async fn r2_l1_every_session_observes_the_stop_transition() {
     let a = owner.open(config()).unwrap();
     let b = owner.open(config()).unwrap();
     // when
-    a.stop_paths().stop(senpi_desktop_core::protocol_params::StopRequestSource::Api);
+    a.stop_paths()
+        .stop(senpi_desktop_core::protocol_params::StopRequestSource::Api);
     a.announce_stop_path();
     b.announce_stop_path();
     // then
     assert_eq!(a.outbox().drain().len(), 1);
-    assert_eq!(b.outbox().drain().len(), 1, "the first session consumed another session's transition");
+    assert_eq!(
+        b.outbox().drain().len(),
+        1,
+        "the first session consumed another session's transition"
+    );
     a.shutdown().await;
     b.shutdown().await;
 }

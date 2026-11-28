@@ -34,7 +34,10 @@ fn engine() -> Arc<Engine> {
 fn private_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("senpi-serve-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::DirBuilder::new().mode(0o700).create(&dir).expect("private dir");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&dir)
+        .expect("private dir");
     dir
 }
 
@@ -53,7 +56,10 @@ async fn hello(socket: &std::path::Path) -> Option<String> {
         return None;
     }
     let mut rest = String::new();
-    BufReader::new(stream).read_line(&mut rest).await.expect("reply line");
+    BufReader::new(stream)
+        .read_line(&mut rest)
+        .await
+        .expect("reply line");
     Some(format!("{}{rest}", char::from(first[0])))
 }
 
@@ -73,7 +79,13 @@ async fn refusal_then_service(name: &str, refuse: fn() -> std::io::Result<u32>) 
                 &engine,
                 bound,
                 Duration::from_millis(500),
-                move |_| if seen.fetch_add(1, Ordering::SeqCst) == 0 { refuse() } else { Ok(euid()) },
+                move |_| {
+                    if seen.fetch_add(1, Ordering::SeqCst) == 0 {
+                        refuse()
+                    } else {
+                        Ok(euid())
+                    }
+                },
                 move |_| {
                     audited.fetch_add(1, Ordering::SeqCst);
                 },
@@ -86,7 +98,11 @@ async fn refusal_then_service(name: &str, refuse: fn() -> std::io::Result<u32>) 
     let admitted = hello(&socket).await;
     // Then
     assert_eq!(refused, None, "the refused client got no byte");
-    assert_eq!(audits.load(Ordering::SeqCst), 1, "one audit line for the refusal");
+    assert_eq!(
+        audits.load(Ordering::SeqCst),
+        1,
+        "one audit line for the refusal"
+    );
     let admitted = admitted.expect("a same-uid client is still served");
     assert!(admitted.contains("\"protocolVersion\""), "{admitted}");
     served.await.expect("listener task").expect("idle exit");
@@ -114,18 +130,32 @@ async fn t25_24_the_exiting_daemon_closes_its_listener_before_removing_the_socke
     let (seen, at_removal) = std::sync::mpsc::channel();
     bound.before_remove = Some(Box::new(move |path: &std::path::Path| {
         let connected = std::os::unix::net::UnixStream::connect(path).map(drop);
-        seen.send((path.exists(), connected.map_err(|error| error.kind()))).expect("recorded");
+        seen.send((path.exists(), connected.map_err(|error| error.kind())))
+            .expect("recorded");
     }));
     let engine = engine();
     // When
-    listen_checked(&engine, bound, Duration::from_millis(50), |_| Ok(euid()), |_| {})
-        .await
-        .expect("idle exit");
+    listen_checked(
+        &engine,
+        bound,
+        Duration::from_millis(50),
+        |_| Ok(euid()),
+        |_| {},
+    )
+    .await
+    .expect("idle exit");
     engine.shutdown().await;
     // Then: the socket was still there, yet nothing accepted a connection on it.
     let (present, connected) = at_removal.recv().expect("the exit removed the socket");
-    assert!(present, "the socket is removed after the listener closes, not before");
-    assert_eq!(connected, Err(std::io::ErrorKind::ConnectionRefused), "the listener was already closed");
+    assert!(
+        present,
+        "the socket is removed after the listener closes, not before"
+    );
+    assert_eq!(
+        connected,
+        Err(std::io::ErrorKind::ConnectionRefused),
+        "the listener was already closed"
+    );
     assert!(!socket.exists(), "the socket is removed at idle exit");
     std::fs::remove_dir_all(&dir).expect("cleanup");
 }

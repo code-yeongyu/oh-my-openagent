@@ -25,7 +25,10 @@ impl Daemon {
     fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("senpi-oneshot-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::DirBuilder::new().mode(0o700).create(&dir).expect("private temp dir");
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&dir)
+            .expect("private temp dir");
         let socket = dir.join("engine.sock");
         Self { dir, socket }
     }
@@ -66,7 +69,11 @@ impl Daemon {
     /// come from one daemon whose token `--resume` accepts.
     fn race_two_auto_starts(&self) {
         let racers: Vec<_> = (1..=2)
-            .map(|id| self.spawn_oneshot(&json!({"jsonrpc": "2.0", "id": id, "method": "desktop.stopPath.status"})))
+            .map(|id| {
+                self.spawn_oneshot(
+                    &json!({"jsonrpc": "2.0", "id": id, "method": "desktop.stopPath.status"}),
+                )
+            })
             .collect();
         for racer in racers {
             let status = finish(racer);
@@ -88,7 +95,6 @@ fn finish(child: std::process::Child) -> Value {
 }
 
 impl Daemon {
-
     fn call(&self, id: i64, method: &str, params: Value) -> Value {
         self.oneshot(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
     }
@@ -139,7 +145,11 @@ fn serve_oneshot_daemon_session_shared_frames_stop_resume_and_host_only_guard() 
         "desktop.click",
         json!({"target": "desktop", "x": 10.0, "y": 10.0}),
     );
-    assert_eq!(desktop["error"]["data"]["code"], json!("ControlRequired"), "{desktop}");
+    assert_eq!(
+        desktop["error"]["data"]["code"],
+        json!("ControlRequired"),
+        "{desktop}"
+    );
     // Then: stop latches, a click is Suspended, --resume re-enables.
     daemon.call(4, "desktop.stop", json!({}));
     let refused = daemon.call(
@@ -147,8 +157,15 @@ fn serve_oneshot_daemon_session_shared_frames_stop_resume_and_host_only_guard() 
         "desktop.click",
         json!({"target": "101", "x": 10.0, "y": 10.0}),
     );
-    assert_eq!(refused["error"]["data"]["code"], json!("Suspended"), "{refused}");
-    let resumed = daemon.command(&["--resume"]).output().expect("--resume runs");
+    assert_eq!(
+        refused["error"]["data"]["code"],
+        json!("Suspended"),
+        "{refused}"
+    );
+    let resumed = daemon
+        .command(&["--resume"])
+        .output()
+        .expect("--resume runs");
     assert!(resumed.status.success(), "{resumed:?}");
     // And: the Global path keeps beating; past the 2 s freshness window input is still admitted.
     std::thread::sleep(std::time::Duration::from_millis(2_500));
@@ -182,7 +199,8 @@ fn serve_oneshot_daemon_session_shared_frames_stop_resume_and_host_only_guard() 
             "{method}: {rejected}"
         );
     }
-    let echoed = daemon.oneshot(&json!({"jsonrpc": "2.0", "id": "1", "method": "desktop.capabilities"}));
+    let echoed =
+        daemon.oneshot(&json!({"jsonrpc": "2.0", "id": "1", "method": "desktop.capabilities"}));
     assert_eq!(echoed["id"], json!("1"));
     let stopped = daemon.call(8, "desktop.stop", json!({}));
     assert!(stopped.get("error").is_none(), "{stopped}");
@@ -201,7 +219,13 @@ fn t25_26_two_auto_starts_after_a_sigkill_leave_one_serving_daemon() {
     // Given: a daemon killed without its exit cleanup leaves its socket behind.
     let daemon = Daemon::new("kill-race");
     let mut killed = Command::new(BINARY)
-        .args(["--enable-daemon", "--serve", daemon.socket.to_str().expect("utf-8 path"), "--idle-ms", "5000"])
+        .args([
+            "--enable-daemon",
+            "--serve",
+            daemon.socket.to_str().expect("utf-8 path"),
+            "--idle-ms",
+            "5000",
+        ])
         .env("SENPI_DESKTOP_BACKEND", format!("fake:{TWO_DISPLAYS}"))
         .env("SENPI_DESKTOP_FAKE_STOP_PATH", "live")
         .stdin(Stdio::null())
@@ -244,10 +268,19 @@ fn t25_24_a_start_refused_the_instance_lock_is_started_again() {
     // SAFETY: `path` is a NUL-terminated string that outlives the call.
     assert!(unsafe { libc::inotify_add_watch(watch, path.as_ptr(), libc::IN_CLOSE_WRITE) } >= 0);
     // When: a client finds no daemon and starts one, which is refused the lock.
-    let client = daemon.spawn_oneshot(&json!({"jsonrpc": "2.0", "id": 1, "method": "desktop.stopPath.status"}));
-    let mut poll = libc::pollfd { fd: watch, events: libc::POLLIN, revents: 0 };
+    let client = daemon
+        .spawn_oneshot(&json!({"jsonrpc": "2.0", "id": 1, "method": "desktop.stopPath.status"}));
+    let mut poll = libc::pollfd {
+        fd: watch,
+        events: libc::POLLIN,
+        revents: 0,
+    };
     // SAFETY: `poll` is one valid pollfd.
-    assert_eq!(unsafe { libc::poll(&raw mut poll, 1, 30_000) }, 1, "a refused start closed the lock file");
+    assert_eq!(
+        unsafe { libc::poll(&raw mut poll, 1, 30_000) },
+        1,
+        "a refused start closed the lock file"
+    );
     drop(lock);
     // SAFETY: `watch` is the inotify fd opened above.
     unsafe { libc::close(watch) };

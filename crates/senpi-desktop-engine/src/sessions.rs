@@ -26,7 +26,9 @@ impl Sessions {
     #[cfg(target_os = "macos")]
     pub(crate) fn persistent(latch: crate::stop_latch::StopLatch) -> Self {
         let supervisor = Supervisor::with_stop_commit(
-            Arc::new(MonotonicClock::new()), latch.is_stopped(), move || latch.commit_or_exit(),
+            Arc::new(MonotonicClock::new()),
+            latch.is_stopped(),
+            move || latch.commit_or_exit(),
         );
         Self::with_supervisor(Arc::new(supervisor))
     }
@@ -56,7 +58,8 @@ impl Sessions {
         config: EngineConfig,
         factory: impl BackendFactory,
     ) -> CoreResult<Arc<Engine>> {
-        let engine = Engine::start_session(factory, config, Arc::new(self.stop_paths.session_view()))?;
+        let engine =
+            Engine::start_session(factory, config, Arc::new(self.stop_paths.session_view()))?;
         #[cfg(test)]
         self.started
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);

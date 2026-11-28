@@ -3,8 +3,8 @@ use std::{
     ffi::{CStr, CString},
     fs::{self, DirBuilder, File, Metadata, OpenOptions},
     io::{self, Read, Write},
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     os::fd::{AsRawFd, FromRawFd},
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::Path,
 };
 
@@ -57,15 +57,27 @@ pub(super) fn directory(path: &Path, uid: u32) -> io::Result<File> {
 
 fn open_at(directory: &File, name: &CStr, flags: i32) -> io::Result<File> {
     // SAFETY: directory owns a validated live fd; name is NUL terminated.
-    let fd = unsafe { libc::openat(directory.as_raw_fd(), name.as_ptr(), flags | libc::O_CLOEXEC, 0o600) };
-    if fd < 0 { return Err(io::Error::last_os_error()); }
+    let fd = unsafe {
+        libc::openat(
+            directory.as_raw_fd(),
+            name.as_ptr(),
+            flags | libc::O_CLOEXEC,
+            0o600,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
     // SAFETY: successful openat transfers this unique descriptor to File.
     Ok(unsafe { File::from_raw_fd(fd) })
 }
 
 pub(super) fn read(directory: &File, uid: u32) -> io::Result<bool> {
-    let file = match open_at(directory, c"global-stop", libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK)
-    {
+    let file = match open_at(
+        directory,
+        c"global-stop",
+        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK,
+    ) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error),
@@ -94,12 +106,24 @@ pub(super) fn commit(path: &Path, uid: u32) -> io::Result<()> {
 pub(super) fn commit_at(directory: &File) -> io::Result<()> {
     let temporary = CString::new(format!(".global-stop-{}.tmp", ulid::Ulid::generate()))
         .map_err(io::Error::other)?;
-    let mut file = open_at(directory, &temporary, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW)?;
+    let mut file = open_at(
+        directory,
+        &temporary,
+        libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW,
+    )?;
     let committed = (|| {
         file.write_all(STOPPED)?;
         file.sync_all()?;
         // SAFETY: both names and the held directory descriptor remain live.
-        if unsafe { libc::renameat(directory.as_raw_fd(), temporary.as_ptr(), directory.as_raw_fd(), c"global-stop".as_ptr()) } != 0 {
+        if unsafe {
+            libc::renameat(
+                directory.as_raw_fd(),
+                temporary.as_ptr(),
+                directory.as_raw_fd(),
+                c"global-stop".as_ptr(),
+            )
+        } != 0
+        {
             return Err(io::Error::last_os_error());
         }
         directory.sync_all()

@@ -107,7 +107,10 @@ mod endpoint {
         if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
             let error = io::Error::last_os_error();
             return Err(if error.kind() == io::ErrorKind::WouldBlock {
-                io::Error::new(io::ErrorKind::AddrInUse, "another daemon holds this endpoint's instance lock")
+                io::Error::new(
+                    io::ErrorKind::AddrInUse,
+                    "another daemon holds this endpoint's instance lock",
+                )
             } else {
                 error
             });
@@ -128,7 +131,10 @@ mod endpoint {
             ));
         }
         if UnixStream::connect(socket).is_ok() {
-            return Err(io::Error::new(io::ErrorKind::AddrInUse, "a daemon already answers at the endpoint"));
+            return Err(io::Error::new(
+                io::ErrorKind::AddrInUse,
+                "a daemon already answers at the endpoint",
+            ));
         }
         std::fs::remove_file(socket)
     }
@@ -160,7 +166,10 @@ mod endpoint {
         fn remove_own(path: &Path, created: (u64, u64)) {
             if identity(path).is_ok_and(|found| found == created) {
                 if let Err(error) = std::fs::remove_file(path) {
-                    eprintln!("senpi-desktop-engine: cannot remove {}: {error}", path.display());
+                    eprintln!(
+                        "senpi-desktop-engine: cannot remove {}: {error}",
+                        path.display()
+                    );
                 }
             }
         }
@@ -210,7 +219,9 @@ mod endpoint {
 #[cfg(unix)]
 async fn listen(engine: &Arc<Engine>, bound: Bound, idle: Duration) -> io::Result<()> {
     listen_checked(engine, bound, idle, crate::peer::peer_euid, |refusal| {
-        eprintln!("senpi-desktop-engine: audit: closed a --serve client without a reply: {refusal}");
+        eprintln!(
+            "senpi-desktop-engine: audit: closed a --serve client without a reply: {refusal}"
+        );
     })
     .await
 }
@@ -239,7 +250,13 @@ struct ClientGuard(Clients);
 #[cfg(unix)]
 impl Drop for ClientGuard {
     fn drop(&mut self) {
-        if self.0 .0 .0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+        if self
+            .0
+             .0
+             .0
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst)
+            == 1
+        {
             self.0 .0 .1.notify_one();
         }
     }
@@ -320,7 +337,9 @@ async fn listen(engine: &Arc<Engine>, bound: Bound, idle: Duration) -> io::Resul
     use crate::connection::serve_connection;
 
     let endpoint = bound.endpoint.as_str();
-    let mut server = ServerOptions::new().first_pipe_instance(true).create(endpoint)?;
+    let mut server = ServerOptions::new()
+        .first_pipe_instance(true)
+        .create(endpoint)?;
     listening(endpoint);
     while let Ok(connected) = tokio::time::timeout(idle, server.connect()).await {
         connected?;
@@ -351,7 +370,10 @@ async fn listen(engine: &Arc<Engine>, bound: Bound, idle: Duration) -> io::Resul
 async fn listen(_engine: &Arc<Engine>, bound: Bound, _idle: Duration) -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        format!("--serve {}: local sockets are unsupported on this platform", bound.endpoint),
+        format!(
+            "--serve {}: local sockets are unsupported on this platform",
+            bound.endpoint
+        ),
     ))
 }
 
