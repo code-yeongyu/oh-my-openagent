@@ -78,7 +78,7 @@ describe("negative controls: the candidate verifier (7.4, 7.6, review 6061267823
     }
     expect(() => stopAtWrongHead("a".repeat(40), "0".repeat(40), io)).toThrow(stopped)
     expect(exits).toEqual([1])
-    expect(written).toEqual([headRefusal("a".repeat(40), "0".repeat(40))])
+    expect(written).toEqual([headRefusal("a".repeat(40), "0".repeat(40)) ?? ""])
     stopAtWrongHead("a".repeat(40), "a".repeat(40), io)
     expect(exits).toEqual([1])
   })
