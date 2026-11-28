@@ -119,6 +119,20 @@ jobs:
             echo "ci.yml at ${SOURCE_SHA} has no workflow_dispatch trigger (${triggers}); gate-reuse waits for its dev push run."
             exit 0
           fi
+          # A release-ci run an earlier attempt dispatched for this source that already finished green is reused (#15454):
+          # this attempt then owns no ref, so unpin-ci leaves that run and its ref alone. gate-reuse judges it like its own.
+          source .github/scripts/release-ci-reuse.sh
+          if ! reuse="$(reusable_release_ci "$GH_REPO" "$SOURCE_SHA")"; then
+            echo "::warning::Could not look for a finished release-ci run for ${SOURCE_SHA}; dispatching a new one."
+            reuse=""
+          fi
+          if [ -n "$reuse" ]; then
+            IFS=$'\t' read -r run_id ref <<< "$reuse"
+            echo "ci_ref=${ref}" >> "$GITHUB_OUTPUT"
+            echo "ci_run_id=${run_id}" >> "$GITHUB_OUTPUT"
+            echo "Reusing ci.yml run ${run_id} on ${ref}: it already finished green for ${SOURCE_SHA}." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           ref="release-ci/${SOURCE_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           echo "ci_ref=${ref}" >> "$GITHUB_OUTPUT"
           # The name is this attempt's alone, so cleanup is registered before the create: whatever its answer, unpin-ci
@@ -270,6 +284,7 @@ jobs:
             source .github/scripts/release-source-admission.sh
             admit_release_source
           fi
+          source .github/scripts/release-ci-reuse.sh
 
           # Explicit, logged waiver of the hosted CI wait. An empty receipt keeps the default path below.
           if [ -n "$CI_BASIS_RECEIPT" ]; then
@@ -361,12 +376,14 @@ jobs:
           }
 
           # The release's own run is a receipt only if it is this repository's ci.yml, dispatched by its workflow token on a
-          # release-ci ref for the source. The parent knows the exact ref (and got the id from its own dispatch). The tagged
-          # child gets the id as an input, so it also requires that it was itself dispatched by the workflow token and that
-          # the ref names a real publish.yml attempt of this repository, created before that run.
+          # release-ci ref for the source. The parent knows the exact ref (pin-ci dispatched it, or reused one that already
+          # finished green). The tagged child gets the id as an input, or finds it the same way pin-ci does (#15454), so it
+          # requires that the ref names a real publish.yml attempt of this repository created before that run, and that a
+          # publish.yml attempt recorded a receipt binding the run to this source and prepared SHA. Who started this attempt
+          # (the workflow token, a rerun, a maintainer) does not matter: the run and the receipt are what is checked.
           # Called in an || list, so errexit is off inside: every lookup refuses explicitly when it fails.
           verify_owned_run() {
-            local sha="$1" ci_workflow publish_workflow run parent_id parent_attempt parent receipt receipts
+            local sha="$1" ci_workflow publish_workflow run receipt receipt_runs receipt_run receipt_owner receipt_workflow receipt_event bound
             if ! [[ "$owned" =~ ^[0-9]+$ ]]; then
               echo "::error::The release's CI run id '${owned}' is not a run id."
               return 1
@@ -387,28 +404,35 @@ jobs:
               fi
               return 0
             fi
-            if [ "$TRIGGERING_ACTOR" != "github-actions[bot]" ] || ! [[ "$run_branch" =~ ^release-ci/${sha}-([0-9]+)-([0-9]+)$ ]]; then
-              echo "::error::CI run ${owned} is not a run this release dispatched for ${sha} (branch ${run_branch:-?}; this run was started by ${TRIGGERING_ACTOR})."
+            if ! [[ "$run_branch" =~ ^release-ci/${sha}-[0-9]+-[0-9]+$ ]]; then
+              echo "::error::CI run ${owned} is not a run this release dispatched for ${sha} (branch ${run_branch:-?})."
               return 1
             fi
-            parent_id="${BASH_REMATCH[1]}"
-            parent_attempt="${BASH_REMATCH[2]}"
-            parent="$(retry_gh "Read the parent release run" gh api "repos/${REPOSITORY}/actions/runs/${parent_id}" \
-              --jq '[.workflow_id, .event, .run_attempt, .created_at] | @tsv')" || return 1
             publish_workflow="$(retry_gh "Read the publish.yml workflow" gh api "repos/${REPOSITORY}/actions/workflows/publish.yml" --jq .id)" || return 1
-            IFS=$'\t' read -r parent_workflow parent_event parent_run_attempt parent_created <<< "$parent"
-            if ! [[ "$publish_workflow" =~ ^[0-9]+$ ]] || [ "$parent_workflow" != "$publish_workflow" ] ||
-              [ "$parent_event" != workflow_dispatch ] || ! [[ "$parent_run_attempt" =~ ^[0-9]+$ ]] || [ "$parent_run_attempt" -lt "$parent_attempt" ] || [[ "$parent_created" > "$run_created" ]]; then
-              echo "::error::CI run ${owned} names release attempt ${parent_id}-${parent_attempt}, which is not a publish.yml release of this repository that started it."
+            if ! release_ci_parent_ok "$REPOSITORY" "$run_branch" "$run_created" "$publish_workflow"; then
+              echo "::error::CI run ${owned} names release attempt ${run_branch#release-ci/${sha}-}, which is not a publish.yml release of this repository that started it."
               return 1
             fi
+            # The receipt may come from the attempt that dispatched the run or from a later one that reused it.
             receipt="release-ci-receipt-${sha}-${PREPARED_RELEASE_SHA}-${owned}"
-            receipts="$(retry_gh "Read the parent release's CI receipt" gh api --method GET "repos/${REPOSITORY}/actions/runs/${parent_id}/artifacts" \
-              -f name="$receipt" --jq "[.artifacts[] | select(.workflow_run.id == ${parent_id})] | length")" || return 1
-            if ! [[ "$receipts" =~ ^[1-9][0-9]*$ ]]; then
-              echo "::error::Release attempt ${parent_id} recorded no receipt binding CI run ${owned} to ${sha} and ${PREPARED_RELEASE_SHA} (${receipt})."
+            receipt_runs="$(retry_gh "Read the release's CI receipt" gh api --method GET "repos/${REPOSITORY}/actions/artifacts" \
+              -f name="$receipt" -f per_page=100 --jq '[.artifacts[] | select(.expired == false) | .workflow_run.id] | unique | .[]')" || return 1
+            bound=""
+            while read -r receipt_run; do
+              [[ "$receipt_run" =~ ^[0-9]+$ ]] || continue
+              receipt_owner="$(retry_gh "Read the receipt's release run" gh api "repos/${REPOSITORY}/actions/runs/${receipt_run}" \
+                --jq '[.workflow_id, .event] | @tsv')" || return 1
+              IFS=$'\t' read -r receipt_workflow receipt_event <<< "$receipt_owner"
+              if [ "$receipt_workflow" = "$publish_workflow" ] && [ "$receipt_event" = workflow_dispatch ]; then
+                bound="$receipt_run"
+                break
+              fi
+            done <<< "$receipt_runs"
+            if [ -z "$bound" ]; then
+              echo "::error::No publish.yml release attempt recorded a receipt binding CI run ${owned} to ${sha} and ${PREPARED_RELEASE_SHA} (${receipt})."
               return 1
             fi
+            echo "CI run ${owned} is bound to ${sha} and ${PREPARED_RELEASE_SHA} by release attempt ${bound}'s receipt."
           }
 
           # Unpinned releases can also use the release-state PR's CI at the prepared SHA.
@@ -420,6 +444,14 @@ jobs:
             local sha="$1" event="${2:-}" push_run owned="" owned_status="" owned_conclusion="" unproven_push="" owned_verified=""
             if [ "$event" = "push" ]; then set -- -f "event=push"; else set --; fi
             if [ "$event" = "push" ] && [ "$sha" = "$SOURCE_SHA" ]; then owned="${RELEASE_CI_RUN:-}"; fi
+            # A tagged child given no run id finds the finished green release-ci run of its source the way pin-ci does.
+            if [ "$event" = "push" ] && [ "$sha" = "$SOURCE_SHA" ] && [ -z "$owned" ] && [ -n "$PREPARED_RELEASE_SHA" ]; then
+              local reuse=""
+              if reuse="$(reusable_release_ci "$REPOSITORY" "$sha")" && [ -n "$reuse" ]; then
+                owned="${reuse%%$'\t'*}"
+                echo "Found finished release-ci run ${owned} (${reuse#*$'\t'}) for ${sha}."
+              fi
+            fi
             # Its own run starts with the release, so it gets a full CI run's time (about 70 minutes) plus margin.
             local attempts=120
             if [ -n "$owned" ]; then attempts=400; fi
