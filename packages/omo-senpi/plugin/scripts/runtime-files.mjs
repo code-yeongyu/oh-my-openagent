@@ -29,10 +29,17 @@ export const SDK_RUNTIME_FILES = [
     // 795,325 at the merge of dev 99832df216: +1,033 B base-brought, all #15571's Windows SID principal (per input,
     // unminified: process-account.ts +1,312, contract/principal.ts +183, root-principal.ts +87, thread-assembly.ts +6,
     // remote/sessions.ts -18); #15494 adds 0 B to the root; P1c's own inputs and threads.js (277,474) unchanged. Ruling (a).
-    // 795,145 at #15529's merge of dev 48fcf2d181 (9f02df0103), measured: -180 B; the new input utils/src/home-directory.ts
-    // (+182 B, the shared HOME resolver every state-dir default reads, #15526) is outweighed by the call sites it
-    // replaces. Ceiling kept; SDK gate owner ruling on #15529.
-    ceiling: 795_325,
+    // 795,843 at #15242's freeze on dev 3ad0cc3b03 (P1c merged): +518 B, a NAMED exception (STATIC_SINCE_TRAIN_14):
+    // decode bytes on the static devices.list -> remote send edge (STATIC_SINCE_TRAIN_14, #15190/#15576); removed by the #15576 PR
+    // (per input: thread/gateway/adapter.ts +302, thread/remote/relay-transport.ts +293, remote/sessions.ts +39).
+    // 797,248 at omo train 2026-11-29 train 10 (dev 9b4e570ea4 + #15242 #15559 #15216), measured at the train head:
+    // +14 B #15559 (sync.status / sync.disable: contract/codes.ts +7, root/members.ts +7; ruled by the SDK owner) and
+    // +1,418 B #15216 (retired sessions: code table 716 B + relay transport 966 B, per its PR's table; ruled (a));
+    // combined 27 B under the sum of the two because shared minified identifiers fold.
+    // 797,068 at #15529's merge of dev 92dd135163, measured: -180 B; the new input utils/src/home-directory.ts (+182 B, the
+    // shared HOME resolver every state-dir default reads, #15526) is outweighed by the call sites it replaces (-362 B).
+    // Ceiling kept; SDK gate owner ruling on #15529.
+    ceiling: 797_248,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -51,10 +58,14 @@ export const SDK_RUNTIME_FILES = [
     // their sdk-core members (reads.ts children_of, controls.ts handOver/setMetadata); ruling (a).
     // 277,474 at the merge of dev fa4727c923: +25 B dev-brought, senpi-task runners/rpc-host/socket-transport.ts (dev's
     // RPC session attach), reached only through threads.*, so behind the lazy boundary; ruling (a).
-    // 277,539 at #15529's merge of dev 48fcf2d181 (9f02df0103), measured: +65 B, one new input, utils/src/home-directory.ts
-    // (+182 B in the output, -117 B from the call sites it replaces): the shared HOME resolver every state-dir default
-    // reads (#15526), so eager by necessity. SDK gate owner ruling on #15529.
-    ceiling: 277_539,
+    // 278,004 at #15242's freeze on dev 3ad0cc3b03 (P1c merged): +530 B core, the engine-turn cap a held delivery names
+    // (per input: thread/control/create.ts +515, thread/gateway/result.ts +131), behind the lazy boundary.
+    // 281,894 at omo train 2026-11-29 train 10, measured at the train head: +3,890 B #15216 (retired-session close,
+    // holder port and retirement-here.ts; thread code behind the lazy boundary).
+    // 281,959 at #15529's merge of dev 92dd135163, measured: +65 B, one new input, utils/src/home-directory.ts (+182 B in
+    // the output, -117 B from the call sites it replaces): the shared HOME resolver every state-dir default reads (#15526),
+    // so eager by necessity. SDK gate owner ruling on #15529.
+    ceiling: 281_959,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
