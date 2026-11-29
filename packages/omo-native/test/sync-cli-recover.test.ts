@@ -1,135 +1,11 @@
 import { afterAll, expect, test } from "bun:test"
-import { Command } from "commander"
-
-import { createRejectionCounter } from "../../memory-core/src/sync/crypto/rejection"
-import { createRecoveryBridge } from "../../memory-core/src/sync/recovery/bridge"
-import { enrollPhraseRecoveryKey } from "../../memory-core/src/sync/recovery/enroll-phrase"
-import { generateRecoveryPhrase, TypedPhrase } from "../../memory-core/src/sync/recovery/phrase"
-import { fakeAuthenticator } from "../../memory-core/src/sync/recovery/testing/fake-passkey.test-support"
-import {
-  createWorld,
-  freshStateDir,
-  newDevice,
-  removeWorldStateDirs,
-  transportFor,
-  verified,
-} from "../../memory-core/src/sync/recovery/testing/world.test-support"
-import { configureSyncCommands, EXIT_UNSUPPORTED_HERE, type SyncCommandDependencies } from "../sync-cli"
-import type { PhraseTerminal } from "../sync-phrase-tty"
+import { WRITE_HOLD_NEXT_STEP } from "../../memory-core/src/sync/recovery/write-hold"
+import { removeWorldStateDirs, verified } from "../../memory-core/src/sync/recovery/testing/world.test-support"
+import { EXIT_UNSUPPORTED_HERE } from "../sync-cli"
+import { recoverRefusal } from "../sync-recover-guidance"
+import { words, ENROLLED, typing, runRecover, consentService } from "./sync-cli-recover.test-support"
 
 afterAll(removeWorldStateDirs)
-
-const words = (fill: number): ReadonlyArray<string> => {
-  const phrase = generateRecoveryPhrase((bytes) => void bytes.fill(fill))
-  const out = phrase.reveal()
-  phrase.dispose()
-  return out
-}
-const ENROLLED = words(17)
-
-const enrolledAccount = async () => {
-  const world = await createWorld()
-  let shown: ReadonlyArray<string> = []
-  const enrolled = await enrollPhraseRecoveryKey({
-    anchor: world.anchor,
-    account: world.account,
-    keyring: world.owner.keyring,
-    bridge: createRecoveryBridge(fakeAuthenticator(world.provider), world.owner.keyring, {
-      phraseSurface: {
-        show: async (phrase) => {
-          shown = phrase.reveal()
-          return true
-        },
-        confirm: async (positions) => new TypedPhrase(positions.map((p) => shown[p - 1] ?? "").join(" ")),
-        enter: async () => null,
-      },
-      phraseRandom: {
-        phrase: () => generateRecoveryPhrase((bytes) => void bytes.fill(17)),
-        positions: () => [1, 2, 3],
-      },
-    }),
-    chain: { ...transportFor(world, world.owner), listEntriesAfter: async () => null, state: async () => null },
-    rejections: createRejectionCounter(),
-    pinDir: freshStateDir(),
-    phraseGate: { enabled: true, serviceFloor: async () => "on", refused: () => undefined },
-  })
-  if (!enrolled.ok) throw new Error("fixture enrollment failed")
-  return world
-}
-
-const typing = (entries: ReadonlyArray<string>) => {
-  const written: string[] = []
-  let opened = 0
-  let next = 0
-  const open = (): PhraseTerminal => {
-    opened += 1
-    return {
-      write: (text) => void written.push(text),
-      readLine: async () => (next < entries.length ? (entries[next++] ?? null) : null),
-      close: () => undefined,
-    }
-  }
-  return { open, written, opened: () => opened }
-}
-
-const unused = async (): Promise<never> => {
-  throw new Error("not used by recover")
-}
-
-type RecoverSetup = {
-  readonly plain?: boolean
-  readonly chain?: Record<string, unknown>
-  readonly contexts?: { count: number }
-}
-
-const runRecover = async (dependencies: Partial<SyncCommandDependencies>, setup: RecoverSetup = {}) => {
-  const world = setup.plain === true ? await createWorld() : await enrolledAccount()
-  const fresh = await newDevice()
-  const out: string[] = []
-  const err: string[] = []
-  const initial = process.exitCode
-  const program = new Command("omo").exitOverride()
-  configureSyncCommands(program, {
-    context: async () => {
-      if (setup.contexts !== undefined) setup.contexts.count += 1
-      return {
-        account: world.account,
-        serviceDeviceId: "svc-fresh",
-        keyring: fresh.keyring,
-        pinDir: freshStateDir(),
-        chain: {
-          ...transportFor(world, fresh),
-          listEntriesAfter: async () => null,
-          state: async () => null,
-          ...setup.chain,
-        },
-        pairing: {
-          setAccountSync: unused,
-          setDeviceSync: unused,
-          disableDeviceSync: unused,
-          listPending: unused,
-          openPending: unused,
-          readPending: unused,
-          answerPending: unused,
-          revealPending: unused,
-        },
-        authority: { signal: new AbortController().signal, admit: (dispatch) => dispatch() },
-      }
-    },
-    clock: { now: () => 0, sleep: async () => undefined },
-    output: (line) => void out.push(line),
-    error: (line) => void err.push(line),
-    confirm: async () => false,
-    interactive: true,
-    env: {},
-    terminalAvailable: () => true,
-    ...dependencies,
-  })
-  await program.parseAsync(["sync", "recover"], { from: "user" })
-  const exit = process.exitCode
-  process.exitCode = initial ?? 0
-  return { world, out, err, exit }
-}
 
 for (const marker of ["PI_CODING_AGENT", "AI_AGENT", "CI"] as const) {
   test(`#given ${marker} is set (even empty) #when omo sync recover runs #then it refuses with exit 2 before loading the signed-in context or opening the terminal`, async () => {
@@ -180,15 +56,29 @@ test("#given a mistyped phrase then a cancel #when omo sync recover runs #then t
   expect(r.err.join("\n")).toContain("cancelled")
 })
 
-test("#given a valid phrase this account never enrolled #when omo sync recover runs #then it refuses as history-incomplete and nothing joins", async () => {
-  const terminal = typing([words(99).join(" ")])
+test("#given a valid phrase this account never enrolled, typed three times #when omo sync recover runs #then it asks three times, refuses as history-incomplete and nothing joins", async () => {
+  const unenrolled = words(99).join(" ")
+  const terminal = typing([unenrolled, unenrolled, unenrolled, ENROLLED.join(" ")])
   const r = await runRecover({ terminal: terminal.open })
   expect(r.exit).toBe(1)
-  expect(r.err.join("\n")).toContain("history looks incomplete")
+  expect(terminal.typed()).toBe(3)
+  expect(r.err).toEqual([recoverRefusal({ ok: false, reason: "history-incomplete" }).message])
   const joined = (await verified(r.world, r.world.owner)).received.some(
     (record) => record.body.kind === "recovery-join",
   )
   expect(joined).toBe(false)
+})
+
+test("#given a valid phrase this account never enrolled, then the enrolled one #when omo sync recover runs #then it asks again in the same run and the device recovers", async () => {
+  const terminal = typing([words(99).join(" "), ENROLLED.join(" ")])
+  const r = await runRecover({ terminal: terminal.open })
+  expect(r.exit).toBe(0)
+  expect(terminal.typed()).toBe(2)
+  expect(terminal.opened()).toBe(1)
+  const joins = (await verified(r.world, r.world.owner)).received.filter(
+    (record) => record.body.kind === "recovery-join",
+  )
+  expect(joins.length).toBe(1)
 })
 
 test("#given an account whose only recovery key is a passkey #when omo sync recover runs #then it says there is no recovery phrase, exits 2 and never opens the terminal", async () => {
@@ -199,19 +89,24 @@ test("#given an account whose only recovery key is a passkey #when omo sync reco
   expect(terminal.opened()).toBe(0)
 })
 
-test("#given a key list the service cannot serve #when omo sync recover runs #then it reports the reason, says nothing secret was stored and exits 1", async () => {
+test("#given a key list the service cannot serve #when omo sync recover runs #then it names the next command, not the raw reason or a write hold, and exits 1", async () => {
   const terminal = typing([ENROLLED.join(" ")])
   const r = await runRecover({ terminal: terminal.open }, { chain: { listKeys: async () => null } })
   expect(r.exit).toBe(1)
-  expect(r.err.join("\n")).toContain("Recovery did not complete (unavailable)")
+  expect(r.err.join("\n")).toContain("`omo sync recover`")
+  expect(r.err.join("\n")).not.toContain("(unavailable)")
+  expect(r.err.join("\n")).not.toContain(WRITE_HOLD_NEXT_STEP)
 })
 
-test("#given the enrolled phrase and a rotation append the service refuses #when omo sync recover runs #then the device joins read-only and is told to run recover again", async () => {
+test("#given the enrolled phrase and a rotation append the service refuses #when omo sync recover runs #then the device joins read-only, neither switch is turned on, and it is told to run recover again", async () => {
+  const service = consentService()
   const terminal = typing([ENROLLED.join(" ")])
   const r = await runRecover(
     { terminal: terminal.open },
-    { chain: { appendKeys: async () => ({ ok: false, reason: "refused" }) } },
+    { chain: { appendKeys: async () => ({ ok: false, reason: "refused" }) }, pairing: service.pairing },
   )
   expect(r.exit).toBe(0)
-  expect(r.out.join("\n")).toContain("another step is still pending")
+  expect(service.state).toEqual({ account: false, device: false })
+  expect(r.out.join("\n")).toContain("`omo sync recover`")
+  expect(r.out.join("\n")).not.toContain("memory sync is on")
 })

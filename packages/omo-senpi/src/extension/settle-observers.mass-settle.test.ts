@@ -33,7 +33,7 @@ function branchEntriesFor(sessionRows: number): unknown[] {
 }
 
 function contextFor(sessionId: string, entries: readonly unknown[]): unknown {
-  return { sessionManager: { getSessionId: () => sessionId, getBranch: () => entries } }
+  return { sessionManager: { getSessionId: () => sessionId, getBranch: async () => entries } }
 }
 
 test("#given a 90-session storm over real steady-state journals #when a delivery probe settles behind it #then the probe is admitted within the bound and every journal stays exactly-once", async () => {

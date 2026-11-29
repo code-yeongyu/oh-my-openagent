@@ -44,6 +44,9 @@
     "./memory-hook": {
       "import": "./src/memfs/memory-hook.ts"
     },
+    "./remote-projection": {
+      "import": "./src/remote-projection/index.ts"
+    },
     "./external-projection": {
       "import": "./src/compile/external-projection.ts"
     },

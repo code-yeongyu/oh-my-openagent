@@ -1,7 +1,11 @@
 {
   "domain": "threads",
   "inert": {
-    "threads.create.fork_from": "every value is refused unsupported (details.reason fork_unsupported) until the engine forks on open (#13031); scenario threads.create/fork pins that refusal"
+    "threads.create.fork_from": "every value is refused unsupported (details.reason fork_unsupported) until the engine forks on open (#13031); scenario threads.create/fork pins that refusal",
+    "threads.close.role": "recorded only in the retirement mark (retired.ts, #15211): the close's port calls are the same with or without it; a later send's target_retired refusal names it (threads.send/retired)",
+    "threads.close.successor": "recorded only in the retirement mark (retired.ts, #15211): the close's port calls are the same with or without it; a later send's target_retired refusal points at it (threads.send/retired)",
+    "threads.list.children_of": "a filter over the listed rows: it changes which rows answer, not which ports are called (the store is read for created_by on every listing, with or without it); tools/parentage.test.ts pins the filtering",
+    "threads.close.mine": "it only refuses: with it a close goes ahead exactly as without it, or is refused not_creator (another session's thread) or caller_context_missing (a script) and nothing is closed; scenarios threads.close/mine-not-creator and threads.close/mine-from-script pin both"
   },
   "scenarios": [
     {
@@ -1332,12 +1336,12 @@
       "expect": [
         {
           "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "workspace"
-          }
+          "op": "list_sessions"
         }
       ],
+      "answer": {
+        "thread": "t-1"
+      },
       "target": "this_device"
     },
     {
@@ -1348,15 +1352,24 @@
         "thread": "t-1",
         "all_scope": true
       },
-      "expect": [
+      "given": [
         {
           "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "all"
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
           }
         }
       ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        }
+      ],
+      "answer": {
+        "thread": "t-1"
+      },
       "target": "this_device"
     },
     {
@@ -2372,6 +2385,29 @@
       "target": "this_device"
     },
     {
+      "id": "threads.create/metadata",
+      "row": "threads.create",
+      "kind": "effect",
+      "input": {
+        "metadata": {
+          "role": "worker"
+        }
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "open_session",
+          "args": {
+            "cwd": "caller",
+            "metadata": {
+              "role": "worker"
+            }
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
       "id": "threads.create/narrower-preset",
       "row": "threads.create",
       "kind": "effect",
@@ -2615,6 +2651,23 @@
             "holder": "t-5"
           }
         },
+        {
+          "port": "host",
+          "op": "open_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.create/metadata-too-large",
+      "row": "threads.create",
+      "kind": "refusal",
+      "refusal": "metadata_too_large",
+      "input": {
+        "metadata": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "expect": [
         {
           "port": "host",
           "op": "open_session",
@@ -2960,6 +3013,42 @@
       "kind": "refusal",
       "refusal": "caller_context_missing",
       "input": {},
+      "expect": [
+        {
+          "port": "host",
+          "op": "close_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.close/mine-from-script",
+      "row": "threads.close",
+      "kind": "refusal",
+      "refusal": "caller_context_missing",
+      "input": {
+        "thread": "t-1",
+        "mine": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "close_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.close/mine-not-creator",
+      "row": "threads.close",
+      "kind": "refusal",
+      "refusal": "not_creator",
+      "input": {
+        "thread": "t-1",
+        "mine": true
+      },
       "expect": [
         {
           "port": "host",
@@ -3760,13 +3849,19 @@
         "name": "review",
         "all_scope": true
       },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ],
       "expect": [
         {
           "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "all"
-          }
+          "op": "list_sessions"
         },
         {
           "port": "host",
@@ -3777,6 +3872,10 @@
           }
         }
       ],
+      "answer": {
+        "thread": "t-1",
+        "name": "review"
+      },
       "target": "this_device"
     },
     {
@@ -5469,8 +5568,7 @@
           "count": 0
         }
       ],
-      "refusal": "release_unsupported",
-      "refusal_from": "value"
+      "refusal": "unsupported"
     },
     {
       "id": "threads.adopt/on-other-device",
@@ -6340,6 +6438,24 @@
       ]
     },
     {
+      "id": "threads.send/retired",
+      "row": "threads.send",
+      "kind": "refusal",
+      "refusal": "target_retired",
+      "input": {
+        "thread": "t-retired",
+        "message": "x"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
       "id": "threads.interrupt/session-live",
       "row": "threads.interrupt",
       "kind": "effect",
@@ -6481,8 +6597,8 @@
       ],
       "answer": {
         "kind": "ok",
-        "closed": false,
-        "reason": "not_live"
+        "closed": true,
+        "reason": "retired"
       }
     },
     {

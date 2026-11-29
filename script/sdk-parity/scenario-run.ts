@@ -2,9 +2,18 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
+import { normalizer } from "./normalize"
 import { REPO_ROOT } from "./registry"
-import { type CliScenario, type LoopParseScenario, type Scenario, SCENARIOS, type ToolScenario } from "./scenarios"
+import {
+  type CliScenario,
+  type LoopParseScenario,
+  type Scenario,
+  SCENARIOS,
+  type SdkScenario,
+  type ToolScenario,
+} from "./scenarios"
 import { discoverOmoTools, openToolSession } from "./tool-registry"
+import { type DeclaredVersions, maskDeclaredVersions, readDeclaredVersions } from "./version-mask"
 
 // Runs the scenario table against one tree and records each outcome, normalized so that the merge base and the head
 // can be compared byte for byte: the sandbox, the tree and the temp directory are replaced by fixed names.
@@ -16,11 +25,6 @@ const ENTRY: Readonly<Record<CliScenario["surface"], string>> = {
   opencode: "packages/omo-opencode/src/cli/index.ts",
 }
 const CLI_BUDGET_MS = 30_000
-
-const normalizer =
-  (pairs: readonly (readonly [string, string])[]) =>
-  (text: string): string =>
-    pairs.reduce((acc, [from, to]) => acc.split(from).join(to), text).replace(/\u001b\[[0-9;]*m/g, "")
 
 async function runCli(tree: string, scenario: CliScenario): Promise<Outcome> {
   const sandbox = mkdtempSync(join(tmpdir(), "sdk-parity-cli-"))
@@ -56,6 +60,50 @@ async function runCli(tree: string, scenario: CliScenario): Promise<Outcome> {
       [tree, "<tree>"],
     ])
     return { exit, stdout: clean(stdout), stderr: clean(stderr) }
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true })
+  }
+}
+
+const SDK_ENTRY = "packages/omo-senpi/src/components/omo-sdk/index.ts"
+
+// The child imports the tree's own SDK entry, so the merge base answers with the merge base's code.
+const SDK_DRIVER = `
+const [entry, member, home, cwd] = process.argv.slice(1)
+const sdk = (await import(entry)).createOmoSdk({ env: { HOME: home }, cwd })
+const call = member.split(".").reduce((node, key) => node[key], sdk)
+process.stdout.write(JSON.stringify(await call()))
+`
+
+async function runSdk(tree: string, scenario: SdkScenario): Promise<Outcome> {
+  const sandbox = mkdtempSync(join(tmpdir(), "sdk-parity-sdk-"))
+  const home = join(sandbox, "home")
+  const cwd = join(home, "project")
+  mkdirSync(cwd, { recursive: true })
+  try {
+    for (const [path, content] of Object.entries(scenario.files)) {
+      mkdirSync(dirname(join(home, path)), { recursive: true })
+      writeFileSync(join(home, path), content)
+    }
+    const child = Bun.spawn([process.execPath, "-e", SDK_DRIVER, join(tree, SDK_ENTRY), scenario.member, home, cwd], {
+      cwd,
+      env: { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, TMPDIR: sandbox, NO_COLOR: "1" },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: CLI_BUDGET_MS,
+      killSignal: "SIGKILL",
+    })
+    const [stdout, stderr, exit] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ])
+    const clean = normalizer([
+      [sandbox, "<sandbox>"],
+      [tree, "<tree>"],
+    ])
+    return exit === 0 ? { answer: JSON.parse(clean(stdout)) } : { exit, stderr: clean(stderr) }
   } finally {
     rmSync(sandbox, { recursive: true, force: true })
   }
@@ -107,8 +155,23 @@ async function runScenarios(
         ? (tools.get(scenario.id) ?? {})
         : scenario.surface === "loop-parse"
           ? await runLoopParse(tree, scenario)
-          : await runCli(tree, scenario)
+          : scenario.surface === "sdk"
+            ? await runSdk(tree, scenario)
+            : await runCli(tree, scenario)
   return out
+}
+
+// The committed goldens (--out) hold each outcome with the tree's declared versions masked (#15464).
+function goldensOf(outcomes: Record<string, Outcome>, versions: DeclaredVersions | undefined): Record<string, Outcome> {
+  if (versions === undefined) return outcomes
+  return Object.fromEntries(
+    Object.entries(outcomes).map(([id, outcome]) => {
+      const golden = maskDeclaredVersions(outcome, versions)
+      if (golden === undefined)
+        throw new Error(`scenario ${id} prints a version placeholder itself; it cannot be masked`)
+      return [id, golden]
+    }),
+  )
 }
 
 if (import.meta.main) {
@@ -118,9 +181,13 @@ if (import.meta.main) {
   }
   const tree = at("--tree") ?? REPO_ROOT
   const outcomes = await runScenarios(tree)
-  const side = process.argv.includes("--with-tools") ? { outcomes, tools: await discoverOmoTools(tree) } : outcomes
-  const text = `${JSON.stringify(side, null, 2)}\n`
   const out = at("--out")
+  const side = process.argv.includes("--with-tools")
+    ? { outcomes, tools: await discoverOmoTools(tree) }
+    : out === undefined
+      ? outcomes
+      : goldensOf(outcomes, readDeclaredVersions(tree))
+  const text = `${JSON.stringify(side, null, 2)}\n`
   if (out === undefined) process.stdout.write(text)
   else writeFileSync(out, text)
   process.exit(0)

@@ -323,6 +323,19 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 600000
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "successor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "mine": {
+            "type": "boolean"
           }
         },
         "required": []
@@ -395,7 +408,10 @@
             "all_scope",
             "force",
             "graceful",
-            "wait_ms"
+            "wait_ms",
+            "role",
+            "successor",
+            "mine"
           ]
         }
       ],
@@ -664,7 +680,8 @@
           "launch_spec": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "metadata": {}
         },
         "required": []
       },
@@ -735,7 +752,8 @@
             "permission_preset",
             "prompt",
             "delivery",
-            "idempotency_key"
+            "idempotency_key",
+            "metadata"
           ]
         }
       ],
@@ -1394,6 +1412,14 @@
                 },
                 {
                   "type": "string",
+                  "const": "held"
+                },
+                {
+                  "type": "string",
+                  "const": "unknown"
+                },
+                {
+                  "type": "string",
                   "const": "inactive"
                 },
                 {
@@ -1425,6 +1451,10 @@
           },
           "archived": {
             "type": "boolean"
+          },
+          "children_of": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": []
@@ -1485,7 +1515,8 @@
           "reads": [
             "all_scope",
             "state",
-            "idempotency_key"
+            "idempotency_key",
+            "children_of"
           ]
         }
       ],

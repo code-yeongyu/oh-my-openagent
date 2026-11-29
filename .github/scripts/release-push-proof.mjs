@@ -25,7 +25,7 @@ const POST = "Post "
 // The Jobs API reports at most this many characters of a job name, ending a longer one with "...".
 const MAX_JOB_NAME = 100
 const MATRIX_REF = /\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}/g
-const UPDATE = "update the release proof contract"
+const UPDATE = "update the release proof contract (bun script/update-release-proof-contract.ts)"
 
 class Unsupported extends Error {}
 
@@ -35,6 +35,23 @@ function unsupported(message) {
 
 function isMapping(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+/**
+ * Names alone cannot distinguish real checks from no-ops, or bind if, env, uses, inputs, defaults and continue-on-error.
+ * This pins the parsed definition as a whole (including inherited settings), keys sorted, array order significant.
+ */
+export function workflowDefinitionSha256(workflow) {
+  const definition = JSON.stringify(workflow, (_, value) =>
+    isMapping(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((key) => [key, value[key]]),
+        )
+      : value,
+  )
+  return createHash("sha256").update(definition).digest("hex")
 }
 
 function scalar(value, where) {
@@ -216,19 +233,7 @@ export function verifyPushValidation(workflow, pages, contract = RELEASE_PROOF_C
   }
   if (problems.length > 0) return problems
 
-  // Names alone cannot distinguish real checks from no-ops, or bind if, env,
-  // uses, inputs, defaults and continue-on-error. Pin the parsed definition
-  // as a whole (including inherited settings); leave array order significant.
-  const definition = JSON.stringify(workflow, (_, value) =>
-    isMapping(value)
-      ? Object.fromEntries(
-          Object.keys(value)
-            .sort()
-            .map((key) => [key, value[key]]),
-        )
-      : value,
-  )
-  if (createHash("sha256").update(definition).digest("hex") !== workflowSha256)
+  if (workflowDefinitionSha256(workflow) !== workflowSha256)
     return ["ci.yml executable definition differs from the reviewed release proof contract"]
 
   if (

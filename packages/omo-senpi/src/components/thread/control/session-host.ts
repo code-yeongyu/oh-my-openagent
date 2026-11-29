@@ -18,6 +18,10 @@ export type SessionOpenRequest = {
   readonly forkFrom?: string
   readonly name?: string
   readonly initialSkills?: readonly string[]
+  /** The session that opened a new thread and its device (#15221 row 25), carried on the context like `initialSkills`. */
+  readonly openedBy?: { readonly thread: string; readonly device: string }
+  /** The new thread's metadata value (#15221 row 25), carried on the context so its hosting device stores it too. */
+  readonly metadata?: unknown
   readonly permissionPreset?: string
   readonly provider?: string
   readonly modelId?: string
@@ -60,7 +64,9 @@ export type HostedThread = ThreadToolSummary & {
  */
 export function openedThread(session: ThreadHostSession): ThreadToolSummary {
   const { sessionId, durableSessionId, cwd, name, status, createdAt, updatedAt, created_at, updated_at } = session
-  return summary({
+  // An open reply carries no listing's row evidence, so `summary()` would mark the new thread `unverified`: that flag is
+  // a listing's proof, not part of what thread_create answers on either leg.
+  const { verification: _unverifiedListing, ...opened } = summary({
     sessionId,
     cwd,
     ...(durableSessionId === undefined ? {} : { durableSessionId }),
@@ -71,6 +77,7 @@ export function openedThread(session: ThreadHostSession): ThreadToolSummary {
     ...(created_at === undefined ? {} : { created_at }),
     ...(updated_at === undefined ? {} : { updated_at }),
   })
+  return opened
 }
 
 /** The engine's reply state as the tools report a thread (`openedThread()`), with `device` when it is not this device's. */

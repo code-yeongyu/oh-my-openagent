@@ -1,0 +1,271 @@
+import { describe, expect, test } from "bun:test"
+import { mkdir, readdir } from "node:fs/promises"
+
+import type { AccountHttp, PairingHttp, PendingApproval } from "../../memory-core/src/sync/account/index.ts"
+import { trustAnchorDir, trustAnchorKey } from "../../memory-core/src/sync/device-retire.ts"
+import { createInMemoryDeviceKeyring } from "../../memory-core/src/sync/keyring-port"
+import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
+import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
+import type { LiveDevice } from "../../omo-opencode/src/cli/service-auth/devices"
+import { ApiRefusal, RequestFailure, SignInError } from "../../omo-opencode/src/cli/service-auth/protocol"
+import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
+import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
+import type { SyncContext } from "../sync-context"
+
+const unused = (): never => {
+  throw new Error("not used by this case")
+}
+
+const PENDING: PendingApproval = {
+  id: "pend_1",
+  account: "acct",
+  commitment: "c",
+  answer: null,
+  reveal: null,
+  expires_at: Date.parse("2026-11-20T02:00:00.000Z"),
+}
+
+const DEVICES: LiveDevice[] = [{ id: "dev_svc", name: "laptop", syncing: true, current: true }]
+
+type Calls = { disabled: string[] }
+
+async function context(
+  calls: Calls,
+  options: { readonly joined?: boolean; readonly disable?: PairingHttp["disableDeviceSync"] } = {},
+): Promise<SyncContext> {
+  const pinDir = await temporaryHome()
+  if (options.joined === true) await mkdir(trustAnchorDir(pinDir, "acct"), { recursive: true })
+  const pairing: PairingHttp = {
+    listPending: async () => [PENDING],
+    setAccountSync: unused,
+    setDeviceSync: unused,
+    disableDeviceSync:
+      options.disable ??
+      (async (id) => {
+        calls.disabled.push(id)
+        return { ok: true }
+      }),
+    openPending: unused,
+    readPending: unused,
+    answerPending: unused,
+    revealPending: unused,
+  }
+  return {
+    account: "acct",
+    serviceDeviceId: "dev_svc",
+    keyring: createInMemoryDeviceKeyring("p"),
+    pinDir,
+    chain: {} as AccountHttp,
+    pairing,
+    authority: { signal: new AbortController().signal, admit: <T>(dispatch: () => T): T => dispatch() },
+    listDevices: async () => DEVICES,
+  }
+}
+
+const noOwnership: Pick<SyncCorePorts, "ownership" | "cwd" | "terminal"> = {
+  ownership: { waiting: unused, waitingAt: unused, repoAt: unused, decide: unused },
+  cwd: "/work",
+  terminal: unused,
+}
+
+function rootOver(given: Pick<SyncCorePorts, "context" | "engineStatus">, principal?: OmoPrincipal) {
+  const ports: SyncCorePorts = { ...noOwnership, ...given }
+  return assembleOmoSdk(
+    {
+      env: { OMO_SERVICE_API_URL: "https://accounts.example.test" },
+      cwd: "/work",
+      ...(principal === undefined ? {} : { principal }),
+    },
+    { cores: { sync: async () => createSyncCore(ports) } },
+  )
+}
+
+const engine: SyncCorePorts["engineStatus"] = async () => ({ kind: "no_engine" })
+
+describe("sync.status on the omo SDK root", () => {
+  test("#given a joined, signed-in device #when sync.status runs #then it answers the report omo sync status --json prints", async () => {
+    const ctx = await context({ disabled: [] }, { joined: true })
+    const answer = await rootOver({ context: async () => ctx, engineStatus: engine }).sync.status({})
+    expect(answer).toEqual({
+      kind: "ok",
+      value: {
+        account: "acct",
+        deviceId: "dev_svc",
+        device: { ok: true, joined: true, switch: "on" },
+        devices: { ok: true, list: [{ id: "dev_svc", name: "laptop", syncing: true, current: true }] },
+        pending: { ok: true, list: [{ id: "pend_1", expiresAt: "2026-11-20T02:00:00.000Z", answered: false }] },
+        engine: { kind: "no_engine" },
+      },
+    })
+  })
+
+  test("#given a device that is not signed in #when sync.status runs #then it answers signed_out in the sign-in's own words and reads no engine", async () => {
+    let engineReads = 0
+    const answer = await rootOver({
+      context: async () => {
+        throw new SignInError("Not signed in. Run omo login first.")
+      },
+      engineStatus: async () => {
+        engineReads += 1
+        return { kind: "no_engine" }
+      },
+    }).sync.status({})
+    expect(answer).toMatchObject({
+      kind: "error",
+      error: { code: "signed_out", message: "Not signed in. Run omo login first." },
+    })
+    expect(engineReads).toBe(0)
+  })
+
+  test("#given a connector root #when sync.status runs #then the boundary refuses it before the sync context is built", async () => {
+    let built = 0
+    const answer = await rootOver(
+      {
+        context: async () => {
+          built += 1
+          return context({ disabled: [] })
+        },
+        engineStatus: engine,
+      },
+      { kind: "connector", binding: "binding-1" },
+    ).sync.status({})
+    expect(answer).toMatchObject({ kind: "error", error: { code: "sender_not_allowed" } })
+    expect(built).toBe(0)
+  })
+})
+
+describe("the sync calls' wait options", () => {
+  test("#given a signal that already fired #when sync.status runs #then it answers cancelled and never builds the sync context", async () => {
+    let built = 0
+    const controller = new AbortController()
+    controller.abort()
+    const answer = await rootOver({
+      context: async () => {
+        built += 1
+        return context({ disabled: [] })
+      },
+      engineStatus: engine,
+    }).sync.status({}, { signal: controller.signal })
+    expect(answer).toMatchObject({ kind: "error", error: { code: "cancelled" } })
+    expect(built).toBe(0)
+  })
+
+  test("#given a sync context that never answers #when sync.status runs with a deadline #then it answers timeout", async () => {
+    const answer = await rootOver({
+      context: () => new Promise<SyncContext>(() => undefined),
+      engineStatus: engine,
+    }).sync.status({}, { deadline_ms: 5 })
+    expect(answer).toMatchObject({ kind: "error", error: { code: "timeout" } })
+  })
+
+  test("#given the service's switch request has started #when the caller's signal fires #then the call answers the service's real outcome and the off mark follows", async () => {
+    const controller = new AbortController()
+    let requestSignal: AbortSignal | undefined = new AbortController().signal
+    const ctx = await context(
+      { disabled: [] },
+      {
+        disable: async (_id, operation) => {
+          requestSignal = operation?.signal
+          controller.abort()
+          return { ok: true }
+        },
+      },
+    )
+    const answer = await rootOver({ context: async () => ctx, engineStatus: engine }).sync.disable(
+      {},
+      { signal: controller.signal },
+    )
+    expect(answer).toEqual({ kind: "ok", value: { enabled: false } })
+    expect(requestSignal).toBeUndefined()
+    expect(await readdir(`${ctx.pinDir}/sync-off`)).toEqual([trustAnchorKey("acct")])
+  })
+
+  test("#given the sync context is still being built #when the deadline passes #then sync.disable answers timeout and the service is never asked", async () => {
+    const calls: Calls = { disabled: [] }
+    const built = Promise.withResolvers<SyncContext>()
+    const answer = await rootOver({ context: () => built.promise, engineStatus: engine }).sync.disable(
+      {},
+      { deadline_ms: 5 },
+    )
+    built.resolve(await context(calls))
+    expect(answer).toMatchObject({ kind: "error", error: { code: "timeout" } })
+    expect(calls.disabled).toEqual([])
+  })
+})
+
+describe("sync.disable on the omo SDK root", () => {
+  test("#given a signed-in device #when sync.disable runs #then the service's switch goes off first and this device's mark follows", async () => {
+    const calls: Calls = { disabled: [] }
+    const ctx = await context(calls)
+    const answer = await rootOver({ context: async () => ctx, engineStatus: engine }).sync.disable({})
+    expect(answer).toEqual({ kind: "ok", value: { enabled: false } })
+    expect(calls.disabled).toEqual(["dev_svc"])
+    expect(await readdir(`${ctx.pinDir}/sync-off`)).toEqual([trustAnchorKey("acct")])
+  })
+
+  test("#given the service refuses the switch #when sync.disable runs #then it answers service_refused and leaves no mark", async () => {
+    const ctx = await context({ disabled: [] }, { disable: async () => ({ ok: false, code: "not_member" }) })
+    const answer = await rootOver({ context: async () => ctx, engineStatus: engine }).sync.disable({})
+    expect(answer).toMatchObject({
+      kind: "error",
+      error: {
+        code: "service_refused",
+        message: "The service did not turn memory sync off for this device. Run `omo sync disable` again.",
+        details: { code: "not_member" },
+      },
+    })
+    await expect(readdir(`${ctx.pinDir}/sync-off`)).rejects.toThrow()
+  })
+
+  test("#given the service answers with a refusal #when sync.disable runs #then it answers service_refused in the refusal's own words", async () => {
+    const refusal = new ApiRefusal("forbidden", 403)
+    const answer = await rootOver({
+      context: async () => {
+        throw refusal
+      },
+      engineStatus: engine,
+    }).sync.disable({})
+    expect(answer).toMatchObject({ kind: "error", error: { code: "service_refused", message: refusal.message } })
+  })
+
+  test("#given the service cannot be reached #when sync.disable runs #then it answers service_unreachable", async () => {
+    const answer = await rootOver({
+      context: async () => {
+        throw new RequestFailure(true)
+      },
+      engineStatus: engine,
+    }).sync.disable({})
+    expect(answer).toMatchObject({
+      kind: "error",
+      error: {
+        code: "service_unreachable",
+        message: "Unable to complete the service request. Check the connection and retry.",
+      },
+    })
+  })
+
+  test("#given an unexpected exception inside the core #when sync.disable runs #then it answers internal_error with the core's own text, not the exception's", async () => {
+    const answer = await rootOver({
+      context: async () => {
+        throw new Error("lower-layer-detail-7f3a")
+      },
+      engineStatus: engine,
+    }).sync.disable({})
+    expect(answer).toMatchObject({ kind: "error", error: { code: "internal_error" } })
+    expect(JSON.stringify(answer)).not.toContain("lower-layer-detail-7f3a")
+  })
+
+  for (const principal of [
+    { kind: "session", session_id: "sess-1" },
+    { kind: "connector", binding: "binding-1" },
+    { kind: "service" },
+  ] as const) {
+    test(`#given a ${principal.kind} root #when sync.disable runs #then it is refused before the service is asked`, async () => {
+      const calls: Calls = { disabled: [] }
+      const ctx = await context(calls)
+      const answer = await rootOver({ context: async () => ctx, engineStatus: engine }, principal).sync.disable({})
+      expect(answer).toMatchObject({ kind: "error", error: { code: "sender_not_allowed" } })
+      expect(calls.disabled).toEqual([])
+    })
+  }
+})

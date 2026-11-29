@@ -29,6 +29,7 @@
     "packages/omo-native/test/fixtures/linux-trust-containers/probe.mjs",
     "packages/omo-native/test/fixtures/sync-enable-phrase-pty.fixture.ts",
     "packages/omo-native/test/fixtures/tty-close-once.fixture.ts",
+    "packages/omo-native/test/setup-read-failure.driver.mjs",
     "packages/omo-senpi/plugin/extensions/omo-claim-receipt.js",
     "packages/omo-senpi/plugin/extensions/omo-computer-use.js",
     "packages/omo-senpi/plugin/extensions/omo-desktop-toolkit.js",
@@ -40,6 +41,7 @@
     "packages/omo-senpi/plugin/extensions/omo-memory-memfs.js",
     "packages/omo-senpi/plugin/extensions/omo-memory-palace.js",
     "packages/omo-senpi/plugin/extensions/omo-memory-sync.js",
+    "packages/omo-senpi/plugin/extensions/omo-memory-sync-rpc.js",
     "packages/omo-senpi/plugin/extensions/omo-recall-store.js",
     "packages/omo-senpi/plugin/extensions/omo-session-history.js",
     "packages/omo-senpi/plugin/extensions/omo-task.js",
@@ -50,7 +52,9 @@
     "packages/omo-senpi/plugin/extensions/omo-wake.js",
     "packages/omo-senpi/plugin/runtime/agent-toolkit-sdk/sdk.js",
     "packages/omo-senpi/plugin/runtime/bunshin-ts/sdk.js",
+    "packages/omo-senpi/plugin/runtime/omo-sdk/enroll.js",
     "packages/omo-senpi/plugin/runtime/omo-sdk/sdk.js",
+    "packages/omo-senpi/plugin/runtime/omo-sdk/threads.js",
     "packages/omo-senpi/src/components/claim-receipt/runtime.ts",
     "packages/omo-senpi/src/components/computer-use/runtime.ts",
     "packages/omo-senpi/src/components/device-service/runtime.ts",
@@ -60,11 +64,13 @@
     "packages/omo-senpi/src/components/memory/palace/runtime.ts",
     "packages/omo-senpi/src/components/memory/recall-store-runtime.ts",
     "packages/omo-senpi/src/components/memory/sync-runtime.ts",
+    "packages/omo-senpi/src/components/omo-sdk/enroll/runtime-entry.ts",
     "packages/omo-senpi/src/components/onboarding/session-history/runtime.ts",
     "packages/omo-senpi/src/components/telemetry/otlp-runtime.ts",
     "packages/omo-senpi/src/components/telemetry/posthog-runtime.ts",
     "packages/omo-senpi/src/components/telemetry/session-summary-recovery.ts",
     "packages/omo-senpi/src/components/thread/live-surface.ts",
+    "packages/omo-senpi/src/components/thread/sdk-core/runtime-entry.ts",
     "packages/omo-senpi/src/components/thread/wake/wake-runtime.ts",
     "packages/omo-senpi/src/extension/omo-task.ts",
     "packages/openclaw-core/src/reply-listener-injection.ts",
@@ -89,6 +95,7 @@
     "packages/utils/src/logger.ts",
     "script/omo-native-trust-mutations.ts",
     "script/qa/rpc-relay-parity-live.ts",
-    "script/sdk-parity/gate-cli.ts"
+    "script/sdk-parity/gate-cli.ts",
+    "script/no-raw-tls-client-check.ts"
   ]
 }

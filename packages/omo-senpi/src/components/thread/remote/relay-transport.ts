@@ -3,6 +3,7 @@ import { rowKey } from "@oh-my-opencode/thread-address-core"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { rowStatus } from "./ports"
 import { pairLoopGuardMessage, pairLoopGuardNextAction, threadToolFailure, type ThreadToolFailure } from "../errors"
+import { engineTurnCapOf } from "../gateway/adapter"
 import { hashArgs } from "../gateway/hash-args"
 import { decideDelivery, effectiveLaneOf } from "../gateway/decision"
 import { senderFacts } from "../gateway/envelope"
@@ -15,9 +16,11 @@ import { UNKNOWN_CALLER } from "../tools/ports"
 import type { JsonObject, RemoteCommandOutcome, RemoteSessionRow, RemoteThreadSurface } from "./ports"
 import { replyData } from "./remote-ops"
 import { resolveTypedDevice } from "../address/device"
-import { chainCountLimitFailure, engineNotReady, outcomeFailure } from "./outcome"
+import { chainCountLimitFailure, engineNotReady, LOST_ANSWER, outcomeFailure } from "./outcome"
 import { holderView } from "./find-session"
+import { promptDeliveryId } from "./prompt-delivery-id"
 import { reopenParkedRow } from "./reopen-parked"
+import { retiredFailure, type Retirement } from "../retired-failure"
 import { outsideCallDeadline } from "../../call-budget/call-deadline"
 import { reconcileRemoteReceipt } from "./receipt"
 
@@ -39,6 +42,8 @@ export type RelayTransportOptions = {
   /** The highest chain hop an input of the caller's current run arrived with from another device (K8). */
   readonly callerChainHop?: () => number
   readonly log?: (line: string) => void
+  /** This device's retirement of a thread (`retired.ts`): a session its holder does not run is neither woken nor reopened. */
+  readonly retired?: (durableId: string) => Retirement | undefined
   /** The waits between background re-sends of a delivery the receiver's open draft holds; after the last one it gives up. Test seam. */
   readonly heldRetryDelaysMs?: readonly number[]
   readonly retryDelay?: (ms: number, signal: AbortSignal) => Promise<void>
@@ -93,15 +98,17 @@ function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
 
 const ADMIT_RECORD = "admit_external_message"
 
-// The get_state probe is read-only and runs before any record is sent: one that ends uncertain changed nothing on that
-// device, so it is a transport failure that is safe to retry, never idempotency_uncertain (#12925).
+// The get_state probe is read-only and runs before any record is sent, so this call sends no record when it fails. A
+// probe whose answer was lost (it ended uncertain, or the port refused it with a lost-answer reason) still says the
+// device is losing answers, which proves nothing about what reached it: the send is uncertain and the caller reads the
+// thread before sending again, as for a lost answer to the record itself (#15093, which superseded #12925's retry).
 function probeFailure(outcome: Exclude<RemoteCommandOutcome, { readonly kind: "ok" }>, device: string): Failure {
-  if (outcome.kind !== "uncertain") return outcomeFailure(outcome, device)
+  if (outcome.kind !== "uncertain" && !LOST_ANSWER.has(outcome.reason)) return outcomeFailure(outcome, device)
   return fail(
-    "host_unavailable",
-    `Device ${device} did not answer the state read (${outcome.reason}); nothing was sent there.`,
-    "Retry; nothing needs to be checked first.",
-    { device, reason: outcome.reason },
+    "idempotency_uncertain",
+    `Device ${device} lost its answer to the state read before sending (${escapeForDisplay(outcome.reason)}); this call sent no record, but an earlier send to it may have arrived unconfirmed.`,
+    "Read the thread (tool.thread_read({ thread }) in an eval cell) before sending the message again.",
+    { device, reason: escapeForDisplay(outcome.reason), sent: false },
   )
 }
 
@@ -461,6 +468,8 @@ export function createRelayTransport(
       )
     if (parked !== undefined && view === "unknown") return parked
     if (view !== "running") {
+      const retired = listed.durable_id === undefined ? undefined : options.retired?.(listed.durable_id)
+      if (retired !== undefined) return retiredFailure(thread, retired, listed.device)
       // omo#13037 5.4 / A4.5: a session no engine runs takes the wake path when this device's service can carry it.
       const wakeable = parked !== undefined ? view === "on_disk" : listed.state === "ended"
       if (wakeable && (await remote.sessions.canWake?.()) === true) return { row: listed, ended: true }
@@ -588,6 +597,7 @@ export function createRelayTransport(
               hop,
               delivery_id,
               ...(delivery.authority === undefined ? {} : { authority: delivery.authority }),
+              ...(delivery.notice === undefined ? {} : { notice: delivery.notice }),
             },
             body: delivery.text,
             mode_requested: delivery.mode,
@@ -705,6 +715,15 @@ export function createRelayTransport(
     // A receiver parked on an approval (an open question its human must answer on that device) waits behind that
     // approval (#12886); a paused or held one waits on its holds. `held` is the engine's own word for that: idle under a
     // hold a peer cannot release (a Stop, an interrupted run, a parent's run hold; senpi#7014), kept until it is released.
+    // senpi#7138: `held` with `engineTurnCap` instead of `holds` is kept behind the engine-turn cap, which no hold
+    // release lifts: the wait names the cap.
+    const cap = kind === "held" ? engineTurnCapOf(reply["engineTurnCap"]) : undefined
+    if (cap !== undefined)
+      return ok({
+        kind: "queued",
+        queue_position: pending ?? 1,
+        waiting_on: { kind: "engine_turn_cap", ...cap, device: row.device },
+      })
     if (kind === "held" || (kind === "queued" && afterState?.held === true))
       return ok({ kind: "queued", queue_position: pending ?? 1, waiting_on: { kind: "hold", device: row.device } })
     if (kind === "queued" && afterState?.parkedOnApproval === true)
@@ -760,7 +779,10 @@ export function createRelayTransport(
           kind: "queued",
           queue_position: 1,
           waiting_on: {
-            kind: typeof wait === "string" && WAITS.has(wait) ? (wait as DeliveryWait["kind"]) : "wake",
+            kind:
+              typeof wait === "string" && WAITS.has(wait)
+                ? (wait as Exclude<DeliveryWait["kind"], "engine_turn_cap">)
+                : "wake",
             device,
           },
         },
@@ -771,7 +793,14 @@ export function createRelayTransport(
     const turnId = typeof data["turnId"] === "string" ? data["turnId"] : ""
     if (kind === "started" || kind === "steered") return ok({ kind, turn_id: turnId })
     if (kind === "already_admitted") return ok({ kind: "queued", queue_position: 1 }, true)
-    if (kind === "held") return ok({ kind: "queued", queue_position: 1, waiting_on: { kind: "hold", device } })
+    if (kind === "held") {
+      const cap = engineTurnCapOf(data["engineTurnCap"])
+      return ok({
+        kind: "queued",
+        queue_position: 1,
+        waiting_on: cap === undefined ? { kind: "hold", device } : { kind: "engine_turn_cap", ...cap, device },
+      })
+    }
     return fail(
       "idempotency_uncertain",
       `Device ${device} accepted the message but answered an unknown admission (${String(kind)}).`,
@@ -791,12 +820,15 @@ export function createRelayTransport(
   ): Promise<SendOutcome> => {
     const online = await resolveTypedDevice(remote.client, row.device, { exactId: true })
     if (online.kind === "error") return online
+    // #15093, #15374: the id the prompt answers by (the one sent, else a bounded one the engine minted), once replied.
+    let promptId: string | undefined
     const ok = (kind: GatewayDeliveryDelivery): RelayDeliverySuccess => ({
       kind: "ok",
       thread_id: rowKey(row),
       delivery: kind,
       deduplicated: false,
       device: row.device,
+      ...(promptId === undefined ? {} : { delivery_id: promptId }),
       effective_mode: kind.kind === "steered" ? "steer" : kind.kind === "started" ? "start" : "follow_up",
     })
     if (delivery.mode === "steer") {
@@ -868,6 +900,7 @@ export function createRelayTransport(
     )
     if (sent.kind !== "ok") return outcomeFailure(sent, row.device)
     const reply = replyData(sent.response)
+    promptId = promptDeliveryId(reply, delivery.client_message_id)
     const turnId = reply["turnId"]
     if (reply["disposition"] === "started" && typeof turnId === "string" && turnId.length > 0)
       return ok({ kind: "started", turn_id: turnId })
@@ -882,12 +915,21 @@ export function createRelayTransport(
     // An engine whose prompt reply names no turn (engines through 2026.11.5-1) reports the running turn in get_state.
     if (reply["disposition"] === "started" && settled.turnEpoch !== null)
       return ok({ kind: "started", turn_id: String(settled.turnEpoch) })
+    // #15093: a session its engine holds (a paused goal, a person's Stop) queues the prompt and starts nothing; the
+    // engine counts no pending input for it, so the hold is the answer, as the gateway path gives it.
+    if ("held" in settled && settled.held)
+      return ok({
+        kind: "queued",
+        queue_position: settled.pending ?? 1,
+        waiting_on: { kind: "hold", device: row.device },
+      })
+    if (settled.pending === null && reply["disposition"] === "queued") return ok({ kind: "queued", queue_position: 1 })
     if (settled.pending === null)
       return fail(
         "idempotency_uncertain",
         `Device ${row.device} accepted the message but did not report where it waits.`,
         "Read the thread before deciding whether to send again.",
-        { device: row.device },
+        { device: row.device, ...(promptId === undefined ? {} : { delivery_id: promptId }) },
       )
     return ok({ kind: "queued", queue_position: settled.pending })
   }

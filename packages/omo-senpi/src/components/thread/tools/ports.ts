@@ -17,6 +17,7 @@ import type { RemoteThreadSurface } from "../remote/ports"
 import type { SessionWatchHandlers, SessionWatchOutcome } from "../control/wait-settled"
 
 export type ThreadHostSession = {
+  readonly row_evidence?: import("./row-liveness").RowLiveness | undefined
   readonly sessionId: string
   readonly durableSessionId?: string
   readonly sessionPath?: string
@@ -114,6 +115,8 @@ export type ThreadHost = {
     readonly name?: string
     readonly forkFrom?: string
     readonly initialSkills?: readonly string[]
+    readonly openedBy?: { readonly thread: string; readonly device: string }
+    readonly metadata?: unknown
     readonly permissionPreset?: string
     /** The engine's launch profile: the model (`provider` + `modelId`) and thinking level the new session starts on. */
     readonly provider?: string

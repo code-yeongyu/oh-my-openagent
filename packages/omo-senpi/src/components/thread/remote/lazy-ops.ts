@@ -7,6 +7,7 @@ import type * as RelayTransport from "./relay-transport"
 import type * as RelayControl from "../control/relay-control"
 import type * as Receipt from "./receipt"
 import type * as ReopenParked from "./reopen-parked"
+import type * as CloseLocated from "../control/close-located"
 import type { SessionControl } from "../control/port"
 import type { DeliveryTransport } from "../gateway/transport"
 import type { RemoteSessionRow, RemoteThreadSurface } from "./ports"
@@ -19,6 +20,7 @@ type Runtime = Pick<
   Pick<typeof RelayControl, "createRelayControl"> &
   Pick<typeof Receipt, "readReceipt"> &
   Pick<typeof ReopenParked, "reopenParkedRow"> &
+  Pick<typeof CloseLocated, "closeLocated"> &
   Pick<typeof MonitorSource, "createRemoteMonitorSource" | "resolveMonitorTarget">
 
 // The cross-device half ships in the thread client sidecar (`#omo-thread-client-runtime`), which every thread
@@ -38,6 +40,9 @@ export const claimCreatedAlias = async (...args: Parameters<Runtime["claimCreate
   await (await runtime()).claimCreatedAlias(...args)
 export const reopenParkedRow = async (...args: Parameters<Runtime["reopenParkedRow"]>) =>
   await (await runtime()).reopenParkedRow(...args)
+/** thread_close's one body (`control/close-located.ts`) loads with the sidecar too: a close is rare and `omo.js` stays small. */
+export const closeLocated = async (...args: Parameters<Runtime["closeLocated"]>) =>
+  await (await runtime()).closeLocated(...args)
 export const resolveMonitorTarget = async (...args: Parameters<Runtime["resolveMonitorTarget"]>) =>
   await (await runtime()).resolveMonitorTarget(...args)
 

@@ -12,7 +12,7 @@
   "native-thread-list-bad-state": {
     "exit": 2,
     "stdout": "",
-    "stderr": "omo thread list: --state must be one of opening, running, idle, inactive, archived, got 'bogus'\n"
+    "stderr": "omo thread list: --state must be one of opening, running, idle, inactive, archived, held, unknown, got 'bogus'\n"
   },
   "native-thread-send-arity": {
     "exit": 2,
@@ -81,7 +81,7 @@
   },
   "native-sync-help": {
     "exit": 0,
-    "stdout": "Usage: omo sync [options] [command]\n\nEnd-to-end encrypted memory sync\n\nOptions:\n  -h, --help        display help for command\n\nCommands:\n  enable            Turn memory sync on for this device, joining your memory if\n                    needed\n  disable           Turn memory sync off for this device only; memory on this\n                    device stays\n  status [options]  Show this device's memory sync state, the account's devices\n                    and the running engine\n  approve [id]      Approve a device that is waiting to join, after comparing\n                    the code on both screens\n  recover           Recover memory after losing every device\n  help [command]    display help for command\n",
+    "stdout": "Usage: omo sync [options] [command]\n\nEnd-to-end encrypted memory sync\n\nOptions:\n  -h, --help        display help for command\n\nCommands:\n  enable            Turn memory sync on for this device, joining your memory if\n                    needed\n  disable           Turn memory sync off for this device only; memory on this\n                    device stays\n  status [options]  Show this device's memory sync state, the account's devices\n                    and the running engine\n  approve [id]      Approve a device that is waiting to join, after comparing\n                    the code on both screens\n  ownership         Choose what happens to memory sync cannot place in an\n                    account\n  recover           Recover memory after losing every device\n  help [command]    display help for command\n",
     "stderr": ""
   },
   "native-app-server-retired": {
@@ -96,7 +96,7 @@
   },
   "native-version": {
     "exit": 0,
-    "stdout": "omo 5.1.83 (engine: senpi 2026.11.23)\n",
+    "stdout": "omo <OMO_VERSION> (engine: senpi <ENGINE_VERSION>)\n",
     "stderr": ""
   },
   "opencode-help": {
@@ -141,7 +141,7 @@
   },
   "opencode-version": {
     "exit": 0,
-    "stdout": "oh-my-openagent v5.1.83\n",
+    "stdout": "oh-my-openagent v<OMO_VERSION>\n",
     "stderr": ""
   },
   "opencode-local-version-help": {
@@ -171,7 +171,11 @@
     "result": {
       "kind": "ok",
       "threads": [],
-      "scope": "workspace"
+      "scope": "workspace",
+      "host_counts": {
+        "answered": 1,
+        "unanswered": 0
+      }
     }
   },
   "tool-read-missing": {
@@ -307,6 +311,285 @@
         "details": {
           "kind": "thread"
         }
+      }
+    }
+  },
+  "unknown-field-thread_list": {
+    "result": {
+      "kind": "error",
+      "error": {
+        "code": "invalid_arguments",
+        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_list({}). It takes: all_scope, state, children_of, idempotency_key.",
+        "details": {
+          "field": "unknown_field",
+          "accepted": [
+            "all_scope",
+            "state",
+            "children_of",
+            "idempotency_key"
+          ],
+          "corrected_call": "tool.thread_list({})"
+        }
+      }
+    }
+  },
+  "unknown-field-thread_rename": {
+    "result": {
+      "kind": "error",
+      "error": {
+        "code": "invalid_arguments",
+        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_rename({}). It takes: thread, name, alias, all_scope, idempotency_key.",
+        "details": {
+          "field": "unknown_field",
+          "accepted": [
+            "thread",
+            "name",
+            "alias",
+            "all_scope",
+            "idempotency_key"
+          ],
+          "corrected_call": "tool.thread_rename({})"
+        }
+      }
+    }
+  },
+  "unknown-field-thread_create": {
+    "result": {
+      "kind": "error",
+      "error": {
+        "code": "invalid_arguments",
+        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_create({}). It takes: thread, device, alias, name, cwd, worktree, metadata, fork_from, skills, model, reasoning, permission_preset, prompt, delivery, idempotency_key.",
+        "details": {
+          "field": "unknown_field",
+          "accepted": [
+            "thread",
+            "device",
+            "alias",
+            "name",
+            "cwd",
+            "worktree",
+            "metadata",
+            "fork_from",
+            "skills",
+            "model",
+            "reasoning",
+            "permission_preset",
+            "prompt",
+            "delivery",
+            "idempotency_key"
+          ],
+          "corrected_call": "tool.thread_create({})"
+        }
+      }
+    }
+  },
+  "unknown-field-thread_archive": {
+    "result": {
+      "kind": "error",
+      "error": {
+        "code": "invalid_arguments",
+        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_archive({\"thread\":\"missing-thread\"}). It takes: thread, archived, all_scope, idempotency_key.",
+        "details": {
+          "field": "unknown_field",
+          "accepted": [
+            "thread",
+            "archived",
+            "all_scope",
+            "idempotency_key"
+          ],
+          "corrected_call": "tool.thread_archive({\"thread\":\"missing-thread\"})"
+        }
+      }
+    }
+  },
+  "unknown-field-thread_close": {
+    "result": {
+      "kind": "error",
+      "error": {
+        "code": "invalid_arguments",
+        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_close({}). It takes: thread, idempotency_key, all_scope, role, successor, mine, force, graceful, wait_ms.",
+        "details": {
+          "field": "unknown_field",
+          "accepted": [
+            "thread",
+            "idempotency_key",
+            "all_scope",
+            "role",
+            "successor",
+            "mine",
+            "force",
+            "graceful",
+            "wait_ms"
+          ],
+          "corrected_call": "tool.thread_close({})"
+        }
+      }
+    }
+  },
+  "unknown-field-thread_handoff": {
+    "result": {
+      "kind": "error",
+      "error": {
+        "code": "invalid_arguments",
+        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_handoff({\"thread\":\"missing-thread\",\"message\":\"hi\"}). It takes: thread, match, message, delivery, expected_turn_id, summary, idempotency_key, all_scope.",
+        "details": {
+          "field": "unknown_field",
+          "accepted": [
+            "thread",
+            "match",
+            "message",
+            "delivery",
+            "expected_turn_id",
+            "summary",
+            "idempotency_key",
+            "all_scope"
+          ],
+          "corrected_call": "tool.thread_handoff({\"thread\":\"missing-thread\",\"message\":\"hi\"})"
+        }
+      }
+    }
+  },
+  "unknown-field-thread_interrupt": {
+    "result": {
+      "kind": "error",
+      "error": {
+        "code": "invalid_arguments",
+        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_interrupt({\"thread\":\"missing-thread\"}). It takes: thread, turn_id, all_scope, idempotency_key.",
+        "details": {
+          "field": "unknown_field",
+          "accepted": [
+            "thread",
+            "turn_id",
+            "all_scope",
+            "idempotency_key"
+          ],
+          "corrected_call": "tool.thread_interrupt({\"thread\":\"missing-thread\"})"
+        }
+      }
+    }
+  },
+  "unknown-field-thread_read": {
+    "result": {
+      "kind": "error",
+      "error": {
+        "code": "invalid_arguments",
+        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_read({\"thread\":\"missing-thread\"}). It takes: thread, delivery_id, cursor, max_bytes, wait_ms, all_scope, idempotency_key.",
+        "details": {
+          "field": "unknown_field",
+          "accepted": [
+            "thread",
+            "delivery_id",
+            "cursor",
+            "max_bytes",
+            "wait_ms",
+            "all_scope",
+            "idempotency_key"
+          ],
+          "corrected_call": "tool.thread_read({\"thread\":\"missing-thread\"})"
+        }
+      }
+    }
+  },
+  "unknown-field-thread_send": {
+    "result": {
+      "kind": "error",
+      "error": {
+        "code": "invalid_arguments",
+        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_send({\"thread\":\"missing-thread\",\"message\":\"hi\"}). It takes: thread, message, delivery, expected_turn_id, summary, idempotency_key, collapse_key, all_scope.",
+        "details": {
+          "field": "unknown_field",
+          "accepted": [
+            "thread",
+            "message",
+            "delivery",
+            "expected_turn_id",
+            "summary",
+            "idempotency_key",
+            "collapse_key",
+            "all_scope"
+          ],
+          "corrected_call": "tool.thread_send({\"thread\":\"missing-thread\",\"message\":\"hi\"})"
+        }
+      }
+    }
+  },
+  "unknown-field-thread_set_model": {
+    "result": {
+      "kind": "error",
+      "error": {
+        "code": "invalid_arguments",
+        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_set_model({\"thread\":\"missing-thread\",\"model\":\"m\"}). It takes: thread, model, provider, all_scope, idempotency_key.",
+        "details": {
+          "field": "unknown_field",
+          "accepted": [
+            "thread",
+            "model",
+            "provider",
+            "all_scope",
+            "idempotency_key"
+          ],
+          "corrected_call": "tool.thread_set_model({\"thread\":\"missing-thread\",\"model\":\"m\"})"
+        }
+      }
+    }
+  },
+  "unknown-field-thread_set_reasoning": {
+    "result": {
+      "kind": "error",
+      "error": {
+        "code": "invalid_arguments",
+        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_set_reasoning({\"thread\":\"missing-thread\",\"level\":\"high\"}). It takes: thread, level, scope, all_scope, idempotency_key.",
+        "details": {
+          "field": "unknown_field",
+          "accepted": [
+            "thread",
+            "level",
+            "scope",
+            "all_scope",
+            "idempotency_key"
+          ],
+          "corrected_call": "tool.thread_set_reasoning({\"thread\":\"missing-thread\",\"level\":\"high\"})"
+        }
+      }
+    }
+  },
+  "sdk-config-status-diagnostics": {
+    "answer": {
+      "kind": "ok",
+      "value": {
+        "files": [
+          {
+            "scope": "user",
+            "exists": true,
+            "loaded": false
+          },
+          {
+            "scope": "project",
+            "exists": true,
+            "loaded": false
+          }
+        ],
+        "diagnostics": [
+          {
+            "kind": "validation",
+            "count": 1
+          },
+          {
+            "kind": "parse",
+            "count": 1
+          }
+        ]
       }
     }
   }

@@ -8,6 +8,7 @@ import { createInMemoryDeviceKeyring } from "../../memory-core/src/sync/keyring-
 import { Command } from "commander"
 
 import type { LiveDevice } from "../../omo-opencode/src/cli/service-auth/devices"
+import { ApiRefusal } from "../../omo-opencode/src/cli/service-auth/protocol"
 import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
 import { configureSyncCommands } from "../sync-cli"
 import type { SyncContext } from "../sync-context"
@@ -130,19 +131,35 @@ describe("omo sync status", () => {
   })
 
   test("a refused device list reports its own reason and leaves the other sections readable", async () => {
-    // given a device list that throws
+    // given a device list the account service refuses
+    const refusal = new ApiRefusal("unavailable", 503)
     const ctx = await context({
       devices: async () => {
-        throw new Error("service answered 503")
+        throw refusal
       },
     })
     // when status runs
     const { out, exit } = await status([], ctx, RUNNING)
     // then the command still succeeds, the device list names why, and the local and pending sections still report
     expect(exit).toBe(0)
-    expect(out).toContain("Devices: could not be read (service answered 503).")
+    expect(out).toContain(`Devices: could not be read (${refusal.message}).`)
     expect(out).toContain("This device: dev_svc, not joined, sync on")
     expect(out).toContain("  pend_1: expires 2026-11-20T02:00:00.000Z, waiting")
+  })
+
+  test("a device list that fails with an unexpected exception is named generically, never in the exception's words", async () => {
+    // given a device list whose lower layer throws its own text
+    const ctx = await context({
+      devices: async () => {
+        throw new Error("lower-layer-text-41c2")
+      },
+    })
+    // when status runs
+    const { out, exit } = await status([], ctx, RUNNING)
+    // then the section says only that the read failed
+    expect(exit).toBe(0)
+    expect(out).toContain("Devices: could not be read (the read failed).")
+    expect(out.join("\n")).not.toContain("lower-layer-text-41c2")
   })
 
   // Search permission is a POSIX mode bit; Windows has no mode bits, so chmod cannot make a directory unreadable there.

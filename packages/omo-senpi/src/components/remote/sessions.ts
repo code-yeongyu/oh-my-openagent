@@ -30,6 +30,7 @@ import { canonicalizeThreadHandle, handleOf } from "./seams"
 import { clientMessageIdOf } from "./client-message-id"
 import type { LocalSessions } from "./local-sessions"
 import { sessionDetail } from "./session-detail"
+import { attachPreSend, followsSend, type PreSend, preSendView, SEND_TAIL } from "./send-transcript"
 import type {
   DeviceRow,
   SessionRow,
@@ -42,8 +43,28 @@ import type {
   RemoteFailure,
   SendReceipt,
   SendRequest,
+  ReadPage,
   ThreadHandle,
 } from "./types"
+
+/** One page of a session's history on another device, through a short-lived attach. */
+async function readOn(
+  svc: DeviceService,
+  target: Target,
+  page?: { readonly before?: string; readonly tail?: number },
+): R<ReadPage> {
+  const attached = await svc.attach(target.device, target.session)
+  try {
+    return await attached
+      .read({
+        ...(page?.before === undefined ? {} : { before: page.before }),
+        ...(page?.tail === undefined ? {} : { tail: page.tail }),
+      })
+      .then(ok, readFailureFromError)
+  } finally {
+    await attached.detach()
+  }
+}
 
 type SessionMembers = Pick<
   RemoteClient["sessions"],
@@ -149,12 +170,12 @@ export type SessionTarget = {
 }
 
 /**
- * A person's one identity on a send, as `omo remote send` builds it: the client's fixed uid (this process's own when
- * it is not numeric) and this user's name; the receipt principal is that uid.
+ * A person's one identity on a send, as `omo remote send` builds it: the client's fixed account (a numeric uid, or a
+ * Windows account SID) and this user's name; the receipt principal is that account.
  */
 export function personIdentity(uid: string): { readonly sender: GatewaySender; readonly caller: string } {
-  const numeric = /^\d+$/.test(uid) ? Number(uid) : (process.getuid?.() ?? 0)
-  return { sender: { kind: "person", uid: numeric, user: userInfo().username }, caller: `person:${uid}` }
+  const account = /^\d+$/.test(uid) ? Number(uid) : uid
+  return { sender: { kind: "person", uid: account, user: userInfo().username }, caller: `person:${uid}` }
 }
 
 /** A session's message to a session on its own device: its thread tools deliver it, never this client. */
@@ -485,7 +506,8 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     const from = gatewaySender()
     if ("kind" in from) return from
     const device = target.deviceRow
-    return core.member<SendReceipt>(stage(), DEADLINES.drive, true, async (svc) => {
+    let preSend: PreSend | undefined
+    const sent = await core.member<SendReceipt>(stage(), DEADLINES.drive, true, async (svc) => {
       if (await isThisDevice(svc, target.device))
         return from.sender.kind === "person"
           ? await localSend(thread, target, device, request, from.caller)
@@ -499,6 +521,10 @@ export function sessionMembers(core: ClientCore): SessionMembers {
         from.sender.kind === "person" && mode !== "steer"
           ? clientMessageIdOf(from.caller, request.idempotency_key)
           : undefined
+      // A follow waits on this send: what the session held before it went out tells an engine's id-less turn from an
+      // earlier identical send's (send-transcript.ts). A send nobody follows reads nothing.
+      if (clientMessageId !== undefined && followsSend(core, thread))
+        preSend = await preSendView(request.text, () => readOn(svc, target, { tail: SEND_TAIL }))
       const sent = await legOf(svc).relay.deliver({
         sender: from.sender,
         caller_id: from.caller,
@@ -529,27 +555,29 @@ export function sessionMembers(core: ClientCore): SessionMembers {
         case "started":
         case "steered":
           return ok({ ...base, lane: delivery.kind, ...(delivery.turn_id === "" ? {} : { turn_id: delivery.turn_id }) })
-        case "queued":
-          // A delivery that waits on a wake is offline there; one behind an approval names it; a hold is plain queued.
-          if (delivery.waiting_on?.kind === "wake")
+        case "queued": {
+          // A delivery that waits on a wake is offline there; one behind an approval, a hold or the engine-turn cap names it;
+          // any other wait is plain queued.
+          const wait = delivery.waiting_on
+          if (wait?.kind === "wake")
             return ok({ ...base, lane: "queued_offline", queue_position: delivery.queue_position, wake: "started" })
           return ok({
             ...base,
             lane: "queued",
             queue_position: delivery.queue_position,
-            ...(delivery.waiting_on?.kind === "approval"
-              ? {
-                  waiting_on: {
-                    kind: "approval",
-                    ...(delivery.waiting_on.device === undefined ? {} : { device: delivery.waiting_on.device }),
-                  },
-                }
-              : {}),
+            ...(wait?.kind === "engine_turn_cap"
+              ? { waiting_on: wait }
+              : wait?.kind === "approval" || wait?.kind === "hold"
+                ? { waiting_on: { kind: wait.kind, ...(wait.device === undefined ? {} : { device: wait.device }) } }
+                : {}),
           })
+        }
         case "queued_offline":
           return ok({ ...base, lane: "queued_offline", queue_position: delivery.queue_position, wake: "none" })
       }
     })
+    if (sent.kind === "ok" && preSend !== undefined) attachPreSend(sent.value, preSend)
+    return sent
   }
 
   const open = async (request: OpenRequest, opts?: Opts): R<OpenResult> => {
@@ -702,17 +730,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       return core.member(stage(), DEADLINES.observeRead, false, async (svc) => {
         if (await isThisDevice(svc, target.device))
           return await onThisDevice(target.device, (local) => local.read(target, page))
-        const attached = await svc.attach(target.device, target.session)
-        try {
-          return await attached
-            .read({
-              ...(page?.before === undefined ? {} : { before: page.before }),
-              ...(page?.tail === undefined ? {} : { tail: page.tail }),
-            })
-            .then(ok, readFailureFromError)
-        } finally {
-          await attached.detach()
-        }
+        return await readOn(svc, target, page)
       })
     },
     // The engine's interrupt record itself (relay-control's body drops the background report InterruptResult carries).

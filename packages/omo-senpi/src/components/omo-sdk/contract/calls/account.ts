@@ -5,6 +5,7 @@ import type * as result from "../results/account"
 // The devices, account, deviceService and sync namespaces (first-party design 6.3 to 6.6).
 export const ACCOUNT_CALLS = {
   "account.whoami": valueCall<result.WhoAmI>()(input.AccountWhoami),
+  "account.devices": valueCall<readonly result.LiveDevice[]>()(input.AccountDevices),
   "account.show": valueCall<result.AccountShowResult>()(input.AccountShow),
   "account.signInCheck": instantCall<result.SignInCheck>()(input.AccountSignInCheck),
   "account.signOut": valueCall<result.SignedOut>()(input.AccountSignOut),
@@ -12,7 +13,8 @@ export const ACCOUNT_CALLS = {
   "account.store.status": valueCall<result.AccountStore>()(input.AccountStoreStatus),
   "account.store.enable": valueCall<result.AccountStore>()(input.AccountStoreEnable),
   "account.store.disable": valueCall<result.AccountStore>()(input.AccountStoreDisable),
-  "devices.list": valueCall<readonly result.LiveDevice[]>()(input.DevicesList),
+  "devices.list": valueCall<readonly result.ListedDevice[]>()(input.DevicesList),
+  "devices.enroll": valueCall<result.Enrolled>()(input.DevicesEnroll),
   "devices.rename": valueCall<result.LiveDevice>()(input.DevicesRename),
   "devices.resolve": valueCall<result.DeviceRow>()(input.DevicesResolve),
   "devices.revoke": valueCall<result.Revoked>()(input.DevicesRevoke),
@@ -29,4 +31,7 @@ export const ACCOUNT_CALLS = {
   "sync.disable": valueCall<result.SyncDisabled>()(input.SyncDisable),
   "sync.approve": valueCall<result.SyncApproved>()(input.SyncApprove),
   "sync.retirePin": valueCall<result.PinRetired>()(input.SyncRetirePin),
+  "sync.ownership.list": valueCall<result.OwnershipWaiting>()(input.SyncOwnershipList),
+  "sync.ownership.setAside": valueCall<result.OwnershipRecorded>()(input.SyncOwnershipSetAside),
+  "sync.ownership.use": valueCall<result.OwnershipRecorded>()(input.SyncOwnershipUse),
 } as const

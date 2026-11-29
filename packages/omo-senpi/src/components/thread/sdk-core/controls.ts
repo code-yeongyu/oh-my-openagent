@@ -1,0 +1,153 @@
+import { join } from "node:path"
+import { randomUUID } from "node:crypto"
+
+import {
+  DEFAULT_THREAD_DELIVERY,
+  parseThreadParams,
+  threadToolParamSchemas,
+  type ThreadCloseInput,
+  type ThreadCreateInput,
+  type ThreadInterruptInput,
+  type ThreadRenameInput,
+  type ThreadSetModelInput,
+  type ThreadToolResult,
+  unknownKeys,
+} from "../contracts"
+import { createThread } from "../control/create"
+import { handOverThreadOp, setThreadMetadataOp } from "../control/ledger-ops"
+import { locateControl } from "../control/locate"
+import { answered, interruptThread, NOT_LIVE, setModelOn } from "../control/operations"
+import { closeLocated } from "../control/close-located"
+import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
+import { renameThread } from "../control/rename"
+import { threadToolFailure } from "../errors"
+import { UNKNOWN_CALLER } from "../tools/ports"
+import { waitWithinCallBudget } from "../../call-budget/call-deadline"
+import type { ThreadCoreContext } from "./context"
+import { type Failure, fail, guarded } from "./failures"
+
+type Scoped = { readonly all_scope?: boolean }
+
+const MINE_WITHOUT_SESSION: ThreadToolResult = {
+  kind: "error",
+  error: threadToolFailure(
+    "caller_context_missing",
+    "mine closes only threads the calling session opened, and a script is no session, so it has opened none.",
+    "Close the thread without mine, or close it with mine from the session that opened it (tool.thread_close() in an eval cell).",
+    { field: "mine" },
+  ),
+}
+
+const HAND_OVER_KEYS = ["thread", "to", "all_scope"] as const
+const METADATA_KEYS = ["thread", "value", "all_scope"] as const
+
+function missingText(request: Readonly<Record<string, unknown>>, fields: readonly string[]): Failure | undefined {
+  const missing = fields.find((field) => typeof request[field] !== "string" || request[field] === "")
+  return missing === undefined
+    ? undefined
+    : fail("invalid_arguments", `${missing} must be a non-empty string.`, `Pass ${missing}.`, { field: missing })
+}
+
+type ControlSchema = (typeof threadToolParamSchemas)[
+  "thread_create" | "thread_interrupt" | "thread_close" | "thread_rename" | "thread_set_model"]
+
+/**
+ * The session controls of the agent tools (thread_create, thread_interrupt, thread_close, thread_rename,
+ * thread_set_model): the same arguments, bodies and results, on this device or another of the account. The SDK acts as
+ * itself, never as a session, so `self` is `caller_context_missing` and a created thread records no creator.
+ */
+export function createControls(context: ThreadCoreContext) {
+  const { options, principal, store, pipeline, controls, view } = context
+  // One session control as its tool runs it: the tool's parameter schema, then its body, a control's typed refusal as data.
+  function control<I>(
+    schema: ControlSchema,
+    request: I,
+    body: (value: I) => Promise<ThreadToolResult>,
+  ): Promise<ThreadToolResult> {
+    return guarded(async () => {
+      const parsed = parseThreadParams(schema, request)
+      if (parsed.kind === "error") return parsed as ThreadToolResult
+      return await answered(() => body(parsed.value as I))
+    })
+  }
+  async function located(address: string, allScope: boolean | undefined) {
+    return await locateControl(controls, await view(), address, allScope, UNKNOWN_CALLER)
+  }
+  return {
+    create: (request: ThreadCreateInput) =>
+      control(threadToolParamSchemas.thread_create, request, async (value) =>
+        createThread(controls, await view(), value, {
+          operationId: value.idempotency_key ?? `auto:${randomUUID()}`,
+          callerId: UNKNOWN_CALLER,
+          view,
+          deliverPrompt: async (_current, target, send, key) => {
+            // The script created the thread, so its first prompt carries the creator's authority (#14045), as the tool's does.
+            const sent = await pipeline.deliver({
+              sender: { kind: "cli", uid: options.uid, user: options.user },
+              caller_id: principal,
+              target,
+              text: send.message,
+              mode: send.delivery ?? DEFAULT_THREAD_DELIVERY,
+              idempotency_key: key,
+              args: send,
+              authority: "creator",
+            })
+            if (sent.kind === "error") return { kind: "error", error: sent.error }
+            const { thread_id, ...facts } = sent
+            return { ...facts, thread: thread_id } as ThreadToolResult
+          },
+          awaitPromptStart: (deliveryId) =>
+            awaitPromptStart(
+              store,
+              deliveryId,
+              waitWithinCallBudget(
+                options.firstPromptWaitMs ?? FIRST_PROMPT_START_WAIT_MS,
+                FIRST_PROMPT_START_RESERVE_MS,
+              ),
+            ),
+        }),
+      ),
+    interrupt: (request: ThreadInterruptInput) =>
+      control(threadToolParamSchemas.thread_interrupt, request, async (value) => {
+        const found = await located(value.thread, value.all_scope)
+        if (found.kind === "error") return found.result
+        if (found.kind === "not_live") return NOT_LIVE
+        return await interruptThread(found.control, value.turn_id)
+      }),
+    close: (request: ThreadCloseInput) =>
+      control(threadToolParamSchemas.thread_close, request, async (value) => {
+        // mine limits a close to the caller's own threads; a script acts as itself, opened none, and has no such set.
+        if (value.mine === true) return MINE_WITHOUT_SESSION
+        const found = await located(value.thread ?? "self", value.all_scope)
+        if (found.kind === "error") return found.result
+        return await closeLocated(found, value, { sessions: join(options.agentDir, "sessions"), now: Date.now })
+      }),
+    handOver: (request: Scoped & { readonly thread: string; readonly to: string }): Promise<ThreadToolResult> =>
+      guarded(
+        async () =>
+          unknownKeys(request, HAND_OVER_KEYS) ??
+          missingText(request, ["thread", "to"]) ??
+          handOverThreadOp(controls, await view(), request, UNKNOWN_CALLER),
+      ),
+    setMetadata: (request: Scoped & { readonly thread: string; readonly value: unknown }): Promise<ThreadToolResult> =>
+      guarded(
+        async () =>
+          unknownKeys(request, METADATA_KEYS) ??
+          missingText(request, ["thread"]) ??
+          ("value" in request
+            ? setThreadMetadataOp(controls, await view(), request, UNKNOWN_CALLER)
+            : fail("invalid_arguments", "value is required.", "Pass value (any JSON value).", { field: "value" })),
+      ),
+    rename: (request: ThreadRenameInput) =>
+      control(threadToolParamSchemas.thread_rename, request, async (value) =>
+        renameThread(controls, await view(), value, value.idempotency_key ?? `auto:${randomUUID()}`, UNKNOWN_CALLER),
+      ),
+    setModel: (request: ThreadSetModelInput) =>
+      control(threadToolParamSchemas.thread_set_model, request, async (value) => {
+        const found = await located(value.thread, value.all_scope)
+        if (found.kind === "error") return found.result
+        if (found.kind === "not_live") return NOT_LIVE
+        return await setModelOn(found.control, value.model, value.provider)
+      }),
+  }
+}

@@ -15,7 +15,7 @@ import {
  * wrapper re-enter this resolver: wrapper -> omo CLI -> wrapper -> ... which
  * fork-bombed thousands of live processes and exhausted system RAM.
  */
-export const ULW_LOOP_DELEGATION_SENTINEL = "OMO_ULW_LOOP_DELEGATED"
+const ULW_LOOP_DELEGATION_SENTINEL = "OMO_ULW_LOOP_DELEGATED"
 
 export type CodexUlwLoopCommand = {
   readonly executable: string
