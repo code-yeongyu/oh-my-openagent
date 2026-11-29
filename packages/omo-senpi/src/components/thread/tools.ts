@@ -11,7 +11,6 @@ import { type Static } from "typebox"
 import { toThreadAddressEntries } from "./address-book"
 import { type ThreadAddressEntry } from "./addressing"
 import { resolveAddress } from "./address/lazy"
-import { resumeAddress } from "./control/resume"
 import {
   parseThreadParams,
   threadToolParamSchemas,
@@ -419,7 +418,8 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
     execute: (id: string, args: ThreadCreateInput, _signal, _onUpdate, ectx) =>
       execute("thread_create", id, args, ectx, async (current, value, operationId, callerId, retrying) => {
         if (value.resume)
-          return resumeAddress(options, current, value, callerId, () =>
+          // The resume control ships in the thread client sidecar, loaded on first use like the socket client it drives.
+          return (await import("#omo-thread-client-runtime")).resumeAddress(options, current, value, callerId, () =>
             locate(current, value.thread ?? "", value.all_scope, callerId),
           )
         if (value.all_scope !== undefined)
