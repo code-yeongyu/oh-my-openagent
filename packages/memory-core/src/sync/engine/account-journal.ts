@@ -78,10 +78,28 @@ async function finish(deps: EngineDeps, journal: SyncJournal, marker: SwitchMark
   for (const file of await filesUnder(toTree))
     if (!(await moveIfPresent(join(toTree, file), join(root, file)))) kept.push(file)
   if (kept.length === 0) await rm(toTree, { recursive: true, force: true })
-  else deps.log?.(`sync: ${kept.length} memories of this account stay parked: a file of the same name is in the way`)
+  else
+    deps.log?.(
+      `sync: ${kept.length} memories of this account were not restored (a file of the same name is in the way); they are kept in ${toTree}`,
+    )
+  await commitSwitch(deps, marker)
   await journal.updateState({ account: marker.to })
   await removeAtomic(markerPath(journal))
   await syncJournalDirectory(dirname(journal.dir))
+}
+
+/**
+ * HEAD follows the swap (#15422): the parked paths and the restored ones land as one sync commit, so the prompt compiles
+ * from the signed-in account's memory and a memory write finds a clean tree. A resumed switch whose commit already
+ * landed stages HEAD's own tree and only re-syncs the index.
+ */
+async function commitSwitch(deps: EngineDeps, marker: SwitchMarker): Promise<void> {
+  const onDisk = [...(await itemPathsOnDisk(deps.repo.root)).byKey.values()].filter((p): p is string => p !== null)
+  const paths = [...new Set([...marker.files, ...onDisk])].sort()
+  if (paths.length === 0) return
+  if ((await deps.repo.stageTree(paths)) !== (await deps.repo.headTree()))
+    await deps.repo.commit(paths, "sync: memories switched to the signed-in account")
+  await deps.repo.syncIndex(paths)
 }
 
 const UNKNOWN_ACCOUNT = "unknown"
@@ -150,19 +168,18 @@ async function ownership(deps: EngineDeps, dir: string, queued: boolean): Promis
   return "undecided"
 }
 
-async function pruneRetired(path: string, keep: string): Promise<void> {
-  const prefix = `${basename(path)}.retired-`
-  for (const name of await readdir(dirname(path)))
-    if (name.startsWith(prefix) && name !== basename(keep))
-      await rm(join(dirname(path), name), { recursive: true, force: true })
-}
-
+/**
+ * A parked copy of the account being parked again (a journal a crash left, or memories a restore could not place) is
+ * set aside, never deleted (#15426): it is not restored automatically, so the log names where it stays.
+ */
 async function switchAccount(deps: EngineDeps, journal: SyncJournal, from: string, to: string): Promise<void> {
   const suffix = `.retired-${Date.now()}-${randomBytes(4).toString("hex")}`
   for (const stale of [parkedJournal(journal, from), parkedTree(journal, from)])
     if (existsSync(stale)) {
       await rename(stale, `${stale}${suffix}`)
-      await pruneRetired(stale, `${stale}${suffix}`)
+      deps.log?.(
+        `sync: an older parked copy of this account's memory is kept, not restored, at ${basename(stale)}${suffix}`,
+      )
     }
   const files = [...(await itemPathsOnDisk(deps.repo.root)).byKey.values()]
     .filter((path): path is string => path !== null)

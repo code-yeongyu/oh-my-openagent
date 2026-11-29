@@ -19,6 +19,7 @@
         "script/build.ts",
         "script/bun-panic-retry.ts",
         "script/bundle-guards.ts",
+        "script/capture-shipped-thread-refusals.ts",
         "script/changelog-section.ts",
         "script/check-cargo-pinned-deps.mjs",
         "script/check-copy.ts",

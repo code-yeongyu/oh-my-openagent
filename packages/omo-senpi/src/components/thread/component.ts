@@ -11,6 +11,8 @@ import { returnedAtClose, settleGracefulClose } from "./gateway/graceful-close-r
 import { SESSION_CONTROL_DELIVERY_TYPE } from "./gateway/constants"
 import { loadProvenanceWorkspaces } from "./gateway/provenance-config"
 import { registerCreateReceivers } from "./create-receivers"
+import { registerOpenedBy } from "./opened-by"
+import { answerLedgerRequest, THREAD_LEDGER_RPC } from "./ledger-change"
 import {
   controlSessionOf,
   createControlEndpointRegistrant,
@@ -22,6 +24,7 @@ import {
 } from "./gateway/registration"
 import { createGatewayStore, type GatewayStore } from "./gateway/store"
 import { registerThreadTools, UNKNOWN_CALLER, type ThreadToolSurfaceOptions } from "./tools"
+import { forwardReceivedNotice } from "./subsession-notice"
 import { createLazyLiveThreadSurface } from "./lazy-live-surface"
 import { createDefaultRemoteSurface } from "./remote/default-remote"
 import { loadSenpiProjector } from "./remote/senpi-projector"
@@ -329,6 +332,15 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
           legacyMailboxDirectories: [legacyMailbox],
           ...(runtimeInstance === undefined ? {} : { runtimeInstance }),
         })
+      registerOpenedBy(pi, {
+        store: () => store,
+        thisDevice: async () => {
+          const here = await thisDeviceId(remote)
+          return "device" in here ? here.device : undefined
+        },
+        log: (line) => ctx.logger.warn(line),
+      })
+      pi.rpc?.handle?.(THREAD_LEDGER_RPC, async (data) => await answerLedgerRequest(store, data))
       // Every store open retries an unreadable legacy mailbox, and an idle store reopens its worker on
       // the next call, so the same failure would repeat each time: it is reported once per session.
       const reportedInvalidMailboxes = new Set<string>()
@@ -470,6 +482,18 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       })
       pi.on("agent_start", () => {
         run.turn++
+      })
+      // #15221 row 25: a sub-session notice admitted into this session goes on to its openers, once per delivery id. An
+      // engine without the event never emits it, and the notice then stops here.
+      pi.on("external_message_admitted", (event, eventCtx) => {
+        const receiver = durableIdOf(eventCtx)
+        const text = (event as { readonly text?: unknown } | undefined)?.text
+        if (receiver === undefined || typeof text !== "string") return
+        return forwardReceivedNotice(tools.notices, { receiver, text }).catch((error: unknown) =>
+          ctx.logger.warn(
+            `thread gateway: a sub-session notice was not passed on: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        )
       })
       pi.on("message_start", (event) => {
         const message = messageOf(event)
