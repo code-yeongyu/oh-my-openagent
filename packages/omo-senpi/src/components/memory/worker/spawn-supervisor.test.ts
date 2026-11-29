@@ -199,7 +199,10 @@ describe("supervised child outcome authority", () => {
         trigger: "step-count",
         origin: "manual",
         attempt: 1,
-        hardDeadlineAt: Date.now() - 5_000,
+        // Already past both the default 5 s termination grace and the parent's 5 s publication margin,
+        // so the deadline has expired the moment the supervisor admits the run (the ledger stays queued,
+        // with no deadline, until then). The margin arithmetic is owned by ledger-deadline-reader.test.ts.
+        hardDeadlineAt: Date.now() - 10_000,
         category: "quick",
         conversationIds: ["conversation-a"],
         model: "fixture/model",

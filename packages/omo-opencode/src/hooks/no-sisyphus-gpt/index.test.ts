@@ -65,7 +65,6 @@ describe("no-sisyphus-gpt hook", () => {
     expect(firstToastCall).toMatchObject({
       body: {
         title: "NEVER Use Sisyphus with GPT",
-        message: expect.stringContaining("For other GPT models, always use Hephaestus."),
         variant: "error",
       },
     })

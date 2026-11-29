@@ -306,6 +306,79 @@ describe("publish.yml child path release tag", () => {
     }
   })
 
+  // GitHub runs a job whose `if` has no status function only when every job it waits for, directly or not, succeeded:
+  // one skipped job anywhere upstream skips it. pin-ci never runs in a tagged child, so any job on the child's publish
+  // path below it must say how it treats that skip, or the child skips the tag job and publishes nothing (run
+  // 46188516505: verify-exact-pinned-stamp, the tag job and every publisher skipped, and the run reported success).
+  test("#given a tagged child, where pin-ci never runs #then no job on its publish path is skipped because of that", () => {
+    expect(workflow.jobs["pin-ci"]?.if).toContain("inputs.prepared_release_sha == ''")
+    const { publishers } = publishersOf(workflow)
+    const childPath = new Set([TAG_JOB, ...upstreamOf(workflow, TAG_JOB)])
+    for (const publisher of publishers.filter((name) => upstreamOf(workflow, name).has(TAG_JOB))) {
+      childPath.add(publisher)
+      for (const job of upstreamOf(workflow, publisher)) childPath.add(job)
+    }
+    const exposed = [...childPath]
+      .filter((name) => name !== "pin-ci" && upstreamOf(workflow, name).has("pin-ci"))
+      .filter((name) => !/(?:always|success|failure|cancelled)\(\)/.test(workflow.jobs[name]?.if ?? ""))
+    expect(exposed).toEqual([])
+  })
+
+  // Evaluates a job's `if` the way Actions does for the operators publish.yml uses (&&, ||, !, ==, !=, parentheses,
+  // always()), with every needs.<job>.result, inputs.<name> and github.<field> read from `values`.
+  function runsWhen(job: string, values: Record<string, string | boolean>): boolean {
+    const condition = workflow.jobs[job]?.if
+    if (!condition) throw new Error(`${job} has no if`)
+    const expression = condition
+      .replace(/\$\{\{|\}\}/g, "")
+      .replace(/\balways\(\)/g, "true")
+      .replace(/\b(?:needs\.[\w-]+\.result|inputs\.[\w-]+|github\.[\w-]+)\b/g, (name) => {
+        if (!(name in values)) throw new Error(`${job}'s if reads ${name}, which the case does not set`)
+        return JSON.stringify(values[name])
+      })
+    if (!/^[\s\w'"().&|!=/-]*$/.test(expression)) throw new Error(`${job}'s if uses syntax this check does not model`)
+    return Boolean(new Function(`return (${expression.replace(/'/g, '"')})`)())
+  }
+
+  test.each([
+    ["succeeded", "success", true],
+    ["ran and failed", "failure", false],
+    ["was cancelled", "cancelled", false],
+    ["was skipped", "skipped", false],
+  ] as const)(
+    "#given a child with a source whose verify-exact-pinned-stamp %s #then the tag job runs only after a success",
+    (_name, verify, runs) => {
+      const jobs = Object.keys(workflow.jobs).filter((name) =>
+        workflow.jobs[name]?.if?.includes("needs.verify-exact-pinned-stamp.result"),
+      )
+      expect(jobs).toContain(TAG_JOB)
+      const values: Record<string, string | boolean> = {
+        "github.repository": "code-yeongyu/oh-my-openagent",
+        "inputs.source_sha": "0123456789abcdef0123456789abcdef01234567",
+        "inputs.prepared_release_sha": "89abcdef0123456789abcdef0123456789abcdef",
+        "inputs.operator_darwin_artifacts": "",
+        "inputs.operator_darwin_manifest_sha256": "",
+        "needs.verify-exact-pinned-stamp.result": verify,
+      }
+      for (const job of Object.values(workflow.jobs))
+        for (const name of job.if?.match(/needs\.[\w-]+\.result/g) ?? [])
+          if (!(name in values)) values[name] = "success"
+      expect({ job: TAG_JOB, runs: runsWhen(TAG_JOB, values) }).toEqual({ job: TAG_JOB, runs })
+    },
+  )
+
+  test("#given a child without a source #when verify-exact-pinned-stamp is skipped #then the tag job still runs", () => {
+    const values: Record<string, string | boolean> = {
+      "github.repository": "code-yeongyu/oh-my-openagent",
+      "inputs.source_sha": "",
+      "inputs.prepared_release_sha": "89abcdef0123456789abcdef0123456789abcdef",
+      "needs.verify-exact-pinned-stamp.result": "skipped",
+    }
+    for (const name of workflow.jobs[TAG_JOB]?.if?.match(/needs\.[\w-]+\.result/g) ?? [])
+      if (!(name in values)) values[name] = "success"
+    expect(runsWhen(TAG_JOB, values)).toBe(true)
+  })
+
   test.each(Object.keys(PRE_TAG_WRITERS))(
     "#given the pre-tag writer %s #then its guard keeps every write off the child run",
     (name) => {

@@ -439,7 +439,7 @@ describe("thread tools over a terminal (tui) endpoint", () => {
     expect(terminal.frames.filter((frame) => frame.type === "get_protocol_info")).toHaveLength(1)
   })
 
-  test("#given the engine reports a stopped terminal live_unresponsive #when thread_list runs #then the terminal is not dialed and its thread shows inactive with error_note live_unresponsive from disk", async () => {
+  test("#given the engine reports a stopped terminal live_unresponsive #when thread_list runs #then the terminal is not dialed and its thread shows unknown, naming the terminal as the host that did not answer, with error_note live_unresponsive from disk", async () => {
     // given
     const dir = tempDir("thr-tui-")
     const legacy = join(dir, "rpc.sock")
@@ -480,7 +480,8 @@ describe("thread tools over a terminal (tui) endpoint", () => {
     // then
     expect(threads.find((thread) => thread.thread === "dur-tui")).toMatchObject({
       status: "resumable",
-      state: "inactive",
+      state: "unknown",
+      liveness: { kind: "unknown", reason: "host_not_answering" },
       error_note: "live_unresponsive",
       name: "my-tui",
       created_at: "2026-09-28T04:19:00.000Z",
@@ -554,12 +555,6 @@ describe("thread tools over a terminal (tui) endpoint", () => {
       { kind: "rpc_host", socket: legacy, routing_id: "rpc-1", durable_session_id: "dur-host" },
       ["d2"],
     )
-    const liveness = await w.surface.gateway.classifyLiveness?.({
-      kind: "tui",
-      socket: tui,
-      routing_id: "dur-tui",
-      durable_session_id: "dur-tui",
-    })
     const release = await (
       w.surface.gateway.releaseSession?.(
         { kind: "tui", socket: tui, routing_id: "dur-tui", durable_session_id: "dur-tui" },
@@ -580,7 +575,6 @@ describe("thread tools over a terminal (tui) endpoint", () => {
       delivery_ids: ["d2"],
     })
     expect(release).toBe("unsupported:release_session")
-    expect(liveness).toBe("routable")
     expect(host.frames.some((frame) => frame.type === "prompt")).toBe(false)
   })
 
