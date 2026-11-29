@@ -61,6 +61,7 @@ export interface NodeGitExecRuntime {
     argv: readonly string[],
     options: GitExecOptions,
     environment: NodeJS.ProcessEnv,
+    platform?: NodeJS.Platform,
   ) => Promise<GitExecResult>
 }
 
@@ -108,14 +109,18 @@ async function runGitCommand(
   argv: readonly string[],
   options: GitExecOptions,
   environment: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
 ): Promise<GitExecResult> {
   const activity = await holdGitActivityShared(options.cwd)
   try {
-    return await spawnGitCommand(executable, argv, options, environment, activity?.fd)
+    return await spawnGitCommand(executable, argv, options, environment, activity?.fd, platform !== "win32")
   } finally {
     await activity?.release()
   }
 }
+
+const OWNER_ONLY_EXEC = 'umask 077 && exec "$0" "$@"'
+const SHELL_COMMAND_NOT_FOUND = 127
 
 function spawnGitCommand(
   executable: string,
@@ -123,6 +128,7 @@ function spawnGitCommand(
   options: GitExecOptions,
   environment: NodeJS.ProcessEnv,
   activityFd: number | undefined,
+  ownerOnly: boolean,
 ): Promise<GitExecResult> {
   return new Promise((resolve, reject) => {
     const startedAt = Date.now()
@@ -131,15 +137,22 @@ function spawnGitCommand(
     // git.exe is a console-subsystem binary: without windowsHide every memory auto-commit and
     // sync allocates a fresh console window that Windows foregrounds, stealing the user's focus
     // (#8501). Inert on posix, load-bearing on win32 - do not drop it.
-    const child = spawn(executable, [...argv], {
-      cwd: options.cwd,
-      env: environment,
-      shell: false,
-      // fd 3 carries the git-activity lock into git and every process it starts (omo #10322).
-      stdio: [hasStdin ? "pipe" : "ignore", "pipe", "pipe", ...(activityFd === undefined ? [] : [activityFd])],
-      windowsHide: true,
-      detached: ownGroup,
-    })
+    // #15472: git creates objects, refs, the index and checked-out files under the process umask, so a
+    // memory store would be readable by others under the usual 022. On POSIX git runs under umask 077 through a
+    // shell that execs it in place (same pid, same signals); win32 has no such modes.
+    const child = spawn(
+      ownerOnly ? "/bin/sh" : executable,
+      ownerOnly ? ["-c", OWNER_ONLY_EXEC, executable, ...argv] : [...argv],
+      {
+        cwd: options.cwd,
+        env: environment,
+        shell: false,
+        // fd 3 carries the git-activity lock into git and every process it starts (omo #10322).
+        stdio: [hasStdin ? "pipe" : "ignore", "pipe", "pipe", ...(activityFd === undefined ? [] : [activityFd])],
+        windowsHide: true,
+        detached: ownGroup,
+      },
+    )
     const stop = (signal: NodeJS.Signals): void => {
       if (ownGroup && child.pid !== undefined) {
         try {
@@ -225,6 +238,12 @@ function spawnGitCommand(
         return
       }
       const stdoutBytes = Buffer.concat(stdout)
+      if (ownerOnly && code === SHELL_COMMAND_NOT_FOUND && stdoutBytes.length === 0) {
+        const missing: NodeJS.ErrnoException = new Error(`spawn ${executable} ENOENT`)
+        missing.code = "ENOENT"
+        reject(new GitNotFoundError({ cause: missing }))
+        return
+      }
       resolve({
         code: code ?? 1,
         stdout: stdoutBytes.toString("utf8"),
@@ -273,13 +292,13 @@ export function createNodeGitExec(runtime: NodeGitExecRuntime = {}): GitExec {
       // Never the caller's raw environment: an inherited GIT_CONFIG_* or GIT_DIR would redirect this git (#12354).
       const environment = memoryGitEnvironment(options.env ?? process.env, platform)
       try {
-        return await runCommand("git", argv, options, environment)
+        return await runCommand("git", argv, options, environment, platform)
       } catch (error) {
         if (platform !== "win32" || !isGitNotFoundFromEnoent(error)) throw error
 
         for (const fallback of windowsGitExecutables(environment)) {
           try {
-            return await runCommand(fallback, argv, options, environment)
+            return await runCommand(fallback, argv, options, environment, platform)
           } catch (fallbackError) {
             if (isGitNotFoundFromEnoent(fallbackError)) continue
             throw fallbackError
