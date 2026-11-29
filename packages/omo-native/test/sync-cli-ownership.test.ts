@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { realpathSync } from "node:fs"
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import type { AccountHttp, PairingHttp } from "../../memory-core/src/sync/account/index.ts"
@@ -18,14 +19,19 @@ afterEach(() => {
   process.exitCode = initialExitCode ?? 0
 })
 
+// The memory root is reached through a second spelling of its directory (a junction on Windows, a symlink elsewhere),
+// as a Windows 8.3 short temp path is; the command names each memory by its realpath, `canonical`, whatever the spelling.
 async function memoryWith(notices: Readonly<Record<string, number>>) {
-  const root = await temporaryHome()
+  const home = await temporaryHome()
+  await mkdir(join(home, "memory"))
+  const root = join(home, "memory-alias")
+  await symlink(join(home, "memory"), root, "junction")
   const repo = (id: string) => join(root, "agents", id, "repo")
   for (const [id, files] of Object.entries(notices)) {
     await mkdir(join(repo(id), ".git"), { recursive: true })
     await writeFile(join(repo(id), ".git", UNDECIDED_FILE), JSON.stringify({ account: "acct", files, at: 1 }))
   }
-  return { root, repo }
+  return { root, repo, canonical: (id: string) => realpathSync.native(repo(id)) }
 }
 
 const decision = async (repo: string): Promise<unknown> =>
@@ -72,13 +78,13 @@ describe("omo sync ownership", () => {
     const memory = await memoryWith({ a: 3 })
     const { out, exit } = await ownership([], memory.root)
     expect(exit).toBe(0)
-    expect(out).toEqual([`${memory.repo("a")}: 3 memory files wait for a choice for the signed-in account`])
+    expect(out).toEqual([`${memory.canonical("a")}: 3 memory files wait for a choice for the signed-in account`])
   })
 
   test("use asks with the listed count and records nothing on a no", async () => {
     const memory = await memoryWith({ a: 3 })
     const { asked, err, exit } = await ownership(["use"], memory.root, { confirm: false })
-    expect(asked).toEqual([`Upload 3 memory files from ${memory.repo("a")} to your account?`])
+    expect(asked).toEqual([`Upload 3 memory files from ${memory.canonical("a")} to your account?`])
     expect(err).toEqual(["Nothing was recorded; this memory stays on this device and nothing is uploaded."])
     expect(exit).toBe(1)
     expect(await decision(memory.repo("a"))).toBeNull()
@@ -106,8 +112,8 @@ describe("omo sync ownership", () => {
     expect(exit).toBe(1)
     expect(err).toEqual([
       "More than one memory is waiting for this choice; name one with --repo:",
-      `  ${memory.repo("a")} (3 memory files)`,
-      `  ${memory.repo("b")} (5 memory files)`,
+      `  ${memory.canonical("a")} (3 memory files)`,
+      `  ${memory.canonical("b")} (5 memory files)`,
     ])
     expect(await decision(memory.repo("a"))).toBeNull()
   })
