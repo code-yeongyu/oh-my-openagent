@@ -596,7 +596,7 @@
   },
   "packages/omo-native/test/packed-install.test.ts": {
     "omo-testing/no-flake-masking": 2,
-    "typescript/no-non-null-assertion": 6
+    "typescript/no-non-null-assertion": 5
   },
   "packages/omo-native/test/payload.test.ts": {
     "omo-testing/no-flake-masking": 1
@@ -2213,9 +2213,6 @@
     "omo-testing/no-flake-masking": 1
   },
   "script/latest-model-ids-audit.test.ts": {
-    "omo-testing/no-flake-masking": 1
-  },
-  "script/no-raw-tls-client.test.ts": {
     "omo-testing/no-flake-masking": 1
   },
   "script/omo-native-trust-mutations.test.ts": {
