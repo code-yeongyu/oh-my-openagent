@@ -26,12 +26,15 @@ export const SDK_RUNTIME_FILES = [
     // 794,292 at the merge of dev 87a2bb899b: +14 B base-brought, all of it one input, omo-config-core schema/task.ts
     // (#15558's "intent" prewarm value; the same +14 B moved dev's single-file pin 918,528 -> 918,542); P1c's own inputs
     // are unchanged (per-input metafile diff); threads.js unchanged at 277,474. Ruling (a).
-    // 766,023 with #14937 on P1c afbbebc8b3, measured: -28,269 B. The remote client takes its relay transport as a dep
+    // 795,325 at the merge of dev 99832df216: +1,033 B base-brought, all #15571's Windows SID principal (per input,
+    // unminified: process-account.ts +1,312, contract/principal.ts +183, root-principal.ts +87, thread-assembly.ts +6,
+    // remote/sessions.ts -18); #15494 adds 0 B to the root; P1c's own inputs and threads.js (277,474) unchanged. Ruling (a).
+    // 767,056 with #14937 on P1c 890b7e61a8, measured: -28,269 B. The remote client takes its relay transport as a dep
     // (RemoteClientDeps.relayTransport) that every client that sends injects; the root's devices.* client injects none and
     // takes the session factory from remote/factories.ts, not the barrel, so relay-transport.ts with #14937's holder lookup
     // (find-session.ts, reopen-parked.ts), receipt.ts and the gateway envelope helpers leave the root. #14937's own send
     // code (thread/sdk-send.ts) is in threads.js.
-    ceiling: 766_023,
+    ceiling: 767_056,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -50,7 +53,7 @@ export const SDK_RUNTIME_FILES = [
     // their sdk-core members (reads.ts children_of, controls.ts handOver/setMetadata); ruling (a).
     // 277,474 at the merge of dev fa4727c923: +25 B dev-brought, senpi-task runners/rpc-host/socket-transport.ts (dev's
     // RPC session attach), reached only through threads.*, so behind the lazy boundary; ruling (a).
-    // 282,617 with #14937 on P1c afbbebc8b3, measured: +5,143 B, all #14937's: sdk-core/send.ts routes through the agent's
+    // 282,617 with #14937 on P1c 890b7e61a8, measured: +5,143 B, all #14937's: sdk-core/send.ts routes through the agent's
     // shared send operation (thread/sdk-send.ts: one locate with the reply-route reads), reached only through threads.send.
     ceiling: 282_617,
     staticSet: "omo-sdk-threads-static-modules.json",
