@@ -7,9 +7,9 @@
 // decision naming another account is never applied. This module is only the notice and decision files, which that
 // call reads and writes; applying a decision lives in ownership-apply.ts.
 
-import { readdir } from "node:fs/promises"
 import { join } from "node:path"
 
+import { readdir } from "../../fs/resilient"
 import { AGENTS_DIRNAME, buildIdentityPaths } from "../../identity/layout"
 import { readJson, writeJson } from "./atomic"
 
