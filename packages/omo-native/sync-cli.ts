@@ -28,6 +28,7 @@ import { syncStatusLines } from "./sync-status-cli"
 import { classifyTerminal } from "../omo-senpi/src/components/omo-sdk/terminal-check/check"
 import { TERMINAL_HOSTS } from "../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
 import { realTerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/os/index"
+import type { TerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/ports"
 import { createSyncCore, type SyncCorePorts, type TerminalAdmission } from "./sdk-sync-core"
 import { deviceRecovery } from "./sdk-sync-recover"
 import { heldForShippedVerb } from "./terminal-hold"
@@ -46,8 +47,8 @@ export interface SyncCommandDependencies {
   /** Opens the controlling terminal; null when there is none. Words never go anywhere else. */
   readonly terminal?: () => PhraseTerminal | null
   readonly terminalAvailable?: () => boolean
-  /** The terminal check behind the phrase verbs; this process's, with the rollout hold, by default. */
-  readonly terminalCheck?: () => Promise<TerminalAdmission>
+  /** What the terminal check behind the phrase verbs reads (terminal-check/ports.ts); this process's by default. */
+  readonly terminalPorts?: () => TerminalPorts
   /**
    * The service floor reader; tests inject one. Absent, the gate reads the service's own `accepts_phrase_keys`
    * fresh for every creation through the operation's signed-in chain, and any failure refuses (#13631).
@@ -187,12 +188,21 @@ async function enable(dependencies: SyncCommandDependencies, context: SyncContex
   }
 }
 
-// The CLI keeps a shipped verb's behaviour where security design 10 holds it (terminal-hold.ts): a held refusal, never
-// under an agent marker, admits as today; an SDK root gets the 5.2 check alone.
+// The CLI keeps a shipped verb's behaviour where security design 10 holds it (terminal-hold.ts, the one hold every
+// phrase verb shares): a held refusal, never under an agent marker, admits as today; an SDK root gets the 5.2 check alone.
+// The hold is time-boxed: the macOS (platform_unsupported) part ends in the change set that lands the macOS readers
+// (#15597, part of #15591); the held holder classes, "unlisted" included, end with the section 10 rollout, which must
+// remove them from HELD_CLASSES explicitly. Until then a held terminal is named, in one line.
+const STRICTER_CHECK_PENDING =
+  "Note: this terminal is not yet checked as strictly as OmO will check it; it is allowed as before."
 const heldTerminal =
-  (env: Readonly<Record<string, string | undefined>>) => async (): Promise<TerminalAdmission> => {
-    const terminal = await classifyTerminal(realTerminalPorts(env), TERMINAL_HOSTS)
-    return terminal.admitted || heldForShippedVerb(terminal, env) === "today" ? { admitted: true } : terminal
+  (ports: () => TerminalPorts, env: Readonly<Record<string, string | undefined>>, notice: (line: string) => void) =>
+  async (): Promise<TerminalAdmission> => {
+    const terminal = await classifyTerminal(ports(), TERMINAL_HOSTS)
+    if (terminal.admitted) return { admitted: true }
+    if (heldForShippedVerb(terminal, env) !== "today") return terminal
+    if (terminal.reason === "holder_unlisted") notice(STRICTER_CHECK_PENDING)
+    return { admitted: true }
   }
 
 const syncCore = (dependencies: SyncCommandDependencies) => {
@@ -200,7 +210,7 @@ const syncCore = (dependencies: SyncCommandDependencies) => {
   const ports: SyncCorePorts = {
     context: dependencies.context,
     engineStatus: dependencies.engineStatus ?? (() => readEngineSyncStatus(dependencies.env)),
-    terminal: dependencies.terminalCheck ?? heldTerminal(env),
+    terminal: heldTerminal(dependencies.terminalPorts ?? (() => realTerminalPorts(env)), env, dependencies.error),
     recovery: deviceRecovery(dependencies.terminal ?? openControllingTerminal),
   }
   return createSyncCore(ports)

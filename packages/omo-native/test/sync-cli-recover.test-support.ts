@@ -12,6 +12,7 @@ import {
   newDevice,
   transportFor,
 } from "../../memory-core/src/sync/recovery/testing/world.test-support"
+import { terminalPorts, virtualConsoleWorld } from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
 import { configureSyncCommands, type SyncCommandDependencies } from "../sync-cli"
 import type { SyncContext } from "../sync-context"
 import type { PhraseTerminal } from "../sync-phrase-tty"
@@ -158,7 +159,7 @@ export const runRecover = async (dependencies: Partial<SyncCommandDependencies>,
     interactive: true,
     env: {},
     terminalAvailable: () => true,
-    terminalCheck: async () => ({ admitted: true }),
+    terminalPorts: () => terminalPorts(virtualConsoleWorld()),
     ...dependencies,
   })
   await program.parseAsync(["sync", "recover"], { from: "user" })

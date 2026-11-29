@@ -5,7 +5,14 @@ import { verified } from "../../memory-core/src/sync/recovery/testing/world.test
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
 import { classifyTerminal } from "../../omo-senpi/src/components/omo-sdk/terminal-check/check"
-import { virtualConsoleWorld, terminalPorts, type World } from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
+import {
+  listedEmulatorWorld,
+  node,
+  rootFile,
+  terminalPorts,
+  virtualConsoleWorld,
+  type World,
+} from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
 import { TERMINAL_HOSTS } from "../../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
 import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
 import { deviceRecovery } from "../sdk-sync-recover"
@@ -114,6 +121,12 @@ describe("sync.recover", () => {
     ["a terminal whose foreground group is another", { ...virtualConsoleWorld(), callerPgid: 1 }, 1, "not_foreground"],
     ["an agent session marker", { ...virtualConsoleWorld(), env: { PI_CODING_AGENT: "1" } }, 2, "agent_marker"],
     ["a platform with no executable identity", { ...virtualConsoleWorld(), identityPlatform: null }, 3, "platform_unsupported"],
+    [
+      "a tmux pane (no rollout hold for an SDK root)",
+      { ...listedEmulatorWorld(), holders: [node(3000, rootFile("/usr/bin/tmux"))] },
+      3,
+      "holder_unlisted",
+    ],
   ] as const)
     test(`#given ${given} #when recover runs #then the terminal check refuses it (${reason}) before anything is read or asked`, async () => {
       const r = await recoverWith({ terminal: world, typed: [ENROLLED.join(" ")] })
