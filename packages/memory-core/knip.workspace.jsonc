@@ -183,8 +183,6 @@
     "packages/memory-core/src/sync/recovery/ports.ts": ["RECOVER_AGAIN"],
     // pre-existing at origin dev 4686e425b5: unused export(s) RECOVERY_HANDLE_TTL_MS
     "packages/memory-core/src/sync/recovery/recovery-handles.ts": ["RECOVERY_HANDLE_TTL_MS"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) WRITE_HOLD_NEXT_STEP
-    "packages/memory-core/src/sync/recovery/write-hold.ts": ["WRITE_HOLD_NEXT_STEP"],
     // pre-existing at origin dev 4686e425b5: unused export(s) toLf, linesOf
     "packages/memory-core/src/sync/space/read-back.ts": ["toLf", "linesOf"],
     // pre-existing at origin dev 4686e425b5: unused export(s) MemoryApplyPatchError

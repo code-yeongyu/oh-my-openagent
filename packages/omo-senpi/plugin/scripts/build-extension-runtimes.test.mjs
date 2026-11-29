@@ -227,7 +227,8 @@ describe("shipped SDK runtimes inline a pinned set of packages", () => {
 // 919,353 with the Windows account principal (#15571): +825 B measured on its tree; per input (metafile bytesInOutput, before the minify pass):
 // process-account.ts +989 (the one account derivation: uid, or the token's user SID through whoami), contract/principal.ts
 // +181 (the sid variants of person and script), root-principal.ts +87, thread-assembly.ts +6, remote/sessions.ts -18.
-const OMO_SDK_RUNTIME_BYTES = 919_353
+// 919,367 on that PR merged with dev 0fb043dd28: +14 B from dev's own omo-config-core schema/task.ts, not this change.
+const OMO_SDK_RUNTIME_BYTES = 919_367
 const DEFERRED = ["omo-sdk/contract/calls.ts", "components/thread/contracts/", "components/thread/sdk-core/index.ts"]
 
 // What ships and runs at import (design lane ruling of record): the built runtime's inputs that keep bytes in its output,
