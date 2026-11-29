@@ -1,7 +1,7 @@
 import { isPlainRecord } from "@oh-my-opencode/utils"
 import { existsSync } from "node:fs"
 import { lstat, readdir, readFile } from "node:fs/promises"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { basename, join, resolve } from "node:path"
 import { detectCodexInstallation, type CodexInstallationDetection } from "../../install-codex"
 import { resolveCodexInstallerBinDir } from "../../install-codex/install-codex"
@@ -40,7 +40,7 @@ const CODEX_BIN_NAMES = [
 ] as const
 
 export async function gatherCodexSummary(deps: CodexDoctorDeps = {}): Promise<CodexDoctorSummary> {
-  const codexHome = resolve(deps.codexHome ?? process.env.CODEX_HOME ?? join(homedir(), ".codex"))
+  const codexHome = resolve(deps.codexHome ?? process.env.CODEX_HOME ?? join(userHomeDir(), ".codex"))
   const binDir = resolveCodexInstallerBinDir({ binDir: deps.binDir, codexHome, env: process.env })
   const detection = await (deps.detectCodexInstallation ?? detectCodexInstallation)()
   const pluginRoot = await resolveInstalledPluginRoot(codexHome)

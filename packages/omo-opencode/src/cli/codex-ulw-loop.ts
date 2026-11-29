@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { existsSync, readFileSync, realpathSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import {
   findNewestCachedCodexComponentCli,
   resolveCodexComponentBinCandidates,
@@ -30,7 +30,7 @@ type ResolveCodexUlwLoopCommandInput = {
 
 export function resolveCodexUlwLoopCommand(input: ResolveCodexUlwLoopCommandInput = {}): CodexUlwLoopCommand | null {
   const env = input.env ?? process.env
-  const homeDir = input.homeDir ?? homedir()
+  const homeDir = input.homeDir ?? userHomeDir()
   const localComponentBin = resolveLocalUlwLoopBin(env, homeDir)
   if (localComponentBin !== null) return { executable: localComponentBin, argsPrefix: [] }
 

@@ -5,7 +5,7 @@
  */
 
 import { existsSync, readFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "./agent-dir.js"
 import { join } from "node:path"
 import { readRow, readRows } from "./sqlite-rows.js"
 import { describeReadFailure } from "./read-failure.js"
@@ -93,7 +93,7 @@ function readSqliteStore(id, path, expectedVersion, DatabaseSync, providerMap, p
 }
 
 function opencodeAuthPath(options) {
-  const home = options.home ?? homedir()
+  const home = options.home ?? userHomeDir()
   const env = options.env ?? process.env
   return join(env.XDG_DATA_HOME || join(home, ".local", "share"), "opencode", "auth.json")
 }
@@ -107,7 +107,7 @@ export function opencodeOauthProviders(options) {
 }
 
 async function readSources(options, providerMap) {
-  const home = options.home ?? homedir()
+  const home = options.home ?? userHomeDir()
   const plan = { candidates: [], oauth: [], notices: [] }
   readOpencode(opencodeAuthPath(options), providerMap, plan)
   try {

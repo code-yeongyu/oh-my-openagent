@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { dirname, isAbsolute, join, relative, resolve } from "node:path"
 import {
   GLOBAL_DISTANCE,
@@ -43,7 +43,7 @@ export function findRuleFiles(
   const seenRealPaths = new Set<string>()
   addProjectRuleCandidates(effectiveProjectRoot, startDir, candidates, seenRealPaths, cache)
   addProjectSingleFileCandidates(effectiveProjectRoot, candidates, seenRealPaths)
-  addUserRuleCandidates(homeDir || homedir(), skipClaudeUserRules, candidates, seenRealPaths, cache)
+  addUserRuleCandidates(homeDir || userHomeDir(), skipClaudeUserRules, candidates, seenRealPaths, cache)
   const sorted = sortCandidates(candidates)
   cache?.set(cacheKey, sorted)
   return sorted

@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import { deviceServiceStateDir } from "@oh-my-opencode/device-service-core/state-dir"
 
@@ -40,7 +40,7 @@ const nonEmpty = (value: string | undefined): string | undefined => {
 // The device service's local API rule (#13597): an absolute OMO_DEVICE_SERVICE_STATE_DIR, else the discovery file
 // beside the default dir, else the default. Resolved here, so the vendored relay SDK never guesses.
 const stateDirOf = (env: Env, deps: PickTransportDeps): string =>
-  deviceServiceStateDir(process.platform, env, deps.home ?? homedir())
+  deviceServiceStateDir(process.platform, env, deps.home ?? userHomeDir())
 
 const relayTransport = (env: Env, stateDir: string): MachineHubTransport => {
   const sessionRef = nonEmpty(env[SESSION_REF_ENV])

@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { deviceServiceStateDir } from "@oh-my-opencode/device-service-core/state-dir"
 import { type AccessPorts, createAccountAccess } from "./access"
 import { type AccountApi, createAccountApi, type SignInProcess } from "./account"
@@ -46,7 +46,7 @@ export function createOmoSdk(options: OmoSdkOptions = {}): OmoSdk {
   const cwd = options.cwd ?? process.cwd()
   const ports = options.ports ?? {}
   // The state dir rule the fleet SDK's transport picker uses (#13597): status and devices.list read the same service.
-  const stateDir = () => deviceServiceStateDir(process.platform, env, options.home ?? homedir())
+  const stateDir = () => deviceServiceStateDir(process.platform, env, options.home ?? userHomeDir())
   const access = createAccountAccess({ ...(options.api === undefined ? {} : { api: options.api }), env, cwd, ports })
   return {
     account: createAccountApi(access, {

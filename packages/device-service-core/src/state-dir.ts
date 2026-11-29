@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from "node:fs"
-import { homedir } from "node:os"
 import { dirname, join, posix, win32 } from "node:path"
+
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -40,7 +41,7 @@ function discoveredStateDir(platform: NodeJS.Platform, defaultDir: string): stri
 export function deviceServiceStateDir(
   platform: NodeJS.Platform = process.platform,
   env: Env = process.env,
-  home: string = homedir(),
+  home: string = userHomeDir(),
 ): string {
   const explicit = env[DEVICE_SERVICE_STATE_DIR_ENV]
   if (explicit !== undefined && explicit !== "" && isAbsoluteOn(platform, explicit)) return explicit

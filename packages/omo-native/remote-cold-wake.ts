@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "../utils/src/home-directory"
 
 import {
   type ColdWakeOutcome,
@@ -48,7 +48,7 @@ type ColdWakeOptions = {
 }
 
 /** This user's service manager; undefined off Linux and macOS. */
-function coldWakeHost(platform: NodeJS.Platform, home = homedir()) {
+function coldWakeHost(platform: NodeJS.Platform, home = userHomeDir()) {
   const uid = typeof process.getuid === "function" ? process.getuid() : undefined
   if ((platform !== "linux" && platform !== "darwin") || uid === undefined) return undefined
   return { platform, home, uid, run: runCommand, pause }
