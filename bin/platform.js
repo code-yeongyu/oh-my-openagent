@@ -1,6 +1,18 @@
 // bin/platform.js
 // Shared platform detection module - used by wrapper and postinstall
 
+import { fileURLToPath } from "node:url"
+
+/**
+ * The package directory one level above `moduleUrl` (the launcher's `bin/`), as the platform's native path.
+ * @param {string | URL} moduleUrl
+ * @param {{ windows?: boolean }} [options]
+ * @returns {string}
+ */
+export function packageRootFromModuleUrl(moduleUrl, { windows = process.platform === "win32" } = {}) {
+  return fileURLToPath(new URL("..", moduleUrl), { windows })
+}
+
 const PLATFORM_PACKAGE_BASE_BY_WRAPPER_NAME = {
   lazycodex: "oh-my-openagent",
   "lazycodex-ai": "oh-my-openagent",
