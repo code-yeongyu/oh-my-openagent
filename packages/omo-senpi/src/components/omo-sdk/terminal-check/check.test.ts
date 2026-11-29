@@ -391,6 +391,17 @@ describe("the shipped macOS hosts (the security owner's sign-off on #15597)", ()
     })
   })
 
+  test("#given Ghostty's recorded team and bundle id on code whose signature does not verify #then it is refused", async () => {
+    const ghostty = TERMINAL_HOSTS.admitted.find(
+      (rule) => rule.kind === "darwin_signature" && rule.bundle_id === "com.mitchellh.ghostty",
+    )
+    if (ghostty === undefined || ghostty.kind !== "darwin_signature") throw new Error("no Ghostty entry")
+    expect(await darwinHolder(signed(ghostty.team_id, ghostty.bundle_id, false))).toMatchObject({
+      admitted: false,
+      reason: "holder_unlisted",
+    })
+  })
+
   test("#given Ghostty's bundle id under another team #then it is refused as unlisted", async () => {
     expect(await darwinHolder(signed("TEAMOTHER1", "com.mitchellh.ghostty"))).toMatchObject({
       admitted: false,
