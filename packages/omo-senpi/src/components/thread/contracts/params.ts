@@ -42,6 +42,13 @@ export const ThreadListParams = Type.Object({
       },
     ),
   ),
+  children_of: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description:
+        "List only the threads this thread opened (a row's created_by.thread). Each listed row names its opener as created_by.",
+    }),
+  ),
   idempotency_key: IdempotencyKey,
 })
 
@@ -130,6 +137,12 @@ const ThreadCloseParams = Type.Object({
       minLength: 1,
       maxLength: 200,
       description: "The thread that holds the role now; a send to the retired thread is refused pointing at it.",
+    }),
+  ),
+  mine: Type.Optional(
+    Type.Boolean({
+      description:
+        "Close only a thread this session opened (its created_by); any other is refused not_creator and nothing is closed.",
     }),
   ),
   force: Type.Optional(
