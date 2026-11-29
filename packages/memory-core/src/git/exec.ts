@@ -140,15 +140,19 @@ function spawnGitCommand(
     // #15472: git creates objects, refs, the index and checked-out files under the process umask, so a
     // memory store would be readable by others under the usual 022. On POSIX git runs under umask 077 through a
     // shell that execs it in place (same pid, same signals); win32 has no such modes.
-    const child = spawn(ownerOnly ? "/bin/sh" : executable, ownerOnly ? ["-c", OWNER_ONLY_EXEC, executable, ...argv] : [...argv], {
-      cwd: options.cwd,
-      env: environment,
-      shell: false,
-      // fd 3 carries the git-activity lock into git and every process it starts (omo #10322).
-      stdio: [hasStdin ? "pipe" : "ignore", "pipe", "pipe", ...(activityFd === undefined ? [] : [activityFd])],
-      windowsHide: true,
-      detached: ownGroup,
-    })
+    const child = spawn(
+      ownerOnly ? "/bin/sh" : executable,
+      ownerOnly ? ["-c", OWNER_ONLY_EXEC, executable, ...argv] : [...argv],
+      {
+        cwd: options.cwd,
+        env: environment,
+        shell: false,
+        // fd 3 carries the git-activity lock into git and every process it starts (omo #10322).
+        stdio: [hasStdin ? "pipe" : "ignore", "pipe", "pipe", ...(activityFd === undefined ? [] : [activityFd])],
+        windowsHide: true,
+        detached: ownGroup,
+      },
+    )
     const stop = (signal: NodeJS.Signals): void => {
       if (ownGroup && child.pid !== undefined) {
         try {
