@@ -37,6 +37,8 @@ const HONOURED = new Set<string>([
   "deviceService.wake",
   "deviceService.setWake",
   "deviceService.bootstrap",
+  "sync.status",
+  "sync.disable",
 ])
 
 export type Cancellation = "honoured" | "gap"

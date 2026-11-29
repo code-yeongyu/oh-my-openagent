@@ -11,6 +11,7 @@ export function createOmoSdk(options: OmoSdkOptions = {}): OmoSdk {
   return assembleOmoSdk(options, {
     cores: {
       install: async () => installCore(),
+      sync: async (context) => (await import("./sdk-sync-core")).deviceSyncCore(context),
     },
   })
 }
