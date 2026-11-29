@@ -690,6 +690,7 @@
     "packages/omo-senpi/src/components/omo-sdk/root/account-sign-in.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/assemble.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/authority.ts",
+    "packages/omo-senpi/src/components/omo-sdk/root/enroll-runtime-file.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/extension-codes.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/held-allows.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/members.ts",

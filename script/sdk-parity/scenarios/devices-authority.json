@@ -139,6 +139,77 @@
           "count": 0
         }
       ]
+    },
+    {
+      "id": "devices.enroll/enroll-refuses-connector",
+      "row": "devices.enroll",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/enroll-refuses-session",
+      "row": "devices.enroll",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/enroll-refuses-service",
+      "row": "devices.enroll",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 0
+        }
+      ]
     }
   ]
 }

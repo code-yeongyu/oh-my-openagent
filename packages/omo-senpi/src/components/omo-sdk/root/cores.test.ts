@@ -150,6 +150,6 @@ describe("the public SDK entry", () => {
 
   test("#given the entry a session's provisioned SDK root is built from #when its exports are read #then it offers createOmoSdk and no assembly function", async () => {
     const entry = await import("../../../extension/omo-sdk")
-    expect(Object.keys(entry).toSorted()).toEqual(["SDK_VERSION", "createOmoSdk"])
+    expect(Object.keys(entry).toSorted()).toEqual(["SDK_VERSION", "createOmoSdk", "sshTarget"])
   })
 })
