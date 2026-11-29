@@ -228,7 +228,10 @@ describe("shipped SDK runtimes inline a pinned set of packages", () => {
 // close statically reached from the SDK root now records and reads the retirement mark (control/operations.ts imports
 // retired.ts and wake/session-target.ts, which import gateway/graceful-close-returns.ts); the three modules join the
 // static set. The stacked follow-up (#15268) moves the close body to the thread client sidecar. Raised by the measured bytes only.
-const OMO_SDK_RUNTIME_BYTES = 923_487
+// 925,732 with the holder's retirement (#15268) on top: +2,245 B, all its own: the SDK close reaches the holder through the
+// relay (remote/holder-retire.ts) and the send checks the engine's retirement (tools/retired-target.ts); the close body
+// moves to the thread client sidecar, so wake/session-target.ts and gateway/graceful-close-returns.ts leave the static set.
+const OMO_SDK_RUNTIME_BYTES = 925_732
 const DEFERRED = ["omo-sdk/contract/calls.ts", "components/thread/contracts/", "components/thread/sdk-core/index.ts"]
 
 // What ships and runs at import (design lane ruling of record): the built runtime's inputs that keep bytes in its output,
