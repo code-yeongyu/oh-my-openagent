@@ -62,7 +62,7 @@ export async function realSessionHandle(options: { startAfterReport?: boolean } 
     if (!path) throw new Error("fixture transcript missing")
     transcripts.push({
       path,
-      before: JSON.stringify(sessionManager.getEntries().filter((entry) => entry.type === "message")),
+      before: JSON.stringify((await sessionManager.getEntries()).filter((entry) => entry.type === "message")),
     })
     const handle = adaptInProcessHandle(await runner.resume({ ...spec, sessionDir, agentDir, model: undefined }, path))
     handles.push(handle)
@@ -104,17 +104,16 @@ export async function realSessionHandle(options: { startAfterReport?: boolean } 
       response,
       record: store.load(response.details.task_id),
       sessionText: handle.lastAssistantText(),
-      transcriptMessages: transcripts.map(({ path, before }) => ({
-        before,
-        after: JSON.stringify(
-          SessionManager.open(path)
-            .getEntries()
-            .filter((entry) => entry.type === "message"),
-        ),
-        entryTypes: SessionManager.open(path)
-          .getEntries()
-          .map((entry) => entry.type),
-      })),
+      transcriptMessages: await Promise.all(
+        transcripts.map(async ({ path, before }) => {
+          const entries = await SessionManager.open(path).getEntries()
+          return {
+            before,
+            after: JSON.stringify(entries.filter((entry) => entry.type === "message")),
+            entryTypes: entries.map((entry) => entry.type),
+          }
+        }),
+      ),
       isolatedAgentDir: agentDir,
       providerCalls: 0,
     }
