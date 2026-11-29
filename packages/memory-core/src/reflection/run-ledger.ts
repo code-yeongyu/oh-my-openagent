@@ -54,6 +54,8 @@ export interface ReservationRunLedger {
   readonly finalizedAt?: string
   /** Cleanup left a worktree or branch behind; the reflection orphan sweep reclaims it later. */
   readonly cleanupIncomplete?: boolean
+  /** First time a dirty parent deferred integrating the validated tip; the run stays open until it lands. */
+  readonly integrationDeferredAt?: number
 }
 
 export function parseReservationRunLedger(value: unknown): ReservationRunLedger {
@@ -140,6 +142,12 @@ export function parseReservationRunLedger(value: unknown): ReservationRunLedger 
   }
   if (value.cleanupIncomplete !== undefined && typeof value.cleanupIncomplete !== "boolean") {
     throw new Error("Invalid reservation run cleanup state")
+  }
+  if (
+    value.integrationDeferredAt !== undefined &&
+    (typeof value.integrationDeferredAt !== "number" || !Number.isFinite(value.integrationDeferredAt))
+  ) {
+    throw new Error("Invalid reservation run integration deferral")
   }
   if (value.commonConfigSnapshot !== null && typeof value.commonConfigSnapshot !== "string") {
     throw new Error("Invalid common config snapshot")

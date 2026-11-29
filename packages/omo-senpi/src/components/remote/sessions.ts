@@ -17,7 +17,10 @@ import type { GatewaySender } from "../thread/gateway/types"
 import { namedDeviceRow } from "../thread/remote/address-book"
 import { outcomeFailure } from "../thread/remote/outcome"
 import type { JsonObject, RemoteThreadSurface } from "../thread/remote/ports"
-import { createRelayTransport, type RelayTransportOptions } from "../thread/remote/relay-transport"
+// The relay transport loads from the thread client sidecar on the first delivery (lazy-ops.ts), so the SDK root, which
+// reaches this client for devices.* only, carries none of the send path.
+import { createRelayTransport } from "../thread/remote/lazy-ops"
+import type { RelayTransportOptions } from "../thread/remote/relay-transport"
 import { replyData } from "../thread/remote/remote-ops"
 import { stampThisDevice } from "../thread/remote/this-device"
 import { type ClientCore, ok, type Outcome, type RemoteClient } from "./client"
