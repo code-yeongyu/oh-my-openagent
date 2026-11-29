@@ -161,9 +161,11 @@ describe("config.edit and config.revert at the root's boundary", () => {
       {},
     )
     const call = (key: RootCallKey, input: unknown) =>
-      (key.split(".").reduce<unknown>((node, part) => Reflect.get(Object(node), part), root) as (
-        input: unknown,
-      ) => Promise<unknown>)(input)
+      (
+        key.split(".").reduce<unknown>((node, part) => Reflect.get(Object(node), part), root) as (
+          input: unknown,
+        ) => Promise<unknown>
+      )(input)
     try {
       await run(call, home)
     } finally {
