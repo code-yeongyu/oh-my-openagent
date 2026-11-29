@@ -3,10 +3,10 @@ import { parseJsoncSafe } from "../internal/jsonc-parse"
 import { DEFAULT_READ_FILE_SYSTEM, type OmoConfigEnv, type OmoConfigReadFileSystem } from "./types"
 
 /** The engine's agent-dir names, most specific first (senpi `config.ts`). */
-export const AGENT_DIR_ENV_NAMES = ["OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"] as const
+const AGENT_DIR_ENV_NAMES = ["OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"] as const
 
 /** The engine's `contextFiles.agentDirOnly` switch, most specific first (senpi `instruction-scope.ts`). */
-export const AGENT_DIR_ONLY_ENV_NAMES = [
+const AGENT_DIR_ONLY_ENV_NAMES = [
   "OMO_CONTEXT_FILES_AGENT_DIR_ONLY",
   "SENPI_CONTEXT_FILES_AGENT_DIR_ONLY",
   "PI_CONTEXT_FILES_AGENT_DIR_ONLY",
