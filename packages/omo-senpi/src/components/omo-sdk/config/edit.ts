@@ -1,9 +1,7 @@
 import { createHash } from "node:crypto"
-import { existsSync, lstatSync, readFileSync } from "node:fs"
 import { dirname } from "node:path"
 
 import {
-  DEFAULT_WRITE_FILE_SYSTEM,
   loadOmoConfig,
   type OmoConfigDiagnostic,
   type OmoConfigWriteFileSystem,
@@ -16,16 +14,8 @@ import type { ConfigContext } from "."
 import { type AllowedPath, allowedPath, pathNotAllowed, segmentsOf, shapedValue } from "./allowlist"
 import { ENGINE_DEFAULTS, type EngineDefaultKey, isChain, isEngineSettingValue, isRecord, valueAt } from "./engine"
 import { newReceiptId, writeEditRecord } from "./edit-record"
-import {
-  crossesSymlink,
-  type EditFile,
-  type EditTarget,
-  editTarget,
-  isEditFile,
-  syncDirectory,
-  underTargetLock,
-  writeNewFileDurably,
-} from "./edit-target"
+import { crossesSymlink, type EditFile, type EditTarget, editTarget, isEditFile, underTargetLock } from "./edit-target"
+import type { ConfigFiles } from "./files"
 import { checkPolicy, overlayFileSystem } from "./policy"
 import type { PolicyFinding, PolicyRule } from "./policy-rules"
 import { byKind } from "./status"
@@ -109,24 +99,34 @@ function parseEdits(file: EditFile, edits: unknown): OmoResult<readonly ParsedEd
   return ok(parsed)
 }
 
+/** The writer calls `updateOmoConfig` makes that this SDK never uses: it copies, overwrites and lists nothing. */
+const unusedWriterCall = (): never => {
+  throw new Error("the config writer made a call the SDK's edit does not use")
+}
+
+const isSymlinkIn = (files: ConfigFiles) => (path: string) => ({
+  isSymbolicLink: () => files.entry(path)?.kind === "symlink",
+})
+
 /** The writer `updateOmoConfig` itself, run against memory: it reads the planned bytes and keeps what it writes. */
-function editedInMemory(target: EditTarget, beforeText: string | undefined, edits: readonly ParsedEdit[]): string {
+function editedInMemory(
+  files: ConfigFiles,
+  target: EditTarget,
+  beforeText: string | undefined,
+  edits: readonly ParsedEdit[],
+): string {
   const written = new Map<string, string>()
-  const refuse = (): never => {
-    throw new Error("the in-memory config writer does not copy files")
-  }
   const fileSystem: OmoConfigWriteFileSystem = {
-    ...DEFAULT_WRITE_FILE_SYSTEM,
-    copyFileSync: refuse,
-    writeFileSync: refuse,
-    existsSync: (path) => written.has(path) || (path === target.path ? beforeText !== undefined : existsSync(path)),
+    copyFileSync: unusedWriterCall,
+    writeFileSync: unusedWriterCall,
+    readdirSync: unusedWriterCall,
+    existsSync: (path) =>
+      written.has(path) || (path === target.path ? beforeText !== undefined : files.existsSync(path)),
     lstatSync: (path) =>
-      path === target.path || written.has(path)
-        ? { isSymbolicLink: () => false }
-        : (lstatSync(path, { throwIfNoEntry: false }) ?? { isSymbolicLink: () => false }),
+      path === target.path || written.has(path) ? { isSymbolicLink: () => false } : isSymlinkIn(files)(path),
     readFileSync: (path, encoding) =>
       written.get(path) ??
-      (path === target.path && beforeText !== undefined ? beforeText : readFileSync(path, encoding)),
+      (path === target.path && beforeText !== undefined ? beforeText : files.readFileSync(path, encoding)),
     mkdirSync: () => undefined,
     writeFileExclusiveSync: (path, content) => {
       if (written.has(path)) throw Object.assign(new Error("exists"), { code: "EEXIST" })
@@ -170,7 +170,7 @@ function diagnosticsOf(context: ConfigContext, target: EditTarget, content: stri
     cwd: context.cwd,
     env: context.env,
     harness: "senpi",
-    fileSystem: overlayFileSystem(new Map([[target.path, content]])),
+    fileSystem: overlayFileSystem(new Map([[target.path, content]]), context.files),
   })
   return loaded.diagnostics.filter((diagnostic) => diagnostic.path === target.path)
 }
@@ -217,15 +217,15 @@ function planEdit(
   edits: readonly ParsedEdit[],
   acknowledge: readonly unknown[],
 ): OmoResult<Plan> {
-  const stats = lstatSync(target.path, { throwIfNoEntry: false })
-  const existed = stats !== undefined
-  const before = existed ? readFileSync(target.path) : Buffer.alloc(0)
+  const entry = context.files.entry(target.path)
+  const existed = entry !== undefined
+  const before = existed ? Buffer.from(context.files.readBytes(target.path)) : Buffer.alloc(0)
   const beforeText = existed ? before.toString("utf-8") : undefined
   if (beforeText !== undefined && !Buffer.from(beforeText, "utf-8").equals(before))
     return invalidConfig([{ kind: "parse" }])
   let after: string
   try {
-    after = editedInMemory(target, beforeText, edits)
+    after = editedInMemory(context.files, target, beforeText, edits)
   } catch (error) {
     if (error instanceof OmoConfigWriteError && error.operation === "parse") return invalidConfig([{ kind: "parse" }])
     throw error
@@ -254,7 +254,7 @@ function planEdit(
   return ok({
     before,
     existed,
-    mode: stats === undefined ? undefined : stats.mode & 0o777,
+    mode: entry?.mode,
     after,
     changedPaths: changedPaths(beforeText ?? "", after, edits),
     findings: check.value.findings,
@@ -262,20 +262,29 @@ function planEdit(
 }
 
 /** The real file system for `updateOmoConfig`, with synced writes and renames, and a read that must match the plan. */
-function durableFileSystem(target: EditTarget, plan: Plan): OmoConfigWriteFileSystem {
+function durableFileSystem(files: ConfigFiles, target: EditTarget, plan: Plan): OmoConfigWriteFileSystem {
   const expected = plan.existed ? plan.before.toString("utf-8") : undefined
   return {
-    ...DEFAULT_WRITE_FILE_SYSTEM,
+    copyFileSync: unusedWriterCall,
+    writeFileSync: unusedWriterCall,
+    readdirSync: unusedWriterCall,
+    existsSync: files.existsSync,
+    lstatSync: isSymlinkIn(files),
+    mkdirSync: (path) => {
+      files.makeDirectory(path)
+      return undefined
+    },
     readFileSync: (path, encoding) => {
-      const content = DEFAULT_WRITE_FILE_SYSTEM.readFileSync(path, encoding)
+      const content = files.readFileSync(path, encoding)
       if (path === target.path && content !== expected) throw new ConfigChangedDuringEdit()
       return content
     },
-    writeFileExclusiveSync: (path, content) => writeNewFileDurably(path, content, plan.mode),
+    writeFileExclusiveSync: (path, content) => files.createDurably(path, content, plan.mode),
     renameSync: (from, to) => {
-      DEFAULT_WRITE_FILE_SYSTEM.renameSync(from, to)
-      syncDirectory(dirname(to))
+      files.rename(from, to)
+      files.syncDirectory(dirname(to))
     },
+    unlinkSync: (path) => files.remove(path),
   }
 }
 
@@ -289,11 +298,12 @@ function writeEdit(
     scope: target.scope,
     targetPath: target.path,
     edits: edits.map(({ allowed, value }) => ({ path: segmentsOf(allowed), value })),
-    fileSystem: durableFileSystem(target, plan),
+    fileSystem: durableFileSystem(context.files, target, plan),
   })
   if ((result.backupPath !== undefined) !== plan.existed) throw new ConfigChangedDuringEdit()
-  const written = lstatSync(target.path, { bigint: true })
-  const afterSha = sha256(readFileSync(target.path))
+  const written = context.files.entry(target.path)
+  if (written === undefined) throw new ConfigChangedDuringEdit()
+  const afterSha = sha256(context.files.readBytes(target.path))
   if (afterSha !== sha256(plan.after)) throw new ConfigChangedDuringEdit()
   const receipt: EditReceipt = {
     id: newReceiptId(),
@@ -314,8 +324,8 @@ function writeEdit(
     after_sha256: receipt.after_sha256,
     existed: plan.existed,
     changed_paths: receipt.changed_paths,
-    dev: written.dev.toString(),
-    ino: written.ino.toString(),
+    dev: written.dev,
+    ino: written.ino,
     created_at: new Date().toISOString(),
   })
   return ok({ receipt })
@@ -329,10 +339,10 @@ export async function editConfig(context: ConfigContext, options: EditOptions): 
   const edits = parsed.value
   const acknowledge: readonly unknown[] = Array.isArray(options.acknowledge) ? options.acknowledge : []
   const target = editTarget(context, file)
-  if (crossesSymlink(target.path, target.root)) return symlinkRefused()
+  if (crossesSymlink(context.files, target.path, target.root)) return symlinkRefused()
   const first = planEdit(context, target, edits, acknowledge)
   if (first.kind === "error") return first
-  return underTargetLock(target, () => {
+  return underTargetLock(context.files, target, () => {
     const plan = planEdit(context, target, edits, acknowledge)
     return plan.kind === "error" ? plan : writeEdit(context, target, edits, plan.value)
   })

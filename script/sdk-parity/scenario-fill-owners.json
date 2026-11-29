@@ -4,6 +4,8 @@
     "account.devices": "P1b",
     "config.check": "config file-system port",
     "config.explain": "config file-system port",
-    "config.modelSwaps": "config file-system port"
+    "config.modelSwaps": "config file-system port",
+    "config.edit": "config file-system port",
+    "config.revert": "config file-system port"
   }
 }

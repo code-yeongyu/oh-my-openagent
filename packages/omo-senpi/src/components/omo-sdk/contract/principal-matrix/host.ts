@@ -52,6 +52,14 @@ export const HOST_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.3",
+    capability:
+      "`config.edit`, `config.revert` (they write an omo or engine settings file the SDK resolves, and keep a private backup and edit record)",
+    slug: "config-write",
+    rows: ["config.edit", "config.revert"],
+    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+  },
+  {
+    section: "4.3",
     capability: SETUP_APPLY_CONDITIONS_ROW,
     slug: "setup-apply-conditions",
     rows: ["install.setup.apply"],
