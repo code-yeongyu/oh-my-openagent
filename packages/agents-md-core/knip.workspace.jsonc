@@ -15,7 +15,7 @@
     }
   },
   "preExistingExports": {
-    // pre-existing at origin dev 4686e425b5: unused export(s) resolveFilePath, getSessionCache
-    "packages/agents-md-core/src/index.ts": ["resolveFilePath", "getSessionCache"]
+    // pre-existing at origin dev 4686e425b5: unused export(s) getSessionCache
+    "packages/agents-md-core/src/index.ts": ["getSessionCache"]
   }
 }

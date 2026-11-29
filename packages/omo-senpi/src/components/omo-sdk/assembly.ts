@@ -5,10 +5,15 @@ import { boundaryRefusals } from "./root/authority"
 import { rootPrincipal } from "./root-principal"
 import { type CoreLoaders, LAUNCHER_NAMESPACES } from "./root/members"
 import { shippedNamespaces } from "./root/shipped"
+import type { ThreadsRuntime } from "./root/thread-runtime-file"
 import { threadsServing } from "./thread-assembly"
 
 /** What only the entry that ships the launcher library sets; never part of the public options (design 4.1). */
-export type OmoSdkAssembly = { readonly cores?: CoreLoaders }
+export type OmoSdkAssembly = {
+  readonly cores?: CoreLoaders
+  /** Loads the thread runtime file; absent, its import-map specifier. The non-disclosure scan drives its failures. */
+  readonly loadThreadsRuntime?: () => Promise<ThreadsRuntime>
+}
 
 /** Launcher-side cores are the shipping entry's to set; a caller's own value is not taken by any public entry. */
 export function refuseCallerCores(options: object): void {
@@ -54,7 +59,7 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
     ...(ports.deviceServiceStatus === undefined ? {} : { deviceServiceStatus: ports.deviceServiceStatus }),
     ...(ports.remoteTimers === undefined ? {} : { remoteTimers: ports.remoteTimers }),
   })
-  const threads = threadsServing(options, env, cwd, principal)
+  const threads = threadsServing(options, env, cwd, principal, true, assembly.loadThreadsRuntime)
   const root = assembleRoot(
     [shipped, threads],
     cores,
