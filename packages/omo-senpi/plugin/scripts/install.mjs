@@ -229,7 +229,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/sdk.js",
     specifier: "#omo-sdk",
     lazy: false,
-    ceiling: 797566,
+    ceiling: 797694,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"]
   },
@@ -239,7 +239,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/threads.js",
     specifier: "#omo-sdk-threads-runtime",
     lazy: true,
-    ceiling: 281894,
+    ceiling: 282854,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"]
   }

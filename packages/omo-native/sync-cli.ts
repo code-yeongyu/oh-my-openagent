@@ -196,9 +196,13 @@ async function enable(dependencies: SyncCommandDependencies, context: SyncContex
 const STRICTER_CHECK_PENDING =
   "Note: this terminal is not yet checked as strictly as OmO will check it; it is allowed as before."
 const heldTerminal =
-  (ports: () => TerminalPorts, env: Readonly<Record<string, string | undefined>>, notice: (line: string) => void) =>
+  (
+    ports: () => TerminalPorts | Promise<TerminalPorts>,
+    env: Readonly<Record<string, string | undefined>>,
+    notice: (line: string) => void,
+  ) =>
   async (): Promise<TerminalAdmission> => {
-    const terminal = await classifyTerminal(ports(), TERMINAL_HOSTS)
+    const terminal = await classifyTerminal(await ports(), TERMINAL_HOSTS)
     if (terminal.admitted) return { admitted: true }
     if (heldForShippedVerb(terminal, env) !== "today") return terminal
     if (terminal.reason === "holder_unlisted") notice(STRICTER_CHECK_PENDING)

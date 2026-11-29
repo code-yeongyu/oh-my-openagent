@@ -305,6 +305,6 @@ export const deviceSyncCore = (root: CoreContext): SyncCore =>
   createSyncCore({
     context: () => signedInSyncContext({ env: { ...root.env }, cwd: root.cwd }),
     engineStatus: () => readEngineSyncStatus(root.env),
-    terminal: () => classifyTerminal(realTerminalPorts(root.env), TERMINAL_HOSTS),
+    terminal: async () => classifyTerminal(await realTerminalPorts(root.env), TERMINAL_HOSTS),
     recovery: deviceRecovery(),
   })

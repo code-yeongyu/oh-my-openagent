@@ -78,10 +78,18 @@ function linuxRunner(file: string, github: Record<string, unknown>): unknown {
 }
 
 function scheduledRunners(file: string, github: Record<string, unknown>, fullMatrix: string): string[] {
+  // As script/ci-fast-path.mjs classifies it: a dev push leaves the Linux legs to dev-postmerge/linux (#15542).
+  const linuxLegs = String(!(github["event_name"] === "push" && github["ref"] === "refs/heads/dev"))
   const needs = new Proxy(
     {
       "ci-mode": {
-        outputs: { full_matrix: fullMatrix, run_heavy: "true", linux_runner: linuxRunner(file, github) },
+        outputs: {
+          full_matrix: fullMatrix,
+          run_heavy: "true",
+          linux_legs: linuxLegs,
+          linux_heavy: linuxLegs,
+          linux_runner: linuxRunner(file, github),
+        },
       },
     },
     { get: (target, key) => Reflect.get(target, key) ?? { result: "success", outputs: { full_matrix: fullMatrix } } },
@@ -294,8 +302,14 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
     expect(new Set(testLinux(pullRequest(["bug"])))).toEqual(new Set(["test-linux: self-hosted,instabox"]))
   })
 
-  test("#then a dev push runs them on the InstaBox runners", () => {
-    expect(new Set(testLinux(push))).toEqual(new Set(["test-linux: self-hosted,instabox"]))
+  test("#then a master push runs them on the InstaBox runners", () => {
+    expect(new Set(testLinux({ ...push, ref: "refs/heads/master" }))).toEqual(
+      new Set(["test-linux: self-hosted,instabox"]),
+    )
+  })
+
+  test("#then a dev push schedules none: dev-postmerge/linux runs them on InstaBox after the merge (#15542)", () => {
+    expect(testLinux(push)).toEqual([])
   })
 
   test("#then a fork pull request keeps them on GitHub-hosted runners", () => {
