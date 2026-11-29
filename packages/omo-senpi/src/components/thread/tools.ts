@@ -74,7 +74,7 @@ import { renameThread } from "./control/rename"
 import { sessionErrorText } from "./tools/session-error"
 import { controlIdentity, controlRefusalOf } from "./control/port"
 import { registerExtensionTools, resolveCallerDurableId, type ExtensionToolHost } from "./tools/extension-tools"
-import type { SubsessionNoticeDeps } from "./subsession-notice"
+import { originateSubsessionNotice, type SubsessionNoticeDeps } from "./subsession-notice"
 import { createMonitorTargetResolver, installMonitorTargetResolution } from "./tools/monitor-target"
 export type { ThreadHost, ThreadHostSession, ThreadToolSurfaceOptions } from "./tools/ports"
 export { UNKNOWN_CALLER } from "./tools/ports"
@@ -1147,7 +1147,7 @@ export function registerThreadTools(
   for (const tool of built.tools) pi.registerTool({ ...tool, runs: "brain" })
   if (pi.on !== undefined) {
     const host = pi as ExtensionToolHost & Required<Pick<ExtensionToolHost, "on">>
-    registerExtensionTools(host, options, log, built.notices)
+    registerExtensionTools(host, options, log, (outside) => originateSubsessionNotice(built.notices, outside))
     installMonitorTargetResolution(host, createMonitorTargetResolver(options), options.callerSessionId)
   }
   return { sendAs: built.sendAs, notices: built.notices, dispose: built.dispose }

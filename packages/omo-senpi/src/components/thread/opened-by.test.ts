@@ -50,7 +50,10 @@ const OPENER = { thread: "dur-lead", device: "dev-a" }
 
 test("#given a session opened with metadata #when it starts and later restarts #then its device stores the value once and a later change stays", async () => {
   const store = hostingDevice()
-  const context = { [OPENED_BY_CONTEXT_KEY]: JSON.stringify(OPENER), [METADATA_CONTEXT_KEY]: JSON.stringify({ role: "worker" }) }
+  const context = {
+    [OPENED_BY_CONTEXT_KEY]: JSON.stringify(OPENER),
+    [METADATA_CONTEXT_KEY]: JSON.stringify({ role: "worker" }),
+  }
   await sessionSide(store, context).start()
   expect(await store.threadMetadata("dur-child")).toMatchObject({ value: { role: "worker" }, updated_by: "dur-lead" })
   await store.setThreadMetadata({ durable_id: "dur-child", value: { role: "reviewer" } })
@@ -62,7 +65,10 @@ test("#given a session opened by another thread #when it starts #then its device
   const store = hostingDevice()
   const side = sessionSide(store, { [OPENED_BY_CONTEXT_KEY]: JSON.stringify(OPENER) })
   await side.start()
-  expect(await store.threadOpener("dur-child")).toMatchObject({ creator_durable_id: "dur-lead", creator_device: "dev-a" })
+  expect(await store.threadOpener("dur-child")).toMatchObject({
+    creator_durable_id: "dur-lead",
+    creator_device: "dev-a",
+  })
   expect(await store.threadChildren("dur-lead")).toEqual([
     expect.objectContaining({ created_durable_id: "dur-child", created_device: "dev-b" }),
   ])
