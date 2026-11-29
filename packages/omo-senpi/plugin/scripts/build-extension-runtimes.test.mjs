@@ -211,7 +211,18 @@ describe("shipped SDK runtimes inline a pinned set of packages", () => {
 // (thread/control/ledger-ops.ts, ledger-change.ts, remote/far-request.ts, opened-by.ts), the opener parentage of
 // list/read (thread/tools/parentage.ts) and the Windows pipe-record liveness in live-surface.ts, which the merge carries
 // into sdk-core (reads.ts children_of, controls.ts handOver/setMetadata/mine) and the facade. Ruling (a).
-const OMO_SDK_RUNTIME_BYTES = 914_696
+// 896,370 with #15033 merged onto P1b's 699c480398: revision 22's matrix lines and the held cells, +3,740 B over P1b's head
+// (on a8ac23291f they were +3,742, 751,758 -> 755,500; per input, unminified: principal-matrix/threads.ts +1,596, account.ts
+// +1,452, host.ts +639, root/pending-cells.ts -481, root/held-allows.ts +659, root/authority.ts +108; ruling (a)).
+// 896,429 with held cells answering their own text and account.devices on its 4.2 line (root/held-allows.ts, root/authority.ts;
+// root/pending-cells.ts -3 entries; net +59 B; ruling (a)).
+// 906,047 with #15033 merged onto P1b's merge of train 15's dev (1d56ce93d5, 902,248 B): +3,799 B, all #15033's own (per input,
+// unminified: principal-matrix/threads.ts +1,596, account.ts +1,350, host.ts +639, root/held-allows.ts +1,296,
+// root/authority.ts +262, root/pending-cells.ts -992; ruling (a)).
+// 918,495 with #15033 merged onto P1b's merge of train 1 of 2026-11-29 (ad734f9a90, 914,696 B): +3,799 B, all #15033's
+// own, the same per-input growth as at 906,047 (principal-matrix/threads.ts, account.ts, host.ts, root/held-allows.ts,
+// root/authority.ts, root/pending-cells.ts; ruling (a)).
+const OMO_SDK_RUNTIME_BYTES = 918_495
 const DEFERRED = ["omo-sdk/contract/calls.ts", "components/thread/contracts/", "components/thread/sdk-core/index.ts"]
 
 // What ships and runs at import (design lane ruling of record): the built runtime's inputs that keep bytes in its output,
