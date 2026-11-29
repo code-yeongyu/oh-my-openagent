@@ -1,3 +1,4 @@
+import { syncRequestHeaders } from "@oh-my-opencode/memory-core/sync-capabilities"
 import {
   accessTokenClaims,
   DEVICE_INVITE,
@@ -112,7 +113,7 @@ export async function mintDeviceInvite(
   try {
     answer = await session.request("/v1/device-invites", {
       ...request,
-      headers: { "content-type": "application/json", authorization: `Bearer ${access}` },
+      headers: { ...syncRequestHeaders(access), "content-type": "application/json" },
     })
   } catch (error) {
     return mintRefusal(error)
