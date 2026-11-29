@@ -97,9 +97,11 @@ const SDK_REMOTE_VALUE_REACHES = [
     target: "packages/omo-senpi/src/components/remote/codes.ts",
     values: ["REMOTE_CODES"],
   },
+  // The session factory from its own module (#14937): the barrel also re-exports the relay transport and the thread
+  // runtime port, which a devices.* client never uses and the SDK root must not reach statically.
   {
     file: "packages/omo-senpi/src/components/omo-sdk/devices/index.ts",
-    target: "packages/omo-senpi/src/components/remote/index.ts",
+    target: "packages/omo-senpi/src/components/remote/factories.ts",
     values: ["remoteClientForSession"],
   },
 ]
@@ -138,11 +140,11 @@ describe("the omo SDK's one device listing", () => {
         writeFileSync(join(root, path), text)
       }
       put("packages/omo-senpi/package.json", '{"name":"@oh-my-opencode/omo-senpi"}')
-      put(`${remote}/index.ts`, "export const remoteClientForSession = () => 1\n")
+      put(`${remote}/factories.ts`, "export const remoteClientForSession = () => 1\n")
       put(`${remote}/codes.ts`, "export const REMOTE_CODES = []\n")
       put(`${remote}/types.ts`, "export type RemoteRow = { id: string }\n")
       put(`${remote}/sessions.ts`, "export const openSessions = () => 1\n")
-      put(`${sdk}/devices/index.ts`, 'import { remoteClientForSession } from "../../remote/index.ts"\n')
+      put(`${sdk}/devices/index.ts`, 'import { remoteClientForSession } from "../../remote/factories.ts"\n')
       put(`${sdk}/contract/code-sources.ts`, 'import { REMOTE_CODES } from "../../remote/codes.ts"\n')
       put(`${sdk}/contract/results/rows.ts`, 'import type { RemoteRow } from "../../../remote/types.ts"\n')
       const scan = (): ReturnType<typeof sdkRemoteValueReaches> => {
@@ -155,7 +157,7 @@ describe("the omo SDK's one device listing", () => {
 
       put(
         `${sdk}/devices/index.ts`,
-        'import { remoteClientForSession } from "../../remote/index.ts"\nimport { openSessions } from "../../remote/sessions.ts"\n',
+        'import { remoteClientForSession } from "../../remote/factories.ts"\nimport { openSessions } from "../../remote/sessions.ts"\n',
       )
       put(`${sdk}/contract/other-codes.ts`, 'import { REMOTE_CODES } from "../../remote/codes.ts"\n')
       put(`${sdk}/contract/everything.ts`, 'export * from "../../remote/sessions.ts"\n')
