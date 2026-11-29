@@ -999,6 +999,7 @@
     "packages/omo-senpi/src/components/omo-sdk/root/shipped.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/thread-failures.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/threads.ts",
+    "packages/omo-senpi/src/components/omo-sdk/root/wait-signal.ts",
     "packages/omo-senpi/src/components/omo-sdk/thread-assembly.ts",
     "packages/omo-senpi/src/components/remote/aliases.ts",
     "packages/omo-senpi/src/components/remote/attach.ts",
