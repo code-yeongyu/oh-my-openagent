@@ -20,20 +20,20 @@ export const HIDDEN_SESSION_CUSTOM_TYPES: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The parent-maintained branch snapshot. The parent refreshes it synchronously at every hook while
+ * The parent-maintained branch snapshot. The parent refreshes it inside every hook while
  * the ctx is alive (the host disposes the ctx when the handler returns); the sidecar tool reads only
  * this plain copy, never the live session manager.
  */
 export interface SessionBranchSnapshot {
-  refresh(eventCtx: unknown): void
+  refresh(eventCtx: unknown): Promise<void>
   entries(): readonly unknown[]
 }
 
 export function createSessionBranchSnapshot(): SessionBranchSnapshot {
   let entries: readonly unknown[] = []
   return {
-    refresh(eventCtx) {
-      const session = readSession(eventCtx)
+    async refresh(eventCtx) {
+      const session = await readSession(eventCtx)
       if (session === undefined) return
       entries = [...session.entries]
     },
