@@ -249,8 +249,11 @@ describe("a disposed or closed root", () => {
       principal: { kind: "script", uid: 501 },
       ports: { store, remote } as never,
     })
-    const listed = (namespace.members["threads.list"] as (input: unknown) => Promise<unknown>)({})
-    await expect(listed).rejects.toThrow("store unavailable")
+    // Since slice P1c (#15031) a core that fails to build answers internal_error with fixed text, its exception at the
+    // logger port alone.
+    const listed = await (namespace.members["threads.list"] as (input: unknown) => Promise<unknown>)({})
+    expect(listed).toMatchObject({ kind: "error", error: { code: "internal_error" } })
+    expect(JSON.stringify(listed)).not.toContain("store unavailable")
     await namespace.dispose?.()
     expect(released.toSorted()).toEqual(["remote", "store"])
   })

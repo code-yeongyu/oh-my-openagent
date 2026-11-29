@@ -322,8 +322,9 @@ function sessionContext(
 ): unknown {
   return {
     sessionManager: {
-      getBranch: () => entries,
-      getEntries: () => entries,
+      getBranch: async () => entries,
+      getEntryCount: () => entries.length,
+      getEntries: async () => entries,
       getSessionId: () => sessionId,
     },
     ui: {
@@ -392,7 +393,8 @@ async function reflectionFixture(settings: ReturnType<typeof memorySettings> | u
 const eventCtx = {
   sessionManager: {
     getSessionId: () => "session-1",
-    getEntries: () => [],
+    getEntryCount: () => [].length,
+    getEntries: async () => [],
   },
 }
 
@@ -515,7 +517,8 @@ describe("memory wiring reflection completion delivery", () => {
         const bindContext = {
           sessionManager: {
             getSessionId: () => sessionId,
-            getEntries: () => [],
+            getEntryCount: () => [].length,
+            getEntries: async () => [],
           },
           ui: {
             setStatus: () => {},
@@ -778,7 +781,12 @@ describe("session shutdown pre-drain bounds", () => {
       sessionId,
       pi,
       eventCtx: {
-        sessionManager: { getSessionId: () => sessionId, getEntries: () => branch, getBranch: () => branch },
+        sessionManager: {
+          getSessionId: () => sessionId,
+          getEntryCount: () => branch.length,
+          getEntries: async () => branch,
+          getBranch: async () => branch,
+        },
         hasPendingMessages: () => false,
         isIdle: () => false,
         modelRegistry: mockRegistry,
