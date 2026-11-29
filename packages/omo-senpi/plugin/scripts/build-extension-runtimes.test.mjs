@@ -224,7 +224,11 @@ describe("shipped SDK runtimes inline a pinned set of packages", () => {
 // root/authority.ts, root/pending-cells.ts; ruling (a)).
 // omo train 2026-11-29 train 2: 918,528 B measured on the train tree (P1b + car 2 + the other train-2 cars, regenerated);
 // +33 B over car 2's 918,495 from the combined tree, raised by the measured bytes only.
-const OMO_SDK_RUNTIME_BYTES = 918_528
+// 923,487 with the retired state (#15211) merged onto dev 1d3298ac36's tree: +4,959 B, all the retired state's own: the
+// close statically reached from the SDK root now records and reads the retirement mark (control/operations.ts imports
+// retired.ts and wake/session-target.ts, which import gateway/graceful-close-returns.ts); the three modules join the
+// static set. The stacked follow-up (#15268) moves the close body to the thread client sidecar. Raised by the measured bytes only.
+const OMO_SDK_RUNTIME_BYTES = 923_487
 const DEFERRED = ["omo-sdk/contract/calls.ts", "components/thread/contracts/", "components/thread/sdk-core/index.ts"]
 
 // What ships and runs at import (design lane ruling of record): the built runtime's inputs that keep bytes in its output,
