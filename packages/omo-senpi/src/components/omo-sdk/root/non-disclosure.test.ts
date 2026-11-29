@@ -305,13 +305,23 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
           throw new Error(CANARIES.providerKey)
         }
       : () => undefined,
-    // The config core's file reads: faulting, each throws a canary; healthy, the files under the scan's own home.
+    // The config core's file reads and writes: faulting, each throws a canary; healthy, the files under the scan's own home.
     configFiles: fault
       ? {
           existsSync: failingSync(CANARIES.providerKey),
           readFileSync: failingSync(CANARIES.providerKey),
           lstatSync: failingSync(CANARIES.providerKey),
           realpathSync: failingSync(CANARIES.providerKey),
+          readBytes: failingSync(CANARIES.providerKey),
+          identity: failingSync(CANARIES.providerKey),
+          makeDirectory: failingSync(CANARIES.providerKey),
+          setMode: failingSync(CANARIES.providerKey),
+          createFile: failingSync(CANARIES.providerKey),
+          rename: failingSync(CANARIES.providerKey),
+          remove: failingSync(CANARIES.providerKey),
+          syncDirectory: failingSync(CANARIES.providerKey),
+          lock: failing(CANARIES.providerKey),
+          recordId: failingSync(CANARIES.providerKey),
         }
       : { ...NODE_CONFIG_FILES },
     // devices.list's clock: real deadlines, so a device service that never answers still settles.
@@ -450,14 +460,17 @@ const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, 
 // Built, permitted calls that answer without touching a port, with every port faulting (observed; each with its reason).
 // Permitted, built calls that still answer without a port: GAPS, each with the slice that gives the call its port. The
 // list is closed and self-retiring: once the call touches a port, the exact-list check below fails until its entry is
-// removed. daemon.warm opens the daemon's socket directly; config.explain refuses the scan's canary key (path_not_allowed)
-// before it reads a file, and reads through ports.configFiles only for an allowlisted key.
+// removed. daemon.warm opens the daemon's socket directly; config.explain and config.edit refuse the scan's canary key
+// (path_not_allowed) before they touch a file, and config.revert the scan's receipt (receipt_not_found) before it reads
+// a record; each goes through ports.configFiles only for an allowlisted key or a well-formed receipt id.
 const PORT_GAPS: readonly {
   readonly call: RootCallKey
   readonly principals: readonly string[]
   readonly owner: string
 }[] = [
   { call: "config.explain", principals: ["script", "person"], owner: "config file-system port" },
+  { call: "config.edit", principals: ["script", "person"], owner: "config file-system port" },
+  { call: "config.revert", principals: ["script", "person"], owner: "config file-system port" },
   { call: "daemon.warm", principals: ["script", "person"], owner: "C1a" },
 ]
 const ANSWERED_WITHOUT_A_PORT: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
@@ -506,6 +519,18 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     port: "ports.configFiles",
     scanned: true,
     notServed: { session: NOT_SERVED_CONFIG, service: NOT_SERVED_CONFIG },
+  },
+  "config.edit": {
+    kinds: { script: ["path_not_allowed"], person: ["path_not_allowed"] },
+    scanned: false,
+    owner: "config file-system port",
+    reason: "the scan's driver inputs name no allowlisted key, so nothing is written",
+  },
+  "config.revert": {
+    kinds: { script: ["receipt_not_found"], person: ["receipt_not_found"] },
+    scanned: false,
+    owner: "config file-system port",
+    reason: "the scan's fake ports hold no edit record, so no file is restored",
   },
   "config.explain": {
     kinds: { script: ["path_not_allowed"], person: ["path_not_allowed"] },

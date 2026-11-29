@@ -98,8 +98,8 @@ describe("nested input at the root's boundary", async () => {
   const readsBeforeInput = async (sdk: ReturnType<typeof root>, key: RootCallKey) =>
     BEFORE_INPUT.includes((await failureOf(callOf(sdk, key)({})))?.code ?? "")
 
-  test("#given the call table #then 67 input fields are objects or arrays", () => {
-    expect(fields.length).toBe(67)
+  test("#given the call table #then 70 input fields are objects or arrays", () => {
+    expect(fields.length).toBe(70)
   })
 
   test("#given a nested counting getter in each object or array field #when the call runs #then the field is read once", async () => {
@@ -282,6 +282,44 @@ describe("nested input at the root's boundary", async () => {
       at: (own) => (own["edits"] as readonly Record<string, unknown>[])[0]?.["value"],
     },
     {
+      key: "config.edit",
+      path: "edits[].value",
+      mode: "copy",
+      input: (value) => ({ file: "omo_user", edits: [{ path: "categories.quick.model", value }] }),
+      at: (own) => (own["edits"] as readonly Record<string, unknown>[])[0]?.["value"],
+    },
+    {
+      key: "config.revert",
+      path: "receipt.findings[].details.*",
+      mode: "copy",
+      input: (value) => ({
+        receipt: {
+          id: "0".repeat(32),
+          file: "omo_user",
+          before_sha256: "0".repeat(64),
+          after_sha256: "1".repeat(64),
+          changed_paths: ["categories.quick.model"],
+          findings: [
+            {
+              rule: "quota_swap",
+              severity: "warn",
+              path: "categories.quick.model",
+              message: "m",
+              next_action: "n",
+              details: { field: value },
+            },
+          ],
+          created: false,
+        },
+      }),
+      at: (own) =>
+        (
+          (own["receipt"] as Record<string, unknown>)["findings"] as readonly {
+            readonly details: Record<string, unknown>
+          }[]
+        )[0]?.details["field"],
+    },
+    {
       key: "daemon.warm",
       path: "context.*",
       mode: "copy",
@@ -401,6 +439,8 @@ describe("nested input at the root's boundary", async () => {
         "account.signIn:onUserCode",
         "account.signIn:signal",
         "config.check:edits[].value",
+        "config.edit:edits[].value",
+        "config.revert:receipt.findings[].details.*",
         "daemon.warm:context.*",
         "engine.schedule.run:signal",
         "sync.enable:confirm",

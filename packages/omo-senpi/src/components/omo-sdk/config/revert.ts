@@ -1,11 +1,11 @@
-import { lstatSync, readFileSync } from "node:fs"
 import { dirname } from "node:path"
 
 import { ok, type OmoResult, refused } from "../result"
 import type { ConfigContext } from "."
 import { isDesktopStore, notEditableHere, sha256, symlinkRefused, type EditReceipt } from "./edit"
 import { type EditRecord, readEditRecord } from "./edit-record"
-import { crossesSymlink, removeFileDurably, replaceFileDurably, underTargetLock } from "./edit-target"
+import { crossesSymlink, replaceFileDurably, underTargetLock } from "./edit-target"
+import type { ConfigFiles } from "./files"
 
 export type RevertResult = { readonly reverted: true; readonly sha256: string }
 
@@ -18,34 +18,34 @@ const changedSinceEdit = <T>(record: EditRecord, actual: string | null): OmoResu
   )
 
 /** Steps 3 to 6, under the same lock the edit took: every check runs before the one write. */
-function restore(record: EditRecord): OmoResult<RevertResult> {
-  const stats = lstatSync(record.target, { bigint: true, throwIfNoEntry: false })
-  if (stats?.isSymbolicLink() === true) return symlinkRefused()
-  if (stats === undefined || !stats.isFile()) return changedSinceEdit(record, null)
-  const actual = sha256(readFileSync(record.target))
-  if (stats.dev.toString() !== record.dev || stats.ino.toString() !== record.ino || actual !== record.after_sha256)
+function restore(files: ConfigFiles, record: EditRecord): OmoResult<RevertResult> {
+  const stats = files.identity(record.target)
+  if (stats?.isSymbolicLink === true) return symlinkRefused()
+  if (stats === undefined || !stats.isFile) return changedSinceEdit(record, null)
+  const actual = sha256(files.readBytes(record.target))
+  if (stats.dev !== record.dev || stats.ino !== record.ino || actual !== record.after_sha256)
     return changedSinceEdit(record, actual)
   if (record.backup === null) {
-    removeFileDurably(record.target)
-    if (lstatSync(record.target, { throwIfNoEntry: false }) !== undefined) throw new Error("the revert left the file")
+    files.remove(record.target)
+    if (files.identity(record.target) !== undefined) throw new Error("the revert left the file")
     return ok({ reverted: true, sha256: record.before_sha256 })
   }
-  const backup = lstatSync(record.backup, { throwIfNoEntry: false })
+  const backup = files.identity(record.backup)
   if (backup === undefined)
     return refused(
       "backup_missing",
       "the edit's backup is gone, so the file cannot be restored",
       "restore the file by hand from your own copy",
     )
-  const bytes = backup.isFile() ? readFileSync(record.backup) : undefined
+  const bytes = backup.isFile ? files.readBytes(record.backup) : undefined
   if (bytes === undefined || sha256(bytes) !== record.before_sha256)
     return refused(
       "backup_mismatch",
       "the edit's backup no longer holds the file as it was before the edit",
       "restore the file by hand from your own copy",
     )
-  replaceFileDurably(record.target, bytes, Number(stats.mode & 0o777n))
-  if (sha256(readFileSync(record.target)) !== record.before_sha256)
+  replaceFileDurably(files, record.target, bytes, stats.mode)
+  if (sha256(files.readBytes(record.target)) !== record.before_sha256)
     throw new Error("the revert did not restore the file")
   return ok({ reverted: true, sha256: record.before_sha256 })
 }
@@ -72,8 +72,9 @@ export async function revertConfig(
       "pass the receipt config.edit answered, unchanged",
     )
   if (isDesktopStore(context, record.file)) return notEditableHere()
-  if (crossesSymlink(record.target, record.root)) return symlinkRefused()
+  const { files } = context
+  if (crossesSymlink(files, record.target, record.root)) return symlinkRefused()
   const target = { path: record.target, engine: record.file === "engine_global" || record.file === "engine_project" }
-  if (lstatSync(dirname(target.path), { throwIfNoEntry: false }) === undefined) return changedSinceEdit(record, null)
-  return underTargetLock(target, () => restore(record))
+  if (files.identity(dirname(target.path)) === undefined) return changedSinceEdit(record, null)
+  return underTargetLock(files, target, () => restore(files, record))
 }

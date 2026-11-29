@@ -47,6 +47,8 @@ export const HOST_LINES: readonly MatrixLine[] = [
       "install.setup.detect",
       "install.setup.plan",
       "engine.trust.ensure",
+      "config.edit",
+      "config.revert",
     ],
     cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
   },

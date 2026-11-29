@@ -20,10 +20,30 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["account"],
     next_action: "This device is signed in; call account.whoami, or account.signOut before signing in again.",
   },
+  backup_mismatch: {
+    namespaces: ["config"],
+    next_action: "restore the file by hand from your own copy",
+  },
+  backup_missing: {
+    namespaces: ["config"],
+    next_action: "restore the file by hand from your own copy",
+  },
+  changed_since_edit: {
+    namespaces: ["config"],
+    next_action: "read the file's current state; edit it again instead of reverting",
+  },
   device_limit: {
     namespaces: ["account"],
     next_action:
       "The account is at its device limit; revoke one listed in details (devices.revoke), then sign in again.",
+  },
+  invalid_config: {
+    namespaces: ["config"],
+    next_action: "run the configuration check to read the file's problems, fix them by hand, then edit again",
+  },
+  invalid_value: {
+    namespaces: ["config"],
+    next_action: "pass a model id, a list of model ids, a reasoning token, or a value of the engine setting's type",
   },
   machine_exists: {
     namespaces: ["account"],
@@ -181,6 +201,10 @@ export const OMO_CODE_REGISTRY = {
     next_action:
       "Only the thread's opener (its created_by in threads.list) can do this; act without mine, or from the thread that opened it.",
   },
+  not_editable_here: {
+    namespaces: ["config"],
+    next_action: "edit omo_user, omo_project, engine_global or engine_project; under a desktop launch, change the engine's settings in the desktop app",
+  },
   not_found: {
     namespaces: ["boulder", "daemon", "devices", "diagnostics", "engine", "sync", "threads", "worktrees"],
     next_action: "Call threads.list or devices.list for the current ids, then call it again.",
@@ -209,9 +233,21 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["config"],
     next_action: "use a model-routing key or a typed engine setting",
   },
+  policy_blocked: {
+    namespaces: ["config"],
+    next_action: "ask the user; pass the confirmed rules in acknowledge, or change the edit",
+  },
   queue_full: {
     namespaces: ["threads"],
     next_action: "Wait for the target to read its queue (threads.wait), then send again.",
+  },
+  receipt_mismatch: {
+    namespaces: ["config"],
+    next_action: "pass the receipt config.edit answered, unchanged",
+  },
+  receipt_not_found: {
+    namespaces: ["config"],
+    next_action: "pass the receipt config.edit answered, unchanged",
   },
   relay_requires_paid_plan: {
     namespaces: ["threads"],
@@ -260,6 +296,10 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["account", "deviceService", "devices", "sync"],
     next_action: "Sign in (omo login), then retry.",
   },
+  symlink_refused: {
+    namespaces: ["config"],
+    next_action: "replace the symlink with the real file, or edit the file it points to by hand",
+  },
   thinking_level_unsupported: {
     namespaces: ["threads"],
     next_action: "Pick a level from details.supported.",
@@ -279,6 +319,10 @@ export const OMO_CODE_REGISTRY = {
   turn_conflict: {
     namespaces: ["threads"],
     next_action: "Call threads.get for the active turn, then retry with that expected_turn_id.",
+  },
+  unchanged: {
+    namespaces: ["config"],
+    next_action: "nothing to do; no backup or record was written",
   },
   unconfirmed: {
     namespaces: ["threads"],
@@ -334,17 +378,6 @@ export const HELD_CODES: Readonly<Record<string, HeldCode>> = {
     row: "threads.create",
     note: "carried inside an ok answer: the thread is created and the first prompt's failure is its prompt.error",
   },
-  invalid_value: { because: "held-rows", rows: ["config.edit"] },
-  invalid_config: { because: "held-rows", rows: ["config.edit"] },
-  policy_blocked: { because: "held-rows", rows: ["config.edit"] },
-  unchanged: { because: "held-rows", rows: ["config.edit"] },
-  not_editable_here: { because: "held-rows", rows: ["config.edit", "config.revert"] },
-  symlink_refused: { because: "held-rows", rows: ["config.edit", "config.revert"] },
-  changed_since_edit: { because: "held-rows", rows: ["config.revert"] },
-  backup_mismatch: { because: "held-rows", rows: ["config.revert"] },
-  backup_missing: { because: "held-rows", rows: ["config.revert"] },
-  receipt_not_found: { because: "held-rows", rows: ["config.revert"] },
-  receipt_mismatch: { because: "held-rows", rows: ["config.revert"] },
   reply_target_mismatch: {
     because: "principal-only",
     note: "the reply policy refuses a session answering a delivery (T1a); a script holds no reply allowance",
