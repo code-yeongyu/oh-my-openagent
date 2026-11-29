@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test"
+import { WRITE_HOLD_NEXT_STEP } from "../../memory-core/src/sync/recovery/write-hold"
 import { removeWorldStateDirs, verified } from "../../memory-core/src/sync/recovery/testing/world.test-support"
 import { EXIT_UNSUPPORTED_HERE } from "../sync-cli"
 import { words, ENROLLED, typing, runRecover } from "./sync-cli-recover.test-support"
@@ -58,7 +59,7 @@ test("#given a valid phrase this account never enrolled #when omo sync recover r
   const terminal = typing([words(99).join(" ")])
   const r = await runRecover({ terminal: terminal.open })
   expect(r.exit).toBe(1)
-  expect(r.err.join("\n")).toContain("history looks incomplete")
+  expect(r.err.join("\n")).toContain("`omo sync recover`")
   const joined = (await verified(r.world, r.world.owner)).received.some(
     (record) => record.body.kind === "recovery-join",
   )
@@ -73,11 +74,13 @@ test("#given an account whose only recovery key is a passkey #when omo sync reco
   expect(terminal.opened()).toBe(0)
 })
 
-test("#given a key list the service cannot serve #when omo sync recover runs #then it reports the reason, says nothing secret was stored and exits 1", async () => {
+test("#given a key list the service cannot serve #when omo sync recover runs #then it names the next command, not the raw reason or a write hold, and exits 1", async () => {
   const terminal = typing([ENROLLED.join(" ")])
   const r = await runRecover({ terminal: terminal.open }, { chain: { listKeys: async () => null } })
   expect(r.exit).toBe(1)
-  expect(r.err.join("\n")).toContain("Recovery did not complete (unavailable)")
+  expect(r.err.join("\n")).toContain("`omo sync recover`")
+  expect(r.err.join("\n")).not.toContain("(unavailable)")
+  expect(r.err.join("\n")).not.toContain(WRITE_HOLD_NEXT_STEP)
 })
 
 test("#given the enrolled phrase and a rotation append the service refuses #when omo sync recover runs #then the device joins read-only and is told to run recover again", async () => {
