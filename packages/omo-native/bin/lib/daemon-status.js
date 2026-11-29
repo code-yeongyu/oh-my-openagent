@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
 import { finding } from "./diagnostics-findings.js"
+import { productPluginState } from "./host-launch.js"
 
 function readJson(path) {
   if (!existsSync(path)) return undefined
@@ -131,7 +132,9 @@ function endpointRows(endpoints) {
       })
       continue
     }
-    rows.push({ row: "running", kind, name, text: `${name}: ${runningDetails(endpoint, kind !== "daemon")}` })
+    const primary = kind === "daemon"
+    const profile = primary ? ` · product plugin: ${productPluginState(endpoint.launchProfile)}` : ""
+    rows.push({ row: "running", kind, name, text: `${name}: ${runningDetails(endpoint, !primary)}${profile}` })
     if ((endpoint.generations?.length ?? 0) > 1) {
       for (const generation of endpoint.generations)
         rows.push({
