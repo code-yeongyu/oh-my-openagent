@@ -1,3 +1,4 @@
+import { ADMITTED_TERMINAL_HOSTS } from "../admitted-terminals"
 import { describe, expect, test } from "bun:test"
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -245,6 +246,8 @@ describe("sync.ownership.use", () => {
     if (answer.kind !== "error") throw new Error("expected a refusal")
     for (const host of ["Alacritty", "kitty", "GNOME Terminal", "xterm", "Terminal", "Ghostty", "desktop app"])
       expect(answer.error.next_action).toContain(host)
+    // The one list recover names too (admitted-terminals.ts; sync-cli-recover.test.ts asserts the same constant).
+    expect(answer.error.next_action).toContain(ADMITTED_TERMINAL_HOSTS)
     expect(await decision(memory.repo("a"))).toBeNull()
   })
 

@@ -4,6 +4,7 @@ import type { SyncCore, SyncOffReason } from "./sdk-sync-core"
 import { EXIT_UNSUPPORTED_HERE, type SyncCommandDependencies } from "./sync-cli"
 import { agentMarkerSet, controllingTerminalAvailable } from "./sync-phrase-tty"
 import { HELD_WRITES, RECOVER_ELSEWHERE, recoverRefusal } from "./sync-recover-guidance"
+import { runItInAnAdmittedTerminal } from "./admitted-terminals"
 
 const RECOVER_YOURSELF = "Run `omo sync recover` yourself in a terminal."
 const RECOVERED = "Your memory is recovered on this device and memory sync is on."
@@ -61,7 +62,10 @@ export async function recover(dependencies: SyncCommandDependencies, core: Pick<
     return refusal.elsewhereOnly ? EXIT_UNSUPPORTED_HERE : 1
   }
   if (code === "sender_not_allowed") {
-    dependencies.error(RECOVER_YOURSELF)
+    // A holder the list does not admit learns which terminals do, from the list use names too (admitted-terminals.ts).
+    dependencies.error(
+      details?.["reason"] === "holder_unlisted" ? runItInAnAdmittedTerminal("`omo sync recover`") : RECOVER_YOURSELF,
+    )
     dependencies.error(RECOVER_ELSEWHERE)
     return EXIT_UNSUPPORTED_HERE
   }

@@ -22,6 +22,7 @@ import { classifyTerminal, type Refused } from "../omo-senpi/src/components/omo-
 import { TERMINAL_HOSTS } from "../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
 import { realTerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/os/index"
 import { deviceRecovery, type RecoveryPort, type RecoveryResult } from "./sdk-sync-recover"
+import { runItInAnAdmittedTerminal } from "./admitted-terminals"
 import { type SyncContext, signedInSyncContext } from "./sync-context"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
 
@@ -340,8 +341,7 @@ async function target(
 // (Windows; macOS until its identity reader lands) that use is unavailable there, not that they did something wrong.
 // A holder the list does not admit (an unlisted emulator, a multiplexer, a remote login) learns which terminals do (the
 // security owner's ruling on #15644): the admitted emulators of each platform, or the desktop app.
-const ADMITTED_TERMINALS =
-  "Run omo sync ownership use yourself in Alacritty, kitty, GNOME Terminal or xterm on this machine (on macOS: Terminal or Ghostty), not over ssh or inside tmux or screen, or use the desktop app."
+const ADMITTED_TERMINALS = runItInAnAdmittedTerminal("omo sync ownership use")
 
 function terminalRefused(terminal: Refused): OmoFailure {
   const unsupported = terminal.reason === "platform_unsupported"
