@@ -46,11 +46,12 @@ export const SDK_RUNTIME_FILES = [
     // listing, not the remote send path; Fixes #15576) takes the remote send path out of the root (-162,875 B incl. the
     // #15242 STATIC_SINCE_TRAIN_14 exception bytes); #15170 adds 0 B to the root; ratcheted down to the measurement.
     // 636,011 with #14937 on train 13 d79c97fd50: 0 B own (#15609 owns the devices path; #14937 changes no root input).
-    // 636,187 with C1b (#14984) merged onto #14937's head 4187d8e2dd (dev 43cf107a0c with train 13; 636,011 B): +176 B, all C1b's
-    // own eager root code (approved by LEAD 01a21203), per input (metafile bytesInOutput): omo-sdk/assembly.ts +62,
-    // root/shipped.ts +66, config/index.ts +66 (config.status's injected file-system port, threaded through the root's
-    // assembly), contract/codes.ts +14 (internal_error names the diagnostics namespace); threads.js unchanged.
-    ceiling: 636_187,
+    // 636,042 with C1b (#14984) merged onto rebuilt train 14 ce309ad339 (that head regenerates to 635,866 B; its committed
+    // runtime and kept list predate #15529's root userHomeDir import, utils/src/home-directory.ts, base-brought): +176 B, all
+    // C1b's own eager root code (approved by LEAD 01a21203), per input (metafile bytesInOutput): omo-sdk/assembly.ts +62,
+    // root/shipped.ts +66, config/index.ts +66 (config.status's injected file-system port), contract/codes.ts +14
+    // (internal_error names the diagnostics namespace).
+    ceiling: 636_042,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -83,7 +84,8 @@ export const SDK_RUNTIME_FILES = [
     // 6,836 -> 7,201 B pre-minify), so threads.send refuses a retired thread as the agent tool does.
     // 288,640 with #14937 on train 13 d79c97fd50 (283,276 B): +5,364 B own, the shared send operation threads.send takes
     // (thread/sdk-send.ts 7,201 B pre-minify with the retired-thread refusal), behind the lazy boundary; bun 1.4.4, node 24.22.0.
-    ceiling: 288_640,
+    // 288,705 on rebuilt train 14 ce309ad339, measured: that head regenerates to 288,705 B (base-brought); C1b adds 0 B here.
+    ceiling: 288_705,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
