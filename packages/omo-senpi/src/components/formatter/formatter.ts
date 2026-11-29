@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process"
 import { createSpawnCommand } from "@oh-my-opencode/lsp-core/lsp/process"
 import { resolveServerBinary } from "@oh-my-opencode/lsp-core/lsp/server-installation"
 import { resolveBunProjectCommand } from "@oh-my-opencode/lsp-core/lsp/bun-project-checks"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { callPackagedDaemonTool } from "../lsp/daemon-tool-client"
 import {
   extractMutatedFilePaths,
@@ -83,7 +84,8 @@ export interface FormatterStepOptions {
 export function createFormatterStep(options: FormatterStepOptions = {}) {
   const missingNotices = new Set<string>()
   const daemonFormat = options.daemonFormat ?? ((filePath) => callPackagedDaemonTool("format", { filePath }))
-  const resolveBunFormat = options.resolveBunFormat ?? ((cwd) => resolveBunProjectCommand("format", cwd))
+  const resolveBunFormat =
+    options.resolveBunFormat ?? ((cwd) => resolveBunProjectCommand("format", cwd, { homeDir: userHomeDir() }))
   return async function formatMutation(event: PostMutationEvent, cwd: string, sessionId = "anonymous") {
     if (event.toolName === undefined || !MUTATION_TOOL_NAMES.has(event.toolName) || event.input === undefined)
       return { content: undefined, error: undefined }

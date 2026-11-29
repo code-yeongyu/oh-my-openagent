@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 
 import type { McpServerInfo } from "../framework/types"
@@ -13,7 +13,7 @@ interface McpConfigShape {
 
 function getMcpConfigPaths(): string[] {
   return [
-    join(homedir(), ".claude", ".mcp.json"),
+    join(userHomeDir(), ".claude", ".mcp.json"),
     join(process.cwd(), ".mcp.json"),
     join(process.cwd(), ".claude", ".mcp.json"),
   ]

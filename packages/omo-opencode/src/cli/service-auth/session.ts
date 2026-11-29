@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { refuseIfLocalOnly } from "@oh-my-opencode/device-service-core/local-only"
 import { syncRequestHeaders } from "@oh-my-opencode/memory-core/sync-capabilities"
 import { heldCredentialLease, withCredentialLock } from "./credential-lock"
@@ -124,7 +124,7 @@ export function createSession(options: {
   const deviceService = options.deviceService
   const now = options.now ?? Date.now
   const { store, signal, beforeKeysDiscarded } = options
-  const markerPath = signedOutMarkerPath(options.home ?? homedir(), credentialId(api))
+  const markerPath = signedOutMarkerPath(options.home ?? userHomeDir(), credentialId(api))
   // Any approval dialog happens in prepare(), before the lock: no access dialog is ever open while it is held. Inside,
   // every section first converges an interrupted migration (#11262 design 3.2, 3.4); a nested section reuses the outer one.
   async function locked<T>(action: (view: LockedStore<Credentials> | null) => Promise<T>): Promise<T> {
@@ -271,7 +271,7 @@ export function createSession(options: {
       request: (path, init) => requestApi(api, path, init, stop),
       accountOf: (access) => accountOf(access, stop),
       signal: stop,
-      refusalPath: machineRefusalPath(options.home ?? homedir(), credentialId(api)),
+      refusalPath: machineRefusalPath(options.home ?? userHomeDir(), credentialId(api)),
       log: options.log ?? (() => undefined),
       renamed: (name) =>
         locked(async () => {

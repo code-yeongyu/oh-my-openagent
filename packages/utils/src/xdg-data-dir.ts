@@ -2,6 +2,8 @@ import { accessSync, constants, mkdirSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
+import { userHomeDir } from "./home-directory"
+
 export interface XdgOsProvider {
   readonly homedir: () => string
   readonly tmpdir: () => string
@@ -13,7 +15,7 @@ export interface ResolveXdgDataDirOptions {
 }
 
 export function resolveXdgDataDir(appName: string, options: ResolveXdgDataDirOptions = {}): string {
-  const osProvider = options.osProvider ?? os
+  const osProvider = options.osProvider ?? { homedir: () => userHomeDir(), tmpdir: os.tmpdir }
   const env = options.env ?? process.env
   const preferredDir = env.XDG_DATA_HOME ?? path.join(osProvider.homedir(), ".local", "share")
   return resolveWritableDirectory(preferredDir, `${appName}-data`, osProvider)
