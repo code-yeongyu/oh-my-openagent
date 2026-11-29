@@ -584,6 +584,7 @@
     "packages/senpi-task/src/runners/rpc-host/read-rpc-diagnostic.ts",
     "packages/senpi-task/src/runners/rpc-host/socket-auth.ts",
     "packages/senpi-task/src/runners/rpc-host/socket-client.ts",
+    "packages/senpi-task/src/runners/rpc-host/socket-transport.ts",
     "packages/senpi-task/src/senpi/model-decorators.ts",
     "packages/thread-address-core/src/device.ts",
     "packages/thread-address-core/src/ladder.ts",

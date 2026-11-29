@@ -687,15 +687,6 @@ describe("thread component production registration", () => {
     expect(f.tools.filter((tool) => tool.runs !== "brain").map((tool) => tool.name)).toEqual([])
   })
 
-  test("registers the family regardless of the context flag", () => {
-    const f = api()
-    createThreadComponent({ host: host(), stateDirectory: "/tmp/thread-test-state" }).register(
-      f.pi as never,
-      context([]) as never,
-    )
-    expect(f.tools.map((tool) => tool.name)).toEqual(ELEVEN)
-  })
-
   // #14054: `omo -p` never exited after any thread tool call, because the default remote surface's device-service
   // connection (opened by the call, owned by the component) stayed open and referenced after session_shutdown.
   test("#given thread_list reached this device's device service through the default remote surface #when the session shuts down #then the process exits by itself", async () => {

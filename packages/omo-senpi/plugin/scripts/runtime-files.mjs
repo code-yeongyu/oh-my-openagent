@@ -21,7 +21,9 @@ export const SDK_RUNTIME_FILES = [
     // +8,861 B base-brought: #15215's state-dir rule (root/shipped.ts, assembly.ts), P1b's root principal check, #15033's
     // held cells and matrix lines (root/held-allows.ts, root/authority.ts, principal-matrix/*), and the facade's ledger
     // controls (handOver, setMetadata) on the root's one core path; ruling (a).
-    ceiling: 794_274,
+    // 794,278 at the merge of dev fa4727c923 (P1b and car 2 merged; dev's single-file pin 918,528): +4 B dev-brought. The
+    // split keeps the root 124,250 B under dev's pin for its cold import (omo#15190); thread code stays in threads.js.
+    ceiling: 794_278,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -38,7 +40,9 @@ export const SDK_RUNTIME_FILES = [
     // ledger-ops.ts, ledger-change.ts, remote/far-request.ts), the opener parentage of list/read (tools/parentage.ts), the
     // row and read liveness (tools/row-liveness.ts, read-liveness.ts, remote/listing-liveness.ts, session-error.ts) and
     // their sdk-core members (reads.ts children_of, controls.ts handOver/setMetadata); ruling (a).
-    ceiling: 277_449,
+    // 277,474 at the merge of dev fa4727c923: +25 B dev-brought, senpi-task runners/rpc-host/socket-transport.ts (dev's
+    // RPC session attach), reached only through threads.*, so behind the lazy boundary; ruling (a).
+    ceiling: 277_474,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },

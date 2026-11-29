@@ -93,6 +93,7 @@
     "packages/utils/src/logger.ts",
     "script/omo-native-trust-mutations.ts",
     "script/qa/rpc-relay-parity-live.ts",
-    "script/sdk-parity/gate-cli.ts"
+    "script/sdk-parity/gate-cli.ts",
+    "script/no-raw-tls-client-check.ts"
   ]
 }
