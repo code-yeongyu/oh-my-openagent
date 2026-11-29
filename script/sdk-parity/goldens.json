@@ -412,13 +412,15 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_close({}). It takes: thread, idempotency_key, all_scope, mine, force, graceful, wait_ms.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_close({}). It takes: thread, idempotency_key, all_scope, role, successor, mine, force, graceful, wait_ms.",
         "details": {
           "field": "unknown_field",
           "accepted": [
             "thread",
             "idempotency_key",
             "all_scope",
+            "role",
+            "successor",
             "mine",
             "force",
             "graceful",
