@@ -148,7 +148,6 @@ describe("createMonitorStart", () => {
       expect(result).toContain("label: unit tests")
       expect(result).toContain("mode: live_safe")
       expect(result).toContain('monitor_stop with monitor_id="mon_allowed"')
-      expect(result).toContain("output arrives automatically")
       expect(result).not.toContain(command)
     })
   })

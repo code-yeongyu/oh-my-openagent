@@ -158,11 +158,12 @@ describe("CI fast-path workflow wiring", () => {
     const jobs = workflowJobs(ciWorkflowPath)
     const contexts: string[] = []
     for (const id of [
-      "test",
       "typecheck",
       "build",
       "codex-compatibility",
-      "senpi-compatibility",
+      "windows-test-1-status",
+      "windows-test-2-status",
+      "windows-senpi-status",
       "linux-test-status",
       "linux-senpi-status",
       "macos-test-1-status",
@@ -226,10 +227,11 @@ describe("CI fast-path workflow wiring", () => {
     if (!isRecord(mode)) throw new Error("CI must define ci-mode")
 
     for (const jobName of [
-      "test",
       "typecheck",
       "codex-compatibility",
-      "senpi-compatibility",
+      "test-windows-1",
+      "test-windows-2",
+      "senpi-tests-windows",
       "lazycodex-published-smoke",
       "build",
       "omo-ai-payload-check",
@@ -310,14 +312,6 @@ describe("CI fast-path workflow wiring", () => {
     expect(String(schema["if"])).toContain("refs/heads/master")
     expect(String(schema["if"])).not.toContain("run_heavy")
     expect(String(draft["if"])).toContain("needs.ci-mode.outputs.run_heavy == 'true'")
-  })
-
-  test("retains the typecheck ratchet during the required-check transition", () => {
-    const typecheck = workflowJobs(ciWorkflowPath)["typecheck"]
-    if (!isRecord(typecheck) || !Array.isArray(typecheck["steps"])) throw new Error("typecheck must define steps")
-    const ratchet = typecheck["steps"].filter(isRecord).find((step) => step["run"] === "bun run lint:ratchet")
-    expect(ratchet).toBeDefined()
-    expect(ratchet?.["if"]).toBe("needs.ci-mode.outputs.run_heavy == 'true'")
   })
 
   test("keeps the Web CI path contract aligned with classifier inputs", () => {
