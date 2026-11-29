@@ -9,7 +9,14 @@ import { DECISION_FILE, UNDECIDED_FILE } from "../../memory-core/src/sync/engine
 import { Command } from "commander"
 
 import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
-import type { Admitted } from "../../omo-senpi/src/components/omo-sdk/terminal-check/check"
+import {
+  listedEmulatorWorld,
+  node,
+  rootFile,
+  terminalPorts,
+  virtualConsoleWorld,
+  type World,
+} from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
 import { deviceOwnership } from "../sdk-sync-core"
 import { configureSyncCommands } from "../sync-cli"
 import type { SyncContext } from "../sync-context"
@@ -40,7 +47,13 @@ const decision = async (repo: string): Promise<unknown> =>
 async function ownership(
   args: string[],
   root: string,
-  options: { readonly confirm?: boolean; readonly interactive?: boolean } = {},
+  options: {
+    readonly confirm?: boolean
+    readonly interactive?: boolean
+    readonly world?: World
+    readonly env?: Readonly<Record<string, string | undefined>>
+    readonly platform?: NodeJS.Platform
+  } = {},
 ) {
   const out: string[] = []
   const err: string[] = []
@@ -65,8 +78,9 @@ async function ownership(
       return options.confirm ?? false
     },
     interactive: options.interactive ?? true,
-    terminalCheck: async () => ({ admitted: true }) as Admitted,
-    env: {},
+    terminalPorts: () => terminalPorts(options.world ?? virtualConsoleWorld()),
+    env: options.env ?? {},
+    platform: options.platform ?? "linux",
     ownership: deviceOwnership(root),
   })
   await program.parseAsync(["sync", "ownership", ...args], { from: "user" })
@@ -124,5 +138,53 @@ describe("omo sync ownership", () => {
     expect(exit).toBe(0)
     expect(out).toEqual(["Recorded. Memory sync sets this memory aside at its next run; nothing leaves this device."])
     expect(await decision(memory.repo("b"))).toEqual({ account: "acct", decision: "set_aside", files: 0 })
+  })
+
+  // The section 10 hold the LEAD ruled for `use` (#15644): it asks heldForShippedVerb as enable and recover do. On Linux the
+  // hold is retired (#15649): `use` refuses outside an admitted terminal and works in one. Elsewhere a held refusal works as
+  // today with one fixed notice line. An agent marker is never held.
+  const NOTICE = "Note: this terminal is not yet checked as strictly as OmO will check it; it is allowed as before."
+  const inTmux: World = { ...listedEmulatorWorld(), holders: [node(3000, rootFile("/usr/bin/tmux"))] }
+  const inAlacritty: World = { ...listedEmulatorWorld(), holders: [node(3000, rootFile("/usr/bin/alacritty"))] }
+
+  test("on Linux, use in a tmux pane is refused and records nothing, with no notice", async () => {
+    const { root, repo } = await memoryWith({ a: 3 })
+    const r = await ownership(["use"], root, { confirm: true, world: inTmux, platform: "linux" })
+    expect(r.exit).not.toBe(0)
+    expect(r.err).not.toContain(NOTICE)
+    expect(await decision(repo("a"))).toBeNull()
+  })
+
+  test("on Linux, use in an admitted terminal (alacritty) records the choice with no notice", async () => {
+    const { root, repo } = await memoryWith({ a: 3 })
+    const r = await ownership(["use"], root, { confirm: true, world: inAlacritty, platform: "linux" })
+    expect(r.exit).toBe(0)
+    expect(r.err).not.toContain(NOTICE)
+    expect(await decision(repo("a"))).toMatchObject({ decision: "use" })
+  })
+
+  test("on a platform the 5.2 check does not support yet, use records the choice and prints exactly the fixed notice line", async () => {
+    const { root, repo } = await memoryWith({ a: 3 })
+    const r = await ownership(["use"], root, {
+      confirm: true,
+      world: { ...virtualConsoleWorld(), identityPlatform: null },
+      platform: "win32",
+    })
+    expect(r.exit).toBe(0)
+    expect(r.err.filter((line) => line.startsWith("Note:"))).toEqual([NOTICE])
+    expect(await decision(repo("a"))).toMatchObject({ decision: "use" })
+  })
+
+  test("under an agent marker, use on an unsupported platform is refused and records nothing", async () => {
+    const { root, repo } = await memoryWith({ a: 3 })
+    const r = await ownership(["use"], root, {
+      confirm: true,
+      world: { ...virtualConsoleWorld(), identityPlatform: null },
+      platform: "win32",
+      env: { CI: "" },
+    })
+    expect(r.exit).not.toBe(0)
+    expect(r.err).not.toContain(NOTICE)
+    expect(await decision(repo("a"))).toBeNull()
   })
 })
