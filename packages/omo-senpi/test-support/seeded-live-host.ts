@@ -62,7 +62,9 @@ export async function seededLiveHost(canaries: SeededCanaries, fault: SeededFaul
   const socketDir = join(root, canaries.socketPathSegment)
   const keyRoot = join(root, canaries.keyPathSegment)
   const cwd = join(root, canaries.row.cwdSegment)
-  for (const dir of [socketDir, cwd, join(keyRoot, "rpc")]) mkdirSync(dir, { recursive: true })
+  for (const dir of [socketDir, cwd]) mkdirSync(dir, { recursive: true })
+  // Clients refuse a key root or rpc/ that group or others can write, so the fixture owns their mode, not the umask.
+  mkdirSync(join(keyRoot, "rpc"), { recursive: true, mode: 0o755 })
   mkdirSync(join(keyRoot, "rpc", "keys"), { mode: 0o700 })
   chmodSync(join(keyRoot, "rpc", "keys"), 0o700)
   const keyRecord = join(keyRoot, "rpc", "keys", LAUNCH_ID)

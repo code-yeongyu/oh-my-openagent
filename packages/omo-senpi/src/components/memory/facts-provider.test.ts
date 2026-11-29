@@ -78,8 +78,9 @@ async function providerFixture(chosen: string | undefined, explicit?: string) {
   const eventCtx = {
     sessionManager: {
       getSessionId: () => sessionId,
-      getEntries: () => branch,
-      getBranch: () => branch,
+      getEntryCount: () => branch.length,
+      getEntries: async () => branch,
+      getBranch: async () => branch,
       getSessionFile: () => join(root, "session.jsonl"),
     },
     modelRegistry: registry,
