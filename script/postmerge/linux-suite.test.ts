@@ -80,6 +80,7 @@ describe("dev-postmerge/linux runner", () => {
         const log = readFileSync(join(out, "logs", "box_environment.log"), "utf8")
         expect(log).toContain("USERNS_REFUSED")
         expect(log).toContain("node v22.23.3")
+        expect(log).toMatch(/^origin\/dev \S+ merge-base \S*$/m)
       } finally {
         rmSync(dir, { recursive: true, force: true })
       }

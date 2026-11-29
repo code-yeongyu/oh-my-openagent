@@ -4,6 +4,7 @@ import type { ConfigApi } from "./config"
 import type { Endpoint, OmoPrincipal, OmoSdkRoot } from "./contract"
 import type { DeviceServiceApi, DeviceServiceStatusPort } from "./device-service"
 import type { DeviceListing, DevicesApi } from "./devices"
+import type { EnrollPorts } from "./enroll"
 import type { ThreadNamespaceOptions, ThreadPorts } from "./root/threads"
 
 export type OmoSdkPorts = AccessPorts &
@@ -11,6 +12,8 @@ export type OmoSdkPorts = AccessPorts &
     readonly deviceServiceStatus?: DeviceServiceStatusPort
     /** The clock of devices.list's device-service client; absent, real timers. */
     readonly remoteTimers?: DeviceListing["timers"]
+    /** devices.enroll's clock and account and device-service reads, over the defaults; the origin is the root's own. */
+    readonly enroll?: Partial<Omit<EnrollPorts, "origin">>
     /** Runs `omo account sign-in`; absent, the omo launcher this engine was started from (`OMO_BIN`). */
     readonly signInProcess?: SignInProcess
   }

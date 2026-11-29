@@ -45,10 +45,21 @@ export const SDK_RUNTIME_FILES = [
     // 636,011 at omo train 2026-11-29 train 13, measured at the train head: #15609 (devices.list reaches only device
     // listing, not the remote send path; Fixes #15576) takes the remote send path out of the root (-162,875 B incl. the
     // #15242 STATIC_SINCE_TRAIN_14 exception bytes); #15170 adds 0 B to the root; ratcheted down to the measurement.
-    // 636,512: the public entries refuse a caller's ports and principal as they refused its cores (+223 B, accepted by
-    // the r3 LEAD's security read of #15664) and assemble from a fresh object of the public keys only, so nothing
-    // inherited or answered by a proxy reaches the root (+278 B, asked for in the same read); measured at dev 2aefcca037.
-    ceiling: 636_512,
+    // 636,034 with enroll's device-service read (#14365, d7d7b80085): 636,011 -> 636,034, +23 B, measured: the root's
+    // readDeviceServiceStatus now runs through device-service-core's one-shot readOnce helper it shares with
+    // readDeviceServiceDevices (which the root does not ship); no enroll code reaches the root.
+    // 639,665 with devices.enroll declared on the root (#14365): 636,034 -> 639,665, +3,631 B of declaration only (its
+    // registry codes, matrix line, call-answers entry, the root member and the enroll loader stub root/enroll-runtime-file.ts
+    // on #15610's runtimeFileAccess, the only module the root's static set gains); the enroll body is the enroll row's file
+    // (coordinator's ruling on the root pin, declaration bytes only).
+    // 639,677 with the account view's device listing shared with enroll (#15572's audits): 639,665 -> 639,677, +12 B,
+    // measured: account.devices reads through account/index.ts liveDevices, the one listing reader enroll.js also uses;
+    // the revoked read it adds is enroll's alone and stays out of the root.
+    // 640,178 with #15664: the public entries refuse a caller's ports and principal as they refused its cores (+223 B,
+    // accepted by the r3 LEAD's security read) and assemble from a fresh object of the public keys only, so nothing
+    // inherited or answered by a proxy reaches the root (+278 B, asked for in the same read): 639,677 -> 640,178, +501 B,
+    // measured at dev 4633b341c2.
+    ceiling: 640_178,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -78,6 +89,21 @@ export const SDK_RUNTIME_FILES = [
     ceiling: 283_276,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
+  },
+  {
+    name: "enroll",
+    entry: "src/components/omo-sdk/enroll/runtime-entry.ts",
+    output: "runtime/omo-sdk/enroll.js",
+    specifier: "#omo-sdk-enroll-runtime",
+    lazy: true,
+    // 275,562 at its introduction (#14365): enrollDevice, defaultEnrollPorts and the ssh adapter, with the account and
+    // device-service reads they make; the car that introduces a file sets its pin.
+    // 276,505 with #15572's audits satisfied: 275,562 -> 276,505, +943 B, measured: the ssh adapter spawns through
+    // node:child_process with windowsHide (no Bun.spawn), and the device reads go through the account view
+    // (account/index.ts, which brings account/sign-in.ts) instead of importing the account service's listing.
+    ceiling: 276_505,
+    staticSet: "omo-sdk-enroll-static-modules.json",
+    packages: ["zod"],
   },
 ]
 

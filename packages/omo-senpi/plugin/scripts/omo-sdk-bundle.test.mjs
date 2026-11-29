@@ -8,7 +8,7 @@ import { join } from "node:path"
 describe("omo SDK bundle", () => {
   test("#given the committed bundle #when imported through the plugin import map #then createOmoSdk answers typed reads", async () => {
     const sdk = await import("#omo-sdk")
-    expect(Object.keys(sdk).sort()).toEqual(["SDK_VERSION", "createOmoSdk"])
+    expect(Object.keys(sdk).sort()).toEqual(["SDK_VERSION", "createOmoSdk", "sshTarget"])
     expect(sdk.SDK_VERSION).not.toBe("dev")
     const home = mkdtempSync(join(tmpdir(), "omo-sdk-bundle-"))
     const omo = sdk.createOmoSdk({ env: { HOME: home }, cwd: home, home })
