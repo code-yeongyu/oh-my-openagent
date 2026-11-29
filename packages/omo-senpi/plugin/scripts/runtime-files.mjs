@@ -45,7 +45,10 @@ export const SDK_RUNTIME_FILES = [
     // 636,011 at omo train 2026-11-29 train 13, measured at the train head: #15609 (devices.list reaches only device
     // listing, not the remote send path; Fixes #15576) takes the remote send path out of the root (-162,875 B incl. the
     // #15242 STATIC_SINCE_TRAIN_14 exception bytes); #15170 adds 0 B to the root; ratcheted down to the measurement.
-    ceiling: 636_011,
+    // 636,034 with enroll's device-service read (#14365, d7d7b80085): 636,011 -> 636,034, +23 B, measured: the root's
+    // readDeviceServiceStatus now runs through device-service-core's one-shot readOnce helper it shares with
+    // readDeviceServiceDevices (which the root does not ship); no enroll code reaches the root.
+    ceiling: 636_034,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
