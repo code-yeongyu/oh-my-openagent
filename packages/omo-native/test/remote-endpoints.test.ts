@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import { startFakeOwner, type FakeOwner } from "../../device-service-core/test/local-api/conformance/fake-owner.ts"
+import { refuse } from "../../device-service-core/test/local-api/conformance/fake-owner-state.ts"
 import { defaultWorld } from "../../device-service-core/test/local-api/conformance/world.ts"
 import { ENDPOINTS_NOT_REGISTERED_EXIT } from "../remote-endpoints"
 import { REMOTE_EXIT } from "../remote-cli"
@@ -87,5 +88,27 @@ describe("omo remote endpoints", () => {
     expect(result.err.join("\n")).toContain("Update OmO")
     expect(endpointRequests(owner)).toEqual(["endpoints.list"])
     expect(registered(owner)).toEqual([AGENT_DIR, WORK].toSorted())
+  })
+  test("a trailing slash still names the listed dir, and the listed spelling is what is withdrawn", async () => {
+    const owner = await ownerWith([AGENT_DIR, WORK])
+    const result = await run(["endpoints", "forget", `${WORK}/`, "--json"], owner.stateDir)
+    expect(result.code).toBe(REMOTE_EXIT.ok)
+    expect(JSON.parse(result.out[0] ?? "{}")).toMatchObject({ agent_dir: WORK, withdrawn: true })
+    expect(registered(owner)).toEqual([AGENT_DIR])
+  })
+
+  test("a refusal prints its code only, never the service's own text", async () => {
+    const owner = await startFakeOwner({
+      stateDir: privateDir(),
+      world: defaultWorld(),
+      intercept: (_state, _conn, request) =>
+        request.type === "endpoints.unregister" ? refuse("forbidden", "SECRET-DETAIL-FROM-THE-SERVICE") : undefined,
+    })
+    owners.push(owner)
+    owner.state.endpoints.add(WORK)
+    const result = await run(["endpoints", "forget", WORK, "--json"], owner.stateDir)
+    expect(result.code).toBe(REMOTE_EXIT.failed)
+    expect([...result.out, ...result.err].join("\n")).not.toContain("SECRET-DETAIL")
+    expect(result.err.join("\n")).toContain("(forbidden)")
   })
 })

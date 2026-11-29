@@ -45,6 +45,12 @@ function parseEndpoints(args: readonly string[]): EndpointsArgs {
   return { kind: "forget", agentDir: resolve(path), force, json }
 }
 
+/** How the service's list is matched: resolved, and case-folded where the file system usually folds case. */
+const comparable = (dir: string, platform: NodeJS.Platform): string => {
+  const resolved = resolve(dir)
+  return platform === "darwin" || platform === "win32" ? resolved.toLowerCase() : resolved
+}
+
 const sameDirs = (left: readonly string[], right: readonly string[]): boolean => {
   const sorted = right.toSorted()
   return left.length === right.length && left.toSorted().every((dir, index) => dir === sorted[index])
@@ -56,34 +62,48 @@ async function forget(
   dependencies: RemoteCommandDependencies,
 ): Promise<number> {
   const listed = await service.endpoints()
-  if (!listed.includes(args.agentDir)) {
+  const wanted = comparable(args.agentDir, process.platform)
+  const matches = listed.filter((dir) => comparable(dir, process.platform) === wanted)
+  if (matches.length !== 1) {
     if (args.json)
-      dependencies.output(JSON.stringify({ agent_dir: args.agentDir, withdrawn: false, reason: "not_registered" }))
+      dependencies.output(
+        JSON.stringify({
+          agent_dir: args.agentDir,
+          withdrawn: false,
+          reason: matches.length === 0 ? "not_registered" : "ambiguous",
+        }),
+      )
     dependencies.error(
-      escapeForDisplay(`omo remote endpoints forget: ${args.agentDir} is not registered; nothing was withdrawn`),
+      escapeForDisplay(
+        matches.length === 0
+          ? `omo remote endpoints forget: ${args.agentDir} is not registered; nothing was withdrawn`
+          : `omo remote endpoints forget: ${args.agentDir} matches ${String(matches.length)} registered spellings; nothing was withdrawn`,
+      ),
     )
     return ENDPOINTS_NOT_REGISTERED_EXIT
   }
-  await service.unregisterEndpoints(args.agentDir)
+  const registered = matches[0] ?? args.agentDir
+  await service.unregisterEndpoints(registered)
   const remaining = await service.endpoints()
   if (
     !sameDirs(
       remaining,
-      listed.filter((dir) => dir !== args.agentDir),
+      listed.filter((dir) => dir !== registered),
     )
   ) {
     dependencies.error(
       escapeForDisplay(
-        `omo remote endpoints forget: the service answered, but its list did not lose exactly ${args.agentDir}; run omo remote endpoints to see what it holds`,
+        `omo remote endpoints forget: the service answered, but its list did not lose exactly ${registered}; run omo remote endpoints to see what it holds`,
       ),
     )
     return REMOTE_EXIT.failed
   }
-  if (args.json)
-    dependencies.output(JSON.stringify({ agent_dir: args.agentDir, withdrawn: true, agent_dirs: remaining }))
-  else dependencies.output(escapeForDisplay(`Withdrew ${args.agentDir}; the directory itself was left as it is.`))
+  if (args.json) dependencies.output(JSON.stringify({ agent_dir: registered, withdrawn: true, agent_dirs: remaining }))
+  else dependencies.output(escapeForDisplay(`Withdrew ${registered}; the directory itself was left as it is.`))
   return REMOTE_EXIT.ok
 }
+
+const parsedJson = (args: EndpointsArgs): boolean => args.json
 
 async function list(service: DeviceService, json: boolean, dependencies: RemoteCommandDependencies): Promise<number> {
   const dirs = await service.endpoints()
@@ -134,6 +154,12 @@ export async function runEndpointsVerb(
         "The OmO device service on this device cannot list its registered agent dirs yet. Update OmO, then try again.",
       )
       return REMOTE_EXIT.unavailable
+    }
+    // A refusal is reported by its code alone: the service's own text never reaches the output.
+    if (error instanceof LocalApiError) {
+      if (parsedJson(parsed)) dependencies.output(JSON.stringify({ error: error.code }))
+      dependencies.error(escapeForDisplay(`omo remote endpoints: the device service refused (${error.code})`))
+      return REMOTE_EXIT.failed
     }
     return reportFailure(dependencies, error)
   } finally {
