@@ -60,7 +60,11 @@ export const SDK_RUNTIME_FILES = [
     // in runtime/omo-sdk/enroll.js; no new package.
     // 639,532 at omo train 2026-11-29 train 14, measured at the train head: #15529 (shared home resolver) -145 B;
     // #14937, #15649, #15656 and #15652 add 0 B to the root.
-    ceiling: 639_532,
+    // 639,850 with #15601 (sync.recover, part of #15212), measured at its merge with train 14's head 77e686892a, bun 1.4.4
+    // and node 24.22.0: +318 B own with every input put back at once: the custody contract (recover's input and result)
+    // +154 and the conflict code (codes.ts, code-sources.ts, result.ts) +164; cancellation.ts and exit/surfaces.ts 0 B. The
+    // SDK gate owner's yes for +318 B.
+    ceiling: 639_850,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
