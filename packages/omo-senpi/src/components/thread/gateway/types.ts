@@ -86,6 +86,8 @@ export type DeliveryEnvelope = {
   readonly hop: number
   readonly delivery_id: string
   readonly authority?: DeliveryAuthority
+  /** A sub-session notice (#15221 row 25): the delivery id of the outside send it reports, rendered as `notice=` in the header. */
+  readonly notice?: string
 }
 
 /** JSON written before provenance was recorded remains readable, never attributed to the receiver. */
@@ -177,9 +179,9 @@ export type GatewaySender =
       readonly turn_id?: string
       readonly cause_delivery_id?: string
     }
-  | { readonly kind: "cli"; readonly uid: number; readonly user: string }
+  | { readonly kind: "cli"; readonly uid: number | string; readonly user: string }
   /** The person at a terminal sending their own input to a session on another device (`omo remote send`): a prompt, never a delivery with an envelope. */
-  | { readonly kind: "person"; readonly uid: number; readonly user: string }
+  | { readonly kind: "person"; readonly uid: number | string; readonly user: string }
 
 export type EnqueueRequest = {
   readonly provenance: Provenance
@@ -195,6 +197,7 @@ export type EnqueueRequest = {
   /** The highest hop an input of the sender's run arrived with from another device (no row here); the chain continues from it (K8). */
   readonly inbound_hop?: number
   readonly authority?: DeliveryAuthority
+  readonly notice?: string
   readonly claimed_root_id: string | null
   readonly origin: EnvelopeOrigin
   readonly actor: string

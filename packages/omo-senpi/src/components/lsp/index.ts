@@ -18,6 +18,7 @@ import {
   lsp_symbols,
 } from "./adapter/descriptors.js"
 import { getConfigNotices } from "./adapter/migration-notices.js"
+import { scopeLspDaemonToAgentDir } from "./daemon-scope.js"
 import { callPackagedDaemonTool, clearPackagedDaemonToolClientCache } from "./daemon-tool-client.js"
 import {
   appendPostEditDiagnostics,
@@ -64,6 +65,7 @@ export function createLspComponent(options: LspComponentOptions = {}): OmoSenpiC
   return {
     name: "lsp",
     register(pi, ctx) {
+      scopeLspDaemonToAgentDir()
       const cwd = pi.cwd ?? process.cwd()
       const runPostEditDiagnostics =
         options.postEdit?.runDiagnostics ?? createLspDiagnosticsRunner(cwd, options.callDaemonTool)

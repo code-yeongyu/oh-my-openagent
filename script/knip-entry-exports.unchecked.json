@@ -53,6 +53,7 @@
     "packages/omo-senpi/plugin/runtime/agent-toolkit-sdk/sdk.js",
     "packages/omo-senpi/plugin/runtime/bunshin-ts/sdk.js",
     "packages/omo-senpi/plugin/runtime/omo-sdk/sdk.js",
+    "packages/omo-senpi/plugin/runtime/omo-sdk/threads.js",
     "packages/omo-senpi/src/components/claim-receipt/runtime.ts",
     "packages/omo-senpi/src/components/computer-use/runtime.ts",
     "packages/omo-senpi/src/components/device-service/runtime.ts",
@@ -67,6 +68,7 @@
     "packages/omo-senpi/src/components/telemetry/posthog-runtime.ts",
     "packages/omo-senpi/src/components/telemetry/session-summary-recovery.ts",
     "packages/omo-senpi/src/components/thread/live-surface.ts",
+    "packages/omo-senpi/src/components/thread/sdk-core/runtime-entry.ts",
     "packages/omo-senpi/src/components/thread/wake/wake-runtime.ts",
     "packages/omo-senpi/src/extension/omo-task.ts",
     "packages/openclaw-core/src/reply-listener-injection.ts",
@@ -91,6 +93,7 @@
     "packages/utils/src/logger.ts",
     "script/omo-native-trust-mutations.ts",
     "script/qa/rpc-relay-parity-live.ts",
-    "script/sdk-parity/gate-cli.ts"
+    "script/sdk-parity/gate-cli.ts",
+    "script/no-raw-tls-client-check.ts"
   ]
 }

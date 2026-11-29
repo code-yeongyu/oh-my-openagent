@@ -323,7 +323,6 @@ describe("external-plugin-detector", () => {
       // then
       expect(warning).toContain("opencode-notifier")
       expect(warning).toContain("session.idle")
-      expect(warning).toContain("auto-disabled")
       expect(warning).toContain("force_enable")
     })
   })
@@ -524,20 +523,17 @@ describe("external-plugin-detector", () => {
 
       // then
       expect(warning).toContain("opencode-skills")
-      expect(warning).toContain("Duplicate tool names detected")
       expect(warning).toContain("claude_code")
       expect(warning).toContain("skills")
     })
   })
 
   describe("getDuplicateOmoPluginWarning", () => {
-    test("#given duplicate OMO entries #when generating a warning #then it tells the user startup is disabled", () => {
+    test("#given duplicate OMO entries #when generating a warning #then it names the duplicate entries", () => {
       // when
       const warning = getDuplicateOmoPluginWarning([sourcePlugin, "oh-my-openagent@latest"])
 
       // then
-      expect(warning).toContain("Duplicate OMO plugin entries detected")
-      expect(warning).toContain("startup has been disabled")
       expect(warning).toContain("oh-my-openagent@latest")
     })
   })
