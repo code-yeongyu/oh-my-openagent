@@ -8,7 +8,7 @@ import type {
 } from "../../../remote/types"
 import type { WhoAmI } from "../../account"
 import type { DeviceServiceStatus } from "../../device-service"
-import type { LiveDevice } from "../../devices"
+import type { ListedDevice, LiveDevice } from "../../devices"
 
 // What the account, devices, device service and sync calls answer as their `value`: the shipped omo SDK's and the remote
 // module's own types where one exists, otherwise the record the matching `omo` verb prints today with `--json`.
@@ -22,7 +22,7 @@ export type {
   ServiceStatus,
   WhoAmI,
 }
-export type { DeviceServiceStatus }
+export type { DeviceServiceStatus, ListedDevice }
 export type { ControlSessionWakeState as WakeState } from "../../../../../../device-service-core/src/wire"
 
 export type SignInCheck = { readonly ready: true }
@@ -41,7 +41,7 @@ export type Enabled = { readonly enabled: boolean }
 
 type Section<T> = ({ readonly ok: true } & T) | { readonly ok: false; readonly reason: string }
 
-/** `omo sync status --json` (N/sync-status-cli.ts SyncStatusReport): ids, flags, times and counts, never key material. */
+/** `omo sync status --json` (N/sdk-sync-core.ts SyncStatusReport): ids, flags, times and counts, never key material. */
 export type SyncStatusReport = {
   readonly account: string
   readonly deviceId: string
@@ -69,3 +69,8 @@ export type SyncDisabled = { readonly enabled: false }
 export type SyncApproved = { readonly approved: true; readonly device: string }
 
 export type PinRetired = { readonly retired: true }
+
+/** The memory repositories whose engine waits for the signed-in account's choice, with the files a use would upload. */
+export type OwnershipWaiting = { readonly waiting: readonly { readonly repo: string; readonly files: number }[] }
+
+export type OwnershipRecorded = { readonly recorded: "use" | "set_aside"; readonly repo: string }

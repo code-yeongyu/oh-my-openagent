@@ -10,7 +10,7 @@ export function terminates(r) {
   for (const prime of [2n, 5n]) while (den % prime === 0n) den /= prime
   return den === 1n
 }
-export function precisionOf(row) {
+function precisionOf(row) {
   if (row.precision !== null && row.precision !== undefined) {
     const p = row.precision
     if (

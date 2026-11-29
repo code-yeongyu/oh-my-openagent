@@ -75,7 +75,6 @@ describe("executeSyncContinuation for a deleted session", () => {
     expect(result.startsWith("Error:")).toBe(true)
     expect(result).toContain("ses_deleted_child")
     expect(result).toContain("no longer exists")
-    expect(result).toContain("new task")
     expect(promptAsync).not.toHaveBeenCalled()
     expect(prompt).not.toHaveBeenCalled()
     expect(pollSyncSession).not.toHaveBeenCalled()

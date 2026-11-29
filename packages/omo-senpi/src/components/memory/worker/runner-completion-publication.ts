@@ -2,7 +2,12 @@ import { join } from "node:path"
 
 import type { ReservedRun } from "@oh-my-opencode/memory-core"
 
-import { recordReflectionCompletion, type ReflectionCompletionRecord, type ReflectionLiveSession } from "./completion"
+import {
+  recordReflectionCompletion,
+  REFLECTION_COMPLETION_ENTRY_TYPE,
+  type ReflectionCompletionRecord,
+  type ReflectionLiveSession,
+} from "./completion"
 import { classifyReflectionFailure } from "./failure-policy"
 import { readReflectionHealth } from "./health"
 import { emitReflectionHealthAlert } from "./health-alert"
@@ -106,6 +111,16 @@ export async function publishFinalizedReflectionRun(input: {
 }): Promise<ReflectionRunResult> {
   const live = input.options.liveSession?.()
   input.ensureRenderer(live)
+  if (input.result.integrationPending === true) {
+    // The held run's one parent_dirty notice reuses the completion entry; no record is written yet.
+    if (live !== undefined && input.result.notice !== undefined) {
+      live.api.appendEntry(REFLECTION_COMPLETION_ENTRY_TYPE, {
+        ...input.result.notice,
+        delivery: { status: "consumed", sessionId: live.sessionId, consumedAt: new Date().toISOString() },
+      })
+    }
+    return input.result
+  }
   const finishedAt = input.result.completion.finishedAt
   const launcher = input.result.completion.launcher
   const completionsDir = join(input.options.identity.paths.reflection, "completions")

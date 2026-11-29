@@ -5,15 +5,13 @@
 //   bun script/qa/rpc-relay-parity-live.ts leg local      (env: OMO_CODING_AGENT_DIR, default ~/.omo/agent)
 import type { Socket } from "node:net"
 import { homedir } from "node:os"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
+import { join } from "node:path"
 import type { Answer } from "../rpc-relay-parity-compare"
 import { type JsonRecord, serveLeg } from "./rpc-relay-parity-lines"
 
 const agentDir = process.env["OMO_CODING_AGENT_DIR"] ?? join(homedir(), ".omo", "agent")
 const socketPath = join(agentDir, "rpc", "rpc.sock")
-const engineDist = dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi")))
-const { connectAuthenticatedRpcSocket } = (await import(join(engineDist, "modes/rpc/rpc-auth-client.js"))) as {
+const { connectAuthenticatedRpcSocket } = (await import("@code-yeongyu/senpi/rpc-protocol")) as {
   connectAuthenticatedRpcSocket: (
     path: string,
     first?: undefined,
