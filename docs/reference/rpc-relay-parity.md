@@ -4,7 +4,7 @@
 record a relay verdict or a pair test in script/rpc-relay-parity.rows.json, then run `bun script/rpc-relay-parity.ts`. -->
 
 One row per inbound RPC record type the engine classifies: `RPC_METHOD_CLASS` in `@code-yeongyu/senpi`
-2026.11.28-1 (`dist/modes/rpc/method-classes.js`, read through `describeRpcMethodClasses()`; imported by
+2026.11.28-2 (`dist/modes/rpc/method-classes.js`, read through `describeRpcMethodClasses()`; imported by
 file because the package does not export it, so an engine that moves the file fails the test here), table version
 1, digest `055a33b1d791ce6d0edc996161b19c8298e257d90878f4347bcad7ba8d919f73`. A method the engine adds, removes or reclassifies changes this
 table, and `script/rpc-relay-parity.test.ts` fails until it is regenerated (#13478).
