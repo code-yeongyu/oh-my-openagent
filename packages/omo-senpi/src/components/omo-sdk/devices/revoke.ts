@@ -1,7 +1,6 @@
 import { type AddressRefusal, resolveDevice } from "@oh-my-opencode/thread-address-core"
 import type { AccountAccess } from "../access"
 import { revokeListed } from "../account"
-import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type { MemberOf } from "../root/members"
 
 // `devices.revoke` (first-party design 4.2): signs ANOTHER device of the account out. The device is an id, a name or a
@@ -10,13 +9,27 @@ import type { MemberOf } from "../root/members"
 // the device's current name, and the revoke counts only once the account no longer lists the device.
 
 type Refused = "not_found" | "ambiguous_target" | "invalid_arguments" | "internal_error"
+type Member = MemberOf<"devices.revoke">
+type Answer = Awaited<ReturnType<Member>>
+type MemberError = Extract<Answer, { readonly kind: "error" }>["error"]
 
-const refuse = (code: Refused, reason: string, details: Readonly<Record<string, unknown>>) => ({
-  kind: "error" as const,
-  error: { code, message: `devices.revoke: ${reason}`, next_action: OMO_CODE_REGISTRY[code].next_action, details },
+/**
+ * What this file answers the root: its own refusals carry no next_action, which the root fills in from its code registry
+ * (so this file does not carry a second copy of it); an account refusal passes through with the one it has.
+ */
+export type RevokeAnswer =
+  | Answer
+  | {
+      readonly kind: "error"
+      readonly error: { readonly code: Refused; readonly message: string; readonly details: MemberError["details"] }
+    }
+
+const refuse = (code: Refused, reason: string, details: Readonly<Record<string, unknown>>): RevokeAnswer => ({
+  kind: "error",
+  error: { code, message: `devices.revoke: ${reason}`, details },
 })
 
-export function devicesRevoke(access: AccountAccess): MemberOf<"devices.revoke"> {
+export function devicesRevoke(access: AccountAccess): (input: Parameters<Member>[0]) => Promise<RevokeAnswer> {
   return async ({ device, confirm_name: confirmName }) => {
     const answer = await revokeListed<AddressRefusal>(
       access,

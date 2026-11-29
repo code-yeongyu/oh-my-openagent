@@ -182,7 +182,12 @@ export function shippedNamespaces(options: {
       "devices.rename": devices.rename,
       "devices.revoke": async (input) => {
         const loaded = await loadEnroll()
-        return "kind" in loaded ? loaded : loaded.devicesRevoke(options.access)(input)
+        if ("kind" in loaded) return loaded
+        const answer = await loaded.devicesRevoke(options.access)(input)
+        if (answer.kind === "ok") return answer
+        const { error } = answer
+        if ("next_action" in error) return { kind: "error", error }
+        return { kind: "error", error: { ...error, next_action: OMO_CODE_REGISTRY[error.code].next_action } }
       },
       "deviceService.status": serviceStatus(deviceService),
       "config.status": config.status,
