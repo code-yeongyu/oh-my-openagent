@@ -83,7 +83,10 @@ export interface GitOrigin {
 
 export function createGitOrigin(root: string, seed?: GitOrigin): GitOrigin {
   const gitConfig = join(root, "gitconfig")
-  writeFileSync(gitConfig, "")
+  // This global config replaces the test preload's, so it repeats what that one sets for every git child (#11742):
+  // git >= 2.47 follows a commit, fetch or push with a detached `git maintenance run --auto`, which outlives the test
+  // and writes into the scratch repository after it was removed, leaving it behind for the temp-root check (#15495).
+  writeFileSync(gitConfig, "[maintenance]\n\tauto = false\n\tautoDetach = false\n[gc]\n\tautoDetach = false\n")
   const gitEnv = { PATH: process.env.PATH ?? "", HOME: root, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: gitConfig }
   const git = (cwd: string, args: readonly string[], input?: string): void => {
     const result = spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8", input })

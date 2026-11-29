@@ -86,7 +86,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Call devices.list; retry once the device is online.",
   },
   device_service_unavailable: {
-    namespaces: ["deviceService"],
+    namespaces: ["deviceService", "devices"],
     next_action: "Call deviceService.status, then retry.",
   },
   foreign_live_owner: {
@@ -155,6 +155,11 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["threads"],
     next_action: "Send less in one call.",
   },
+  metadata_too_large: {
+    namespaces: ["threads"],
+    next_action:
+      "Store a value of at most 4096 bytes as JSON (details.limit) and keep the rest in a file the thread can read; nothing was created or changed.",
+  },
   model_ambiguous: {
     namespaces: ["threads"],
     next_action: "Pick one model from details.candidates, or pass provider.",
@@ -170,6 +175,11 @@ export const OMO_CODE_REGISTRY = {
   no_transport: {
     namespaces: ["threads"],
     next_action: "Call deviceService.status to see why this device has no relay transport, then retry.",
+  },
+  not_creator: {
+    namespaces: ["threads"],
+    next_action:
+      "Only the thread's opener (its created_by in threads.list) can do this; act without mine, or from the thread that opened it.",
   },
   not_found: {
     namespaces: ["boulder", "daemon", "devices", "diagnostics", "engine", "sync", "threads", "worktrees"],
@@ -231,11 +241,11 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Read details for the account service's reason.",
   },
   service_unreachable: {
-    namespaces: ["account", "devices", "install"],
+    namespaces: ["account", "install"],
     next_action: "Check the network, then retry.",
   },
   session_ended: {
-    namespaces: ["account", "devices"],
+    namespaces: ["account"],
     next_action: "The session ended; open it again with threads.create.",
   },
   signed_out: {
@@ -276,7 +286,13 @@ export const OMO_CODE_REGISTRY = {
   },
 } as const satisfies Readonly<Record<string, CodeEntry>>
 
-export type OmoCode = keyof typeof OMO_CODE_REGISTRY
+/**
+ * Design 4.4: reserved for a call whose slice has not landed. It is outside the registry on purpose: no row may return
+ * it as an outcome (a scenario that expects it fails, script/sdk-parity/conformance.ts), so no refusal scenario names it.
+ */
+const RESERVED_CODES = ["not_implemented"] as const
+
+export type OmoCode = keyof typeof OMO_CODE_REGISTRY | (typeof RESERVED_CODES)[number]
 
 export type HeldCode =
   | { readonly because: "held-rows"; readonly rows: readonly string[] }

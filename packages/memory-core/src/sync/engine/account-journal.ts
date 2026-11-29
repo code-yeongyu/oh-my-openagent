@@ -79,9 +79,24 @@ async function finish(deps: EngineDeps, journal: SyncJournal, marker: SwitchMark
     if (!(await moveIfPresent(join(toTree, file), join(root, file)))) kept.push(file)
   if (kept.length === 0) await rm(toTree, { recursive: true, force: true })
   else deps.log?.(`sync: ${kept.length} memories of this account stay parked: a file of the same name is in the way`)
+  await commitSwitch(deps, marker)
   await journal.updateState({ account: marker.to })
   await removeAtomic(markerPath(journal))
   await syncJournalDirectory(dirname(journal.dir))
+}
+
+/**
+ * HEAD follows the swap (#15422): the parked paths and the restored ones land as one sync commit, so the prompt compiles
+ * from the signed-in account's memory and a memory write finds a clean tree. A resumed switch whose commit already
+ * landed stages HEAD's own tree and only re-syncs the index.
+ */
+async function commitSwitch(deps: EngineDeps, marker: SwitchMarker): Promise<void> {
+  const onDisk = [...(await itemPathsOnDisk(deps.repo.root)).byKey.values()].filter((p): p is string => p !== null)
+  const paths = [...new Set([...marker.files, ...onDisk])].sort()
+  if (paths.length === 0) return
+  if ((await deps.repo.stageTree(paths)) !== (await deps.repo.headTree()))
+    await deps.repo.commit(paths, "sync: memories switched to the signed-in account")
+  await deps.repo.syncIndex(paths)
 }
 
 const UNKNOWN_ACCOUNT = "unknown"
