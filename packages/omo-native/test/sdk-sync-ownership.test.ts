@@ -8,6 +8,9 @@ import { DECISION_FILE, UNDECIDED_FILE } from "../../memory-core/src/sync/engine
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
 import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
+import { classifyTerminal } from "../../omo-senpi/src/components/omo-sdk/terminal-check/check"
+import { virtualConsoleWorld, terminalPorts, type World } from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
+import { TERMINAL_HOSTS } from "../../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
 import { createSyncCore, deviceOwnership, type SyncCorePorts } from "../sdk-sync-core"
 import type { SyncContext } from "../sync-context"
 
@@ -32,7 +35,12 @@ const decision = async (repo: string): Promise<unknown> =>
 
 function rootOver(
   memory: Memory,
-  options: { readonly principal?: OmoPrincipal; readonly signedOut?: boolean } = {},
+  options: {
+    readonly principal?: OmoPrincipal
+    readonly signedOut?: boolean
+    /** The terminal the check sees (A1d's fake world); a virtual console, admitted under the shipped hosts, by default. */
+    readonly terminal?: World
+  } = {},
 ) {
   const context: SyncContext = {
     account: "acct",
@@ -54,6 +62,7 @@ function rootOver(
     engineStatus: unused,
     ownership: deviceOwnership(memory.root),
     cwd: memory.root,
+    terminal: () => classifyTerminal(terminalPorts(options.terminal ?? virtualConsoleWorld()), TERMINAL_HOSTS),
   }
   return assembleOmoSdk(
     {
@@ -160,6 +169,70 @@ describe("sync.ownership.setAside", () => {
   })
 })
 
+describe("sync.ownership.use", () => {
+  test("#given one memory waits with the count the person was shown #when use runs #then the decision is recorded with that count", async () => {
+    const memory = await memoryWith({ a: { account: "acct", files: 3 } })
+    expect(await rootOver(memory).sync.ownership.use({ files: 3 })).toEqual({
+      kind: "ok",
+      value: { recorded: "use", repo: memory.repo("a") },
+    })
+    expect(await decision(memory.repo("a"))).toEqual({ account: "acct", decision: "use", files: 3 })
+  })
+
+  test("#given the count moved since it was shown #when use runs #then it answers count_changed with the new count and records nothing", async () => {
+    const memory = await memoryWith({ a: { account: "acct", files: 4 } })
+    expect(await rootOver(memory).sync.ownership.use({ files: 3 })).toMatchObject({
+      kind: "error",
+      error: { code: "count_changed", details: { files: 4 } },
+    })
+    expect(await decision(memory.repo("a"))).toBeNull()
+  })
+
+  // Security design 5.2, steps 1 to 3, through the A1d check over its fake world: each refusal answers before the
+  // context, the listing or any notice is read, and names the check's step and reason.
+  for (const [given, world, step, reason] of [
+    ["no controlling terminal", { ...virtualConsoleWorld(), terminal: null }, 1, "no_controlling_terminal"],
+    ["a terminal whose foreground group is another", { ...virtualConsoleWorld(), callerPgid: 1 }, 1, "not_foreground"],
+    ["an agent session marker", { ...virtualConsoleWorld(), env: { PI_CODING_AGENT: "1" } }, 2, "agent_marker"],
+    ["a platform with no executable identity", { ...virtualConsoleWorld(), identityPlatform: null }, 3, "platform_unsupported"],
+  ] as const)
+    test(`#given ${given} #when use runs #then the terminal check refuses it (${reason}) and nothing is read or recorded`, async () => {
+      const memory = await memoryWith({ a: { account: "acct", files: 3 } })
+      // Signed out: had the context been read first, the answer would be signed_out.
+      const answer = await rootOver(memory, { terminal: world, signedOut: true }).sync.ownership.use({ files: 3 })
+      expect(answer).toMatchObject({ kind: "error", error: { code: "sender_not_allowed", details: { step, reason } } })
+      expect(await decision(memory.repo("a"))).toBeNull()
+    })
+
+  test("#given a platform where the terminal check admits no terminal #when use runs #then the refusal says use is not available on this platform yet", async () => {
+    const memory = await memoryWith({ a: { account: "acct", files: 3 } })
+    const answer = await rootOver(memory, { terminal: { ...virtualConsoleWorld(), identityPlatform: null } }).sync.ownership.use({
+      files: 3,
+    })
+    expect(answer).toMatchObject({
+      kind: "error",
+      error: { code: "sender_not_allowed", details: { reason: "platform_unsupported" } },
+    })
+    if (answer.kind !== "error") throw new Error("expected a refusal")
+    expect(answer.error.message).toContain("not available on this platform yet")
+    expect(answer.error.next_action).toContain("set it aside")
+  })
+
+  for (const principal of [
+    { kind: "session", session_id: "s-1" },
+    { kind: "connector", binding: "b-1" },
+    { kind: "service" },
+  ] as const)
+    test(`#given a ${principal.kind} root #when use runs #then the boundary refuses it and records nothing`, async () => {
+      const memory = await memoryWith({ a: { account: "acct", files: 3 } })
+      expect(await rootOver(memory, { principal }).sync.ownership.use({ files: 3 })).toMatchObject({
+        kind: "error",
+        error: { code: "sender_not_allowed" },
+      })
+      expect(await decision(memory.repo("a"))).toBeNull()
+    })
+})
+
 describe("a named repo is only ever one of this device's memory repositories", () => {
   async function forged(account = "acct"): Promise<string> {
     const outside = join(await temporaryHome(), "forged")
@@ -168,12 +241,13 @@ describe("a named repo is only ever one of this device's memory repositories", (
     return outside
   }
 
-  test("#given a directory outside the memory root with a notice naming this account #when setAside and list name it #then each answers not_found and nothing is written there", async () => {
+  test("#given a directory outside the memory root with a notice naming this account #when setAside, use and list name it #then each answers not_found and nothing is written there", async () => {
     const memory = await memoryWith({ a: { account: "acct", files: 3 } })
     const outside = await forged()
     const root = rootOver(memory)
     for (const answer of [
       await root.sync.ownership.setAside({ repo: outside }),
+      await root.sync.ownership.use({ repo: outside, files: 3 }),
       await root.sync.ownership.list({ repo: outside }),
     ])
       expect(answer).toMatchObject({ kind: "error", error: { code: "not_found" } })

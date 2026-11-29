@@ -17,6 +17,7 @@ const THREAD: SurfaceExits = {
       "caller_context_missing",
       "cancelled",
       "chain_count_limit",
+      "count_changed",
       "credential_store_locked",
       "credential_store_unavailable",
       "cursor_invalid",
@@ -90,6 +91,7 @@ const REMOTE: SurfaceExits = {
       "approval_expired",
       "caller_context_missing",
       "chain_count_limit",
+      "count_changed",
       "credential_store_locked",
       "credential_store_unavailable",
       "cursor_invalid",
@@ -175,5 +177,6 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "sync status": SYNC,
   "sync disable": SYNC,
   "sync ownership": SYNC,
+  "sync ownership use": SYNC,
   "sync ownership set-aside": SYNC,
 }

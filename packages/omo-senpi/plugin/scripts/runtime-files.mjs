@@ -41,7 +41,11 @@ export const SDK_RUNTIME_FILES = [
     // inputs/account.ts, results/account.ts, call-answers.ts) +345, the codes (account_mismatch) +149, the principal matrix
     // (account-read and sync-change naming both calls) +168; cancellation.ts and exit/surfaces.ts 0 B; threads.js unchanged.
     // The SDK gate owner's yes for +669 B.
-    ceiling: 797_910,
+    // 798,691 with #15596 (sync.ownership.use, part of #15207), measured at its merge with #15570's head 58765f3da0, bun
+    // 1.4.4 and node 24.22.0: +781 B own (783 with every input put back at once); by group, the call table +207, the codes
+    // (count_changed) +149, the principal matrix (the ownership-use line and its admitted-terminal note) +427;
+    // cancellation.ts, exit/surfaces.ts and #15556's terminal check 0 B. Within the SDK gate owner's yes for +785 B.
+    ceiling: 798_691,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
