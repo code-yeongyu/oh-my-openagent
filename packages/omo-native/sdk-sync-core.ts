@@ -18,6 +18,9 @@ import {
   type Undecided,
 } from "../memory-core/src/sync/engine/ownership-decision.ts"
 import { type SyncContext, signedInSyncContext } from "./sync-context"
+import { type Admitted, classifyTerminal, type Refused } from "../omo-senpi/src/components/omo-sdk/terminal-check/check"
+import { TERMINAL_HOSTS } from "../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
+import { realTerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/os/index"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
 
 // The sync namespace of the omo SDK root (first-party design 6.6, slice A2b): one body per call, which `omo sync`
@@ -44,6 +47,8 @@ export interface SyncCorePorts {
   readonly ownership: OwnershipPort
   /** The root's working directory, against which a relative repo resolves. */
   readonly cwd: string
+  /** The terminal check of security design 5.2, steps 1 to 3, for this process (terminal-check/check.ts). */
+  readonly terminal: () => Promise<Admitted | Refused>
 }
 
 export const memoryRepoAt = async (memoryRoot: string, path: string): Promise<string | null> => {
@@ -234,10 +239,33 @@ async function target(
   return { repo: only.repo }
 }
 
-function recorded(result: DecideResult, repo: string): Answer<{ readonly recorded: "set_aside"; readonly repo: string }> {
+// A use the terminal check refused: the person learns why, and on a platform where the check admits no terminal yet
+// (Windows; macOS until its identity reader lands) that use is unavailable there, not that they did something wrong.
+function terminalRefused(terminal: Refused): OmoFailure {
+  const unsupported = terminal.reason === "platform_unsupported"
+  return {
+    kind: "error",
+    error: {
+      code: "sender_not_allowed",
+      message: unsupported
+        ? "Using this memory with your account is not available on this platform yet: the terminal check admits no terminal here."
+        : "Using this memory with your account needs you at a terminal this device admits.",
+      next_action: unsupported
+        ? "Leave this memory waiting until a later OmO version supports this platform, or set it aside with sync.ownership.setAside."
+        : "Run omo sync ownership use yourself, in a terminal on this device and outside any agent session.",
+      details: {
+        reason: terminal.reason,
+        step: terminal.step,
+        ...(terminal.holder_class === undefined ? {} : { holder_class: terminal.holder_class }),
+      },
+    },
+  }
+}
+
+function recorded(result: DecideResult, choice: OwnershipChoice, repo: string): Answer<{ readonly recorded: OwnershipChoice; readonly repo: string }> {
   switch (result.kind) {
     case "recorded":
-      return ok({ recorded: "set_aside" as const, repo })
+      return ok({ recorded: choice, repo })
     case "not_undecided":
       return fail("not_found", "This memory is not waiting for this choice. Nothing was recorded.")
     case "other_account":
@@ -245,29 +273,33 @@ function recorded(result: DecideResult, repo: string): Answer<{ readonly recorde
         account: result.account,
       })
     case "changed":
-      return fail("not_found", "This memory is not waiting for this choice. Nothing was recorded.")
+      return fail("count_changed", `The memory changed since it was counted (now ${result.files} files). Nothing was recorded.`, {
+        files: result.files,
+      })
   }
 }
 
-async function setAside(
+async function decided(
   ports: SyncCorePorts,
   signal: AbortSignal | undefined,
   repo: string | undefined,
-): Promise<Answer<{ readonly recorded: "set_aside"; readonly repo: string }>> {
+  choice: OwnershipChoice,
+  files: number,
+): Promise<Answer<{ readonly recorded: OwnershipChoice; readonly repo: string }>> {
   const context = await answered(signal, async () => ok(await ports.context()))
   if (context.kind === "error") return context
   if (signal?.aborted === true) return stopped(signal)
   try {
     const chosen = await target(ports, context.value.account, repo)
     if ("kind" in chosen) return chosen
-    return recorded(await ports.ownership.decide(chosen.repo, context.value.account, "set_aside", 0), chosen.repo)
+    return recorded(await ports.ownership.decide(chosen.repo, context.value.account, choice, files), choice, chosen.repo)
   } catch (error) {
     return failure(error, undefined)
   }
 }
 
 export type SyncCore = Required<
-  Pick<NamespaceCore<"sync">, "status" | "disable" | "ownership.list" | "ownership.setAside">
+  Pick<NamespaceCore<"sync">, "status" | "disable" | "ownership.list" | "ownership.setAside" | "ownership.use">
 >
 
 export function createSyncCore(ports: SyncCorePorts): SyncCore {
@@ -308,7 +340,21 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
         return ok({ waiting: named === null ? [] : candidatesOf([named]) })
       })
     },
-    "ownership.setAside": (input, options) => setAside(ports, waitSignal(options), input?.repo),
+    "ownership.setAside": (input, options) => decided(ports, waitSignal(options), input?.repo, "set_aside", 0),
+    "ownership.use": async ({ repo, files }, options) => {
+      // Using this memory uploads it across an account boundary: the principal line admits a person only on an admitted
+      // terminal (security design 4.2 and 5.2, steps 1 to 3), checked before the context, the listing or any notice is read.
+      // A check that throws (an unreadable process entry, a terminal ioctl) admits nothing: it answers a typed failure
+      // without the exception's text, and nothing is read.
+      let terminal: Admitted | Refused
+      try {
+        terminal = await ports.terminal()
+      } catch (error) {
+        return failure(error, undefined)
+      }
+      if (!terminal.admitted) return terminalRefused(terminal)
+      return decided(ports, waitSignal(options), repo, "use", files)
+    },
   }
 }
 
@@ -318,4 +364,5 @@ export const deviceSyncCore = (root: CoreContext): SyncCore =>
     engineStatus: () => readEngineSyncStatus(root.env),
     ownership: deviceOwnership(resolveMemoryRoot({ ...root.env }, root.cwd)),
     cwd: root.cwd,
+    terminal: () => classifyTerminal(realTerminalPorts(root.env), TERMINAL_HOSTS),
   })
