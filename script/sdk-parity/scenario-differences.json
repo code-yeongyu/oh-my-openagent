@@ -2,12 +2,6 @@
   "version": 1,
   "entries": [
     {
-      "id": "config.status/reads-config-files",
-      "differs": "The config core reads the config files itself, so no fs.read reaches a port (omo-sdk/config/index.ts:21).",
-      "owner": "C1b",
-      "retires_with": "C1b"
-    },
-    {
       "id": "threads.locate/on-other-device",
       "differs": "The address is resolved over the account listing (sessions.list, aliases.resolve), never through remote sessions.resolve (sdk-core/reads.ts:70).",
       "owner": "T1a",

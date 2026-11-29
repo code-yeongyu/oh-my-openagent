@@ -68,8 +68,14 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "config.check/reads-config-files",
+          "config.check/reads-named-session"
+        ],
+        "refusal": [
+          "config.check/refuses-unlisted-edit",
+          "config.check/host-read-refuses-connector"
+        ]
       },
       "modules": []
     },
@@ -124,8 +130,14 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "config.explain/reads-config-files",
+          "config.explain/reads-engine-settings"
+        ],
+        "refusal": [
+          "config.explain/refuses-unlisted-path",
+          "config.explain/host-read-refuses-connector"
+        ]
       },
       "modules": []
     },
@@ -249,8 +261,13 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "config.modelSwaps/reads-named-session"
+        ],
+        "refusal": [
+          "config.modelSwaps/no-current-session",
+          "config.modelSwaps/host-read-refuses-connector"
+        ]
       },
       "modules": []
     },

@@ -1,12 +1,14 @@
 import { failure } from "../access"
 import { ok, type OmoResult, refused } from "../result"
 import { type EngineLocation, installedEngineVersion } from "./engine"
+import { type ConfigFiles, NODE_CONFIG_FILES } from "./files"
 import { type ConfigExplanation, explainConfig } from "./explain"
 import { type ModelSwaps, readModelSwaps, sessionFileFor } from "./model-swaps"
 import { type CheckOptions, checkPolicy, type PolicyCheck } from "./policy"
 import { type ConfigStatus, configStatus } from "./status"
 
 export type { ConfigExplanation, ConfigScope, ExplainedLayer, ExplainedValue } from "./explain"
+export type { ConfigFiles } from "./files"
 export type { ModelSwap, ModelSwaps } from "./model-swaps"
 export type { CheckOptions, ConfigEdit, PolicyCheck } from "./policy"
 export type { PolicyFinding, PolicyRule } from "./policy-rules"
@@ -17,6 +19,8 @@ export type ConfigPorts = {
   readonly engineVersion?: () => string | undefined
   /** The calling session's record path or id; by default `PI_SESSION_FILE`, else `PI_SESSION_ID`. */
   readonly currentSession?: () => string | undefined
+  /** The config core's file reads; absent, this process's file system. */
+  readonly configFiles?: ConfigFiles
 }
 
 export type ConfigContext = EngineLocation & {
@@ -56,6 +60,7 @@ export function createConfigApi(options: {
   const context: ConfigContext = {
     cwd: options.cwd,
     env,
+    files: options.ports?.configFiles ?? NODE_CONFIG_FILES,
     engineVersion: options.ports?.engineVersion ?? installedEngineVersion,
     currentSession:
       options.ports?.currentSession ??
@@ -74,7 +79,7 @@ export function createConfigApi(options: {
               "no session record was found",
               "pass { session } as a session file path or id, or run inside a session",
             )
-          : ok(readModelSwaps(file))
+          : ok(readModelSwaps(file, context.files))
       }),
   }
 }

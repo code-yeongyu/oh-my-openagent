@@ -1,4 +1,3 @@
-import { readFileSync, realpathSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { isAbsolute, join, relative, resolve } from "node:path"
 
@@ -7,6 +6,7 @@ import { findDiskSessions } from "../../thread/address-book"
 import { type JsonRecord, parseSessionLines } from "../../thread/session-facts"
 import type { ConfigContext } from "."
 import { isModelId } from "./allowlist"
+import type { ConfigFiles } from "./files"
 
 /** A model swap; a model id that is missing or fails the SDK's model-id shape is `null`. */
 export type ModelSwap = {
@@ -31,17 +31,17 @@ const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined)
 const shown = (model: string | null | undefined): string | null => (isModelId(model) ? model : null)
 
-const isFile = (path: string): boolean => {
+const isFile = (files: ConfigFiles, path: string): boolean => {
   try {
-    return statSync(path).isFile()
+    return files.lstatSync(path).isFile()
   } catch {
     return false
   }
 }
 
-const realPath = (path: string): string | undefined => {
+const realPath = (files: ConfigFiles, path: string): string | undefined => {
   try {
-    return realpathSync(path)
+    return files.realpathSync(path)
   } catch {
     return undefined
   }
@@ -56,9 +56,9 @@ function resolveSessionFile(reference: string, context: ConfigContext): string |
   const sessions = join(agentDir, "sessions")
   const looksLikePath = reference.endsWith(".jsonl") || isAbsolute(reference) || /[\\/]/.test(reference)
   if (!looksLikePath) return findDiskSessions(sessions, reference, { id_only: true })[0]?.session_path
-  const root = realPath(sessions)
-  const path = realPath(resolve(context.cwd, reference))
-  if (root === undefined || path === undefined || !isFile(path)) return undefined
+  const root = realPath(context.files, sessions)
+  const path = realPath(context.files, resolve(context.cwd, reference))
+  if (root === undefined || path === undefined || !isFile(context.files, path)) return undefined
   const inside = relative(root, path)
   return inside !== "" && !inside.startsWith("..") && !isAbsolute(inside) ? path : undefined
 }
@@ -84,8 +84,8 @@ function assistantModel(entry: JsonRecord): string | undefined {
   return record["role"] === "assistant" ? modelOf(record["provider"], record["model"]) : undefined
 }
 
-export function readModelSwaps(path: string): ModelSwaps {
-  const entries = parseSessionLines(readFileSync(path, "utf-8"))
+export function readModelSwaps(path: string, files: ConfigFiles): ModelSwaps {
+  const entries = parseSessionLines(files.readFileSync(path, "utf-8"))
   let launchModel: string | null = null
   let currentModel: string | null = null
   let lastChangeWasFallback = false

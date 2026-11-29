@@ -1,7 +1,6 @@
 {
   "domain": "config",
   "inert": {
-    "config.explain.path": "every key reads the same config files; the key only selects which allowlisted value is reported",
     "config.check.edits": "the edits are applied to an in-memory copy only; the same files are read and nothing is written"
   },
   "scenarios": [
@@ -48,6 +47,57 @@
       ]
     },
     {
+      "id": "config.explain/reads-engine-settings",
+      "row": "config.explain",
+      "kind": "effect",
+      "input": {
+        "path": "engine:compaction.enabled"
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "/agent/settings.json"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          },
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.explain/refuses-unlisted-path",
+      "row": "config.explain",
+      "kind": "refusal",
+      "refusal": "path_not_allowed",
+      "input": {
+        "path": "providers.x.apiKey"
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
       "id": "config.check/reads-config-files",
       "row": "config.check",
       "kind": "effect",
@@ -72,7 +122,7 @@
       "row": "config.check",
       "kind": "effect",
       "input": {
-        "session": "/agent/sessions/s-1.jsonl"
+        "session": ".omo/agent/sessions/s-1.jsonl"
       },
       "expect": [
         {
@@ -87,60 +137,9 @@
           "op": "read",
           "args": {
             "path": "/agent/sessions/s-1.jsonl"
-          }
+          },
+          "result": "{\"type\":\"model_change\",\"timestamp\":\"2026-11-29T00:00:00.000Z\",\"provider\":\"openai\",\"modelId\":\"gpt-5.5\"}\n"
         },
-        {
-          "port": "fs",
-          "op": "write",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "config.modelSwaps/reads-named-session",
-      "row": "config.modelSwaps",
-      "kind": "effect",
-      "input": {
-        "session": "/agent/sessions/s-1.jsonl"
-      },
-      "expect": [
-        {
-          "port": "fs",
-          "op": "read",
-          "args": {
-            "path": "/agent/sessions/s-1.jsonl"
-          }
-        },
-        {
-          "port": "fs",
-          "op": "write",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "config.modelSwaps/no-current-session",
-      "row": "config.modelSwaps",
-      "kind": "refusal",
-      "refusal": "session_not_found",
-      "input": {},
-      "expect": [
-        {
-          "port": "fs",
-          "op": "write",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "config.explain/refuses-unlisted-path",
-      "row": "config.explain",
-      "kind": "refusal",
-      "refusal": "path_not_allowed",
-      "input": {
-        "path": "providers.x.apiKey"
-      },
-      "expect": [
         {
           "port": "fs",
           "op": "write",
@@ -164,20 +163,51 @@
       "expect": [
         {
           "port": "fs",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "fs",
           "op": "write",
           "count": 0
         }
       ]
     },
     {
-      "id": "config.modelSwaps/unknown-session",
+      "id": "config.modelSwaps/reads-named-session",
+      "row": "config.modelSwaps",
+      "kind": "effect",
+      "input": {
+        "session": ".omo/agent/sessions/s-1.jsonl"
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "/agent/sessions/s-1.jsonl"
+          },
+          "result": "{\"type\":\"model_change\",\"timestamp\":\"2026-11-29T00:00:00.000Z\",\"provider\":\"openai\",\"modelId\":\"gpt-5.5\"}\n"
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.modelSwaps/no-current-session",
       "row": "config.modelSwaps",
       "kind": "refusal",
       "refusal": "session_not_found",
-      "input": {
-        "session": "no-such-session"
-      },
+      "input": {},
       "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        },
         {
           "port": "fs",
           "op": "write",

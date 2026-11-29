@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { homedir, userInfo } from "node:os"
 import { dirname, join, normalize, resolve } from "node:path"
@@ -7,6 +7,7 @@ import { resolveAgentHome } from "@oh-my-opencode/senpi-task/agent-home"
 import { parseJsoncSafe } from "@oh-my-opencode/utils"
 
 import { ENGINE_DEFAULT_FALLBACK_CHAINS } from "./engine-fallback-chains"
+import type { ConfigFiles } from "./files"
 
 /**
  * The engine version the two behaviour notes below were read at. The runtime bundles inline everything except Node
@@ -54,7 +55,11 @@ type Doc = Readonly<Record<string, unknown>>
 /** One engine settings file as the SDK reads it; its path and parse text stay inside the SDK. */
 type EngineSettingsFile = { readonly scope: EngineScope; readonly exists: boolean; readonly document: Doc }
 
-export type EngineLocation = { readonly cwd: string; readonly env: Readonly<Record<string, string | undefined>> }
+export type EngineLocation = {
+  readonly cwd: string
+  readonly env: Readonly<Record<string, string | undefined>>
+  readonly files: ConfigFiles
+}
 
 function accountHomeDir(): string | undefined {
   try {
@@ -66,9 +71,9 @@ function accountHomeDir(): string | undefined {
 
 const ACCOUNT_HOME_DIR = accountHomeDir()
 
-function isDirectory(path: string): boolean {
+function isDirectory(files: ConfigFiles, path: string): boolean {
   try {
-    return lstatSync(path).isDirectory()
+    return files.lstatSync(path).isDirectory()
   } catch {
     return false
   }
@@ -78,14 +83,14 @@ function isDirectory(path: string): boolean {
  * The engine's `findNearestParentConfigDir`: the nearest non-symlinked config directory between `cwd` and
  * home, never home itself nor anything above it or above the account's own home; else `<cwd>/<dir>`.
  */
-function findProjectSettingsDir(cwd: string, homeDir: string): string {
+function findProjectSettingsDir(files: ConfigFiles, cwd: string, homeDir: string): string {
   const home = normalize(homeDir)
   const stopAtAccountHome = ACCOUNT_HOME_DIR !== undefined && dirname(ACCOUNT_HOME_DIR) !== ACCOUNT_HOME_DIR
   let current = normalize(resolve(cwd))
   for (let depth = 0; depth <= MAX_PARENT_SEARCH_DEPTH; depth += 1) {
     if (current === home || (stopAtAccountHome && current === ACCOUNT_HOME_DIR)) break
     const candidate = join(current, ENGINE_CONFIG_DIR_NAME)
-    if (isDirectory(candidate)) return candidate
+    if (isDirectory(files, candidate)) return candidate
     const parent = dirname(current)
     if (parent === current) break
     current = parent
@@ -93,9 +98,9 @@ function findProjectSettingsDir(cwd: string, homeDir: string): string {
   return join(resolve(cwd), ENGINE_CONFIG_DIR_NAME)
 }
 
-function settingsPathIn(directory: string): string {
+function settingsPathIn(files: ConfigFiles, directory: string): string {
   const jsonc = join(directory, "settings.jsonc")
-  return existsSync(jsonc) ? jsonc : join(directory, "settings.json")
+  return files.existsSync(jsonc) ? jsonc : join(directory, "settings.json")
 }
 
 function readEngineSettings(scope: EngineScope, location: EngineLocation): EngineSettingsFile {
@@ -103,10 +108,10 @@ function readEngineSettings(scope: EngineScope, location: EngineLocation): Engin
   const directory =
     scope === "global"
       ? resolveAgentHome({ env: location.env, homeDir })
-      : findProjectSettingsDir(location.cwd, homeDir)
-  const path = settingsPathIn(directory)
-  if (!existsSync(path)) return { scope, exists: false, document: {} }
-  const parsed = parseJsoncSafe<unknown>(readFileSync(path, "utf-8"))
+      : findProjectSettingsDir(location.files, location.cwd, homeDir)
+  const path = settingsPathIn(location.files, directory)
+  if (!location.files.existsSync(path)) return { scope, exists: false, document: {} }
+  const parsed = parseJsoncSafe<unknown>(location.files.readFileSync(path, "utf-8"))
   const data = parsed.errors.length === 0 ? parsed.data : undefined
   return { scope, exists: true, document: isRecord(data) ? data : {} }
 }

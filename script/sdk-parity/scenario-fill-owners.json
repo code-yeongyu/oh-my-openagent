@@ -1,6 +1,9 @@
 {
   "version": 1,
   "rows": {
-    "account.devices": "P1b"
+    "account.devices": "P1b",
+    "config.check": "C1b",
+    "config.explain": "C1b",
+    "config.modelSwaps": "C1b"
   }
 }

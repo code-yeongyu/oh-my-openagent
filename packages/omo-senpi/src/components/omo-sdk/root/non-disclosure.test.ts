@@ -9,6 +9,7 @@ import { type OmoPrincipal, ROOT_CALLS, type RootCallKey } from "../contract"
 import { inputAccepts } from "../contract/validate"
 import type { OmoSdkPorts } from "../options"
 import { assembleOmoSdk } from "../assembly"
+import { NODE_CONFIG_FILES } from "../config/files"
 import { createGatewayStore, type GatewayStore } from "../../thread/gateway/store"
 import type { RemoteThreadSurface } from "../../thread/remote/ports"
 import type { TableScenario } from "../../../../../../script/sdk-parity/expectation"
@@ -142,6 +143,9 @@ function filesUnder(root: string): string[] {
 const failing = (asset: string) => async (): Promise<never> => {
   throw new Error(`port failed while holding ${asset}`)
 }
+const failingSync = (asset: string) => (): never => {
+  throw new Error(`port failed while holding ${asset}`)
+}
 
 function canaryHost(fault: boolean): ThreadHost {
   const reject = failing(CANARIES.socketSecret)
@@ -191,6 +195,7 @@ const PORT_NAMES = {
   remoteTimers: true,
   engineVersion: true,
   currentSession: true,
+  configFiles: true,
 } as const satisfies Record<keyof OmoSdkPorts, true>
 
 function notFake(ports: OmoSdkPorts): string[] {
@@ -300,6 +305,15 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
           throw new Error(CANARIES.providerKey)
         }
       : () => undefined,
+    // The config core's file reads: faulting, each throws a canary; healthy, the files under the scan's own home.
+    configFiles: fault
+      ? {
+          existsSync: failingSync(CANARIES.providerKey),
+          readFileSync: failingSync(CANARIES.providerKey),
+          lstatSync: failingSync(CANARIES.providerKey),
+          realpathSync: failingSync(CANARIES.providerKey),
+        }
+      : { ...NODE_CONFIG_FILES },
     // devices.list's clock: real deadlines, so a device service that never answers still settles.
     remoteTimers: {
       after: (ms: number, fn: () => void) => {
@@ -436,14 +450,13 @@ const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, 
 // Built, permitted calls that answer without touching a port, with every port faulting (observed; each with its reason).
 // Permitted, built calls that still answer without a port: GAPS, each with the slice that gives the call its port. The
 // list is closed and self-retiring: once the call touches a port, the exact-list check below fails until its entry is
-// removed. config.status and config.explain read the config files under the home directly; daemon.warm opens the daemon's
-// socket directly.
+// removed. daemon.warm opens the daemon's socket directly; config.explain refuses the scan's canary key (path_not_allowed)
+// before it reads a file, and reads through ports.configFiles only for an allowlisted key.
 const PORT_GAPS: readonly {
   readonly call: RootCallKey
   readonly principals: readonly string[]
   readonly owner: string
 }[] = [
-  { call: "config.status", principals: ["script", "person"], owner: "C1b" },
   { call: "config.explain", principals: ["script", "person"], owner: "C1b" },
   { call: "daemon.warm", principals: ["script", "person"], owner: "C1a" },
 ]
@@ -490,6 +503,7 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
   },
   "config.check": {
     kinds: { script: ["ok", "path_not_allowed"], person: ["ok", "path_not_allowed"] },
+    port: "ports.configFiles",
     scanned: true,
     notServed: { session: NOT_SERVED_CONFIG, service: NOT_SERVED_CONFIG },
   },
@@ -515,8 +529,6 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
       service: ["sender_not_allowed"],
     },
     scanned: true,
-    owner: "C1b",
-    reason: "answers with no port (PORT_GAPS)",
     notServed: { session: NOT_SERVED_CONFIG, service: NOT_SERVED_CONFIG },
   },
   "daemon.warm": { kinds: { script: ["not_implemented", "ok"], person: ["not_implemented", "ok"] }, scanned: true },

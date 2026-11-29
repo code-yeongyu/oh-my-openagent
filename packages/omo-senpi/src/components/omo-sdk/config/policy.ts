@@ -1,4 +1,3 @@
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 
 import type { OmoConfigReadFileSystem } from "@oh-my-opencode/omo-config-core"
@@ -6,6 +5,7 @@ import { parseJsoncSafe } from "@oh-my-opencode/utils"
 import { loadSenpiOmoConfig } from "../../config-resolution"
 import { ok, type OmoResult } from "../result"
 import type { ConfigContext } from "."
+import type { ConfigFiles } from "./files"
 import { type AllowedPath, allowedPath, pathNotAllowed, segmentsOf } from "./allowlist"
 import { ENGINE_DEFAULTS, engineView, isRecord, readEngineLayers, valueAt } from "./engine"
 import { readModelSwaps, sessionFileFor } from "./model-swaps"
@@ -51,14 +51,15 @@ function withValue(document: Doc, path: readonly string[], value: unknown): Doc 
 
 const differs = (before: unknown, after: unknown): boolean => JSON.stringify(before) !== JSON.stringify(after)
 
-function overlayFileSystem(overlay: ReadonlyMap<string, string>): OmoConfigReadFileSystem {
+function overlayFileSystem(overlay: ReadonlyMap<string, string>, files: ConfigFiles): OmoConfigReadFileSystem {
   return {
-    existsSync: (path) => overlay.has(path) || existsSync(path),
-    readFileSync: (path, encoding) => overlay.get(path) ?? readFileSync(path, encoding),
-    lstatSync: (path) => (overlay.has(path) && !existsSync(path) ? { isSymbolicLink: () => false } : lstatSync(path)),
+    existsSync: (path) => overlay.has(path) || files.existsSync(path),
+    readFileSync: (path, encoding) => overlay.get(path) ?? files.readFileSync(path, encoding),
+    lstatSync: (path) =>
+      overlay.has(path) && !files.existsSync(path) ? { isSymbolicLink: () => false } : files.lstatSync(path),
     realpathSync: (path) => {
       try {
-        return realpathSync(path)
+        return files.realpathSync(path)
       } catch {
         return path
       }
@@ -69,7 +70,7 @@ function overlayFileSystem(overlay: ReadonlyMap<string, string>): OmoConfigReadF
 type OmoDocs = { readonly before: Doc; after: Doc; readonly edited: Map<string, RoutingChange> }
 
 function applyOmoEdits(context: ConfigContext, edits: readonly ParsedEdit[]) {
-  const base = loadSenpiOmoConfig({ cwd: context.cwd, env: context.env })
+  const base = loadSenpiOmoConfig({ cwd: context.cwd, env: context.env, fileSystem: context.files })
   const userPath = base.sources.find((source) => source.scope === "user")?.path
   const projectPath =
     base.sources.filter((source) => source.scope === "project").at(-1)?.path ?? join(context.cwd, ".omo", "omo.jsonc")
@@ -79,7 +80,7 @@ function applyOmoEdits(context: ConfigContext, edits: readonly ParsedEdit[]) {
     const path = scope === "project" ? projectPath : (userPath ?? projectPath)
     let entry = docs.get(path)
     if (entry === undefined) {
-      const before = existsSync(path) ? parseDocument(readFileSync(path, "utf-8")) : {}
+      const before = context.files.existsSync(path) ? parseDocument(context.files.readFileSync(path, "utf-8")) : {}
       entry = { before, after: before, edited: new Map() }
       docs.set(path, entry)
     }
@@ -90,7 +91,7 @@ function applyOmoEdits(context: ConfigContext, edits: readonly ParsedEdit[]) {
   const config =
     overlay.size === 0
       ? base.config
-      : loadSenpiOmoConfig({ cwd: context.cwd, env: context.env, fileSystem: overlayFileSystem(overlay) }).config
+      : loadSenpiOmoConfig({ cwd: context.cwd, env: context.env, fileSystem: overlayFileSystem(overlay, context.files) }).config
   const routingChanges = [...docs.values()].flatMap(({ before, after, edited }) =>
     [...edited.values()].filter((change) => {
       const segments = change.path.split(".")
@@ -131,7 +132,7 @@ export function checkPolicy(context: ConfigContext, options: CheckOptions = {}):
       config,
       engine: engineView(engineAfter.global, engineAfter.project),
       installedEngineVersion: context.engineVersion(),
-      ...(sessionFile === undefined ? {} : { swaps: readModelSwaps(sessionFile) }),
+      ...(sessionFile === undefined ? {} : { swaps: readModelSwaps(sessionFile, context.files) }),
     }),
   })
 }
