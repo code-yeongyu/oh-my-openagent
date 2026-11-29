@@ -23,7 +23,10 @@ export const SDK_RUNTIME_FILES = [
     // controls (handOver, setMetadata) on the root's one core path; ruling (a).
     // 794,278 at the merge of dev fa4727c923 (P1b and car 2 merged; dev's single-file pin 918,528): +4 B dev-brought. The
     // split keeps the root 124,250 B under dev's pin for its cold import (omo#15190); thread code stays in threads.js.
-    ceiling: 794_278,
+    // 794,292 at the merge of dev 87a2bb899b: +14 B base-brought, all of it one input, omo-config-core schema/task.ts
+    // (#15558's "intent" prewarm value; the same +14 B moved dev's single-file pin 918,528 -> 918,542); P1c's own inputs
+    // are unchanged (per-input metafile diff); threads.js unchanged at 277,474. Ruling (a).
+    ceiling: 794_292,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
