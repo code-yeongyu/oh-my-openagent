@@ -32,7 +32,10 @@ export const SDK_RUNTIME_FILES = [
     // 795,843 at #15242's freeze on dev 3ad0cc3b03 (P1c merged): +518 B, a NAMED exception (STATIC_SINCE_TRAIN_14):
     // decode bytes on the static devices.list -> remote send edge (STATIC_SINCE_TRAIN_14, #15190/#15576); removed by the #15576 PR
     // (per input: thread/gateway/adapter.ts +302, thread/remote/relay-transport.ts +293, remote/sessions.ts +39).
-    ceiling: 795_843,
+    // 796,582 with #15280 (threads.resume, contract row 30): +739 B over #15242 c4d88df8d8, contract only (the call
+    // spec, its principal-matrix line, answer kind and cancellation entry, the member, root/wait-signal.ts); SDK
+    // owner's approval.
+    ceiling: 796_582,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -53,7 +56,9 @@ export const SDK_RUNTIME_FILES = [
     // RPC session attach), reached only through threads.*, so behind the lazy boundary; ruling (a).
     // 278,004 at #15242's freeze on dev 3ad0cc3b03 (P1c merged): +530 B core, the engine-turn cap a held delivery names
     // (per input: thread/control/create.ts +515, thread/gateway/result.ts +131), behind the lazy boundary.
-    ceiling: 278_004,
+    // 282,209 with #15280: +4,205 B, the resume core in the lazy file (thread/control/resume.ts and the engine-turn-cap
+    // next_action beside the hold's); SDK owner's approval.
+    ceiling: 282_209,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
