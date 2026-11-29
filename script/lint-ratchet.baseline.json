@@ -713,7 +713,7 @@
   },
   "packages/omo-opencode/src/features/background-agent/manager.test.ts": {
     "omo-testing/no-fixed-sleep": 4,
-    "typescript/no-non-null-assertion": 16
+    "typescript/no-non-null-assertion": 14
   },
   "packages/omo-opencode/src/features/background-agent/manager.ts": {
     "typescript/no-non-null-assertion": 5
