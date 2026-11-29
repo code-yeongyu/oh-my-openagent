@@ -79,6 +79,7 @@ echo "started $(git rev-parse HEAD)"`
 const runnerPids = (key: string) => `pgrep -f '[l]inux-suite.sh ${root}/out/${key} '`
 
 const summaryScript = (key: string) => `cd ${root}/out/${key}
+echo '## Box'; echo; sed 's/^/    /' logs/box_environment.log; echo
 echo '## Steps'; echo; sed 's/^/    /' steps; echo
 grep -vE ' rc=0 | soft$|^DONE' steps | sed -E 's/ rc=[0-9]+ secs=[0-9]+$//' | while IFS= read -r label; do
   log="logs/$(printf '%s' "$label" | tr -c 'A-Za-z0-9._-' '_').log"
