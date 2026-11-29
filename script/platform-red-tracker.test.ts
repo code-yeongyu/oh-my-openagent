@@ -243,7 +243,9 @@ test("the closer can read check-run annotations with its workflow token", () => 
     permissions: Record<string, string>
     jobs: Record<string, { permissions?: Record<string, string> }>
   }
-  const permissions = workflow.jobs["close-when-green"]!.permissions ?? workflow.permissions
+  const closer = workflow.jobs["close-when-green"]
+  if (closer === undefined) throw new Error("platform-red-tracker.yml has no close-when-green job")
+  const permissions = closer.permissions ?? workflow.permissions
   expect(permissions.checks).toBe("read")
   expect(permissions.issues).toBe("write")
 })
