@@ -6,8 +6,8 @@ import {
 } from "../../../packages/memory-core/src/sync/account/index.ts"
 import type { SyncPinFiles } from "../../../packages/memory-core/src/sync/account/device-switch.ts"
 import { createInMemoryDeviceKeyring } from "../../../packages/memory-core/src/sync/keyring-port"
-import type { LiveDevice } from "../../../packages/omo-opencode/src/cli/service-auth/devices"
-import { SignInError } from "../../../packages/omo-opencode/src/cli/service-auth/protocol"
+import type { LiveDevice } from "../../../packages/account-core/src/devices"
+import { SignInError } from "../../../packages/account-core/src/protocol"
 import type { SyncCorePorts } from "../../../packages/omo-native/sdk-sync-core"
 import type { Recorder } from "./recorder"
 
