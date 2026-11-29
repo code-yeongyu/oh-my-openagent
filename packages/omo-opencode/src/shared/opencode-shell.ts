@@ -54,7 +54,7 @@ function windowsPath(host: OpenCodeShellHost, file: string): string {
     .replace(/^\/mnt\/([a-zA-Z])(?:\/|$)/, (_, drive: string) => `${drive.toUpperCase()}:/`)
 }
 
-export function openCodeShellName(file: string, host: OpenCodeShellHost = defaultHost()): string {
+function openCodeShellName(file: string, host: OpenCodeShellHost = defaultHost()): string {
   if (host.platform === "win32") return path.win32.parse(windowsPath(host, file)).name.toLowerCase()
   return path.posix.basename(file).toLowerCase()
 }

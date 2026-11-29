@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test"
 import { removeWorldStateDirs, verified } from "../../memory-core/src/sync/recovery/testing/world.test-support"
 import { EXIT_UNSUPPORTED_HERE } from "../sync-cli"
-import { words, ENROLLED, typing, runRecover } from "./sync-cli-recover.test-support"
+import { words, ENROLLED, typing, runRecover, consentService } from "./sync-cli-recover.test-support"
 
 afterAll(removeWorldStateDirs)
 
@@ -80,12 +80,15 @@ test("#given a key list the service cannot serve #when omo sync recover runs #th
   expect(r.err.join("\n")).toContain("Recovery did not complete (unavailable)")
 })
 
-test("#given the enrolled phrase and a rotation append the service refuses #when omo sync recover runs #then the device joins read-only and is told to run recover again", async () => {
+test("#given the enrolled phrase and a rotation append the service refuses #when omo sync recover runs #then the device joins read-only, neither switch is turned on, and it is told to run recover again", async () => {
+  const service = consentService()
   const terminal = typing([ENROLLED.join(" ")])
   const r = await runRecover(
     { terminal: terminal.open },
-    { chain: { appendKeys: async () => ({ ok: false, reason: "refused" }) } },
+    { chain: { appendKeys: async () => ({ ok: false, reason: "refused" }) }, pairing: service.pairing },
   )
   expect(r.exit).toBe(0)
-  expect(r.out.join("\n")).toContain("another step is still pending")
+  expect(service.state).toEqual({ account: false, device: false })
+  expect(r.out.join("\n")).toContain("`omo sync recover`")
+  expect(r.out.join("\n")).not.toContain("memory sync is on")
 })
