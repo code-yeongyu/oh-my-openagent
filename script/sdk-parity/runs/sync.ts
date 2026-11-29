@@ -1,4 +1,4 @@
-import { createSyncCore } from "../../../packages/omo-native/sync-core"
+import { createSyncCore } from "../../../packages/omo-native/sdk-sync-core"
 import { scenarioRuns, type SetupOptions } from "../fakes/setup"
 import { syncPorts } from "../fakes/sync"
 import { loadScenarioTable } from "../scenario-table"

@@ -8,7 +8,7 @@ import type { SyncPinFiles } from "../../../packages/memory-core/src/sync/accoun
 import { createInMemoryDeviceKeyring } from "../../../packages/memory-core/src/sync/keyring-port"
 import type { LiveDevice } from "../../../packages/omo-opencode/src/cli/service-auth/devices"
 import { SignInError } from "../../../packages/omo-opencode/src/cli/service-auth/protocol"
-import type { SyncCorePorts } from "../../../packages/omo-native/sync-core"
+import type { SyncCorePorts } from "../../../packages/omo-native/sdk-sync-core"
 import type { Recorder } from "./recorder"
 
 // The launcher-side sync core's ports over one recorder. The signed-in context reads the credential store once (a

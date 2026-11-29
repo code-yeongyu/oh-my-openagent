@@ -9,7 +9,7 @@ import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contra
 import type { LiveDevice } from "../../omo-opencode/src/cli/service-auth/devices"
 import { ApiRefusal, RequestFailure, SignInError } from "../../omo-opencode/src/cli/service-auth/protocol"
 import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
-import { createSyncCore, type SyncCorePorts } from "../sync-core"
+import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
 import type { SyncContext } from "../sync-context"
 
 const unused = (): never => {

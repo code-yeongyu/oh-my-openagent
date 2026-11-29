@@ -10,7 +10,7 @@ import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
 import type { LiveDevice } from "../../omo-opencode/src/cli/service-auth/devices"
 import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
-import { createSyncCore, type SyncCorePorts } from "../sync-core"
+import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
 import type { SyncContext } from "../sync-context"
 
 // Security design 6 for the sync calls this slice adds (sync.status, sync.disable): the fakes carry a canary in every

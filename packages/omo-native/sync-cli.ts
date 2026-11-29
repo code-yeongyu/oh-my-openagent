@@ -25,7 +25,7 @@ import {
 import { readEngineSyncStatus, type EngineSyncRead } from "./sync-engine-status"
 import { recover, recoverRefused } from "./sync-recover-cli"
 import { syncStatusLines } from "./sync-status-cli"
-import { createSyncCore, type SyncCorePorts } from "./sync-core"
+import { createSyncCore, type SyncCorePorts } from "./sdk-sync-core"
 
 export const EXIT_UNSUPPORTED_HERE = 2
 
