@@ -771,8 +771,6 @@
     "packages/omo-senpi/src/components/task/category-unavailable-warning.ts": ["categoryUnavailableText"],
     // pre-existing at origin dev 4686e425b5: unused export(s) admitAdapter
     "packages/omo-senpi/src/components/task/engine.ts": ["admitAdapter"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) toolCallStart
-    "packages/omo-senpi/src/components/task/host-prewarm.test-support.ts": ["toolCallStart"],
     // pre-existing at origin dev 4686e425b5: unused export(s) livenessDeliveryKeys, livenessDeliveryKeysFromSessionText, livenessContent
     "packages/omo-senpi/src/components/task/member-liveness.ts": ["livenessDeliveryKeys", "livenessDeliveryKeysFromSessionText", "livenessContent"],
     // pre-existing at origin dev 4686e425b5: unused export(s) INHERITED_SHARD_OWNER, sessionShardIdentity
