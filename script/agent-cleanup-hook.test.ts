@@ -22,8 +22,11 @@ import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
 
 const AGENT_DIR = join(import.meta.dir, "agent")
-// The hook reports the PHYSICAL fallback directory, which is /private/tmp on macOS.
-const FALLBACK_LOG_FILE = join(realpathSync("/tmp"), "oh-my-openagent-cleanup.log")
+// The hook reports the PHYSICAL fallback directory, which is /private/tmp on macOS. Resolved only inside the
+// POSIX-only tests that use it: Windows has no /tmp, so resolving it at module load fails the whole file there.
+function fallbackLogFile(): string {
+  return join(realpathSync("/tmp"), "oh-my-openagent-cleanup.log")
+}
 const cleanup = join(AGENT_DIR, "cleanup.sh")
 const cleanupHook = join(AGENT_DIR, "cleanup-hook.sh")
 const posixBashTest = test.skipIf(process.platform === "win32")
@@ -280,7 +283,7 @@ printf 'finished\\n' >&3
           env: { ...process.env, CLAUDE_PROJECT_DIR: fixture.repo, TMPDIR: insideProject } as HookEnv,
         })
         expect(result.exitCode).toBe(0)
-        expect(result.stdout.toString().trim()).toBe(FALLBACK_LOG_FILE)
+        expect(result.stdout.toString().trim()).toBe(fallbackLogFile())
         expect(result.stderr.toString()).toContain("[cleanup-hook] TMPDIR is inside the project directory")
         // Comparing path strings was bypassable; the cases below cover each bypass of that class.
       } finally {
@@ -358,7 +361,7 @@ printf 'finished\\n' >&3
             env: { ...process.env, CLAUDE_PROJECT_DIR: projectDir, TMPDIR: hostileTmpdir } as HookEnv,
           })
           expect(result.exitCode).toBe(0)
-          expect(result.stdout.toString().trim()).toBe(FALLBACK_LOG_FILE)
+          expect(result.stdout.toString().trim()).toBe(fallbackLogFile())
           expect(result.stderr.toString()).toContain("[cleanup-hook] TMPDIR is inside the project directory")
         } finally {
           removeFixture(fixture)
