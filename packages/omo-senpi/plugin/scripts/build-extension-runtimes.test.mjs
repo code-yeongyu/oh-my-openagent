@@ -226,7 +226,10 @@ describe("shipped SDK runtimes inline a pinned set of packages", () => {
 // +33 B over car 2's 918,495 from the combined tree, raised by the measured bytes only.
 // A2b #14957 (#15559, SDK gate owner 01a21203's ruling (a)): 918,542 B measured: root/members.ts LAUNCHER_NAMESPACES
 // +sync +7 B; contract/codes.ts service_unreachable namespaces +sync +7 B. Table data only; no sync logic in sdk.js.
-const OMO_SDK_RUNTIME_BYTES = 918_542
+// #15207 (#15570, SDK gate owner 01a21203's yes for this number): 919,211 B measured leave-one-out: call table (calls,
+// inputs, results, call-answers for sync.ownership.list and setAside) +352 B; codes (account_mismatch) +149 B; principal
+// matrix (the account-read and sync-change quotes naming both calls) +168 B; cancellation and exit surfaces 0 B.
+const OMO_SDK_RUNTIME_BYTES = 919_211
 const DEFERRED = ["omo-sdk/contract/calls.ts", "components/thread/contracts/", "components/thread/sdk-core/index.ts"]
 
 // What ships and runs at import (design lane ruling of record): the built runtime's inputs that keep bytes in its output,
