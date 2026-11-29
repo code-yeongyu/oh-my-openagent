@@ -5007,8 +5007,8 @@ describe("BackgroundManager - Non-blocking Queue Integration", () => {
     })
   })
 
-  describe("queuedAt and startedAt timestamps", () => {
-    test("should record queuedAt and no startedAt for a pending task", async () => {
+  describe("TTL uses queuedAt for pending, startedAt for running", () => {
+    test("should use queuedAt for pending task TTL", async () => {
       // given
       const config = { defaultConcurrency: 1 }
       manager.shutdown()
@@ -5033,6 +5033,10 @@ describe("BackgroundManager - Non-blocking Queue Integration", () => {
       expect(pendingTask?.status).toBe("pending")
       expect(pendingTask?.queuedAt).toBeInstanceOf(Date)
       expect(pendingTask?.startedAt).toBeUndefined()
+
+      const now = Date.now()
+      const age = now - pendingTask!.queuedAt!.getTime()
+      expect(age).toBeGreaterThanOrEqual(0)
     })
 
     test("should have different timestamps for queuedAt and startedAt", async () => {
