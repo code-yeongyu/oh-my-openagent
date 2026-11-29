@@ -323,6 +323,16 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 600000
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "successor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
           }
         },
         "required": []
@@ -395,7 +405,9 @@
             "all_scope",
             "force",
             "graceful",
-            "wait_ms"
+            "wait_ms",
+            "role",
+            "successor"
           ]
         }
       ],
