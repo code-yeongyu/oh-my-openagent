@@ -48,7 +48,7 @@ const SEND_KEYS = [
 const HERE_PREFIX = "here/"
 
 /** The thread part of a `here/<thread>` address, for building the local book: a session file answers a bare id. */
-const bareOf = (address: string): string =>
+export const bareOf = (address: string): string =>
   address.startsWith(HERE_PREFIX) ? address.slice(HERE_PREFIX.length) : address
 
 export function createSend(context: ThreadCoreContext) {

@@ -304,6 +304,8 @@ export type GatewayDeliveryDelivery =
 export type DeliveryWait = {
   readonly kind: "approval" | "hold" | "wake" | "host_identity_unproven"
   readonly device?: string
+  /** On a `hold`: how the message can move, the guarded resume of an interrupted run (contract row 30). */
+  readonly next_action?: string
 }
 
 export type GatewayDeliverySuccess = {

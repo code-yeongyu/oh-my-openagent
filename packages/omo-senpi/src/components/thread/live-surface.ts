@@ -850,11 +850,11 @@ export function createLiveThreadSurface(
     getMessages: async (sessionId) =>
       (await send<{ messages: ThreadTranscriptEntry[] }>("get_messages", { sessionId })).messages,
     getState: (sessionId, durableId) => send("get_state", { sessionId }, durableId),
-    resumeGuarded: async (routing, durable) => {
+    resumeGuarded: async (routing, durable, stop) => {
       const path = socket ?? legacy
       const { tui, dial, secret } = await dialFor(path, "resume_session")
       if (tui) throw new Error("unsupported:resume_session")
-      return resumeLocalSocket(path, routing, durable, dial, secret, keyRoot)
+      return resumeLocalSocket(path, routing, durable, dial, secret, keyRoot, stop)
     },
     watchSession: (sessionId, handlers) => watchOn(socket ?? legacy, sessionId, handlers),
     prompt: (sessionId, message, options, durableId) => send("prompt", { sessionId, message, ...options }, durableId),

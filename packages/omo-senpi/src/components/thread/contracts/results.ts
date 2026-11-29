@@ -142,6 +142,8 @@ export type ThreadDelivery =
       readonly waiting_on?: {
         readonly kind: "approval" | "hold" | "wake" | "host_identity_unproven"
         readonly device?: string
+        /** On a `hold`: the guarded resume that lifts an interrupted run's hold (contract row 30). */
+        readonly next_action?: string
       }
     }
   /** Gateway only: the target has no answering endpoint; the message is durable and its drain takes it on the next start. */

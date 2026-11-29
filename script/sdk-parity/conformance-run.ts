@@ -5,6 +5,7 @@ import { PORT_EFFECTS } from "../../packages/omo-senpi/src/components/omo-sdk/co
 import type { ConformanceContext, EffectEvidence } from "./conformance"
 import type { ObservedCall, TableScenario } from "./expectation"
 import { normalizer } from "./normalize"
+import { loadScenarioTable } from "./scenario-table"
 import type { Row } from "./schema"
 
 // The effect-scenario runner of design 7.3. Each table scenario gets a root over fake ports (its setup), the runner calls
@@ -53,8 +54,14 @@ export async function loadScenarioRuns(dir: string = RUNS_DIR): Promise<Scenario
 
 // P0 has no run and no port list of its own: slice P1a's PORT_EFFECTS replaces this, and until then any observed call is
 // on an unclassified port and fails (conformance.ts), so an empty table can never pass a run silently.
-/** Slice P1a's classification of every port operation (an effect or a read), which the gate and the base probe judge by. */
-export const PORT_CONTEXT: ConformanceContext = { effects: PORT_EFFECTS }
+/**
+ * Slice P1a's classification of every port operation (an effect or a read), which the gate and the base probe judge by,
+ * and the table's inert fields: an input no scenario can vary (an alias marker, a refusal-only field) needs no pair.
+ */
+export const PORT_CONTEXT: ConformanceContext = {
+  effects: PORT_EFFECTS,
+  inert: new Set(loadScenarioTable().flatMap((file) => Object.keys(file.inert))),
+}
 
 function forwarding(target: unknown, path: readonly string[], invoked: string[]): unknown {
   return new Proxy(() => undefined, {

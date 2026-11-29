@@ -136,7 +136,11 @@ export type ThreadHost = {
     readonly model?: unknown
     readonly thinkingLevel?: unknown
   }>
-  readonly resumeGuarded?: (routing: string, durable: string) => Promise<import("../control/resume").ResumeAnswer>
+  readonly resumeGuarded?: (
+    routing: string,
+    durable: string,
+    stop?: AbortSignal,
+  ) => Promise<import("../control/resume").ResumeAnswer>
   readonly prompt: (
     sessionId: string,
     message: string,

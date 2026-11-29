@@ -1,6 +1,7 @@
 {
   "version": 1,
   "rows": {
-    "account.devices": "P1b"
+    "account.devices": "P1b",
+    "threads.resume": "T1b"
   }
 }

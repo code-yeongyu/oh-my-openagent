@@ -28,6 +28,30 @@ export type ResumeAnswer =
     }
   | { readonly kind: "error"; readonly error: ReturnType<typeof threadToolFailure> }
 
+/**
+ * A resume its caller's signal or deadline stopped. `sent` is true once the request it stopped was written: for
+ * resume_session that means the resume may have landed, so only an unsent stop is a resume that changed nothing.
+ */
+export class ResumeStopped extends Error {
+  constructor(readonly sent: boolean) {
+    super("the resume was stopped by its caller")
+  }
+}
+
+/** Runs one step of a resume unless `stop` has aborted; an abort while it runs answers at once and drops its result. */
+export function untilStopped<T>(stop: AbortSignal | undefined, step: () => Promise<T>): Promise<T> {
+  if (stop === undefined) return step()
+  if (stop.aborted) return Promise.reject(new ResumeStopped(false))
+  return new Promise<T>((resolve, reject) => {
+    // Subscribed before the step starts, so an abort while it is being written is never missed.
+    const abort = () => reject(new ResumeStopped(true))
+    stop.addEventListener("abort", abort, { once: true })
+    step()
+      .then(resolve, reject)
+      .finally(() => stop.removeEventListener("abort", abort))
+  })
+}
+
 export async function resumeLocalSocket(
   socket: string,
   routing: string,
@@ -35,7 +59,9 @@ export async function resumeLocalSocket(
   dial: Parameters<typeof withRpcSocket>[1]["connect"],
   secret: Uint8Array | undefined,
   keyRoot: () => string,
+  stop?: AbortSignal,
 ): Promise<ResumeAnswer> {
+  if (stop?.aborted) throw new ResumeStopped(false)
   return withRpcSocket(
     socket,
     { connect: dial, secret, timeoutMs: 10_000, readCommand: "resume_session" },
@@ -48,21 +74,23 @@ export async function resumeLocalSocket(
         hello.success === true && hello.data && typeof hello.data === "object" ? (hello.data as RpcObject) : {}
       if (!Array.isArray(info.capabilities) || !info.capabilities.includes("attach_session"))
         return denied(durable, "unsupported")
-      return guardedResume(durable, info, async (command) => {
-        const frame = { ...command, sessionId: routing }
-        const reply = await fencedCommand(
-          request,
-          socket,
-          frame,
-          new Set(info.capabilities as unknown[]),
-          durable,
-          () => request(frame),
-          { attached: true },
-        )
-        if (reply.success !== true || !reply.data || typeof reply.data !== "object")
-          throw new Error("thread RPC request refused")
-        return reply.data as RecordData
-      })
+      return guardedResume(durable, info, (command) =>
+        untilStopped(stop, async () => {
+          const frame = { ...command, sessionId: routing }
+          const reply = await fencedCommand(
+            request,
+            socket,
+            frame,
+            new Set(info.capabilities as unknown[]),
+            durable,
+            () => request(frame),
+            { attached: true },
+          )
+          if (reply.success !== true || !reply.data || typeof reply.data !== "object")
+            throw new Error("thread RPC request refused")
+          return reply.data as RecordData
+        }),
+      )
     },
   )
 }
@@ -139,14 +167,16 @@ export async function guardedResume(
   let response: RecordData
   try {
     response = await request({ type: "resume_session", expectedSeq: pause.pauseSeq, unlessStopped: true })
-  } catch {
+  } catch (error) {
+    // Stopped before the request was written: nothing changed, and the caller answers the stop itself.
+    if (error instanceof ResumeStopped && !error.sent) throw error
     return {
       kind: "error",
       error: threadToolFailure(
         "idempotency_uncertain",
         "The host did not confirm the resume request.",
         "Read the session before retrying.",
-        { thread },
+        { thread, ...(error instanceof ResumeStopped ? { reason: "stopped_after_request" } : {}) },
       ),
     }
   }
@@ -178,6 +208,8 @@ export async function resumeAddress(
   input: ThreadCreateInput,
   caller: string,
   locate: () => Promise<DeliveryTarget | { kind: "error"; result: ThreadToolResult }>,
+  /** The caller's signal and deadline (the omo SDK root's call options); a stop before the resume is written throws ResumeStopped. */
+  stop?: AbortSignal,
 ): Promise<ThreadToolResult> {
   if (
     typeof input.thread !== "string" ||
@@ -201,7 +233,7 @@ export async function resumeAddress(
         "Retry with the caller's session context.",
       ),
     }
-  const target = await locate()
+  const target = await untilStopped(stop, locate)
   if (target.kind === "error") return target.result
   const id = target.kind === "local" ? target.thread_id : target.row.durable_id
   if (!id) return denied(input.thread, "identity_mismatch")
@@ -228,7 +260,7 @@ export async function resumeAddress(
   if (!session || session.status === "closed") return denied(id, "not_paused")
   const port = sessionPort(options, session)
   if (!port.resumeGuarded) return denied(id, "unsupported")
-  const result = await port.resumeGuarded(session.sessionId, id)
+  const result = await port.resumeGuarded(session.sessionId, id, stop)
   return result.kind === "ok"
     ? {
         ...result,

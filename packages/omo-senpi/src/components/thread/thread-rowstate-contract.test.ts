@@ -10,7 +10,7 @@ import { createGatewayStore } from "./gateway/store"
 import { createLiveThreadSurface } from "./live-surface"
 import { createThreadTools } from "./tools"
 import { B_ROW, createRemoteThreadFixture } from "./thread-remote-fixture"
-import { guardedResume } from "./control/resume"
+import { guardedResume, ResumeStopped, untilStopped } from "./control/resume"
 import { createThreadSdk } from "./sdk"
 
 const fixture = createRemoteThreadFixture()
@@ -145,9 +145,14 @@ test("remote resume is refused before dispatch even for a live interrupted listi
   })
   const { run } = fixture.surface(b.remote)
   const answer = await run("thread_create", { thread: B_ROW.durable_id, resume: true })
+  // A typed refusal with its recovery, never a silent no-op: the row widens to other devices with #15274.
   expect(answer).toMatchObject({
     kind: "error",
-    error: { code: "unsupported", details: { reason: "guard_support_unproven" } },
+    error: {
+      code: "unsupported",
+      next_action: expect.any(String),
+      details: { thread: B_ROW.durable_id, reason: "guard_support_unproven", device: B_ROW.device },
+    },
   })
   expect(b.sent.some((frame) => frame.via === "wake" || frame.rpc?.type === "resume_session")).toBe(false)
 })
@@ -187,6 +192,40 @@ test("only one guarded resume is sent for an interrupted session; Stop, missing 
       name,
     ).toEqual(shouldRun ? [{ type: "resume_session", expectedSeq: 2, unlessStopped: true }] : [])
     if (name === "old engine") expect(sent).toHaveLength(0)
+  }
+  // A caller's stop (the omo SDK root's signal or deadline) before resume_session is written changes nothing and is
+  // thrown for the root to answer; once it is written the resume may have landed, so the answer is uncertain.
+  const state = { sessionId: "selected", paused: true, pause: { pauseSeq: 2, records: [hold] } }
+  for (const [name, stopAt] of [
+    ["before the call", "start"],
+    ["during get_state", "get_state"],
+    ["during resume_session", "resume_session"],
+  ] as const) {
+    const stop = new AbortController()
+    if (stopAt === "start") stop.abort()
+    const sent: string[] = []
+    const answer = guardedResume("selected", { capabilities: caps }, (command) =>
+      untilStopped(stop.signal, async () => {
+        sent.push(String(command.type))
+        if (command.type !== stopAt) return command.type === "get_state" ? state : { resumed: true, turnStarted: true }
+        stop.abort()
+        return await new Promise<never>(() => {})
+      }),
+    )
+    if (stopAt === "resume_session") {
+      expect(await answer, name).toMatchObject({
+        kind: "error",
+        error: { code: "idempotency_uncertain", details: { reason: "stopped_after_request" } },
+      })
+      expect(sent, name).toEqual(["get_state", "resume_session"])
+    } else {
+      const stopped = await answer.then(
+        () => undefined,
+        (error: unknown) => error,
+      )
+      expect(stopped, name).toBeInstanceOf(ResumeStopped)
+      expect(sent.includes("resume_session"), name).toBe(false)
+    }
   }
   const raced = await guardedResume("selected", { capabilities: caps }, async (command) =>
     command.type === "get_state"
@@ -331,7 +370,9 @@ test("one host missing the listing deadline cannot turn its claimed session inac
     expect(wakes).toBe(1)
     const create = tools.find((tool) => tool.name === "thread_create")
     if (!create) throw new Error("thread_create missing")
-    const sdk = createThreadSdk({ agentDir: dir, cwd: process.cwd(), uid: 1, user: "test", host, store })
+    // The SDK's dispose() disposes the store it is given, so it gets its own over the same agent dir, not the tools' store.
+    const sdkStore = createGatewayStore({ agentDir: dir })
+    const sdk = createThreadSdk({ agentDir: dir, cwd: process.cwd(), uid: 1, user: "test", host, store: sdkStore })
     const argsResume = { thread: "slow", resume: true as const }
     const calls = [
       async () =>

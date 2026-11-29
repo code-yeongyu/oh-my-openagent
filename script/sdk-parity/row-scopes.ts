@@ -1,7 +1,9 @@
 import type { Row } from "./schema"
 
 // The rows that may declare addressScope "this_device" (design 7.3 ruling): the design does not make them cross-device.
-const HOST_LOCAL_ROWS = ["threads.adopt", "threads.release", "threads.unload"] as const
+// threads.resume: a resume on another device is refused guard_support_unproven until the relay proves the receiving
+// engine enforces the guard (#15274).
+const HOST_LOCAL_ROWS = ["threads.adopt", "threads.release", "threads.resume", "threads.unload"] as const
 
 // The rows that may declare pure (design lane ruling on 7.3): a probe and a usage text, each touching nothing.
 const PURE_ROWS = ["account.signInCheck", "toolkit.help"] as const

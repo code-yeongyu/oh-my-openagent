@@ -21,6 +21,7 @@ export const THREAD_CALLS = {
     input.ThreadsSendAndFollow,
   ),
   "threads.create": threadCall<result.ThreadCreateResult>()(input.ThreadsCreate),
+  "threads.resume": threadCall<result.ThreadResumeResult>()(input.ThreadsResume),
   "threads.interrupt": threadCall<result.ThreadInterruptResult>()(input.ThreadsInterrupt),
   "threads.close": threadCall<result.ThreadCloseResult>()(input.ThreadsClose),
   "threads.unload": threadCall<result.ThreadUnloadResult>()(input.ThreadsUnload),

@@ -11,6 +11,7 @@ import { extensionFailure } from "./extension-codes"
 import type { Members, NamespaceServing } from "./members"
 import { notImplemented } from "./not-implemented"
 import { onRoot, threadFailure } from "./thread-failures"
+import { stoppedBy, waitSignal } from "./wait-signal"
 
 /** The thread options of design 4.1: the facade's own options of the same meaning. */
 export type ThreadNamespaceOptions = {
@@ -190,6 +191,15 @@ export function threadsNamespace(options: {
           (await (await thread()).create(input as Parameters<ThreadCore["create"]>[0])) as result.ThreadCreateResult,
         )
       )
+    },
+    // The core honours the signal and deadline (contract/cancellation.ts): a stop before the resume was written changed
+    // nothing and answers cancelled or timeout; one after it is the core's idempotency_uncertain.
+    "threads.resume": async (input, options = {}) => {
+      const stop = waitSignal(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      const answer = await (await thread()).resume(input, stop)
+      if (answer.kind === "stopped") return stoppedBy(stop as AbortSignal)
+      return onRoot(answer as result.ThreadResumeResult)
     },
     "threads.interrupt": async (input) =>
       onRoot((await (await thread()).interrupt(input)) as result.ThreadInterruptResult),
