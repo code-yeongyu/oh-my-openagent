@@ -31,3 +31,14 @@ b4904ca00ac80568910c87f4db8775f16332dfeb:packages/omo-senpi/plugin/extensions/om
 6b14e5977ed09703b33fff19e6635004d29a5dd8:packages/omo-senpi/plugin/extensions/omo-feedback.js:generic-api-key:2
 6b14e5977ed09703b33fff19e6635004d29a5dd8:packages/omo-senpi/plugin/extensions/omo-telemetry-otlp.js:generic-api-key:2
 6b14e5977ed09703b33fff19e6635004d29a5dd8:packages/omo-senpi/plugin/extensions/omo.js:generic-api-key:2
+# generic-api-key in train 14's two bundle-regeneration commits (77e686892a's history, reached by #14984's merge): the same
+# generated lines as above, two minified local variable names compared with the undefined value (service-auth.generated.js
+# line 134, omo-telemetry-otlp.js line 2) and telemetry-core's default PostHog key, the public ingestion key dev already
+# ships (omo.js, omo-feedback.js). None is a secret.
+963c8a6a14cad1531d91e81a1cc8965452f01aa2:packages/omo-native/bin/lib/service-auth.generated.js:generic-api-key:134
+963c8a6a14cad1531d91e81a1cc8965452f01aa2:packages/omo-senpi/plugin/extensions/omo-feedback.js:generic-api-key:2
+963c8a6a14cad1531d91e81a1cc8965452f01aa2:packages/omo-senpi/plugin/extensions/omo.js:generic-api-key:2
+fcb7fb27bd3fa34853efd746b62097b6308a604f:packages/omo-native/bin/lib/service-auth.generated.js:generic-api-key:134
+fcb7fb27bd3fa34853efd746b62097b6308a604f:packages/omo-senpi/plugin/extensions/omo-feedback.js:generic-api-key:2
+fcb7fb27bd3fa34853efd746b62097b6308a604f:packages/omo-senpi/plugin/extensions/omo-telemetry-otlp.js:generic-api-key:2
+fcb7fb27bd3fa34853efd746b62097b6308a604f:packages/omo-senpi/plugin/extensions/omo.js:generic-api-key:2
