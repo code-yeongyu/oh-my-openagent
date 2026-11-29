@@ -11,7 +11,8 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
   {
     section: "4.2",
     capability: "`devices.list`, `account.whoami`, `sync.status`, `sync.ownership.list` (reads)",
-    docRow: "`devices.list`, `account.whoami`, `deviceService.status`, `control()`, `wake()`, `sync.status`, `sync.ownership.list` (reads)",
+    docRow:
+      "`devices.list`, `account.whoami`, `deviceService.status`, `control()`, `wake()`, `sync.status`, `sync.ownership.list` (reads)",
     slug: "account-read",
     rows: ["devices.list", "account.whoami", "sync.status", "sync.ownership.list"],
     cells: columns({
@@ -24,7 +25,8 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
   {
     section: "4.2",
     capability: "`deviceService.status`, `control()`, `wake()` (reads)",
-    docRow: "`devices.list`, `account.whoami`, `deviceService.status`, `control()`, `wake()`, `sync.status`, `sync.ownership.list` (reads)",
+    docRow:
+      "`devices.list`, `account.whoami`, `deviceService.status`, `control()`, `wake()`, `sync.status`, `sync.ownership.list` (reads)",
     slug: "service-read",
     rows: ["deviceService.status", "deviceService.info", "deviceService.control", "deviceService.wake"],
     cells: columns({ people: allow(), session: allow(CREDENTIAL_CHECK), connector: allow(), service: allow() }),

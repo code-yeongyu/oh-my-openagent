@@ -262,20 +262,32 @@ function terminalRefused(terminal: Refused): OmoFailure {
   }
 }
 
-function recorded(result: DecideResult, choice: OwnershipChoice, repo: string): Answer<{ readonly recorded: OwnershipChoice; readonly repo: string }> {
+function recorded(
+  result: DecideResult,
+  choice: OwnershipChoice,
+  repo: string,
+): Answer<{ readonly recorded: OwnershipChoice; readonly repo: string }> {
   switch (result.kind) {
     case "recorded":
       return ok({ recorded: choice, repo })
     case "not_undecided":
       return fail("not_found", "This memory is not waiting for this choice. Nothing was recorded.")
     case "other_account":
-      return fail("account_mismatch", "This memory is waiting for another account, not the one signed in. Nothing was recorded.", {
-        account: result.account,
-      })
+      return fail(
+        "account_mismatch",
+        "This memory is waiting for another account, not the one signed in. Nothing was recorded.",
+        {
+          account: result.account,
+        },
+      )
     case "changed":
-      return fail("count_changed", `The memory changed since it was counted (now ${result.files} files). Nothing was recorded.`, {
-        files: result.files,
-      })
+      return fail(
+        "count_changed",
+        `The memory changed since it was counted (now ${result.files} files). Nothing was recorded.`,
+        {
+          files: result.files,
+        },
+      )
   }
 }
 
@@ -292,7 +304,11 @@ async function decided(
   try {
     const chosen = await target(ports, context.value.account, repo)
     if ("kind" in chosen) return chosen
-    return recorded(await ports.ownership.decide(chosen.repo, context.value.account, choice, files), choice, chosen.repo)
+    return recorded(
+      await ports.ownership.decide(chosen.repo, context.value.account, choice, files),
+      choice,
+      chosen.repo,
+    )
   } catch (error) {
     return failure(error, undefined)
   }

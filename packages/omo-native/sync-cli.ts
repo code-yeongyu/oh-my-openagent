@@ -196,7 +196,8 @@ const syncCore = (dependencies: SyncCommandDependencies) => {
     engineStatus: dependencies.engineStatus ?? (() => readEngineSyncStatus(dependencies.env)),
     ownership: dependencies.ownership ?? deviceOwnership(resolveMemoryRoot({ ...env }, process.cwd())),
     cwd: process.cwd(),
-    terminal: dependencies.terminalCheck ?? (async () => classifyTerminal(await realTerminalPorts(env), TERMINAL_HOSTS)),
+    terminal:
+      dependencies.terminalCheck ?? (async () => classifyTerminal(await realTerminalPorts(env), TERMINAL_HOSTS)),
   }
   return createSyncCore(ports)
 }

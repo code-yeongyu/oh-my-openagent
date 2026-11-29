@@ -62,8 +62,7 @@ export async function useOwnership(
   }
   if (more.length > 0) {
     dependencies.error("More than one memory is waiting for this choice; name one with --repo:")
-    for (const waiting of listed.value.waiting)
-      dependencies.error(`  ${waiting.repo} (${waiting.files} memory files)`)
+    for (const waiting of listed.value.waiting) dependencies.error(`  ${waiting.repo} (${waiting.files} memory files)`)
     return 1
   }
   if (!(await dependencies.confirm(`Upload ${only.files} memory files from ${only.repo} to your account?`))) {
