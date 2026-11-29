@@ -105,9 +105,10 @@ export const SDK_RUNTIME_FILES = [
     // 276,505 with #15572's audits satisfied: 275,562 -> 276,505, +943 B, measured: the ssh adapter spawns through
     // node:child_process with windowsHide (no Bun.spawn), and the device reads go through the account view
     // (account/index.ts, which brings account/sign-in.ts) instead of importing the account service's listing.
-    // 276,600 at omo train 2026-11-29 train 14, measured at the train head: +95 B #15529 (its shared home resolver,
-    // utils/src/home-directory.ts +182 new, device-service-core/src/state-dir.ts -25, pre-minify).
-    ceiling: 276_600,
+    // 276,565 at omo train 2026-11-29 train 14, measured at the train head: +60 B net = +95 B #15529 (its shared home
+    // resolver, utils/src/home-directory.ts +182 new, device-service-core/src/state-dir.ts -25, pre-minify; ruled) and
+    // -35 B from the train commit that moves enroll/default-ports.ts off os.homedir onto userHomeDir().
+    ceiling: 276_565,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },
