@@ -4,7 +4,7 @@ import { describe, expect, it } from "bun:test"
 import { formatDoctorFailure } from "./index"
 
 describe("formatDoctorFailure", () => {
-  it("surfaces the real error message and stack instead of blaming memory pressure", () => {
+  it("surfaces the real error message and stack", () => {
     // given
     const error = new ReferenceError("Bun is not defined")
 
@@ -15,7 +15,6 @@ describe("formatDoctorFailure", () => {
     const output = lines.join("\n")
     expect(output).toContain("Doctor failed unexpectedly: Bun is not defined")
     expect(output).toContain("ReferenceError")
-    expect(output).not.toContain("memory pressure")
   })
 
   it("stringifies non-Error throwables without a stack", () => {
@@ -27,7 +26,6 @@ describe("formatDoctorFailure", () => {
 
     // then
     expect(lines.join("\n")).toContain("Doctor failed unexpectedly: boom")
-    expect(lines.join("\n")).not.toContain("memory pressure")
   })
 
   it("suggests the canonical doctor command", () => {

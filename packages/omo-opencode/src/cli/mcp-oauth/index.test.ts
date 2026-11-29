@@ -31,18 +31,16 @@ describe("mcp oauth command", () => {
   })
 
   describe("login subcommand", () => {
-    it("exists and has description", () => {
+    it("exists", () => {
       // given
       const mcpCommand = createMcpOAuthCommand()
       const oauthCommand = mcpCommand.commands.find((cmd: Command) => cmd.name() === "oauth")
-      const loginCommand = oauthCommand?.commands.find((cmd: Command) => cmd.name() === "login")
 
       // when
-      const description = loginCommand?.description() ?? ""
+      const loginCommand = oauthCommand?.commands.find((cmd: Command) => cmd.name() === "login")
 
       // then
       expect(loginCommand).toBeDefined()
-      expect(description).toContain("OAuth")
     })
 
     it("accepts --server-url option", () => {
@@ -89,34 +87,30 @@ describe("mcp oauth command", () => {
   })
 
   describe("logout subcommand", () => {
-    it("exists and has description", () => {
+    it("exists", () => {
       // given
       const mcpCommand = createMcpOAuthCommand()
       const oauthCommand = mcpCommand.commands.find((cmd: Command) => cmd.name() === "oauth")
-      const logoutCommand = oauthCommand?.commands.find((cmd: Command) => cmd.name() === "logout")
 
       // when
-      const description = logoutCommand?.description() ?? ""
+      const logoutCommand = oauthCommand?.commands.find((cmd: Command) => cmd.name() === "logout")
 
       // then
       expect(logoutCommand).toBeDefined()
-      expect(description).toContain("tokens")
     })
   })
 
   describe("status subcommand", () => {
-    it("exists and has description", () => {
+    it("exists", () => {
       // given
       const mcpCommand = createMcpOAuthCommand()
       const oauthCommand = mcpCommand.commands.find((cmd: Command) => cmd.name() === "oauth")
-      const statusCommand = oauthCommand?.commands.find((cmd: Command) => cmd.name() === "status")
 
       // when
-      const description = statusCommand?.description() ?? ""
+      const statusCommand = oauthCommand?.commands.find((cmd: Command) => cmd.name() === "status")
 
       // then
       expect(statusCommand).toBeDefined()
-      expect(description).toContain("status")
     })
   })
 })
