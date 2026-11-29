@@ -171,18 +171,23 @@ async function enable(dependencies: SyncCommandDependencies): Promise<number> {
 
 // The CLI keeps a shipped verb's behaviour where security design 10 holds it (terminal-hold.ts, the one hold every
 // phrase verb shares): a held refusal, never under an agent marker, admits as today; an SDK root gets the 5.2 check alone.
-// The hold is time-boxed: the macOS (platform_unsupported) part ends in the change set that lands the macOS readers
-// (#15597, part of #15591); the held holder classes, "unlisted" included, end with the section 10 rollout (#15604: done
-// when HELD_CLASSES is empty and heldForShippedVerb is deleted). Until then a held terminal is named, in one line.
+// Since #15597 a platform with no admitted host answers platform_unsupported for every refused holder, so the hold
+// covers every terminal until the first host is listed. The hold and its notice end in the change that lists the first
+// host (#15604: done when HELD_CLASSES is empty and heldForShippedVerb is deleted). Until then every held terminal is
+// named, in one line (the LEAD's ruling on #15601).
 const STRICTER_CHECK_PENDING =
   "Note: this terminal is not yet checked as strictly as OmO will check it; it is allowed as before."
 const heldTerminal =
-  (ports: () => TerminalPorts, env: Readonly<Record<string, string | undefined>>, notice: (line: string) => void) =>
+  (
+    ports: () => TerminalPorts | Promise<TerminalPorts>,
+    env: Readonly<Record<string, string | undefined>>,
+    notice: (line: string) => void,
+  ) =>
   async (): Promise<TerminalAdmission> => {
-    const terminal = await classifyTerminal(ports(), TERMINAL_HOSTS)
+    const terminal = await classifyTerminal(await ports(), TERMINAL_HOSTS)
     if (terminal.admitted) return { admitted: true }
     if (heldForShippedVerb(terminal, env) !== "today") return terminal
-    if (terminal.reason === "holder_unlisted") notice(STRICTER_CHECK_PENDING)
+    notice(STRICTER_CHECK_PENDING)
     return { admitted: true }
   }
 
@@ -206,7 +211,10 @@ const syncCore = (dependencies: SyncCommandDependencies) => {
 /** Renders one sync call's answer: a failure is its message on stderr and exit 1. */
 async function rendered<T>(
   dependencies: SyncCommandDependencies,
-  answer: Promise<{ readonly kind: "ok"; readonly value: T } | { readonly kind: "error"; readonly error: { readonly message: string } }>,
+  answer: Promise<
+    | { readonly kind: "ok"; readonly value: T }
+    | { readonly kind: "error"; readonly error: { readonly message: string } }
+  >,
   render: (value: T) => void,
 ): Promise<void> {
   const result = await answer

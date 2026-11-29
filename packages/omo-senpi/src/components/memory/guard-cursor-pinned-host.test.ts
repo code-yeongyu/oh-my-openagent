@@ -147,6 +147,9 @@ async function cursorGrepFrame(options: { readonly lateIdentityDuringWalk: boole
     await session.prompt("grep the memory root")
     return frames[0]
   } finally {
+    // The host's teardown: session_shutdown first, so senpi's builtins (the handoff hint's prompt-cache TTL timer)
+    // disarm. dispose() alone leaves that 300 s timer to fire into whichever later test is running.
+    await session.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" })
     session.dispose()
   }
 }
