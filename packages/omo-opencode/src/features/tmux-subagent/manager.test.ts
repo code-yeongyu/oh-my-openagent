@@ -314,45 +314,11 @@ describe("TmuxSessionManager", () => {
   })
 
   describe("constructor", () => {
-    test("enabled when config.enabled=true and isInsideTmux=true", async () => {
-      // given
-      mockIsInsideTmux.mockReturnValue(true)
-      const { TmuxSessionManager } = await import("./manager")
-      const ctx = createMockContext({
-        sessionStatusResult: {
-          data: {
-            ses_1: { type: "running" },
-            ses_2: { type: "running" },
-            ses_3: { type: "running" },
-          },
-        },
-      })
-      const config = createTmuxConfig({
-        enabled: true,
-        layout: "main-vertical",
-        main_pane_size: 60,
-        main_pane_min_width: 80,
-        agent_pane_min_width: 40,
-      })
-
-      // when
-      const manager = new TmuxSessionManager(ctx, config, mockTmuxDeps)
-
-      // then
-      expect(manager).toBeDefined()
-    })
-
-    test("disabled when config.enabled=true but isInsideTmux=false", async () => {
+    test("disabled when config.enabled=true but isInsideTmux=false: a child session spawns no pane", async () => {
       // given
       mockIsInsideTmux.mockReturnValue(false)
       const { TmuxSessionManager } = await import("./manager")
-      const ctx = createMockContext({
-        sessionStatusResult: {
-          data: {
-            ses_once: { type: "running" },
-          },
-        },
-      })
+      const ctx = createMockContext()
       const config = createTmuxConfig({
         enabled: true,
         layout: "main-vertical",
@@ -360,32 +326,15 @@ describe("TmuxSessionManager", () => {
         main_pane_min_width: 80,
         agent_pane_min_width: 40,
       })
+      const manager = new TmuxSessionManager(ctx, config, mockTmuxDeps)
+      const event = createSessionCreatedEvent("ses_child", "ses_parent", "Background: Test Task")
 
       // when
-      const manager = new TmuxSessionManager(ctx, config, mockTmuxDeps)
+      await manager.onSessionCreated(event)
 
       // then
-      expect(manager).toBeDefined()
-    })
-
-    test("disabled when config.enabled=false", async () => {
-      // given
-      mockIsInsideTmux.mockReturnValue(true)
-      const { TmuxSessionManager } = await import("./manager")
-      const ctx = createMockContext()
-      const config = createTmuxConfig({
-        enabled: false,
-        layout: "main-vertical",
-        main_pane_size: 60,
-        main_pane_min_width: 80,
-        agent_pane_min_width: 40,
-      })
-
-      // when
-      const manager = new TmuxSessionManager(ctx, config, mockTmuxDeps)
-
-      // then
-      expect(manager).toBeDefined()
+      expect(mockQueryWindowState).toHaveBeenCalledTimes(0)
+      expect(mockExecuteActions).toHaveBeenCalledTimes(0)
     })
 
     test("falls back to default port when serverUrl has port 0", async () => {

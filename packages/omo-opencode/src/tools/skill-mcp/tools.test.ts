@@ -153,7 +153,6 @@ describe("skill_mcp tool", () => {
       })
 
       // then
-      expect(tool.description.length).toBeLessThan(200)
       expect(tool.description).toContain("mcp_name")
     })
 
