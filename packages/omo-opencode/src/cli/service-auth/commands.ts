@@ -5,7 +5,11 @@ import { isClosedBareLogin, isClosedDeviceLogin, withClosedDeviceLoginOptions } 
 import { openSignInBrowser } from "@oh-my-opencode/account-core/browser"
 import { deviceName, devicePlatform } from "@oh-my-opencode/account-core/device-name"
 import { advertisesMachineIdentity, readMachineDigest } from "@oh-my-opencode/account-core/machine-digest"
-import { createCredentialStore, CredentialStoreError, INTERACTIVE_READ_WAIT } from "@oh-my-opencode/account-core/keystore"
+import {
+  createCredentialStore,
+  CredentialStoreError,
+  INTERACTIVE_READ_WAIT,
+} from "@oh-my-opencode/account-core/keystore"
 import { beginLogin } from "@oh-my-opencode/account-core/login-prelude"
 import { signInByRoute } from "@oh-my-opencode/account-core/login-routes"
 import { type ChooseDevice, type ListedDevice, serviceOrigin, SignInError } from "@oh-my-opencode/account-core/protocol"

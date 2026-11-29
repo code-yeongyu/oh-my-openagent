@@ -1,4 +1,32 @@
 {
+  "packages/account-core/src/credential-lock-held.test.ts": {
+    "timeout": [
+      40000
+    ]
+  },
+  "packages/account-core/src/credential-lock-torn.test.ts": {
+    "timeout": [
+      20000
+    ]
+  },
+  "packages/account-core/src/refresh-process.test.ts": {
+    "timeout": [
+      30000,
+      30000,
+      10000
+    ]
+  },
+  "packages/account-core/src/session-machine-reconcile.test.ts": {
+    "timeout": [
+      10000,
+      10000
+    ]
+  },
+  "packages/account-core/src/versioned-keystore.test.ts": {
+    "timeout": [
+      8000
+    ]
+  },
   "packages/ast-grep-mcp/src/sg-runner.test.ts": {
     "timeout": [
       4000,
@@ -915,39 +943,11 @@
       15000
     ]
   },
-  "packages/omo-opencode/src/cli/service-auth/credential-lock-held.test.ts": {
-    "timeout": [
-      40000
-    ]
-  },
-  "packages/omo-opencode/src/cli/service-auth/credential-lock-torn.test.ts": {
-    "timeout": [
-      20000
-    ]
-  },
   "packages/omo-opencode/src/cli/service-auth/logout-outcomes.test.ts": {
     "timeout": [
       15000,
       15000,
       15000
-    ]
-  },
-  "packages/omo-opencode/src/cli/service-auth/refresh-process.test.ts": {
-    "timeout": [
-      30000,
-      30000,
-      10000
-    ]
-  },
-  "packages/omo-opencode/src/cli/service-auth/session-machine-reconcile.test.ts": {
-    "timeout": [
-      10000,
-      10000
-    ]
-  },
-  "packages/omo-opencode/src/cli/service-auth/versioned-keystore.test.ts": {
-    "timeout": [
-      8000
     ]
   },
   "packages/omo-opencode/src/cli/worktree-sweep/worktree-sweep.test.ts": {
