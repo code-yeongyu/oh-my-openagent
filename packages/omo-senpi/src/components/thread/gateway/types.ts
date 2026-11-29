@@ -87,6 +87,8 @@ export type DeliveryEnvelope = {
   readonly hop: number
   readonly delivery_id: string
   readonly authority?: DeliveryAuthority
+  /** A sub-session notice (#15221 row 25): the delivery id of the outside send it reports, rendered as `notice=` in the header. */
+  readonly notice?: string
 }
 
 /** JSON written before provenance was recorded remains readable, never attributed to the receiver. */
@@ -201,6 +203,7 @@ export type EnqueueRequest = {
   /** The highest hop an input of the sender's run arrived with from another device (no row here); the chain continues from it (K8). */
   readonly inbound_hop?: number
   readonly authority?: DeliveryAuthority
+  readonly notice?: string
   readonly claimed_root_id: string | null
   readonly origin: EnvelopeOrigin
   readonly actor: string
@@ -308,7 +311,7 @@ export type GatewayDeliveryDelivery =
  * lifts it). `device` is the account device it waits on; absent when this install has no device identity (#13014).
  */
 export type DeliveryWait =
-  | { readonly kind: "approval" | "hold" | "wake"; readonly device?: string }
+  | { readonly kind: "approval" | "hold" | "wake" | "host_identity_unproven"; readonly device?: string }
   | ({ readonly kind: "engine_turn_cap"; readonly device?: string } & EngineTurnCap)
 
 export type GatewayDeliverySuccess = {

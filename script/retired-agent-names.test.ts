@@ -92,9 +92,16 @@ async function scanSurface(surface: GovernedSurface): Promise<string[]> {
   return violations
 }
 
-function trackedFiles(): string[] {
-  const result = spawnSync("git", ["ls-files", "-z"], { cwd: REPO_ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
-  if (result.status !== 0) throw new Error(`git ls-files failed: ${result.stderr}`)
+// Tracked files whose working-tree text contains the marker. git searches the tree itself, so the case reads only the
+// few files that carry the marker instead of every tracked file (#15151).
+function trackedFilesWithMarker(): string[] {
+  const result = spawnSync("git", ["grep", "-l", "-z", "-F", "-e", ALLOWED_MARKER], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  })
+  // git grep exits 1 when nothing matches; any other non-zero status is a failure.
+  if (result.status !== 0 && result.status !== 1) throw new Error(`git grep failed: ${result.stderr}`)
   return result.stdout
     .split("\0")
     .filter((entry) => entry.length > 0)
@@ -117,11 +124,8 @@ describe("retired agent names gate", () => {
 
   test(`at most ${MAX_ALLOWED_MARKERS} lines repo-wide end with the retired-name-allowed marker`, async () => {
     const markerLines: string[] = []
-    for (const relativePath of trackedFiles()) {
-      const file = Bun.file(join(REPO_ROOT, relativePath))
-      if (!(await file.exists())) continue
-      const text = await file.text()
-      if (!text.includes(ALLOWED_MARKER)) continue
+    for (const relativePath of trackedFilesWithMarker()) {
+      const text = await Bun.file(join(REPO_ROOT, relativePath)).text()
       text.split(/\r?\n/).forEach((line, index) => {
         if (ALLOWED_MARKER_LINE_END.test(line)) markerLines.push(`${relativePath}:${index + 1}`)
       })
