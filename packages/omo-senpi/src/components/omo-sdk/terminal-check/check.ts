@@ -145,7 +145,13 @@ export async function classifyTerminal(ports: TerminalPorts, hosts: TerminalHost
   const unlisted = readable.filter((holder) => !hosts.admitted.some((rule) => matches(rule, holder.executable, true)))
   if (unlisted.length > 0) {
     const classes = unlisted.map((holder) => holderClass(holder, hosts))
-    return refuse(3, "holder_unlisted", classes.includes("product_pane") ? "product_pane" : classes[0])
+    // One of our own panes is refused as such on every platform: it is never held for the shipped CLI.
+    if (classes.includes("product_pane")) return refuse(3, "holder_unlisted", "product_pane")
+    // The SDK owner's contract on #15597: while this platform has no listed host at all, no terminal there can be
+    // admitted, which is "not available on this platform yet", not "your terminal is not on the list".
+    const ruleKind = ports.identityPlatform === "linux" ? "linux_file" : "darwin_signature"
+    if (!hosts.admitted.some((rule) => rule.kind === ruleKind)) return refuse(3, "platform_unsupported")
+    return refuse(3, "holder_unlisted", classes[0])
   }
   const [host] = readable
   if (host === undefined) return refuse(3, "holder_unreadable")
