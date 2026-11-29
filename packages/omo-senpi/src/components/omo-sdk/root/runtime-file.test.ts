@@ -43,7 +43,9 @@ describe("a lazily loaded runtime file that is not a module object", () => {
         kind: "error",
         error: { code: "internal_error", details: { reason: RUNTIME_FILE_MISMATCH, file: "threads" } },
       })
-      expect(seen).toEqual(["Error: The thread runtime file does not match this root: its build stamp is not this root's."])
+      expect(seen).toEqual([
+        "Error: The thread runtime file does not match this root: its build stamp is not this root's.",
+      ])
       expect(checked).toEqual([])
     })
 
