@@ -61,10 +61,6 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["threads"],
     next_action: "End the chain; it is longer than the delivery chain limit.",
   },
-  count_changed: {
-    namespaces: ["sync"],
-    next_action: "Call sync.ownership.list again and show the person the new count in details.files before choosing.",
-  },
   credential_store_locked: {
     namespaces: ["account"],
     next_action: "Unlock the credential store, then retry.",

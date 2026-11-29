@@ -264,69 +264,6 @@
       "modules": []
     },
     {
-      "id": "sync.ownership.use",
-      "kind": "capability",
-      "sdk": "sync.ownership.use",
-      "today": "yes",
-      "slices": [
-        "A2b"
-      ],
-      "input": {
-        "properties": {
-          "repo": {
-            "type": "string",
-            "minLength": 1
-          },
-          "files": {
-            "type": "integer",
-            "minimum": 0
-          }
-        },
-        "required": [
-          "files"
-        ]
-      },
-      "cli": [
-        {
-          "edition": "native",
-          "via": "launcher",
-          "route": [
-            "sync",
-            "ownership",
-            "use"
-          ],
-          "flags": {
-            "--repo": "repo"
-          },
-          "positionals": {},
-          "values": []
-        }
-      ],
-      "tool": [],
-      "planned": {},
-      "omitted": {
-        "tool": "Tool omitted: uploads memory across an account boundary, a choice only a person makes"
-      },
-      "projection": {},
-      "scenarios": {
-        "effect": [
-          "sync.ownership.use/records-the-confirmed-count",
-          "sync.ownership.use/records-the-named-memory"
-        ],
-        "refusal": [
-          "sync.ownership.use/several-wait-no-repo",
-          "sync.ownership.use/count-changed",
-          "sync.ownership.use/agent-session-refused-before-reading",
-          "sync.ownership.use/missing-files",
-          "sync.ownership.use/ownership-use-refuses-connector",
-          "sync.ownership.use/ownership-use-refuses-session",
-          "sync.ownership.use/ownership-use-refuses-service",
-          "sync.ownership.use/no-terminal-refused-before-reading"
-        ]
-      },
-      "modules": []
-    },
-    {
       "id": "sync.recover",
       "kind": "capability",
       "sdk": "sync.recover",
@@ -585,21 +522,6 @@
         "none",
         "yes",
         "Tool omitted: a person's choice about this device's memory",
-        "A2b"
-      ]
-    },
-    {
-      "table": "6.6",
-      "position": 9,
-      "ids": [
-        "sync.ownership.use"
-      ],
-      "cells": [
-        "`sync.ownership.use({ repo?, files })`, with the file count the person was shown",
-        "`omo sync ownership use [--repo]`",
-        "none",
-        "yes",
-        "Tool omitted: uploads memory across an account boundary, a choice only a person makes",
         "A2b"
       ]
     }

@@ -142,8 +142,6 @@ export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
       return { kind: "no_engine" }
     },
     ownership: ownership(recorder, join(home, ".omo", "memory")),
-    env: (recorder.given("process")["env"] ?? {}) as Record<string, string>,
     cwd: home,
-    terminalAvailable: () => recorder.given("process")["terminal"] !== false,
   }
 }

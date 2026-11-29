@@ -58,7 +58,3 @@ const OwnershipRepo = Type.Optional(
 )
 export const SyncOwnershipList = Type.Object({ repo: OwnershipRepo })
 export const SyncOwnershipSetAside = Type.Object({ repo: OwnershipRepo })
-export const SyncOwnershipUse = Type.Object({
-  repo: OwnershipRepo,
-  files: Type.Integer({ minimum: 0, description: "The file count sync.ownership.list showed the person." }),
-})

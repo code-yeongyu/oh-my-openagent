@@ -32,12 +32,7 @@ const decision = async (repo: string): Promise<unknown> =>
 
 function rootOver(
   memory: Memory,
-  options: {
-    readonly principal?: OmoPrincipal
-    readonly env?: Record<string, string>
-    readonly signedOut?: boolean
-    readonly terminal?: boolean
-  } = {},
+  options: { readonly principal?: OmoPrincipal; readonly signedOut?: boolean } = {},
 ) {
   const context: SyncContext = {
     account: "acct",
@@ -58,9 +53,7 @@ function rootOver(
     },
     engineStatus: unused,
     ownership: deviceOwnership(memory.root),
-    env: options.env ?? {},
     cwd: memory.root,
-    terminalAvailable: () => options.terminal ?? true,
   }
   return assembleOmoSdk(
     {
@@ -167,56 +160,6 @@ describe("sync.ownership.setAside", () => {
   })
 })
 
-describe("sync.ownership.use", () => {
-  test("#given one memory waits with the count the person was shown #when use runs #then the decision is recorded with that count", async () => {
-    const memory = await memoryWith({ a: { account: "acct", files: 3 } })
-    expect(await rootOver(memory).sync.ownership.use({ files: 3 })).toEqual({
-      kind: "ok",
-      value: { recorded: "use", repo: memory.repo("a") },
-    })
-    expect(await decision(memory.repo("a"))).toEqual({ account: "acct", decision: "use", files: 3 })
-  })
-
-  test("#given the count moved since it was shown #when use runs #then it answers count_changed with the new count and records nothing", async () => {
-    const memory = await memoryWith({ a: { account: "acct", files: 4 } })
-    expect(await rootOver(memory).sync.ownership.use({ files: 3 })).toMatchObject({
-      kind: "error",
-      error: { code: "count_changed", details: { files: 4 } },
-    })
-    expect(await decision(memory.repo("a"))).toBeNull()
-  })
-
-  test("#given an agent session marker in the environment #when use runs #then it is refused before any memory is read and nothing is recorded", async () => {
-    const memory = await memoryWith({ a: { account: "acct", files: 3 } })
-    const answer = await rootOver(memory, { env: { PI_CODING_AGENT: "true" } }).sync.ownership.use({ files: 3 })
-    expect(answer).toMatchObject({ kind: "error", error: { code: "sender_not_allowed", details: { reason: "agent_session" } } })
-    expect(await decision(memory.repo("a"))).toBeNull()
-  })
-
-  test("#given a process with no controlling terminal #when use runs #then it is refused before any memory is read and nothing is recorded", async () => {
-    const memory = await memoryWith({ a: { account: "acct", files: 3 } })
-    expect(await rootOver(memory, { terminal: false }).sync.ownership.use({ files: 3 })).toMatchObject({
-      kind: "error",
-      error: { code: "sender_not_allowed", details: { reason: "no_terminal" } },
-    })
-    expect(await decision(memory.repo("a"))).toBeNull()
-  })
-
-  for (const principal of [
-    { kind: "session", session_id: "s-1" },
-    { kind: "connector", binding: "b-1" },
-    { kind: "service" },
-  ] as const)
-    test(`#given a ${principal.kind} root #when use runs #then the boundary refuses it and records nothing`, async () => {
-      const memory = await memoryWith({ a: { account: "acct", files: 3 } })
-      expect(await rootOver(memory, { principal }).sync.ownership.use({ files: 3 })).toMatchObject({
-        kind: "error",
-        error: { code: "sender_not_allowed" },
-      })
-      expect(await decision(memory.repo("a"))).toBeNull()
-    })
-})
-
 describe("a named repo is only ever one of this device's memory repositories", () => {
   async function forged(account = "acct"): Promise<string> {
     const outside = join(await temporaryHome(), "forged")
@@ -225,13 +168,12 @@ describe("a named repo is only ever one of this device's memory repositories", (
     return outside
   }
 
-  test("#given a directory outside the memory root with a notice naming this account #when setAside, use and list name it #then each answers not_found and nothing is written there", async () => {
+  test("#given a directory outside the memory root with a notice naming this account #when setAside and list name it #then each answers not_found and nothing is written there", async () => {
     const memory = await memoryWith({ a: { account: "acct", files: 3 } })
     const outside = await forged()
     const root = rootOver(memory)
     for (const answer of [
       await root.sync.ownership.setAside({ repo: outside }),
-      await root.sync.ownership.use({ repo: outside, files: 3 }),
       await root.sync.ownership.list({ repo: outside }),
     ])
       expect(answer).toMatchObject({ kind: "error", error: { code: "not_found" } })

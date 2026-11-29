@@ -73,4 +73,4 @@ export type PinRetired = { readonly retired: true }
 /** The memory repositories whose engine waits for the signed-in account's choice, with the files a use would upload. */
 export type OwnershipWaiting = { readonly waiting: readonly { readonly repo: string; readonly files: number }[] }
 
-export type OwnershipRecorded = { readonly recorded: "use" | "set_aside"; readonly repo: string }
+export type OwnershipRecorded = { readonly recorded: "set_aside"; readonly repo: string }

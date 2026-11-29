@@ -64,7 +64,6 @@ export const ROOT_CALL_ANSWERS: { readonly [K in RootCallKey]: (typeof ROOT_CALL
   "sync.retirePin": "value",
   "sync.ownership.list": "value",
   "sync.ownership.setAside": "value",
-  "sync.ownership.use": "value",
   "config.status": "value",
   "config.migrate": "value",
   "config.modelCapabilities.refresh": "value",

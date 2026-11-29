@@ -58,7 +58,6 @@ async function ownership(
       return options.confirm ?? false
     },
     interactive: options.interactive ?? true,
-    terminalAvailable: () => options.interactive ?? true,
     env: {},
     ownership: deviceOwnership(root),
   })
@@ -72,31 +71,6 @@ describe("omo sync ownership", () => {
     const { out, exit } = await ownership([], memory.root)
     expect(exit).toBe(0)
     expect(out).toEqual([`${memory.repo("a")}: 3 memory files wait for a choice for the signed-in account`])
-  })
-
-  test("use asks with the listed count and records nothing on a no", async () => {
-    const memory = await memoryWith({ a: 3 })
-    const { asked, err, exit } = await ownership(["use"], memory.root, { confirm: false })
-    expect(asked).toEqual([`Upload 3 memory files from ${memory.repo("a")} to your account?`])
-    expect(err).toEqual(["Nothing was recorded; this memory stays on this device and nothing is uploaded."])
-    expect(exit).toBe(1)
-    expect(await decision(memory.repo("a"))).toBeNull()
-  })
-
-  test("use records the confirmed count on a yes", async () => {
-    const memory = await memoryWith({ a: 3 })
-    const { out, exit } = await ownership(["use"], memory.root, { confirm: true })
-    expect(exit).toBe(0)
-    expect(out).toEqual(["Recorded. Memory sync uploads this memory to your account at its next run."])
-    expect(await decision(memory.repo("a"))).toEqual({ account: "acct", decision: "use", files: 3 })
-  })
-
-  test("use without an interactive terminal is refused before anything is listed or asked", async () => {
-    const memory = await memoryWith({ a: 3 })
-    const { asked, exit } = await ownership(["use"], memory.root, { interactive: false })
-    expect(exit).toBe(2)
-    expect(asked).toEqual([])
-    expect(await decision(memory.repo("a"))).toBeNull()
   })
 
   test("set-aside with two memories waiting names both and records nothing", async () => {

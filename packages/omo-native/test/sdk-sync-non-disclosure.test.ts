@@ -128,8 +128,6 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
             repoAt: async (path) => (fault === "ownership" ? thrown() : path),
             decide: async () => (fault === "ownership" ? thrown() : { kind: "other_account", account: "acct-other" }),
           },
-          terminalAvailable: () => true,
-          env: {},
           cwd: "/work",
         }
         const root = assembleOmoSdk(
@@ -142,7 +140,6 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
           await root.sync.ownership.list({}),
           await root.sync.ownership.list({ repo: "/memory/agents/a/repo" }),
           await root.sync.ownership.setAside({}),
-          await root.sync.ownership.use({ files: 2 }),
         ]
         const surfaces = [...answers, ...written, ...(await filesUnder(context.pinDir))]
         expect(surfaces.filter((surface) => JSON.stringify(surface).includes(CANARY))).toEqual([])

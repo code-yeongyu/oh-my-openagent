@@ -18,7 +18,6 @@ import {
   type Undecided,
 } from "../memory-core/src/sync/engine/ownership-decision.ts"
 import { type SyncContext, signedInSyncContext } from "./sync-context"
-import { agentMarkerSet, controllingTerminalAvailable } from "./sync-phrase-tty"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
 
 // The sync namespace of the omo SDK root (first-party design 6.6, slice A2b): one body per call, which `omo sync`
@@ -43,12 +42,8 @@ export interface SyncCorePorts {
   readonly context: () => Promise<SyncContext>
   readonly engineStatus: () => Promise<EngineSyncRead>
   readonly ownership: OwnershipPort
-  /** The root's environment, read for the agent-session markers before a "use" reads anything. */
-  readonly env: Readonly<Record<string, string | undefined>>
   /** The root's working directory, against which a relative repo resolves. */
   readonly cwd: string
-  /** Whether this process has a controlling terminal a person can be at (security design 5.1). */
-  readonly terminalAvailable: () => boolean
 }
 
 export const memoryRepoAt = async (memoryRoot: string, path: string): Promise<string | null> => {
@@ -236,10 +231,10 @@ async function target(
   return { repo: only.repo }
 }
 
-function recorded(result: DecideResult, choice: OwnershipChoice, repo: string): Answer<{ readonly recorded: OwnershipChoice; readonly repo: string }> {
+function recorded(result: DecideResult, repo: string): Answer<{ readonly recorded: "set_aside"; readonly repo: string }> {
   switch (result.kind) {
     case "recorded":
-      return ok({ recorded: choice, repo })
+      return ok({ recorded: "set_aside" as const, repo })
     case "not_undecided":
       return fail("not_found", "This memory is not waiting for this choice. Nothing was recorded.")
     case "other_account":
@@ -247,33 +242,29 @@ function recorded(result: DecideResult, choice: OwnershipChoice, repo: string): 
         account: result.account,
       })
     case "changed":
-      return fail("count_changed", `The memory changed since it was counted (now ${result.files} files). Nothing was recorded.`, {
-        files: result.files,
-      })
+      return fail("not_found", "This memory is not waiting for this choice. Nothing was recorded.")
   }
 }
 
-async function decided(
+async function setAside(
   ports: SyncCorePorts,
   signal: AbortSignal | undefined,
   repo: string | undefined,
-  choice: OwnershipChoice,
-  files: number,
-): Promise<Answer<{ readonly recorded: OwnershipChoice; readonly repo: string }>> {
+): Promise<Answer<{ readonly recorded: "set_aside"; readonly repo: string }>> {
   const context = await answered(signal, async () => ok(await ports.context()))
   if (context.kind === "error") return context
   if (signal?.aborted === true) return stopped(signal)
   try {
     const chosen = await target(ports, context.value.account, repo)
     if ("kind" in chosen) return chosen
-    return recorded(await ports.ownership.decide(chosen.repo, context.value.account, choice, files), choice, chosen.repo)
+    return recorded(await ports.ownership.decide(chosen.repo, context.value.account, "set_aside", 0), chosen.repo)
   } catch (error) {
     return failure(error, undefined)
   }
 }
 
 export type SyncCore = Required<
-  Pick<NamespaceCore<"sync">, "status" | "disable" | "ownership.list" | "ownership.setAside" | "ownership.use">
+  Pick<NamespaceCore<"sync">, "status" | "disable" | "ownership.list" | "ownership.setAside">
 >
 
 export function createSyncCore(ports: SyncCorePorts): SyncCore {
@@ -316,21 +307,7 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
         return ok({ waiting: named === null ? [] : candidatesOf([named]) })
       })
     },
-    "ownership.setAside": (input, options) => decided(ports, waitSignal(options), input?.repo, "set_aside", 0),
-    "ownership.use": async ({ repo, files }, options) => {
-      // Using this memory uploads it across an account boundary: only a person at this device's terminal chooses it, so an
-      // agent session and a process with no controlling terminal are refused before anything is read (security design 4.2,
-      // the person-only line of sync.ownership.use, and 5.1).
-      if (agentMarkerSet(ports.env))
-        return fail("sender_not_allowed", "Using this memory with your account uploads it there, so only you can choose it.", {
-          reason: "agent_session",
-        })
-      if (!ports.terminalAvailable())
-        return fail("sender_not_allowed", "Using this memory with your account needs you at this device's terminal.", {
-          reason: "no_terminal",
-        })
-      return decided(ports, waitSignal(options), repo, "use", files)
-    },
+    "ownership.setAside": (input, options) => setAside(ports, waitSignal(options), input?.repo),
   }
 }
 
@@ -339,7 +316,5 @@ export const deviceSyncCore = (root: CoreContext): SyncCore =>
     context: () => signedInSyncContext({ env: { ...root.env }, cwd: root.cwd }),
     engineStatus: () => readEngineSyncStatus(root.env),
     ownership: deviceOwnership(resolveMemoryRoot({ ...root.env }, root.cwd)),
-    env: root.env,
     cwd: root.cwd,
-    terminalAvailable: controllingTerminalAvailable,
   })

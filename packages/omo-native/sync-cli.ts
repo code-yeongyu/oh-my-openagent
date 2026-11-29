@@ -25,7 +25,7 @@ import {
 import { readEngineSyncStatus, type EngineSyncRead } from "./sync-engine-status"
 import { recover, recoverRefused } from "./sync-recover-cli"
 import { syncStatusLines } from "./sync-status-cli"
-import { listOwnership, setAsideOwnership, useOwnership } from "./sync-ownership-cli"
+import { listOwnership, setAsideOwnership } from "./sync-ownership-cli"
 import { resolveMemoryRoot } from "../memory-core/src/identity/layout.ts"
 import { createSyncCore, deviceOwnership, type OwnershipPort, type SyncCorePorts } from "./sdk-sync-core"
 
@@ -190,9 +190,7 @@ const syncCore = (dependencies: SyncCommandDependencies) => {
     context: dependencies.context,
     engineStatus: dependencies.engineStatus ?? (() => readEngineSyncStatus(dependencies.env)),
     ownership: dependencies.ownership ?? deviceOwnership(resolveMemoryRoot({ ...env }, process.cwd())),
-    env,
     cwd: process.cwd(),
-    terminalAvailable: dependencies.terminalAvailable ?? controllingTerminalAvailable,
   }
   return createSyncCore(ports)
 }
@@ -271,18 +269,6 @@ export function configureSyncCommands(
     .description("Choose what happens to memory sync cannot place in an account")
     .action(async () => {
       process.exitCode = await listOwnership(dependencies, syncCore(dependencies))
-    })
-  ownership
-    .command("use")
-    .description("Upload that memory to the signed-in account (asks first)")
-    .option("--repo <path>", "the memory repository, when more than one waits")
-    .action(async (options: { readonly repo?: string }) => {
-      if (!dependencies.interactive) {
-        dependencies.error("Using this memory with your account needs an interactive terminal, so you can confirm it.")
-        process.exitCode = EXIT_UNSUPPORTED_HERE
-        return
-      }
-      process.exitCode = await useOwnership(dependencies, syncCore(dependencies), options.repo)
     })
   ownership
     .command("set-aside")

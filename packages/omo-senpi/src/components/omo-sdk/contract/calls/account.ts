@@ -32,5 +32,4 @@ export const ACCOUNT_CALLS = {
   "sync.retirePin": valueCall<result.PinRetired>()(input.SyncRetirePin),
   "sync.ownership.list": valueCall<result.OwnershipWaiting>()(input.SyncOwnershipList),
   "sync.ownership.setAside": valueCall<result.OwnershipRecorded>()(input.SyncOwnershipSetAside),
-  "sync.ownership.use": valueCall<result.OwnershipRecorded>()(input.SyncOwnershipUse),
 } as const
