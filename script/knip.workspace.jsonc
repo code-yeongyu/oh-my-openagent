@@ -213,6 +213,11 @@
         "script/release-version.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/review-claim-gate.mjs",
+        // #15559: loaded only by path, by script/sdk-parity/conformance-run.ts's import of every module under runs/ (the
+        // other namespaces' runs are also imported by fakes/setup.test.ts, whose run count is P1b's own)
+        "script/sdk-parity/fakes/sync.ts",
+        // #15559: as above, the sync run that conformance-run.ts loads by path
+        "script/sdk-parity/runs/sync.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/update-frontend-upstreams.mjs",
         // type declarations for script/verify-openagent-wrapper.mjs, which publish.yml runs by path and only a test imports
