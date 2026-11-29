@@ -114,4 +114,4 @@ export function getPluginInfo(): PluginInfo {
   }
 }
 
-export { detectConfigPath, findPluginEntry }
+export { findPluginEntry }

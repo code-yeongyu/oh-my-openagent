@@ -3,6 +3,7 @@ import { failure } from "../access"
 import { ok, type OmoResult, refused } from "../result"
 import { type EditOptions, type EditReceipt, type EditResult, editConfig } from "./edit"
 import { type EngineLocation, installedEngineVersion } from "./engine"
+import { type ConfigFiles, NODE_CONFIG_FILES } from "./files"
 import { type ConfigExplanation, explainConfig } from "./explain"
 import { type ModelSwaps, readModelSwaps, sessionFileFor } from "./model-swaps"
 import { type CheckOptions, checkPolicy, type PolicyCheck } from "./policy"
@@ -13,6 +14,7 @@ export type { EditFile, EditOptions, EditReceipt, EditResult } from "./edit"
 export type { RevertResult } from "./revert"
 
 export type { ConfigExplanation, ConfigScope, ExplainedLayer, ExplainedValue } from "./explain"
+export type { ConfigFiles } from "./files"
 export type { ModelSwap, ModelSwaps } from "./model-swaps"
 export type { CheckOptions, ConfigEdit, PolicyCheck } from "./policy"
 export type { PolicyFinding, PolicyRule } from "./policy-rules"
@@ -25,6 +27,8 @@ export type ConfigPorts = {
   readonly currentSession?: () => string | undefined
   /** Whether the desktop app launched this engine, whose global engine settings are then the app's own store. */
   readonly desktopLaunch?: () => boolean
+  /** The config core's file reads; absent, this process's file system. */
+  readonly configFiles?: ConfigFiles
 }
 
 export type ConfigContext = EngineLocation & {
@@ -73,6 +77,7 @@ export function createConfigApi(options: {
   const context: ConfigContext = {
     cwd: options.cwd,
     env,
+    files: options.ports?.configFiles ?? NODE_CONFIG_FILES,
     engineVersion: options.ports?.engineVersion ?? installedEngineVersion,
     currentSession:
       options.ports?.currentSession ??
@@ -92,7 +97,7 @@ export function createConfigApi(options: {
               "no session record was found",
               "pass { session } as a session file path or id, or run inside a session",
             )
-          : ok(readModelSwaps(file))
+          : ok(readModelSwaps(file, context.files))
       }),
     edit: (editOptions) => guarded(() => editConfig(context, editOptions)),
     revert: (revertOptions) => guarded(() => revertConfig(context, revertOptions?.receipt)),

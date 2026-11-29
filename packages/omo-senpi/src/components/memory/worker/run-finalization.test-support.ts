@@ -123,6 +123,21 @@ export async function finalizationFixture(integrate = true, dream?: TargetedDrea
   return { root, identity, repo, journal, store, worktree, runDir, ledger, validation }
 }
 
+/** A real run starts after its reservation; reconciliation skips an older ledger as a retired generation. */
+export async function startLedgerAfterReservation(item: Awaited<ReturnType<typeof finalizationFixture>>) {
+  const ledger: ReservationRunLedger = { ...item.ledger, startedAt: new Date().toISOString() }
+  await writeRunJsonAtomic(join(item.runDir, "ledger.json"), ledger)
+  return { ...item, ledger }
+}
+
+export async function branchExists(repoDir: string, branch: string): Promise<boolean> {
+  const ref = await createNodeGitExec().run(["show-ref", "--verify", `refs/heads/${branch}`], {
+    cwd: repoDir,
+    timeoutMs: 30_000,
+  })
+  return ref.code === 0
+}
+
 export async function runReceiptCount(repoDir: string): Promise<number> {
   const log = await createNodeGitExec().run(["log", "--format=%B%x00"], { cwd: repoDir, timeoutMs: 30_000 })
   return log.stdout.split("\0").filter((body) => body.includes("Omo-Run: run-1")).length

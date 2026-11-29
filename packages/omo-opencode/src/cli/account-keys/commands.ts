@@ -3,7 +3,7 @@ import type { DeviceKeyring } from "@oh-my-opencode/memory-core/keyring"
 import { initializeDeviceKeyring, loadDeviceKeyring } from "./keyring"
 import { createOsKeyStore, type KeyStore } from "./keystore"
 
-export const ACCOUNT_KEYS_RECORD_NAME = "device-keys-v1"
+const ACCOUNT_KEYS_RECORD_NAME = "device-keys-v1"
 
 export interface AccountKeysDependencies {
   readonly store: () => KeyStore
@@ -56,11 +56,4 @@ export function configureAccountKeysCommands(
         return describe(keyring)
       }),
     )
-}
-
-export async function runAccountKeysCommand(args: readonly string[]): Promise<void> {
-  const { Command: Program } = await import("commander")
-  const program = new Program("omo")
-  configureAccountKeysCommands(program)
-  await program.parseAsync([...args], { from: "user" })
 }

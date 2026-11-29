@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "rows": {
+    "account.devices": "P1b",
+    "config.check": "config file-system port",
+    "config.explain": "config file-system port",
+    "config.modelSwaps": "config file-system port"
+  }
+}

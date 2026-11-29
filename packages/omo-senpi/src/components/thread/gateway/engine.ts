@@ -47,6 +47,8 @@ export type GatewayDeliverRequest = {
   readonly inbound_hop?: number
   /** Set only by thread_create's first prompt to the thread it made (#14045). */
   readonly authority?: DeliveryAuthority
+  /** Set only by a sub-session notice (#15221 row 25). */
+  readonly notice?: string
 }
 
 export type GatewayEngine = {
@@ -198,6 +200,7 @@ export function createGatewayEngine(options: GatewayEngineOptions): GatewayEngin
       cause_delivery_id: facts.cause,
       ...(request.inbound_hop === undefined ? {} : { inbound_hop: request.inbound_hop }),
       ...(request.authority === undefined ? {} : { authority: request.authority }),
+      ...(request.notice === undefined ? {} : { notice: request.notice }),
       claimed_root_id: request.root_id ?? null,
       origin: facts.origin(deliveryId),
       actor: facts.actor,

@@ -3233,7 +3233,7 @@
   "tables": [
     {
       "table": "6.7",
-      "position": 5,
+      "position": 6,
       "ids": [
         "engine.trust.ensure"
       ],

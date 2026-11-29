@@ -170,7 +170,7 @@ function diagnosticsOf(context: ConfigContext, target: EditTarget, content: stri
     cwd: context.cwd,
     env: context.env,
     harness: "senpi",
-    fileSystem: overlayFileSystem(new Map([[target.path, content]])),
+    fileSystem: overlayFileSystem(new Map([[target.path, content]]), context.files),
   })
   return loaded.diagnostics.filter((diagnostic) => diagnostic.path === target.path)
 }

@@ -11,6 +11,17 @@ const Policy = Type.Optional(Type.Union([Type.Literal("upgrade"), Type.Literal("
 const Count = Type.Integer({ minimum: 1 })
 
 export const ConfigStatus = None
+export const ConfigExplain = Type.Object({ path: Type.String({ minLength: 1 }) })
+const ConfigEdit = Type.Object({
+  path: Type.Union([Type.String({ minLength: 1 }), Type.Array(Type.String({ minLength: 1 }), { minItems: 1 })]),
+  value: Type.Unknown(),
+  scope: Type.Optional(Type.Union([Type.Literal("user"), Type.Literal("project")])),
+})
+export const ConfigCheck = Type.Object({
+  edits: Type.Optional(Type.Array(ConfigEdit)),
+  session: Type.Optional(Type.String({ minLength: 1 })),
+})
+export const ConfigModelSwaps = Type.Object({ session: Type.Optional(Type.String({ minLength: 1 })) })
 export const ConfigMigrate = Type.Object({ dry_run: Type.Optional(Type.Boolean()) })
 export const ConfigModelCapabilitiesRefresh = Type.Object({
   directory: Type.Optional(Path),

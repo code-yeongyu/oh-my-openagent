@@ -70,7 +70,7 @@ function explainRouting(
   allowed: Extract<AllowedPath, { kind: "routing" }>,
 ): OmoResult<ConfigExplanation> {
   const segments = segmentsOf(allowed)
-  const loaded = loadSenpiOmoConfig({ cwd: context.cwd, env: context.env })
+  const loaded = loadSenpiOmoConfig({ cwd: context.cwd, env: context.env, fileSystem: context.files })
   const rawValues = loaded.layers.map((layer) => ({ layer, value: valueAt(layer.config, segments) }))
   const winner = rawValues.findLast((entry) => entry.value !== undefined)
   const value = winner?.value ?? valueAt(loaded.config, segments)

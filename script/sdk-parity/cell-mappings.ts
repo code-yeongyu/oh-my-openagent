@@ -45,7 +45,7 @@ const CELL_ABBREVIATIONS: Readonly<Record<string, { readonly flags: readonly str
 // Flags a cell names only as a usage refusal (`omo update --all` is refused, `--force` alone is refused): not mappings.
 const CELL_REFUSALS: Readonly<Record<string, readonly string[]>> = {
   "6.8#4": ["--all"],
-  "6.7#15": ["--all", "--force"],
+  "6.7#16": ["--all", "--force"],
 }
 
 const SIGNATURE_FIELDS = /`[a-zA-Z.]+\(\{([^`]*)\}\)/g
