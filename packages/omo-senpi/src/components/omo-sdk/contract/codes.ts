@@ -241,7 +241,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Read details for the account service's reason.",
   },
   service_unreachable: {
-    namespaces: ["account", "install"],
+    namespaces: ["account", "install", "sync"],
     next_action: "Check the network, then retry.",
   },
   session_ended: {

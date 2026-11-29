@@ -1,6 +1,6 @@
 import { createInterface } from "node:readline/promises"
 
-import { type CeremonyClock, disableSync, enableSync, joinAccount } from "../memory-core/src/sync/account/index.ts"
+import { type CeremonyClock, enableSync, joinAccount } from "../memory-core/src/sync/account/index.ts"
 import { createPhraseGenesisBridge } from "../memory-core/src/sync/genesis/phrase-bridge.ts"
 import { type PhraseGate, readServiceFloor } from "../memory-core/src/sync/genesis/phrase-gate.ts"
 import {
@@ -24,7 +24,8 @@ import {
 } from "./sync-creation-guidance"
 import { readEngineSyncStatus, type EngineSyncRead } from "./sync-engine-status"
 import { recover, recoverRefused } from "./sync-recover-cli"
-import { collectSyncStatus, syncStatusLines } from "./sync-status-cli"
+import { syncStatusLines } from "./sync-status-cli"
+import { createSyncCore, type SyncCorePorts } from "./sdk-sync-core"
 
 export const EXIT_UNSUPPORTED_HERE = 2
 
@@ -179,18 +180,28 @@ async function enable(dependencies: SyncCommandDependencies, context: SyncContex
   }
 }
 
-/** Turns sync off on this device only (#14093): its switch on the service, then the local one; memory stays. */
-async function disable(dependencies: SyncCommandDependencies, context: SyncContext): Promise<number> {
-  const outcome = await disableSync(context)
-  if (outcome.kind === "refused") {
-    dependencies.error("The service did not turn memory sync off for this device. Run `omo sync disable` again.")
-    return 1
+const syncCore = (dependencies: SyncCommandDependencies) => {
+  const ports: SyncCorePorts = {
+    context: dependencies.context,
+    engineStatus: dependencies.engineStatus ?? (() => readEngineSyncStatus(dependencies.env)),
   }
-  dependencies.output(
-    "Memory sync is off for this device. Memory on this device stays as it is, and your other devices keep syncing.",
-  )
-  dependencies.output("Run `omo sync enable` to turn it on again.")
-  return 0
+  return createSyncCore(ports)
+}
+
+/** Renders one sync call's answer: a failure is its message on stderr and exit 1. */
+async function rendered<T>(
+  dependencies: SyncCommandDependencies,
+  answer: Promise<{ readonly kind: "ok"; readonly value: T } | { readonly kind: "error"; readonly error: { readonly message: string } }>,
+  render: (value: T) => void,
+): Promise<void> {
+  const result = await answer
+  if (result.kind === "error") {
+    dependencies.error(result.error.message)
+    process.exitCode = 1
+    return
+  }
+  render(result.value)
+  process.exitCode = 0
 }
 
 const defaultDependencies = (): SyncCommandDependencies => ({
@@ -224,20 +235,22 @@ export function configureSyncCommands(
   sync
     .command("disable")
     .description("Turn memory sync off for this device only; memory on this device stays")
-    .action(() => run(dependencies, (context) => disable(dependencies, context)))
+    .action(() =>
+      rendered(dependencies, syncCore(dependencies).disable({}), () => {
+        dependencies.output(
+          "Memory sync is off for this device. Memory on this device stays as it is, and your other devices keep syncing.",
+        )
+        dependencies.output("Run `omo sync enable` to turn it on again.")
+      }),
+    )
   sync
     .command("status")
     .description("Show this device's memory sync state, the account's devices and the running engine")
     .option("--json", "print one JSON object")
     .action((options: { readonly json?: boolean }) =>
-      run(dependencies, async (context) => {
-        const report = await collectSyncStatus(
-          context,
-          dependencies.engineStatus ?? (() => readEngineSyncStatus(dependencies.env)),
-        )
+      rendered(dependencies, syncCore(dependencies).status({}), (report) => {
         if (options.json === true) dependencies.output(JSON.stringify(report))
         else for (const line of syncStatusLines(report)) dependencies.output(line)
-        return 0
       }),
     )
   sync

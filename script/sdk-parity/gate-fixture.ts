@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { type Baseline, ORIGINAL_PATH } from "./baseline"
+import { type Baseline, ORIGINAL_PATH, UNRESOLVED_PATH } from "./baseline"
 import type { GateInput } from "./gate"
 import { outcomeProducers } from "./outcome-producers"
 import { allRows, loadDomainFiles, REPO_ROOT } from "./registry"
@@ -13,7 +13,7 @@ import type { DeclaredVersions } from "./version-mask"
 // threads.send, and two fixed heads, so each control changes exactly one input of gateReport. A control judges only the
 // rows it names, except the rows the tree really builds: every other row's scenario list starts empty and every row in
 // the original baseline starts unresolved, so a row another slice fills later never reaches a control's verdict. A row
-// built today (filled per scenario-fill-owners.json, not in the original baseline) keeps its real scenarios, and the
+// built today (filled per scenario-fill-owners.json, and absent from unresolved.json) keeps its real scenarios, and the
 // controls hand the gate its real run evidence (conformance-fixture.ts headEvidence), so they judge the tree that ships.
 
 const FILLED = new Set(
@@ -39,7 +39,12 @@ export const liveGolden = (id: string, versions: DeclaredVersions): Outcome => {
     golden.split("<OMO_VERSION>").join(versions.omo).split("<ENGINE_VERSION>").join(versions.engine),
   ) as Outcome
 }
-export const unresolved = JSON.parse(original) as Baseline
+const originalBaseline = JSON.parse(original) as Baseline
+const stillUnresolved = new Set((JSON.parse(text(UNRESOLVED_PATH)) as Baseline).entries.map((entry) => entry.id))
+export const unresolved: Baseline = {
+  ...originalBaseline,
+  entries: originalBaseline.entries.filter((entry) => !FILLED.has(entry.id) || stillUnresolved.has(entry.id)),
+}
 export const HEAD = "a".repeat(40)
 export const PRODUCERS = outcomeProducers(REPO_ROOT)
 export const EARLIER = "b".repeat(40)

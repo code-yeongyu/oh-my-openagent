@@ -1,3 +1,4 @@
+import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type { SurfaceExits } from "."
 
 /** `omo thread` (omo-native bin/lib/thread.js threadExitCode, THREAD_EXIT): 3 unavailable, 5 internal_error. */
@@ -145,6 +146,13 @@ const REMOTE: SurfaceExits = {
 }
 
 /** Each surface under the CLI entry strings of the rows whose verbs print through it (rows' cli route, space-joined). */
+/** `omo sync status|disable` (omo-native sync-cli.ts): a success exits 0 and every failure 1, with its message. */
+const SYNC: SurfaceExits = {
+  ok: 0,
+  refused: { exit: 1, codes: Object.keys(OMO_CODE_REGISTRY) },
+  rules: [],
+}
+
 export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "thread list": THREAD,
   "thread read": THREAD,
@@ -160,4 +168,6 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "remote sessions": REMOTE,
   "remote disable": REMOTE,
   "remote wake": REMOTE,
+  "sync status": SYNC,
+  "sync disable": SYNC,
 }

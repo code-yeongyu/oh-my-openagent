@@ -41,7 +41,7 @@ export type Enabled = { readonly enabled: boolean }
 
 type Section<T> = ({ readonly ok: true } & T) | { readonly ok: false; readonly reason: string }
 
-/** `omo sync status --json` (N/sync-status-cli.ts SyncStatusReport): ids, flags, times and counts, never key material. */
+/** `omo sync status --json` (N/sdk-sync-core.ts SyncStatusReport): ids, flags, times and counts, never key material. */
 export type SyncStatusReport = {
   readonly account: string
   readonly deviceId: string
