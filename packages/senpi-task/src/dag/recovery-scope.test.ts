@@ -7,7 +7,8 @@ import type { ListScope, ManagerStartSpec, TaskManager } from "../manager/types"
 import type { TaskRecord } from "../state"
 import { createDagManager, type DagRunRecordV1 } from "./manager"
 import { controlJournal } from "./node-control-context"
-import type { DagTaskOwner, OwnedStartResult } from "./owner"
+import { createDagRunReservations } from "./run-reservations"
+import type { DagTaskOwner, OwnedStartResult, DagTaskOwnerScope } from "./owner"
 import { createDagRecovery } from "./recovery"
 import { createDagFileStore, type DagFileStore } from "./store"
 import type { DagRunId } from "./types"
@@ -92,6 +93,15 @@ class SettledTasks implements TaskManager {
       (task) => task.owner?.runId === owner.runId && task.owner.nodeId === owner.nodeId,
     )
   }
+  findOwnedTasks(owner: DagTaskOwnerScope) {
+    this.touches.push(owner.runId ?? "*")
+    return [...this.tasks.values()].filter(
+      (task) =>
+        task.owner !== undefined &&
+        (owner.runId === undefined || task.owner.runId === owner.runId) &&
+        (owner.nodeId === undefined || task.owner.nodeId === owner.nodeId),
+    )
+  }
   async waitFor(id: string) {
     this.touches.push(id)
     const task = this.tasks.get(id)
@@ -156,7 +166,10 @@ describe("automatic recovery candidate scope", () => {
       const initialRecord = store.readCheckpoint<DagRunRecordV1>(runId)
       if (initialRecord === null) throw new Error("missing initial checkpoint")
       const taskManager = new SettledTasks()
-      const journal = controlJournal({ store, taskManager, initialRecord }, initialRecord)
+      const journal = controlJournal(
+        { store, taskManager, initialRecord, reservations: createDagRunReservations() },
+        initialRecord,
+      )
       const pause = { reason: "user_stop", pauseSeq: 2 } as const
 
       // when
@@ -194,7 +207,10 @@ describe("automatic recovery candidate scope", () => {
     )
     const taskManager = new SettledTasks()
     const checked: number[] = []
-    const journal = controlJournal({ store: peer, taskManager, initialRecord }, initialRecord)
+    const journal = controlJournal(
+      { store: peer, taskManager, initialRecord, reservations: createDagRunReservations() },
+      initialRecord,
+    )
 
     // when
     const outcomes = await createDagRecovery({

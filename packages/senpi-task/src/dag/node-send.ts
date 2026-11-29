@@ -1,20 +1,15 @@
 // Send: delivering a message to one node's child through the task manager's steering engine, and
 // folding the outcome of a child that was revived outside any wave.
-import type { TaskRecord, TaskStatus } from "../state"
 import type { SendOutcome } from "../steering"
+import { childStartRefusal } from "./child-gate"
 import { dagNodeSteeredEvent, dagNodeTransitionedEvent } from "./events"
 import { guidePausedDag } from "./paused-controls"
 import type { DagRunRecordV1 } from "./manager"
-import {
-  controlErrorMessage,
-  controlJournal,
-  currentRecord,
-  DagNodeControlError,
-  ownedRecord,
-} from "./node-control-context"
-import { persistDagNodeResult } from "./results"
+import { controlJournal, DagNodeControlError, ownedRecord } from "./node-control-context"
+import { decideSend, steerRecordRefused, watchRevivedTask } from "./node-send-revive"
+import { releaseDagRunLeaseAsync } from "./run-lease"
 import type { DagSchedulerOptions } from "./scheduler"
-import type { DagNode, DagNodeError, DagNodeErrorCode, DagNodeId, DagRunId } from "./types"
+import type { DagNode, DagNodeId, DagRunId } from "./types"
 
 export type DagNodeSendResult = {
   readonly nodeId: DagNodeId
@@ -39,68 +34,71 @@ export async function sendToDagNode(
   message: string,
   watchRevived?: (nodeId: DagNodeId, taskId: string) => Promise<void> | undefined,
 ): Promise<DagNodeSendResult> {
-  const record = ownedRecord(options, runId)
-  const node = record.nodes.find((entry) => entry.id === nodeId)
-  if (node === undefined) {
-    throw new DagNodeControlError({
-      code: "node_not_found",
-      message: `unknown dag node "${nodeId}"`,
-      runId,
-      nodeIds: [nodeId],
-    })
-  }
-  if (record.status === "paused" && record.pause?.reason === "user_stop") {
-    const guidance = await options.store.withAsyncJournalLock(runId, () =>
-      guidePausedDag(options, runId, message, nodeId),
-    )
+  // Fast path only: refuses a run another live process holds before the lock; it never allows.
+  ownedRecord(options, runId)
+  const pending = decideSend(options, runId, nodeId)
+  const decision = pending instanceof Promise ? await pending : pending
+  const node = decision.record.nodes.find((entry) => entry.id === nodeId)
+  if (decision.kind === "guidance") {
+    const guided = options.store.withAsyncJournalLock(runId, () => guidePausedDag(options, runId, message, nodeId))
+    const guidance = guided instanceof Promise ? await guided : guided
     return {
       nodeId,
       delivery: "guidance",
       guidanceId: guidance.id,
-      ...(node.taskId === undefined ? {} : { taskId: node.taskId }),
+      ...(node?.taskId === undefined ? {} : { taskId: node.taskId }),
     }
   }
-  // #7412 defect 2: a completed or cancelled run is settled evidence. Reviving a child here
-  // would journal running nodes under a terminal run - a checkpoint no recovery path can ever
-  // claim again (resume claims only "paused" runs). Failed runs stay sendable: revive is the
-  // documented remedy for a failed node whose child is still resident.
-  if (record.status === "completed" || record.status === "cancelled") {
-    throw new DagNodeControlError({
-      code: "node_not_continuable",
-      message:
-        record.status === "completed"
-          ? `dag run "${runId}" already completed; node "${nodeId}" cannot be steered or revived. Amend the definition or start a new run.`
-          : `dag run "${runId}" was cancelled; node "${nodeId}" cannot be steered or revived. Retry the node to run it again.`,
-      runId,
-      nodeIds: [nodeId],
-    })
+  const { record } = decision
+  // A revive that wrote the lease and then did not revive (it steered, or was refused) gives it back.
+  const giveBack = (): void | Promise<void> => {
+    if (decision.kind === "revive" && decision.leaseTaken)
+      return releaseDagRunLeaseAsync(options.store, runId, options.hostPid ?? process.pid)
   }
-  const taskId = node.taskId
-  if (taskId === undefined) {
-    throw new DagNodeControlError({
-      code: "node_has_no_task",
-      message: `dag node "${nodeId}" never started a child; retry the run to dispatch it`,
-      runId,
-      nodeIds: [nodeId],
+  let revived = false
+  try {
+    // `classifySend` admitted steer and revive only for a node with a child.
+    const taskId = node?.taskId
+    if (node === undefined || taskId === undefined) throw new Error("send decision admitted a node without a child")
+    if (options.taskManager.get(taskId) === undefined) {
+      throw new DagNodeControlError({
+        code: "node_not_found",
+        message: `dag node "${nodeId}" points at task ${taskId}, which no longer exists`,
+        runId,
+        nodeIds: [nodeId],
+      })
+    }
+    // The child gate on the decided record, after the ownership decision (#11381): a run that owes a
+    // stop or has a stale child live admits no work, and only the node's CURRENT attempt is revived -
+    // never a superseded task the node still names. A refusal gives back the lease this send took.
+    const refusal = childStartRefusal(options.taskManager, record, options.taskManager.get(taskId))
+    if (refusal !== undefined) {
+      const remedy = refusal.rule === "not_current" ? " Retry the node to run its current definition." : ""
+      const code = refusal.rule === "not_current" ? "node_not_continuable" : "run_still_active"
+      throw new DagNodeControlError({ code, message: `${refusal.message}.${remedy}`, runId, nodeIds: [nodeId] })
+    }
+    const outcome = await options.taskManager.sendToTask({
+      idOrName: taskId,
+      message,
+      callerSessionId: record.parentSessionId,
+      allScope: true,
     })
+    // From a revived child on, the send never gives the lease back: the revive watcher owns its end.
+    revived = outcome.kind === "revived"
+    const folded = foldSendOutcome(options, record, node, taskId, outcome, watchRevived)
+    const result = folded instanceof Promise ? await folded : folded
+    if (!revived) {
+      const released = giveBack()
+      if (released instanceof Promise) await released
+    }
+    return result
+  } catch (error) {
+    if (!revived) {
+      const released = giveBack()
+      if (released instanceof Promise) await released
+    }
+    throw error
   }
-  if (options.taskManager.get(taskId) === undefined) {
-    throw new DagNodeControlError({
-      code: "node_not_found",
-      message: `dag node "${nodeId}" points at task ${taskId}, which no longer exists`,
-      runId,
-      nodeIds: [nodeId],
-    })
-  }
-  const outcome = await options.taskManager.sendToTask({
-    idOrName: taskId,
-    message,
-    callerSessionId: record.parentSessionId,
-    allScope: true,
-  })
-  const fold = () => foldSendOutcome(options, record, node, taskId, outcome, watchRevived)
-  if (outcome.kind === "steered" || outcome.kind === "revived") return options.store.withAsyncJournalLock(runId, fold)
-  return fold()
 }
 
 function foldSendOutcome(
@@ -110,7 +108,7 @@ function foldSendOutcome(
   taskId: string,
   outcome: SendOutcome,
   watchRevived?: (nodeId: DagNodeId, taskId: string) => Promise<void> | undefined,
-): DagNodeSendResult {
+): DagNodeSendResult | Promise<DagNodeSendResult> {
   const runId = record.runId
   const nodeId = node.id
   switch (outcome.kind) {
@@ -133,18 +131,23 @@ function foldSendOutcome(
       // The node's run is stopped: the child holds the message and the run's Resume delivers it.
       return { nodeId, taskId, delivery: "held" }
     case "steered":
-      controlJournal(options, record).append(dagNodeSteeredEvent({ nodeId, taskId, delivery: "steer" }))
-      return { nodeId, taskId, delivery: "steer" }
+      return options.store.withAsyncJournalLock<DagNodeSendResult>(runId, () => {
+        controlJournal(options, record, undefined, steerRecordRefused(options, nodeId)).append(
+          dagNodeSteeredEvent({ nodeId, taskId, delivery: "steer" }),
+        )
+        return { nodeId, taskId, delivery: "steer" }
+      })
     case "revived": {
-      const journal = controlJournal(options, record)
-      journal.append(dagNodeSteeredEvent({ nodeId, taskId, delivery: "revive" }))
-      journal.append(dagNodeTransitionedEvent({ nodeId, from: node.state, to: "running", reason: { kind: "revived" } }))
-      return {
-        nodeId,
-        taskId,
-        delivery: "revive",
-        settled: watchRevived?.(nodeId, taskId) ?? watchRevivedTask(options, nodeId, taskId),
-      }
+      // The child runs now: its watcher is armed before any fallible write and owns the lease's end.
+      const settled = watchRevived?.(nodeId, taskId) ?? watchRevivedTask(options, nodeId, taskId)
+      return options.store.withAsyncJournalLock<DagNodeSendResult>(runId, () => {
+        const journal = controlJournal(options, record)
+        journal.append(dagNodeSteeredEvent({ nodeId, taskId, delivery: "revive" }))
+        journal.append(
+          dagNodeTransitionedEvent({ nodeId, from: node.state, to: "running", reason: { kind: "revived" } }),
+        )
+        return { nodeId, taskId, delivery: "revive", settled }
+      })
     }
     case "delivery_uncertain":
       throw new DagNodeControlError({
@@ -170,13 +173,6 @@ function foldSendOutcome(
         runId,
         nodeIds: [nodeId],
       })
-    case "scope_denied":
-      throw new DagNodeControlError({
-        code: "node_not_continuable",
-        message: `dag node "${nodeId}" cannot be messaged: ${outcome.reason} Retry the node instead.`,
-        runId,
-        nodeIds: [nodeId],
-      })
     case "not_continuable":
     case "stale":
       throw new DagNodeControlError({
@@ -192,69 +188,5 @@ function foldSendOutcome(
         runId,
         nodeIds: [nodeId],
       })
-  }
-}
-
-// A revived child can settle OUTSIDE the live settle loop (the run may already be quiescent):
-// no admission pass is necessarily awaiting this task, so the send arms the one watcher that folds
-// its new terminal outcome and persists its result exactly once.
-async function watchRevivedTask(options: DagSchedulerOptions, nodeId: DagNodeId, taskId: string): Promise<void> {
-  const now = options.now ?? Date.now
-  const runId = options.initialRecord.runId
-  let task: TaskRecord
-  try {
-    task = await options.taskManager.waitFor(taskId)
-  } catch (error) {
-    return failRevivedNode(options, nodeId, "task_error", controlErrorMessage(error), now)
-  }
-  if (task.status === "pending" || task.status === "running" || task.status === "paused") {
-    return failRevivedNode(options, nodeId, "task_error", `revived task ${taskId} settled nonterminal`, now)
-  }
-  if (task.status !== "completed") {
-    const failure = revivedTaskFailure(task.status, task.error_message)
-    return failRevivedNode(options, nodeId, failure.code, failure.message, now)
-  }
-  // Persist before the transition: the reducer rebuilds artifact metadata and run stats from the
-  // durable copy, so a crash between the two still replays into an identical checkpoint.
-  return options.store.withAsyncJournalLock(runId, () => {
-    const persisted = persistDagNodeResult({ store: options.store, runId, nodeId, record: task, now })
-    if (persisted.kind === "failed") throw new Error(persisted.diagnostic.message)
-    const journal = controlJournal(options, currentRecord(options, runId))
-    journal.append(
-      dagNodeTransitionedEvent({ nodeId, from: "running", to: "completed", reason: { kind: "succeeded" } }),
-    )
-  })
-}
-
-function failRevivedNode(
-  options: DagSchedulerOptions,
-  nodeId: DagNodeId,
-  code: DagNodeErrorCode,
-  message: string,
-  now: () => number,
-): void | Promise<void> {
-  const runId = options.initialRecord.runId
-  const pendingErrors = new Map<DagNodeId, DagNodeError>([
-    [nodeId, { code, message, nodeId, at: new Date(now()).toISOString() }],
-  ])
-  return options.store.withAsyncJournalLock(runId, () => {
-    const journal = controlJournal(options, currentRecord(options, runId), pendingErrors)
-    journal.append(dagNodeTransitionedEvent({ nodeId, from: "running", to: "failed", reason: { kind: "failed" } }))
-  })
-}
-
-function revivedTaskFailure(
-  status: Exclude<TaskStatus, "completed" | "pending" | "running" | "paused">,
-  message?: string,
-): { readonly code: DagNodeErrorCode; readonly message: string } {
-  switch (status) {
-    case "error":
-      return { code: "task_error", message: message ?? "task failed" }
-    case "interrupted":
-      return { code: "task_interrupted", message: message ?? "task was interrupted" }
-    case "lost":
-      return { code: "task_lost", message: message ?? "task was lost" }
-    case "cancelled":
-      return { code: "task_cancelled", message: message ?? "task was cancelled" }
   }
 }

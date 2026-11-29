@@ -111,7 +111,7 @@ try {
   // Case A: shutdown pause then a claim by a LIVE host -> header must read resuming.
   seedRunningRun(store)
   const pauseRecovery = createDagRecovery({ store, taskManager: {} as never, hostPid: livePid })
-  pauseRecovery.pauseRunsForShutdown(PARENT_SESSION)
+  await pauseRecovery.pauseRunsForShutdown(PARENT_SESSION)
   const pausedRecord = store.readCheckpoint<Record<string, unknown>>(RUN_ID)
   check("shutdown pause clears the lease", pausedRecord?.leaseHolderPid === undefined, pausedRecord?.leaseHolderPid)
   check("shutdown pause parks the run", pausedRecord?.status === "paused", pausedRecord?.status)
