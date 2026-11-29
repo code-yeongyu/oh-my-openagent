@@ -1147,11 +1147,6 @@ jobs:
         if: needs.ci-mode.outputs.run_heavy == 'true'
         run: bun run lint
 
-      # Raw TLS client guard over the whole shipped tree, as its own step with an exit code (#15162).
-      - name: Raw TLS client guard
-        if: needs.ci-mode.outputs.run_heavy == 'true'
-        run: bun run check:tls-client
-
       # Unused files, exports and dependencies; pre-existing findings are scoped ignores in each directory's knip.workspace.jsonc.
       - name: Dead-code check (knip)
         if: needs.ci-mode.outputs.run_heavy == 'true'
@@ -1842,6 +1837,13 @@ jobs:
         run: |
           test -f dist/index.js || (echo "ERROR: dist/index.js not found!" && exit 1)
           test -f dist/index.d.ts || (echo "ERROR: dist/index.d.ts not found!" && exit 1)
+
+      # Raw TLS client guard over the whole shipped tree, as its own step with an exit code (#15162). It runs here,
+      # after `bun run build`, because under CI it also scans the gitignored omowright runtimes that the build stages
+      # into both plugins (KNOWN_BUILT_RUNTIMES) and fails when one is missing; a job without a build cannot pass it.
+      - name: Raw TLS client guard
+        if: needs.ci-mode.outputs.run_heavy == 'true'
+        run: bun run check:tls-client
 
       # `bun run build` regenerates both JSON Schema artifacts, and every job
       # builds before it tests, so tests/omo-schema-freshness.test.ts compares
