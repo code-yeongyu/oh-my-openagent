@@ -29,10 +29,12 @@ Listing, name ambiguity and fuzzy matching still use broad discovery. No TTL or 
 During a local engine handoff, a thread can be listed as `opening` before its successor can attach it. It stays visible with no available controls. A close during this state returns `host_unavailable` with reason `session_opening`; retry once it lists as idle or running. An evicted thread remains inactive.
 
 ```bash
-omo thread list [--all-scope] [--state opening|running|idle|inactive|archived[,...]] [--json]
+omo thread list [--all-scope] [--state opening|running|idle|held|unknown|inactive|archived[,...]] [--json]
 omo thread send <target> <text> [--mode auto|steer|follow_up] [--expected-turn <n>] [--idempotency-key <k>] [--collapse-key <k>] [--json]
 omo thread read <target> [--limit <items>] [--max-bytes <n>] [--cursor <c>] [--json]
 ```
+
+`list` and `read` can return a `liveness` value from the holder. A paused session reports `kind: "held"` with `hold: { kind, key, since?, queue_depth }`. The engine calls the count `queueDepth`; omo and the relay call it `queue_depth`. A host that did not answer reports `kind: "unknown"`, its opaque host identifier and the reason, rather than claiming that its sessions stopped. A cached or older row that cannot establish liveness retains its legacy state with `verification: "unverified"`. It is not proof that a session is running or stopped. Per-device `host_counts` reports `answered` and `unanswered`, or `null` if the device did not supply counts. A host whose socket is gone has exited: it holds nothing, so its sessions are `inactive` and it is in neither count.
 
 `omo thread list` lists this device's threads (in this directory's workspace, or every workspace with `--all-scope`)
 together with the threads on the account's other devices, each with its `device`. With `--json` it prints the whole
@@ -281,6 +283,33 @@ per table, so it never adds a write when nothing else writes.
 | A sender's rate bucket | until it is idle for a full refill (40 s), which is exactly a fresh bucket |
 | A session's sequence counter and incarnation | while any delivery names the session; rebuilt on its next use |
 
+## Hosts that do not authenticate
+
+Each launch of an rpc host publishes a key record under `<agent dir>/rpc/keys/<launch id>`. Engines publish it from 2026.10.24-3 on (code-yeongyu/senpi#3795). `omo thread` and the thread tools use that record to check which host answers a socket before they send it anything. A host that cannot be proven is sent no commands.
+
+- `host_identity_unproven`: the host answered with a challenge for a launch whose key record cannot be found under the key root.
+  - An agent session (the thread tools) is told only the code and one fixed sentence: `the thread host's launch has no key record under the key root`. In `thread_list` and in `omo thread list --json`, its threads show as `inactive`, with that text as `error_note`.
+  - `omo thread` and the SDK, used by a person at a terminal, may add the socket and the key-record path to their error message, to help find the right agent directory.
+  - `read`, `close` and the other control calls answer the same refusal.
+  - A `send` is stored and answers `queued`, with `waiting_on.kind` set to `host_identity_unproven`. It is never `queued_offline`, and no wake is requested. The host that holds the thread takes the message from the local store itself, so nothing is lost.
+- A host that does not authenticate at all (an engine older than 2026.10.24-3): this release still serves it and announces the change, except in two cases where it is already refused:
+  - a key record under the key root names the endpoint it serves: `host_identity_unproven` (`the thread host did not authenticate, and a key record names its endpoint`);
+  - a record under the key root is empty, damaged, or names no absolute endpoint: `unsafe_key_record` (`a key record under the key root cannot be used`).
+
+  The next release refuses every host that does not authenticate, with `host_unauthenticated`.
+
+### What to do
+
+1. Update omo: `omo update`.
+2. Stop the old host: `omo daemon stop`. The next thread call starts one from the updated engine.
+3. If the host runs under another agent directory (another profile), point the key root at it: `SENPI_RPC_KEY_ROOT=<that agent dir> omo thread ...`.
+
+Do not delete or edit files under `rpc/keys`. A host removes its own record when it exits. The records of processes that died are collected by `senpi host gc` and by the cleanup pass a host start runs (code-yeongyu/senpi `gcRpcPublicKeys`); a record whose process cannot be identified is kept.
+
+### Windows
+
+Windows named pipes use the older `<socket>.secret` handshake. The pipe a thread call reaches is named from the 32-byte secret in that file, and the call sends the secret first, so it proves the client to the host. Nothing proves the host to the client: a process that can read `<socket>.secret` (your own account, or one the file's permissions let in) can name the pipe and serve it before the host does. A host that sends no challenge is served on Windows, and the key-record checks above do not run there. This is an accepted gap until the launch-key challenge is extended to pipes (code-yeongyu/senpi#7571).
+
 ## JSON
 
 With `--json`, stdout is exactly one JSON value, also on failure. `list` prints the thread array;
@@ -358,6 +387,56 @@ if (created.kind === "ok") {
   await sdk.close({ thread: "nightly-build" })
 }
 ```
+
+### Attach a raw pi-RPC stream to a host session
+
+`attachRpcSession`, exported from the same `runtime/thread-sdk/sdk.js`, gives an integration that relays a session to a
+client outside omo (an editor bridge, for example) the stream `omo --mode rpc` speaks on stdio, served by a session on a
+running shared host. It covers the whole protocol between the integration and the host. It boots no gateway store and
+no account surface:
+
+```js
+const { attachRpcSession } = await import(`${pluginRoot}/runtime/thread-sdk/sdk.js`)
+const attached = await attachRpcSession({
+  agentDir,
+  session: { open: { cwd: process.cwd(), kind: "interactive", permissionPreset: "auto", retain_on_disconnect: true } },
+})
+if (attached.kind === "error") throw new Error(`${attached.error.code}: ${attached.error.message}`)
+const { stream } = attached
+const relay = (async () => {
+  for await (const record of stream.records) process.stdout.write(`${JSON.stringify(record)}\n`)
+})()
+for await (const chunk of process.stdin) stream.write(chunk)
+await stream.detach()
+await relay
+```
+
+- **Endpoint and authentication.** By default the call dials the host socket the thread tools use: a socket override
+  from the environment if set, otherwise `<agentDir>/rpc/rpc.sock`. Pass `socket` to name another host. On POSIX it
+  answers the host's challenge with the key record under the agent dir (or `SENPI_RPC_KEY_ROOT`) and verifies the
+  host's proof first. On Windows the endpoint's secret file proves the pipe.
+- **Starting the host.** The call never starts a host. Start it with senpi's `ensureHost` or the thread SDK's
+  `warmDaemon` first; with nothing serving the endpoint the call answers `not_running`.
+- **Session.** `{ open: { ... } }` sends `open_session` with those fields (`cwd`, `kind`, `permissionPreset`,
+  `sessionPath` to reopen a saved session, `provider` and `modelId`, `thinkingLevel`, `retain_on_disconnect`,
+  `context`, ...). `{ attach: { durableSessionId } }` attaches to a session the host already holds.
+- **Records out.** `records` yields this session's records in host order, with the host's routing `sessionId`
+  removed. Records the host wrote before `open_session` answered come first; while the open waits, at most 1,024 tagged
+  frames are held, and a running session's broadcast past that is dropped. Untagged answers to commands sent through
+  this stream are included. Another session's records never arrive. It ends once, when `ended` settles.
+- **Records in.** `send(record)` sends one command and tags it for the session. It returns false once the stream has
+  ended. `write(chunk)` splits raw JSONL bytes with the host's strict framing: only `\n` ends a record, and a trailing
+  `\r` is dropped. It sends each object and answers `{ sent, rejected }`, where `rejected` holds the lines that are not
+  a JSON object.
+- **Detaching.** `detach()` sends `release_attachment`, so the session keeps running and can be attached again.
+  `detach({ close: true })` sends `close_session` instead. Either way the connection then closes.
+- **Why it ended.** `ended` settles with `detached`, `session_closed`, `session_released` or `connection_closed`.
+  When the host ends the session (`session_closed`, `session_released`) the connection closes with it, so a consumer
+  that stops on `ended` without calling `detach()` holds no socket.
+- **Failures.** Every failure is answered as `{ kind: "error", error: { code, message } }` and never thrown. The codes
+  are `not_running`, `unreachable`, `auth_required`, `auth_failed`, `host_identity_unproven`, `unsafe_key_record`,
+  `session_not_found`, `refused` (the host's own code is in `message`), `request_timeout` and `closed`. A `message`
+  names no local path or key material; the code says what failed.
 
 ### Diagnose a local read RPC failure
 

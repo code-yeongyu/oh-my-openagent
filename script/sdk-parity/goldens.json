@@ -12,7 +12,7 @@
   "native-thread-list-bad-state": {
     "exit": 2,
     "stdout": "",
-    "stderr": "omo thread list: --state must be one of opening, running, idle, inactive, archived, got 'bogus'\n"
+    "stderr": "omo thread list: --state must be one of opening, running, idle, inactive, archived, held, unknown, got 'bogus'\n"
   },
   "native-thread-send-arity": {
     "exit": 2,
@@ -96,7 +96,7 @@
   },
   "native-version": {
     "exit": 0,
-    "stdout": "omo 5.1.84 (engine: senpi 2026.11.23)\n",
+    "stdout": "omo <OMO_VERSION> (engine: senpi <ENGINE_VERSION>)\n",
     "stderr": ""
   },
   "opencode-help": {
@@ -141,7 +141,7 @@
   },
   "opencode-version": {
     "exit": 0,
-    "stdout": "oh-my-openagent v5.1.84\n",
+    "stdout": "oh-my-openagent v<OMO_VERSION>\n",
     "stderr": ""
   },
   "opencode-local-version-help": {
@@ -171,7 +171,11 @@
     "result": {
       "kind": "ok",
       "threads": [],
-      "scope": "workspace"
+      "scope": "workspace",
+      "host_counts": {
+        "answered": 1,
+        "unanswered": 0
+      }
     }
   },
   "tool-read-missing": {
@@ -310,641 +314,22 @@
       }
     }
   },
-  "tool-read-wait-below-bound": {
-    "threw": "Validation failed for tool \"thread_read\":\n  - wait_ms: must be >= 0\n\nReceived arguments:\n{\n  \"thread\": \"missing-thread\",\n  \"wait_ms\": -1\n}"
-  },
-  "alias-thread_create-message-field": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in the daemon-wide scope.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_create-message": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in the daemon-wide scope.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_create-message-conflict": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "\"message\" is another name for \"prompt\", and the two were given different values. Nothing was done.",
-        "next_action": "Pass the value once, as \"prompt\".",
-        "details": {
-          "field": "message",
-          "canonical": "prompt"
-        }
-      }
-    }
-  },
-  "alias-thread_create-title-field": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in the daemon-wide scope.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_create-title": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in the daemon-wide scope.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_create-title-conflict": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "\"title\" is another name for \"name\", and the two were given different values. Nothing was done.",
-        "next_action": "Pass the value once, as \"name\".",
-        "details": {
-          "field": "title",
-          "canonical": "name"
-        }
-      }
-    }
-  },
-  "alias-thread_create-mode-field": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "delivery names how prompt is delivered; no prompt was given.",
-        "next_action": "Pass prompt, or drop delivery."
-      }
-    }
-  },
-  "alias-thread_create-mode": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "delivery names how prompt is delivered; no prompt was given.",
-        "next_action": "Pass prompt, or drop delivery."
-      }
-    }
-  },
-  "alias-thread_create-mode-conflict": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "\"mode\" is another name for \"delivery\", and the two were given different values. Nothing was done.",
-        "next_action": "Pass the value once, as \"delivery\".",
-        "details": {
-          "field": "mode",
-          "canonical": "delivery"
-        }
-      }
-    }
-  },
-  "alias-thread_create-thinking-field": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "reasoning apply to a new thread; thread opens an existing one as it is.",
-        "next_action": "Drop them to open the thread, or drop thread to create a new one with them.",
-        "details": {
-          "fields": [
-            "reasoning"
-          ]
-        }
-      }
-    }
-  },
-  "alias-thread_create-thinking": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "reasoning apply to a new thread; thread opens an existing one as it is.",
-        "next_action": "Drop them to open the thread, or drop thread to create a new one with them.",
-        "details": {
-          "fields": [
-            "reasoning"
-          ]
-        }
-      }
-    }
-  },
-  "alias-thread_create-thinking-conflict": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "\"thinking\" is another name for \"reasoning\", and the two were given different values. Nothing was done.",
-        "next_action": "Pass the value once, as \"reasoning\".",
-        "details": {
-          "field": "thinking",
-          "canonical": "reasoning"
-        }
-      }
-    }
-  },
-  "alias-thread_create-thinking_level-field": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "reasoning apply to a new thread; thread opens an existing one as it is.",
-        "next_action": "Drop them to open the thread, or drop thread to create a new one with them.",
-        "details": {
-          "fields": [
-            "reasoning"
-          ]
-        }
-      }
-    }
-  },
-  "alias-thread_create-thinking_level": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "reasoning apply to a new thread; thread opens an existing one as it is.",
-        "next_action": "Drop them to open the thread, or drop thread to create a new one with them.",
-        "details": {
-          "fields": [
-            "reasoning"
-          ]
-        }
-      }
-    }
-  },
-  "alias-thread_create-thinking_level-conflict": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "\"thinking_level\" is another name for \"reasoning\", and the two were given different values. Nothing was done.",
-        "next_action": "Pass the value once, as \"reasoning\".",
-        "details": {
-          "field": "thinking_level",
-          "canonical": "reasoning"
-        }
-      }
-    }
-  },
-  "alias-thread_handoff-mode-field": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_handoff-mode": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_handoff-mode-conflict": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "\"mode\" is another name for \"delivery\", and the two were given different values. Nothing was done.",
-        "next_action": "Pass the value once, as \"delivery\".",
-        "details": {
-          "field": "mode",
-          "canonical": "delivery"
-        }
-      }
-    }
-  },
-  "alias-thread_list-search-field": {
-    "result": {
-      "kind": "ok",
-      "threads": [],
-      "scope": "workspace"
-    }
-  },
-  "alias-thread_list-search": {
-    "result": {
-      "kind": "ok",
-      "threads": [],
-      "scope": "workspace"
-    }
-  },
-  "alias-thread_list-search-conflict": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "\"search\" is another name for \"query\", and the two were given different values. Nothing was done.",
-        "next_action": "Pass the value once, as \"query\".",
-        "details": {
-          "field": "search",
-          "canonical": "query"
-        }
-      }
-    }
-  },
-  "alias-thread_read-tail-field": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_read-tail": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_read-tail-conflict": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "\"tail\" is another name for \"limit\", and the two were given different values. Nothing was done.",
-        "next_action": "Pass the value once, as \"limit\".",
-        "details": {
-          "field": "tail",
-          "canonical": "limit"
-        }
-      }
-    }
-  },
-  "alias-thread_read-lines-field": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_read-lines": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_read-lines-conflict": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "\"lines\" is another name for \"limit\", and the two were given different values. Nothing was done.",
-        "next_action": "Pass the value once, as \"limit\".",
-        "details": {
-          "field": "lines",
-          "canonical": "limit"
-        }
-      }
-    }
-  },
-  "alias-thread_read-count-field": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_read-count": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_read-count-conflict": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "\"count\" is another name for \"limit\", and the two were given different values. Nothing was done.",
-        "next_action": "Pass the value once, as \"limit\".",
-        "details": {
-          "field": "count",
-          "canonical": "limit"
-        }
-      }
-    }
-  },
-  "alias-thread_read-last-field": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_read-last": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_read-last-conflict": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "\"last\" is another name for \"limit\", and the two were given different values. Nothing was done.",
-        "next_action": "Pass the value once, as \"limit\".",
-        "details": {
-          "field": "last",
-          "canonical": "limit"
-        }
-      }
-    }
-  },
-  "alias-thread_read-limit_bytes-field": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_read-limit_bytes": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_read-limit_bytes-conflict": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "\"limit_bytes\" is another name for \"max_bytes\", and the two were given different values. Nothing was done.",
-        "next_action": "Pass the value once, as \"max_bytes\".",
-        "details": {
-          "field": "limit_bytes",
-          "canonical": "max_bytes"
-        }
-      }
-    }
-  },
-  "alias-thread_read-bytes-field": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_read-bytes": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_read-bytes-conflict": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "\"bytes\" is another name for \"max_bytes\", and the two were given different values. Nothing was done.",
-        "next_action": "Pass the value once, as \"max_bytes\".",
-        "details": {
-          "field": "bytes",
-          "canonical": "max_bytes"
-        }
-      }
-    }
-  },
-  "alias-thread_rename-title-field": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_rename-title": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_rename-title-conflict": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "\"title\" is another name for \"name\", and the two were given different values. Nothing was done.",
-        "next_action": "Pass the value once, as \"name\".",
-        "details": {
-          "field": "title",
-          "canonical": "name"
-        }
-      }
-    }
-  },
-  "alias-thread_send-mode-field": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_send-mode": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "kind": "error",
-        "code": "not_found",
-        "message": "No visible thread matches \"missing-thread\" in this workspace.",
-        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-        "details": {
-          "kind": "thread"
-        }
-      }
-    }
-  },
-  "alias-thread_send-mode-conflict": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "\"mode\" is another name for \"delivery\", and the two were given different values. Nothing was done.",
-        "next_action": "Pass the value once, as \"delivery\".",
-        "details": {
-          "field": "mode",
-          "canonical": "delivery"
-        }
-      }
-    }
-  },
   "unknown-field-thread_list": {
     "result": {
       "kind": "error",
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_list({}). It takes: all_scope, state, query, limit, idempotency_key.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_list({}). It takes: all_scope, state, children_of, idempotency_key.",
         "details": {
           "field": "unknown_field",
           "accepted": [
             "all_scope",
             "state",
-            "query",
-            "limit",
+            "children_of",
             "idempotency_key"
           ],
-          "corrected_call": "tool.thread_list({})",
-          "aliases": {
-            "search": "query"
-          }
+          "corrected_call": "tool.thread_list({})"
         }
       }
     }
@@ -965,10 +350,7 @@
             "all_scope",
             "idempotency_key"
           ],
-          "corrected_call": "tool.thread_rename({})",
-          "aliases": {
-            "title": "name"
-          }
+          "corrected_call": "tool.thread_rename({})"
         }
       }
     }
@@ -979,7 +361,7 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_create({}). It takes: thread, device, alias, name, cwd, worktree, fork_from, skills, model, reasoning, permission_preset, prompt, delivery, all_scope, idempotency_key.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_create({}). It takes: thread, device, alias, name, cwd, worktree, metadata, fork_from, skills, model, reasoning, permission_preset, prompt, delivery, idempotency_key.",
         "details": {
           "field": "unknown_field",
           "accepted": [
@@ -989,6 +371,7 @@
             "name",
             "cwd",
             "worktree",
+            "metadata",
             "fork_from",
             "skills",
             "model",
@@ -996,17 +379,9 @@
             "permission_preset",
             "prompt",
             "delivery",
-            "all_scope",
             "idempotency_key"
           ],
-          "corrected_call": "tool.thread_create({})",
-          "aliases": {
-            "message": "prompt",
-            "title": "name",
-            "mode": "delivery",
-            "thinking": "reasoning",
-            "thinking_level": "reasoning"
-          }
+          "corrected_call": "tool.thread_create({})"
         }
       }
     }
@@ -1037,13 +412,14 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_close({}). It takes: thread, idempotency_key, all_scope, force, graceful, wait_ms.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_close({}). It takes: thread, idempotency_key, all_scope, mine, force, graceful, wait_ms.",
         "details": {
           "field": "unknown_field",
           "accepted": [
             "thread",
             "idempotency_key",
             "all_scope",
+            "mine",
             "force",
             "graceful",
             "wait_ms"
@@ -1072,10 +448,7 @@
             "idempotency_key",
             "all_scope"
           ],
-          "corrected_call": "tool.thread_handoff({\"thread\":\"missing-thread\",\"message\":\"hi\"})",
-          "aliases": {
-            "mode": "delivery"
-          }
+          "corrected_call": "tool.thread_handoff({\"thread\":\"missing-thread\",\"message\":\"hi\"})"
         }
       }
     }
@@ -1106,28 +479,19 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_read({\"thread\":\"missing-thread\"}). It takes: thread, delivery_id, cursor, limit, max_bytes, wait_ms, all_scope, idempotency_key.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_read({\"thread\":\"missing-thread\"}). It takes: thread, delivery_id, cursor, max_bytes, wait_ms, all_scope, idempotency_key.",
         "details": {
           "field": "unknown_field",
           "accepted": [
             "thread",
             "delivery_id",
             "cursor",
-            "limit",
             "max_bytes",
             "wait_ms",
             "all_scope",
             "idempotency_key"
           ],
-          "corrected_call": "tool.thread_read({\"thread\":\"missing-thread\"})",
-          "aliases": {
-            "tail": "limit",
-            "lines": "limit",
-            "count": "limit",
-            "last": "limit",
-            "limit_bytes": "max_bytes",
-            "bytes": "max_bytes"
-          }
+          "corrected_call": "tool.thread_read({\"thread\":\"missing-thread\"})"
         }
       }
     }
@@ -1151,10 +515,7 @@
             "collapse_key",
             "all_scope"
           ],
-          "corrected_call": "tool.thread_send({\"thread\":\"missing-thread\",\"message\":\"hi\"})",
-          "aliases": {
-            "mode": "delivery"
-          }
+          "corrected_call": "tool.thread_send({\"thread\":\"missing-thread\",\"message\":\"hi\"})"
         }
       }
     }
@@ -1165,14 +526,13 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_set_model({\"thread\":\"missing-thread\",\"model\":\"m\"}). It takes: thread, model, provider, reasoning, all_scope, idempotency_key.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_set_model({\"thread\":\"missing-thread\",\"model\":\"m\"}). It takes: thread, model, provider, all_scope, idempotency_key.",
         "details": {
           "field": "unknown_field",
           "accepted": [
             "thread",
             "model",
             "provider",
-            "reasoning",
             "all_scope",
             "idempotency_key"
           ],
@@ -1199,6 +559,35 @@
           ],
           "corrected_call": "tool.thread_set_reasoning({\"thread\":\"missing-thread\",\"level\":\"high\"})"
         }
+      }
+    }
+  },
+  "sdk-config-status-diagnostics": {
+    "answer": {
+      "kind": "ok",
+      "value": {
+        "files": [
+          {
+            "scope": "user",
+            "exists": true,
+            "loaded": false
+          },
+          {
+            "scope": "project",
+            "exists": true,
+            "loaded": false
+          }
+        ],
+        "diagnostics": [
+          {
+            "kind": "validation",
+            "count": 1
+          },
+          {
+            "kind": "parse",
+            "count": 1
+          }
+        ]
       }
     }
   }

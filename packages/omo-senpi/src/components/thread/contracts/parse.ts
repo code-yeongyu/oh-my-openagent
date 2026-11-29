@@ -2,8 +2,6 @@ import { Value } from "typebox/value"
 import type { Static, TObject } from "typebox"
 
 import { threadToolFailure } from "../errors"
-import { THREAD_PARAM_ALIASES, THREAD_PARAM_NOTES } from "./aliases"
-import { threadToolParamSchemas } from "./params"
 import type { ThreadDataError } from "./results"
 
 export type ThreadParamParse<S extends TObject> = { readonly kind: "ok"; readonly value: Static<S> } | ThreadDataError
@@ -20,9 +18,6 @@ const MEANT: Readonly<Record<string, readonly string[]>> = {
   body: ["message", "prompt"],
   content: ["message", "prompt"],
   brief: ["prompt", "message"],
-  wait: ["wait_ms"],
-  timeout: ["wait_ms"],
-  timeout_ms: ["wait_ms"],
   task: ["prompt", "message"],
   instructions: ["prompt", "message"],
   target: ["thread"],
@@ -33,7 +28,6 @@ const MEANT: Readonly<Record<string, readonly string[]>> = {
   title: ["name"],
   mode: ["delivery"],
   level: ["reasoning"],
-  reasoning: ["level"],
   thinking: ["reasoning", "level"],
   thinking_level: ["reasoning", "level"],
   directory: ["cwd"],
@@ -46,27 +40,42 @@ const MEANT: Readonly<Record<string, readonly string[]>> = {
 // so tool runners can hand it straight to the model. A top-level field the tool does not take is
 // refused first, named, with the field the caller most likely meant: a dropped field is a lost
 // instruction (thread_create's `message` was a brief that never ran).
-export function parseThreadParams<S extends TObject>(schema: S, input: unknown): ThreadParamParse<S> {
+/** A tool's own refusal: the tool names itself so an unknown field is refused with the call that works (#15073). */
+export type ThreadToolRefusal = { readonly tool: string }
+
+export function parseThreadParams<S extends TObject>(
+  schema: S,
+  input: unknown,
+  refusal?: ThreadToolRefusal,
+): ThreadParamParse<S> {
   if (typeof input === "object" && input !== null && !Array.isArray(input)) {
-    const tool = toolNamed(schema)
-    const aliased = withAliases(tool, input as Record<string, unknown>)
-    if (aliased.kind === "error") return aliased
-    input = aliased.value
     const known = Object.keys(schema.properties)
     // A key set to undefined passes nothing (a caller spreading its optional fields), so only a field with a value counts.
-    const unknown = Object.entries(aliased.value).find(
-      ([field, value]) => value !== undefined && !known.includes(field),
-    )?.[0]
+    const unknown = Object.entries(input).find(([field, value]) => value !== undefined && !known.includes(field))?.[0]
     if (unknown !== undefined) {
-      const suggestion = MEANT[unknown]?.find((field) => known.includes(field))
-      const { [unknown]: given, ...rest } = aliased.value
-      const corrected = correctedCall(tool, suggestion === undefined ? rest : { ...rest, [suggestion]: given })
-      const note = tool === undefined ? undefined : THREAD_PARAM_NOTES[tool]?.[unknown]
+      const meant = MEANT[unknown] ?? (refusal === undefined ? undefined : TOOL_MEANT[unknown])
+      const suggestion = meant?.find((field) => known.includes(field))
+      const message = `This tool takes no field "${unknown}"${suggestion === undefined ? "" : `; did you mean "${suggestion}"?`} Nothing was done.`
+      if (refusal === undefined)
+        return {
+          kind: "error",
+          error: threadToolFailure(
+            "invalid_arguments",
+            message,
+            suggestion === undefined
+              ? `Call the tool again without "${unknown}"; it takes: ${known.join(", ")}.`
+              : `Call the tool again with "${suggestion}" in place of "${unknown}".`,
+            { field: unknown, ...(suggestion === undefined ? {} : { suggestion }), accepted: known },
+          ),
+        }
+      const { [unknown]: given, ...rest } = input as Record<string, unknown>
+      const corrected = correctedCall(refusal.tool, suggestion === undefined ? rest : { ...rest, [suggestion]: given })
+      const note = REFUSAL_NOTES[refusal.tool]?.[unknown]
       return {
         kind: "error",
         error: threadToolFailure(
           "invalid_arguments",
-          `This tool takes no field "${unknown}"${suggestion === undefined ? "" : `; did you mean "${suggestion}"?`} Nothing was done.`,
+          message,
           (suggestion === undefined
             ? `Call the tool again without "${unknown}": ${corrected}. It takes: ${known.join(", ")}.`
             : `Call the tool again with "${suggestion}" in place of "${unknown}": ${corrected}.`) +
@@ -76,9 +85,6 @@ export function parseThreadParams<S extends TObject>(schema: S, input: unknown):
             ...(suggestion === undefined ? {} : { suggestion }),
             accepted: known,
             corrected_call: corrected,
-            ...(tool === undefined || THREAD_PARAM_ALIASES[tool] === undefined
-              ? {}
-              : { aliases: THREAD_PARAM_ALIASES[tool] }),
           },
         ),
       }
@@ -98,38 +104,24 @@ export function parseThreadParams<S extends TObject>(schema: S, input: unknown):
   }
 }
 
-const TOOL_OF_SCHEMA = new Map<TObject, string>(
-  Object.entries(threadToolParamSchemas).map(([tool, schema]) => [schema as TObject, tool]),
-)
-
-function toolNamed(schema: TObject): string | undefined {
-  return TOOL_OF_SCHEMA.get(schema)
+/**
+ * Names the agent-facing tools also suggest (#15073). The thread SDK facade keeps the refusals it shipped (design 4.1,
+ * sdk-control-refusals.test.ts), so these and the corrected call apply only when a tool passes `refusal`.
+ */
+const TOOL_MEANT: Readonly<Record<string, readonly string[]>> = {
+  wait: ["wait_ms"],
+  timeout: ["wait_ms"],
+  timeout_ms: ["wait_ms"],
+  reasoning: ["level"],
 }
 
-type Aliased = { readonly kind: "ok"; readonly value: Record<string, unknown> } | ThreadDataError
+const WAIT_FOR_REPLY =
+  "It returns once the message is delivered or queued and never waits for the reply; to wait for the answer, call thread_read with wait_ms."
 
-function withAliases(tool: string | undefined, input: Record<string, unknown>): Aliased {
-  const aliases = tool === undefined ? undefined : THREAD_PARAM_ALIASES[tool]
-  if (aliases === undefined) return { kind: "ok", value: input }
-  const value: Record<string, unknown> = { ...input }
-  for (const [alias, field] of Object.entries(aliases)) {
-    const given = value[alias]
-    if (given === undefined) continue
-    delete value[alias]
-    if (value[field] !== undefined && JSON.stringify(value[field]) !== JSON.stringify(given)) {
-      return {
-        kind: "error",
-        error: threadToolFailure(
-          "invalid_arguments",
-          `"${alias}" is another name for "${field}", and the two were given different values. Nothing was done.`,
-          `Pass the value once, as "${field}".`,
-          { field: alias, canonical: field },
-        ),
-      }
-    }
-    value[field] = given
-  }
-  return { kind: "ok", value }
+/** A field a tool has no counterpart for, with the one line that names the call that does the job (#15073). */
+const REFUSAL_NOTES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  thread_send: { timeout: WAIT_FOR_REPLY, wait: WAIT_FOR_REPLY, wait_ms: WAIT_FOR_REPLY },
+  thread_handoff: { timeout: WAIT_FOR_REPLY, wait: WAIT_FOR_REPLY, wait_ms: WAIT_FOR_REPLY },
 }
 
 const SHOWN_STRING_CHARS = 80
@@ -147,4 +139,30 @@ function correctedCall(tool: string | undefined, args: Record<string, unknown>):
       ]),
   )
   return `tool.${tool ?? "<tool>"}(${JSON.stringify(shown)})`
+}
+
+const refusedKeys = (...args: Parameters<typeof threadToolFailure>): ThreadDataError => ({
+  kind: "error",
+  error: threadToolFailure(...args),
+})
+
+/**
+ * A script names only the keys an operation reads: a misspelt one (`allScope` for `all_scope`) is refused by name
+ * instead of silently ignored (#14316).
+ */
+export function unknownKeys(request: unknown, known: readonly string[]): ThreadDataError | undefined {
+  if (typeof request !== "object" || request === null || Array.isArray(request))
+    return refusedKeys(
+      "invalid_arguments",
+      "The options must be an object.",
+      `Pass an object with ${known.join(", ")}.`,
+    )
+  const unknown = Object.keys(request).filter((key) => !known.includes(key))
+  if (unknown.length === 0) return undefined
+  return refusedKeys(
+    "invalid_arguments",
+    `Unknown option${unknown.length === 1 ? "" : "s"}: ${unknown.join(", ")}.`,
+    `Pass only ${known.join(", ")}.`,
+    { unknown },
+  )
 }

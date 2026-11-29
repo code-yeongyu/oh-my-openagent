@@ -7,13 +7,21 @@ export interface DistributionManifest {
   readonly version: string
 }
 
-export async function readDistributionManifest(repoRoot: string): Promise<DistributionManifest | undefined> {
+// The oh-my-openagent wrapper runs the installer from its oh-my-opencode payload, so the repo root names the payload;
+// the wrapper's launcher names the package the user actually installed.
+export async function readDistributionManifest(
+  repoRoot: string,
+  env: { readonly OMO_DISTRIBUTION_NAME?: string | undefined } = {},
+): Promise<DistributionManifest | undefined> {
   try {
     const parsed: unknown = JSON.parse(await readFile(join(repoRoot, "package.json"), "utf8"))
     if (!isPlainRecord(parsed) || typeof parsed.version !== "string" || parsed.version.trim().length === 0)
       return undefined
+    const launcherName = env.OMO_DISTRIBUTION_NAME?.trim()
+    const manifestName =
+      typeof parsed.name === "string" && parsed.name.trim().length > 0 ? parsed.name.trim() : undefined
     return {
-      name: typeof parsed.name === "string" && parsed.name.trim().length > 0 ? parsed.name.trim() : "lazycodex-ai",
+      name: launcherName || manifestName || "lazycodex-ai",
       version: parsed.version.trim(),
     }
   } catch (error) {

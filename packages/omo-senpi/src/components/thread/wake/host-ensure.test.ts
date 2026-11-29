@@ -234,3 +234,30 @@ test("#given no configured idle exit #when the carrier's ensure starts a host #t
   await ensure()
   expect(control.calls[0]?.env).toEqual({ OMO_AGENT_DIR: "/tmp/omo-wake-ensure-agent" })
 })
+
+// omo#15455: an embedder runs its engine with the instruction scope in the daemon's environment. A host the thread
+// tools ensure for a child session runs with the same switch, so the child reads instructions from the agent dir only.
+test("#given the instruction scope in the caller's environment #when the carrier's ensure starts a host #then the CLI runs with the same switch and boundary", async () => {
+  const control = await engineCliControl()
+  cleanups.push(async () => {
+    await control.host()?.close()
+  })
+  const ensure = engineHostEnsure({
+    env: {
+      HOME: process.env.HOME,
+      FAKE_ENGINE_CLI_CONTROL: control.path,
+      OMO_CONTEXT_FILES_AGENT_DIR_ONLY: "1",
+      OMO_CONTEXT_FILES_STOP_AT: "/tmp/omo-wake-ensure-workspace",
+    },
+    socket: "/tmp/omo-wake-ensure-scope.sock",
+    agentDir: "/tmp/omo-wake-ensure-agent",
+    launch: () => ({ command: process.execPath, prefixArgs: [FAKE_CLI] }),
+    warn: () => undefined,
+  })
+  await ensure()
+  expect(control.calls[0]?.env).toEqual({
+    OMO_AGENT_DIR: "/tmp/omo-wake-ensure-agent",
+    OMO_CONTEXT_FILES_AGENT_DIR_ONLY: "1",
+    OMO_CONTEXT_FILES_STOP_AT: "/tmp/omo-wake-ensure-workspace",
+  })
+})

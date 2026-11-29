@@ -587,15 +587,7 @@
       "id": "threads.create",
       "gap": "partial: the thread SDK creates; `omo remote open` skips the create orchestration (#13016 OMO-CTL-26); no `launch_spec`, no prompt metadata",
       "slice": "T1b",
-      "issue": "new",
-      "toolAhead": {
-        "pr": "#15076",
-        "until": "T1b",
-        "fields": [
-          "all_scope"
-        ],
-        "aliases": true
-      }
+      "issue": "new"
     },
     {
       "id": "threads.entries",
@@ -643,12 +635,7 @@
       "id": "threads.handoff",
       "gap": "no SDK call",
       "slice": "T1c",
-      "issue": "new",
-      "toolAhead": {
-        "pr": "#15076",
-        "until": "T1b",
-        "aliases": true
-      }
+      "issue": "new"
     },
     {
       "id": "threads.interrupt",
@@ -660,16 +647,7 @@
       "id": "threads.list",
       "gap": "partial: no `workspace`, `device`, `project`, `name`, `archived` in the thread SDK (remote module has them, `R/types.ts:68, 233-239`)",
       "slice": "T1b",
-      "issue": "new",
-      "toolAhead": {
-        "pr": "#15076",
-        "until": "T1b",
-        "fields": [
-          "query",
-          "limit"
-        ],
-        "aliases": true
-      }
+      "issue": "new"
     },
     {
       "id": "threads.locate",
@@ -687,35 +665,13 @@
       "id": "threads.read",
       "gap": "partial: no `idempotency_key`; `--limit` is sliced in the CLI (`N/bin/lib/thread.js:92-95`)",
       "slice": "T1b",
-      "issue": "new",
-      "toolAhead": {
-        "pr": "#15076",
-        "until": "T1b",
-        "fields": [
-          "limit"
-        ],
-        "widened": [
-          "wait_ms"
-        ],
-        "aliases": true
-      }
+      "issue": "new"
     },
     {
       "id": "threads.readAfterWait",
       "gap": "no SDK call",
       "slice": "T1b",
-      "issue": "new",
-      "toolAhead": {
-        "pr": "#15076",
-        "until": "T1b",
-        "fields": [
-          "limit"
-        ],
-        "widened": [
-          "wait_ms"
-        ],
-        "aliases": true
-      }
+      "issue": "new"
     },
     {
       "id": "threads.receipt",
@@ -733,12 +689,7 @@
       "id": "threads.rename",
       "gap": "no conformance scenario of its inputs yet",
       "slice": "T1b",
-      "issue": "new",
-      "toolAhead": {
-        "pr": "#15076",
-        "until": "T1b",
-        "aliases": true
-      }
+      "issue": "new"
     },
     {
       "id": "threads.resolve",
@@ -756,12 +707,7 @@
       "id": "threads.send",
       "gap": "partial: own target construction (#13016); `summary` and attachments only in the remote module; the facade's names are `text`, `mode`",
       "slice": "T1a",
-      "issue": "#13016",
-      "toolAhead": {
-        "pr": "#15076",
-        "until": "T1b",
-        "aliases": true
-      }
+      "issue": "#13016"
     },
     {
       "id": "threads.sendAndFollow",
@@ -773,14 +719,7 @@
       "id": "threads.setModel",
       "gap": "partial: `set_model` on the facade; the key is accepted and not honoured (`T/sdk.ts:501-506`)",
       "slice": "T1b",
-      "issue": "new",
-      "toolAhead": {
-        "pr": "#15076",
-        "until": "T1b",
-        "fields": [
-          "reasoning"
-        ]
-      }
+      "issue": "new"
     },
     {
       "id": "threads.setReasoning",

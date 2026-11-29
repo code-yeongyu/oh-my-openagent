@@ -1,10 +1,10 @@
-import { threadToolParamSchemas } from "../../packages/omo-senpi/src/components/thread/contracts"
-import { allRows, loadDomainFiles } from "./registry"
-import type { Row } from "./schema"
-
 // The scenarios the changed-capability gate drives on the merge base and on the head (design 7.4): each names the
 // capability whose outcome it shows and the surface it goes through. They stop at parsing, usage refusals and the tools'
 // own refusals, so no scenario reaches the network, an account, a model or a real engine host.
+
+import { threadToolParamSchemas } from "../../packages/omo-senpi/src/components/thread/contracts"
+import { allRows, loadDomainFiles } from "./registry"
+import type { Row } from "./schema"
 
 export type CliScenario = {
   readonly id: string
@@ -22,17 +22,6 @@ export type ToolScenario = {
   readonly surface: "tool"
   readonly tool: string
   readonly args: Readonly<Record<string, unknown>>
-  // Generated from a row's declared aliases (#15073): `twin` names the scenario with the field itself, which this one
-  // must answer exactly like; `conflict` marks the alias given with its field and a different value, which is refused.
-  readonly alias?: {
-    readonly row: string
-    readonly field?: string
-    readonly name?: string
-    readonly twin?: string
-    readonly conflict?: boolean
-  }
-  // Generated once per thread tool (LEAD ruling on #15076): a field no thread tool takes, so its refusal stays in view.
-  readonly unknownField?: boolean
 }
 
 // The loop's brief parser, driven directly: the flags it accepts and ignores must keep their value out of the brief
@@ -44,7 +33,38 @@ export type LoopParseScenario = {
   readonly argv: readonly string[]
 }
 
-export type Scenario = CliScenario | ToolScenario | LoopParseScenario
+// The shipped SDK, driven in a child process against the tree's own code: the fixture files written under a sandbox
+// home (and its project directory, the call's cwd), one call of the member, its answer normalized.
+export type SdkScenario = {
+  readonly id: string
+  readonly capability: string
+  readonly surface: "sdk"
+  readonly member: string
+  // Paths relative to the sandbox home; "project/..." lands in the project directory the call runs in.
+  readonly files: Readonly<Record<string, string>>
+}
+
+export type Scenario = CliScenario | ToolScenario | LoopParseScenario | SdkScenario
+
+// What each runner consumes to make its call. A field outside it (the usage block a CLI scenario names) only states an
+// expectation and may change; the call itself may not, for an unresolved capability (gate.ts).
+export function callPart(scenario: Scenario): Readonly<Record<string, unknown>> {
+  switch (scenario.surface) {
+    case "native":
+    case "opencode":
+    case "loop-parse":
+      return { surface: scenario.surface, capability: scenario.capability, argv: scenario.argv }
+    case "tool":
+      return { surface: scenario.surface, capability: scenario.capability, tool: scenario.tool, args: scenario.args }
+    case "sdk":
+      return {
+        surface: scenario.surface,
+        capability: scenario.capability,
+        member: scenario.member,
+        files: scenario.files,
+      }
+  }
+}
 
 const native = (id: string, capability: string, argv: readonly string[], usage?: string): CliScenario => ({
   id,
@@ -67,24 +87,6 @@ const tool = (id: string, capability: string, name: string, args: Record<string,
   args,
 })
 
-const ALIAS_BASE_ARGS: Readonly<Record<string, Record<string, unknown>>> = {
-  thread_read: { thread: "missing-thread" },
-  thread_list: {},
-  thread_create: { thread: "missing-thread" },
-  thread_send: { thread: "missing-thread", message: "hi" },
-  thread_handoff: { thread: "missing-thread", message: "hi" },
-  thread_rename: { thread: "missing-thread" },
-}
-const ALIAS_VALUES: Readonly<Record<string, readonly [unknown, unknown]>> = {
-  limit: [3, 4],
-  max_bytes: [4096, 8192],
-  query: ["qa", "zz"],
-  prompt: ["hi", "yo"],
-  name: ["n1", "n2"],
-  delivery: ["follow_up", "steer"],
-  reasoning: ["high", "low"],
-}
-
 const REQUIRED_SAMPLES: Readonly<Record<string, unknown>> = {
   thread: "missing-thread",
   message: "hi",
@@ -92,55 +94,24 @@ const REQUIRED_SAMPLES: Readonly<Record<string, unknown>> = {
   level: "high",
 }
 
-// One scenario per thread tool the rows bind: its required fields and one field it does not take.
+// One scenario per thread tool the rows bind: its required fields and one field it does not take (#15073). The refusal
+// keeps its code and message; the pull request that changes its next_action or details declares each scenario with
+// SDK-Parity-Changed ... refusal.
 function unknownFieldScenarios(rows: readonly Row[]): ToolScenario[] {
   const schemas = threadToolParamSchemas as Readonly<Record<string, { readonly required?: readonly string[] }>>
   const out = new Map<string, ToolScenario>()
   for (const row of rows)
     for (const entry of row.tool) {
       if (!entry.name.startsWith("thread_") || out.has(entry.name)) continue
-      const required = schemas[entry.name]?.required ?? []
       const args: Record<string, unknown> = { unknown_field: 1 }
-      for (const field of required) {
+      for (const field of schemas[entry.name]?.required ?? []) {
         if (!(field in REQUIRED_SAMPLES))
           throw new Error(`scenarios.ts: ${entry.name} requires ${field}, which REQUIRED_SAMPLES has no sample for`)
         args[field] = REQUIRED_SAMPLES[field]
       }
-      out.set(entry.name, { ...tool(`unknown-field-${entry.name}`, row.id, entry.name, args), unknownField: true })
+      out.set(entry.name, tool(`unknown-field-${entry.name}`, row.id, entry.name, args))
     }
   return [...out.values()]
-}
-
-// Three scenarios per declared alias, once per tool: the alias alone, its field alone (the twin), and both disagreeing.
-function aliasScenarios(rows: readonly Row[]): ToolScenario[] {
-  const seen = new Set<string>()
-  const out: ToolScenario[] = []
-  for (const row of rows)
-    for (const entry of row.tool)
-      for (const [alias, field] of Object.entries(entry.aliases ?? {})) {
-        const id = `alias-${entry.name}-${alias}`
-        const values = ALIAS_VALUES[field]
-        if (values === undefined)
-          throw new Error(
-            `scenarios.ts: alias ${alias} of ${entry.name} maps to ${field}, which ALIAS_VALUES has no sample for`,
-          )
-        if (seen.has(id)) continue
-        seen.add(id)
-        const args = ALIAS_BASE_ARGS[entry.name] ?? {}
-        const [value, other] = values
-        out.push(
-          { ...tool(`${id}-field`, row.id, entry.name, { ...args, [field]: value }), alias: { row: row.id, field } },
-          {
-            ...tool(id, row.id, entry.name, { ...args, [alias]: value }),
-            alias: { row: row.id, field, name: alias, twin: `${id}-field` },
-          },
-          {
-            ...tool(`${id}-conflict`, row.id, entry.name, { ...args, [alias]: value, [field]: other }),
-            alias: { row: row.id, field, name: alias, conflict: true },
-          },
-        )
-      }
-  return out
 }
 
 export const SCENARIOS: readonly Scenario[] = [
@@ -209,7 +180,18 @@ export const SCENARIOS: readonly Scenario[] = [
   }),
   tool("tool-archive-missing", "threads.archive", "thread_archive", { thread: "missing-thread" }),
   tool("tool-handoff-missing", "threads.handoff", "thread_handoff", { thread: "missing-thread", message: "hi" }),
-  tool("tool-read-wait-below-bound", "threads.readAfterWait", "thread_read", { thread: "missing-thread", wait_ms: -1 }),
-  ...aliasScenarios(allRows(loadDomainFiles())),
   ...unknownFieldScenarios(allRows(loadDomainFiles())),
+  {
+    id: "sdk-config-status-diagnostics",
+    capability: "config.status",
+    surface: "sdk",
+    member: "config.status",
+    files: {
+      ".omo/omo.jsonc": JSON.stringify({
+        zz_fixture_unknown_key: 1,
+        task: { host_engine_policy: "fixture-not-a-policy", zz_fixture_nested_key: true },
+      }),
+      "project/.omo/omo.jsonc": '{ "zz_fixture_parse": ',
+    },
+  },
 ]

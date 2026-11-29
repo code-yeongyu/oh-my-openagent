@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { REPO_ROOT } from "./registry"
 import type { CliEntry, Row } from "./schema"
 
 // Review 6061874518 M4: the rows' parsing contract (`field` takes a value, `field=true` is presence) is checked against
@@ -126,10 +125,9 @@ export function engineRootArity(
   }
 }
 
-// The pinned engine's own argv parser. Its package exports no CLI subpath, so it is loaded from the installed files.
+// The pinned engine's own argv parser, from its package entry.
 export async function engineParseArgs(): Promise<(argv: string[], options: { grokNeoEnabled: boolean }) => unknown> {
-  const module: unknown = await import(join(REPO_ROOT, "node_modules/@code-yeongyu/senpi/dist/cli/args.js"))
-  const parse: unknown = Reflect.get(Object(module), "parseArgs")
-  if (typeof parse !== "function") throw new Error("the installed engine exports no parseArgs from dist/cli/args.js")
+  const parse: unknown = Reflect.get(await import("@code-yeongyu/senpi"), "parseArgs")
+  if (typeof parse !== "function") throw new Error("the installed engine's package entry exports no parseArgs")
   return (argv, options) => Reflect.apply(parse, undefined, [argv, options])
 }

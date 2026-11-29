@@ -209,12 +209,10 @@ describe("TaskSchema", () => {
     }
 
     //#when
-    const result = TaskSchema.safeParse(task)
+    const result = TaskSchema.parse(task)
 
     //#then
-    if (result.success) {
-      expect(result.data.blocks).toEqual([])
-    }
+    expect(result.blocks).toEqual([])
   })
 
   test("defaults blockedBy to empty array", () => {
@@ -229,12 +227,10 @@ describe("TaskSchema", () => {
     }
 
     //#when
-    const result = TaskSchema.safeParse(task)
+    const result = TaskSchema.parse(task)
 
     //#then
-    if (result.success) {
-      expect(result.data.blockedBy).toEqual([])
-    }
+    expect(result.blockedBy).toEqual([])
   })
 })
 

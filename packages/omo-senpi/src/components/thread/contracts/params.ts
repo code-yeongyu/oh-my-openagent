@@ -8,9 +8,7 @@ import {
   Message,
   Summary,
   THREAD_READ_DEFAULT_BYTES,
-  THREAD_READ_DEFAULT_LIMIT,
   THREAD_READ_MAX_BYTES,
-  THREAD_READ_MAX_LIMIT,
   ThreadAddress,
   ThreadDeliveryMode,
   thinkingLevel,
@@ -32,6 +30,8 @@ export const ThreadListParams = Type.Object({
         Type.Literal("opening"),
         Type.Literal("running"),
         Type.Literal("idle"),
+        Type.Literal("held"),
+        Type.Literal("unknown"),
         Type.Literal("inactive"),
         Type.Literal("archived"),
       ]),
@@ -42,18 +42,11 @@ export const ThreadListParams = Type.Object({
       },
     ),
   ),
-  query: Type.Optional(
+  children_of: Type.Optional(
     Type.String({
       minLength: 1,
       description:
-        "List only the threads whose thread value, name, alias or folder (cwd) contains this text, ignoring case; the devices list is not narrowed. Also accepted as search.",
-    }),
-  ),
-  limit: Type.Optional(
-    Type.Integer({
-      minimum: 1,
-      description:
-        "List at most this many threads, in listing order; rows_omitted counts the rest. The devices list is not cut.",
+        "List only the threads this thread opened (a row's created_by.thread). Each listed row names its opener as created_by.",
     }),
   ),
   idempotency_key: IdempotencyKey,
@@ -78,24 +71,18 @@ export const ThreadReadParams = Type.Object({
         "Opaque cursor from an earlier thread_read (tool.thread_read() in an eval cell) to page the older messages of a truncated read (a read without one returns the newest messages that fit max_bytes); a transcript revision that moved past it returns cursor_stale.",
     }),
   ),
-  limit: Type.Optional(
-    Type.Integer({
-      minimum: 1,
-      description: `How many of the newest messages to read, default ${THREAD_READ_DEFAULT_LIMIT}; a larger number is read as ${THREAD_READ_MAX_LIMIT} and the answer's reduced.limit says so. max_bytes still bounds the slice, and next_cursor pages the older part of those messages. Not combined with cursor or delivery_id. Also accepted as tail, lines, count or last.`,
-    }),
-  ),
   max_bytes: Type.Optional(
     Type.Integer({
       minimum: 1,
       maximum: THREAD_READ_MAX_BYTES,
-      description: `Byte budget for the returned transcript slice, default ${THREAD_READ_DEFAULT_BYTES} and capped at ${THREAD_READ_MAX_BYTES}; a longer transcript returns truncated with next_cursor. Also accepted as limit_bytes or bytes.`,
+      description: `Byte budget for the returned transcript slice, default ${THREAD_READ_DEFAULT_BYTES} and capped at ${THREAD_READ_MAX_BYTES}; a longer transcript returns truncated with next_cursor.`,
     }),
   ),
   wait_ms: Type.Optional(
     Type.Integer({
-      minimum: 0,
+      minimum: 1,
       maximum: THREAD_READ_WAIT_MAX_MS,
-      description: "Wait up to this many ms for the thread's turn to end, then read; see result.wait. 0 reads at once.",
+      description: "Wait up to this many ms for the thread's turn to end, then read; see result.wait.",
     }),
   ),
   all_scope: AllScope,
@@ -137,6 +124,12 @@ const ThreadCloseParams = Type.Object({
   thread: SelfOrThread,
   idempotency_key: IdempotencyKey,
   all_scope: AllScope,
+  mine: Type.Optional(
+    Type.Boolean({
+      description:
+        "Close only a thread this session opened (its created_by); any other is refused not_creator and nothing is closed.",
+    }),
+  ),
   force: Type.Optional(
     Type.Boolean({
       description:
@@ -184,7 +177,7 @@ export const ThreadRenameParams = Type.Object({
       minLength: 1,
       maxLength: 200,
       description:
-        "New display label for the thread; the thread keeps its id as its address, and a label already used by another visible thread returns name_conflict. Also accepted as title.",
+        "New display label for the thread; the thread keeps its id as its address, and a label already used by another visible thread returns name_conflict.",
     }),
   ),
   alias: Type.Optional(
@@ -211,11 +204,6 @@ export const ThreadSetModelParams = Type.Object({
       description:
         "Restricts resolution to one provider when the fragment alone would match models from several providers.",
     }),
-  ),
-  reasoning: Type.Optional(
-    thinkingLevel(
-      "Thinking level to apply after switching, the same as appending :<level> to model; a model that already ends in a different level is refused.",
-    ),
   ),
   all_scope: AllScope,
   idempotency_key: IdempotencyKey,

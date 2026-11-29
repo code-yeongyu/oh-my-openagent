@@ -57,7 +57,10 @@ describe("release and platform publish workflows", () => {
         .sort(),
     )
 
-    const publishWorkflow = readFileSync(publishWorkflowPath, "utf8")
+    // The release stamp's version-bump loop lives in the stamp procedure publish.yml loads (#15513).
+    const publishWorkflow =
+      readFileSync(publishWorkflowPath, "utf8") +
+      readFileSync(new URL("../.github/scripts/release-state-stamp.sh", import.meta.url), "utf8")
     const publishYmlLists = [
       ...[...publishWorkflow.matchAll(/PLATFORMS=\(([^)]+)\)/g)].map((match) => match[1]),
       ...[...publishWorkflow.matchAll(/for platform in (darwin-arm64[^\n;]*); do/g)].map((match) => match[1]),

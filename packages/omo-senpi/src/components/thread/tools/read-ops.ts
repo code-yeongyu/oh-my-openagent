@@ -10,8 +10,10 @@ import { readTranscript, type ThreadTranscriptEntry } from "../reader"
 import { threadLink } from "../thread-link"
 import { addressBook, degradedSummary, failure, rowNamed, sendAddressBook, summary } from "./internals"
 import { readItem } from "./read-item"
+import { readProof, withReadProof } from "./read-liveness"
 import { threadRow } from "./thread-row"
 import { listedStates } from "./thread-state"
+import { countHostAnswers } from "../remote/listing-liveness"
 import type { ThreadHostSession, ThreadHostView, ThreadToolSurfaceOptions } from "./ports"
 
 /**
@@ -86,6 +88,7 @@ export function listThreads(
     kind: "ok",
     threads,
     scope: allScope === true ? "all" : "workspace",
+    host_counts: countHostAnswers(current),
     ...(dropped > 0 ? { inactive_truncated: true as const, inactive_dropped: dropped } : {}),
     ...(unanswered > 0 ? { listing: "incomplete" as const, unanswered_endpoints: unanswered } : {}),
   }
@@ -128,18 +131,8 @@ export async function withBacklog(
  * pages from it (a first read's cursor names the older part of that window). Tail mode ignores the cursor, so following
  * next_cursor in tail mode returned the same slice again.
  */
-function readWindow(value: ThreadReadInput): {
-  mode: "tail" | "page"
-  tail_items?: number
-  max_bytes?: number
-  cursor?: string
-} {
-  return {
-    mode: value.cursor === undefined ? "tail" : "page",
-    tail_items: value.limit,
-    max_bytes: value.max_bytes,
-    cursor: value.cursor,
-  }
+function readWindow(value: ThreadReadInput): { mode: "tail" | "page"; max_bytes?: number; cursor?: string } {
+  return { mode: value.cursor === undefined ? "tail" : "page", max_bytes: value.max_bytes, cursor: value.cursor }
 }
 
 /** `thread_read`: the live transcript through the thread's control, wherever it is held; else its JSONL when its endpoint here is dead. */
@@ -152,14 +145,15 @@ export async function readThread(
 ): Promise<ThreadToolResult> {
   const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
   if (located.kind === "error") return located.result
+  const proof = readProof(options, current, located)
   if (located.kind === "not_live" && located.row !== undefined && options.remote !== undefined) {
     // omo#14799: a session another device parked is reopened there and read live, never answered not_resumable.
     const reopened = await reopenParkedRow(options.remote, located.row)
     if ("result" in reopened) return reopened.result
     return readLive(createRelayControl(options.remote, reopened.row), value, signal)
   }
-  if (located.kind === "not_live") return readDegraded(options, current, located.thread_id, value)
-  return readLive(located.control, value, signal)
+  if (located.kind === "not_live") return withReadProof(readDegraded(options, current, located.thread_id, value), proof)
+  return withReadProof(readLive(located.control, value, signal), proof)
 }
 
 /** `thread_read` of a live thread through its control: the optional wait, then one bounded slice. */
@@ -169,7 +163,7 @@ async function readLive(
   signal?: AbortSignal,
 ): Promise<ThreadToolResult> {
   let wait: ThreadWaitOutcome | undefined
-  if (value.wait_ms !== undefined && value.wait_ms > 0) {
+  if (value.wait_ms !== undefined) {
     try {
       wait = await control.waitSettled(value.wait_ms, signal)
     } catch (error) {
@@ -192,8 +186,6 @@ async function readLive(
  * no longer pages is stale.
  */
 async function pagedReadResult(control: SessionControl, value: ThreadReadInput): Promise<ThreadToolResult | undefined> {
-  // The holder pages by bytes only; a read that names how many messages takes the whole transcript's window instead.
-  if (value.limit !== undefined) return undefined
   const entryCursor = value.cursor !== undefined && isEntryCursor(value.cursor)
   if (value.cursor !== undefined && !entryCursor) return undefined
   const page = await control.readEntryPage?.({
