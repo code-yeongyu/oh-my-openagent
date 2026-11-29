@@ -282,9 +282,9 @@ test("#given an accepted parent prompt and pending facts #when the real runtime 
   await run.drain()
   const parentId = run.session.sessionId
   const parentFile = run.session.sessionManager.getSessionFile()
-  const entry = run.session.sessionManager
-    .getEntries()
-    .find((entry) => entry.type === "message" && entry.message.role === "assistant")
+  const entry = (await run.session.sessionManager.getEntries()).find(
+    (entry) => entry.type === "message" && entry.message.role === "assistant",
+  )
   if (entry === undefined || parentFile === undefined)
     throw new Error("the parent must have a persisted assistant entry")
   await f.seedPending()

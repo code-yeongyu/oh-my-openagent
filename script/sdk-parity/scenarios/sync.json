@@ -31,7 +31,7 @@
           "port": "fs",
           "op": "read",
           "args": {
-            "path": "<memory-root>/sync-pin/trust-anchor"
+            "path": "<memory-root>/sync-device/trust-anchor/<account-key>"
           }
         },
         {
@@ -75,7 +75,7 @@
           "port": "fs",
           "op": "write",
           "args": {
-            "path": "<memory-root>/sync-pin/device-switch"
+            "path": "<memory-root>/sync-device/sync-off/<account-key>"
           }
         }
       ]
@@ -118,6 +118,30 @@
         {
           "port": "session",
           "op": "sync.disable",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.disable/service-unavailable",
+      "row": "sync.disable",
+      "kind": "refusal",
+      "refusal": "service_unreachable",
+      "input": {},
+      "expect": [
+        {
+          "port": "session",
+          "op": "sync.disable",
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 503
+            }
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
           "count": 0
         }
       ]
@@ -362,6 +386,730 @@
         {
           "port": "session",
           "op": "sync.approve",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.list/lists-this-accounts-waiting-memory",
+      "row": "sync.ownership.list",
+      "kind": "effect",
+      "input": {},
+      "given": [
+        {
+          "port": "fs",
+          "state": {
+            "notices": {
+              "a": {
+                "files": 3
+              },
+              "c": {
+                "files": 1
+              },
+              "b": {
+                "account": "other",
+                "files": 9
+              }
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "fs",
+          "op": "list",
+          "args": {
+            "path": "<memory-root>/agents"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.list/lists-the-named-repository",
+      "row": "sync.ownership.list",
+      "kind": "effect",
+      "input": {
+        "repo": ".omo/memory/agents/c/repo"
+      },
+      "given": [
+        {
+          "port": "fs",
+          "state": {
+            "notices": {
+              "a": {
+                "files": 3
+              },
+              "c": {
+                "files": 1
+              },
+              "b": {
+                "account": "other",
+                "files": 9
+              }
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "<memory-root>/agents/c/repo/.git/omo-sync-undecided.json"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "list",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.list/signed-out",
+      "row": "sync.ownership.list",
+      "kind": "refusal",
+      "refusal": "signed_out",
+      "input": {},
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1,
+          "result": null
+        },
+        {
+          "port": "fs",
+          "op": "list",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.setAside/records-the-only-waiting-memory",
+      "row": "sync.ownership.setAside",
+      "kind": "effect",
+      "input": {},
+      "given": [
+        {
+          "port": "fs",
+          "state": {
+            "notices": {
+              "a": {
+                "files": 3
+              }
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "fs",
+          "op": "list",
+          "args": {
+            "path": "<memory-root>/agents"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "<memory-root>/agents/a/repo/.git/omo-sync-undecided.json"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "<memory-root>/agents/a/repo/.git/omo-sync-ownership.json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.setAside/records-the-named-memory",
+      "row": "sync.ownership.setAside",
+      "kind": "effect",
+      "input": {
+        "repo": ".omo/memory/agents/b/repo"
+      },
+      "given": [
+        {
+          "port": "fs",
+          "state": {
+            "notices": {
+              "a": {
+                "files": 3
+              },
+              "b": {
+                "files": 5
+              }
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "<memory-root>/agents/b/repo/.git/omo-sync-undecided.json"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "<memory-root>/agents/b/repo/.git/omo-sync-ownership.json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.setAside/nothing-waits",
+      "row": "sync.ownership.setAside",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {},
+      "given": [
+        {
+          "port": "fs",
+          "state": {
+            "notices": {}
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "fs",
+          "op": "list",
+          "args": {
+            "path": "<memory-root>/agents"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.setAside/several-wait-no-repo",
+      "row": "sync.ownership.setAside",
+      "kind": "refusal",
+      "refusal": "ambiguous_target",
+      "input": {},
+      "given": [
+        {
+          "port": "fs",
+          "state": {
+            "notices": {
+              "a": {
+                "files": 3
+              },
+              "b": {
+                "files": 5
+              }
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "fs",
+          "op": "list",
+          "args": {
+            "path": "<memory-root>/agents"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.setAside/another-accounts-memory",
+      "row": "sync.ownership.setAside",
+      "kind": "refusal",
+      "refusal": "account_mismatch",
+      "input": {
+        "repo": ".omo/memory/agents/b/repo"
+      },
+      "given": [
+        {
+          "port": "fs",
+          "state": {
+            "notices": {
+              "b": {
+                "account": "other",
+                "files": 9
+              }
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "<memory-root>/agents/b/repo/.git/omo-sync-undecided.json"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.setAside/outside-the-memory-root",
+      "row": "sync.ownership.setAside",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "repo": "elsewhere/repo"
+      },
+      "given": [
+        {
+          "port": "fs",
+          "state": {
+            "notices": {
+              "a": {
+                "files": 3
+              }
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.setAside/signed-out",
+      "row": "sync.ownership.setAside",
+      "kind": "refusal",
+      "refusal": "signed_out",
+      "input": {},
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1,
+          "result": null
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.use/records-the-confirmed-count",
+      "row": "sync.ownership.use",
+      "kind": "effect",
+      "input": {
+        "files": 3
+      },
+      "given": [
+        {
+          "port": "fs",
+          "state": {
+            "notices": {
+              "a": {
+                "files": 3
+              }
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "fs",
+          "op": "list",
+          "args": {
+            "path": "<memory-root>/agents"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "<memory-root>/agents/a/repo/.git/omo-sync-undecided.json"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "<memory-root>/agents/a/repo/.git/omo-sync-ownership.json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.use/records-the-named-memory",
+      "row": "sync.ownership.use",
+      "kind": "effect",
+      "input": {
+        "repo": ".omo/memory/agents/b/repo",
+        "files": 3
+      },
+      "given": [
+        {
+          "port": "fs",
+          "state": {
+            "notices": {
+              "a": {
+                "files": 3
+              },
+              "b": {
+                "files": 3
+              }
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "<memory-root>/agents/b/repo/.git/omo-sync-undecided.json"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "<memory-root>/agents/b/repo/.git/omo-sync-ownership.json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.use/several-wait-no-repo",
+      "row": "sync.ownership.use",
+      "kind": "refusal",
+      "refusal": "ambiguous_target",
+      "input": {
+        "files": 3
+      },
+      "given": [
+        {
+          "port": "fs",
+          "state": {
+            "notices": {
+              "a": {
+                "files": 3
+              },
+              "b": {
+                "files": 3
+              }
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "fs",
+          "op": "list",
+          "args": {
+            "path": "<memory-root>/agents"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.use/count-changed",
+      "row": "sync.ownership.use",
+      "kind": "refusal",
+      "refusal": "count_changed",
+      "input": {
+        "files": 2
+      },
+      "given": [
+        {
+          "port": "fs",
+          "state": {
+            "notices": {
+              "a": {
+                "files": 3
+              }
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "fs",
+          "op": "list",
+          "args": {
+            "path": "<memory-root>/agents"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "<memory-root>/agents/a/repo/.git/omo-sync-undecided.json"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.use/agent-session-refused-before-reading",
+      "row": "sync.ownership.use",
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": {
+        "files": 3
+      },
+      "given": [
+        {
+          "port": "fs",
+          "state": {
+            "notices": {
+              "a": {
+                "files": 3
+              }
+            }
+          }
+        },
+        {
+          "port": "process",
+          "state": {
+            "terminal": "agent_marker"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "list",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.use/no-terminal-refused-before-reading",
+      "row": "sync.ownership.use",
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": {
+        "files": 3
+      },
+      "given": [
+        {
+          "port": "fs",
+          "state": {
+            "notices": {
+              "a": {
+                "files": 3
+              }
+            }
+          }
+        },
+        {
+          "port": "process",
+          "state": {
+            "terminal": "no_controlling_terminal"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "list",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.use/not-foreground-refused-before-reading",
+      "row": "sync.ownership.use",
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": {
+        "files": 3
+      },
+      "given": [
+        {
+          "port": "fs",
+          "state": {
+            "notices": {
+              "a": {
+                "files": 3
+              }
+            }
+          }
+        },
+        {
+          "port": "process",
+          "state": {
+            "terminal": "not_foreground"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "list",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.use/missing-files",
+      "row": "sync.ownership.use",
+      "kind": "refusal",
+      "invalid": true,
+      "refusal": "invalid_arguments",
+      "input": {},
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
           "count": 0
         }
       ]

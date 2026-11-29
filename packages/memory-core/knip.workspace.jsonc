@@ -139,8 +139,6 @@
     "packages/memory-core/src/soul/watermark.ts": ["SOUL_NOTICE_WATERMARK_FILENAME"],
     // A3 recovery-phrase stack (#13335): isPhraseIntent is used only inside enable-phrase.ts; nothing imports the export
     "packages/memory-core/src/sync/account/enable-phrase.ts": ["isPhraseIntent"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) AccountHttpError
-    "packages/memory-core/src/sync/account/index.ts": ["AccountHttpError"],
     // pre-existing at origin dev 4686e425b5: unused export(s) hexOfB64url, spaceItems
     "packages/memory-core/src/sync/account/verifier.ts": ["hexOfB64url", "spaceItems"],
     // pre-existing at origin dev 4686e425b5: unused export(s) MAX_CANONICAL_DEPTH
@@ -163,10 +161,6 @@
     "packages/memory-core/src/sync/crypto/vendor/sync-format/snapshot.ts": ["verifySnapshot"],
     // pre-existing at origin dev 4686e425b5: unused export(s) PLAINTEXT_LIMIT
     "packages/memory-core/src/sync/crypto/vendor/sync-format/stream.ts": ["PLAINTEXT_LIMIT"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) ManualClock, inProcessLock
-    "packages/memory-core/src/sync/engine/engine-harness.test-support.ts": ["ManualClock", "inProcessLock"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) POLL_MS
-    "packages/memory-core/src/sync/engine/engine.ts": ["POLL_MS"],
     // pre-existing at origin dev 4686e425b5: unused export(s) createHttpTransport, SyncHttpError, SyncEngine
     // A3 recovery-phrase stack (#13335): readServiceFloor, SYNC_CAPABILITIES and SYNC_CONTRACT_VERSION are re-exported here with no importer yet (the host wires readServiceFloor in #13646)
     "packages/memory-core/src/sync/engine/index.ts": ["createHttpTransport", "SyncHttpError", "SyncEngine", "readServiceFloor", "SYNC_CAPABILITIES", "SYNC_CONTRACT_VERSION"],
@@ -185,8 +179,6 @@
     "packages/memory-core/src/sync/recovery/ports.ts": ["RECOVER_AGAIN"],
     // pre-existing at origin dev 4686e425b5: unused export(s) RECOVERY_HANDLE_TTL_MS
     "packages/memory-core/src/sync/recovery/recovery-handles.ts": ["RECOVERY_HANDLE_TTL_MS"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) WRITE_HOLD_NEXT_STEP
-    "packages/memory-core/src/sync/recovery/write-hold.ts": ["WRITE_HOLD_NEXT_STEP"],
     // pre-existing at origin dev 4686e425b5: unused export(s) toLf, linesOf
     "packages/memory-core/src/sync/space/read-back.ts": ["toLf", "linesOf"],
     // pre-existing at origin dev 4686e425b5: unused export(s) MemoryApplyPatchError
