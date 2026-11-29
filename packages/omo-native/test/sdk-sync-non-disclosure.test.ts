@@ -21,8 +21,18 @@ import type { SyncContext } from "../sync-context"
 
 const CANARY = "CANARY-sync-7c41e0"
 
-type Fault = "none" | "context" | "devices" | "pending" | "service" | "mark" | "engine" | "ownership"
-const FAULTS: readonly Fault[] = ["none", "context", "devices", "pending", "service", "mark", "engine", "ownership"]
+type Fault = "none" | "context" | "devices" | "pending" | "service" | "mark" | "engine" | "ownership" | "terminal"
+const FAULTS: readonly Fault[] = [
+  "none",
+  "context",
+  "devices",
+  "pending",
+  "service",
+  "mark",
+  "engine",
+  "ownership",
+  "terminal",
+]
 const PRINCIPALS: readonly OmoPrincipal[] = [
   { kind: "person", uid: 501 },
   { kind: "script", uid: 501 },
@@ -129,7 +139,7 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
             repoAt: async (path) => (fault === "ownership" ? thrown() : path),
             decide: async () => (fault === "ownership" ? thrown() : { kind: "other_account", account: "acct-other" }),
           },
-          terminal: async () => ({ admitted: true }) as Admitted,
+          terminal: async () => (fault === "terminal" ? thrown() : ({ admitted: true } as Admitted)),
           cwd: "/work",
         }
         const root = assembleOmoSdk(

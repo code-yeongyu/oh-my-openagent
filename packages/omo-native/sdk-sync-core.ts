@@ -343,7 +343,14 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
     "ownership.use": async ({ repo, files }, options) => {
       // Using this memory uploads it across an account boundary: the principal line admits a person only on an admitted
       // terminal (security design 4.2 and 5.2, steps 1 to 3), checked before the context, the listing or any notice is read.
-      const terminal = await ports.terminal()
+      // A check that throws (an unreadable process entry, a terminal ioctl) admits nothing: it answers a typed failure
+      // without the exception's text, and nothing is read.
+      let terminal: Admitted | Refused
+      try {
+        terminal = await ports.terminal()
+      } catch (error) {
+        return failure(error, undefined)
+      }
       if (!terminal.admitted) return terminalRefused(terminal)
       return decided(ports, waitSignal(options), repo, "use", files)
     },
