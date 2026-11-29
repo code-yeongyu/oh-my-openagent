@@ -25,7 +25,12 @@ import {
 import { readEngineSyncStatus, type EngineSyncRead } from "./sync-engine-status"
 import { recover, recoverRefused } from "./sync-recover-cli"
 import { syncStatusLines } from "./sync-status-cli"
-import { createSyncCore, type SyncCorePorts } from "./sdk-sync-core"
+import { classifyTerminal } from "../omo-senpi/src/components/omo-sdk/terminal-check/check"
+import { TERMINAL_HOSTS } from "../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
+import { realTerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/os/index"
+import { createSyncCore, type SyncCorePorts, type TerminalAdmission } from "./sdk-sync-core"
+import { deviceRecovery } from "./sdk-sync-recover"
+import { heldForShippedVerb } from "./terminal-hold"
 
 export const EXIT_UNSUPPORTED_HERE = 2
 
@@ -41,6 +46,8 @@ export interface SyncCommandDependencies {
   /** Opens the controlling terminal; null when there is none. Words never go anywhere else. */
   readonly terminal?: () => PhraseTerminal | null
   readonly terminalAvailable?: () => boolean
+  /** The terminal check behind the phrase verbs; this process's, with the rollout hold, by default. */
+  readonly terminalCheck?: () => Promise<TerminalAdmission>
   /**
    * The service floor reader; tests inject one. Absent, the gate reads the service's own `accepts_phrase_keys`
    * fresh for every creation through the operation's signed-in chain, and any failure refuses (#13631).
@@ -180,10 +187,21 @@ async function enable(dependencies: SyncCommandDependencies, context: SyncContex
   }
 }
 
-const syncCore = (dependencies: SyncCommandDependencies) => {
+// The CLI keeps a shipped verb's behaviour where security design 10 holds it (terminal-hold.ts): a held refusal, never
+// under an agent marker, admits as today; an SDK root gets the 5.2 check alone.
+const heldTerminal =
+  (env: Readonly<Record<string, string | undefined>>) => async (): Promise<TerminalAdmission> => {
+    const terminal = await classifyTerminal(realTerminalPorts(env), TERMINAL_HOSTS)
+    return terminal.admitted || heldForShippedVerb(terminal, env) === "today" ? { admitted: true } : terminal
+  }
+
+export const syncCore = (dependencies: SyncCommandDependencies) => {
+  const env = dependencies.env ?? process.env
   const ports: SyncCorePorts = {
     context: dependencies.context,
     engineStatus: dependencies.engineStatus ?? (() => readEngineSyncStatus(dependencies.env)),
+    terminal: dependencies.terminalCheck ?? heldTerminal(env),
+    recovery: deviceRecovery(dependencies.terminal ?? openControllingTerminal),
   }
   return createSyncCore(ports)
 }
@@ -265,7 +283,7 @@ export function configureSyncCommands(
         process.exitCode = EXIT_UNSUPPORTED_HERE
         return
       }
-      await run(dependencies, (context) => recover(dependencies, context))
+      process.exitCode = await recover(dependencies, syncCore(dependencies))
     })
 }
 

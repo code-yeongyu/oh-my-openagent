@@ -161,7 +161,7 @@
       "id": "sync.recover",
       "kind": "capability",
       "sdk": "sync.recover",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "A2c"
       ],
@@ -201,8 +201,19 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "sync.recover/recovers-and-turns-sync-on"
+        ],
+        "refusal": [
+          "sync.recover/declined-at-confirm",
+          "sync.recover/no-recovery-phrase",
+          "sync.recover/already-syncing",
+          "sync.recover/history-mismatch",
+          "sync.recover/no-terminal-refused-before-reading",
+          "sync.recover/not-foreground-refused-before-reading",
+          "sync.recover/agent-marker-refused-before-reading",
+          "sync.recover/signed-out"
+        ]
       },
       "modules": []
     },
@@ -369,7 +380,7 @@
         "`sync.recover({ confirm, signal? })`, over the one recovery engine of #14464; the phrase's surface is fixed by S0",
         "`omo sync recover`",
         "none",
-        "**no**; custody (S0); built in the memory-sync lane's pull requests",
+        "yes",
         "Tool omitted: takes the recovery phrase",
         "A2c"
       ]

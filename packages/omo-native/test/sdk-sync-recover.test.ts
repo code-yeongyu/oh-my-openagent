@@ -1,0 +1,121 @@
+import { describe, expect, test } from "bun:test"
+
+import { verified } from "../../memory-core/src/sync/recovery/testing/world.test-support"
+import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
+import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
+import { classifyTerminal } from "../../omo-senpi/src/components/omo-sdk/terminal-check/check"
+import { virtualConsoleWorld, terminalPorts, type World } from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
+import { TERMINAL_HOSTS } from "../../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
+import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
+import { deviceRecovery } from "../sdk-sync-recover"
+import { ENROLLED, recoverWorld, typing, words } from "./sync-cli-recover.test-support"
+
+const unused = (): never => {
+  throw new Error("not used by this case")
+}
+
+type Options = {
+  readonly principal?: OmoPrincipal
+  readonly terminal?: World | "throws"
+  readonly confirm?: boolean
+  readonly typed?: readonly string[]
+  readonly plain?: boolean
+}
+
+async function recoverWith(options: Options = {}) {
+  const contexts = { count: 0 }
+  const confirms = { count: 0 }
+  const { world, context } = await recoverWorld({ contexts, ...(options.plain === true ? { plain: true } : {}) })
+  const phraseTerminal = typing(options.typed ?? [])
+  const terminal = options.terminal ?? virtualConsoleWorld()
+  const ports: SyncCorePorts = {
+    context,
+    engineStatus: unused,
+    terminal: async () =>
+      terminal === "throws" ? unused() : classifyTerminal(terminalPorts(terminal), TERMINAL_HOSTS),
+    recovery: deviceRecovery(phraseTerminal.open),
+  }
+  const root = assembleOmoSdk(
+    {
+      env: { OMO_SERVICE_API_URL: "https://accounts.example.test" },
+      cwd: "/work",
+      ...(options.principal === undefined ? {} : { principal: options.principal }),
+    },
+    { cores: { sync: async () => createSyncCore(ports) } },
+  )
+  const answer = await root.sync.recover({
+    confirm: async () => {
+      confirms.count += 1
+      return options.confirm ?? true
+    },
+  })
+  return { answer, world, contexts, confirms, terminal: phraseTerminal }
+}
+
+const joined = async (world: Awaited<ReturnType<typeof recoverWorld>>["world"]) =>
+  (await verified(world, world.owner)).received.some((record) => record.body.kind === "recovery-join")
+
+describe("sync.recover", () => {
+  test("#given the enrolled phrase typed at an admitted terminal #when recover runs #then the device recovers, joins and sync is on, and no word of the phrase is answered", async () => {
+    const r = await recoverWith({ typed: [ENROLLED.join(" ")] })
+    expect(r.answer).toEqual({ kind: "ok", value: { recovered: true, sync: "on", writable: true } })
+    expect(await joined(r.world)).toBe(true)
+    expect(ENROLLED.filter((word) => JSON.stringify(r.answer).split(/[^a-z]+/u).includes(word))).toEqual([])
+  })
+
+  test("#given the person declines at confirm #when recover runs #then it answers cancelled, the phrase terminal never opens and nothing joins", async () => {
+    const r = await recoverWith({ confirm: false, typed: [ENROLLED.join(" ")] })
+    expect(r.answer).toMatchObject({ kind: "error", error: { code: "cancelled" } })
+    expect(r.terminal.opened()).toBe(0)
+    expect(await joined(r.world)).toBe(false)
+  })
+
+  test("#given an account whose only recovery key is a passkey #when recover runs #then it answers not_found naming no recovery phrase", async () => {
+    const r = await recoverWith({ plain: true })
+    expect(r.answer).toMatchObject({
+      kind: "error",
+      error: { code: "not_found", details: { reason: "no_recovery_phrase" } },
+    })
+  })
+
+  test("#given a valid phrase this account never enrolled #when recover runs #then it is refused and nothing joins", async () => {
+    const r = await recoverWith({ typed: [words(99).join(" ")] })
+    expect(r.answer).toMatchObject({ kind: "error" })
+    expect(await joined(r.world)).toBe(false)
+  })
+
+  // Security design 5.2 through the A1d check: each refusal answers before the signed-in context is read, before
+  // confirm is asked and before the phrase terminal opens.
+  for (const [given, world, step, reason] of [
+    ["no controlling terminal", { ...virtualConsoleWorld(), terminal: null }, 1, "no_controlling_terminal"],
+    ["a terminal whose foreground group is another", { ...virtualConsoleWorld(), callerPgid: 1 }, 1, "not_foreground"],
+    ["an agent session marker", { ...virtualConsoleWorld(), env: { PI_CODING_AGENT: "1" } }, 2, "agent_marker"],
+    ["a platform with no executable identity", { ...virtualConsoleWorld(), identityPlatform: null }, 3, "platform_unsupported"],
+  ] as const)
+    test(`#given ${given} #when recover runs #then the terminal check refuses it (${reason}) before anything is read or asked`, async () => {
+      const r = await recoverWith({ terminal: world, typed: [ENROLLED.join(" ")] })
+      expect(r.answer).toMatchObject({ kind: "error", error: { code: "sender_not_allowed", details: { step, reason } } })
+      expect(r.contexts.count).toBe(0)
+      expect(r.confirms.count).toBe(0)
+      expect(r.terminal.opened()).toBe(0)
+    })
+
+  test("#given a terminal check that throws #when recover runs #then it answers internal_error and nothing is read or asked", async () => {
+    const r = await recoverWith({ terminal: "throws" })
+    expect(r.answer).toMatchObject({ kind: "error", error: { code: "internal_error" } })
+    expect(r.contexts.count).toBe(0)
+    expect(r.confirms.count).toBe(0)
+  })
+
+  for (const principal of [
+    { kind: "session", session_id: "s-1" },
+    { kind: "connector", binding: "b-1" },
+    { kind: "service" },
+  ] as const)
+    test(`#given a ${principal.kind} root #when recover runs #then the boundary refuses it before anything is read`, async () => {
+      const r = await recoverWith({ principal, typed: [ENROLLED.join(" ")] })
+      expect(r.answer).toMatchObject({ kind: "error", error: { code: "sender_not_allowed" } })
+      expect(r.contexts.count).toBe(0)
+      expect(r.terminal.opened()).toBe(0)
+    })
+})

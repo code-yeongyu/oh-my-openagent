@@ -20,8 +20,18 @@ import type { SyncContext } from "../sync-context"
 
 const CANARY = "CANARY-sync-7c41e0"
 
-type Fault = "none" | "context" | "devices" | "pending" | "service" | "mark" | "engine"
-const FAULTS: readonly Fault[] = ["none", "context", "devices", "pending", "service", "mark", "engine"]
+type Fault = "none" | "context" | "devices" | "pending" | "service" | "mark" | "engine" | "terminal" | "recovery"
+const FAULTS: readonly Fault[] = [
+  "none",
+  "context",
+  "devices",
+  "pending",
+  "service",
+  "mark",
+  "engine",
+  "terminal",
+  "recovery",
+]
 const PRINCIPALS: readonly OmoPrincipal[] = [
   { kind: "person", uid: 501 },
   { kind: "script", uid: 501 },
@@ -119,12 +129,18 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
         const ports: SyncCorePorts = {
           context: async () => (fault === "context" ? thrown() : context),
           engineStatus: async () => (fault === "engine" ? thrown() : { kind: "no_engine" }),
+          terminal: async () => (fault === "terminal" ? thrown() : { admitted: true }),
+          recovery: async () => (fault === "recovery" ? thrown() : { outcome: { ok: false, reason: "cancelled" } }),
         }
         const root = assembleOmoSdk(
           { env: { OMO_SERVICE_API_URL: "https://accounts.example.test" }, cwd: "/work", principal },
           { cores: { sync: async () => createSyncCore(ports) } },
         )
-        const answers = [await root.sync.status({}), await root.sync.disable({})]
+        const answers = [
+          await root.sync.status({}),
+          await root.sync.disable({}),
+          await root.sync.recover({ confirm: async () => true }),
+        ]
         const surfaces = [...answers, ...written, ...(await filesUnder(context.pinDir))]
         expect(surfaces.filter((surface) => JSON.stringify(surface).includes(CANARY))).toEqual([])
       })

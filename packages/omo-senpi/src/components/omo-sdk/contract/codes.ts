@@ -29,6 +29,10 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["account"],
     next_action: "This machine already has a device on the account; sign in with replace to take it over.",
   },
+  already_syncing: {
+    namespaces: ["sync"],
+    next_action: "This device already syncs; nothing needs recovering here. Call sync.status to see it.",
+  },
   alias_taken: {
     namespaces: ["threads"],
     next_action: "Choose another alias, or clear it from its holder (details.holder) first.",
@@ -50,7 +54,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Name the thread: self is an address only a session can use.",
   },
   cancelled: {
-    namespaces: ["threads"],
+    namespaces: ["sync", "threads"],
     next_action: "Call it again if it is still wanted.",
   },
   chain_count_limit: {
@@ -104,6 +108,10 @@ export const OMO_CODE_REGISTRY = {
   host_not_answering: {
     namespaces: ["threads"],
     next_action: "Call devices.list to see whether the device is online, then retry.",
+  },
+  history_mismatch: {
+    namespaces: ["sync"],
+    next_action: "Check the recovery phrase and try again, or approve this device from one that already syncs.",
   },
   host_unavailable: {
     namespaces: ["daemon", "deviceService", "devices", "threads"],

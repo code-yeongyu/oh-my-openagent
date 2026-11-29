@@ -13,6 +13,7 @@ import {
   transportFor,
 } from "../../memory-core/src/sync/recovery/testing/world.test-support"
 import { configureSyncCommands, type SyncCommandDependencies } from "../sync-cli"
+import type { SyncContext } from "../sync-context"
 import type { PhraseTerminal } from "../sync-phrase-tty"
 
 export const OFFLINE = {
@@ -107,42 +108,49 @@ export const consentService = (failDevice = false) => {
   }
 }
 
-export const runRecover = async (dependencies: Partial<SyncCommandDependencies>, setup: RecoverSetup = {}) => {
+/** An account (enrolled with ENROLLED unless plain) and the signed-in context of the device that recovers. */
+export const recoverWorld = async (setup: RecoverSetup = {}) => {
   const world = setup.plain === true ? await createWorld() : await enrolledAccount()
   const fresh = setup.member === true ? world.owner : await newDevice()
+  const pinDir = setup.pinDir ?? (setup.member === true ? await pinnedDir(world) : freshStateDir())
+  const context = async (): Promise<SyncContext> => {
+    if (setup.contexts !== undefined) setup.contexts.count += 1
+    return {
+      account: world.account,
+      serviceDeviceId: "svc-fresh",
+      keyring: fresh.keyring,
+      pinDir,
+      chain: {
+        ...transportFor(world, fresh),
+        listEntriesAfter: async () => null,
+        state: async () => null,
+        ...setup.chain,
+      },
+      pairing: {
+        setAccountSync: async () => undefined,
+        setDeviceSync: async () => undefined,
+        disableDeviceSync: unused,
+        listPending: unused,
+        openPending: unused,
+        readPending: unused,
+        answerPending: unused,
+        revealPending: unused,
+        ...setup.pairing,
+      },
+      authority: { signal: new AbortController().signal, admit: (dispatch) => dispatch() },
+    } as SyncContext
+  }
+  return { world, pinDir, context }
+}
+
+export const runRecover = async (dependencies: Partial<SyncCommandDependencies>, setup: RecoverSetup = {}) => {
+  const { world, pinDir, context } = await recoverWorld(setup)
   const out: string[] = []
   const err: string[] = []
-  const pinDir = setup.pinDir ?? (setup.member === true ? await pinnedDir(world) : freshStateDir())
   const initial = process.exitCode
   const program = new Command("omo").exitOverride()
   configureSyncCommands(program, {
-    context: async () => {
-      if (setup.contexts !== undefined) setup.contexts.count += 1
-      return {
-        account: world.account,
-        serviceDeviceId: "svc-fresh",
-        keyring: fresh.keyring,
-        pinDir,
-        chain: {
-          ...transportFor(world, fresh),
-          listEntriesAfter: async () => null,
-          state: async () => null,
-          ...setup.chain,
-        },
-        pairing: {
-          setAccountSync: async () => undefined,
-          setDeviceSync: async () => undefined,
-          disableDeviceSync: unused,
-          listPending: unused,
-          openPending: unused,
-          readPending: unused,
-          answerPending: unused,
-          revealPending: unused,
-          ...setup.pairing,
-        },
-        authority: { signal: new AbortController().signal, admit: (dispatch) => dispatch() },
-      }
-    },
+    context,
     clock: { now: () => 0, sleep: async () => undefined },
     output: (line) => void out.push(line),
     error: (line) => void err.push(line),
@@ -150,6 +158,7 @@ export const runRecover = async (dependencies: Partial<SyncCommandDependencies>,
     interactive: true,
     env: {},
     terminalAvailable: () => true,
+    terminalCheck: async () => ({ admitted: true }),
     ...dependencies,
   })
   await program.parseAsync(["sync", "recover"], { from: "user" })

@@ -5,6 +5,10 @@ import { OMO_CODE_REGISTRY } from "../omo-senpi/src/components/omo-sdk/contract/
 import type { OmoFailure } from "../omo-senpi/src/components/omo-sdk/contract/failure.ts"
 import type { CallOptions } from "../omo-senpi/src/components/omo-sdk/contract/root.ts"
 import { ApiRefusal, RequestFailure, SignInError } from "../omo-opencode/src/cli/service-auth/protocol"
+import { classifyTerminal, type Refused } from "../omo-senpi/src/components/omo-sdk/terminal-check/check"
+import { TERMINAL_HOSTS } from "../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
+import { realTerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/os/index"
+import { deviceRecovery, type RecoveryPort, type RecoveryResult } from "./sdk-sync-recover"
 import { type SyncContext, signedInSyncContext } from "./sync-context"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
 
@@ -16,6 +20,12 @@ export interface SyncCorePorts {
   /** This device's signed-in sync context; throws the sign-in's typed error when it cannot be built. */
   readonly context: () => Promise<SyncContext>
   readonly engineStatus: () => Promise<EngineSyncRead>
+  /**
+   * The terminal check of security design 5.2, steps 1 to 3, for this process (terminal-check/check.ts). The CLI's port
+   * applies the rollout hold of section 10 (terminal-hold.ts) on top; an SDK root's port is the check alone.
+   */
+  readonly terminal: () => Promise<TerminalAdmission>
+  readonly recovery: RecoveryPort
 }
 
 // sync.status (#14435): a read-only report of this device's memory sync. It reads the signed-in context, the local pin and
@@ -157,10 +167,70 @@ async function answered<T>(
   ])
 }
 
-export type SyncCore = Required<Pick<NamespaceCore<"sync">, "status" | "disable">>
+// The 'phrase' line (security design 4.2): a person, only where the 5.2 check admits the terminal; otherwise refused before
+// anything secret exists. A check that throws admits nothing and answers without the exception's text.
+export type TerminalAdmission = { readonly admitted: true } | Refused
+
+async function admitted(ports: SyncCorePorts): Promise<OmoFailure | null> {
+  let terminal: TerminalAdmission
+  try {
+    terminal = await ports.terminal()
+  } catch (error) {
+    return failure(error, undefined)
+  }
+  if (terminal.admitted) return null
+  return fail("sender_not_allowed", "This needs you at a terminal this device admits.", {
+    reason: terminal.reason,
+    step: terminal.step,
+    ...(terminal.holder_class === undefined ? {} : { holder_class: terminal.holder_class }),
+  })
+}
+
+function recovered({ outcome, switchError }: RecoveryResult): Answer<{
+  readonly recovered: true
+  readonly sync: "on" | "off"
+  readonly writable: boolean
+  readonly sync_reason?: string
+}> {
+  if (outcome.ok) {
+    const writable = outcome.state === "recovered"
+    if (outcome.sync === "on") return ok({ recovered: true, sync: "on", writable })
+    return ok({ recovered: true, sync: "off", writable, sync_reason: failed(switchError).reason })
+  }
+  switch (outcome.reason) {
+    case "cancelled":
+      return fail("cancelled", "Recovery was cancelled. Nothing changed.")
+    case "no-recovery-key":
+      return fail("not_found", "This account has no recovery phrase.", { reason: "no_recovery_phrase" })
+    case "already-member":
+      return fail("already_syncing", "This device is already part of your memory sync; recovering does not apply.")
+    case "history-incomplete":
+      return fail("history_mismatch", "That recovery phrase does not match this account's history. Nothing was stored.")
+    default:
+      return fail("service_refused", "Recovery did not complete. Nothing secret was stored.", { reason: outcome.reason })
+  }
+}
+
+export type SyncCore = Required<Pick<NamespaceCore<"sync">, "status" | "disable" | "recover">>
 
 export function createSyncCore(ports: SyncCorePorts): SyncCore {
   return {
+    // Security design 5.1 and 5.2: the terminal check runs before the signed-in context, confirm or the phrase terminal;
+    // the phrase is typed at that terminal (the recovery port's), never passed in or answered.
+    recover: async ({ confirm }, options) => {
+      const refused = await admitted(ports)
+      if (refused !== null) return refused
+      const signal = waitSignal(options)
+      const context = await answered(signal, async () => ok(await ports.context()))
+      if (context.kind === "error") return context
+      if (!(await confirm())) return fail("cancelled", "Recovery was cancelled. Nothing changed.")
+      if (signal?.aborted === true) return stopped(signal)
+      try {
+        return recovered(await ports.recovery(context.value))
+      } catch (error) {
+        return failure(error, undefined)
+      }
+    },
     status: (_input, options) => {
       const signal = waitSignal(options)
       return answered(signal, async () =>
@@ -194,4 +264,6 @@ export const deviceSyncCore = (root: CoreContext): SyncCore =>
   createSyncCore({
     context: () => signedInSyncContext({ env: { ...root.env }, cwd: root.cwd }),
     engineStatus: () => readEngineSyncStatus(root.env),
+    terminal: () => classifyTerminal(realTerminalPorts(root.env), TERMINAL_HOSTS),
+    recovery: deviceRecovery(),
   })
