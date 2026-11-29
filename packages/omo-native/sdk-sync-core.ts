@@ -103,7 +103,6 @@ async function collectSyncStatus(
   return { account: context.account, deviceId: context.serviceDeviceId, device, devices, pending, engine: engineRead }
 }
 
-
 const UNEXPECTED = "omo sync: the operation failed"
 
 type Answer<T> = { readonly kind: "ok"; readonly value: T } | OmoFailure
@@ -116,7 +115,12 @@ const fail = (
   details?: Readonly<Record<string, unknown>>,
 ): OmoFailure => ({
   kind: "error",
-  error: { code, message, next_action: OMO_CODE_REGISTRY[code].next_action, ...(details === undefined ? {} : { details }) },
+  error: {
+    code,
+    message,
+    next_action: OMO_CODE_REGISTRY[code].next_action,
+    ...(details === undefined ? {} : { details }),
+  },
 })
 
 const waitSignal = (options: CallOptions = {}): AbortSignal | undefined => {
@@ -144,16 +148,15 @@ function failure(error: unknown, signal: AbortSignal | undefined): OmoFailure {
 
 // The answer, or the caller's signal or deadline first: a read raced on its answer keeps running until it settles and
 // its late result is dropped.
-async function answered<T>(
-  signal: AbortSignal | undefined,
-  run: () => Promise<Answer<T>>,
-): Promise<Answer<T>> {
+async function answered<T>(signal: AbortSignal | undefined, run: () => Promise<Answer<T>>): Promise<Answer<T>> {
   if (signal?.aborted === true) return stopped(signal)
   const answer = run().catch((error: unknown) => failure(error, signal))
   if (signal === undefined) return answer
   return Promise.race([
     answer,
-    new Promise<Answer<T>>((resolve) => signal.addEventListener("abort", () => resolve(stopped(signal)), { once: true })),
+    new Promise<Answer<T>>((resolve) =>
+      signal.addEventListener("abort", () => resolve(stopped(signal)), { once: true }),
+    ),
   ])
 }
 
@@ -163,9 +166,7 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
   return {
     status: (_input, options) => {
       const signal = waitSignal(options)
-      return answered(signal, async () =>
-        ok(await collectSyncStatus(await ports.context(), ports.engineStatus)),
-      )
+      return answered(signal, async () => ok(await collectSyncStatus(await ports.context(), ports.engineStatus)))
     },
     disable: async (_input, options) => {
       const signal = waitSignal(options)
