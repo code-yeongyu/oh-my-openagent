@@ -10,8 +10,8 @@ import {
 import { type ToolExecutionResult, unclaimedFileDiagnostics } from "@oh-my-opencode/lsp-core/tools";
 import { isPlainRecord } from "@oh-my-opencode/mcp-stdio-core/record";
 
-import { isCallerScoped, registerDaemonCaller } from "./caller-scope.js";
 import { daemonFailureResult } from "./daemon-failure-result.js";
+import { holdDaemonLease } from "./daemon-lease.js";
 import {
 	DaemonAuthenticationRejectedError,
 	DaemonRequestCancelledError,
@@ -55,11 +55,7 @@ export async function callToolViaDaemon(
 		if (unclaimed !== undefined) return unclaimed;
 	}
 	const paths = options.paths ?? daemonPaths();
-	if (isCallerScoped()) registerDaemonCaller(paths);
-	const ensure =
-		options.ensure ??
-		((ensurePaths: DaemonPaths, signal?: AbortSignal) =>
-			ensureDaemonRunning(ensurePaths, undefined, signal === undefined ? {} : { signal }));
+	const ensure = options.ensure ?? ensureLeasedDaemon;
 	const timeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 	const requestArgs = withContext(args, context);
 	const probe =
@@ -126,6 +122,22 @@ function requireContext(context: unknown): DaemonToolContext {
 
 function withContext(args: Record<string, unknown>, context: DaemonToolContext): Record<string, unknown> {
 	return { ...args, [CONTEXT_KEY]: context };
+}
+
+// The daemon this process uses, with this process's lease on it (daemon-lease.ts), so the daemon ends with its last
+// user. A lease refused because the daemon was ending with its previous last user starts a fresh daemon once.
+async function ensureLeasedDaemon(paths: DaemonPaths, signal?: AbortSignal): Promise<void> {
+	for (let attempt = 0; ; attempt += 1) {
+		await ensureDaemonRunning(paths, undefined, signal === undefined ? {} : { signal });
+		const token = readAuthToken(paths);
+		if (!token) throw new DaemonRequestError("daemon auth token missing", false);
+		try {
+			await holdDaemonLease(paths, token);
+			return;
+		} catch (error) {
+			if (attempt > 0 || signal?.aborted || error instanceof DaemonAuthenticationRejectedError) throw error;
+		}
+	}
 }
 
 function ensureDaemonAvailable(

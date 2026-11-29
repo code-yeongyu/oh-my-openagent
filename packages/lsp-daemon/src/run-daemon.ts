@@ -1,4 +1,3 @@
-import { isCallerScoped } from "./caller-scope.js";
 import { DaemonAlreadyRunningError, startDaemonServer } from "./daemon-server.js";
 import { daemonPaths } from "./paths.js";
 
@@ -6,7 +5,7 @@ export async function runDaemon(): Promise<void> {
 	process.on("uncaughtException", (error) => logNonFatal("uncaughtException", error));
 	process.on("unhandledRejection", (reason) => logNonFatal("unhandledRejection", reason));
 	try {
-		await startDaemonServer(daemonPaths(), { callerScoped: isCallerScoped() });
+		await startDaemonServer(daemonPaths());
 	} catch (error) {
 		if (error instanceof DaemonAlreadyRunningError) return;
 		throw error;
