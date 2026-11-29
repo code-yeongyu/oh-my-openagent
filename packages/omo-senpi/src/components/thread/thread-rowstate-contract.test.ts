@@ -322,6 +322,7 @@ test("one host missing the listing deadline cannot turn its claimed session inac
     })
     const tools = createThreadTools({
       host,
+      loadResume: async () => (await import("./control/resume")).resumeAddress,
       store,
       stateDirectory: dir,
       callerSessionId: () => "caller",

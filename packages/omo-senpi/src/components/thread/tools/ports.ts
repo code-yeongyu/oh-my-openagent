@@ -10,6 +10,7 @@ import type {
   ReleaseSessionRequest,
 } from "../gateway/adapter"
 import type { ProvenanceRuntime } from "../gateway/provenance-resolver"
+import type * as ResumeControl from "../control/resume"
 import type { SameDeviceWake } from "../gateway/same-device-wake"
 import type { GatewayStore } from "../gateway/store"
 import type { ThreadTranscriptEntry } from "../reader"
@@ -219,6 +220,11 @@ export type ThreadToolSurfaceOptions = {
   /** Receives a degraded-classification diagnostic; the send goes on either way. */
   readonly onProvenanceWarning?: ProvenanceRuntime["onWarning"]
   readonly host: ThreadHost
+  /**
+   * Loads the guarded resume control (contract row 30). The extension passes the thread client sidecar's copy, so the
+   * tools never name the sidecar and the resume core ships once; absent, a resume is refused unsupported.
+   */
+  readonly loadResume?: () => Promise<typeof ResumeControl.resumeAddress>
   readonly callerSessionId: () => string
   readonly callerWorkspaceRoot: () => string
   readonly stateDirectory: string

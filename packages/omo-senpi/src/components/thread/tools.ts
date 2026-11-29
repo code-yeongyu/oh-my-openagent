@@ -414,10 +414,15 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
     execute: (id: string, args: ThreadCreateInput, _signal, _onUpdate, ectx) =>
       execute("thread_create", id, args, ectx, async (current, value, operationId, callerId, retrying) => {
         if (value.resume)
-          // The resume control ships in the thread client sidecar, loaded on first use like the socket client it drives.
-          return (await import("#omo-thread-client-runtime")).resumeAddress(options, current, value, callerId, () =>
-            locate(current, value.thread ?? "", value.all_scope, callerId),
-          )
+          return options.loadResume === undefined
+            ? failure(
+                "unsupported",
+                "This host offers no resume.",
+                "Resume from a session whose host runs the thread client.",
+              )
+            : (await options.loadResume())(options, current, value, callerId, () =>
+                locate(current, value.thread ?? "", value.all_scope, callerId),
+              )
         if (value.all_scope !== undefined)
           return failure(
             "invalid_arguments",
