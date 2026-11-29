@@ -1,6 +1,6 @@
 import { syncRequestHeaders } from "@oh-my-opencode/memory-core/sync-capabilities"
 import { z } from "zod"
-import { ApiRefusal, jsonRequest } from "./protocol"
+import { jsonRequest, type ServiceRefusal } from "./protocol"
 import type { Session } from "./session"
 import type { LiveDevice } from "./live-device"
 
@@ -66,7 +66,8 @@ export type RevokeOutcome =
  * and the revoke counts only once the account no longer lists the device. `confirmName`, when given, must equal the
  * device's current name. `thisDeviceId` is the stored credential's device: a service that omits or misreports `current`
  * never gets this device revoked. `listed` is a list the caller has just read (to resolve a name or prefix), so the
- * refusals are decided on it instead of a second read.
+ * refusals are decided on it instead of a second read. `refusalOf` reads what the session threw, with the session owner's
+ * own error classes (the SDK's enroll file holds the root's session).
  */
 export async function revokeDevice(
   session: Pick<Session, "accessToken" | "request">,
@@ -76,6 +77,7 @@ export async function revokeDevice(
     readonly confirmName?: string
     readonly listed?: readonly LiveDevice[]
   },
+  refusalOf: (error: unknown) => ServiceRefusal | undefined,
 ): Promise<RevokeOutcome> {
   const device = (target.listed ?? (await listLiveDevices(session))).find((listed) => listed.id === target.id)
   if (device === undefined) return { kind: "not_found" }
@@ -90,7 +92,8 @@ export async function revokeDevice(
     })
   } catch (error) {
     // Another caller revoked it between the list and the delete: the account answers 404 for a device it no longer has.
-    if (!(error instanceof ApiRefusal && error.status === 404)) throw error
+    const refusal = refusalOf(error)
+    if (!(refusal?.code !== undefined && refusal.status === 404)) throw error
   }
   const stillLive = (await listLiveDevices(session)).some((listed) => listed.id === device.id)
   return stillLive ? { kind: "still_live", device } : { kind: "revoked", device }

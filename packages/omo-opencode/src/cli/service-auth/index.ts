@@ -21,7 +21,15 @@ export {
   SecretServiceUnavailableError,
 } from "./keystore"
 export { RecoveryExhausted, RecoveryPending } from "./owned-refresh"
-export { ApiRefusal, type Credentials, RequestFailure, SignInError, serviceOrigin } from "./protocol"
+export {
+  ApiRefusal,
+  type Credentials,
+  RequestFailure,
+  type ServiceRefusal,
+  SignInError,
+  serviceOrigin,
+  serviceRefusal,
+} from "./protocol"
 export {
   type BeforeKeysDiscarded,
   createSession,

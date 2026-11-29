@@ -1,17 +1,12 @@
-import type { ApiRefusal } from "./protocol"
+// The device invite routes' refusals (#14368) as the invite clients read them: the typed reason and counts in the detail
+// the service sent (its code, status and retry-after are already plain fields of a ServiceRefusal). Only the invite
+// clients import this, so the SDK root carries none of it.
 
-// The device invite routes' refusals (#14368) as the invite clients read them: the service's code as sent (the routes'
-// own codes are none of the codes ApiRefusal knows), the detail's typed reason and counts, and retry-after in seconds.
-// Only the invite clients import this, so the SDK root carries none of it.
-
-export type InviteRefusalWire = {
-  readonly code: string
-  readonly status: number
+export type InviteRefusalDetail = {
   readonly reason?: string
   readonly used?: number
   readonly limit?: number
   readonly deviceId?: string
-  readonly retryAfterSeconds?: number
 }
 
 // Plain reads, no schema object at module level: a module the root reaches through the service-auth barrel must leave
@@ -24,16 +19,9 @@ const isReason = (value: unknown): value is string => typeof value === "string" 
 const isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0
 const isId = (value: unknown): value is string => typeof value === "string" && value !== ""
 
-export function inviteRefusalWire(error: ApiRefusal): InviteRefusalWire {
-  const detail = error.wire?.detail
-  const retry = error.retryAfter
-  return {
-    code: error.wire?.code ?? error.code,
-    status: error.status,
-    ...field(detail, "reason", isReason),
-    ...field(detail, "used", isCount),
-    ...field(detail, "limit", isCount),
-    ...field(detail, "deviceId", isId),
-    ...(retry !== null && /^\d+$/.test(retry) ? { retryAfterSeconds: Number(retry) } : {}),
-  }
-}
+export const inviteRefusalDetail = (detail: unknown): InviteRefusalDetail => ({
+  ...field(detail, "reason", isReason),
+  ...field(detail, "used", isCount),
+  ...field(detail, "limit", isCount),
+  ...field(detail, "deviceId", isId),
+})

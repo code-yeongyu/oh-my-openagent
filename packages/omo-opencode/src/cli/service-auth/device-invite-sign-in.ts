@@ -1,11 +1,11 @@
 import { INVITE_ISSUER } from "./device-invite"
-import { inviteRefusalWire } from "./device-invite-refusal"
+import { inviteRefusalDetail } from "./device-invite-refusal"
 import { type PendingInviteKeys, redeemDeviceInvite } from "./device-invite-redeem"
 import { generateDeviceKeys } from "./device-keys"
 import { deviceName, devicePlatform } from "./device-name"
 import { beginLogin } from "./login-prelude"
 import { advertisesMachineIdentity, readMachineDigest } from "./machine-digest"
-import { ApiRefusal, RequestFailure } from "./protocol"
+import { serviceRefusal } from "./protocol"
 import type { DeviceServiceHandoff, Session } from "./session"
 
 // The new machine's two invite steps (#14368), as `loginDevice` is the device-code route's: the account work only, with
@@ -35,9 +35,11 @@ export type InviteRedeemRefusal =
 
 /** The redeem route's answers (the service's redeem-route.ts): two typed admissions, the clock, else the uniform one. */
 function redeemRefusal(error: unknown): InviteRedeemRefusal | undefined {
-  if (error instanceof RequestFailure && error.responseStatus === 404) return { reason: "invites_unavailable" }
-  if (!(error instanceof ApiRefusal)) return undefined
-  const { code, reason, used, limit, deviceId } = inviteRefusalWire(error)
+  const refusal = serviceRefusal(error)
+  if (refusal === undefined) return undefined
+  const { code, status } = refusal
+  if (code === undefined) return status === 404 ? { reason: "invites_unavailable" } : undefined
+  const { reason, used, limit, deviceId } = inviteRefusalDetail(refusal.detail)
   if (code === "entitlement_required" && reason === "device_limit")
     return {
       reason: "device_limit",
@@ -48,7 +50,7 @@ function redeemRefusal(error: unknown): InviteRedeemRefusal | undefined {
     return deviceId === undefined ? { reason: "machine_exists" } : { reason: "machine_exists", deviceId }
   if (code === "clock_skew") return { reason: "clock_skew" }
   if (code === "forbidden") return { reason: "invite_refused" }
-  return error.status === 404 ? { reason: "invites_unavailable" } : undefined
+  return status === 404 ? { reason: "invites_unavailable" } : undefined
 }
 
 /**

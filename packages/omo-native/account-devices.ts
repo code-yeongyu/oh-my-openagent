@@ -1,4 +1,5 @@
 import { type LiveDevice, listLiveDevices, revokeDevice } from "../omo-opencode/src/cli/service-auth/devices"
+import { serviceRefusal } from "../omo-opencode/src/cli/service-auth/protocol"
 import type { Session } from "../omo-opencode/src/cli/service-auth/session"
 import { resolveDevice, type DeviceRow } from "../thread-address-core/src/index"
 import { sessionFailure, type SessionOutcomeDependencies } from "./account-session-outcome"
@@ -53,7 +54,11 @@ async function revoke(dependencies: AccountDevicesDependencies, session: Session
     dependencies.error(`omo account devices revoke: no live device ${id} on this account (run omo account devices)`)
     return reply(dependencies, { revoked: false, error: "not_found" }, ACCOUNT_EXIT.failed)
   }
-  const outcome = await revokeDevice(session, { id: target.id, thisDeviceId: stored ?? undefined, listed: before })
+  const outcome = await revokeDevice(
+    session,
+    { id: target.id, thisDeviceId: stored ?? undefined, listed: before },
+    serviceRefusal,
+  )
   switch (outcome.kind) {
     case "not_found":
     case "confirmation_mismatch":

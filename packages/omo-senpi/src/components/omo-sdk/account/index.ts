@@ -40,11 +40,12 @@ export const revokeListed = <Refusal>(
   pick: (listed: readonly LiveDevice[], here: string) => { readonly id: string } | { readonly refusal: Refusal },
   confirmName: string,
 ) =>
-  access.signedIn(async ({ device, session }) => {
+  access.signedIn(async ({ device, session, refusalOf }) => {
     const listed = await listLiveDevices(session)
     const picked = pick(listed, device.id)
     if ("refusal" in picked) return picked
-    return { outcome: await revokeDevice(session, { id: picked.id, thisDeviceId: device.id, confirmName, listed }) }
+    const target = { id: picked.id, thisDeviceId: device.id, confirmName, listed }
+    return { outcome: await revokeDevice(session, target, refusalOf) }
   })
 
 export function createAccountApi(

@@ -73,8 +73,11 @@ export function defaultEnrollPorts(options: {
     // The key goes from the caller's credentials to the signature and nowhere else.
     mintInvite: (body) =>
       signedIn(
-        access.signedIn(({ session, withSigningKey }) =>
-          mintDeviceInvite(session, body, { sign: (text) => withSigningKey((key) => signWithDeviceKey(key, text)) }),
+        access.signedIn(({ session, withSigningKey, refusalOf }) =>
+          mintDeviceInvite(session, body, {
+            sign: (text) => withSigningKey((key) => signWithDeviceKey(key, text)),
+            refusalOf,
+          }),
         ),
       ),
     machines: async () => {

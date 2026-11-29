@@ -8,8 +8,8 @@ import {
   inviteMintTranscript,
   newJti,
 } from "./device-invite"
-import { inviteRefusalWire } from "./device-invite-refusal"
-import { ApiRefusal, jsonRequest, RequestFailure } from "./protocol"
+import { inviteRefusalDetail } from "./device-invite-refusal"
+import { jsonRequest, type ServiceRefusal } from "./protocol"
 import type { Session } from "./session"
 
 // The inviting device's half (#14368): it mints an invite for exactly the key a new machine reported, proving its own
@@ -46,11 +46,9 @@ const refused = (code: MintRefusalCode, details?: Readonly<Record<string, unknow
 })
 
 /** The mint route's typed refusals (the service's mint-route.ts) in this client's codes. */
-function mintRefusal(error: unknown): MintAnswer {
-  if (error instanceof RequestFailure)
-    return error.responseStatus === 404 ? refused("invites_unavailable") : refused("accounts_unreachable")
-  if (!(error instanceof ApiRefusal)) throw error
-  const { code, reason, used, limit, retryAfterSeconds } = inviteRefusalWire(error)
+function mintRefusal({ status, code, detail, retryAfterSeconds }: ServiceRefusal): MintAnswer {
+  if (code === undefined) return status === 404 ? refused("invites_unavailable") : refused("accounts_unreachable")
+  const { reason, used, limit } = inviteRefusalDetail(detail)
   // The typed code decides first: its status (a 401 device_revoked, say) must not read as a generic one.
   switch (code) {
     case "rate_limited":
@@ -76,16 +74,21 @@ function mintRefusal(error: unknown): MintAnswer {
       return reason === "email_unverified" ? refused("email_unverified") : refused("not_a_machine_device")
   }
   // Both routes answer as an unknown route while the service variable is off (decision 1).
-  if (error.status === 404) return refused("invites_unavailable")
-  if (error.status === 401) return refused("signed_out")
-  if (error.status === 429) return refused("rate_limited")
-  if (error.status >= 500) return refused("accounts_unreachable", { status: error.status })
+  if (status === 404) return refused("invites_unavailable")
+  if (status === 401) return refused("signed_out")
+  if (status === 429) return refused("rate_limited")
+  if (status !== undefined && status >= 500) return refused("accounts_unreachable", { status })
   return refused("invalid_response", { code })
 }
 
 export type MintOptions = {
   /** Signs a transcript with this device's registered key; the key itself never reaches this module. */
   readonly sign: (transcript: string) => string
+  /**
+   * Reads what the session threw. The session can come from another bundle (the SDK root's, for the enroll file), whose
+   * error classes are not this module's, so the session's owner supplies the classifier built from its own.
+   */
+  readonly refusalOf: (error: unknown) => ServiceRefusal | undefined
   readonly now?: () => number
 }
 
@@ -95,12 +98,16 @@ export async function mintDeviceInvite(
   body: InviteMintBody,
   options: MintOptions,
 ): Promise<MintAnswer> {
+  const answerRefusal = (error: unknown): MintAnswer => {
+    const refusal = options.refusalOf(error)
+    if (refusal === undefined) throw error
+    return mintRefusal(refusal)
+  }
   let access: string
   try {
     access = await session.accessToken()
   } catch (error) {
-    if (error instanceof ApiRefusal || error instanceof RequestFailure) return mintRefusal(error)
-    throw error
+    return answerRefusal(error)
   }
   const { iss, acc, dev } = accessTokenClaims(access)
   if (dev === undefined) return refused("not_a_machine_device")
@@ -117,7 +124,7 @@ export async function mintDeviceInvite(
       headers: { ...syncRequestHeaders(access), "content-type": "application/json" },
     })
   } catch (error) {
-    return mintRefusal(error)
+    return answerRefusal(error)
   }
   const invite = typeof answer === "object" && answer !== null ? Reflect.get(answer, "invite") : undefined
   if (typeof invite !== "string" || !DEVICE_INVITE.test(invite)) return refused("invalid_response", { code: "invite" })

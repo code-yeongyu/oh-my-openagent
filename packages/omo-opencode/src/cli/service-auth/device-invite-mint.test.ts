@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { createHash, createPublicKey, generateKeyPairSync, verify } from "node:crypto"
 import { signWithDeviceKey } from "./device-invite"
 import { type MintAnswer, mintDeviceInvite } from "./device-invite-mint"
+import { serviceRefusal } from "./protocol"
 import { requestApi } from "./protocol-request"
 import { fakeApi, refusal } from "./test-support"
 
@@ -35,6 +36,7 @@ async function mint(answer: () => Response, accessToken = deviceToken) {
   }
   const result = await mintDeviceInvite(session, body, {
     sign: (text) => signWithDeviceKey(privateKey, text),
+    refusalOf: serviceRefusal,
     now: () => NOW,
   })
   return { result, sent }

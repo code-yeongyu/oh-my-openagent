@@ -223,6 +223,32 @@ export class ApiRefusal extends SignInError {
   }
 }
 
+/**
+ * A caught service error as plain data, for code that holds a session another bundle built (the SDK's enroll file reads
+ * the root's session, whose classes are not its own): a typed refusal's status, the service's code as sent, its detail
+ * and a numeric retry-after; a request that got no typed answer has only its response status and no code. Anything
+ * else is undefined.
+ */
+export type ServiceRefusal = {
+  readonly status: number | undefined
+  readonly code: string | undefined
+  readonly detail: unknown
+  readonly retryAfterSeconds: number | undefined
+}
+
+export function serviceRefusal(error: unknown): ServiceRefusal | undefined {
+  if (error instanceof RequestFailure)
+    return { status: error.responseStatus, code: undefined, detail: undefined, retryAfterSeconds: undefined }
+  if (!(error instanceof ApiRefusal)) return undefined
+  const retry = error.retryAfter
+  return {
+    status: error.status,
+    code: error.wire?.code ?? error.code,
+    detail: error.wire?.detail,
+    retryAfterSeconds: retry !== null && /^\d+$/.test(retry) ? Number(retry) : undefined,
+  }
+}
+
 export function parseReply<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value)
   if (!result.success) throw new SignInError("The service returned an invalid response.")
