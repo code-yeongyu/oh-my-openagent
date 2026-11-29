@@ -1,8 +1,9 @@
+import { lstatSync, realpathSync } from "node:fs"
 import { rm } from "node:fs/promises"
-import { isAbsolute } from "node:path"
+import { basename, dirname, isAbsolute } from "node:path"
 
 import { THREAD_METADATA_MAX_BYTES } from "../gateway/constants"
-import { toThreadAddressEntries } from "../address-book"
+import { findDiskSessions, toThreadAddressEntries } from "../address-book"
 import { checkNameConflict } from "../addressing"
 import type {
   ThreadCreateInput,
@@ -540,16 +541,14 @@ async function refuseUnregistered(
     }
   }
   let left = !ended
-  if (ended && madeNew) {
-    const file = await existingHere(options, await context.view(), thread.thread_id, context.callerId)
-    if (file.kind === "file")
+  if (ended && madeNew)
+    for (const path of sessionFilesOf(options, thread.thread_id))
       try {
-        await rm(file.sessionPath, { force: true })
+        await rm(path, { force: true })
       } catch (error) {
         left = true
         failures.push(`removing its session file failed: ${error instanceof Error ? error.message : String(error)}`)
       }
-  }
   // The worktree and branch this open made go with the session (#14648 review): a refused create leaves neither behind.
   let worktreeRemoved = false
   if (ended && here.worktree !== undefined && here.discard !== undefined) {
@@ -585,6 +584,34 @@ async function refuseUnregistered(
       ...(failures.length === 0 ? {} : { failures }),
     },
   )
+}
+
+/**
+ * #14673: the session files `durableId` has on this device, found by the id in senpi's file name and header. A host may
+ * still list a session it just ended (its unload lags the close's answer), so the listing cannot say whether a file is
+ * left. Only a regular file whose real folder is a project folder of the real sessions directory counts: a symlink is
+ * never followed out, so the removal reaches no other session's file and nothing outside that directory.
+ */
+function sessionFilesOf(options: ThreadToolSurfaceOptions, durableId: string): string[] {
+  const sessions = options.sessionsDirectory?.()
+  if (sessions === undefined) return []
+  let root: string
+  try {
+    root = realpathSync(sessions)
+  } catch {
+    // No sessions directory yet: the engine wrote no session file there.
+    return []
+  }
+  return findDiskSessions(sessions, durableId, { id_only: true }).flatMap((session) => {
+    const path = session.session_path
+    if (session.durable_id !== durableId || !basename(path).endsWith(`_${durableId}.jsonl`)) return []
+    try {
+      return lstatSync(path).isFile() && dirname(realpathSync(dirname(path))) === root ? [path] : []
+    } catch {
+      // Gone since the listing read it.
+      return []
+    }
+  })
 }
 
 /**

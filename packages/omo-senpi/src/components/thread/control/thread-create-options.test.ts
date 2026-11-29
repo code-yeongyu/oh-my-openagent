@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import type { ThreadToolResult } from "../contracts"
-import { existsSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { SameDeviceWake } from "../gateway/same-device-wake"
 import { createdThreadId } from "./session-host"
@@ -270,6 +270,71 @@ describe("thread_create whose first prompt does not start", () => {
       expect(forcedCloses).toEqual(["route-created"])
     },
   )
+
+  // #14673 at QA: the host keeps listing a session it just force-closed (its unload lags the close's answer), so the
+  // listing cannot tell whether the new session's file is left; the refusal still says nothing is.
+  test("#given a new session here its host never registers and still lists after ending it #when created with a prompt #then the refusal removes the session file the engine wrote (#14673)", async () => {
+    const { run, agentDir, forcedCloses } = surface(account().remote, {
+      firstPromptWaitMs: 50,
+      createdNeverDrains: true,
+      sessionsDirectory: true,
+    })
+    const project = join(agentDir, "sessions", "--work--")
+    mkdirSync(project, { recursive: true })
+    const file = join(project, "2026-11-29T00-00-00-000Z_dur-created-here.jsonl")
+    // The header senpi writes: findDiskSessions reads the id and timestamp from it.
+    const header = { type: "session", version: 3, id: "dur-created-here", timestamp: "2026-11-29T00:00:00.000Z" }
+    writeFileSync(file, `${JSON.stringify({ ...header, cwd: process.cwd() })}\n`)
+    const result = await run("thread_create", { name: "never-registered", prompt: "build it" })
+    expect(result).toMatchObject({
+      kind: "error",
+      error: {
+        code: "host_unavailable",
+        details: { reason: "control_endpoint_unregistered", created: false, thread: "dur-created-here" },
+      },
+    })
+    expect(forcedCloses).toEqual(["route-created"])
+    expect(existsSync(file)).toBe(false)
+  })
+
+  // The removal is by the new thread's durable id on disk: it must reach that session's own files only, never a sibling
+  // whose name ends the same way and never a file a symlink in the sessions directory leads to.
+  test("#given session files beside the new one that share its id's spelling or point out through symlinks #when its create is refused #then only the new session's own file is removed (#14673)", async () => {
+    const { run, agentDir } = surface(account().remote, {
+      firstPromptWaitMs: 50,
+      createdNeverDrains: true,
+      sessionsDirectory: true,
+    })
+    const sessionFile = (dir: string, name: string, id: string) => {
+      mkdirSync(dir, { recursive: true })
+      const path = join(dir, name)
+      writeFileSync(
+        path,
+        `${JSON.stringify({ type: "session", version: 3, id, timestamp: "2026-11-29T00:00:00.000Z", cwd: process.cwd() })}\n`,
+      )
+      return path
+    }
+    const sessions = join(agentDir, "sessions")
+    const project = join(sessions, "--work--")
+    const own = sessionFile(project, "2026-11-29T00-00-00-000Z_dur-created-here.jsonl", "dur-created-here")
+    // Another session whose file name ends in the new id, and one whose id extends it.
+    const suffixed = sessionFile(project, "2026-11-29T00-00-01-000Z_old_dur-created-here.jsonl", "old_dur-created-here")
+    const extended = sessionFile(project, "2026-11-29T00-00-02-000Z_dur-created-here-2.jsonl", "dur-created-here-2")
+    // A file outside the sessions directory that carries the new id, reached by a file symlink and a directory symlink.
+    const outside = join(agentDir, "elsewhere")
+    const linkedTarget = sessionFile(outside, "2026-11-29T00-00-03-000Z_dur-created-here.jsonl", "dur-created-here")
+    const fileLink = join(project, "2026-11-29T00-00-04-000Z_dur-created-here.jsonl")
+    symlinkSync(linkedTarget, fileLink)
+    symlinkSync(outside, join(sessions, "--linked--"))
+    const result = await run("thread_create", { name: "never-registered", prompt: "build it" })
+    expect(result).toMatchObject({
+      kind: "error",
+      error: { code: "host_unavailable", details: { reason: "control_endpoint_unregistered", created: false } },
+    })
+    expect(existsSync(own)).toBe(false)
+    expect([suffixed, extended, linkedTarget].map((path) => existsSync(path))).toEqual([true, true, true])
+    expect(lstatSync(fileLink).isSymbolicLink()).toBe(true)
+  })
 
   // A session file on disk, so this device's engine resumes it under that id (as senpi does) and the book lists it.
   const writeSession = (agentDir: string, id: string) => {
