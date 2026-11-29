@@ -22,6 +22,7 @@ import {
 } from "./senpi-launcher"
 
 export {
+  declaredSenpiCli,
   detectBunBinary,
   detectCompiledEngine,
   readEngineVersionFromResolvePaths,
