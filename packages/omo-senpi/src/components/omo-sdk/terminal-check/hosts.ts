@@ -26,7 +26,17 @@ const darwin = (team_id: string, bundle_id: string): IdentityRule => ({ kind: "d
 export const TERMINAL_HOSTS: TerminalHosts = {
   // Signed off by the security owner on #15597, from readings of real installs. "apple" is the reserved team of
   // Apple platform code (os/darwin.ts gives it only after an `anchor apple` check on the live process).
-  admitted: [darwin("apple", "com.apple.Terminal"), darwin("24VZTF6M5V", "com.mitchellh.ghostty")],
+  // The Linux entries were signed off by the security owner on #15644, from Debian 13 installs: the sole holder of the
+  // pty master in each (GNOME Terminal's is its server). Each was checked for a default same-user input path; Konsole has
+  // one (its D-Bus sendText/runCommand) and stays unlisted until the check can see that path is unavailable.
+  admitted: [
+    darwin("apple", "com.apple.Terminal"),
+    darwin("24VZTF6M5V", "com.mitchellh.ghostty"),
+    linux("/usr/bin/alacritty"),
+    linux("/usr/bin/kitty"),
+    linux("/usr/libexec/gnome-terminal-server"),
+    linux("/usr/bin/xterm"),
+  ],
   productPanes: [],
   agentHarnesses: [],
   refusedClasses: [

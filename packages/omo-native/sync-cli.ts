@@ -57,6 +57,8 @@ export interface SyncCommandDependencies {
   readonly terminalAvailable?: () => boolean
   /** What the terminal check behind the phrase verbs reads (terminal-check/ports.ts); this process's by default. */
   readonly terminalPorts?: () => TerminalPorts
+  /** The platform the rollout hold is read for (terminal-hold.ts); this process's by default. */
+  readonly platform?: NodeJS.Platform
   /**
    * The service floor reader; tests inject one. Absent, the gate reads the service's own `accepts_phrase_keys`
    * fresh for every creation through the operation's signed-in chain, and any failure refuses (#13631).
@@ -211,11 +213,12 @@ const heldTerminal =
     ports: () => TerminalPorts | Promise<TerminalPorts>,
     env: Readonly<Record<string, string | undefined>>,
     notice: (line: string) => void,
+    platform: NodeJS.Platform,
   ) =>
   async (): Promise<TerminalAdmission> => {
     const terminal = await classifyTerminal(await ports(), TERMINAL_HOSTS)
     if (terminal.admitted) return { admitted: true }
-    if (heldForShippedVerb(terminal, env) !== "today") return terminal
+    if (heldForShippedVerb(terminal, env, platform) !== "today") return terminal
     notice(STRICTER_CHECK_PENDING)
     return { admitted: true }
   }
@@ -227,7 +230,12 @@ const syncCore = (dependencies: SyncCommandDependencies) => {
     engineStatus: dependencies.engineStatus ?? (() => readEngineSyncStatus(dependencies.env)),
     ownership: dependencies.ownership ?? deviceOwnership(resolveMemoryRoot({ ...env }, process.cwd())),
     cwd: process.cwd(),
-    terminal: heldTerminal(dependencies.terminalPorts ?? (() => realTerminalPorts(env)), env, dependencies.error),
+    terminal: heldTerminal(
+      dependencies.terminalPorts ?? (() => realTerminalPorts(env)),
+      env,
+      dependencies.error,
+      dependencies.platform ?? process.platform,
+    ),
     recovery: deviceRecovery(dependencies.terminal ?? openControllingTerminal),
   }
   return createSyncCore(ports)

@@ -151,6 +151,9 @@
     "packages/device-service-core": {
       "name": "@oh-my-opencode/device-service-core",
       "version": "0.1.0",
+      "dependencies": {
+        "@oh-my-opencode/utils": "workspace:*",
+      },
     },
     "packages/git-bash-mcp": {
       "name": "@oh-my-opencode/git-bash-mcp",
@@ -178,6 +181,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@oh-my-opencode/memory-core": "workspace:*",
+        "@oh-my-opencode/utils": "workspace:*",
       },
     },
     "packages/lsp-core": {
@@ -213,6 +217,7 @@
       "name": "@oh-my-opencode/memory-core",
       "version": "0.1.0",
       "dependencies": {
+        "@oh-my-opencode/utils": "workspace:*",
         "loro-crdt": "1.16.4",
         "yaml": "2.9.1",
         "zod": "^4.6.6",

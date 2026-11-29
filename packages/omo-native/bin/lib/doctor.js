@@ -1,7 +1,6 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
-import { homedir } from "node:os"
 import { join, resolve } from "node:path"
-import { canonicalAgentDir } from "./agent-dir.js"
+import { canonicalAgentDir, userHomeDir } from "./agent-dir.js"
 import { isEngineCommand } from "./engine-commands.js"
 import { fetchNpmDistTagsSync } from "./npm-dist-tags.js"
 import {
@@ -290,7 +289,7 @@ const MEMORY_REPO_DIRNAME = "repo"
 
 function memoryRoot(env) {
   const override = env[MEMORY_ROOT_ENV_VAR]
-  if (override === undefined || override.trim() === "") return join(homedir(), ".omo", "memory")
+  if (override === undefined || override.trim() === "") return join(userHomeDir(), ".omo", "memory")
   return resolve(process.cwd(), override)
 }
 
