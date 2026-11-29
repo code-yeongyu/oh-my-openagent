@@ -49,5 +49,5 @@ describe("launcherSignInProcess", () => {
 
     // then
     expect(await settled).toEqual({ code: null })
-  }, 10_000)
+  })
 })
