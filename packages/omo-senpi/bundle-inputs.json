@@ -1359,6 +1359,8 @@
     "packages/omo-senpi/src/components/memory/worker/run-liveness.ts",
     "packages/omo-senpi/src/components/memory/worker/run-outcome-publication.ts",
     "packages/omo-senpi/src/components/memory/worker/run-receipt-backfill.ts",
+    "packages/omo-senpi/src/components/memory/worker/run-reconciliation-dead-supervisor.ts",
+    "packages/omo-senpi/src/components/memory/worker/run-reconciliation-ledger.ts",
     "packages/omo-senpi/src/components/memory/worker/run-reconciliation-prelaunch.ts",
     "packages/omo-senpi/src/components/memory/worker/run-reconciliation-sweep.ts",
     "packages/omo-senpi/src/components/memory/worker/run-reconciliation.ts",
