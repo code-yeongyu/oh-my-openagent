@@ -191,8 +191,8 @@ async function enable(dependencies: SyncCommandDependencies, context: SyncContex
 // The CLI keeps a shipped verb's behaviour where security design 10 holds it (terminal-hold.ts, the one hold every
 // phrase verb shares): a held refusal, never under an agent marker, admits as today; an SDK root gets the 5.2 check alone.
 // The hold is time-boxed: the macOS (platform_unsupported) part ends in the change set that lands the macOS readers
-// (#15597, part of #15591); the held holder classes, "unlisted" included, end with the section 10 rollout, which must
-// remove them from HELD_CLASSES explicitly. Until then a held terminal is named, in one line.
+// (#15597, part of #15591); the held holder classes, "unlisted" included, end with the section 10 rollout (#15604: done
+// when HELD_CLASSES is empty and heldForShippedVerb is deleted). Until then a held terminal is named, in one line.
 const STRICTER_CHECK_PENDING =
   "Note: this terminal is not yet checked as strictly as OmO will check it; it is allowed as before."
 const heldTerminal =
