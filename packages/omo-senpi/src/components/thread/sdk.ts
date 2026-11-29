@@ -50,6 +50,7 @@ import { UNKNOWN_CALLER, type ThreadHost, type ThreadToolSurfaceOptions } from "
 import { listThreads, readThread, withBacklog } from "./tools/read-ops"
 import { listAcross } from "./remote/cross-device"
 import { holderPort } from "./remote/holder-retire"
+import { localRetirementFailure } from "./tools/retired-target"
 import { lazySameDeviceWake } from "./wake/lazy-same-device-wake"
 import { TOOL_CALL_BUDGET_MS, waitWithinCallBudget, withCallDeadline } from "../call-budget/call-deadline"
 import type { RemoteThreadSurface } from "./remote/ports"
@@ -398,6 +399,12 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
         // The engine admits a command-line delivery only from its own machine, so a send to another device goes the way
         // `omo remote send` does: this person's own input, a prompt keyed by the person principal (#14616). The process runs
         // as that same user with the same device service, so it reaches nothing that command could not.
+        // A gateway-registered owner is a live session; any other local thread is one nothing runs here.
+        if (target.kind === "local") {
+          const live = (await store.sessionOwner(target.thread_id)) !== null
+          const retired = localRetirementFailure(join(options.agentDir, "sessions"), target.thread_id, live)
+          if (retired !== undefined) return retired
+        }
         const remote = target.kind === "remote"
         const sent = await pipeline.deliver({
           sender: { kind: remote ? "person" : "cli", uid: options.uid, user: options.user },

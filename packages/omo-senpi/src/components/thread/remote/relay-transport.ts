@@ -521,11 +521,13 @@ export function createRelayTransport(
   ): Promise<SendOutcome> {
     const online = await resolveTypedDevice(remote.client, listed.device, { exactId: true })
     if (online.kind === "error") return online
+    // A host that no longer holds the listed key parked it (`route_unlisted`), or never held it under that key: the device
+    // service answers `unknown_session` for a session its engine unloaded (measured on omo#15268's two-device run).
     const parkedHere = (outcome: RemoteCommandOutcome) =>
       retry === undefined &&
       rowStatus(listed) === "live" &&
       outcome.kind === "refused" &&
-      outcome.reason === "route_unlisted"
+      (outcome.reason === "route_unlisted" || outcome.reason === "unknown_session")
     const addressed = await addressOf(listed, retry?.refusal)
     if (!("row" in addressed)) return addressed
     // `ended`: the wake path (no lane probe; its state is offline in the decision table, so a steer is turn_conflict).

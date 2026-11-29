@@ -157,7 +157,7 @@ function fixture(
     firstPromptWaitMs: 0,
   })
   sdks.push(sdk)
-  return { sdk, store, wakes, releases, views }
+  return { sdk, store, wakes, releases, views, agentDir }
 }
 
 /** The remote surface with every device-service and alias-registry call it takes recorded by method name. */
@@ -458,6 +458,23 @@ describe("thread SDK: read reaches the account like the agent tools (#12833)", (
     expect((await store.woken.list()).map((row) => ({ durable_id: row.durable_id, state: row.state }))).toEqual([
       { durable_id: "dur-parked", state: "requested" },
     ])
+  })
+
+  // omo#15268, measured on two devices: the engine retired this device's parked session at another device's request, and
+  // `omo thread send` here still queued a delivery for it (the CLI send skipped the retired check the tool makes).
+  test("#given a parked thread its engine retired #when omo thread send names it #then it is refused target_retired and nothing is queued or woken", async () => {
+    const { sdk, store, agentDir } = fixture({ noHostAnswering: true, diskOnly: ["dur-parked"] })
+    mkdirSync(join(agentDir, "retired-sessions"), { recursive: true })
+    writeFileSync(
+      join(agentDir, "retired-sessions", "dur-parked.json"),
+      JSON.stringify({ version: 1, retiredAt: "2026-11-29T09:14:25.517Z", reason: "requested" }),
+    )
+
+    expect(await sdk.send({ thread: "dur-parked", text: "wake up" })).toMatchObject({
+      kind: "error",
+      error: { code: "target_retired", details: { thread: "dur-parked" } },
+    })
+    expect(await store.woken.list()).toEqual([])
   })
 
   test("#given a published thread id and the account surface set #when omo thread send names that id #then it is delivered with no host listing, no alias call and no listing, and its one device-service call is the device read that stamps its sender device (#12860, #13004)", async () => {

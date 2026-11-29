@@ -32,8 +32,6 @@ import {
 import { THREAD_FAMILY_PROMPT_GUIDELINES } from "./metadata"
 import { withClosedRows } from "./remote/closed-rows"
 import { threadLink } from "./thread-link"
-import { retiredFailure, retirementOf } from "./retired"
-import { retirementHere } from "./wake/session-target"
 export type { ThreadTranscriptEntry } from "./reader"
 import { hashArgs } from "./gateway/hash-args"
 import { GATEWAY_RECEIPT_RETENTION_MS } from "./gateway/constants"
@@ -51,6 +49,7 @@ import { consumedSendersOf, threadSendPermission } from "./tools/reply-permissio
 import { otherDevice, replyTargetFailure, replyTargetMismatch } from "./tools/reply-target"
 import { accountDevices } from "./address/account"
 import { holderPort, listAcross, readReceipt } from "./remote/lazy-ops"
+import { localRetirementFailure } from "./tools/retired-target"
 import { rowCreatedAt, rowFolder } from "./remote/ports"
 import { locateControl } from "./control/locate"
 import { createThread } from "./control/create"
@@ -716,13 +715,12 @@ async function deliverThrough(
       "A gateway send needs the calling session's durable id.",
       "Retry from a session that passes its execution context.",
     )
-  const sessions = options.sessionsDirectory?.()
-  if (target.kind === "local" && sessions !== undefined) {
+  if (target.kind === "local") {
     const live = current.sessions.some(
       (session) => (session.durableSessionId ?? session.sessionId) === target.thread_id,
     )
-    const retired = live ? retirementOf(sessions, target.thread_id) : retirementHere(sessions, target.thread_id)
-    if (retired !== undefined) return retiredFailure(target.thread_id, retired)
+    const retired = localRetirementFailure(options.sessionsDirectory?.(), target.thread_id, live)
+    if (retired !== undefined) return retired
   }
   const turn = options.callerTurnId?.()
   const cause = options.callerCause?.()

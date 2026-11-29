@@ -105,6 +105,21 @@ describe("a thread b's engine retired takes no send and no read from a device th
   )
 })
 
+// Measured on two devices: A's listing still read b's thread live after b parked it, and b's host refused the send
+// `unknown_session`; the send must ask b's engine, which reports the retirement.
+describe("a send to b's thread whose listing lags b's retirement (omo#15268)", () => {
+  test("#given b's row still reads live while b's engine retired the session #when thread_send names it #then b's host refuses unknown_session, b's engine is asked, and the send answers target_retired", async () => {
+    const a = account({ live: [], retiredOnB: ["dur-on-b"] })
+    const { run } = surface(a.remote, { sessionsDirectory: true })
+
+    expect(await run("thread_send", { thread: "dur-on-b", message: "still there?" })).toMatchObject({
+      kind: "error",
+      error: { code: "target_retired", details: { thread: "dur-on-b", device: "b", retired_at: B_RETIRED_AT } },
+    })
+    expect(typed(a.sent, "open_session")).toEqual([])
+  })
+})
+
 // The holder's half: a retirement another device asked for lives only in this device's engine store.
 describe("a session this device's engine retired at another device's request takes no send here (omo#15268)", () => {
   test("#given this device's engine store retired a session #when thread_send names it here #then it is refused target_retired and nothing is queued; an explicit reopen asks the engine to lift it", async () => {
