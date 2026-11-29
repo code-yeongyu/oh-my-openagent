@@ -33,7 +33,10 @@ test("#given a memory root written with a short name the native realpath expands
   // senpi hands the policy natively canonical paths, so the request is built from the native form of the base too.
   const nativeBase = String(realNative(base))
   const expand = spyOn(memoryFs.realpathSync, "native").mockImplementation(((path: string) =>
-    String(realNative(path)).replace(/([\\/])OMOMEM~1(?=[\\/]|$)/, "$1omo-memory-long")) as typeof memoryFs.realpathSync.native)
+    String(realNative(path)).replace(
+      /([\\/])OMOMEM~1(?=[\\/]|$)/,
+      "$1omo-memory-long",
+    )) as typeof memoryFs.realpathSync.native)
   try {
     const pi = new PolicyCapturingFakeExtensionAPI()
     registerMemoryFilesystemPolicy(pi, () => undefined, memoryRoot)
