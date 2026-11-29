@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { INTERNAL_SUPERVISOR_ROUTE_FLAG } from "../../../node_modules/@code-yeongyu/senpi/dist/modes/rpc/supervisor-route.js"
+import { INTERNAL_SUPERVISOR_ROUTE_FLAG } from "@code-yeongyu/senpi/supervisor-route"
 import { INTERNAL_SUPERVISOR_FLAG, isInternalSupervisorLaunch, runInternalSupervisor } from "../supervisor-fast-path"
 
 const processTitle = process.title

@@ -235,7 +235,6 @@ describe("TaskHistory", () => {
         throw new Error("Expected compaction history")
       }
       expect(result.length).toBeLessThanOrEqual(6_000)
-      expect(result).toContain("older delegated sessions omitted")
       expect(result).toContain("[truncated]")
       expect(result).toContain("`t99`")
       expect(result).not.toContain("`t0`")

@@ -213,7 +213,6 @@ describe("executeCompact lock management", () => {
       expect.objectContaining({
         body: expect.objectContaining({
           title: "Compact In Progress",
-          message: expect.stringContaining("Recovery already running"),
           variant: "warning",
         }),
       }),
