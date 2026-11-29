@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "ca3c887b1c6509de220d96495fe8dd8691e9a815cb5fa8498a5b261e321f12aa",
+  "workflowSha256": "36ff51ca30844c3de1c338cdc7747d9828c2da790923d79134eb0c77555d61ad",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -478,25 +478,22 @@
       "reason": "The Windows leg runs the platform smoke; the full suite runs on the Linux leg."
     },
     {
-      "job": "test-windows-1 (a)",
+      "job": "test (windows-latest, 1/2)",
       "steps": [
-        "Run root test shard 1b with Windows telemetry"
+        "Run actions/cache@v6",
+        "Run tests"
       ],
-      "reason": "Part a runs only shard 1a; part b runs shard 1b."
-    },
-    {
-      "job": "test-windows-1 (b)",
-      "steps": [
-        "Run root test shard 1a with Windows telemetry"
-      ],
-      "reason": "Part b runs only shard 1b; part a runs shard 1a."
+      "reason": "Windows does not use the POSIX cache; shard 1 runs its tests through the telemetry step."
     },
     {
       "job": "test (windows-latest, 2/2)",
       "steps": [
-        "Run actions/cache@v6"
+        "Run actions/cache@v6",
+        "Run tests with Windows telemetry",
+        "Collect timed-out git evidence",
+        "Upload timed-out git evidence"
       ],
-      "reason": "Windows does not use the POSIX cache."
+      "reason": "Windows does not use the POSIX cache; telemetry and git diagnostics belong to shard 1."
     },
     {
       "job": "test-linux (memory-core)",

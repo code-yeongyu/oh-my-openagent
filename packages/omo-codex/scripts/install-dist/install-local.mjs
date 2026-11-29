@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:d520b4381f043adcbf6b5f434aac19d9dff26e7ea49e4b877b7a7b1129ebb42d:3a181286e59c69174578fbc129d7c7c506f4b01c5652808459635fafffe76eb4
+// omo-codex-install:c83a4bba6768d4194997e2540da1111ff4344357eafe36223e85f8adec1eb3db:72c36b881c1e251fd4bbbcdeec093de592264a136c902e545cbab4b8dbe52535
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -19243,7 +19243,7 @@ var package_default;
 var init_package = __esm(() => {
   package_default = {
     name: "@oh-my-opencode/omo-codex",
-    version: "5.1.84",
+    version: "5.1.87",
     type: "module",
     private: true,
     description: "Codex harness adapter for oh-my-openagent. Vendored Codex plugin namespace (omo) + TypeScript installer + telemetry.",
@@ -20638,25 +20638,30 @@ async function rewriteCachedManifestRoot(pluginRoot, fromRoot, toRoot) {
 }
 
 // packages/omo-codex/src/install/codex-cache-payload.ts
-import { cp as cp2, lstat as lstat5, mkdtemp, readdir as readdir4, rename, rm as rm4 } from "node:fs/promises";
+import { cp as cp2, lstat as lstat5, mkdtemp, readdir as readdir4, rename, rm as rm4, stat as stat4 } from "node:fs/promises";
 import { join as join9, relative as relative4, sep as sep4 } from "node:path";
 var NPM_BIN_PATH_SEGMENT = `${sep4}node_modules${sep4}.bin${sep4}`;
+var isNpmBinEntry = (pluginRoot, path) => `${sep4}${relative4(pluginRoot, path)}`.includes(NPM_BIN_PATH_SEGMENT);
 async function finalizeCachedPluginPayload(pluginRoot) {
-  await materializeDirectory(pluginRoot);
+  await materializeDirectory(pluginRoot, pluginRoot);
   const unsupported = await unsupportedEntries(pluginRoot, pluginRoot);
-  if (unsupported.length > 0) {
-    throw new Error(`Codex plugin contains unsupported entry types: ${unsupported.sort().join(", ")}`);
-  }
+  if (unsupported.length > 0)
+    throw unsupportedEntryError(unsupported);
 }
-async function materializeDirectory(directory) {
+var unsupportedEntryError = (paths) => new Error(`Codex plugin contains unsupported entry types: ${[...paths].sort().join(", ")}`);
+async function materializeDirectory(pluginRoot, directory) {
   for (const name of await readdir4(directory)) {
     const path = join9(directory, name);
     let entry = await lstat5(path);
-    if (path.includes(NPM_BIN_PATH_SEGMENT) && !entry.isFile() && !entry.isDirectory()) {
+    if (isNpmBinEntry(pluginRoot, path) && !entry.isFile() && !entry.isDirectory()) {
       await rm4(path, { recursive: true, force: true });
       continue;
     }
     if (entry.isSymbolicLink()) {
+      if (await stat4(path).catch(() => {
+        return;
+      }) === undefined)
+        throw unsupportedEntryError([relative4(pluginRoot, path)]);
       const staging = await mkdtemp(join9(directory, ".omo-materialize-"));
       try {
         const copyPath = join9(staging, "entry");
@@ -20664,7 +20669,7 @@ async function materializeDirectory(directory) {
           recursive: true,
           dereference: true,
           filter: async (source) => {
-            if (!source.includes(NPM_BIN_PATH_SEGMENT))
+            if (!isNpmBinEntry(pluginRoot, source))
               return true;
             const sourceEntry = await lstat5(source);
             return sourceEntry.isFile() || sourceEntry.isDirectory();
@@ -20678,7 +20683,7 @@ async function materializeDirectory(directory) {
       entry = await lstat5(path);
     }
     if (entry.isDirectory())
-      await materializeDirectory(path);
+      await materializeDirectory(pluginRoot, path);
   }
 }
 async function unsupportedEntries(root, directory) {
@@ -20972,7 +20977,7 @@ function repoRootForCodexPluginSource(sourcePath) {
   return dirname4(packagesRoot);
 }
 // packages/omo-codex/src/install/codex-cache-prune.ts
-import { lstat as lstat6, readdir as readdir6, rm as rm6, stat as stat4 } from "node:fs/promises";
+import { lstat as lstat6, readdir as readdir6, rm as rm6, stat as stat5 } from "node:fs/promises";
 import { join as join12 } from "node:path";
 async function pruneMarketplaceCache(input) {
   const cacheRoot = join12(input.codexHome, "plugins", "cache", input.marketplaceName);
@@ -21028,7 +21033,7 @@ async function isBrokenCacheSymlink(path) {
     throw error;
   }
   try {
-    await stat4(path);
+    await stat5(path);
     return false;
   } catch (error) {
     if (isNodeErrorWithCode(error) && error.code === "ENOENT")
@@ -21037,7 +21042,7 @@ async function isBrokenCacheSymlink(path) {
   }
 }
 // packages/omo-codex/src/install/codex-cached-marketplace-manifest.ts
-import { mkdir as mkdir4, rename as rename3, rm as rm7, stat as stat5, writeFile as writeFile4 } from "node:fs/promises";
+import { mkdir as mkdir4, rename as rename3, rm as rm7, stat as stat6, writeFile as writeFile4 } from "node:fs/promises";
 import { join as join13 } from "node:path";
 async function writeCachedMarketplaceManifest(input) {
   const marketplaceDir = join13(input.marketplaceRoot, ".agents", "plugins");
@@ -21066,7 +21071,7 @@ async function writeCachedMarketplaceManifest(input) {
 }
 async function isDirectory2(path) {
   try {
-    return (await stat5(path)).isDirectory();
+    return (await stat6(path)).isDirectory();
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT")
       return false;
@@ -23678,13 +23683,15 @@ function validateLocalSourcePath(path) {
 // packages/omo-codex/src/install/lazycodex-version-stamp.ts
 import { readdir as readdir9, readFile as readFile19, writeFile as writeFile10 } from "node:fs/promises";
 import { join as join27 } from "node:path";
-async function readDistributionManifest(repoRoot) {
+async function readDistributionManifest(repoRoot, env = {}) {
   try {
     const parsed = JSON.parse(await readFile19(join27(repoRoot, "package.json"), "utf8"));
     if (!isPlainRecord(parsed) || typeof parsed.version !== "string" || parsed.version.trim().length === 0)
       return;
+    const launcherName = env.OMO_DISTRIBUTION_NAME?.trim();
+    const manifestName = typeof parsed.name === "string" && parsed.name.trim().length > 0 ? parsed.name.trim() : undefined;
     return {
-      name: typeof parsed.name === "string" && parsed.name.trim().length > 0 ? parsed.name.trim() : "lazycodex-ai",
+      name: launcherName || manifestName || "lazycodex-ai",
       version: parsed.version.trim()
     };
   } catch (error) {
@@ -24614,7 +24621,7 @@ async function runCodexInstaller(options = {}) {
   const marketplace = await readMarketplace(repoRoot, {
     marketplacePath: join39(codexPackageRoot, "marketplace.json")
   });
-  const distributionManifest = await readDistributionManifest(repoRoot);
+  const distributionManifest = await readDistributionManifest(repoRoot, env);
   const installed = [];
   const pluginSources = [];
   for (const entry of marketplace.plugins) {
@@ -24753,21 +24760,21 @@ async function runCodexInstaller(options = {}) {
 function legacyCacheMarketplaces(marketplaceName) {
   return marketplaceName === "sisyphuslabs" ? SISYPHUS_LEGACY_CACHE_MARKETPLACES : [];
 }
+var CODEX_PLUGIN_CARRIER_PACKAGES = ["oh-my-openagent", "oh-my-opencode"];
 function findRepoRootFromImporter(importerDir) {
   let current = importerDir;
   for (let depth = 0;depth <= 7; depth += 1) {
     if (isRepoRootWithCodexPlugin(current))
       return current;
-    for (const wrapperPackageRoot of [
-      join39(current, "node_modules", "oh-my-openagent"),
-      join39(current, "oh-my-openagent")
-    ]) {
-      if (isRepoRootWithCodexPlugin(wrapperPackageRoot))
-        return wrapperPackageRoot;
+    for (const packageName of CODEX_PLUGIN_CARRIER_PACKAGES) {
+      for (const packageRoot of [join39(current, "node_modules", packageName), join39(current, packageName)]) {
+        if (isRepoRootWithCodexPlugin(packageRoot))
+          return packageRoot;
+      }
     }
     current = resolve10(current, "..");
   }
-  throw new Error("Unable to locate vendored Codex plugin: expected packages/omo-codex/plugin/.codex-plugin/plugin.json in this package or sibling oh-my-openagent package within 7 parent levels");
+  throw new Error("Unable to locate vendored Codex plugin: expected packages/omo-codex/plugin/.codex-plugin/plugin.json in this package or a sibling oh-my-openagent or oh-my-opencode package within 7 parent levels");
 }
 function findRepoRoot(input) {
   const wrapperPackageRoot = input.env?.OMO_WRAPPER_PACKAGE_ROOT;
