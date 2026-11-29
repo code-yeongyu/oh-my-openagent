@@ -1,5 +1,5 @@
 import { afterEach } from "bun:test"
-import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs"
+import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, type Stats } from "node:fs"
 import net from "node:net"
 import { basename, dirname, join, resolve, sep } from "node:path"
 
@@ -34,15 +34,26 @@ const LOOPBACK: ReadonlySet<unknown> = new Set([undefined, "127.0.0.1", "localho
 // and it can never sit under the state dir, so it is already canonical and compares literally (#15547).
 const WINDOWS_PIPE = /^[\\/]{2}[.?][\\/]pipe[\\/]/i
 
+// A Windows AF_UNIX socket file is a reparse point that lstat refuses with EACCES although it exists: undefined, so
+// the caller resolves it as the socket it is. Any other lstat failure still throws.
+const entryOf = (path: string): Stats | undefined => {
+  try {
+    return lstatSync(path)
+  } catch (error) {
+    if (process.platform === "win32" && field(error, "code") === "EACCES") return undefined
+    throw error
+  }
+}
+
 // The real path when it exists (the socket, else its directory), so a symlinked route to the state dir compares equal.
 const canonical = (path: string): string => {
   if (WINDOWS_PIPE.test(path)) return path
   const absolute = resolve(path)
   if (existsSync(absolute)) {
-    const entry = lstatSync(absolute)
+    const entry = entryOf(absolute)
     // Bun on macOS cannot realpath a Unix socket. Resolve its directory, following a leaf link first.
-    if (entry.isSymbolicLink()) return canonical(resolve(realpathSync(dirname(absolute)), readlinkSync(absolute)))
-    if (entry.isSocket()) return join(realpathSync(dirname(absolute)), basename(absolute))
+    if (entry?.isSymbolicLink()) return canonical(resolve(realpathSync(dirname(absolute)), readlinkSync(absolute)))
+    if (entry === undefined || entry.isSocket()) return join(realpathSync(dirname(absolute)), basename(absolute))
   }
   for (const candidate of [absolute, dirname(absolute)])
     if (existsSync(candidate)) {
