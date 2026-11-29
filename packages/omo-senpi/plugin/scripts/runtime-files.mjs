@@ -17,7 +17,11 @@ export const SDK_RUNTIME_FILES = [
     // 785,413 at the merge of car 2 (#15033, 9455617d21) and P1b's merge head 699c480398 (+172,859 B base-brought:
     // train 14's devices.list imports the remote client statically, and revision 22's matrix lines and held cells;
     // P1c's own code is unchanged; ruling (a): base bytes move the pin in the merge commit only).
-    ceiling: 785_413,
+    // 794,274 at the merge of car 2 2a0426b10e (#15033 on P1b ad734f9a90 and train 1 of 2026-11-29, 9277ee71a0), measured:
+    // +8,861 B base-brought: #15215's state-dir rule (root/shipped.ts, assembly.ts), P1b's root principal check, #15033's
+    // held cells and matrix lines (root/held-allows.ts, root/authority.ts, principal-matrix/*), and the facade's ledger
+    // controls (handOver, setMetadata) on the root's one core path; ruling (a).
+    ceiling: 794_274,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -29,7 +33,12 @@ export const SDK_RUNTIME_FILES = [
     lazy: true,
     // 246,735 with the thread client's refusal text reading 'omo installation' (thread/sdk-core/failures.ts +5 B,
     // base-brought through P1b's merge head; ruling (a)).
-    ceiling: 246_735,
+    // 277,449 at the merge of car 2 2a0426b10e (train 1 of 2026-11-29 through P1b ad734f9a90), measured: +30,714 B
+    // base-brought: the thread cars (#15221 row 25) add the ledger hand-over and metadata operations (thread/control/
+    // ledger-ops.ts, ledger-change.ts, remote/far-request.ts), the opener parentage of list/read (tools/parentage.ts), the
+    // row and read liveness (tools/row-liveness.ts, read-liveness.ts, remote/listing-liveness.ts, session-error.ts) and
+    // their sdk-core members (reads.ts children_of, controls.ts handOver/setMetadata); ruling (a).
+    ceiling: 277_449,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },

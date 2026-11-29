@@ -4,12 +4,13 @@ import type { RemoteThreadSurface } from "../../thread/remote/ports"
 import type { ThreadCore } from "../../thread/sdk-core"
 import type { ThreadHost } from "../../thread/tools/ports"
 import type { Endpoint, OmoFailure, OmoPrincipal, RootCallKey } from "../contract"
+import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type * as result from "../contract/results/threads"
 import type { UnexpectedPort } from "../unexpected-port"
 import { extensionFailure } from "./extension-codes"
 import type { Members, NamespaceServing } from "./members"
 import { notImplemented } from "./not-implemented"
-import { onRoot, threadFailure } from "./thread-failures"
+import { onRoot, threadFailure, threadToolFailureOf } from "./thread-failures"
 import { answered, isFailure, threadCoreAccess, type ThreadsRuntime } from "./thread-runtime-file"
 
 /** The thread options of design 4.1: the facade's own options of the same meaning. */
@@ -84,9 +85,25 @@ async function settledExtension<T>(run: () => Promise<T>): Promise<T | undefined
   }
 }
 
-const LIST = ["all_scope", "state"]
+const LIST = ["all_scope", "state", "children_of"]
 const READ = ["thread", "max_bytes", "cursor", "all_scope"]
 const SEND = ["thread", "message", "delivery", "expected_turn_id", "all_scope", "idempotency_key", "collapse_key"]
+/** The members only the compatibility facades reach: the thread facade's release and ledger controls. */
+export type FacadeControls = {
+  readonly releaseLocated: ThreadCore["releaseRow"]
+  readonly handOver: ThreadCore["handOver"]
+  readonly setMetadata: ThreadCore["setMetadata"]
+}
+
+// A principal the thread core does not serve has no session controls; the facade, always the script, never sees this.
+const NO_SESSION_CONTROL = {
+  kind: "error",
+  error: {
+    code: "caller_context_missing",
+    message: "Only a script or a person controls threads through the omo SDK.",
+    next_action: "Call this from a script or the person's own session.",
+  },
+} as const
 
 const env = (options: {
   readonly env: Readonly<Record<string, string | undefined>>
@@ -112,11 +129,16 @@ export function threadsNamespace(options: {
   readonly checkModuleUrl?: boolean
   /** Loads the thread runtime file; absent, its import-map specifier (test seam: no module mock, no timer). */
   readonly loadThreadsRuntime?: () => Promise<ThreadsRuntime>
-}): NamespaceServing & { readonly releaseLocated: ThreadCore["releaseRow"] } {
+}): NamespaceServing & FacadeControls {
   // Only a script or a person reaches the thread core through the root; every allowed cell of another principal is
   // slice T2's or X1b's (design lane ruling), and the refused cells are answered before this at the root's boundary.
   if (options.principal.kind !== "script" && options.principal.kind !== "person")
-    return { members: {}, releaseLocated: async () => ({ success: false, error: "sender_not_allowed" }) }
+    return {
+      members: {},
+      releaseLocated: async () => ({ success: false, error: "sender_not_allowed" }),
+      handOver: async () => NO_SESSION_CONTROL,
+      setMetadata: async () => NO_SESSION_CONTROL,
+    }
   // The thread runtime file loads on the first thread call, through the one path thread-runtime-file.ts owns (slice P1c,
   // #15031): every member reaches the core only through `use`, and the runtime's checked values through `runtimeOf`.
   const { use, runtimeOf, disposing, dispose } = threadCoreAccess({
@@ -245,12 +267,16 @@ export function threadsNamespace(options: {
         await use(async (core) => {
           try {
             return { kind: "ok" as const, value: await core.warm() }
-          } catch (error) {
-            // The warm's own transport error, as `omo daemon run` prints it today; slice C1a words it as the daemon core's.
-            const message = error instanceof Error ? error.message : String(error)
+          } catch {
+            // A refused warm (the host's identity or key record) answers fixed text: the exception names local paths and
+            // modes, which never reach the caller (review of #14983 at 699c480398, LOW 2; LEAD ruling).
             const failure: OmoFailure = {
               kind: "error",
-              error: { code: "internal_error", message, next_action: "Run omo daemon run again." },
+              error: {
+                code: "host_unavailable",
+                message: "The daemon's host refused the warm request.",
+                next_action: OMO_CODE_REGISTRY.host_unavailable.next_action,
+              },
             }
             return failure
           }
@@ -267,6 +293,17 @@ export function threadsNamespace(options: {
       return outcome.ran
         ? outcome.value
         : ({ success: false, error: "internal_error" } as Awaited<ReturnType<ThreadCore["releaseRow"]>>)
+    },
+    // The thread facade's ledger controls (#15221 row 25): a hand-over and a metadata write the script SDK keeps, reached
+    // through the internal assembly like the release above and not a public root call. A root refusal (the runtime file,
+    // a disposed root) reaches the facade as the thread failure it was made from.
+    handOver: async (request) => {
+      const outcome = await use(async (core) => core.handOver(request))
+      return outcome.ran ? outcome.value : { kind: "error", error: threadToolFailureOf(outcome.refusal) }
+    },
+    setMetadata: async (request) => {
+      const outcome = await use(async (core) => core.setMetadata(request))
+      return outcome.ran ? outcome.value : { kind: "error", error: threadToolFailureOf(outcome.refusal) }
     },
     disposing,
     dispose,

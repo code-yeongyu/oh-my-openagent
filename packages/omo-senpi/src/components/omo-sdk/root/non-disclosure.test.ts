@@ -109,7 +109,9 @@ const GATEWAY_STORE = "gateway.sqlite"
 const INPUT_ALLOWED_IN_STORE = ["deliveries.body"] as const
 
 function storeColumnsHolding(path: string, canaries: readonly string[]): string[] {
-  const db = new Database(path, { readonly: true })
+  // Read-write, though it only reads: a read-only connection cannot create the WAL index (-shm) the writer removed on
+  // close, so on macOS it fails with SQLITE_CANTOPEN; only SELECTs run below.
+  const db = new Database(path)
   try {
     const tables = db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]
     return tables.flatMap(({ name }) => {
@@ -794,7 +796,7 @@ describe("the non-disclosure scan over the whole root", () => {
           const notServed = rows.filter(([, row]) => row.notServed?.[who] !== undefined)
           const notScanned = rows.filter(([, row]) => !row.scanned && row.notServed?.[who] === undefined)
           console.info(
-            `non-disclosure healthy pass, ${who}: ${rows.length - notScanned.length - notServed.length} calls scanned through their answer, ${notServed.length} refused on a ruling for a root built with this principal, a session's own eval-cell root being a script (design 4.5) (${notServed.map(([key]) => key).join(", ")}), ${notScanned.length} not: ${notScanned.map(([key, row]) => `${key} (${row.owner}: ${row.reason})`).join("; ")}`,
+            `non-disclosure healthy pass, ${who}: ${rows.length - notScanned.length - notServed.length} calls scanned through their answer, ${notServed.length} refused on a ruling for a root built with this principal${who === "session" ? ", a session's own eval-cell root being a script (design 4.5)" : ""} (${notServed.map(([key]) => key).join(", ")}), ${notScanned.length} not: ${notScanned.map(([key, row]) => `${key} (${row.owner}: ${row.reason})`).join("; ")}`,
           )
         }
         // Reach by case, with every port faulting: a refused cell and a pure call stop before any port; a call that is
@@ -968,6 +970,46 @@ describe("the scan finds a canary that rides a field the answer carries", () => 
     } finally {
       await owner.stop()
       rmSync(stateDir, { recursive: true, force: true })
+    }
+  })
+})
+
+// A root given an env that names no home and no device-service state dir has no device service (#15214): devices.list and
+// deviceService.status refuse no_home before any port or socket, and that refusal carries nothing of the env it was given.
+describe("the root's no_home refusal", () => {
+  test("#given an env with canaries and no home #when the device reads run #then each answers no_home carrying no canary and touching no port", async () => {
+    const touched: string[] = []
+    const env = { OMO_SERVICE_API_URL: "https://accounts.example.test", OMO_CANARY_TOKEN: "CANARY-no-home-env" }
+    const root = assembleOmoSdk(
+      {
+        env,
+        cwd: tmpdir(),
+        agentDir: tmpdir(),
+        ports: {
+          desktopLaunch: () => false,
+          credentialStore: {
+            read: async () =>
+              ({ device: { id: "dev-1", name: "laptop" }, accessToken: "CANARY-no-home-token" }) as never,
+          },
+          deviceServiceStatus: async () => {
+            touched.push("deviceServiceStatus")
+            throw new Error("CANARY-no-home-port")
+          },
+        },
+      },
+      {},
+    )
+    try {
+      for (const answer of [await root.devices.list(), await root.deviceService.status()]) {
+        expect(answer).toMatchObject({
+          kind: "error",
+          error: { code: "device_service_unavailable", details: { code: "no_home" } },
+        })
+        expect(JSON.stringify(answer)).not.toMatch(/CANARY|\/tmp|\/home\//)
+      }
+      expect(touched).toEqual([])
+    } finally {
+      await root.dispose()
     }
   })
 })

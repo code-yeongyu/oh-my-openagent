@@ -1,12 +1,16 @@
 import { describe, expect, test } from "bun:test"
 import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import { createOmoSdk, type DeviceServiceStatusPort, type OmoSdk } from ".."
 import type { CallOptions } from "../contract"
 import { ROOT_RACED_CALLS } from "../contract/cancellation"
 import { ROOT_DISPOSED } from "./assemble"
 
-const env = { OMO_SERVICE_API_URL: "https://accounts.example.test" }
+// The env names a home of its own: a root given an env resolves its device service there, never this process's home
+// (#15214); the injected status port answers before any service is reached.
+const SANDBOX_HOME = join(tmpdir(), "omo-sdk-call-conventions-home")
+const env = { OMO_SERVICE_API_URL: "https://accounts.example.test", HOME: SANDBOX_HOME, USERPROFILE: SANDBOX_HOME }
 
 // The port answers no_answer once the signal it was handed aborts, as the real reader does when its wait is stopped.
 function signalledPort() {
@@ -91,9 +95,25 @@ const heldRead = () => {
 const unhandled: unknown[] = []
 const onUnhandled = (reason: unknown) => unhandled.push(reason)
 
+// account.devices is the shipped member whose account read takes no signal (omo-sdk/account/index.ts): it must stay on the
+// raced list, or the cases below run for nothing and its caller's signal is ignored (security review 6083883051, L2).
+test("#given the contract's raced-call list #then it holds account.devices and the harness covers exactly that list", () => {
+  expect(ROOT_RACED_CALLS).toContain("account.devices")
+  expect(Object.keys(RACED).toSorted()).toEqual([...ROOT_RACED_CALLS].toSorted())
+})
+
 for (const key of ROOT_RACED_CALLS) {
   const { call, late } = RACED[key]
   describe(`${key} honours signal and deadline_ms on its answer`, () => {
+    // An already-aborted signal answers cancelled without starting the read (security review 6083883051, L1).
+    test("#given a signal aborted before the call #then the answer is cancelled and the read never starts", async () => {
+      const { sdk, uses } = heldRead()
+      const stop = new AbortController()
+      stop.abort()
+      expect(await call(sdk, { signal: stop.signal })).toMatchObject({ kind: "error", error: { code: "cancelled" } })
+      expect(uses).toEqual([])
+    })
+
     test("#given a read in flight #when the caller's signal aborts #then the answer is cancelled and a late answer of the read is dropped", async () => {
       process.on("unhandledRejection", onUnhandled)
       try {

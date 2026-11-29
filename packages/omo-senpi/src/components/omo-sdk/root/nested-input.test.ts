@@ -268,6 +268,13 @@ describe("nested input at the root's boundary", async () => {
       at: (own) => own["args"],
     },
     {
+      key: "threads.create",
+      path: "metadata",
+      mode: "copy",
+      input: (value) => ({ metadata: value }),
+      at: (own) => own["metadata"],
+    },
+    {
       key: "daemon.warm",
       path: "context.*",
       mode: "copy",
@@ -393,6 +400,7 @@ describe("nested input at the root's boundary", async () => {
         "sync.enable:signal",
         "sync.recover:confirm",
         "sync.recover:signal",
+        "threads.create:metadata",
         "threads.create:prompt.attachments[].bytes",
         "threads.extensions.call:args",
         "threads.extensions.register:sessionCallable[].parameters.*",

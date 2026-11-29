@@ -57,6 +57,8 @@ function fullCore(overrides: Readonly<Record<string, unknown>> = {}): Record<str
         "setModel",
         "release",
         "releaseRow",
+        "handOver",
+        "setMetadata",
         "warm",
         "dispose",
       ].map((name) => [name, answer]),
@@ -794,14 +796,15 @@ describe("an operation of a built core that throws keeps P1b's boundaries", () =
       })
     })
 
-  test("#given a warm that throws #when daemon.warm runs #then it answers the warm's own error as omo daemon run prints it", async () => {
+  // A refused warm answers fixed text, never the exception's (review of #14983 at 699c480398, LOW 2; LEAD ruling).
+  test("#given a warm that throws #when daemon.warm runs #then it answers host_unavailable without the warm's own error", async () => {
     const answer = await (served().members["daemon.warm"] as (input?: unknown) => Promise<unknown>)({})
     expect(answer).toEqual({
       kind: "error",
       error: {
-        code: "internal_error",
-        message: "the daemon socket refused the warm",
-        next_action: "Run omo daemon run again.",
+        code: "host_unavailable",
+        message: "The daemon's host refused the warm request.",
+        next_action: OMO_CODE_REGISTRY.host_unavailable.next_action,
       },
     })
   })

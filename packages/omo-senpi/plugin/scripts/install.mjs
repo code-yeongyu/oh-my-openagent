@@ -229,7 +229,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/sdk.js",
     specifier: "#omo-sdk",
     lazy: false,
-    ceiling: 785413,
+    ceiling: 794274,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"]
   },
@@ -239,7 +239,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/threads.js",
     specifier: "#omo-sdk-threads-runtime",
     lazy: true,
-    ceiling: 246735,
+    ceiling: 277449,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"]
   }
@@ -377,6 +377,7 @@ var REQUIRED_PLUGIN_ARTIFACTS = [
   join5("extensions", "omo-telemetry-posthog.js"),
   join5("extensions", "omo-telemetry-otlp.js"),
   join5("extensions", "omo-memory-sync.js"),
+  join5("extensions", "omo-memory-sync-rpc.js"),
   join5("extensions", "loro_wasm_bg.wasm"),
   join5("extensions", "CaseFolding.txt"),
   join5("extensions", "omo-thread-client.js"),

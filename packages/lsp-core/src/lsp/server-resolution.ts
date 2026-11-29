@@ -96,11 +96,25 @@ export function findServerForExtension(ext: string, targetPath?: string): Server
     }
   }
 
-  const availableServers = [...new Set(servers.map((s) => s.id))]
+  return notConfiguredLookup(ext, servers)
+}
+
+type NotConfiguredLookup = Extract<ServerLookupResult, { status: "not_configured" }>
+
+/**
+ * The `not_configured` lookup {@link findServerForExtension} gives an extension no merged server claims,
+ * decided from config alone (no binary probing); undefined when some server claims it.
+ */
+export function unclaimedExtensionLookup(ext: string): NotConfiguredLookup | undefined {
+  const servers = getMergedServers()
+  return servers.some((server) => server.extensions.includes(ext)) ? undefined : notConfiguredLookup(ext, servers)
+}
+
+function notConfiguredLookup(ext: string, servers: readonly { readonly id: string }[]): NotConfiguredLookup {
   return {
     status: "not_configured",
     extension: ext,
-    availableServers,
+    availableServers: [...new Set(servers.map((s) => s.id))],
   }
 }
 

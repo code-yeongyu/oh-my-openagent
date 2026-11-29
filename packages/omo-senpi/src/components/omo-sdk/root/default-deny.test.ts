@@ -118,6 +118,14 @@ describe("default deny at the root's boundary", () => {
       details: { reason: "no_matrix_cell" },
     })
   })
+
+  // Review of #14983 at 699c480398 (MEDIUM 1, security): a kind outside the matrix's five never reads an inherited
+  // Object.prototype member as its cell; every boundary line refuses it.
+  test("#given a principal kind the matrix has no cell for #when the boundary is computed #then the calls refused to every principal stay refused", () => {
+    const refused = boundaryRefusals({ kind: "__proto__" } as never, {})
+    expect(refused.get("devices.rename")?.code).toBe("sender_not_allowed")
+    expect(refused.get("account.signIn")?.code).toBe("sender_not_allowed")
+  })
 })
 
 // One case per held pair through a built root (design lane ruling on held cells' text): the call answers its entry's own
@@ -148,4 +156,25 @@ describe("a held pair answers its own refusal through the root", () => {
       })
       await root.dispose()
     })
+})
+
+// The held pairs, enumerated (LEAD rulings: the session's account reads and config.status for a session and a service): a
+// removed entry would let its pair fall to its line's conditional allow, so the list itself is pinned (review 6084226979, L1).
+// The structural check (no allow whose condition is unmet) is the first commit of omo#15015.
+test("#given the held list #then it holds exactly the four ruled pairs", () => {
+  expect(HELD_ALLOWS.map((entry) => `${entry.call} ${entry.principal}`).toSorted()).toEqual([
+    "account.show session",
+    "account.signInCheck session",
+    "config.status service",
+    "config.status session",
+  ])
+})
+
+// A held next step asks the person; it names no command of the CLI and no flag (review 6084226979, L2).
+test("#given every held entry #then its next_action names no omo command, verb or flag", () => {
+  expect(
+    HELD_ALLOWS.filter((entry) => /`|\bomo\s+[a-z]|--[a-z]/i.test(entry.next_action)).map(
+      (entry) => `${entry.call} ${entry.principal}: ${entry.next_action}`,
+    ),
+  ).toEqual([])
 })

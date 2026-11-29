@@ -10,7 +10,6 @@ export type { DeliveryView, GatewayStore, ReceiptScope } from "./store-api"
 import { createExtensionFacade, type ExtensionRegisterReply, type RetainedRegistration } from "./store-extension-facade"
 import { createIntakeMarkFacade, createSessionWaitFacade, createWokenFacade } from "./store-woken-facade"
 import { GATEWAY_STORE_WORKER_BUNDLE_NAME } from "./store-worker-sidecar"
-// The omo CLI reaches the anchor through this module, the one gateway import its architecture rule allows (G2).
 export type {
   DeclaredSessionOp,
   SessionCallableOp,
@@ -347,6 +346,7 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
     abandonReceipt: (request) => call("abandon_receipt", request),
     deliveryView: (deliveryId) => call("delivery_view", deliveryId),
     receiptOutcome: (request) => call("receipt_outcome", request),
+    receiptOutcomes: (requests) => call("receipt_outcomes", requests),
     refusalNotices: (now) => call("refusal_notices", now),
     claimRefusalNotice: (request) => call("claim_refusal_notice", request),
     remoteReceipt: (request) => call("remote_receipt", request),
