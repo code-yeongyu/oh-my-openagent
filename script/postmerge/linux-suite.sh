@@ -5,7 +5,12 @@
 # (script/postmerge/watcher.ts) runs this script at each landed dev head on an InstaBox box instead and posts the result
 # as the dev-postmerge/linux commit status. Run it from the repository root with node 24 and bun first on PATH:
 #
-#   bash script/postmerge/linux-suite.sh <out-dir>
+#   bash script/postmerge/linux-suite.sh <out-dir> [<part>/<parts>]
+#
+# The steps fall into three groups of about equal wall time on an 8-vCPU box (about 15 minutes each): 1 static checks,
+# build, omo-opencode, memory-core, Codex and the omo-ai payload; 2 the root quarantine and remainder; 3 Senpi
+# compatibility and the fused EQ. Part k of n runs every group g with (g - 1) % n == k - 1, plus group 0 (install) in
+# every part, so 1/1 runs everything and 1/3, 2/3, 3/3 split one head across three boxes.
 #
 # Each block below names the ci.yml steps it runs on a `# mirrors: <job> / <step>` line; linux-suite.test.ts fails when
 # a gated ci.yml step has no mirror. Cheap checks run first. A failing step does not stop the later ones (each leg is
@@ -15,6 +20,13 @@
 set -uo pipefail
 
 out="$(mkdir -p "$1" && cd "$1" && pwd -P)"
+share="${2:-1/1}"
+part="${share%/*}"
+parts="${share#*/}"
+case "$part/$parts" in
+  [1-9]/[1-9]) [ "$part" -le "$parts" ] || { echo "part $share is out of range" >&2; exit 2; } ;;
+  *) echo "expected <part>/<parts>, received $share" >&2; exit 2 ;;
+esac
 umask 022
 # HOME, TMPDIR and RUNNER_TEMP sit in a short fresh directory: tests bind Unix sockets under them, and a socket path
 # longer than 108 bytes cannot be bound. POSTMERGE_SCRATCH_ROOT moves it off a small RAM /tmp.
@@ -26,10 +38,15 @@ mkdir -p "$RUNNER_TEMP" "$HOME" "$TMPDIR" "$out/logs"
 : > "$out/steps"
 failed=0
 repo="$(pwd -P)"
+group=0
+
+group() { group="$1"; }
+mine() { [ "$group" -eq 0 ] || [ $(((group - 1) % parts)) -eq $((part - 1)) ]; }
 
 run_step() {
   local soft="$1" label="$2"
   shift 2
+  mine || return 0
   local log start rc
   log="$out/logs/$(printf '%s' "$label" | tr -c 'A-Za-z0-9._-' '_').log"
   start=$SECONDS
@@ -43,7 +60,7 @@ step() { run_step "" "$@"; }
 soft_step() { run_step soft "$@"; }
 
 finish() {
-  printf 'DONE head=%s failed=%d\n' "$(git -C "$repo" rev-parse HEAD)" "$failed" >> "$out/steps"
+  printf 'DONE head=%s part=%s failed=%d\n' "$(git -C "$repo" rev-parse HEAD)" "$share" "$failed" >> "$out/steps"
   exit 0
 }
 
@@ -63,6 +80,7 @@ step "build lsp-daemon" bun run build:lsp-daemon || finish
 # mirrors: senpi-tests-linux / Remove stale self-package test copies
 step "remove stale self-package tests" bun run script/remove-stale-self-package-tests.ts
 
+group 1
 # lint-ratchet stays on every dev push (a required check that must always run); the box runs it too.
 step "lint-ratchet" bun run lint:ratchet
 
@@ -112,6 +130,7 @@ step "dist bundle tests" bun test --timeout 20000 packages/omo-opencode/src/shar
 step "lsp-daemon tests" npm --prefix packages/lsp-daemon test
 # mirrors: test-linux / Run omo-opencode tests
 step "omo-opencode tests" bun test --timeout 20000 packages/omo-opencode
+group 2
 # mirrors: test-linux / Run the serial quarantine
 # mirrors: test-linux / Run the first remainder half
 # mirrors: test-linux / Run the second remainder half
@@ -132,9 +151,11 @@ memory_core_in_pid_namespace() {
   sudo -n unshare -pf --mount-proc -- runuser -u "$(id -un)" -- \
     env CI=1 HOME="$HOME" TMPDIR="$TMPDIR" PATH="$PATH" bun test --timeout 20000 packages/memory-core
 }
+group 1
 # mirrors: test-linux / Run memory-core tests in a PID namespace
 step "memory-core tests" memory_core_in_pid_namespace
 
+group 3
 # mirrors: senpi-tests-linux / Run Senpi compatibility tests
 step "senpi compatibility tests" bash .github/scripts/ci-senpi-posix.sh all
 
@@ -150,6 +171,7 @@ codex_components() {
   done
   return "$status"
 }
+group 1
 # mirrors: codex-compatibility / Run full Codex compatibility suite
 step "codex compatibility suite" bun run test:codex
 # mirrors: codex-compatibility / Run omo-codex component checks and tests
@@ -167,6 +189,7 @@ senpi_fused_equivalence() {
   node packages/omo-senpi/scripts/qa/fused-equivalence-e2e.mjs --compare --placement fused --senpi-repo "$RUNNER_TEMP/senpi-eq" \
     --lsp-dir "$RUNNER_TEMP/eq-lsp/node_modules/.bin" --evidence-dir "$RUNNER_TEMP/eq-omo"
 }
+group 3
 # mirrors: senpi-eq / Build the Senpi plugin
 step "senpi plugin build" bun run build:senpi-plugin
 # mirrors: senpi-eq / Run omo fused-path equivalence (EQ.omo E21-E24)
@@ -179,6 +202,7 @@ omo_ai_dry_run_publish() {
   npm pkg set version="0.0.0-ci.postmerge.$(git rev-parse --short=12 HEAD)"
   npm publish --dry-run --ignore-scripts --tag ci
 }
+group 1
 # mirrors: omo-ai-payload-check / Build native payload inputs
 step "omo-ai payload build" env OMO_BUILD_PROFILE=omo-native bun run build
 # mirrors: omo-ai-payload-check / Build omo-native

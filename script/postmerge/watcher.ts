@@ -1,14 +1,18 @@
-// One post-merge watcher tick (#15542): queue newly landed dev heads, settle finished box runs, start queued heads on free
-// boxes, and bring every commit status up to date. Every outside effect goes through a port, and the state is saved after
-// each transition, so a crash or restart between any two steps resumes from the last saved state without losing a head.
+// One post-merge watcher tick (#15542): queue newly landed dev heads (each as `parts` work items), record finished parts,
+// settle a head once all its parts reported, start queued parts on free boxes, pause every box whose part ended, and
+// bring every commit status up to date. Every outside effect goes through a port, and the state is saved after each
+// transition, so a crash or restart between any two steps resumes from the last saved state without losing a head.
 import {
   assignBoxes,
   enqueueLanded,
   markReported,
+  partsDone,
+  recordPart,
   requeue,
   settle,
   unreportedStatuses,
   type DesiredStatus,
+  type PartResult,
   type Running,
   type Verdict,
   type WatcherState,
@@ -16,10 +20,10 @@ import {
 
 export type RunProgress = { readonly kind: "running" } | { readonly kind: "done" } | { readonly kind: "lost" }
 
-export interface RunReport {
-  readonly failedSteps: readonly string[]
-  readonly stepCount: number
-  readonly summary: string
+export interface RunTarget {
+  readonly sha: string
+  readonly part: number
+  readonly parts: number
 }
 
 export interface WatcherPorts {
@@ -30,10 +34,10 @@ export interface WatcherPorts {
     ackRequests(): Promise<void>
   }
   readonly boxes: {
-    start(box: string, sha: string): Promise<void>
-    poll(box: string, sha: string): Promise<RunProgress>
-    collect(box: string, sha: string): Promise<RunReport>
-    stop(box: string, sha: string): Promise<void>
+    start(box: string, target: RunTarget): Promise<void>
+    poll(box: string, target: RunTarget): Promise<RunProgress>
+    collect(box: string, target: RunTarget): Promise<PartResult>
+    stop(box: string, target: RunTarget): Promise<void>
     idle(box: string): Promise<void>
   }
   readonly statuses: { post(status: DesiredStatus): Promise<void> }
@@ -44,20 +48,24 @@ export interface WatcherPorts {
 
 export interface WatcherConfig {
   readonly boxNames: readonly string[]
+  readonly parts: number
   readonly runTimeoutMs: number
 }
 
-function verdictOf(report: RunReport): { readonly verdict: Verdict; readonly description: string } {
-  if (report.stepCount === 0) return { verdict: "error", description: "the suite recorded no steps" }
-  if (report.failedSteps.length === 0)
-    return { verdict: "success", description: `${report.stepCount} Linux steps passed` }
-  const names = report.failedSteps.join(", ")
-  const description = `${report.failedSteps.length}/${report.stepCount} failed: ${names}`
+function verdictOf(results: readonly PartResult[]): { readonly verdict: Verdict; readonly description: string } {
+  const stepCount = results.reduce((sum, result) => sum + result.stepCount, 0)
+  const failed = results.flatMap((result) => result.failedSteps)
+  if (results.some((result) => result.stepCount === 0))
+    return { verdict: "error", description: "a part recorded no steps" }
+  if (failed.length === 0) return { verdict: "success", description: `${stepCount} Linux steps passed` }
+  const description = `${failed.length}/${stepCount} failed: ${failed.join(", ")}`
   return { verdict: "failure", description: description.length > 140 ? `${description.slice(0, 137)}...` : description }
 }
 
 export function createWatcher(ports: WatcherPorts, config: WatcherConfig) {
   let state: WatcherState | undefined
+  const target = (run: Running): RunTarget => ({ sha: run.sha, part: run.part, parts: config.parts })
+  const label = (run: Running) => `${run.sha} part ${run.part}/${config.parts}`
 
   const commit = async (next: WatcherState) => {
     state = next
@@ -66,6 +74,8 @@ export function createWatcher(ports: WatcherPorts, config: WatcherConfig) {
 
   const current = async (): Promise<WatcherState> => {
     state ??= await ports.store.load()
+    if (state.parts !== config.parts)
+      throw new Error(`the state was queued with ${state.parts} parts, the watcher runs ${config.parts}`)
     return state
   }
 
@@ -74,32 +84,50 @@ export function createWatcher(ports: WatcherPorts, config: WatcherConfig) {
     const { head, landed } = await ports.heads.landedSince(before.lastSeen)
     const requested = await ports.heads.takeRequests()
     if (head === before.lastSeen && requested.length === 0) return
-    await commit(enqueueLanded(before, head, [...landed, ...requested]))
+    await commit(enqueueLanded(before, head, [...landed, ...requested], ports.clock.now()))
     await ports.heads.ackRequests()
     ports.log(`dev at ${head}; queued ${landed.length} landed and ${requested.length} requested head(s)`)
   }
 
-  async function finishRun(run: Running) {
-    const report = await ports.boxes.collect(run.box, run.sha)
-    const { verdict, description } = verdictOf(report)
-    const targetUrl = await ports.logs.publish(run.sha, report.summary)
-    await commit(settle(await current(), run.sha, verdict, description, targetUrl, ports.clock.now()))
-    ports.log(`${run.sha} ${verdict}: ${description}`)
+  async function settleIfDone(sha: string) {
+    const done = partsDone(await current(), sha)
+    if (done === null) return
+    const outcome = verdictOf(done)
+    const summary = done.map((result, index) => `# part ${index + 1}/${config.parts}\n\n${result.summary}`).join("\n\n")
+    const targetUrl = await ports.logs.publish(sha, summary)
+    await commit(settle(await current(), sha, { ...outcome, targetUrl }, ports.clock.now()))
+    ports.log(`${sha} ${outcome.verdict}: ${outcome.description}`)
+  }
+
+  async function finishPart(run: Running) {
+    const result = await ports.boxes.collect(run.box, target(run))
+    await commit(recordPart(await current(), run, result))
+    await ports.boxes.idle(run.box)
+    ports.log(`${label(run)} done on ${run.box}: ${result.failedSteps.length} failed of ${result.stepCount}`)
+    await settleIfDone(run.sha)
   }
 
   async function checkRun(run: Running) {
-    const progress = await ports.boxes.poll(run.box, run.sha)
-    if (progress.kind === "done") return finishRun(run)
+    const progress = await ports.boxes.poll(run.box, target(run))
+    if (progress.kind === "done") return finishPart(run)
     if (progress.kind === "lost") {
-      await commit(requeue(await current(), run.sha))
-      ports.log(`${run.sha} lost its run on ${run.box}; queued again`)
+      await commit(requeue(await current(), run))
+      ports.log(`${label(run)} lost its run on ${run.box}; queued again`)
       return
     }
     if (ports.clock.now() - run.startedAt <= config.runTimeoutMs) return
-    await ports.boxes.stop(run.box, run.sha)
+    for (const sibling of (await current()).running.filter((other) => other.sha === run.sha)) {
+      await ports.boxes.stop(sibling.box, target(sibling))
+      await ports.boxes.idle(sibling.box)
+    }
     const minutes = Math.round(config.runTimeoutMs / 60_000)
-    await commit(settle(await current(), run.sha, "error", `timed out after ${minutes} min`, null, ports.clock.now()))
-    ports.log(`${run.sha} timed out on ${run.box}`)
+    const outcome = {
+      verdict: "error" as const,
+      description: `part ${run.part} timed out after ${minutes} min`,
+      targetUrl: null,
+    }
+    await commit(settle(await current(), run.sha, outcome, ports.clock.now()))
+    ports.log(`${label(run)} timed out on ${run.box}`)
   }
 
   async function startQueued() {
@@ -108,20 +136,13 @@ export function createWatcher(ports: WatcherPorts, config: WatcherConfig) {
     await commit(next)
     for (const run of starts) {
       try {
-        await ports.boxes.start(run.box, run.sha)
-        ports.log(`${run.sha} started on ${run.box}`)
+        await ports.boxes.start(run.box, target(run))
+        ports.log(`${label(run)} started on ${run.box}`)
       } catch (error) {
-        await commit(requeue(await current(), run.sha))
-        ports.log(`${run.sha} could not start on ${run.box}: ${String(error)}`)
+        await commit(requeue(await current(), run))
+        ports.log(`${label(run)} could not start on ${run.box}: ${String(error)}`)
       }
     }
-  }
-
-  async function idleFreeBoxes(busyBefore: ReadonlySet<string>) {
-    const now = await current()
-    if (now.queue.length > 0) return
-    const busy = new Set(now.running.map((run) => run.box))
-    for (const box of busyBefore) if (!busy.has(box)) await ports.boxes.idle(box)
   }
 
   async function reportStatuses() {
@@ -143,10 +164,11 @@ export function createWatcher(ports: WatcherPorts, config: WatcherConfig) {
     state: current,
     async tick() {
       await attempt("reading dev", observeHeads)
-      const busyBefore = new Set((await current()).running.map((run) => run.box))
-      for (const run of (await current()).running) await attempt(`checking ${run.sha}`, () => checkRun(run))
-      await attempt("starting queued heads", startQueued)
-      await attempt("pausing idle boxes", () => idleFreeBoxes(busyBefore))
+      for (const run of (await current()).running) {
+        const stillRunning = (await current()).running.some((other) => other.sha === run.sha && other.part === run.part)
+        if (stillRunning) await attempt(`checking ${label(run)}`, () => checkRun(run))
+      }
+      await attempt("starting queued parts", startQueued)
       await attempt("posting statuses", reportStatuses)
     },
   }

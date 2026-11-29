@@ -5,6 +5,8 @@
 //
 // Needs a gh login with access to commit statuses and gists, and the unibox SDK (UNIBOX_SDK, default
 // ~/.agents/skills/unibox/scripts/sdk.ts). State lives in POSTMERGE_STATE_DIR (default ~/.local/state/omo-postmerge).
+// POSTMERGE_CAPACITY=<boxes>x<parts> (default 12x3) is the one throughput knob: at most <boxes> boxes run at once, and
+// each head's suite is split into <parts> parts on separate boxes (linux-suite.sh <part>/<parts>).
 // To run one more commit (a probe branch head), append its sha to <state dir>/requests.
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -17,10 +19,14 @@ import { createWatcher } from "./watcher.ts"
 const env = (name: string, fallback: string) => process.env[name] || fallback
 const repo = env("POSTMERGE_REPO", "code-yeongyu/oh-my-openagent")
 const stateDir = env("POSTMERGE_STATE_DIR", join(homedir(), ".local/state/omo-postmerge"))
-const boxCount = Number(env("POSTMERGE_BOXES", "4"))
+const capacity = /^(\d+)x([1-3])$/.exec(env("POSTMERGE_CAPACITY", "12x3"))
+if (capacity === null) throw new Error("POSTMERGE_CAPACITY must look like <boxes>x<parts>, parts 1..3")
+const boxCount = Number(capacity[1])
+const parts = Number(capacity[2])
 const intervalMs = Number(env("POSTMERGE_INTERVAL_SECONDS", "60")) * 1000
 const runTimeoutMs = Number(env("POSTMERGE_RUN_TIMEOUT_MINUTES", "150")) * 60_000
-if (!Number.isInteger(boxCount) || boxCount < 1 || boxCount > 4) throw new Error("POSTMERGE_BOXES must be 1..4")
+if (boxCount < parts || boxCount > 24 || boxCount % parts !== 0)
+  throw new Error("POSTMERGE_CAPACITY boxes must be a multiple of parts, at most 24")
 if (!(intervalMs >= 60_000)) throw new Error("POSTMERGE_INTERVAL_SECONDS must be at least 60")
 
 const sdk: { connect(options: Record<string, unknown>): UniboxClient } = await import(
@@ -42,10 +48,10 @@ const watcher = createWatcher(
     }),
     statuses: github.statuses,
     logs: github.logs,
-    store: createStateFile(join(stateDir, "state.json")),
+    store: createStateFile(join(stateDir, "state.json"), parts),
     log,
   },
-  { boxNames: Array.from({ length: boxCount }, (_, index) => `omo-postmerge-${index + 1}`), runTimeoutMs },
+  { boxNames: Array.from({ length: boxCount }, (_, index) => `omo-postmerge-${index + 1}`), parts, runTimeoutMs },
 )
 
 let stopping = false
@@ -57,7 +63,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
   })
 }
 
-log(`watching ${repo} dev with ${boxCount} box(es); state in ${stateDir}`)
+log(`watching ${repo} dev with ${boxCount} box(es), ${parts} part(s) per head; state in ${stateDir}`)
 while (!stopping) {
   await watcher.tick()
   if (stopping) break

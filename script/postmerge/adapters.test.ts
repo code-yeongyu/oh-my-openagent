@@ -51,7 +51,7 @@ describe("instabox boxes", () => {
       leaseSeconds: 3600,
       now: () => 0,
     })
-    expect(await boxes.poll("omo-postmerge-1", "e".repeat(40))).toEqual({ kind: "running" })
+    expect(await boxes.poll("omo-postmerge-1", { sha: "e".repeat(40), part: 2, parts: 3 })).toEqual({ kind: "running" })
     expect(resumes).toBe(1)
   })
 })
@@ -59,9 +59,10 @@ describe("instabox boxes", () => {
 describe("watcher state file", () => {
   test("#given a saved state #when loaded again #then it round-trips, and a corrupt file is an error, not an empty queue", async () => {
     const path = join(scratch, "state", "state.json")
-    const store = createStateFile(path)
-    expect(await store.load()).toEqual(emptyState)
-    const state = enqueueLanded(emptyState, "b".repeat(40), ["a".repeat(40), "b".repeat(40)])
+    const store = createStateFile(path, 3)
+    expect(await store.load()).toEqual(emptyState(3))
+    const state = enqueueLanded(emptyState(3), "b".repeat(40), ["a".repeat(40), "b".repeat(40)], 5)
+    expect(state.queue).toHaveLength(6)
     await store.save(state)
     expect(await store.load()).toEqual(state)
     writeFileSync(path, JSON.stringify({ ...state, queue: [1] }))
