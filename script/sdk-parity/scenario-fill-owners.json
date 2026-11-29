@@ -7,6 +7,7 @@
     "sync.status": "A2b",
     "sync.ownership.list": "A2b",
     "sync.ownership.setAside": "A2b",
-    "sync.ownership.use": "A2b"
+    "sync.ownership.use": "A2b",
+    "sync.recover": "A2c"
   }
 }

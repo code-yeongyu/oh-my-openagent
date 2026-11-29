@@ -39,6 +39,7 @@ import {
   type SyncCorePorts,
   type TerminalAdmission,
 } from "./sdk-sync-core"
+import { deviceRecovery } from "./sdk-sync-recover"
 
 export const EXIT_UNSUPPORTED_HERE = 2
 
@@ -233,6 +234,7 @@ const syncCore = (dependencies: SyncCommandDependencies) => {
       dependencies.error,
       dependencies.platform ?? process.platform,
     ),
+    recovery: deviceRecovery(dependencies.terminal ?? openControllingTerminal),
   }
   return createSyncCore(ports)
 }
@@ -342,7 +344,7 @@ export function configureSyncCommands(
         process.exitCode = EXIT_UNSUPPORTED_HERE
         return
       }
-      await run(dependencies, (context) => recover(dependencies, context))
+      process.exitCode = await recover(dependencies, syncCore(dependencies))
     })
 }
 
