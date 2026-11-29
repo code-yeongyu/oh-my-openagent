@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
-
-import { parseFrontmatter } from "@code-yeongyu/senpi"
+import { fileURLToPath, pathToFileURL } from "node:url"
 
 import { readBundledSkillNames } from "./bare-skill-command"
 
@@ -26,6 +24,11 @@ const ARGUMENT_READING_SKILLS = [
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..")
 const nativeSkillsRoot = join(packageRoot, "skills")
 const sharedSkillsRoot = join(packageRoot, "../shared-skills/skills")
+const senpiDistDir = dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi")))
+const { parseFrontmatter } = (await import(pathToFileURL(join(senpiDistDir, "utils", "frontmatter.js")).href)) as Pick<
+  typeof import("@code-yeongyu/senpi"),
+  "parseFrontmatter"
+>
 
 // The SKILL.md the plugin ships per name: `plugin/scripts/sync-skills.mjs` lets a senpi-native
 // source shadow the shared-pool copy of the same name.

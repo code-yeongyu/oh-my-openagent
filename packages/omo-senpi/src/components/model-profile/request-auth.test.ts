@@ -54,7 +54,7 @@ function oauthAccount(name: string, expires: number) {
 }
 
 async function realRegistry(
-  seed: NonNullable<Parameters<typeof AuthStorage.inMemory>[0]>,
+  seed: Record<string, unknown>,
   register: (registry: InstanceType<typeof ModelRegistry>) => void,
 ) {
   const registry = ModelRegistry.inMemory(AuthStorage.inMemory(seed))
@@ -66,7 +66,7 @@ async function realRegistry(
 // The engine reads `credentials.rotation` from models.json, so this registry is built the way senpi
 // builds a session's: a runtime over `<agentDir>/models.json` sharing one credential store.
 async function realRegistryWithModelsJson(
-  seed: NonNullable<Parameters<typeof AuthStorage.inMemory>[0]>,
+  seed: Record<string, unknown>,
   modelsJson: Record<string, unknown>,
   register: (registry: InstanceType<typeof ModelRegistry>) => void,
 ) {
