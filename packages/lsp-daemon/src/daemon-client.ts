@@ -2,8 +2,12 @@ import { connect } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { type LspRequestContext, parseLspRequestContext } from "@oh-my-opencode/lsp-core/request-context";
-import type { ToolExecutionResult } from "@oh-my-opencode/lsp-core/tools";
+import {
+	type LspRequestContext,
+	parseLspRequestContext,
+	runWithRequestContext,
+} from "@oh-my-opencode/lsp-core/request-context";
+import { type ToolExecutionResult, unclaimedFileDiagnostics } from "@oh-my-opencode/lsp-core/tools";
 import { isPlainRecord } from "@oh-my-opencode/mcp-stdio-core/record";
 
 import { isCallerScoped, registerDaemonCaller } from "./caller-scope.js";
@@ -44,6 +48,12 @@ export async function callToolViaDaemon(
 	options: CallToolOptions,
 ): Promise<ToolExecutionResult> {
 	const context = requireContext(options.context);
+	// The shared daemon outlives its caller. Starting it only to hear that no server claims the file would leave
+	// a process behind for every session that writes such a file, so that answer is given here.
+	if (name === "diagnostics") {
+		const unclaimed = runWithRequestContext(context, () => unclaimedFileDiagnostics(args));
+		if (unclaimed !== undefined) return unclaimed;
+	}
 	const paths = options.paths ?? daemonPaths();
 	if (isCallerScoped()) registerDaemonCaller(paths);
 	const ensure =

@@ -76,6 +76,8 @@
       "ignoreFiles": [
         // type declarations for scripts/qa/thread-tools/lib/gateway.mjs, which script/qa/sdk-proof imports from TypeScript
         "scripts/qa/thread-tools/lib/gateway.d.mts",
+        // type declarations for plugin/scripts/build-extension.test-support.mjs, which src/bundle-purity.test.ts imports
+        "plugin/scripts/build-extension.test-support.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/expect-exit.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
