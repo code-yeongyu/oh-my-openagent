@@ -20,6 +20,7 @@ const BINARY_DOWNLOADER_ENTRY_POINT = join(import.meta.dir, "..", "shared", "bin
 const SERVICE_AUTH_ENTRY_POINT = join(import.meta.dir, "..", "cli", "service-auth", "index.ts")
 const ACCOUNT_HOME_ENTRY_POINT = join(import.meta.dir, "..", "cli", "service-auth", "account-home.ts")
 const PACKAGES_PATH = join(import.meta.dir, "..", "..", "..", "..", "packages")
+const USER_HOME_RESOLVER = join(PACKAGES_PATH, "utils", "src", "home-directory.ts")
 const CONFIG_CORE_ENTRY_POINT = join(PACKAGES_PATH, "omo-config-core", "src", "index.ts")
 const NEGATIVE_FIXTURE_ENTRY_POINT = join(
   import.meta.dir,
@@ -248,16 +249,19 @@ describe("config-migration public subpath", () => {
     },
   )
 
-  test("#given the account-home entry point #when its local module graph is audited #then it is that one module, importing only node builtins", () => {
-    // given: the subpath omo-senpi's source-build guard imports into the gateway store worker (#14622)
+  test("#given the account-home entry point #when its local module graph is audited #then it is that module plus the leaf home resolver, importing only node builtins", () => {
+    // given: the subpath omo-senpi's source-build guard imports into the gateway store worker (#14622); its one
+    // non-builtin import is the leaf home resolver every production home lookup goes through (#15526)
     const modules = moduleGraph(ACCOUNT_HOME_ENTRY_POINT)
 
     // when
-    const specifiers = importSpecifiers(readFileSync(ACCOUNT_HOME_ENTRY_POINT, "utf-8"))
+    const nonBuiltin = (path: string) =>
+      importSpecifiers(readFileSync(path, "utf-8")).filter((specifier) => !specifier.startsWith("node:"))
 
     // then
-    expect(modules).toEqual([ACCOUNT_HOME_ENTRY_POINT])
-    expect(specifiers.filter((specifier) => !specifier.startsWith("node:"))).toEqual([])
+    expect(modules).toEqual([ACCOUNT_HOME_ENTRY_POINT, USER_HOME_RESOLVER])
+    expect(nonBuiltin(ACCOUNT_HOME_ENTRY_POINT)).toEqual(["@oh-my-opencode/utils/home-directory"])
+    expect(nonBuiltin(USER_HOME_RESOLVER)).toEqual([])
   })
 
   test("#given the config-migration entry point #when its local module graph is audited #then it imports neither OpenCode SDK modules nor plugin runtime code", () => {
