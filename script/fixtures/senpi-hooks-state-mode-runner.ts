@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { FileHookStateStorage } from "../../node_modules/@code-yeongyu/senpi/dist/core/extensions/builtin/hooks/trust-storage.js"
+import { FileHookStateStorage } from "@code-yeongyu/senpi/hook-state"
 
 const root = mkdtempSync(join(tmpdir(), "omo-hooks-mode-"))
 const cwd = join(root, "project")
