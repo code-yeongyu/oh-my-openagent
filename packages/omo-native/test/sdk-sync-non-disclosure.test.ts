@@ -8,20 +8,31 @@ import { syncPinFiles } from "../../memory-core/src/sync/account/device-switch.t
 import { createInMemoryDeviceKeyring } from "../../memory-core/src/sync/keyring-port"
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
-import type { LiveDevice } from "../../account-core/src/devices"
-import { temporaryHome } from "../../account-core/src/test-support"
+import type { LiveDevice } from "../../omo-opencode/src/cli/service-auth/devices"
+import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
+import type { Admitted } from "../../omo-senpi/src/components/omo-sdk/terminal-check/check"
 import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
 import type { SyncContext } from "../sync-context"
 
-// Security design 6 for the sync calls this slice adds (sync.status, sync.disable): the fakes carry a canary in every
+// Security design 6 for the sync calls (sync.status, sync.disable, sync.ownership.*): the fakes carry a canary in every
 // field the core reads but must not answer (a device row's extra field, a pending row's commitment and answer, the
-// keyring's seed), and each fault throws an exception whose message is a canary. For every principal and every fault,
+// keyring's seed, an ownership notice's extra field), and each fault throws an exception whose message is a canary. For every principal and every fault,
 // the answer, everything written to stdout and stderr and every file the call wrote under the pin directory are scanned.
 
 const CANARY = "CANARY-sync-7c41e0"
 
-type Fault = "none" | "context" | "devices" | "pending" | "service" | "mark" | "engine"
-const FAULTS: readonly Fault[] = ["none", "context", "devices", "pending", "service", "mark", "engine"]
+type Fault = "none" | "context" | "devices" | "pending" | "service" | "mark" | "engine" | "ownership" | "terminal"
+const FAULTS: readonly Fault[] = [
+  "none",
+  "context",
+  "devices",
+  "pending",
+  "service",
+  "mark",
+  "engine",
+  "ownership",
+  "terminal",
+]
 const PRINCIPALS: readonly OmoPrincipal[] = [
   { kind: "person", uid: 501 },
   { kind: "script", uid: 501 },
@@ -29,6 +40,9 @@ const PRINCIPALS: readonly OmoPrincipal[] = [
   { kind: "connector", binding: "binding-1" },
   { kind: "service" },
 ]
+
+// A notice carries a canary in a field the listing must not answer.
+const canaryNotice = { repo: "/memory/agents/a/repo", notice: { account: "acct", files: 2, at: 1, note: CANARY } }
 
 const thrown = (): never => {
   throw new Error(`lower layer: ${CANARY}`)
@@ -115,17 +129,32 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
 
   for (const principal of PRINCIPALS)
     for (const fault of FAULTS)
-      test(`#given a ${principal.kind} root and the ${fault} fault #when sync.status and sync.disable run #then no canary reaches an answer, a stream or a written file`, async () => {
+      test(`#given a ${principal.kind} root and the ${fault} fault #when sync.status, sync.disable and the sync.ownership calls run #then no canary reaches an answer, a stream or a written file`, async () => {
         const context = await canaryContext(fault)
         const ports: SyncCorePorts = {
           context: async () => (fault === "context" ? thrown() : context),
           engineStatus: async () => (fault === "engine" ? thrown() : { kind: "no_engine" }),
+          ownership: {
+            waiting: async () => (fault === "ownership" ? thrown() : [canaryNotice]),
+            waitingAt: async () => (fault === "ownership" ? thrown() : canaryNotice),
+            repoAt: async (path) => (fault === "ownership" ? thrown() : path),
+            decide: async () => (fault === "ownership" ? thrown() : { kind: "other_account", account: "acct-other" }),
+          },
+          terminal: async () => (fault === "terminal" ? thrown() : ({ admitted: true } as Admitted)),
+          cwd: "/work",
         }
         const root = assembleOmoSdk(
           { env: { OMO_SERVICE_API_URL: "https://accounts.example.test" }, cwd: "/work", principal },
           { cores: { sync: async () => createSyncCore(ports) } },
         )
-        const answers = [await root.sync.status({}), await root.sync.disable({})]
+        const answers = [
+          await root.sync.status({}),
+          await root.sync.disable({}),
+          await root.sync.ownership.list({}),
+          await root.sync.ownership.list({ repo: "/memory/agents/a/repo" }),
+          await root.sync.ownership.setAside({}),
+          await root.sync.ownership.use({ files: 2 }),
+        ]
         const surfaces = [...answers, ...written, ...(await filesUnder(context.pinDir))]
         expect(surfaces.filter((surface) => JSON.stringify(surface).includes(CANARY))).toEqual([])
       })
