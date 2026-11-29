@@ -5,7 +5,7 @@ import { OMO_CODE_REGISTRY } from "../omo-senpi/src/components/omo-sdk/contract/
 import type { OmoFailure } from "../omo-senpi/src/components/omo-sdk/contract/failure.ts"
 import type { CallOptions } from "../omo-senpi/src/components/omo-sdk/contract/root.ts"
 import { ApiRefusal, RequestFailure, SignInError } from "../omo-opencode/src/cli/service-auth/protocol"
-import { lstat, realpath } from "node:fs/promises"
+import { lstat, readdir, realpath } from "node:fs/promises"
 import path, { join, resolve } from "node:path"
 
 import { AGENTS_DIRNAME, REPO_DIRNAME, resolveMemoryRoot } from "../memory-core/src/identity/layout.ts"
@@ -58,21 +58,39 @@ export const memoryRepoAt = async (memoryRoot: string, path: string): Promise<st
     realpath(join(memoryRoot, AGENTS_DIRNAME)).catch(() => null),
     realpath(path).catch(() => null),
   ])
-  if (agents === null || canonical === null) return null
-  return memoryRepoWithin(agents, canonical) ? canonical : null
+  if (agents === null || canonical === null || !memoryRepoWithin(agents, canonical)) return null
+  return (await spelledOnDisk(agents, canonical)) ? canonical : null
 }
+
+// Windows and macOS volumes are case-insensitive by default, so containment is judged case-folded there; Linux is not.
+const FOLDS_CASE = process.platform === "win32" || process.platform === "darwin"
 
 /**
  * Whether `canonical` is `<agents>/<id>/repo`, both already realpaths: decided on path segments under the platform's own
- * rules (on Windows `relative` compares case-insensitively, and a path on another drive or share comes back absolute and
- * is refused), never on a string prefix, so `<agents>2/...` and `<agents>/<id>/repo2` are not inside.
+ * rules (case-folded where volumes are case-insensitive; on Windows a path on another drive or share comes back
+ * absolute and is refused), never on a string prefix, so `<agents>2/...` and `<agents>/<id>/repo2` are not inside.
  */
-export const memoryRepoWithin = (agents: string, canonical: string, p: typeof path = path): boolean => {
-  const fromAgents = p.relative(agents, canonical)
+export const memoryRepoWithin = (
+  agents: string,
+  canonical: string,
+  p: typeof path = path,
+  foldCase: boolean = FOLDS_CASE,
+): boolean => {
+  const fold = (name: string) => (foldCase ? name.toLowerCase() : name)
+  const fromAgents = p.relative(fold(agents), fold(canonical))
   if (p.isAbsolute(fromAgents)) return false
   const [id, repo, ...deeper] = fromAgents.split(p.sep)
-  const name = (part: string | undefined) => (p.sep === "\\" ? part?.toLowerCase() : part)
-  return deeper.length === 0 && id !== undefined && id !== "" && id !== ".." && name(repo) === name(REPO_DIRNAME)
+  return deeper.length === 0 && id !== undefined && id !== "" && id !== ".." && repo === fold(REPO_DIRNAME)
+}
+
+// The answer is the repository's one on-disk spelling, whatever realpath does with case on this volume: the agents part
+// is exactly the agents realpath, <id> is an entry of that directory as listed, and the last segment is exactly `repo`.
+// A spelling in another case that realpath did not canonicalise is refused rather than answered as a second name.
+async function spelledOnDisk(agents: string, canonical: string): Promise<boolean> {
+  const repoDir = path.dirname(canonical)
+  if (path.basename(canonical) !== REPO_DIRNAME || path.dirname(repoDir) !== agents) return false
+  const ids = await readdir(agents).catch(() => [] as string[])
+  return ids.includes(path.basename(repoDir))
 }
 
 const samePlace = (a: string, b: string): boolean => path.relative(a, b) === ""

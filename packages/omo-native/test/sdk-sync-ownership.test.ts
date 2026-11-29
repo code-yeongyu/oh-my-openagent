@@ -371,15 +371,35 @@ describe("a named repo is only ever one of this device's memory repositories", (
   // Platform contract: containment is decided on path segments with each platform's own comparison (Windows: drive
   // letters and case-insensitive names), never on a string prefix, so the decision holds where the test cannot run.
   test("#given the agents directory #when a candidate is judged on each platform's path rules #then only <agents>/<id>/repo is contained", () => {
-    for (const [p, agents, inside, outside] of [
+    for (const [p, foldCase, agents, inside, outside] of [
+      // Linux: case-sensitive.
       [
         posix,
+        false,
         "/m/agents",
         ["/m/agents/x/repo"],
-        ["/m/agents2/x/repo", "/m/agents/x/repo2", "/m/agents/repo", "/m/agents/x/y/repo", "/repo", "/m/agents"],
+        [
+          "/m/agents2/x/repo",
+          "/m/agents/x/repo2",
+          "/m/agents/repo",
+          "/m/agents/x/y/repo",
+          "/repo",
+          "/m/agents",
+          "/m/agents/x/REPO",
+          "/m/AGENTS/x/repo",
+        ],
+      ],
+      // macOS: posix paths on a case-insensitive volume.
+      [
+        posix,
+        true,
+        "/private/var/m/agents",
+        ["/private/var/m/agents/x/repo", "/private/var/m/AGENTS/x/Repo"],
+        ["/private/var/m/agents2/x/repo", "/private/var/m/agents/x/repo2", "/var/m/agents/x/repo", "/repo"],
       ],
       [
         win32,
+        true,
         "C:\\Users\\runneradmin\\m\\agents",
         ["C:\\Users\\runneradmin\\m\\agents\\x\\repo", "c:\\USERS\\RunnerAdmin\\M\\Agents\\x\\Repo"],
         [
@@ -393,11 +413,32 @@ describe("a named repo is only ever one of this device's memory repositories", (
       ],
     ] as const) {
       for (const candidate of inside)
-        expect([candidate, memoryRepoWithin(agents, candidate, p)]).toEqual([candidate, true])
+        expect([candidate, memoryRepoWithin(agents, candidate, p, foldCase)]).toEqual([candidate, true])
       for (const candidate of outside)
-        expect([candidate, memoryRepoWithin(agents, candidate, p)]).toEqual([candidate, false])
+        expect([candidate, memoryRepoWithin(agents, candidate, p, foldCase)]).toEqual([candidate, false])
     }
   })
+
+  // Platform-specific, so skipped elsewhere: only a case-insensitive macOS volume lets another case spelling reach the
+  // repository at all (on Linux it names no directory). Whatever realpath does with that case, the answer is the one
+  // canonical spelling or a refusal, never a second name for the same repository.
+  test.skipIf(process.platform !== "darwin")(
+    "#given a case-insensitive macOS volume #when a repo is named in another case #then it is answered by its one canonical spelling or refused",
+    async () => {
+      const memory = await memoryWith({ x: { account: "acct", files: 2 } })
+      const root = rootOver(memory)
+      for (const spelled of [
+        join(memory.root, "AGENTS", "x", "REPO"),
+        join(memory.root, "agents", "X", "repo"),
+        join(memory.root, "agents", "x", "Repo"),
+      ]) {
+        expect([null, memory.canonical("x")]).toContain(await deviceOwnership(memory.root).repoAt(spelled))
+        const listed = await root.sync.ownership.list({ repo: spelled })
+        if (listed.kind === "ok") expect(listed.value).toEqual({ waiting: [{ repo: memory.canonical("x"), files: 2 }] })
+        else expect(listed).toMatchObject({ kind: "error", error: { code: "not_found" } })
+      }
+    },
+  )
 
   test("#given a path with .. segments that leaves the memory root #when setAside names it #then it answers not_found", async () => {
     const memory = await memoryWith({ a: { account: "acct", files: 3 } })

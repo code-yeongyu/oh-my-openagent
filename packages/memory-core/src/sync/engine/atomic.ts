@@ -3,8 +3,7 @@
 // instant leaves either the old file or the new one, never a half-written one.
 
 import { randomBytes } from "node:crypto"
-import { constants, type FileHandle, lstat, open } from "node:fs/promises"
-import { mkdir, readFile, rename, rm, writeFile } from "../../fs/resilient"
+import { constants, type FileHandle, lstat, mkdir, open, readFile, rename, rm, writeFile } from "../../fs/resilient"
 import { basename, dirname, join } from "node:path"
 
 import { syncJournalDirectory, syncJournalFile } from "../../journal/fsync"
