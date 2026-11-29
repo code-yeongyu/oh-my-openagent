@@ -17,7 +17,7 @@ import type { GatewaySender } from "../thread/gateway/types"
 import { namedDeviceRow } from "../thread/remote/address-book"
 import { outcomeFailure } from "../thread/remote/outcome"
 import type { JsonObject, RemoteThreadSurface } from "../thread/remote/ports"
-import type { createRelayTransport, RelayTransportOptions } from "../thread/remote/relay-transport"
+import { createRelayTransport, type RelayTransportOptions } from "../thread/remote/relay-transport"
 import { replyData } from "../thread/remote/remote-ops"
 import { stampThisDevice } from "../thread/remote/this-device"
 import { type ClientCore, ok, type Outcome, type RemoteClient } from "./client"
@@ -188,15 +188,6 @@ const noLocalSessions = (device: string): RemoteFailure =>
     { details: { feature: "local_sessions", device } },
   )
 
-// A client built without the relay transport (RemoteClientDeps.relayTransport) sends to no session on another device.
-const noRelayTransport = (device: string): RemoteFailure =>
-  remoteFailure(
-    "unsupported",
-    "This client cannot send to a session on another device: it was built without the relay transport.",
-    "Call this member on a client built with relayTransport.",
-    { details: { feature: "relay_transport", device } },
-  )
-
 const selfDelivery = (device: string): RemoteFailure =>
   remoteFailure(
     "local_only",
@@ -298,7 +289,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
   const opens = new Map<string, { readonly hash: string; readonly result: R<OpenResult>; settled: boolean }>()
   const legs = new WeakMap<
     DeviceService,
-    { readonly remote: RemoteThreadSurface; readonly relay?: ReturnType<typeof createRelayTransport> }
+    { readonly remote: RemoteThreadSurface; readonly relay: ReturnType<typeof createRelayTransport> }
   >()
   // One port per proven connection: a rebuilt connection gets a new one; the port never closes the shared connection.
   // An open_session rides a connection of its own, closed once it settles, as `omo remote open` does (#13761): opened
@@ -329,7 +320,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       },
       chain: { stamp: (record) => record },
     }
-    const relay = core.deps.relayTransport?.({
+    const relay = createRelayTransport({
       remote,
       store: receipts,
       senderProvenance: () => stampThisDevice(resolveProvenance({ cwd: process.cwd(), env: process.env }), remote),
@@ -534,9 +525,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       // earlier identical send's (send-transcript.ts). A send nobody follows reads nothing.
       if (clientMessageId !== undefined && followsSend(core, thread))
         preSend = await preSendView(request.text, () => readOn(svc, target, { tail: SEND_TAIL }))
-      const { relay } = legOf(svc)
-      if (relay === undefined) return noRelayTransport(target.device)
-      const sent = await relay.deliver({
+      const sent = await legOf(svc).relay.deliver({
         sender: from.sender,
         caller_id: from.caller,
         target: { kind: "remote", row },

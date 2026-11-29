@@ -387,7 +387,12 @@ type AncestorSetup = {
 // A realpath'd omo home so the lexical and canonical forms of every memory path agree; only the bound identity
 // "global" exists unless a test adds more.
 function ancestorFixture(
-  options: { readonly transientToken?: string; readonly createOwn?: boolean; readonly symlinkedHome?: boolean } = {},
+  options: {
+    readonly transientToken?: string
+    readonly createOwn?: boolean
+    readonly symlinkedHome?: boolean
+    readonly hostPrunesWalks?: boolean
+  } = {},
 ): AncestorSetup {
   const realHome = realpathSync(mkdtempSync(join(tmpdir(), "omo-memory-guard-ancestor-")))
   const workspace = realpathSync(mkdtempSync(join(tmpdir(), "omo-memory-guard-ancestor-workspace-")))
@@ -410,7 +415,11 @@ function ancestorFixture(
     binding: { identity: "global", repoPathHash: "hash", boundAt: 1 },
   })
   const pi = new FakeExtensionAPI()
-  registerMemoryGuard(pi, componentContext(), { getContext: () => own, resolveCwd: () => workspace })
+  registerMemoryGuard(pi, componentContext(), {
+    getContext: () => own,
+    resolveCwd: () => workspace,
+    ...(options.hostPrunesWalks === undefined ? {} : { hostPrunesWalks: options.hostPrunesWalks }),
+  })
   return {
     pi,
     omoHome,
@@ -928,5 +937,31 @@ describe("memory guard pending checks across calls and sessions (#12466)", () =>
     )
 
     expect(other.filter((result) => result !== undefined)).toEqual([])
+  })
+})
+
+describe("memory guard with a host that prunes walks (#12466)", () => {
+  test("#given the host prunes walks #when a built-in enumeration starts above the memory area with another identity present #then it is allowed and nothing waits for its result", async () => {
+    const setup = ancestorFixture({ hostPrunesWalks: true })
+    mkdirSync(join(setup.agentsRoot, "late-id", "repo"), { recursive: true })
+
+    for (const toolName of ["ls", "find", "grep", "glob"]) {
+      expect(await enumerate(setup, toolName, setup.memoryRoot, `call-${toolName}`)).toBeUndefined()
+      expect(await finish(setup, toolName, setup.memoryRoot, `call-${toolName}`)).toEqual([])
+    }
+  })
+
+  test("#given the host prunes walks #when a suffix-matched external enumeration starts above the memory area with another identity present #then it is still refused", async () => {
+    const setup = ancestorFixture({ hostPrunesWalks: true })
+    mkdirSync(join(setup.agentsRoot, "late-id", "repo"), { recursive: true })
+
+    expectAncestorDenied(await enumerate(setup, "mcp_grep", setup.memoryRoot), ["late-id"])
+  })
+
+  test("#given the host prunes walks #when a built-in call targets another identity directly #then it is still refused", async () => {
+    const setup = ancestorFixture({ hostPrunesWalks: true })
+    mkdirSync(join(setup.agentsRoot, "late-id", "repo"), { recursive: true })
+
+    expect(await enumerate(setup, "grep", join(setup.agentsRoot, "late-id"))).toMatchObject({ block: true })
   })
 })

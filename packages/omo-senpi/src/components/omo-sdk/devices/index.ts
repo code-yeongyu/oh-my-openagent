@@ -1,9 +1,6 @@
 import { ApiRefusal, type LiveDevice, renameDevice } from "@oh-my-opencode/omo-opencode/service-auth"
-// The factory itself, not the remote barrel: the barrel also re-exports the relay transport and the thread runtime port,
-// which a devices.* client never uses and the root must not reach statically.
-import type { RemoteClientDeps } from "../../remote/client"
-import { remoteClientForSession } from "../../remote/factories"
-import type { DeviceRow, RemoteFailure } from "../../remote/types"
+import type { DeviceRow, RemoteClientDeps, RemoteFailure } from "../../remote"
+import { createDeviceConnection } from "../../remote/device-connection"
 import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import type { AccountAccess } from "../access"
 import { noDeviceServiceHome } from "../device-service"
@@ -31,8 +28,6 @@ export type DeviceListing = {
 
 // devices.list is the remote module's devices.list (omo#13413): one listing path for every caller. The SDK runs in an eval
 // cell that names no session of its own; the listing never reads the sender's id, only that it is a session.
-const SENDER = "omo-sdk"
-
 const listedDevice = (row: DeviceRow): ListedDevice => ({
   id: row.id,
   name: row.name,
@@ -84,13 +79,15 @@ export function createDevicesApi(access: AccountAccess, listing: DeviceListing):
       if (account.kind === "error") return account
       const stateDir = listing.stateDir()
       if (stateDir === undefined) return noDeviceServiceHome()
-      const client = remoteClientForSession(SENDER, {
+      // The listing opens the remote client's connection alone, never the client: its session members carry the whole
+      // cross-device send path, which only a thread call (threads.js) needs (#15576).
+      const connection = createDeviceConnection({
         version: createOmoNativeProductConfig().packageVersion,
         stateDir,
         ...(listing.timers === undefined ? {} : { timers: listing.timers }),
       })
       try {
-        const listed = await client.devices.list({ signal: access.signal })
+        const listed = await connection.devicesList({ signal: access.signal })
         if (listed.kind === "error") return listingFailure(listed)
         // With no device service the module answers this machine as a local-only row, which is no account device.
         if (listed.value.some((row) => row.kind === "local"))
@@ -99,7 +96,7 @@ export function createDevicesApi(access: AccountAccess, listing: DeviceListing):
           })
         return ok(listed.value.map(listedDevice))
       } finally {
-        client.close()
+        connection.close()
       }
     },
     rename: ({ id, name }) =>
