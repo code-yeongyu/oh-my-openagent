@@ -7,7 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createGitHeads } from "./git-heads.ts"
 import { statusArgs } from "./github.ts"
-import { parseSteps } from "./instabox-boxes.ts"
+import { createInstaboxBoxes, parseSteps, type UniboxBox } from "./instabox-boxes.ts"
 import { emptyState, enqueueLanded } from "./queue.ts"
 import { createStateFile, parseState } from "./state-file.ts"
 
@@ -25,6 +25,34 @@ describe("linux-suite steps file", () => {
     ]
     expect(parseSteps(steps.join("\n"))).toEqual({ done: true, failed: ["lint"], count: 3 })
     expect(parseSteps("install rc=0 secs=55\n").done).toBe(false)
+  })
+})
+
+describe("instabox boxes", () => {
+  test("#given a box someone paused mid-run #when polled #then it is resumed and the run reads as running, not lost", async () => {
+    let suspended = true
+    let resumes = 0
+    const box: UniboxBox = {
+      async exec(command) {
+        if (suspended) throw Object.assign(new Error("machine is suspended; start it first"), { kind: "wrong_state" })
+        return { exitCode: 0, stdout: command.startsWith("cat") ? "install rc=0 secs=1\n" : "", stderr: "" }
+      },
+      async resume() {
+        resumes += 1
+        suspended = false
+      },
+      files: { write: async () => undefined },
+      release: async () => undefined,
+    }
+    const boxes = createInstaboxBoxes({
+      ub: { boxes: { claim: async () => box } },
+      snapshot: "s",
+      runnerScript: "",
+      leaseSeconds: 3600,
+      now: () => 0,
+    })
+    expect(await boxes.poll("omo-postmerge-1", "e".repeat(40))).toEqual({ kind: "running" })
+    expect(resumes).toBe(1)
   })
 })
 

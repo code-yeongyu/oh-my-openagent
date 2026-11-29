@@ -11,6 +11,7 @@ interface ExecResult {
 
 export interface UniboxBox {
   exec(command: string, options: { readonly timeoutSeconds: number }): Promise<ExecResult>
+  resume(): Promise<void>
   readonly files: { write(path: string, content: string): Promise<unknown> }
   release(): Promise<void>
 }
@@ -89,6 +90,9 @@ export function parseSteps(steps: string): {
   return { done: lines.some((line) => line.startsWith("DONE ")), failed, count: stepLines.length }
 }
 
+const isSuspended = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && "kind" in error && error.kind === "wrong_state"
+
 export function createInstaboxBoxes(options: InstaboxOptions) {
   const claims = new Map<string, { readonly box: UniboxBox; readonly at: number }>()
   const renewAfterMs = (options.leaseSeconds * 1000) / 3
@@ -107,8 +111,22 @@ export function createInstaboxBoxes(options: InstaboxOptions) {
     return box
   }
 
+  // Anyone else's sweep or an idle timer may pause a box mid-run; pause keeps its memory, so the run goes on once the
+  // box is resumed. A suspended box answers with a wrong_state error: claim it afresh, resume it and try once more.
+  async function exec(name: string, command: string, timeoutSeconds: number): Promise<ExecResult> {
+    try {
+      return await (await claim(name)).exec(command, { timeoutSeconds })
+    } catch (error) {
+      if (!isSuspended(error)) throw error
+      claims.delete(name)
+      const box = await claim(name)
+      await box.resume()
+      return box.exec(command, { timeoutSeconds })
+    }
+  }
+
   async function run(name: string, command: string, timeoutSeconds = 120): Promise<string> {
-    const result = await (await claim(name)).exec(command, { timeoutSeconds })
+    const result = await exec(name, command, timeoutSeconds)
     if (result.exitCode !== 0) throw new Error(`${name}: exit ${result.exitCode}: ${result.stderr.slice(-400)}`)
     return result.stdout
   }
@@ -133,7 +151,7 @@ export function createInstaboxBoxes(options: InstaboxOptions) {
     },
     async poll(name: string, sha: string): Promise<RunProgress> {
       if (parseSteps(await readSteps(name, sha)).done) return { kind: "done" }
-      const alive = await (await claim(name)).exec(runnerPids(checkedSha(sha)), { timeoutSeconds: 60 })
+      const alive = await exec(name, runnerPids(checkedSha(sha)), 60)
       return alive.exitCode === 0 ? { kind: "running" } : { kind: "lost" }
     },
     async collect(name: string, sha: string): Promise<RunReport> {
