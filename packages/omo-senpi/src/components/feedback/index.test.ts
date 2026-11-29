@@ -73,7 +73,7 @@ const sessionCtx = {
   model: { provider: "anthropic", id: "claude-opus-5-5" },
   sessionManager: {
     getSessionId: () => "ses_1",
-    getBranch: () => [
+    getBranch: async () => [
       {
         type: "message",
         timestamp: "2026-10-19T02:00:00.000Z",
@@ -449,7 +449,7 @@ describe("feedback component", () => {
       cwd: "/tmp/project",
       sessionManager: {
         getSessionId: () => id,
-        getBranch: () => {
+        getBranch: async () => {
           if (disposed.value) throw new Error(`session ${id} was disposed`)
           return [
             {
@@ -604,7 +604,7 @@ describe("feedback component", () => {
     const sessionFor = (id: string, text: string) => ({
       sessionManager: {
         getSessionId: () => id,
-        getBranch: () => [
+        getBranch: async () => [
           {
             type: "message",
             timestamp: "2026-10-19T02:00:00.000Z",
@@ -635,7 +635,7 @@ describe("feedback component", () => {
       {
         sessionManager: {
           getSessionId: () => "ses_x",
-          getBranch: () => {
+          getBranch: async () => {
             throw new Error("broken")
           },
         },

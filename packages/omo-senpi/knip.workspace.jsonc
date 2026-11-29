@@ -74,6 +74,11 @@
         "src/extension/omo-task.ts",
       ],
       "ignoreFiles": [
+        // A1d-core (#15551): the terminal check's real OS ports land ahead of their first caller, by the SDK owner's split
+        // (account.credentials.handOver, #14957 sync.enable, #15212 sync.recover); the first caller removes these two lines
+        "src/components/omo-sdk/terminal-check/os/darwin-native.ts",
+        "src/components/omo-sdk/terminal-check/os/index.ts",
+        "src/components/omo-sdk/terminal-check/os/linux.ts",
         // type declarations for scripts/qa/thread-tools/lib/gateway.mjs, which script/qa/sdk-proof imports from TypeScript
         "scripts/qa/thread-tools/lib/gateway.d.mts",
         // type declarations for plugin/scripts/build-extension.test-support.mjs, which src/bundle-purity.test.ts imports
@@ -771,8 +776,6 @@
     "packages/omo-senpi/src/components/task/category-unavailable-warning.ts": ["categoryUnavailableText"],
     // pre-existing at origin dev 4686e425b5: unused export(s) admitAdapter
     "packages/omo-senpi/src/components/task/engine.ts": ["admitAdapter"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) toolCallStart
-    "packages/omo-senpi/src/components/task/host-prewarm.test-support.ts": ["toolCallStart"],
     // pre-existing at origin dev 4686e425b5: unused export(s) livenessDeliveryKeys, livenessDeliveryKeysFromSessionText, livenessContent
     "packages/omo-senpi/src/components/task/member-liveness.ts": ["livenessDeliveryKeys", "livenessDeliveryKeysFromSessionText", "livenessContent"],
     // pre-existing at origin dev 4686e425b5: unused export(s) INHERITED_SHARD_OWNER, sessionShardIdentity
@@ -867,8 +870,9 @@
     // pre-existing at origin dev 4686e425b5: unused export(s) FIRST_PAINT_BACKSTOP_MS
     "packages/omo-senpi/src/extension/startup-deferral.ts": ["FIRST_PAINT_BACKSTOP_MS"],
     // sdk.test.ts now imports this thread SDK entry (it was an unused file, #14067); readSessionFacts is read by
-    // `omo host status --all` (omo-native bin/lib/host-status.js) through the built plugin/runtime/thread-sdk/sdk.js
-    "packages/omo-senpi/src/extension/thread-sdk.ts": ["readSessionFacts"],
+    // `omo host status --all` (omo-native bin/lib/host-status.js) through the built plugin/runtime/thread-sdk/sdk.js, and
+    // processAccountId by `omo thread` (omo-native bin/lib/thread.js) the same way, for its cli:<account> principal (#15571)
+    "packages/omo-senpi/src/extension/thread-sdk.ts": ["readSessionFacts", "processAccountId"],
     // pre-existing at origin dev 4686e425b5: unused export(s) WAKE_QUEUE_STATE_EVENT
     "packages/omo-senpi/src/extension/wake-queue-source.ts": ["WAKE_QUEUE_STATE_EVENT"],
     // pre-existing at origin dev 4686e425b5: unused export(s) omoSenpiAdapterPackageName

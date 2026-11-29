@@ -28,8 +28,9 @@ function sessionEventContext(hasUI: boolean): unknown {
   return {
     hasUI,
     sessionManager: {
-      getBranch: () => [],
-      getEntries: () => [],
+      getBranch: async () => [],
+      getEntryCount: () => [].length,
+      getEntries: async () => [],
       getSessionId: () => "session-transient",
     },
     ui: { notify: () => {} },

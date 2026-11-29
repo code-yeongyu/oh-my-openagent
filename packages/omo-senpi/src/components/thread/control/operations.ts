@@ -70,29 +70,23 @@ function closeOptionsFailure(options: ThreadCloseOptions): ThreadToolResult | un
 }
 
 /**
- * A close of a thread nothing live holds (#14648). The thread stays resumable from its session file; what can still be
- * pending for it is the messages this device's gateway holds for it (stored for a wake that never ran it). As a live
- * close never drops an unread message unless asked (omo#14234), a plain close names them and is refused; `force` or
- * `graceful` takes them out of the gateway, so no later wake opens the thread for them, and lists them in
- * `dropped_deliveries`. A thread on another device holds its messages in that device's gateway: answered as before.
+ * What this device's gateway holds for a thread nothing live holds, answered before its close (#14648). The thread stays
+ * resumable from its session file until the close retires it; what can still be pending for it is the messages this
+ * device's gateway stored for a wake that never ran it. As a live close never drops an unread message unless asked
+ * (omo#14234), a plain close names them and is refused; `force` or `graceful` takes them out of the gateway, so no later
+ * wake opens the thread for them, and the answer lists them. A thread on another device holds its messages in that
+ * device's gateway: nothing to drop here. Returns the refusal, or the ids it dropped.
  */
-export async function closeNotLive(
+export async function dropHeldOnClose(
   store: GatewayStore,
-  located: { readonly thread_id: string; readonly title: string; readonly device?: string },
+  located: { readonly thread_id: string; readonly device?: string },
   options: ThreadCloseOptions = {},
-): Promise<ThreadToolResult> {
+): Promise<ThreadToolResult | readonly string[]> {
   const invalid = closeOptionsFailure(options)
   if (invalid !== undefined) return invalid
-  const notLive = (dropped: readonly string[]): ThreadToolResult => ({
-    kind: "ok",
-    ...controlIdentity(located),
-    closed: false,
-    reason: "not_live",
-    dropped_deliveries: [...dropped],
-  })
-  if (located.device !== undefined) return notLive([])
+  if (located.device !== undefined) return []
   const held = (await store.list({ target_durable_id: located.thread_id })).filter((row) => row.state === "queued")
-  if (held.length === 0) return notLive([])
+  if (held.length === 0) return []
   if (options.force !== true && options.graceful !== true)
     return failure(
       "turn_active",
@@ -100,7 +94,7 @@ export async function closeNotLive(
       "Close it with force: true to drop them (the result lists dropped_deliveries), or open it with thread_create (tool.thread_create({ thread }) in an eval cell) so it reads them.",
       { pending_deliveries: held.map((row) => row.delivery_id), retry_with: { force: true } },
     )
-  return notLive(await withdrawQueued(store, located.thread_id))
+  return await withdrawQueued(store, located.thread_id)
 }
 
 export async function closeThread(

@@ -110,7 +110,7 @@ export function createClaimReceiptComponent(
         const ended = state.agentEnd
         state.agentEnd = undefined
         if (readAgentEndOutcome(ended).blockedBy !== null) return undefined
-        const branch = callManager(eventCtx, "getBranch")
+        const branch: unknown = await callManager(eventCtx, "getBranch")
         if (!Array.isArray(branch)) return undefined
         const answerAt = lastAssistantIndex(branch)
         const answerEntry: unknown = branch[answerAt]

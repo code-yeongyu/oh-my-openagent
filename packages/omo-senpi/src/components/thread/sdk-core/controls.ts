@@ -1,3 +1,4 @@
+import { join } from "node:path"
 import { randomUUID } from "node:crypto"
 
 import {
@@ -15,15 +16,8 @@ import {
 import { createThread } from "../control/create"
 import { handOverThreadOp, setThreadMetadataOp } from "../control/ledger-ops"
 import { locateControl } from "../control/locate"
-import {
-  answered,
-  closeNotLive,
-  closeOptions,
-  closeThread,
-  interruptThread,
-  NOT_LIVE,
-  setModelOn,
-} from "../control/operations"
+import { answered, interruptThread, NOT_LIVE, setModelOn } from "../control/operations"
+import { closeLocated } from "../control/close-located"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
 import { renameThread } from "../control/rename"
 import { threadToolFailure } from "../errors"
@@ -126,10 +120,7 @@ export function createControls(context: ThreadCoreContext) {
         if (value.mine === true) return MINE_WITHOUT_SESSION
         const found = await located(value.thread ?? "self", value.all_scope)
         if (found.kind === "error") return found.result
-        // Nothing live holds it: there is nothing to close, and the thread stays resumable from its session file.
-        // Nothing live holds it: it stays resumable from its session file; what the gateway holds for it is answered there.
-        if (found.kind === "not_live") return await closeNotLive(store, found, closeOptions(value))
-        return await closeThread(found.control, closeOptions(value))
+        return await closeLocated(found, value, { sessions: join(options.agentDir, "sessions"), now: Date.now }, store)
       }),
     handOver: (request: Scoped & { readonly thread: string; readonly to: string }): Promise<ThreadToolResult> =>
       guarded(

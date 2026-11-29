@@ -189,6 +189,11 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["threads"],
     next_action: "Call threads.get for the thread's state; open it again with threads.create before controlling it.",
   },
+  target_retired: {
+    namespaces: ["threads"],
+    next_action:
+      "Send to the session that holds its role now (details.successor); reopen it with threads.create({ thread }) only if it must run again.",
+  },
   not_steerable: {
     namespaces: ["threads"],
     next_action: "Send with delivery auto or follow_up instead of steer.",
@@ -241,7 +246,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Read details for the account service's reason.",
   },
   service_unreachable: {
-    namespaces: ["account", "install"],
+    namespaces: ["account", "install", "sync"],
     next_action: "Check the network, then retry.",
   },
   session_ended: {

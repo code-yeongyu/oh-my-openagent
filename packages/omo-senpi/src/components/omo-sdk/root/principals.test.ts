@@ -6,7 +6,22 @@ import { join } from "node:path"
 import type { OmoPrincipal } from "../contract"
 import { createOmoSdk } from ".."
 import { isPrincipal } from "../contract/validate"
+import { rootPrincipal } from "../root-principal"
 import { assembleThreadFacade } from "../thread-assembly"
+
+// A Windows process has no uid: its account is the token's user SID (security design section 3, Windows derivation).
+describe("a root for a Windows account", () => {
+  const sid = "S-1-5-21-1004336348-1177238915-682003330-1001"
+  test("#given a script principal named by its account SID #when either root is built #then it is that principal", async () => {
+    expect(rootPrincipal({ principal: { kind: "script", sid } })).toEqual({ kind: "script", sid })
+    const root = createOmoSdk({ env: {}, cwd: tmpdir(), principal: { kind: "script", sid } } as never)
+    await root.dispose()
+    expect(() => assembleThreadFacade({ env: {}, cwd: tmpdir(), uid: sid } as never)).not.toThrow()
+  })
+  test("#given a facade uid that is a SID #when the root takes the default principal #then the principal carries the SID, never a uid", () => {
+    expect(rootPrincipal({ uid: sid })).toEqual({ kind: "script", sid })
+  })
+})
 
 // Design lane ruling (P1b, point 4): a root built for a session or a connector serves no thread cell the matrix
 // allows it until the slice that moves that authority under the root (T2, X1b); those cells answer not_implemented,
@@ -63,6 +78,13 @@ describe("a root built for a value that is not one of the five principals", () =
       { kind: "connector", binding: "" },
       { kind: "session" },
       { kind: "person", uid: 1, session_id: "s" },
+      { kind: "script", sid: "S-1-5-21-1-2-3-1001" },
+      { kind: "person", sid: "S-1-5-18" },
+      { kind: "script", sid: "alice" },
+      { kind: "script", sid: "" },
+      { kind: "script", sid: 1001 },
+      { kind: "script", uid: 0, sid: "S-1-5-18" },
+      { kind: "connector", sid: "S-1-5-18" },
       ["kind"],
       null,
     ]

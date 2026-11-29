@@ -42,6 +42,7 @@ import type { PromptStart } from "./prompt-start"
 import { controlRefusalOf } from "./port"
 import type { ThreadWorktree } from "../worktree/thread-worktree"
 import { createdThreadId, type HostedThread, type SessionHost, type SessionOpenOutcome } from "./session-host"
+import { recordReopen } from "../retired"
 
 /** The longest untyped rename error kept as `local_name_unavailable_reason`, in code points; longer ones end in an ellipsis. */
 const RENAME_REASON_MAX_CHARS = 300
@@ -304,6 +305,10 @@ export async function createThread(
           ? { worktree: outcome.thread.worktree, discard: plan.host.discard }
           : {}),
       }
+    // An explicit reopen is the one way a retired thread runs again (`retired.ts`).
+    const sessions = options.sessionsDirectory?.()
+    if (!plan.creates && plan.reopenedId !== undefined && sessions !== undefined)
+      recordReopen(sessions, plan.reopenedId, options.store.now())
     const created: ThreadToolResult = {
       ...openedResult(outcome.thread, deduplicated),
       ...(plan.creates && loaded !== undefined ? { requested_skills: loaded } : {}),
@@ -435,13 +440,13 @@ async function promptThatRan(
       ...prompt,
       next_action: `The prompt is stored${local ? "" : ` on device ${thread.device}`} and runs when ${thread.thread_id} wakes: do not send it again. Check it with thread_read (tool.thread_read({ thread }) in an eval cell).`,
     }
-  if (!local && delivery.kind === "queued") return prompt
+  if (!local && delivery.kind === "queued") return behindCap(prompt, thread)
   const admittedAs = (waited: PromptStart | undefined): ThreadCreatePrompt | undefined => {
     if (waited?.kind === "started") return { ...prompt, delivery: waited.delivery }
     if (waited?.kind !== "queued") return undefined
     const position = delivery.kind === "queued" ? delivery.queue_position : 1
     const waiting = waited.waiting_on === undefined ? {} : { waiting_on: waited.waiting_on }
-    return { ...prompt, delivery: { kind: "queued", queue_position: position, ...waiting } }
+    return behindCap({ ...prompt, delivery: { kind: "queued", queue_position: position, ...waiting } }, thread)
   }
   let waited =
     local && prompt.delivery_id !== undefined ? await context.awaitPromptStart(prompt.delivery_id) : undefined
@@ -578,6 +583,20 @@ async function refuseUnregistered(
       ...(failures.length === 0 ? {} : { failures }),
     },
   )
+}
+
+/**
+ * A first prompt the engine-turn cap holds (senpi#7138) runs only when a person sends a message or resumes the thread,
+ * and a resend would deliver it twice: the answer says so.
+ */
+function behindCap(prompt: ThreadCreatePrompt, thread: HostedThread): ThreadCreatePrompt {
+  if ("error" in prompt || prompt.delivery.kind !== "queued") return prompt
+  const wait = prompt.delivery.waiting_on
+  if (wait?.kind !== "engine_turn_cap") return prompt
+  return {
+    ...prompt,
+    next_action: `The prompt is recorded but ${thread.thread_id} paused its automatic turns (${wait.reason} at ${wait.count}): it runs when a person sends it a message or resumes it. Do not send it again; check it with thread_read (tool.thread_read({ thread }) in an eval cell).`,
+  }
 }
 
 /**
