@@ -2,6 +2,7 @@ import { existsSync } from "../fs/resilient"
 import { rm } from "../fs/resilient"
 import { resolve } from "node:path"
 import type { GitExec } from "../git"
+import { describeDirtyParent } from "../git/porcelain"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import type { ReflectionCleanupReceipt, ReflectionWorktree } from "./worktree"
 import {
@@ -119,8 +120,9 @@ export async function integrateValidatedReflection(
       return { outcome: "parent_dirty", detail: "Parent repository contains another interrupted merge" }
     }
 
-    if ((await worktree.parent.status()).trim()) {
-      return { outcome: "parent_dirty" }
+    const parentStatus = (await worktree.parent.status()).trim()
+    if (parentStatus) {
+      return { outcome: "parent_dirty", detail: describeDirtyParent(parentStatus) }
     }
 
     return mergeValidatedTip(worktree, {
