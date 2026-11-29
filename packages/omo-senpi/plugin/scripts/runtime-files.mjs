@@ -48,7 +48,10 @@ export const SDK_RUNTIME_FILES = [
     // their sdk-core members (reads.ts children_of, controls.ts handOver/setMetadata); ruling (a).
     // 277,474 at the merge of dev fa4727c923: +25 B dev-brought, senpi-task runners/rpc-host/socket-transport.ts (dev's
     // RPC session attach), reached only through threads.*, so behind the lazy boundary; ruling (a).
-    ceiling: 277_474,
+    // 278,434 at the merge of dev 3ad0cc3b03 into #15076: +960 B, all #15076's own thread/contracts/parse.ts (the
+    // unknown-field refusals of the thread_* tools), behind the lazy boundary; the root is unchanged. Approved by the SDK
+    // gate owner.
+    ceiling: 278_434,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
