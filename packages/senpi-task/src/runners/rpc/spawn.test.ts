@@ -469,7 +469,9 @@ describe("buildRpcSpawn spawn strategy", () => {
   test("#given a Windows npm shim whose senpi package declares a CLI it does not ship #when building an RPC child #then the spawn fails naming the missing entry", () => {
     // given: the package the shim belongs to is found, so falling through to another launch route
     // would start some other engine than the one the shim names.
-    const npmDir = mkdtempSync(join(tmpdir(), "senpi-npm-missing-cli-"))
+    // The resolver reports the package by its real path, and Windows' tmpdir() can be an 8.3 short
+    // name (RUNNER~1) for the same directory, so the expectation uses the real path too (#15532).
+    const npmDir = realpathSync.native(mkdtempSync(join(tmpdir(), "senpi-npm-missing-cli-")))
     const pkg = join(npmDir, "node_modules", "@code-yeongyu", "senpi")
     mkdirSync(pkg, { recursive: true })
     writeFileSync(

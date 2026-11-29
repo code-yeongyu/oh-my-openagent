@@ -9,7 +9,7 @@ import { listProjectedCandidates, mayReadThreads, projectedCandidates } from "./
 // The owner's ruling B2: a resolution call's refusal candidates carry the caller's own threads.list fields for the same
 // rows plus the preview of a row it may read, and no candidate is a row the caller's list would not return.
 const PRINCIPALS = {
-  person: { kind: "person", platform_user_id: "u1" },
+  person: { kind: "person", uid: 501 },
   script: undefined,
   session: { kind: "session", session_id: "session-1" },
 } as const

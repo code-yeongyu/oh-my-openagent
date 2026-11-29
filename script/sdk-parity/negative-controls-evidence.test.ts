@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { baselineProblems, PIN_PATH } from "./baseline"
+import { type Baseline, baselineProblems, PIN_PATH } from "./baseline"
 import { conformanceProblems, type EffectEvidence } from "./conformance"
 import { runEffectScenarios, type ScenarioRun } from "./conformance-run"
 import { expectationProblems, type ObservedCall, portProblems, type TableScenario } from "./expectation"
@@ -278,12 +278,16 @@ describe("negative controls: goldens, evidence and the first closure (7.6)", () 
   })
 
   test("#given the initializing pull request (the base has no record) #then the original, its pin and the manifest are admitted together", async () => {
+    // The initializing manifest is the whole original, so that pull request carries no run evidence of a row the original
+    // names as a gap (a row built since, as devices.resolve); a built row outside the original keeps its evidence.
+    const manifest = JSON.parse(original) as Baseline
+    const gaps = new Set(manifest.entries.map((entry) => entry.id))
     const state = {
       rows,
       originalText: original,
       pinText: text(PIN_PATH),
-      unresolved,
-      evidence: await headEvidence(),
+      unresolved: manifest,
+      evidence: (await headEvidence()).filter((record) => !gaps.has(record.row)),
       context: CONTEXT,
       atBase: { originalText: undefined, pinText: undefined, unresolved: undefined },
     }

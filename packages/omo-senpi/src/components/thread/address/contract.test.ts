@@ -139,10 +139,11 @@ const ROWS: readonly Row[] = [
     want: "relay B/bLive all_scope",
   },
   {
-    rule: "without unique_holder the ladder's order decides (this device first)",
+    // Dev's #15246: an exact id this device holds only as a session file goes to the account, and one live holder wins.
+    rule: "without unique_holder a session file here defers to the one live holder elsewhere",
     address: T.stale,
     request: DELIVER,
-    want: "local HERE/stale",
+    want: "relay B/stale all_scope",
   },
   {
     rule: "with unique_holder a second holder is ambiguous",

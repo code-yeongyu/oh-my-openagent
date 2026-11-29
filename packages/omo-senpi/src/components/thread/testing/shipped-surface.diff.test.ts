@@ -26,25 +26,7 @@ type DevAhead = { readonly commit: string; readonly why: string; readonly cells:
  * Cells where dev answers differently because dev moved past the stack's base. An entry leaves when its commit is merged
  * into this branch: the test below fails while an entry's commit is an ancestor of the head.
  */
-const DEV_AHEAD: readonly DevAhead[] = [
-  {
-    commit: "223d85cfed",
-    why: "train 12 (#14972): a send from the SDK wakes a parked session on this device, so an offline queue names wake_unavailable",
-    cells: [
-      "sdk send | another live here",
-      "sdk send | ended here",
-      "sdk send | here live",
-      "sdk send keyed past the horizon | another live here",
-      "sdk send keyed past the horizon | ended here",
-      "sdk send keyed past the horizon | here live",
-      "sdk send keyed twice | another live here",
-      "sdk send keyed twice | ended here",
-      "sdk send steer with turn 7, target idle | another live here",
-      "sdk send steer with turn 7, target running turn 7 | another live here",
-      "sdk send keyed twice | here live",
-    ],
-  },
-]
+const DEV_AHEAD: readonly DevAhead[] = []
 
 const capture = process.env["SHIPPED_SURFACE_CAPTURE"]
 const captured: Record<string, unknown> = {}
@@ -68,10 +50,10 @@ describe("the shipped thread surface against dev", () => {
     expect(keys.toSorted()).toEqual(Object.keys(dev).toSorted())
     expect([...devAhead].filter((key) => !keys.includes(key))).toEqual([])
     // The compared surface is pinned (review of 5774980bda, LOW 1 and 2): a cell dropped from both CELLS and the capture,
-    // or a regression silenced by listing its cells as dev-ahead, changes a number here. The one dev-ahead entry covers
-    // SDK sends only (the wake it names), so a cell of any other kind cannot be listed under it.
+    // or a regression silenced by listing its cells as dev-ahead, changes a number here. Since the recapture at dev
+    // 72fdeff11d no cell is dev-ahead: every cell answers here what dev answers.
     expect(keys.length).toBe(160)
-    expect(devAhead.size).toBe(11)
+    expect(devAhead.size).toBe(0)
     expect([...devAhead].filter((key) => !key.startsWith("sdk send"))).toEqual([])
   })
 

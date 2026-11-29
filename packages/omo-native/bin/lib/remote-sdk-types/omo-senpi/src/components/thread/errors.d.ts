@@ -24,3 +24,13 @@ export declare function gatewaySchemaRefusal(error: unknown): ThreadToolFailure 
  */
 export declare function pairLoopGuardMessage(sender: string, target: string, burst: number, windowMs: number): string;
 export declare function pairLoopGuardNextAction(retryAfterMs: number): string;
+/**
+ * A failure as a tool result carries it (`{ kind: "error", error }`): remote-ops.ts and holder.ts answer this shape. It
+ * sits here, beside threadToolFailure, so a module the SDK root reaches (remote-ops.ts) builds one without the address
+ * refusals and their text registry (slice P1c, #15031).
+ */
+export type Failed = {
+    readonly kind: "error";
+    readonly error: ThreadToolFailure;
+};
+export declare const failed: (code: ThreadErrorCode, message: string, next: string, details?: Readonly<Record<string, unknown>>) => Failed;

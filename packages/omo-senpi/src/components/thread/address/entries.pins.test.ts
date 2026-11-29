@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { resolveTypedAddress } from "../../remote/device-address"
+import { resolveTypedAddress } from "./typed-address"
 import { resolveMember } from "../../remote/resolve"
 import heldBaseAnswers from "./testing/held-answers.base.json"
 import { remoteClientOn, sdkOn, type Cleanups } from "./testing/entries"
@@ -485,18 +485,19 @@ const ROWS: readonly Row[] = [
     },
   },
   {
+    // Dev's #15246: a session file alone may be a stale copy, so the account decides and B's live session is the target.
     form: "a thread id held here (stale copy) and live on B",
     address: T.stale,
     answers: {
-      thread_send: "ok HERE/stale",
-      thread_handoff_fuzzy: "ok HERE/stale",
-      thread_interrupt: "not_resumable",
-      thread_read: "ok HERE/stale",
-      thread_create_existing: "ok HERE/stale",
-      monitor_target: "ok HERE/stale",
-      sdk_send: "ok HERE/stale",
+      thread_send: "ok B/stale",
+      thread_handoff_fuzzy: "ok B/stale",
+      thread_interrupt: "ok B/stale interrupted=false",
+      thread_read: "ok B/stale",
+      thread_create_existing: "ok B/stale",
+      monitor_target: "ok B/stale",
+      sdk_send: "ok B/stale",
       sdk_locate: "ok B/stale",
-      sdk_interrupt: "not_resumable",
+      sdk_interrupt: "ok B/stale interrupted=false",
       remote_sessions_resolve: "ok B/stale",
       omo_remote_control: "ok B/stale state=idle",
       omo_remote_send: "ok B/stale",

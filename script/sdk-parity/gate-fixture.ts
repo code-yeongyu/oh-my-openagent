@@ -11,10 +11,11 @@ import type { DeclaredVersions } from "./version-mask"
 
 // The shared fixture of the gate's negative controls: the real rows and the original manifest, one scenario on
 // threads.send, and two fixed heads, so each control changes exactly one input of gateReport. A control judges only the
-// rows it names, except the rows the tree really builds: every other row's scenario list starts empty and every row in
-// the original baseline starts unresolved, so a row another slice fills later never reaches a control's verdict. A row
-// built today (filled per scenario-fill-owners.json, not in the original baseline) keeps its real scenarios, and the
-// controls hand the gate its real run evidence (conformance-fixture.ts headEvidence), so they judge the tree that ships.
+// rows it names, except the rows the tree really builds: every other row's scenario list starts empty and every other row
+// in the original baseline starts unresolved, so a row another slice fills later never reaches a control's verdict. A row
+// built today (filled per scenario-fill-owners.json, whether or not the original baseline names it, as devices.resolve)
+// keeps its real scenarios and starts cleared, and the controls hand the gate its real run evidence
+// (conformance-fixture.ts headEvidence), so they judge the tree that ships.
 
 const FILLED = new Set(
   Object.keys(
@@ -39,7 +40,8 @@ export const liveGolden = (id: string, versions: DeclaredVersions): Outcome => {
     golden.split("<OMO_VERSION>").join(versions.omo).split("<ENGINE_VERSION>").join(versions.engine),
   ) as Outcome
 }
-export const unresolved = JSON.parse(original) as Baseline
+const baseline = JSON.parse(original) as Baseline
+export const unresolved: Baseline = { ...baseline, entries: baseline.entries.filter((entry) => !FILLED.has(entry.id)) }
 export const HEAD = "a".repeat(40)
 export const PRODUCERS = outcomeProducers(REPO_ROOT)
 export const EARLIER = "b".repeat(40)

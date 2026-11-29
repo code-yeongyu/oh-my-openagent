@@ -19,7 +19,7 @@ import { buildContext } from "./gates-static.mjs"
 import { parseHtml } from "./html-lite.mjs"
 
 /** Every code this gate can raise. */
-export const FIDELITY_GATE_CODES = Object.freeze([
+const FIDELITY_GATE_CODES = Object.freeze([
   "unit_unbound",
   "fidelity_interview_incomplete",
   "unresolved_placeholder",
@@ -102,7 +102,7 @@ function readAcronyms(sourcesDir, sourceId, cache) {
 }
 
 /** One (row quote, report sentence) pair per fact cited in a prose sentence outside sources and toc. */
-export function fidelityPairs(ctx, ledger, sourcesDir) {
+function fidelityPairs(ctx, ledger, sourcesDir) {
   const rows = new Map((ledger?.rows ?? []).map((row) => [row.fact_id, row]))
   const cache = new Map()
   const pairs = []

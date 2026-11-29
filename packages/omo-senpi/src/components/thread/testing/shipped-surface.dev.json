@@ -7,6 +7,7 @@
         "name": "alpha",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "cwd": "<cwd>",
         "created_at": "<time>",
         "updated_at": null,
@@ -20,6 +21,7 @@
         "name": "shared",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "cwd": "<cwd>",
         "created_at": "<time>",
         "updated_at": null,
@@ -32,6 +34,7 @@
         "name": "fix/login",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "cwd": "<cwd>",
         "created_at": "<time>",
         "updated_at": null,
@@ -44,6 +47,7 @@
         "name": "beta",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "machine": "Studio Laptop",
         "cwd": "/work/b",
         "created_at": "<time>",
@@ -57,6 +61,7 @@
         "name": "beta old",
         "status": "resumable",
         "state": "inactive",
+        "verification": "unverified",
         "machine": "Studio Laptop",
         "cwd": "/work/b",
         "created_at": "<time>",
@@ -69,6 +74,7 @@
         "name": "shared",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "machine": "Studio Laptop",
         "cwd": "/work/b",
         "created_at": "<time>",
@@ -81,6 +87,7 @@
         "name": "stale live",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "machine": "Studio Laptop",
         "cwd": "/work/b",
         "created_at": "<time>",
@@ -90,6 +97,10 @@
       }
     ],
     "scope": "workspace",
+    "host_counts": {
+      "answered": 1,
+      "unanswered": 0
+    },
     "devices": [
       {
         "device": "a11ce0de5e1f0123",
@@ -98,6 +109,10 @@
         "last_seen": null,
         "this_device": true,
         "listing": "listed",
+        "host_counts": {
+          "answered": 1,
+          "unanswered": 0
+        },
         "threads": 3
       },
       {
@@ -107,6 +122,7 @@
         "last_seen": null,
         "this_device": false,
         "listing": "listed",
+        "host_counts": null,
         "threads": 0
       },
       {
@@ -116,6 +132,7 @@
         "last_seen": null,
         "this_device": false,
         "listing": "listed",
+        "host_counts": null,
         "threads": 4
       },
       {
@@ -125,6 +142,7 @@
         "last_seen": "<time>",
         "this_device": false,
         "listing": "offline",
+        "host_counts": null,
         "threads": 0
       }
     ]
@@ -137,6 +155,7 @@
         "name": "alpha",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "cwd": "<cwd>",
         "created_at": "<time>",
         "updated_at": null,
@@ -150,6 +169,7 @@
         "name": "shared",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "cwd": "<cwd>",
         "created_at": "<time>",
         "updated_at": null,
@@ -162,6 +182,7 @@
         "name": "fix/login",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "cwd": "<cwd>",
         "created_at": "<time>",
         "updated_at": null,
@@ -174,6 +195,7 @@
         "name": "beta",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "machine": "Studio Laptop",
         "cwd": "/work/b",
         "created_at": "<time>",
@@ -187,6 +209,7 @@
         "name": "beta old",
         "status": "resumable",
         "state": "inactive",
+        "verification": "unverified",
         "machine": "Studio Laptop",
         "cwd": "/work/b",
         "created_at": "<time>",
@@ -199,6 +222,7 @@
         "name": "shared",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "machine": "Studio Laptop",
         "cwd": "/work/b",
         "created_at": "<time>",
@@ -211,6 +235,7 @@
         "name": "stale live",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "machine": "Studio Laptop",
         "cwd": "/work/b",
         "created_at": "<time>",
@@ -220,6 +245,10 @@
       }
     ],
     "scope": "all",
+    "host_counts": {
+      "answered": 1,
+      "unanswered": 0
+    },
     "devices": [
       {
         "device": "a11ce0de5e1f0123",
@@ -228,6 +257,10 @@
         "last_seen": null,
         "this_device": true,
         "listing": "listed",
+        "host_counts": {
+          "answered": 1,
+          "unanswered": 0
+        },
         "threads": 3
       },
       {
@@ -237,6 +270,7 @@
         "last_seen": null,
         "this_device": false,
         "listing": "listed",
+        "host_counts": null,
         "threads": 0
       },
       {
@@ -246,6 +280,7 @@
         "last_seen": null,
         "this_device": false,
         "listing": "listed",
+        "host_counts": null,
         "threads": 4
       },
       {
@@ -255,6 +290,7 @@
         "last_seen": "<time>",
         "this_device": false,
         "listing": "offline",
+        "host_counts": null,
         "threads": 0
       }
     ]
@@ -267,6 +303,7 @@
         "name": "alpha",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "cwd": "<cwd>",
         "created_at": "<time>",
         "updated_at": null,
@@ -280,6 +317,7 @@
         "name": "shared",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "cwd": "<cwd>",
         "created_at": "<time>",
         "updated_at": null,
@@ -292,6 +330,7 @@
         "name": "fix/login",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "cwd": "<cwd>",
         "created_at": "<time>",
         "updated_at": null,
@@ -304,6 +343,7 @@
         "name": "beta",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "machine": "Studio Laptop",
         "cwd": "/work/b",
         "created_at": "<time>",
@@ -317,6 +357,7 @@
         "name": "beta old",
         "status": "resumable",
         "state": "inactive",
+        "verification": "unverified",
         "machine": "Studio Laptop",
         "cwd": "/work/b",
         "created_at": "<time>",
@@ -329,6 +370,7 @@
         "name": "shared",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "machine": "Studio Laptop",
         "cwd": "/work/b",
         "created_at": "<time>",
@@ -341,6 +383,7 @@
         "name": "stale live",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "machine": "Studio Laptop",
         "cwd": "/work/b",
         "created_at": "<time>",
@@ -350,6 +393,10 @@
       }
     ],
     "scope": "workspace",
+    "host_counts": {
+      "answered": 1,
+      "unanswered": 0
+    },
     "devices": [
       {
         "device": "a11ce0de5e1f0123",
@@ -358,6 +405,10 @@
         "last_seen": null,
         "this_device": true,
         "listing": "listed",
+        "host_counts": {
+          "answered": 1,
+          "unanswered": 0
+        },
         "threads": 3
       },
       {
@@ -367,6 +418,7 @@
         "last_seen": null,
         "this_device": false,
         "listing": "listed",
+        "host_counts": null,
         "threads": 0
       },
       {
@@ -376,6 +428,7 @@
         "last_seen": null,
         "this_device": false,
         "listing": "listed",
+        "host_counts": null,
         "threads": 4
       },
       {
@@ -385,6 +438,7 @@
         "last_seen": "<time>",
         "this_device": false,
         "listing": "offline",
+        "host_counts": null,
         "threads": 0
       }
     ]
@@ -397,6 +451,7 @@
         "name": "alpha",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "cwd": "<cwd>",
         "created_at": "<time>",
         "updated_at": "<time>",
@@ -411,6 +466,10 @@
         "unnamed": true,
         "status": "resumable",
         "state": "inactive",
+        "liveness": {
+          "kind": "not_running",
+          "evidence": "unclaimed"
+        },
         "cwd": "<cwd>",
         "created_at": "<time>",
         "updated_at": "<time>",
@@ -422,6 +481,7 @@
         "name": "shared",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "cwd": "<cwd>",
         "created_at": "<time>",
         "updated_at": "<time>",
@@ -434,6 +494,7 @@
         "name": "fix/login",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "cwd": "<cwd>",
         "created_at": "<time>",
         "updated_at": "<time>",
@@ -447,6 +508,10 @@
         "unnamed": true,
         "status": "resumable",
         "state": "inactive",
+        "liveness": {
+          "kind": "not_running",
+          "evidence": "unclaimed"
+        },
         "cwd": "<cwd>",
         "created_at": "<time>",
         "updated_at": "<time>",
@@ -458,6 +523,7 @@
         "name": "beta",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "machine": "Studio Laptop",
         "cwd": "/work/b",
         "created_at": "<time>",
@@ -471,6 +537,7 @@
         "name": "beta old",
         "status": "resumable",
         "state": "inactive",
+        "verification": "unverified",
         "machine": "Studio Laptop",
         "cwd": "/work/b",
         "created_at": "<time>",
@@ -483,6 +550,7 @@
         "name": "shared",
         "status": "live",
         "state": "idle",
+        "verification": "unverified",
         "machine": "Studio Laptop",
         "cwd": "/work/b",
         "created_at": "<time>",
@@ -492,6 +560,10 @@
       }
     ],
     "scope": "all",
+    "host_counts": {
+      "answered": 1,
+      "unanswered": 0
+    },
     "devices": [
       {
         "device": "a11ce0de5e1f0123",
@@ -500,6 +572,10 @@
         "last_seen": null,
         "this_device": true,
         "listing": "listed",
+        "host_counts": {
+          "answered": 1,
+          "unanswered": 0
+        },
         "threads": 5
       },
       {
@@ -509,6 +585,7 @@
         "last_seen": null,
         "this_device": false,
         "listing": "listed",
+        "host_counts": null,
         "threads": 0
       },
       {
@@ -518,6 +595,7 @@
         "last_seen": null,
         "this_device": false,
         "listing": "listed",
+        "host_counts": null,
         "threads": 3
       },
       {
@@ -527,6 +605,7 @@
         "last_seen": "<time>",
         "this_device": false,
         "listing": "offline",
+        "host_counts": null,
         "threads": 0
       }
     ]
@@ -688,7 +767,9 @@
       }
     ],
     "truncated": false,
-    "source": "live_host"
+    "source": "live_host",
+    "state": "idle",
+    "verification": "unverified"
   },
   "tool thread_read | another live here": {
     "kind": "ok",
@@ -847,7 +928,9 @@
       }
     ],
     "truncated": false,
-    "source": "live_host"
+    "source": "live_host",
+    "state": "idle",
+    "verification": "unverified"
   },
   "tool thread_read | b live": {
     "kind": "ok",
@@ -1007,7 +1090,9 @@
     ],
     "truncated": false,
     "source": "live_host",
-    "device": "b7c41e09d2a64f1e"
+    "device": "b7c41e09d2a64f1e",
+    "state": "idle",
+    "verification": "unverified"
   },
   "tool thread_read | missing": {
     "kind": "error",
@@ -1088,7 +1173,12 @@
     "items": [],
     "truncated": false,
     "source": "session_jsonl",
-    "source_incomplete": true
+    "source_incomplete": true,
+    "state": "inactive",
+    "liveness": {
+      "kind": "not_running",
+      "evidence": "unclaimed"
+    }
   },
   "tool thread_read | ended on b": {
     "kind": "ok",
@@ -1263,29 +1353,29 @@
   },
   "tool thread_send | another live here": {
     "kind": "ok",
-    "thread": "0aa00004-0000-4000-8000-000000000004",
-    "link": "[fix/login](omo-thread://v1/0aa00004-0000-4000-8000-000000000004)",
     "delivery": {
       "kind": "queued_offline",
       "queue_position": 1
     },
-    "message_seq": 1,
-    "deduplicated": false,
+    "effective_mode": "auto",
     "delivery_id": "<id>",
-    "effective_mode": "auto"
+    "thread": "0aa00004-0000-4000-8000-000000000004",
+    "deduplicated": false,
+    "link": "[fix/login](omo-thread://v1/0aa00004-0000-4000-8000-000000000004)",
+    "message_seq": 1
   },
   "tool thread_send | b live": {
     "kind": "ok",
-    "thread": "0bb00001-0000-4000-8000-000000000001",
-    "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)",
     "delivery": {
       "kind": "started",
       "turn_id": "turn-b"
     },
-    "deduplicated": false,
-    "delivery_id": "<id>",
     "effective_mode": "start",
-    "device": "b7c41e09d2a64f1e"
+    "delivery_id": "<id>",
+    "thread": "0bb00001-0000-4000-8000-000000000001",
+    "device": "b7c41e09d2a64f1e",
+    "deduplicated": false,
+    "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)"
   },
   "tool thread_send | missing": {
     "kind": "error",
@@ -1361,29 +1451,29 @@
   },
   "tool thread_send | ended here": {
     "kind": "ok",
-    "thread": "0aa00002-0000-4000-8000-000000000002",
-    "link": "[thread](omo-thread://v1/0aa00002-0000-4000-8000-000000000002)",
     "delivery": {
       "kind": "queued_offline",
       "queue_position": 1
     },
-    "message_seq": 1,
-    "deduplicated": false,
+    "effective_mode": "auto",
     "delivery_id": "<id>",
-    "effective_mode": "auto"
+    "thread": "0aa00002-0000-4000-8000-000000000002",
+    "deduplicated": false,
+    "link": "[thread](omo-thread://v1/0aa00002-0000-4000-8000-000000000002)",
+    "message_seq": 1
   },
   "tool thread_send | ended on b": {
     "kind": "ok",
-    "thread": "0bb00002-0000-4000-8000-000000000002",
-    "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)",
     "delivery": {
       "kind": "started",
       "turn_id": "turn-b"
     },
-    "deduplicated": false,
-    "delivery_id": "<id>",
     "effective_mode": "start",
-    "device": "b7c41e09d2a64f1e"
+    "delivery_id": "<id>",
+    "thread": "0bb00002-0000-4000-8000-000000000002",
+    "device": "b7c41e09d2a64f1e",
+    "deduplicated": false,
+    "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)"
   },
   "tool thread_send keyed twice | here live": [
     {
@@ -1412,63 +1502,63 @@
   "tool thread_send keyed twice | another live here": [
     {
       "kind": "ok",
-      "thread": "0aa00004-0000-4000-8000-000000000004",
-      "link": "[fix/login](omo-thread://v1/0aa00004-0000-4000-8000-000000000004)",
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1
       },
-      "message_seq": 1,
-      "deduplicated": false,
+      "effective_mode": "auto",
       "delivery_id": "<id>",
-      "effective_mode": "auto"
+      "thread": "0aa00004-0000-4000-8000-000000000004",
+      "deduplicated": false,
+      "link": "[fix/login](omo-thread://v1/0aa00004-0000-4000-8000-000000000004)",
+      "message_seq": 1
     },
     {
       "kind": "ok",
-      "thread": "0aa00004-0000-4000-8000-000000000004",
-      "link": "[fix/login](omo-thread://v1/0aa00004-0000-4000-8000-000000000004)",
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1
       },
-      "message_seq": 1,
+      "effective_mode": "auto",
+      "delivery_id": "<id>",
+      "thread": "0aa00004-0000-4000-8000-000000000004",
       "deduplicated": true,
+      "link": "[fix/login](omo-thread://v1/0aa00004-0000-4000-8000-000000000004)",
+      "message_seq": 1,
       "outcome": {
         "kind": "pending"
-      },
-      "delivery_id": "<id>",
-      "effective_mode": "auto"
+      }
     }
   ],
   "tool thread_send keyed twice | b live": [
     {
       "kind": "ok",
-      "thread": "0bb00001-0000-4000-8000-000000000001",
-      "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)",
       "delivery": {
         "kind": "started",
         "turn_id": "turn-b"
       },
-      "deduplicated": false,
-      "delivery_id": "<id>",
       "effective_mode": "start",
-      "device": "b7c41e09d2a64f1e"
+      "delivery_id": "<id>",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false,
+      "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)"
     },
     {
       "kind": "ok",
-      "thread": "0bb00001-0000-4000-8000-000000000001",
-      "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)",
       "delivery": {
         "kind": "started",
         "turn_id": "turn-b"
       },
+      "effective_mode": "start",
+      "delivery_id": "<id>",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
       "deduplicated": true,
+      "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)",
       "outcome": {
         "kind": "outcome_unavailable"
-      },
-      "delivery_id": "<id>",
-      "effective_mode": "start",
-      "device": "b7c41e09d2a64f1e"
+      }
     }
   ],
   "tool thread_send keyed twice | missing": [
@@ -1622,63 +1712,63 @@
   "tool thread_send keyed twice | ended here": [
     {
       "kind": "ok",
-      "thread": "0aa00002-0000-4000-8000-000000000002",
-      "link": "[thread](omo-thread://v1/0aa00002-0000-4000-8000-000000000002)",
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1
       },
-      "message_seq": 1,
-      "deduplicated": false,
+      "effective_mode": "auto",
       "delivery_id": "<id>",
-      "effective_mode": "auto"
+      "thread": "0aa00002-0000-4000-8000-000000000002",
+      "deduplicated": false,
+      "link": "[thread](omo-thread://v1/0aa00002-0000-4000-8000-000000000002)",
+      "message_seq": 1
     },
     {
       "kind": "ok",
-      "thread": "0aa00002-0000-4000-8000-000000000002",
-      "link": "[thread](omo-thread://v1/0aa00002-0000-4000-8000-000000000002)",
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1
       },
-      "message_seq": 1,
+      "effective_mode": "auto",
+      "delivery_id": "<id>",
+      "thread": "0aa00002-0000-4000-8000-000000000002",
       "deduplicated": true,
+      "link": "[thread](omo-thread://v1/0aa00002-0000-4000-8000-000000000002)",
+      "message_seq": 1,
       "outcome": {
         "kind": "pending"
-      },
-      "delivery_id": "<id>",
-      "effective_mode": "auto"
+      }
     }
   ],
   "tool thread_send keyed twice | ended on b": [
     {
       "kind": "ok",
-      "thread": "0bb00002-0000-4000-8000-000000000002",
-      "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)",
       "delivery": {
         "kind": "started",
         "turn_id": "turn-b"
       },
-      "deduplicated": false,
-      "delivery_id": "<id>",
       "effective_mode": "start",
-      "device": "b7c41e09d2a64f1e"
+      "delivery_id": "<id>",
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false,
+      "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)"
     },
     {
       "kind": "ok",
-      "thread": "0bb00002-0000-4000-8000-000000000002",
-      "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)",
       "delivery": {
         "kind": "started",
         "turn_id": "turn-b"
       },
+      "effective_mode": "start",
+      "delivery_id": "<id>",
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
       "deduplicated": true,
+      "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)",
       "outcome": {
         "kind": "outcome_unavailable"
-      },
-      "delivery_id": "<id>",
-      "effective_mode": "start",
-      "device": "b7c41e09d2a64f1e"
+      }
     }
   ],
   "tool thread_send keyed past the horizon | here live": [
@@ -1708,57 +1798,57 @@
   "tool thread_send keyed past the horizon | another live here": [
     {
       "kind": "ok",
-      "thread": "0aa00004-0000-4000-8000-000000000004",
-      "link": "[fix/login](omo-thread://v1/0aa00004-0000-4000-8000-000000000004)",
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1
       },
-      "message_seq": 1,
-      "deduplicated": false,
+      "effective_mode": "auto",
       "delivery_id": "<id>",
-      "effective_mode": "auto"
+      "thread": "0aa00004-0000-4000-8000-000000000004",
+      "deduplicated": false,
+      "link": "[fix/login](omo-thread://v1/0aa00004-0000-4000-8000-000000000004)",
+      "message_seq": 1
     },
     {
       "kind": "ok",
-      "thread": "0aa00004-0000-4000-8000-000000000004",
-      "link": "[fix/login](omo-thread://v1/0aa00004-0000-4000-8000-000000000004)",
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1
       },
-      "message_seq": 2,
-      "deduplicated": false,
+      "effective_mode": "auto",
       "delivery_id": "<id>",
-      "effective_mode": "auto"
+      "thread": "0aa00004-0000-4000-8000-000000000004",
+      "deduplicated": false,
+      "link": "[fix/login](omo-thread://v1/0aa00004-0000-4000-8000-000000000004)",
+      "message_seq": 2
     }
   ],
   "tool thread_send keyed past the horizon | b live": [
     {
       "kind": "ok",
-      "thread": "0bb00001-0000-4000-8000-000000000001",
-      "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)",
       "delivery": {
         "kind": "started",
         "turn_id": "turn-b"
       },
-      "deduplicated": false,
-      "delivery_id": "<id>",
       "effective_mode": "start",
-      "device": "b7c41e09d2a64f1e"
+      "delivery_id": "<id>",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false,
+      "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)"
     },
     {
       "kind": "ok",
-      "thread": "0bb00001-0000-4000-8000-000000000001",
-      "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)",
       "delivery": {
         "kind": "started",
         "turn_id": "turn-b"
       },
-      "deduplicated": false,
-      "delivery_id": "<id>",
       "effective_mode": "start",
-      "device": "b7c41e09d2a64f1e"
+      "delivery_id": "<id>",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false,
+      "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)"
     }
   ],
   "tool thread_send keyed past the horizon | missing": [
@@ -1912,57 +2002,57 @@
   "tool thread_send keyed past the horizon | ended here": [
     {
       "kind": "ok",
-      "thread": "0aa00002-0000-4000-8000-000000000002",
-      "link": "[thread](omo-thread://v1/0aa00002-0000-4000-8000-000000000002)",
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1
       },
-      "message_seq": 1,
-      "deduplicated": false,
+      "effective_mode": "auto",
       "delivery_id": "<id>",
-      "effective_mode": "auto"
+      "thread": "0aa00002-0000-4000-8000-000000000002",
+      "deduplicated": false,
+      "link": "[thread](omo-thread://v1/0aa00002-0000-4000-8000-000000000002)",
+      "message_seq": 1
     },
     {
       "kind": "ok",
-      "thread": "0aa00002-0000-4000-8000-000000000002",
-      "link": "[thread](omo-thread://v1/0aa00002-0000-4000-8000-000000000002)",
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1
       },
-      "message_seq": 2,
-      "deduplicated": false,
+      "effective_mode": "auto",
       "delivery_id": "<id>",
-      "effective_mode": "auto"
+      "thread": "0aa00002-0000-4000-8000-000000000002",
+      "deduplicated": false,
+      "link": "[thread](omo-thread://v1/0aa00002-0000-4000-8000-000000000002)",
+      "message_seq": 2
     }
   ],
   "tool thread_send keyed past the horizon | ended on b": [
     {
       "kind": "ok",
-      "thread": "0bb00002-0000-4000-8000-000000000002",
-      "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)",
       "delivery": {
         "kind": "started",
         "turn_id": "turn-b"
       },
-      "deduplicated": false,
-      "delivery_id": "<id>",
       "effective_mode": "start",
-      "device": "b7c41e09d2a64f1e"
+      "delivery_id": "<id>",
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false,
+      "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)"
     },
     {
       "kind": "ok",
-      "thread": "0bb00002-0000-4000-8000-000000000002",
-      "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)",
       "delivery": {
         "kind": "started",
         "turn_id": "turn-b"
       },
-      "deduplicated": false,
-      "delivery_id": "<id>",
       "effective_mode": "start",
-      "device": "b7c41e09d2a64f1e"
+      "delivery_id": "<id>",
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false,
+      "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)"
     }
   ],
   "tool thread_handoff | here live": {
@@ -1978,44 +2068,45 @@
   },
   "tool thread_handoff | another live here": {
     "kind": "ok",
-    "thread": "0aa00004-0000-4000-8000-000000000004",
-    "name": "fix/login",
-    "status": "live",
-    "state": "idle",
-    "cwd": "<cwd>",
-    "created_at": "<time>",
-    "updated_at": null,
-    "link": "[fix/login](omo-thread://v1/0aa00004-0000-4000-8000-000000000004)",
-    "surface": "daemon",
-    "resolved_by": "exact_name",
     "delivery": {
       "kind": "queued_offline",
       "queue_position": 1
     },
-    "message_seq": 1,
-    "deduplicated": false,
+    "effective_mode": "auto",
     "delivery_id": "<id>",
-    "effective_mode": "auto"
+    "thread": "0aa00004-0000-4000-8000-000000000004",
+    "deduplicated": false,
+    "link": "[fix/login](omo-thread://v1/0aa00004-0000-4000-8000-000000000004)",
+    "name": "fix/login",
+    "status": "live",
+    "state": "idle",
+    "verification": "unverified",
+    "cwd": "<cwd>",
+    "created_at": "<time>",
+    "updated_at": null,
+    "surface": "daemon",
+    "resolved_by": "exact_name",
+    "message_seq": 1
   },
   "tool thread_handoff | b live": {
     "kind": "ok",
+    "delivery": {
+      "kind": "started",
+      "turn_id": "turn-b"
+    },
+    "effective_mode": "start",
+    "delivery_id": "<id>",
     "thread": "0bb00001-0000-4000-8000-000000000001",
+    "device": "b7c41e09d2a64f1e",
+    "deduplicated": false,
+    "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)",
     "name": "beta",
     "status": "live",
     "state": "idle",
     "cwd": "/work/b",
     "created_at": "<time>",
     "updated_at": "<time>",
-    "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)",
-    "device": "b7c41e09d2a64f1e",
-    "resolved_by": "exact_name",
-    "delivery": {
-      "kind": "started",
-      "turn_id": "turn-b"
-    },
-    "deduplicated": false,
-    "delivery_id": "<id>",
-    "effective_mode": "start"
+    "resolved_by": "exact_name"
   },
   "tool thread_handoff | missing": {
     "kind": "error",
@@ -2091,43 +2182,47 @@
   },
   "tool thread_handoff | ended here": {
     "kind": "ok",
-    "thread": "0aa00002-0000-4000-8000-000000000002",
-    "name": "",
-    "status": "resumable",
-    "state": "inactive",
-    "cwd": "<cwd>",
-    "created_at": "<time>",
-    "updated_at": null,
-    "link": "[thread](omo-thread://v1/0aa00002-0000-4000-8000-000000000002)",
-    "resolved_by": "exact_name",
     "delivery": {
       "kind": "queued_offline",
       "queue_position": 1
     },
-    "message_seq": 1,
-    "deduplicated": false,
+    "effective_mode": "auto",
     "delivery_id": "<id>",
-    "effective_mode": "auto"
+    "thread": "0aa00002-0000-4000-8000-000000000002",
+    "deduplicated": false,
+    "link": "[thread](omo-thread://v1/0aa00002-0000-4000-8000-000000000002)",
+    "name": "",
+    "status": "resumable",
+    "state": "inactive",
+    "liveness": {
+      "kind": "not_running",
+      "evidence": "unclaimed"
+    },
+    "cwd": "<cwd>",
+    "created_at": "<time>",
+    "updated_at": null,
+    "resolved_by": "exact_name",
+    "message_seq": 1
   },
   "tool thread_handoff | ended on b": {
     "kind": "ok",
+    "delivery": {
+      "kind": "started",
+      "turn_id": "turn-b"
+    },
+    "effective_mode": "start",
+    "delivery_id": "<id>",
     "thread": "0bb00002-0000-4000-8000-000000000002",
+    "device": "b7c41e09d2a64f1e",
+    "deduplicated": false,
+    "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)",
     "name": "beta old",
     "status": "live",
     "state": "inactive",
     "cwd": "/work/b",
     "created_at": "<time>",
     "updated_at": "<time>",
-    "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)",
-    "device": "b7c41e09d2a64f1e",
-    "resolved_by": "exact_name",
-    "delivery": {
-      "kind": "started",
-      "turn_id": "turn-b"
-    },
-    "deduplicated": false,
-    "delivery_id": "<id>",
-    "effective_mode": "start"
+    "resolved_by": "exact_name"
   },
   "tool thread_interrupt | here live": {
     "kind": "ok",
@@ -2693,6 +2788,7 @@
     "name": "alpha",
     "status": "live",
     "state": "idle",
+    "verification": "unverified",
     "cwd": "<cwd>",
     "created_at": "<time>",
     "updated_at": "<time>",
@@ -2706,6 +2802,7 @@
     "name": "fix/login",
     "status": "live",
     "state": "idle",
+    "verification": "unverified",
     "cwd": "<cwd>",
     "created_at": "<time>",
     "updated_at": "<time>",
@@ -2719,6 +2816,7 @@
     "name": "beta",
     "status": "live",
     "state": "idle",
+    "verification": "unverified",
     "cwd": "/work/b",
     "created_at": "<time>",
     "updated_at": "<time>",
@@ -2832,7 +2930,9 @@
     "link": "[alpha](omo-thread://v1/0aa00001-0000-4000-8000-000000000001)",
     "items": [],
     "truncated": false,
-    "source": "live_host"
+    "source": "live_host",
+    "state": "idle",
+    "verification": "unverified"
   },
   "sdk read | another live here": {
     "kind": "ok",
@@ -2840,7 +2940,9 @@
     "link": "[fix/login](omo-thread://v1/0aa00004-0000-4000-8000-000000000004)",
     "items": [],
     "truncated": false,
-    "source": "live_host"
+    "source": "live_host",
+    "state": "idle",
+    "verification": "unverified"
   },
   "sdk read | b live": {
     "kind": "ok",
@@ -3000,7 +3102,9 @@
     ],
     "truncated": false,
     "source": "live_host",
-    "device": "b7c41e09d2a64f1e"
+    "device": "b7c41e09d2a64f1e",
+    "state": "idle",
+    "verification": "unverified"
   },
   "sdk read | missing": {
     "kind": "error",
@@ -3245,31 +3349,31 @@
   },
   "sdk send | here live": {
     "kind": "ok",
-    "delivery_id": "<id>",
-    "message_seq": 1,
-    "effective_mode": "auto",
-    "endpoint_kind": "rpc_host",
-    "deduplicated": false,
     "delivery": {
       "kind": "queued_offline",
       "queue_position": 1,
       "reason": "wake_unavailable"
     },
-    "thread": "0aa00001-0000-4000-8000-000000000001"
+    "effective_mode": "auto",
+    "delivery_id": "<id>",
+    "thread": "0aa00001-0000-4000-8000-000000000001",
+    "deduplicated": false,
+    "message_seq": 1,
+    "endpoint_kind": "rpc_host"
   },
   "sdk send | another live here": {
     "kind": "ok",
-    "delivery_id": "<id>",
-    "message_seq": 1,
-    "effective_mode": "auto",
-    "endpoint_kind": "rpc_host",
-    "deduplicated": false,
     "delivery": {
       "kind": "queued_offline",
       "queue_position": 1,
       "reason": "wake_unavailable"
     },
-    "thread": "0aa00004-0000-4000-8000-000000000004"
+    "effective_mode": "auto",
+    "delivery_id": "<id>",
+    "thread": "0aa00004-0000-4000-8000-000000000004",
+    "deduplicated": false,
+    "message_seq": 1,
+    "endpoint_kind": "rpc_host"
   },
   "sdk send | b live": {
     "kind": "ok",
@@ -3277,10 +3381,10 @@
       "kind": "started",
       "turn_id": "turn-b"
     },
-    "deduplicated": false,
-    "device": "b7c41e09d2a64f1e",
     "effective_mode": "start",
-    "thread": "0bb00001-0000-4000-8000-000000000001"
+    "thread": "0bb00001-0000-4000-8000-000000000001",
+    "device": "b7c41e09d2a64f1e",
+    "deduplicated": false
   },
   "sdk send | missing": {
     "kind": "error",
@@ -3330,17 +3434,17 @@
   },
   "sdk send | ended here": {
     "kind": "ok",
-    "delivery_id": "<id>",
-    "message_seq": 1,
-    "effective_mode": "auto",
-    "endpoint_kind": null,
-    "deduplicated": false,
     "delivery": {
       "kind": "queued_offline",
       "queue_position": 1,
       "reason": "wake_unavailable"
     },
-    "thread": "0aa00002-0000-4000-8000-000000000002"
+    "effective_mode": "auto",
+    "delivery_id": "<id>",
+    "thread": "0aa00002-0000-4000-8000-000000000002",
+    "deduplicated": false,
+    "message_seq": 1,
+    "endpoint_kind": null
   },
   "sdk send | ended on b": {
     "kind": "ok",
@@ -3348,69 +3452,69 @@
       "kind": "started",
       "turn_id": "turn-b"
     },
-    "deduplicated": false,
-    "device": "b7c41e09d2a64f1e",
     "effective_mode": "start",
-    "thread": "0bb00002-0000-4000-8000-000000000002"
+    "thread": "0bb00002-0000-4000-8000-000000000002",
+    "device": "b7c41e09d2a64f1e",
+    "deduplicated": false
   },
   "sdk send keyed twice | here live": [
     {
       "kind": "ok",
-      "delivery_id": "<id>",
-      "message_seq": 1,
-      "effective_mode": "auto",
-      "endpoint_kind": "rpc_host",
-      "deduplicated": false,
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
         "reason": "wake_unavailable"
       },
-      "thread": "0aa00001-0000-4000-8000-000000000001"
+      "effective_mode": "auto",
+      "delivery_id": "<id>",
+      "thread": "0aa00001-0000-4000-8000-000000000001",
+      "deduplicated": false,
+      "message_seq": 1,
+      "endpoint_kind": "rpc_host"
     },
     {
       "kind": "ok",
-      "delivery_id": "<id>",
-      "message_seq": 1,
-      "effective_mode": "auto",
-      "endpoint_kind": "rpc_host",
-      "deduplicated": false,
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
         "reason": "wake_unavailable"
       },
-      "thread": "0aa00001-0000-4000-8000-000000000001"
+      "effective_mode": "auto",
+      "delivery_id": "<id>",
+      "thread": "0aa00001-0000-4000-8000-000000000001",
+      "deduplicated": false,
+      "message_seq": 1,
+      "endpoint_kind": "rpc_host"
     }
   ],
   "sdk send keyed twice | another live here": [
     {
       "kind": "ok",
-      "delivery_id": "<id>",
-      "message_seq": 1,
-      "effective_mode": "auto",
-      "endpoint_kind": "rpc_host",
-      "deduplicated": false,
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
         "reason": "wake_unavailable"
       },
-      "thread": "0aa00004-0000-4000-8000-000000000004"
+      "effective_mode": "auto",
+      "delivery_id": "<id>",
+      "thread": "0aa00004-0000-4000-8000-000000000004",
+      "deduplicated": false,
+      "message_seq": 1,
+      "endpoint_kind": "rpc_host"
     },
     {
       "kind": "ok",
-      "delivery_id": "<id>",
-      "message_seq": 1,
-      "effective_mode": "auto",
-      "endpoint_kind": "rpc_host",
-      "deduplicated": false,
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
         "reason": "wake_unavailable"
       },
-      "thread": "0aa00004-0000-4000-8000-000000000004"
+      "effective_mode": "auto",
+      "delivery_id": "<id>",
+      "thread": "0aa00004-0000-4000-8000-000000000004",
+      "deduplicated": false,
+      "message_seq": 1,
+      "endpoint_kind": "rpc_host"
     }
   ],
   "sdk send keyed twice | b live": [
@@ -3420,10 +3524,10 @@
         "kind": "started",
         "turn_id": "turn-b"
       },
-      "deduplicated": false,
-      "device": "b7c41e09d2a64f1e",
       "effective_mode": "start",
-      "thread": "0bb00001-0000-4000-8000-000000000001"
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false
     },
     {
       "kind": "ok",
@@ -3431,10 +3535,10 @@
         "kind": "started",
         "turn_id": "turn-b"
       },
-      "deduplicated": false,
-      "device": "b7c41e09d2a64f1e",
       "effective_mode": "start",
-      "thread": "0bb00001-0000-4000-8000-000000000001"
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false
     }
   ],
   "sdk send keyed twice | missing": [
@@ -3536,31 +3640,31 @@
   "sdk send keyed twice | ended here": [
     {
       "kind": "ok",
-      "delivery_id": "<id>",
-      "message_seq": 1,
-      "effective_mode": "auto",
-      "endpoint_kind": null,
-      "deduplicated": false,
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
         "reason": "wake_unavailable"
       },
-      "thread": "0aa00002-0000-4000-8000-000000000002"
+      "effective_mode": "auto",
+      "delivery_id": "<id>",
+      "thread": "0aa00002-0000-4000-8000-000000000002",
+      "deduplicated": false,
+      "message_seq": 1,
+      "endpoint_kind": null
     },
     {
       "kind": "ok",
-      "delivery_id": "<id>",
-      "message_seq": 1,
-      "effective_mode": "auto",
-      "endpoint_kind": null,
-      "deduplicated": false,
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
         "reason": "wake_unavailable"
       },
-      "thread": "0aa00002-0000-4000-8000-000000000002"
+      "effective_mode": "auto",
+      "delivery_id": "<id>",
+      "thread": "0aa00002-0000-4000-8000-000000000002",
+      "deduplicated": false,
+      "message_seq": 1,
+      "endpoint_kind": null
     }
   ],
   "sdk send keyed twice | ended on b": [
@@ -3570,10 +3674,10 @@
         "kind": "started",
         "turn_id": "turn-b"
       },
-      "deduplicated": false,
-      "device": "b7c41e09d2a64f1e",
       "effective_mode": "start",
-      "thread": "0bb00002-0000-4000-8000-000000000002"
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false
     },
     {
       "kind": "ok",
@@ -3581,70 +3685,70 @@
         "kind": "started",
         "turn_id": "turn-b"
       },
-      "deduplicated": false,
-      "device": "b7c41e09d2a64f1e",
       "effective_mode": "start",
-      "thread": "0bb00002-0000-4000-8000-000000000002"
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false
     }
   ],
   "sdk send keyed past the horizon | here live": [
     {
       "kind": "ok",
-      "delivery_id": "<id>",
-      "message_seq": 1,
-      "effective_mode": "auto",
-      "endpoint_kind": "rpc_host",
-      "deduplicated": false,
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
         "reason": "wake_unavailable"
       },
-      "thread": "0aa00001-0000-4000-8000-000000000001"
+      "effective_mode": "auto",
+      "delivery_id": "<id>",
+      "thread": "0aa00001-0000-4000-8000-000000000001",
+      "deduplicated": false,
+      "message_seq": 1,
+      "endpoint_kind": "rpc_host"
     },
     {
       "kind": "ok",
-      "delivery_id": "<id>",
-      "message_seq": 1,
-      "effective_mode": "auto",
-      "endpoint_kind": "rpc_host",
-      "deduplicated": false,
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
         "reason": "wake_unavailable"
       },
-      "thread": "0aa00001-0000-4000-8000-000000000001"
+      "effective_mode": "auto",
+      "delivery_id": "<id>",
+      "thread": "0aa00001-0000-4000-8000-000000000001",
+      "deduplicated": false,
+      "message_seq": 1,
+      "endpoint_kind": "rpc_host"
     }
   ],
   "sdk send keyed past the horizon | another live here": [
     {
       "kind": "ok",
-      "delivery_id": "<id>",
-      "message_seq": 1,
-      "effective_mode": "auto",
-      "endpoint_kind": "rpc_host",
-      "deduplicated": false,
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
         "reason": "wake_unavailable"
       },
-      "thread": "0aa00004-0000-4000-8000-000000000004"
+      "effective_mode": "auto",
+      "delivery_id": "<id>",
+      "thread": "0aa00004-0000-4000-8000-000000000004",
+      "deduplicated": false,
+      "message_seq": 1,
+      "endpoint_kind": "rpc_host"
     },
     {
       "kind": "ok",
-      "delivery_id": "<id>",
-      "message_seq": 1,
-      "effective_mode": "auto",
-      "endpoint_kind": "rpc_host",
-      "deduplicated": false,
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
         "reason": "wake_unavailable"
       },
-      "thread": "0aa00004-0000-4000-8000-000000000004"
+      "effective_mode": "auto",
+      "delivery_id": "<id>",
+      "thread": "0aa00004-0000-4000-8000-000000000004",
+      "deduplicated": false,
+      "message_seq": 1,
+      "endpoint_kind": "rpc_host"
     }
   ],
   "sdk send keyed past the horizon | b live": [
@@ -3654,10 +3758,10 @@
         "kind": "started",
         "turn_id": "turn-b"
       },
-      "deduplicated": false,
-      "device": "b7c41e09d2a64f1e",
       "effective_mode": "start",
-      "thread": "0bb00001-0000-4000-8000-000000000001"
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false
     },
     {
       "kind": "ok",
@@ -3665,10 +3769,10 @@
         "kind": "started",
         "turn_id": "turn-b"
       },
-      "deduplicated": false,
-      "device": "b7c41e09d2a64f1e",
       "effective_mode": "start",
-      "thread": "0bb00001-0000-4000-8000-000000000001"
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false
     }
   ],
   "sdk send keyed past the horizon | missing": [
@@ -3770,31 +3874,31 @@
   "sdk send keyed past the horizon | ended here": [
     {
       "kind": "ok",
-      "delivery_id": "<id>",
-      "message_seq": 1,
-      "effective_mode": "auto",
-      "endpoint_kind": null,
-      "deduplicated": false,
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
         "reason": "wake_unavailable"
       },
-      "thread": "0aa00002-0000-4000-8000-000000000002"
+      "effective_mode": "auto",
+      "delivery_id": "<id>",
+      "thread": "0aa00002-0000-4000-8000-000000000002",
+      "deduplicated": false,
+      "message_seq": 1,
+      "endpoint_kind": null
     },
     {
       "kind": "ok",
-      "delivery_id": "<id>",
-      "message_seq": 1,
-      "effective_mode": "auto",
-      "endpoint_kind": null,
-      "deduplicated": false,
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
         "reason": "wake_unavailable"
       },
-      "thread": "0aa00002-0000-4000-8000-000000000002"
+      "effective_mode": "auto",
+      "delivery_id": "<id>",
+      "thread": "0aa00002-0000-4000-8000-000000000002",
+      "deduplicated": false,
+      "message_seq": 1,
+      "endpoint_kind": null
     }
   ],
   "sdk send keyed past the horizon | ended on b": [
@@ -3804,10 +3908,10 @@
         "kind": "started",
         "turn_id": "turn-b"
       },
-      "deduplicated": false,
-      "device": "b7c41e09d2a64f1e",
       "effective_mode": "start",
-      "thread": "0bb00002-0000-4000-8000-000000000002"
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false
     },
     {
       "kind": "ok",
@@ -3815,10 +3919,10 @@
         "kind": "started",
         "turn_id": "turn-b"
       },
-      "deduplicated": false,
-      "device": "b7c41e09d2a64f1e",
       "effective_mode": "start",
-      "thread": "0bb00002-0000-4000-8000-000000000002"
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false
     }
   ],
   "sdk locate | here live": {
@@ -4364,30 +4468,30 @@
   },
   "tool thread_send steer with turn 7, target running turn 7 | another live here": {
     "kind": "ok",
-    "thread": "0aa00004-0000-4000-8000-000000000004",
-    "link": "[fix/login](omo-thread://v1/0aa00004-0000-4000-8000-000000000004)",
     "delivery": {
       "kind": "queued_offline",
       "queue_position": 1
     },
-    "message_seq": 1,
-    "deduplicated": false,
+    "effective_mode": "steer",
     "delivery_id": "<id>",
-    "effective_mode": "steer"
+    "thread": "0aa00004-0000-4000-8000-000000000004",
+    "deduplicated": false,
+    "link": "[fix/login](omo-thread://v1/0aa00004-0000-4000-8000-000000000004)",
+    "message_seq": 1
   },
   "sdk send steer with turn 7, target running turn 7 | another live here": {
     "kind": "ok",
-    "delivery_id": "<id>",
-    "message_seq": 1,
-    "effective_mode": "steer",
-    "endpoint_kind": "rpc_host",
-    "deduplicated": false,
     "delivery": {
       "kind": "queued_offline",
       "queue_position": 1,
       "reason": "wake_unavailable"
     },
-    "thread": "0aa00004-0000-4000-8000-000000000004"
+    "effective_mode": "steer",
+    "delivery_id": "<id>",
+    "thread": "0aa00004-0000-4000-8000-000000000004",
+    "deduplicated": false,
+    "message_seq": 1,
+    "endpoint_kind": "rpc_host"
   },
   "tool thread_send steer without a turn id, target running turn 7 | another live here": {
     "kind": "error",
@@ -4407,30 +4511,30 @@
   },
   "tool thread_send steer with turn 7, target idle | another live here": {
     "kind": "ok",
-    "thread": "0aa00004-0000-4000-8000-000000000004",
-    "link": "[fix/login](omo-thread://v1/0aa00004-0000-4000-8000-000000000004)",
     "delivery": {
       "kind": "queued_offline",
       "queue_position": 1
     },
-    "message_seq": 1,
-    "deduplicated": false,
+    "effective_mode": "steer",
     "delivery_id": "<id>",
-    "effective_mode": "steer"
+    "thread": "0aa00004-0000-4000-8000-000000000004",
+    "deduplicated": false,
+    "link": "[fix/login](omo-thread://v1/0aa00004-0000-4000-8000-000000000004)",
+    "message_seq": 1
   },
   "sdk send steer with turn 7, target idle | another live here": {
     "kind": "ok",
-    "delivery_id": "<id>",
-    "message_seq": 1,
-    "effective_mode": "steer",
-    "endpoint_kind": "rpc_host",
-    "deduplicated": false,
     "delivery": {
       "kind": "queued_offline",
       "queue_position": 1,
       "reason": "wake_unavailable"
     },
-    "thread": "0aa00004-0000-4000-8000-000000000004"
+    "effective_mode": "steer",
+    "delivery_id": "<id>",
+    "thread": "0aa00004-0000-4000-8000-000000000004",
+    "deduplicated": false,
+    "message_seq": 1,
+    "endpoint_kind": "rpc_host"
   },
   "tool thread_send steer without a turn id, target idle | another live here": {
     "kind": "error",
@@ -4450,16 +4554,16 @@
   },
   "tool thread_send steer with turn 7, target running turn 7 | b live": {
     "kind": "ok",
-    "thread": "0bb00001-0000-4000-8000-000000000001",
-    "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)",
     "delivery": {
       "kind": "steered",
       "turn_id": "7"
     },
-    "deduplicated": false,
-    "delivery_id": "<id>",
     "effective_mode": "steer",
-    "device": "b7c41e09d2a64f1e"
+    "delivery_id": "<id>",
+    "thread": "0bb00001-0000-4000-8000-000000000001",
+    "device": "b7c41e09d2a64f1e",
+    "deduplicated": false,
+    "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)"
   },
   "sdk send steer with turn 7, target running turn 7 | b live": {
     "kind": "ok",
@@ -4467,10 +4571,10 @@
       "kind": "steered",
       "turn_id": "7"
     },
-    "deduplicated": false,
-    "device": "b7c41e09d2a64f1e",
     "effective_mode": "steer",
-    "thread": "0bb00001-0000-4000-8000-000000000001"
+    "thread": "0bb00001-0000-4000-8000-000000000001",
+    "device": "b7c41e09d2a64f1e",
+    "deduplicated": false
   },
   "tool thread_send steer without a turn id, target running turn 7 | b live": {
     "kind": "error",
@@ -4486,10 +4590,10 @@
       "kind": "steered",
       "turn_id": "7"
     },
-    "deduplicated": false,
-    "device": "b7c41e09d2a64f1e",
     "effective_mode": "steer",
-    "thread": "0bb00001-0000-4000-8000-000000000001"
+    "thread": "0bb00001-0000-4000-8000-000000000001",
+    "device": "b7c41e09d2a64f1e",
+    "deduplicated": false
   },
   "tool thread_send steer with turn 7, target idle | b live": {
     "kind": "error",

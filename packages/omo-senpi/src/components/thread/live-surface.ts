@@ -1074,8 +1074,10 @@ export { createRemoteMonitorSource, resolveMonitorTarget } from "./remote/monito
 export { outcomeFailure } from "./remote/outcome"
 export { createRelayTransport } from "./remote/relay-transport"
 export { createRelayControl } from "./control/relay-control"
+export { createRelaySessionHost } from "./control/relay-session-host"
 export { reopenParkedRow } from "./remote/reopen-parked"
-export { resolve, resolveAddress } from "./address"
+export { resolve, resolveAddress, resolveTypedDevice } from "./address"
+export { resolveTypedAddress } from "./address/typed-address"
 // thread_create's folder and worktree code (#13450): the local open and the worktree request another device sends.
 export { openLocally } from "./control/local-open"
 export { answerWorktreeRequest } from "./worktree/worktree-rpc"

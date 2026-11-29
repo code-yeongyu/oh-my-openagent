@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { parseAddress } from "@oh-my-opencode/thread-address-core"
-import { resolveTypedAddress } from "../../remote/device-address"
+import { resolveTypedAddress } from "./typed-address"
 import { resolveMember } from "../../remote/resolve"
 import { remoteClientOn, sdkOn } from "./testing/entries"
 import { ALIAS, B, createTwoDevices, HERE, KEY, NAMES, T, type TwoDeviceOptions } from "./testing/two-devices"

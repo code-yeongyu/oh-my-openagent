@@ -6,8 +6,6 @@ import { DEFAULT_THREAD_DELIVERY } from "../thread/contracts/fields"
 import { isPermissionPreset, presetWithin } from "../thread/contracts/permission-presets"
 import { answered, closeOptions, closeThread, setModelOn, setThinkingLevelOn } from "../thread/control/operations"
 import { ControlRefusal, type SessionControl } from "../thread/control/port"
-import { createRelayControl } from "../thread/control/relay-control"
-import { createRelaySessionHost } from "../thread/control/relay-session-host"
 import type { SessionOpenRequest } from "../thread/control/session-host"
 import type { ThreadToolFailure } from "../thread/errors"
 import { hashArgs } from "../thread/gateway/hash-args"
@@ -17,7 +15,10 @@ import { senderClass, type GatewaySender } from "../thread/gateway/types"
 import { namedDeviceRow } from "../thread/remote/address-book"
 import { outcomeFailure } from "../thread/remote/outcome"
 import type { JsonObject, RemoteThreadSurface } from "../thread/remote/ports"
-import { createRelayTransport, type RelayTransportOptions } from "../thread/remote/relay-transport"
+// The relay transport, a remote session's control and its open load from the thread client sidecar on first use
+// (lazy-ops.ts), so the SDK root, which reaches this client for devices.* only, carries none of the session path.
+import { createRelayControl, createRelayTransport, openRelaySession } from "../thread/remote/lazy-ops"
+import type { RelayTransportOptions } from "../thread/remote/relay-transport"
 import { replyData } from "../thread/remote/remote-ops"
 import { stampThisDevice } from "../thread/remote/this-device"
 import { type ClientCore, ok, type Outcome, type RemoteClient } from "./client"
@@ -674,7 +675,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
           if (local.kind === "ok") return ok({ device: device.value, key: local.key, warnings: [] })
           return "error" in local ? fromThread(local.error) : modelUnavailable(local, request.model)
         }
-        const outcome = await createRelaySessionHost(legOf(svc).remote, device.value.id).open(asked)
+        const outcome = await openRelaySession(legOf(svc).remote, device.value.id, asked)
         if (outcome.kind === "error") return modelUnavailable(fromThread(outcome.error), request.model)
         return ok({
           device: device.value,

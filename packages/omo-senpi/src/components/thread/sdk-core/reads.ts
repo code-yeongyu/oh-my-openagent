@@ -144,5 +144,11 @@ export function createReads(context: ThreadCoreContext) {
       if (resolved.kind === "error") return { kind: "error", error: resolved } as const
       return { kind: "ok", thread: resolved.thread, id: resolved.id, device: resolved.device?.id ?? null } as const
     })
-  return { list, read, locate, resolveThread }
+  /**
+   * devices.resolve's decision (design section 4.6, the resolution calls): the remote client's device resolver over the
+   * account's roster, answered as the client answers it; undefined when this core reaches no account.
+   */
+  const resolveDevice = async (device: string) =>
+    options.remote === undefined ? undefined : await options.remote.client.devices.resolve(device)
+  return { list, read, locate, resolveThread, resolveDevice }
 }

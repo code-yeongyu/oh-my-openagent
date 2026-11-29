@@ -1,5 +1,5 @@
-import { failed as fail, type Failed as Failure } from "../address/refusals"
-import { resolveTypedDevice } from "../address/device"
+import { failed as fail, type Failed as Failure } from "../errors"
+import { resolveTypedDevice } from "../address/lazy"
 import type { CommandResult } from "../../remote/index"
 import { accountState } from "../address/account"
 import { outcomeFailure, READ_UNCERTAIN } from "./outcome"

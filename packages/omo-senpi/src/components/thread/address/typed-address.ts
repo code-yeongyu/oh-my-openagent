@@ -1,6 +1,8 @@
-import { accountState, asFailure, resolve, type ResolveOk } from "../thread/address"
-import { threadToolFailure, type ThreadToolFailure } from "../thread/errors"
-import type { RemoteThreadSurface } from "../thread/remote/ports"
+import { accountState } from "./account"
+import { resolve, type ResolveOk } from "./contract"
+import { asFailure } from "./refusals"
+import { threadToolFailure, type ThreadToolFailure } from "../errors"
+import type { RemoteThreadSurface } from "../remote/ports"
 import { parseAddress } from "@oh-my-opencode/thread-address-core"
 
 /**

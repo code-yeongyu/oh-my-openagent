@@ -26,11 +26,12 @@ const noPasskeys: PasskeyAuthenticator = {
 
 const RECOVER_YOURSELF = "Run `omo sync recover` yourself in a terminal."
 const RECOVERED = "Your memory is recovered on this device and memory sync is on."
-// The same wording #14454 settled for a recovery whose switches failed: the cause, and a read-only join is not called a full recovery.
-const recoveredSyncOff = (readOnly: boolean, reason: string): string =>
-  `${readOnly ? "This device can read your recovered memory" : "Your memory is recovered on this device"}, but memory sync could not be turned on (${reason}). Run \`omo sync enable\` to turn it on.`
+// The same wording #14454 settled for a recovery whose switches failed: the cause, and the way to turn sync on.
+const recoveredSyncOff = (reason: string): string =>
+  `Your memory is recovered on this device, but memory sync could not be turned on (${reason}). Run \`omo sync enable\` to turn it on.`
+// #15423: a read-only join keeps its write hold and sync stays off; a re-run on this device finishes the rotation.
 const RECOVERED_READ_ONLY =
-  "This device can read your recovered memory, but another step is still pending before it can write. Run `omo sync recover` again later."
+  "This device joined your memory, but its recovery is not finished yet, so memory sync stays off. Run `omo sync recover` again on this device to finish it."
 
 /**
  * Checker LOW (#13337 @ e6ac0bca): recover refuses under an agent harness, CI or without a controlling terminal
@@ -65,11 +66,15 @@ export async function recover(dependencies: SyncCommandDependencies, context: Sy
       },
     })
     if (outcome.ok) {
+      if (outcome.state === "joined-read-only") {
+        dependencies.output(RECOVERED_READ_ONLY)
+        return 0
+      }
       if (outcome.sync === "off") {
-        dependencies.error(recoveredSyncOff(outcome.state !== "recovered", switchFailure))
+        dependencies.error(recoveredSyncOff(switchFailure))
         return 1
       }
-      dependencies.output(outcome.state === "recovered" ? RECOVERED : RECOVERED_READ_ONLY)
+      dependencies.output(RECOVERED)
       return 0
     }
     switch (outcome.reason) {

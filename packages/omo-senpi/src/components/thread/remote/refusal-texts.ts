@@ -1,4 +1,4 @@
-import { REFUSAL_CODES } from "../gateway/result"
+import { NOT_STEERABLE_NEXT, TURN_CONFLICT_NEXT } from "../gateway/result"
 import type { RefusalText } from "../refusal-texts"
 
 const LIST_ALL = "Call thread_list with all_scope (tool.thread_list({{ all_scope: true }}) in an eval cell)"
@@ -14,8 +14,6 @@ const PAIR_LOOP_WAIT =
 const HELD_STEER_ENDED =
   "Turn {turn} of {session} on device {device} ended while that session's open draft held the steer; it was not delivered."
 // The gateway's own steer refusals (gateway/result.ts): a relayed steer answers the same code and recovery step.
-const TURN_CONFLICT = REFUSAL_CODES.turn_conflict
-const NOT_STEERABLE = REFUSAL_CODES.not_steerable
 
 /**
  * The relay transport's refusal templates (relay.*), composed into the one registry (`refusal-texts.ts`). Each is the
@@ -92,14 +90,14 @@ export const RELAY_TEXTS = {
     next_action: ADDRESS_ANOTHER,
   },
   "relay.held_steer_ended_turn_conflict": {
-    code: TURN_CONFLICT.code,
+    code: "turn_conflict",
     message: HELD_STEER_ENDED,
-    next_action: TURN_CONFLICT.next,
+    next_action: TURN_CONFLICT_NEXT,
   },
   "relay.held_steer_ended_not_steerable": {
-    code: NOT_STEERABLE.code,
+    code: "not_steerable",
     message: HELD_STEER_ENDED,
-    next_action: NOT_STEERABLE.next,
+    next_action: NOT_STEERABLE_NEXT,
   },
   "relay.idempotency_conflict": {
     code: "idempotency_conflict",
@@ -137,19 +135,19 @@ export const RELAY_TEXTS = {
     next_action: `${LIST_ALL}, then send again.`,
   },
   "relay.steer_not_running": {
-    code: TURN_CONFLICT.code,
+    code: "turn_conflict",
     message: "{thread} on device {device} is not running, so no turn of it can be steered.",
-    next_action: TURN_CONFLICT.next,
+    next_action: TURN_CONFLICT_NEXT,
   },
   "relay.steer_refused_turn_conflict": {
-    code: TURN_CONFLICT.code,
+    code: "turn_conflict",
     message: "A steer to {session} on device {device} was refused: turn_conflict.",
-    next_action: TURN_CONFLICT.next,
+    next_action: TURN_CONFLICT_NEXT,
   },
   "relay.steer_refused_not_steerable": {
-    code: NOT_STEERABLE.code,
+    code: "not_steerable",
     message: "A steer to {session} on device {device} was refused: not_steerable.",
-    next_action: NOT_STEERABLE.next,
+    next_action: NOT_STEERABLE_NEXT,
   },
   "relay.admit_unsupported": {
     code: "unsupported",
@@ -158,9 +156,9 @@ export const RELAY_TEXTS = {
     next_action: "Update omo and senpi on that device, then retry.",
   },
   "relay.steer_turn_ended": {
-    code: TURN_CONFLICT.code,
+    code: "turn_conflict",
     message: "Turn {turn} is no longer the running turn of {session} on device {device}.",
-    next_action: TURN_CONFLICT.next,
+    next_action: TURN_CONFLICT_NEXT,
   },
   "relay.unknown_admission": {
     code: "idempotency_uncertain",
@@ -179,24 +177,24 @@ export const RELAY_TEXTS = {
     next_action: RETRY_SAME_KEY,
   },
   "relay.prompt_steer_refused_not_steerable": {
-    code: NOT_STEERABLE.code,
+    code: "not_steerable",
     message: "A steer to {session} was refused: not_steerable.",
-    next_action: NOT_STEERABLE.next,
+    next_action: NOT_STEERABLE_NEXT,
   },
   "relay.prompt_steer_refused_turn_conflict": {
-    code: TURN_CONFLICT.code,
+    code: "turn_conflict",
     message: "A steer to {session} was refused: turn_conflict.",
-    next_action: TURN_CONFLICT.next,
+    next_action: TURN_CONFLICT_NEXT,
   },
   "relay.prompt_turn_unconfirmed": {
-    code: TURN_CONFLICT.code,
+    code: "turn_conflict",
     message: "Turn {turn} of {session} cannot be confirmed on device {device}.",
-    next_action: TURN_CONFLICT.next,
+    next_action: TURN_CONFLICT_NEXT,
   },
   "relay.prompt_turn_mismatch": {
-    code: TURN_CONFLICT.code,
+    code: "turn_conflict",
     message: "Turn {turn} is not the running turn of {session} on device {device}.",
-    next_action: TURN_CONFLICT.next,
+    next_action: TURN_CONFLICT_NEXT,
   },
   "relay.prompt_wait_unreported": {
     code: "idempotency_uncertain",

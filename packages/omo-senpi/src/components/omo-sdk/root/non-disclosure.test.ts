@@ -19,6 +19,8 @@ import { createThreadSdk } from "../../thread/sdk"
 import { startFakeOwner } from "../../../../../device-service-core/test/local-api/conformance/fake-owner.ts"
 import { defaultWorld } from "../../../../../device-service-core/test/local-api/conformance/world.ts"
 import { invalidInput } from "./assemble"
+import { RUNTIME_FILE_MISMATCH, RUNTIME_FILE_UNAVAILABLE, type ThreadsRuntime } from "./thread-runtime-file"
+import { threadsNamespace } from "./threads"
 import { boundaryRefusals } from "./authority"
 
 // Security design 6, for the whole root (P1b's share): fake ports hold one canary per asset of 2.1; every call of the
@@ -186,6 +188,7 @@ const PORT_NAMES = {
   store: true,
   remote: true,
   now: true,
+  onUnexpected: true,
   deviceServiceStatus: true,
   signInProcess: true,
   remoteTimers: true,
@@ -287,6 +290,8 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
     store: fault ? faultingStore() : createGatewayStore({ agentDir: home }),
     remote: fault ? (fakeRemote(true) as RemoteThreadSurface) : listingRemote(),
     now: () => 1_764_000_000_000,
+    // The owner's own local sink (security ruling B8): what reaches it is not an answer, so the scan only needs it quiet.
+    onUnexpected: () => undefined,
     // devices.list's clock: real deadlines, so a device service that never answers still settles.
     remoteTimers: {
       after: (ms: number, fn: () => void) => {
@@ -499,6 +504,12 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     port: "ports.session",
     scanned: true,
   },
+  "devices.resolve": {
+    kinds: { script: ["not_found"], person: ["not_found"], session: ["not_found"] },
+    scanned: false,
+    owner: "T1a",
+    reason: "the scan's fake roster holds no device with the sample id",
+  },
   "threads.close": {
     kinds: { script: ["caller_context_missing", "not_found"], person: ["caller_context_missing", "not_found"] },
     scanned: false,
@@ -531,7 +542,7 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
   },
   "threads.list": { kinds: { script: ["not_implemented", "ok"], person: ["not_implemented", "ok"] }, scanned: true },
   "threads.locate": {
-    kinds: { script: ["not_found"], person: ["not_found"] },
+    kinds: { script: ["not_found"], person: ["not_found"], session: ["not_found"] },
     scanned: false,
     owner: "T1a",
     reason: NO_THREAD,
@@ -550,6 +561,12 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
   },
   "threads.rename": {
     kinds: { script: ["invalid_arguments", "not_found"], person: ["invalid_arguments", "not_found"] },
+    scanned: false,
+    owner: "T1a",
+    reason: NO_THREAD,
+  },
+  "threads.resolve": {
+    kinds: { script: ["not_found"], person: ["not_found"], session: ["not_found"] },
     scanned: false,
     owner: "T1a",
     reason: NO_THREAD,
@@ -582,8 +599,8 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.setModel",
       "threads.rename",
       "threads.extensions.call",
-      "devices.resolve",
       "devices.rename",
+      "devices.resolve",
     ],
     person: [
       "threads.resolve",
@@ -596,12 +613,12 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.setModel",
       "threads.rename",
       "threads.extensions.call",
-      "devices.resolve",
       "devices.rename",
+      "devices.resolve",
     ],
     // A session's resolution calls name the address or device the session itself sent in their refusal (security design 4.6).
     // The rename answers the device it renamed, whose id is the caller's own input.
-    session: ["threads.resolve", "threads.locate", "devices.resolve", "devices.rename"],
+    session: ["threads.resolve", "threads.locate", "devices.rename", "devices.resolve"],
   },
   fault: {},
 }
@@ -819,6 +836,107 @@ describe("the non-disclosure scan over the whole root", () => {
         expect([...new Set(echoed.map((entry): string => entry.key))]).toEqual([
           ...(EXPECTED_B8_ECHO[fault ? "fault" : "ok"][principal?.kind ?? "script"] ?? []),
         ])
+      })
+
+  // Security review 6075906719 and the design lane's ask: the guarantee for the thread runtime file is the scan's, not one
+  // test's. A load that throws (its text holding canaries and a path) and a file that loads from another build (a stamp
+  // and an export carrying canaries) are driven through every call, for every principal; nothing of either reaches an
+  // answer, the console or a file. Script and person reach the loader and every thread call answers the typed reason;
+  // the other principals never reach it.
+  const LOADER_FAULTS: Readonly<
+    Record<string, { readonly reason: string; readonly load: () => Promise<ThreadsRuntime> }>
+  > = {
+    "a load that throws": {
+      reason: RUNTIME_FILE_UNAVAILABLE,
+      load: () =>
+        Promise.reject(new Error(`cannot open /home/${CANARIES.privateKey}/threads.js: ${CANARIES.accessToken}`)),
+    },
+    "a file from another build": {
+      reason: RUNTIME_FILE_MISMATCH,
+      load: async () =>
+        ({
+          RUNTIME_STAMP: CANARIES.socketSecret,
+          createThreadCore: () => {
+            throw new Error(CANARIES.refreshToken)
+          },
+          fail: () => CANARIES.oauthToken,
+          threadToolParamSchemas: { [CANARIES.providerKey]: {} },
+        }) as unknown as ThreadsRuntime,
+    },
+  }
+  const THREAD_CALLS = (Object.keys(ROOT_CALLS) as RootCallKey[]).filter(
+    (key) => key.startsWith("threads.") || key === "daemon.warm",
+  )
+  // The thread calls a principal's threads namespace serves: a script and a person all of them, a session its resolution
+  // calls (security design 4.6), the connector and the service none.
+  const servedThreadCalls = (principal: OmoPrincipal): RootCallKey[] =>
+    THREAD_CALLS.filter((key) =>
+      Object.hasOwn(
+        threadsNamespace({ agentDir: "/", cwd: "/", uid: 0, user: "scan", env: {}, principal }).members,
+        key,
+      ),
+    )
+
+  for (const [fault, { reason, load }] of Object.entries(LOADER_FAULTS))
+    for (const principal of PRINCIPALS)
+      test(`#given ${principal?.kind ?? "the default script"} root and ${fault} #when every call of the root runs #then no canary of the loader or the file reaches an answer, the console or a file, and a thread call answers ${reason}`, async () => {
+        const home = mkdtempSync(join(tmpdir(), "non-disclosure-runtime-file-"))
+        directories.push(home)
+        const logged: unknown[] = []
+        const restore = (["log", "info", "warn", "error", "debug"] as const).map((level) => {
+          const original = console[level]
+          console[level] = (...args: unknown[]) => void logged.push(args)
+          return () => void (console[level] = original)
+        })
+        const captured: Captured[] = []
+        let loads = 0
+        const options = {
+          env: { OMO_SERVICE_API_URL: "https://accounts.example.test", HOME: home, OMO_CODING_AGENT_DIR: home },
+          cwd: home,
+          home,
+          agentDir: home,
+          ...(principal === undefined ? {} : { principal }),
+          ports: scanPorts(false, home),
+        }
+        try {
+          const root = assembleOmoSdk(options, {
+            loadThreadsRuntime: () => {
+              loads += 1
+              return load()
+            },
+          })
+          for (const key of Object.keys(ROOT_CALLS) as RootCallKey[])
+            await drive(
+              key,
+              key.split(".").reduce<unknown>((node, part) => Reflect.get(Object(node), part), root),
+              captured,
+            )
+          await root.dispose()
+        } finally {
+          for (const undo of restore) undo()
+        }
+        const written = filesUnder(home)
+          .filter((path) => !isStoreFile(path))
+          .map((path) => ({ path, text: readFileSync(path, "latin1") }))
+        expect({
+          answers: canariesIn(captured),
+          console: canariesIn(logged),
+          files: canariesIn(written),
+        }).toEqual({ answers: [], console: [], files: [] })
+        const served = servedThreadCalls(principal ?? { kind: "script", uid: 0 })
+        const reaches = served.length > 0
+        const answered = THREAD_CALLS.filter((key) =>
+          captured.some(
+            (entry) =>
+              entry.key === key &&
+              Bun.deepEquals((entry.answer as { readonly error?: { readonly details?: unknown } }).error?.details, {
+                reason,
+                file: "threads",
+              }),
+          ),
+        )
+        // The calls the threads namespace serves load the file; every other thread call answers before any loader.
+        expect({ reaches: loads > 0, answered }).toEqual({ reaches, answered: served })
       })
 })
 

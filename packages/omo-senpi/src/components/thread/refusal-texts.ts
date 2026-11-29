@@ -16,7 +16,9 @@ export type RefusalText = {
   readonly next_action: string
 }
 
-export const REFUSAL_TEXTS = { ...CONTROL_TEXTS, ...ADDRESS_TEXTS, ...RELAY_TEXTS } as const
+// A pure call, not a spread literal: the bundler may drop it (and the three tables) from a bundle whose code never renders
+// a refusal, as the SDK root (slice P1c, #15031), which reaches this module only through import statements.
+export const REFUSAL_TEXTS = /* @__PURE__ */ Object.assign({}, CONTROL_TEXTS, ADDRESS_TEXTS, RELAY_TEXTS)
 export type RefusalId = keyof typeof REFUSAL_TEXTS
 
 /** What a repeat answers for a refusal no template produced (an engine's own message): fixed text for its code. */
