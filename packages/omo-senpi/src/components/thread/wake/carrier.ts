@@ -1,5 +1,3 @@
-import { statSync } from "node:fs"
-
 import { WAKE_LEASE_MS } from "../gateway/constants"
 import type { IntakeAdmission } from "../gateway/intake-admission"
 import type { GatewayStore } from "../gateway/store"
@@ -8,7 +6,7 @@ import type { CarrierHostConnection } from "./carrier-connection"
 import { settleClosedIntake } from "./closed-intake"
 import { readEngineState, type EngineView } from "./engine-state"
 import { WAKE_MEMORY_FLOOR_BYTES } from "./memory-headroom"
-import { waitBlocksDelivery } from "../gateway/session-wait-types"
+import { heldSinceLastProbe, sessionFileSize as fileSize } from "./held-session"
 import { resolveWakeTarget, type WakeSessionKind } from "./session-target"
 import { ledgerDevice } from "../delivery-ledger"
 
@@ -86,6 +84,8 @@ export type CarrierOptions = {
   readonly memoryFloor?: () => number
   readonly schedule: (run: () => void, ms: number) => () => void
   readonly onEvent?: (event: CarrierEvent) => void
+  /** A wake, takeover or look the carrier tends by itself threw; the row stays and the next sweep tries it again. */
+  readonly onError?: (error: unknown) => void
 }
 
 export type Carrier = {
@@ -124,14 +124,6 @@ function busyList(frame: RpcObject): readonly string[] {
   return Array.isArray(busy) ? busy.map(String) : []
 }
 
-function fileSize(path: string): number {
-  try {
-    return statSync(path).size
-  } catch {
-    return -1
-  }
-}
-
 /**
  * The carrier of woken sessions in one engine process (#13037 A3.1.3-A3.1.8, A3.2). Each carried session has its own kept
  * connection, the session's only attachment from this process. It lifts the opening gate and sends the engine's `wake`;
@@ -145,6 +137,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
   const carried = new Map<string, Carried>()
   const chains = new Map<string, Promise<unknown>>()
   const emit = options.onEvent ?? (() => undefined)
+  const report = (error: unknown): void => options.onError?.(error)
   let stopped = false
   let cancelTimer: (() => void) | undefined
 
@@ -298,8 +291,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
 
   const carry = (durableId: string, connection: CarrierHostConnection, sessionId: string, generation: number) => {
     const off = connection.onEvent((frame) => {
-      if (frame.type === "session_lifecycle" && frame.sessionId === sessionId)
-        void evaluate(durableId).catch(() => undefined)
+      if (frame.type === "session_lifecycle" && frame.sessionId === sessionId) void evaluate(durableId).catch(report)
     })
     const entry: Carried = { durableId, connection, sessionId, generation, off }
     carried.set(durableId, entry)
@@ -360,8 +352,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
     if (target.kind === "gone" || target.kind === "ambiguous") return target
     if (target.session_kind !== "interactive") return { kind: "not_wakeable", session_kind: target.session_kind }
     const wait = await store.sessionWait.read({ durable_id: durableId })
-    if (wait?.wait === "held" && waitBlocksDelivery(wait) && wait.file_size === fileSize(target.session_path))
-      return { kind: "held" }
+    if (heldSinceLastProbe(wait, target.session_path)) return { kind: "held" }
     const allowance = await openAllowance(durableId, target)
     if (allowance !== "open") {
       if (allowance === "nothing_queued") {
@@ -413,10 +404,11 @@ export function createCarrier(options: CarrierOptions): Carrier {
       return { kind: "held" }
     }
     if (opened.view.waitingForPerson) {
+      // #15279: the person's wait it declined for, so a sender's answer can name what its delivery waits behind.
       await store.sessionWait.write({
         durable_id: durableId,
         wait: "waiting",
-        hold_kinds: [],
+        hold_kinds: opened.view.personWaitKinds,
         file_size: fileSize(target.session_path),
       })
       await releaseOwn(entry)
@@ -502,16 +494,16 @@ export function createCarrier(options: CarrierOptions): Carrier {
     const rows = await store.woken.list()
     for (const row of rows) {
       if (carried.has(row.durable_id)) {
-        await evaluate(row.durable_id).catch(() => undefined)
+        await evaluate(row.durable_id).catch(report)
         continue
       }
       if (row.state === "requested") {
         if (row.next_attempt_at === null || row.next_attempt_at <= now)
-          await serial(row.durable_id, () => wakeNow(row.durable_id)).catch(() => undefined)
+          await serial(row.durable_id, () => wakeNow(row.durable_id)).catch(report)
         continue
       }
       if (row.lease_expires_at !== null && row.lease_expires_at <= now)
-        await serial(row.durable_id, () => takeOver(row.durable_id)).catch(() => undefined)
+        await serial(row.durable_id, () => takeOver(row.durable_id)).catch(report)
     }
     return rows.length > 0 || carried.size > 0
   }
@@ -528,7 +520,10 @@ export function createCarrier(options: CarrierOptions): Carrier {
             if (hasWork) arm()
           },
           // A sweep that threw still had work to tend: the timer stays armed for the next tick (A3.1.4).
-          () => arm(),
+          (error: unknown) => {
+            report(error)
+            arm()
+          },
         )
       },
       Math.min(CARRIER_RENEW_MS, WAKE_LEASE_MS / 3),
@@ -546,9 +541,9 @@ export function createCarrier(options: CarrierOptions): Carrier {
           .then((hasWork) => {
             if (hasWork) arm()
           })
-          .catch(() => undefined)
+          .catch(report)
     })
-    .catch(() => undefined)
+    .catch(report)
 
   return {
     wake: (durableId) =>

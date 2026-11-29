@@ -4,7 +4,9 @@ import type { RemoteThreadSurface } from "../../thread/remote/ports"
 import type { ThreadCore } from "../../thread/sdk-core"
 import type { ThreadHost } from "../../thread/tools/ports"
 import type { Endpoint, OmoFailure, OmoPrincipal, RootCallKey } from "../contract"
+import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type * as result from "../contract/results/threads"
+import { ROOT_DISPOSED } from "./assemble"
 import { extensionFailure } from "./extension-codes"
 import type { Members, NamespaceServing } from "./members"
 import { notImplemented } from "./not-implemented"
@@ -68,19 +70,41 @@ const EXTENSION_UNEXPECTED: OmoFailure = {
   },
 }
 
+// Thrown by the core accessor once dispose() began; every member answers it as ROOT_DISPOSED, so no catch below
+// may turn it into its own answer.
+const CORE_NOT_CREATED = new Error("root_disposed")
+
 async function settledExtension<T>(run: () => Promise<T>): Promise<T | undefined> {
   try {
     return await run()
-  } catch {
+  } catch (error) {
+    if (error === CORE_NOT_CREATED) throw error
     return undefined
   }
 }
 
-const LIST = ["all_scope", "state"]
+const LIST = ["all_scope", "state", "children_of"]
 const READ = ["thread", "max_bytes", "cursor", "all_scope"]
 const SEND = ["thread", "message", "delivery", "expected_turn_id", "all_scope", "idempotency_key", "collapse_key"]
 // The thread core and its contracts are imported on the first thread call, not when the entry loads (design lane ruling on
 // the runtime's cold import): a script that only signs in never evaluates them.
+/** The members only the compatibility facades reach: the thread facade's release and ledger controls. */
+export type FacadeControls = {
+  readonly releaseLocated: ThreadCore["releaseRow"]
+  readonly handOver: ThreadCore["handOver"]
+  readonly setMetadata: ThreadCore["setMetadata"]
+}
+
+// A principal the thread core does not serve has no session controls; the facade, always the script, never sees this.
+const NO_SESSION_CONTROL = {
+  kind: "error",
+  error: {
+    code: "caller_context_missing",
+    message: "Only a script or a person controls threads through the omo SDK.",
+    next_action: "Call this from a script or the person's own session.",
+  },
+} as const
+
 const createFields = async (): Promise<readonly string[]> =>
   Object.keys((await import("../../thread/contracts")).threadToolParamSchemas.thread_create.properties)
 
@@ -106,14 +130,24 @@ export function threadsNamespace(options: {
   readonly ports?: ThreadPorts
   /** The public root refuses a module URL that is not an absolute file URL before any effect; the shipped facade does not. */
   readonly checkModuleUrl?: boolean
-}): NamespaceServing & { readonly releaseLocated: ThreadCore["releaseRow"] } {
+}): NamespaceServing & FacadeControls {
   // Only a script or a person reaches the thread core through the root; every allowed cell of another principal is
   // slice T2's or X1b's (design lane ruling), and the refused cells are answered before this at the root's boundary.
   if (options.principal.kind !== "script" && options.principal.kind !== "person")
-    return { members: {}, releaseLocated: async () => ({ success: false, error: "sender_not_allowed" }) }
+    return {
+      members: {},
+      releaseLocated: async () => ({ success: false, error: "sender_not_allowed" }),
+      handOver: async () => NO_SESSION_CONTROL,
+      setMetadata: async () => NO_SESSION_CONTROL,
+    }
+  // The core is created only while the namespace is open: the pending creation is assigned before any await, so a
+  // dispose() that begins later awaits it and disposes what it built, and a call that arrives after dispose() builds
+  // nothing (review comment 7202063494).
+  let disposed = false
   let core: Promise<ThreadCore> | undefined
-  const thread = (): Promise<ThreadCore> =>
-    (core ??= import("../../thread/sdk-core").then(({ createThreadCore }) =>
+  const thread = (): Promise<ThreadCore> => {
+    if (disposed && core === undefined) return Promise.reject(CORE_NOT_CREATED)
+    return (core ??= import("../../thread/sdk-core").then(({ createThreadCore }) =>
       createThreadCore({
         agentDir: options.agentDir,
         cwd: options.cwd,
@@ -124,6 +158,7 @@ export function threadsNamespace(options: {
         ...options.ports,
       }),
     ))
+  }
   const members: Members = {
     "threads.list": async (input = {}) =>
       (await unbuilt("threads.list", input, LIST)) ??
@@ -208,22 +243,54 @@ export function threadsNamespace(options: {
       try {
         return { kind: "ok", value: await (await thread()).warm() }
       } catch (error) {
-        // The warm's own transport error, as `omo daemon run` prints it today; slice C1a words it as the daemon core's.
-        const message = error instanceof Error ? error.message : String(error)
-        return { kind: "error", error: { code: "internal_error", message, next_action: "Run omo daemon run again." } }
+        if (error === CORE_NOT_CREATED) throw error
+        // A refused warm (the host's identity or key record) answers fixed text: the exception names local paths and
+        // modes, which never reach the caller (review of #14983 at 699c480398, LOW 2; LEAD ruling).
+        return {
+          kind: "error",
+          error: {
+            code: "host_unavailable",
+            message: "The daemon's host refused the warm request.",
+            next_action: OMO_CODE_REGISTRY.host_unavailable.next_action,
+          },
+        }
       }
     },
   }
+  // A member that reaches for the core after dispose() began answers the disposed refusal instead of building one.
+  const open = Object.fromEntries(
+    Object.entries(members).map(([key, member]) => [
+      key,
+      async (...args: unknown[]) => {
+        try {
+          return await (member as (...a: unknown[]) => Promise<unknown>)(...args)
+        } catch (error) {
+          if (error === CORE_NOT_CREATED) return { kind: "error", error: ROOT_DISPOSED }
+          throw error
+        }
+      },
+    ]),
+  ) as Members
   // The caller's remote sessions and store are the root's to release even when no thread call ever built the core.
   const disposePorts = async (): Promise<void> => {
     await options.ports?.remote?.sessions.close?.().catch(() => undefined)
     await options.ports?.store?.dispose()
   }
   return {
-    members,
+    members: open,
     // The thread facade's release (design lane ruling on threads.release): the row its caller located, released where
     // that row is served, with no second lookup. Reachable only through the internal assembly, never the public root.
     releaseLocated: async (located, request) => (await thread()).releaseRow(located, request),
-    dispose: async () => (core === undefined ? disposePorts() : (await core).dispose()),
+    // The thread facade's ledger controls (#15221 row 25): a hand-over and a metadata write the script SDK keeps, reached
+    // through the internal assembly like the release above and not a public root call.
+    handOver: async (request) => (await thread()).handOver(request),
+    setMetadata: async (request) => (await thread()).setMetadata(request),
+    dispose: async () => {
+      disposed = true
+      // A core that never built owns nothing: the caller's ports are released here (review of 699c480398, LOW 3).
+      const built = core === undefined ? undefined : await core.catch(() => undefined)
+      if (built === undefined) return disposePorts()
+      await built.dispose()
+    },
   }
 }

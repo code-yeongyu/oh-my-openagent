@@ -6,7 +6,7 @@
 // (and other heavy slash commands) the parent agent fires many child tasks
 // and calls `background_output` for each, so even one hung fetch wedges the
 // whole command.
-export const DEFAULT_BACKGROUND_OUTPUT_FETCH_TIMEOUT_MS = 5_000
+const DEFAULT_BACKGROUND_OUTPUT_FETCH_TIMEOUT_MS = 5_000
 
 let backgroundOutputFetchTimeoutMsForTesting: number | undefined
 
@@ -18,7 +18,7 @@ export function getBackgroundOutputFetchTimeoutMs(): number {
   return backgroundOutputFetchTimeoutMsForTesting ?? DEFAULT_BACKGROUND_OUTPUT_FETCH_TIMEOUT_MS
 }
 
-export class BackgroundOutputFetchTimeoutError extends Error {
+class BackgroundOutputFetchTimeoutError extends Error {
   constructor(timeoutMs: number) {
     super(`[background-output] session.messages timed out after ${timeoutMs}ms`)
     this.name = "BackgroundOutputFetchTimeoutError"

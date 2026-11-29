@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { tmpdir } from "node:os"
+import { join } from "node:path"
 import type { Credentials } from "@oh-my-opencode/account-core"
 import { createOmoSdk, type OmoResult, type OmoSdkPorts } from "."
 
@@ -34,7 +35,13 @@ function sdkWithRecording() {
       throw new Error("not reached")
     },
   }
-  const sdk = createOmoSdk({ env: { OMO_SERVICE_API_URL: "https://accounts.example.test" }, cwd: tmpdir(), ports })
+  // The env names a home of its own (#15214): the root never resolves this process's home for its device service.
+  const home = join(tmpdir(), "omo-sdk-surface-home")
+  const sdk = createOmoSdk({
+    env: { OMO_SERVICE_API_URL: "https://accounts.example.test", HOME: home, USERPROFILE: home },
+    cwd: tmpdir(),
+    ports,
+  })
   return { sdk, requests, signIns }
 }
 

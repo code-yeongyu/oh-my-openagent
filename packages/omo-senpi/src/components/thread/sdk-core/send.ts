@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto"
 import { resolveAddress } from "../address"
 import { toThreadAddressEntries } from "../address-book"
 import { DEFAULT_THREAD_DELIVERY, type ThreadSendResult } from "../contracts"
+import { inSendResultOrder } from "../contracts/send-result-order"
 import type { DeliveryTarget } from "../gateway/transport"
 import type { GatewayDeliveryMode, GatewayDeliverySuccess } from "../gateway/types"
 import { hostView, sendAddressBook } from "../tools/internals"
@@ -110,10 +111,10 @@ export function createSend(context: ThreadCoreContext) {
       })
       if (sent.kind !== "ok") return sent
       const { thread_id, ...facts } = sent
-      return {
+      return inSendResultOrder({
         ...facts,
         thread: thread_id,
         link: sentThreadLink(thread_id, routedWith, target),
-      } as Extract<CoreSendResult, { readonly kind: "ok" }>
+      }) as Extract<CoreSendResult, { readonly kind: "ok" }>
     })
 }
