@@ -19,7 +19,6 @@ export const FIDELITY_FIELDS = Object.freeze([
   "identifier classes",
   "fallback",
 ])
-export const FIDELITY_ANSWERED_BY = Object.freeze(["user", "default", "request", "pending"])
 const LOCKED_ANSWERED_BY = new Set(["user", "default", "request"])
 
 export const FIDELITY_INCOMPLETE = "fidelity_interview_incomplete"
