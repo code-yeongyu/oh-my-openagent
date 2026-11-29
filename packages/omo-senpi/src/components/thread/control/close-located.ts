@@ -1,6 +1,6 @@
 import type { ThreadCloseInput, ThreadToolResult } from "../contracts"
 import { retireThread } from "../retired"
-import { retirementHere } from "../wake/session-target"
+import { retirementHere } from "../retirement-here"
 import type { LocatedControl } from "./locate"
 import { closeOptions, closeThread } from "./operations"
 import { controlIdentity } from "./port"
