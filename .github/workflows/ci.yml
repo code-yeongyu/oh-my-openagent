@@ -958,11 +958,6 @@ jobs:
         if: needs.ci-mode.outputs.run_heavy == 'true'
         run: bun run lint
 
-      # Keep this check until dev requires the standalone Lint ratchet status.
-      - name: Lint ratchet
-        if: needs.ci-mode.outputs.run_heavy == 'true'
-        run: bun run lint:ratchet
-
       # Raw TLS client guard over the whole shipped tree, as its own step with an exit code (#15162).
       - name: Raw TLS client guard
         if: needs.ci-mode.outputs.run_heavy == 'true'
