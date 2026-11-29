@@ -23,6 +23,7 @@ import { invalidInput } from "./assemble"
 import { RUNTIME_FILE_MISMATCH, RUNTIME_FILE_UNAVAILABLE, type ThreadsRuntime } from "./thread-runtime-file"
 import { threadsNamespace } from "./threads"
 import { boundaryRefusals } from "./authority"
+import type { ConfigRuntime } from "./config-runtime-file"
 
 // Security design 6, for the whole root (P1b's share): fake ports hold one canary per asset of 2.1; every call of the
 // root type runs through its ok path or its answer as built, a refusal for each refused principal kind and one injected
@@ -869,7 +870,7 @@ describe("the non-disclosure scan over the whole root", () => {
   // test's. A load that throws (its text holding canaries and a path) and a file that loads from another build (a stamp
   // and an export carrying canaries) are driven through every call, for every principal; nothing of either reaches an
   // answer, the console or a file. Script and person reach the loader and every thread call answers the typed reason;
-  // the other principals never reach it.
+  // the other principals never reach it. The config runtime file is driven with the same two faults.
   const LOADER_FAULTS: Readonly<
     Record<string, { readonly reason: string; readonly load: () => Promise<ThreadsRuntime> }>
   > = {
@@ -891,6 +892,7 @@ describe("the non-disclosure scan over the whole root", () => {
         }) as unknown as ThreadsRuntime,
     },
   }
+  const CONFIG_CALLS = (Object.keys(ROOT_CALLS) as RootCallKey[]).filter((key) => key.startsWith("config."))
   const THREAD_CALLS = (Object.keys(ROOT_CALLS) as RootCallKey[]).filter(
     (key) => key.startsWith("threads.") || key === "daemon.warm",
   )
@@ -921,6 +923,7 @@ describe("the non-disclosure scan over the whole root", () => {
         })
         const captured: Captured[] = []
         let loads = 0
+        let configLoads = 0
         const options = {
           env: { OMO_SERVICE_API_URL: "https://accounts.example.test", HOME: home, OMO_CODING_AGENT_DIR: home },
           cwd: home,
@@ -934,6 +937,10 @@ describe("the non-disclosure scan over the whole root", () => {
             loadThreadsRuntime: () => {
               loads += 1
               return load()
+            },
+            loadConfigRuntime: () => {
+              configLoads += 1
+              return load() as unknown as Promise<ConfigRuntime>
             },
           })
           for (const key of Object.keys(ROOT_CALLS) as RootCallKey[])
@@ -967,6 +974,21 @@ describe("the non-disclosure scan over the whole root", () => {
         )
         // The calls the threads namespace serves load the file; every other thread call answers before any loader.
         expect({ reaches: loads > 0, answered }).toEqual({ reaches, answered: reaches ? SERVED_THREAD_CALLS : [] })
+        // The config runtime file is the same boundary: a config call that loads it answers the typed reason, file "config".
+        const configAnswered = CONFIG_CALLS.filter((key) =>
+          captured.some(
+            (entry) =>
+              entry.key === key &&
+              Bun.deepEquals((entry.answer as { readonly error?: { readonly details?: unknown } }).error?.details, {
+                reason,
+                file: "config",
+              }),
+          ),
+        )
+        expect({ configReaches: configLoads > 0, configAnswered }).toEqual({
+          configReaches: configAnswered.length > 0,
+          configAnswered,
+        })
       })
 })
 
