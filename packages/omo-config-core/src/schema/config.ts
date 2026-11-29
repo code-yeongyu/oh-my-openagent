@@ -32,12 +32,6 @@ export const OmoOpenCodeHarnessConfigSchema = z.record(z.string(), z.unknown())
 export const OmoDisabledSkillsSchema = z.array(z.string())
 
 /**
- * The only skills a run lists, whatever omo or another extension contributes (#15613). Every layer that sets it
- * narrows the list (their intersection); `disabled_skills` still removes names from it.
- */
-export const OmoEnabledSkillsSchema = z.array(z.string())
-
-/**
  * Models no category, agent, model profile or task pin may run. An entry is `provider/model` or a
  * bare model id (any provider), `*` matches any run of characters, case-insensitively. Like
  * `disabled_skills`, every layer's list is unioned (`collectExcludedModels`).
@@ -65,7 +59,6 @@ export const OmoTypedHarnessConfigSchema = z
     side_panel: OmoSidePanelSettingsLayerSchema.optional(),
     computer: OmoComputerSettingsLayerSchema.optional(),
     disabled_skills: OmoDisabledSkillsSchema.optional(),
-    enabled_skills: OmoEnabledSkillsSchema.optional(),
     keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional(),
   })
@@ -92,7 +85,6 @@ export const OmoConfigProfileSchema = z
     side_panel: OmoSidePanelSettingsLayerSchema.optional(),
     computer: OmoComputerSettingsLayerSchema.optional(),
     disabled_skills: OmoDisabledSkillsSchema.optional(),
-    enabled_skills: OmoEnabledSkillsSchema.optional(),
     keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional(),
     "[opencode]": OmoOpenCodeHarnessConfigSchema.optional(),
@@ -124,7 +116,6 @@ export const OmoConfigSchema = z
     side_panel: OmoSidePanelSettingsSchema.optional(),
     computer: OmoComputerSettingsSchema.optional(),
     disabled_skills: OmoDisabledSkillsSchema.optional(),
-    enabled_skills: OmoEnabledSkillsSchema.optional(),
     keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional(),
     "[opencode]": OmoOpenCodeHarnessConfigSchema.optional(),
@@ -159,7 +150,6 @@ export const OmoConfigLayerSchema = z
     side_panel: OmoSidePanelSettingsLayerSchema.optional(),
     computer: OmoComputerSettingsLayerSchema.optional(),
     disabled_skills: OmoDisabledSkillsSchema.optional(),
-    enabled_skills: OmoEnabledSkillsSchema.optional(),
     keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional(),
     "[opencode]": OmoOpenCodeHarnessConfigSchema.optional(),
