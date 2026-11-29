@@ -7,7 +7,7 @@
 
 import { afterAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -69,7 +69,9 @@ describe.each(["hoisted", "nested"] as const)("oh-my-openagent wrapper installed
       expect(runBin(wrapperRoot, bin)).toEqual({
         invocation: bin,
         distribution: "oh-my-openagent",
-        packageRoot: `${payloadRoot}/`,
+        // Node resolves the payload through real paths, so on macOS (tmpdir under the /var -> /private/var symlink)
+        // the root it reports is the resolved one (#15469).
+        packageRoot: realpathSync(payloadRoot),
         args: ["--version"],
       })
     },

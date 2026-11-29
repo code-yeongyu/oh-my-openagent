@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.87] - 2026-11-29
+
+On macOS, privacy prompts you already answered for the device service are no longer asked again after a device-service update or rollback, and delegated session commands reach an engine that enforces session attachment: omo now installs device service 0.1.54. ([#15404](https://github.com/code-yeongyu/oh-my-openagent/pull/15404))
+
+### Fixed
+
+- No user-visible change: formatting of the memory store's git launcher, which kept the repository's format check red (#15479 follow-up). ([#15484](https://github.com/code-yeongyu/oh-my-openagent/pull/15484))
+- The memory store is now owner-only whatever the process umask: new notes, the repository's git files and objects, and its hooks are no longer readable by other users, and a store an older version left readable is repaired the next time it opens (#15472). ([#15479](https://github.com/code-yeongyu/oh-my-openagent/pull/15479))
+- Task children on the task host keep opening when omo's agent dir is not the engine's own, as with a plain senpi running the omo plugin and `OMO_CODING_AGENT_DIR` set. Every dial to a task host now proves it under the agent dir it was launched in, where it writes its key record. senpi 2026.11.28 refuses a host it cannot prove, so without this the host's warm-up and those children failed to open. ([#15451](https://github.com/code-yeongyu/oh-my-openagent/pull/15451))
+- The memory repository now stays small on its own. Maintenance folds sync transfer packs once a repository holds 16 of them instead of waiting for 64, expires old reflog entries, and removes unreachable objects after a grace period. It also runs for memory identities no session on the machine is using. A maintenance pass that is stopped no longer leaves a half-written duplicate pack behind, and the memory push log keeps only its newest lines (#15418, #15419, #15420, #15421, #15429). ([#15433](https://github.com/code-yeongyu/oh-my-openagent/pull/15433))
+- A long-lived memory repository's `.git` no longer grows without bound. Each sync round leaves a transfer pack behind, and nothing ever merged them, so two hosts reached about 29 GiB in 780 packs for a 112 MiB tree. The memory maintenance pass now folds the packs into one once a repository holds 64 or more, under the same lock and timeout as before, and existing bloated repositories shrink on their first pass. `/memory doctor` now shows the repository's pack count (#15139). ([#15427](https://github.com/code-yeongyu/oh-my-openagent/pull/15427))
+- The OpenCode update check now recognizes its install when the package manager places `oh-my-opencode` inside `oh-my-openagent`'s own `node_modules`, so "restart to apply" still installs the new version in that layout. ([#15410](https://github.com/code-yeongyu/oh-my-openagent/pull/15410))
+
+### Changed
+
+- omo now runs on senpi 2026.11.28-2 (from 2026.11.23); the bundled plugin and the service-auth table are regenerated for it. What changes through the engine:
+  - A terminal that speaks OSC 7577 learns each session's resume command, so a restored terminal can reopen the session it was showing. omo's compiled entry loads that hand-off first, ahead of every other module.
+  - A message another session sends while the previous message's turn is still starting joins that turn, so messages sent together arrive in one turn, in order.
+  - A peer message stopped by the per-session turn cap is answered as held, and Resume continues a capped session. A resumed session shows the model every held message in the order it arrived, and a paused session holds at most 64 of them.
+  - Two starts of the same session at once no longer both write to it: one is admitted, and the other is refused or offered take-over.
+  - On macOS, a find or grep started from the home folder no longer reads Desktop, Documents, Downloads or the other privacy-protected folders, so it no longer raises macOS privacy prompts.
+  - Settings that name an executable or a command line are honoured only from global settings or a trusted project, and they stay ignored after a reload.
+  - A long session on a shared engine host uses less memory: a compacted session no longer keeps its old bookkeeping records in memory, and restoring tools after an extension reload no longer rereads the whole session file.
+  - The todo widget no longer shows an item as in progress while the session is idle.
+  - A question reattached after a reload shows its prompt again.
+  - On a shared session host, telemetry is decided per caller, and a decline by any caller removes the attribution headers.
+  - JavaScript eval cells run `using` blocks, TypeScript cells and scoped cleanup. ([#15451](https://github.com/code-yeongyu/oh-my-openagent/pull/15451))
+- `omo` now reaches the senpi engine only through its published package exports, never through files inside the engine's install, so a future engine release that stops shipping those files keeps working. A launch whose engine install is incomplete still gets the same reinstall hint. ([#15451](https://github.com/code-yeongyu/oh-my-openagent/pull/15451))
+- A stream event that the engine cannot serialize no longer crashes an `omo --mode rpc` session silently. The client receives a failed `prompt` response with `errorCode: "invalid_stream_event"` and the cause, and the session exits with code 1. omo's earlier install-time patch of the engine never reached the bundled engine that omo actually launches. ([#15451](https://github.com/code-yeongyu/oh-my-openagent/pull/15451))
+- `oh-my-openagent` is now a small wrapper package that depends on the exact same version of `oh-my-opencode` and runs it, instead of a second full copy of it. Installing or updating `oh-my-openagent` downloads the program once, and the `oh-my-openagent-<platform>` packages get no new versions. Commands, plugin entries (`"oh-my-openagent"` in `opencode.json` and `tui.json`) and `bunx oh-my-openagent ...` keep working unchanged. With a Bun global install, `oh-my-opencode` now appears beside `oh-my-openagent`; it belongs to the wrapper, and `omo doctor` no longer reports it as a separate leftover install. ([#15410](https://github.com/code-yeongyu/oh-my-openagent/pull/15410))
+- The `oh-my-openagent` / `oh-my-opencode` npm packages are 12 MB smaller (55.8 MB to 43.8 MB unpacked, 5,976 to 4,357 files): they ship one copy of the bundled skills and no test files. ([#15403](https://github.com/code-yeongyu/oh-my-openagent/pull/15403))
+- Releases move the get.omo.dev installer channel as soon as omo-ai is ready, instead of waiting for npm to finish processing the large wrapper packages (up to ~55 minutes on slow releases). ([#15403](https://github.com/code-yeongyu/oh-my-openagent/pull/15403))
+
 ## [5.1.86] - 2026-11-28
 
 ### Fixed
