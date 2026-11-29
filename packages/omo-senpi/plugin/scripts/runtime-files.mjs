@@ -29,12 +29,16 @@ export const SDK_RUNTIME_FILES = [
     // 795,325 at the merge of dev 99832df216: +1,033 B base-brought, all #15571's Windows SID principal (per input,
     // unminified: process-account.ts +1,312, contract/principal.ts +183, root-principal.ts +87, thread-assembly.ts +6,
     // remote/sessions.ts -18); #15494 adds 0 B to the root; P1c's own inputs and threads.js (277,474) unchanged. Ruling (a).
-    // 633,865 (-161,460 B) with devices.list on the remote client's connection alone (#15576): no root call needs the
-    // cross-device send path at import. A thread call loads threads.js first and cross-device delivery runs only from a
-    // thread call, so the root keeps no components/thread/remote/ module (relay-transport.ts, remote/sessions.ts, the
-    // thread control and contracts they reach) and only the registered codes (remote/codes.ts, thread/errors.ts).
-    // threads.js unchanged at 277,474.
-    ceiling: 633_865,
+    // 634,377 at the merge of dev 92dd135163 (-162,871 B against dev's 797,248) with devices.list on the remote client's
+    // connection alone (#15576): no root call needs the cross-device send path at import. A thread call loads threads.js
+    // first and cross-device delivery runs only from a thread call, so the root keeps no components/thread/remote/ module
+    // (relay-transport.ts, remote/sessions.ts, the thread control and contracts they reach) and only the registered codes
+    // (remote/codes.ts, thread/errors.ts). The two named exceptions dev carried on that devices.list -> remote send edge
+    // leave the root with it (per-input root bytes, measured at each train-10 merge and at this head): #15242's 518 B
+    // (thread/gateway/adapter.ts +302, thread/remote/relay-transport.ts +293, remote/sessions.ts +39) and #15216's 966 B
+    // (thread/remote/relay-transport.ts +155, thread/retired-failure.ts 811); all four inputs keep 0 B in the root here.
+    // threads.js unchanged at 281,894.
+    ceiling: 634_377,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },

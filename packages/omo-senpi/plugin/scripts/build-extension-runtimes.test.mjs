@@ -268,7 +268,7 @@ describe("the provisioned SDK root runtime's cold import (P1b decision)", () => 
   // runs only from a thread call), so devices.list reaches the remote client's connection alone. This replaces the
   // train-14 record (STATIC_SINCE_TRAIN_14) and the two named exceptions on its devices.list -> remote send edge, which
   // leave the root with it: #15242's gateway adapter decode (518 B) and #15216's relay-transport target_retired refusal
-  // (966 B); measured with this change on P1c 890b7e61a8 merged with each PR's head, 532 B and 907 B leave.
+  // (966 B); measured per input at dev 92dd135163, both leave whole: 518 B and 966 B.
   // The remote barrel reached the send path by three branches; each one is named with the far-end modules it brought, so a
   // re-added edge fails with its own branch.
   const REMOTE_BRANCHES = [
