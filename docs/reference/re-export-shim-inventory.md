@@ -10,26 +10,26 @@ Generated command:
 git ls-files packages/omo-opencode/src packages/omo-codex/src | grep '\.ts$' | sort | xargs awk 'FNR==1 && /^export (\*|\{).*from ["'"'"']@oh-my-opencode\// { print FILENAME }'
 ```
 
-Snapshot date: 2026-08-31. Total shim exports found: 225.
+Snapshot date: 2026-08-31. Total shim exports found: 227.
 
 ## Aggregate By Target Package
 
 | Target package | Shim exports |
 |---|---:|
-| `@oh-my-opencode/agents-md-core` | 2 |
+| `@oh-my-opencode/agents-md-core` | 1 |
 | `@oh-my-opencode/boulder-state` | 1 |
-| `@oh-my-opencode/claude-code-compat-core` | 33 |
+| `@oh-my-opencode/claude-code-compat-core` | 14 |
 | `@oh-my-opencode/delegate-core` | 1 |
 | `@oh-my-opencode/hashline-core` | 6 |
 | `@oh-my-opencode/mcp-client-core` | 21 |
-| `@oh-my-opencode/model-core` | 7 |
+| `@oh-my-opencode/model-core` | 6 |
 | `@oh-my-opencode/omo-codex` | 41 |
 | `@oh-my-opencode/openclaw-core` | 22 |
-| `@oh-my-opencode/rules-engine` | 4 |
-| `@oh-my-opencode/skills-loader-core` | 61 |
+| `@oh-my-opencode/rules-engine` | 5 |
+| `@oh-my-opencode/skills-loader-core` | 30 |
 | `@oh-my-opencode/team-core` | 37 |
-| `@oh-my-opencode/tmux-core` | 3 |
-| `@oh-my-opencode/utils` | 47 |
+| `@oh-my-opencode/tmux-core` | 4 |
+| `@oh-my-opencode/utils` | 38 |
 
 ## Exhaustive Shim Paths
 
@@ -181,7 +181,7 @@ Snapshot date: 2026-08-31. Total shim exports found: 225.
 | `packages/omo-opencode/src/hooks/auto-slash-command/processed-command-store.ts` | `@oh-my-opencode/skills-loader-core` |
 | `packages/omo-opencode/src/hooks/auto-slash-command/types.ts` | `@oh-my-opencode/skills-loader-core` |
 | `packages/omo-opencode/src/hooks/delegate-task-retry/guidance.ts` | `@oh-my-opencode/delegate-core` |
-| `packages/omo-opencode/src/hooks/directory-agents-injector/finder.ts` | `@oh-my-opencode/agents-md-core` |
+| `packages/omo-opencode/src/hooks/directory-agents-injector/finder.ts` | `@oh-my-opencode/rules-engine` |
 | `packages/omo-opencode/src/hooks/directory-agents-injector/injector.ts` | `@oh-my-opencode/agents-md-core` |
 | `packages/omo-opencode/src/hooks/rules-injector/parser.ts` | `@oh-my-opencode/rules-engine` |
 | `packages/omo-opencode/src/hooks/rules-injector/project-root-finder.ts` | `@oh-my-opencode/rules-engine` |
@@ -231,6 +231,7 @@ Snapshot date: 2026-08-31. Total shim exports found: 225.
 | `packages/omo-opencode/src/shared/git-worktree/parse-status-porcelain.ts` | `@oh-my-opencode/utils` |
 | `packages/omo-opencode/src/shared/git-worktree/types.ts` | `@oh-my-opencode/utils` |
 | `packages/omo-opencode/src/shared/internal-initiator-marker.ts` | `@oh-my-opencode/utils` |
+| `packages/omo-opencode/src/shared/jsonc-parser.ts` | `@oh-my-opencode/utils` |
 | `packages/omo-opencode/src/shared/migration/hook-names.ts` | `@oh-my-opencode/utils` |
 | `packages/omo-opencode/src/shared/migration/model-versions.ts` | `@oh-my-opencode/utils` |
 | `packages/omo-opencode/src/shared/model-format-normalizer.ts` | `@oh-my-opencode/model-core` |
@@ -246,6 +247,7 @@ Snapshot date: 2026-08-31. Total shim exports found: 225.
 | `packages/omo-opencode/src/shared/snake-case.ts` | `@oh-my-opencode/utils` |
 | `packages/omo-opencode/src/shared/tmux/cmux-detect.ts` | `@oh-my-opencode/tmux-core` |
 | `packages/omo-opencode/src/shared/tmux/runner.ts` | `@oh-my-opencode/tmux-core` |
+| `packages/omo-opencode/src/shared/tmux/tmux-utils/server-health.ts` | `@oh-my-opencode/tmux-core` |
 | `packages/omo-opencode/src/shared/tmux/tmux-utils/spawn-process.ts` | `@oh-my-opencode/tmux-core` |
 | `packages/omo-opencode/src/shared/tool-name.ts` | `@oh-my-opencode/utils` |
 | `packages/omo-opencode/src/shared/zip-entry-listing.ts` | `@oh-my-opencode/utils` |

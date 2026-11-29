@@ -22,6 +22,7 @@ import {
 
 import { estimateSystemTokens } from "../commands/tokens"
 import { readRunJson, readRunTextTail, updateRunLedger, type RunOutcome } from "./run-artifacts"
+import { holdIntegration, type IntegrationHold } from "./run-integration-hold"
 import type { DurableFinalizationDecision, RunFinalizationContext } from "./run-finalization-types"
 import { parseReservationRunLedger, worktreeFromLedger, type ReservationRunLedger } from "./reservation-run-ledger"
 
@@ -30,7 +31,7 @@ export async function resolveFinalizationDecision(
   runDir: string,
   inputLedger: ReservationRunLedger,
   child: RunOutcome,
-): Promise<DurableFinalizationDecision> {
+): Promise<DurableFinalizationDecision | IntegrationHold> {
   const ledgerPath = join(runDir, "ledger.json")
   let ledger = parseReservationRunLedger(await readRunJson<unknown>(ledgerPath))
   if (ledger.runId !== inputLedger.runId || child.runId !== ledger.runId) {
@@ -162,6 +163,10 @@ export async function resolveFinalizationDecision(
     withWriterLock: (operation) => writerLock(context, operation),
   })
   maybeKillAt("after-merge")
+  if (integrated.outcome === "parent_dirty") {
+    const held = await holdIntegration(context, runDir, ledger, integrated.detail)
+    if (held !== undefined) return held
+  }
   const budget =
     integrated.outcome === "merged" ? await validateSystemBudget(context, ledger, worktree, validated.changedPaths) : {}
   const decision: DurableFinalizationDecision = {
