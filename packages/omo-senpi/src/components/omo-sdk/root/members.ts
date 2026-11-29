@@ -50,7 +50,7 @@ export type NamespaceCore<N extends Namespace> = {
 export type CoreLoader<N extends Namespace> = (context: CoreContext) => Promise<NamespaceCore<N>>
 
 /** The namespaces whose core lives in the launcher library; every other namespace's core is this component's own. */
-export const LAUNCHER_NAMESPACES = ["diagnostics", "install"] as const satisfies readonly Namespace[]
+export const LAUNCHER_NAMESPACES = ["diagnostics", "install", "sync"] as const satisfies readonly Namespace[]
 export type LauncherNamespace = (typeof LAUNCHER_NAMESPACES)[number]
 
 /** A loader adds a launcher-side namespace; it never replaces a core this component serves itself. */

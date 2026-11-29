@@ -1,7 +1,6 @@
-import { stat } from "node:fs/promises"
-
-import { isDeviceSyncOff } from "../memory-core/src/sync/account/device-switch.ts"
-import { trustAnchorDir } from "../memory-core/src/sync/device-retire.ts"
+import { syncPinFiles } from "../memory-core/src/sync/account/device-switch.ts"
+import { AccountHttpError } from "../memory-core/src/sync/account/http.ts"
+import { SignInError } from "../omo-opencode/src/cli/service-auth/protocol"
 import type { SyncContext } from "./sync-context"
 import type { EngineSyncRead } from "./sync-engine-status"
 
@@ -31,26 +30,17 @@ export interface SyncStatusReport {
   readonly engine: EngineSyncRead
 }
 
+// A section's reason is product text: the account service's and the sign-in's own errors keep their message, and any
+// other exception is named generically, so a lower layer's text never reaches the report (first-party design 4.5).
 const failed = (error: unknown): { readonly ok: false; readonly reason: string } => ({
   ok: false,
-  reason: error instanceof Error ? error.message : "the read failed",
+  reason: error instanceof SignInError || error instanceof AccountHttpError ? error.message : "the read failed",
 })
 
-const exists = async (path: string): Promise<boolean> =>
-  stat(path).then(
-    () => true,
-    (error: unknown) => {
-      if (error instanceof Error && "code" in error && error.code === "ENOENT") return false
-      throw error
-    },
-  )
-
 async function readDevice(context: SyncContext): Promise<SyncStatusReport["device"]> {
+  const files = context.files ?? syncPinFiles(context.pinDir)
   try {
-    const [joined, off] = await Promise.all([
-      exists(trustAnchorDir(context.pinDir, context.account)),
-      isDeviceSyncOff(context.pinDir, context.account),
-    ])
+    const [joined, off] = await Promise.all([files.joined(context.account), files.isOff(context.account)])
     return { ok: true, joined, switch: off ? "off" : "on" }
   } catch (error) {
     return failed(error)
