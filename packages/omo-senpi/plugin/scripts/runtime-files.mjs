@@ -46,7 +46,11 @@ export const SDK_RUNTIME_FILES = [
     // listing, not the remote send path; Fixes #15576) takes the remote send path out of the root (-162,875 B incl. the
     // #15242 STATIC_SINCE_TRAIN_14 exception bytes); #15170 adds 0 B to the root; ratcheted down to the measurement.
     // 636,011 with #14937 on train 13 d79c97fd50: 0 B own (#15609 owns the devices path; #14937 changes no root input).
-    ceiling: 636_011,
+    // 636,187 with C1b (#14984) merged onto #14937's head 4187d8e2dd (dev 43cf107a0c with train 13; 636,011 B): +176 B, all C1b's
+    // own eager root code (approved by LEAD 01a21203), per input (metafile bytesInOutput): omo-sdk/assembly.ts +62,
+    // root/shipped.ts +66, config/index.ts +66 (config.status's injected file-system port, threaded through the root's
+    // assembly), contract/codes.ts +14 (internal_error names the diagnostics namespace); threads.js unchanged.
+    ceiling: 636_187,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
