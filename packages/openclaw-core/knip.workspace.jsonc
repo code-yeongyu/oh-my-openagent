@@ -20,12 +20,6 @@
   "preExistingExports": {
     // pre-existing at origin dev 4686e425b5: unused export(s) startReplyListener, stopReplyListener
     "packages/openclaw-core/src/index.ts": ["startReplyListener", "stopReplyListener"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) getReplyListenerStateDir
-    "packages/openclaw-core/src/reply-listener-paths.ts": ["getReplyListenerStateDir"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) getOpenCodeStorageDir, getOpenClawStorageDir
-    "packages/openclaw-core/src/session-registry-paths.ts": ["getOpenCodeStorageDir", "getOpenClawStorageDir"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) resetTmuxPathCacheForTesting
-    "packages/openclaw-core/src/tmux-path.ts": ["resetTmuxPathCacheForTesting"],
     // pre-existing at origin dev 4686e425b5: unused export(s) getTmuxSessionName
     "packages/openclaw-core/src/tmux.ts": ["getTmuxSessionName"]
   }
