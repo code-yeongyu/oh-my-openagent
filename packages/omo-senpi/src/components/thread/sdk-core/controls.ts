@@ -24,7 +24,6 @@ import {
   NOT_LIVE,
   setModelOn,
 } from "../control/operations"
-import { controlIdentity } from "../control/port"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
 import { renameThread } from "../control/rename"
 import { threadToolFailure } from "../errors"
