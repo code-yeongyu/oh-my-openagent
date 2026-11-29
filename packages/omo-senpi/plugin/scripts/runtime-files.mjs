@@ -41,7 +41,11 @@ export const SDK_RUNTIME_FILES = [
     // takes the session factory from remote/factories.ts, not the barrel, so relay-transport.ts with #14937's holder lookup
     // (find-session.ts, reopen-parked.ts), receipt.ts and the gateway envelope helpers leave the root. #14937's own send
     // code (thread/sdk-send.ts) is in threads.js.
-    ceiling: 767_746,
+    // 768,050 with C1b (#14984) merged onto dev 83940424ec + #14937 0a1d8647aa: the base tree builds 767,874 (dev 767,746 +
+    // #14937's own +128 B); C1b adds +176 B, all eager root code (approved by LEAD 01a21203), per input (metafile
+    // bytesInOutput): omo-sdk/assembly.ts +62, root/shipped.ts +66, config/index.ts +66 (config.status's injected file-system
+    // port, threaded through the root's assembly), contract/codes.ts +14 (internal_error names the diagnostics namespace).
+    ceiling: 768_050,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -70,7 +74,8 @@ export const SDK_RUNTIME_FILES = [
     // shared send operation (thread/sdk-send.ts: one locate with the reply-route reads), reached only through threads.send;
     // +221 B of it since the dev merge is #15216's retired-thread refusal moving into that shared send (sdk-send.ts
     // 6,836 -> 7,201 B pre-minify), so threads.send refuses a retired thread as the agent tool does.
-    ceiling: 287_258,
+    // 288,218 on dev 83940424ec + #14937 0a1d8647aa, measured: train 11's 282,854 + #14937's +5,364 B, base-brought; C1b adds 0 B here.
+    ceiling: 288_218,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
