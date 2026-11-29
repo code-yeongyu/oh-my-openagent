@@ -5,7 +5,7 @@ import { POST_COMMIT_HOOK_SCRIPT, PRE_COMMIT_HOOK_SCRIPT } from "./hooks-scripts
 
 export type { MemoryHookChecker } from "./hooks-commit-msg"
 
-const HOOK_MODE = 0o755
+const HOOK_MODE = 0o700
 
 export interface InstalledHook {
   name: "pre-commit" | "commit-msg" | "post-commit"
