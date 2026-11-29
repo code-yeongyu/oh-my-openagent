@@ -45,7 +45,8 @@ export const SDK_RUNTIME_FILES = [
     // 636,011 at omo train 2026-11-29 train 13, measured at the train head: #15609 (devices.list reaches only device
     // listing, not the remote send path; Fixes #15576) takes the remote send path out of the root (-162,875 B incl. the
     // #15242 STATIC_SINCE_TRAIN_14 exception bytes); #15170 adds 0 B to the root; ratcheted down to the measurement.
-    ceiling: 636_011,
+    // 635,866 at omo train 2026-11-29 train 14, measured at the train head: #15529 (shared home resolver) -145 B.
+    ceiling: 635_866,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -72,7 +73,9 @@ export const SDK_RUNTIME_FILES = [
     // unknown-field refusal text for the 11 thread_* declarations; ruled by the SDK owner), behind the lazy boundary.
     // 283,276 at #15170 on #15609 b65f97dfdf, measured: +422 B, thread/remote/outcome.ts (the lost-answer class and
     // its refusal text, #15093); relay-transport.ts is in neither SDK file and the root is unchanged. Ruled by the SDK owner.
-    ceiling: 283_276,
+    // 283,341 at omo train 2026-11-29 train 14, measured at the train head: +65 B #15529 (shared home resolver in the
+    // thread core's home reads; ruled by the SDK owner).
+    ceiling: 283_341,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
