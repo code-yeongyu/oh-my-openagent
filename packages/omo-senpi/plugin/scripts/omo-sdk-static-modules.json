@@ -746,6 +746,7 @@
     "packages/team-core/src/team-state-store/lock-worker-lifetime.ts",
     "packages/team-core/src/team-state-store/locks.ts",
     "packages/telemetry-core/src/constants.ts",
+    "packages/utils/src/home-directory.ts",
     "packages/utils/src/runtime/file.ts",
     "packages/utils/src/runtime/spawn.ts"
   ]

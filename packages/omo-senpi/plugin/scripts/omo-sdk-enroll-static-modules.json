@@ -153,6 +153,7 @@
     "packages/senpi-task/src/category/google-categories.ts",
     "packages/senpi-task/src/category/kimi-categories.ts",
     "packages/senpi-task/src/category/openai-categories.ts",
-    "packages/telemetry-core/src/constants.ts"
+    "packages/telemetry-core/src/constants.ts",
+    "packages/utils/src/home-directory.ts"
   ]
 }
