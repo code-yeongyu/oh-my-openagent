@@ -1200,9 +1200,7 @@
     ]
   },
   "packages/omo-senpi/src/bundle-purity.test.ts": {
-    "timeout": [
-      120000
-    ]
+    "unresolved": 1
   },
   "packages/omo-senpi/src/components/comment-checker/comment-checker.stdin-pipe.test.ts": {
     "timeout": [
@@ -3246,11 +3244,6 @@
   "script/latest-model-ids-audit.test.ts": {
     "timeout": [
       20000
-    ]
-  },
-  "script/no-raw-tls-client.test.ts": {
-    "timeout": [
-      60000
     ]
   },
   "script/omo-native-trust-mutations.test.ts": {
