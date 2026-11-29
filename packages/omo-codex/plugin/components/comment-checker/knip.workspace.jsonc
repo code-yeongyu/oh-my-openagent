@@ -33,8 +33,8 @@
   "preExistingExports": {
     // pre-existing at origin dev 4686e425b5: unused export(s) parseCodexPostToolUseInput
     "packages/omo-codex/plugin/components/comment-checker/src/codex-hook.ts": ["parseCodexPostToolUseInput"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) parseApplyPatchRequests, isToolFailureOutput
-    "packages/omo-codex/plugin/components/comment-checker/src/core.ts": ["parseApplyPatchRequests", "isToolFailureOutput"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) isToolFailureOutput
+    "packages/omo-codex/plugin/components/comment-checker/src/core.ts": ["isToolFailureOutput"],
     // pre-existing at origin dev 4686e425b5: unused export(s) isToolFailureOutput
     "packages/omo-codex/plugin/components/comment-checker/src/request-extractor.ts": ["isToolFailureOutput"],
     // pre-existing at origin dev 4686e425b5: unused export(s) default
