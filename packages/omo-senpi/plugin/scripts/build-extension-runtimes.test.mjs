@@ -211,7 +211,9 @@ describe("shipped SDK runtimes inline a pinned set of packages", () => {
 // (thread/control/ledger-ops.ts, ledger-change.ts, remote/far-request.ts, opened-by.ts), the opener parentage of
 // list/read (thread/tools/parentage.ts) and the Windows pipe-record liveness in live-surface.ts, which the merge carries
 // into sdk-core (reads.ts children_of, controls.ts handOver/setMetadata/mine) and the facade. Ruling (a).
-const OMO_SDK_RUNTIME_BYTES = 914_696
+// 914,869 at C1b's merge of P1b ad734f9a90, measured: P1b's runtime builds 914,693 B; C1b adds +176 B own: config.status's
+// injected file-system port (config/index.ts, root/shipped.ts, assembly.ts, options.ts) and its contract code (contract/codes.ts).
+const OMO_SDK_RUNTIME_BYTES = 914_869
 const DEFERRED = ["omo-sdk/contract/calls.ts", "components/thread/contracts/", "components/thread/sdk-core/index.ts"]
 
 // What ships and runs at import (design lane ruling of record): the built runtime's inputs that keep bytes in its output,
