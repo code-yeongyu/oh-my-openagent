@@ -1070,7 +1070,12 @@ describe("a probe that never exits", () => {
         waited,
       ])
       expect(outcome).toBe(`probe exceeded 200 ms at step "step one ${marker}"`)
-      pid = Number(readFileSync(pidFile, "utf8"))
+      if (!existsSync(pidFile))
+        throw new Error(`the probe never recorded its pid in ${pidFile}, so no survivor check ran`)
+      const recorded = readFileSync(pidFile, "utf8").trim()
+      if (!/^[1-9]\d*$/.test(recorded))
+        throw new Error(`the probe recorded no usable pid in ${pidFile}: ${JSON.stringify(recorded)}`)
+      pid = Number(recorded)
       expect(alive(pid)).toBe(false)
     } finally {
       clearTimeout(stop)
