@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { appendFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 
 import { writeSessionFile } from "../wake/testing/fake-wake-host"
@@ -37,7 +38,7 @@ function setup(options: {
   const sender = h.session("a")
   h.phantom("t")
   const sessions = join(h.agentDir, "sessions")
-  writeSessionFile(sessions, "t", options.header ?? {})
+  const sessionFile = writeSessionFile(sessions, "t", options.header ?? {})
   const carried: string[] = []
   const transport = createLocalTransport(
     sender.engine,
@@ -56,7 +57,7 @@ function setup(options: {
         : {}),
     }),
   )
-  return { h, sender, transport, carried }
+  return { h, sender, transport, carried, sessionFile }
 }
 
 describe("the same-device switch", () => {
@@ -85,6 +86,46 @@ describe("the same-device switch", () => {
     })
     expect(await sender.store.woken.list()).toMatchObject([{ durable_id: "t", state: "requested" }])
   })
+
+  test("#given a session the carrier found held by a hold a delivery cannot release, its file unchanged since #when a session sends to it #then the answer is queued waiting on the hold, and no wake is requested that the carrier would refuse (#15457)", async () => {
+    const { sender, transport, carried, sessionFile } = setup({ enabled: true, carrier: true })
+    await sender.store.sessionWait.write({
+      durable_id: "t",
+      wait: "held",
+      hold_kinds: ["session_hold"],
+      file_size: statSync(sessionFile).size,
+    })
+    expect(await transport.deliver(delivery("t"))).toMatchObject({
+      kind: "ok",
+      delivery: { kind: "queued", queue_position: 1, waiting_on: { kind: "hold" } },
+    })
+    expect(await sender.store.woken.list()).toEqual([])
+    expect(carried).toEqual([])
+  })
+
+  test.each<[string, "held" | "waiting", readonly string[], boolean]>([
+    ["a held state whose session file has grown since (a person may have resumed it)", "held", ["session_hold"], true],
+    ["a held state made only of holds a delivery releases", "held", ["unattended"], false],
+    ["a person's wait, which the carrier opens again", "waiting", [], false],
+  ])(
+    "#given %s #when a session sends to it #then the wake is requested and the carrier takes it",
+    async (_label, wait, holdKinds, grown) => {
+      const { sender, transport, carried, sessionFile } = setup({ enabled: true, carrier: true })
+      await sender.store.sessionWait.write({
+        durable_id: "t",
+        wait,
+        hold_kinds: holdKinds,
+        file_size: statSync(sessionFile).size,
+      })
+      if (grown) appendFileSync(sessionFile, "{}\n")
+      expect(await transport.deliver(delivery("t"))).toMatchObject({
+        kind: "ok",
+        delivery: { kind: "queued", waiting_on: { kind: "wake" } },
+      })
+      expect(await sender.store.woken.list()).toMatchObject([{ durable_id: "t", state: "requested" }])
+      expect(carried).toEqual(["t"])
+    },
+  )
 
   test.each<[string, Record<string, unknown>]>([
     ["a child session", { spawnedBy: { parentSessionId: "p", rootSessionId: "p", taskId: "x" } }],

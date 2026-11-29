@@ -211,11 +211,26 @@ describe("shipped SDK runtimes inline a pinned set of packages", () => {
 // (thread/control/ledger-ops.ts, ledger-change.ts, remote/far-request.ts, opened-by.ts), the opener parentage of
 // list/read (thread/tools/parentage.ts) and the Windows pipe-record liveness in live-surface.ts, which the merge carries
 // into sdk-core (reads.ts children_of, controls.ts handOver/setMetadata/mine) and the facade. Ruling (a).
-// 920,436 at the merge of P1b 150d9e9517 into #14937, measured: +5,740 B. #14937 routes sdk-core/send.ts through the
+// 896,370 with #15033 merged onto P1b's 699c480398: revision 22's matrix lines and the held cells, +3,740 B over P1b's head
+// (on a8ac23291f they were +3,742, 751,758 -> 755,500; per input, unminified: principal-matrix/threads.ts +1,596, account.ts
+// +1,452, host.ts +639, root/pending-cells.ts -481, root/held-allows.ts +659, root/authority.ts +108; ruling (a)).
+// 896,429 with held cells answering their own text and account.devices on its 4.2 line (root/held-allows.ts, root/authority.ts;
+// root/pending-cells.ts -3 entries; net +59 B; ruling (a)).
+// 906,047 with #15033 merged onto P1b's merge of train 15's dev (1d56ce93d5, 902,248 B): +3,799 B, all #15033's own (per input,
+// unminified: principal-matrix/threads.ts +1,596, account.ts +1,350, host.ts +639, root/held-allows.ts +1,296,
+// root/authority.ts +262, root/pending-cells.ts -992; ruling (a)).
+// 918,495 with #15033 merged onto P1b's merge of train 1 of 2026-11-29 (ad734f9a90, 914,696 B): +3,799 B, all #15033's
+// own, the same per-input growth as at 906,047 (principal-matrix/threads.ts, account.ts, host.ts, root/held-allows.ts,
+// root/authority.ts, root/pending-cells.ts; ruling (a)).
+// omo train 2026-11-29 train 2: 918,528 B measured on the train tree (P1b + car 2 + the other train-2 cars, regenerated);
+// +33 B over car 2's 918,495 from the combined tree, raised by the measured bytes only.
+// #14937 at the merge of P1b 150d9e9517: +5,740 B measured over P1b (914,696 -> 920,436). #14937 routes sdk-core/send.ts through the
 // agent's shared send operation (thread/sdk-send.ts: one locate with the reply-route reads) and adds the recovery of a
 // running thread whose listed route disappeared (remote/find-session.ts holder lookup, relay-transport.ts unlisted-route
 // retry, reopen-parked.ts). Ruling (a).
-const OMO_SDK_RUNTIME_BYTES = 920_436
+// 924,256 with #14937 merged onto dev after train 2 (72fdeff11d, 918,528 B): +5,728 B, all #14937's own (the same inputs as
+// above). Ruling (a).
+const OMO_SDK_RUNTIME_BYTES = 924_256
 const DEFERRED = ["omo-sdk/contract/calls.ts", "components/thread/contracts/", "components/thread/sdk-core/index.ts"]
 
 // What ships and runs at import (design lane ruling of record): the built runtime's inputs that keep bytes in its output,
@@ -359,7 +374,7 @@ describe("thread SDK runtime", () => {
       ),
     ).toEqual([])
     const sdk = await import(outputs.threadSdkOutputPath)
-    expect(Object.keys(sdk).sort()).toEqual(["createThreadSdk", "readSessionFacts"])
+    expect(Object.keys(sdk).sort()).toEqual(["attachRpcSession", "createThreadSdk", "readSessionFacts"])
   })
 
   test("#given the built SDK two levels below the extensions directory #when plain node opens it #then the store runs on the emitted worker sidecar", async () => {
