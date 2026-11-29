@@ -1,6 +1,7 @@
 {
   "version": 1,
   "rows": {
+    "account.devices": "P1b",
     "devices.resolve": "T1a"
   }
 }

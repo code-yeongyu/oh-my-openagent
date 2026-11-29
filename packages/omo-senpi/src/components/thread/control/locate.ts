@@ -3,14 +3,15 @@ import { workspaceEntries } from "../addressing"
 import { principalOf } from "../address/principal"
 import { resolve } from "../address/lazy"
 import { createRelayControl } from "../remote/lazy-ops"
-import { failure, sendBookFor, targetSession } from "../tools/internals"
+import type { RemoteSessionRow } from "../remote/ports"
+import { addressBook, failure, sendBookFor, targetSession } from "../tools/internals"
 import type { ThreadHostView, ThreadToolSurfaceOptions } from "../tools/ports"
 import { createLocalControl } from "./local-control"
 import { notLiveRow, type NotLive } from "./not-live"
 import type { SessionControl } from "./port"
 
 export type LocatedControl =
-  | { readonly kind: "control"; readonly control: SessionControl }
+  | { readonly kind: "control"; readonly control: SessionControl; readonly row?: RemoteSessionRow }
   | NotLive
   | { readonly kind: "error"; readonly result: ThreadToolResult }
 
@@ -46,10 +47,15 @@ export async function locateControl(
   if (resolved.kind === "error") return { kind: "error", result: { kind: "error", error: resolved } }
   if (resolved.holder.kind === "device" && options.remote !== undefined) {
     const row = resolved.holder.row
-    return notLiveRow(row) ?? { kind: "control", control: createRelayControl(options.remote, row) }
+    return notLiveRow(row) ?? { kind: "control", control: createRelayControl(options.remote, row), row }
   }
   const session = targetSession(current, resolved.id)
-  if (session === undefined) return { kind: "not_live", thread_id: resolved.id, title: resolved.entry.name }
+  if (session === undefined) {
+    // A thread whose endpoint answered but was refused for its host's identity is not ended: the refusal is the answer.
+    const refusal = addressBook(options, current).find((entry) => entry.thread_id === resolved.id)?.identity_refusal
+    if (refusal !== undefined) throw refusal
+    return { kind: "not_live", thread_id: resolved.id, title: resolved.entry.name }
+  }
   if (session.status === "opening")
     return {
       kind: "error",

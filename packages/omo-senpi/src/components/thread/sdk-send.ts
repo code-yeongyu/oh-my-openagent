@@ -46,6 +46,9 @@ export async function viewForSend(
  */
 export type SendResolver = typeof Resolve
 
+/** What a delivery's envelope carries beyond the send itself: thread_create's creator authority, a sub-session notice. */
+export type DeliveryEnvelopeMarks = { readonly authority?: DeliveryAuthority; readonly notice?: string }
+
 type Principal =
   | { readonly kind: "session"; readonly id: string }
   | { readonly kind: "operator"; readonly uid: number; readonly user: string }
@@ -60,12 +63,13 @@ export async function sendThread(
   principal: Principal,
   args: unknown,
   match: "exact" | "fuzzy" = "exact",
+  envelope: DeliveryEnvelopeMarks = {},
 ) {
   const target = await locate(options, resolve, current, value.thread, value.all_scope, principal, match)
   if (target.kind === "error") return target
   const turned = await steerTurn(options, current, target, value, principal)
   if (turned.kind === "error") return turned
-  const sent = await sendToTarget(options, pipeline, target, turned.value, key, principal, args)
+  const sent = await sendToTarget(options, pipeline, target, turned.value, key, principal, args, envelope)
   return { kind: "routed" as const, target, sent }
 }
 
@@ -114,7 +118,7 @@ export async function sendToTarget(
   key: string,
   principal: Principal,
   args: unknown,
-  authority?: DeliveryAuthority,
+  envelope: DeliveryEnvelopeMarks = {},
 ): Promise<DeliveryOutcome> {
   if (principal.kind === "session" && principal.id === UNKNOWN_CALLER)
     return {
@@ -142,7 +146,8 @@ export async function sendToTarget(
     ...("collapse_key" in value && value.collapse_key !== undefined ? { collapse_key: value.collapse_key } : {}),
     args,
     ...(inboundHop === undefined || inboundHop <= 0 ? {} : { inbound_hop: inboundHop }),
-    ...(authority === undefined ? {} : { authority }),
+    ...(envelope.authority === undefined ? {} : { authority: envelope.authority }),
+    ...(envelope.notice === undefined ? {} : { notice: envelope.notice }),
     // A person's prompt to another device is named by a client message id, the delivery_id its answer carries. It is
     // derived from the caller and the key (#15011), as the remote module's own sends derive it, so a repeat under the key
     // from any process carries the id the holder admitted once (senpi admits one prompt per client message id).

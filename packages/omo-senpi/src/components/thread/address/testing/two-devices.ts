@@ -175,6 +175,10 @@ export type TwoDeviceOptions = {
   readonly bRunning?: boolean
   /** Write this device's session files to disk, as a device has them (default: listed only, no transcript on disk). */
   readonly sessionFiles?: boolean
+  /** B lists the stale copy's id as an ended session instead of a live one. */
+  readonly staleEndedOnB?: boolean
+  /** The twin device (requires `twin`) also lists the stale copy's id live. */
+  readonly staleAlsoOnTwin?: boolean
 }
 
 /**
@@ -191,9 +195,12 @@ export function createTwoDevices(options: TwoDeviceOptions = {}) {
     ...(options.quietThird === true ? [{ device: QUIET.id, label: QUIET.name, online: true }] : []),
   ]
   const rows = [
-    ...B_ROWS,
+    ...B_ROWS.map((entry) =>
+      options.staleEndedOnB === true && entry.durable_id === T.stale ? { ...entry, state: "ended" } : entry,
+    ),
     ...(options.fix === true ? [FIX_ROW] : []),
     ...(options.prefixTwin === true ? [row(T.bPrefixTwin, KEY.bPrefixTwin, "beta twin")] : []),
+    ...(options.staleAlsoOnTwin === true ? [row(T.stale, "rk-stale-on-twin", "stale live", "idle", B_TWIN.id)] : []),
   ]
   const aliases = new Map<string, AliasHolder>([
     [ALIAS.onB, { session_id: T.bLive, device: B.id }],

@@ -34,7 +34,7 @@ export const ADDRESS_PURITY_RULES: GuardRules = {
     `${REMOTE}resolve.ts`,
     `${REMOTE}sessions.ts`,
   ],
-  s3: { surface: () => false, layers: [], entry: "" },
+  s3: { surface: () => false, layers: [], entries: [], declarations: { files: new Set(), reaches: "" } },
 }
 
 type Offender = { readonly uses: readonly string[]; readonly removedBy: string }
@@ -67,5 +67,5 @@ export const STALE_ROUTE_RULES: GuardRules = {
     `${THREAD}live-surface.ts`,
     `${THREAD}tools/read-ops.ts`,
   ],
-  s3: { surface: () => false, layers: [], entry: "" },
+  s3: { surface: () => false, layers: [], entries: [], declarations: { files: new Set(), reaches: "" } },
 }

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 
 import { resolve } from "../address"
 import type { ThreadSendResult } from "../contracts"
+import { inSendResultOrder } from "../contracts/send-result-order"
 import type { GatewayDeliveryMode, GatewayDeliverySuccess } from "../gateway/types"
 import { sendThread, viewForSend } from "../sdk-send"
 import { hostView } from "../tools/internals"
@@ -81,10 +82,10 @@ export function createSend(context: ThreadCoreContext) {
       const sent = routed.sent
       if (sent.kind !== "ok") return sent
       const { thread_id, ...facts } = sent
-      return {
+      return inSendResultOrder({
         ...facts,
         thread: thread_id,
         link: sentThreadLink(thread_id, current, routed.target),
-      } as Extract<CoreSendResult, { readonly kind: "ok" }>
+      }) as Extract<CoreSendResult, { readonly kind: "ok" }>
     })
 }

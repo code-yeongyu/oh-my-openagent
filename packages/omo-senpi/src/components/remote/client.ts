@@ -85,6 +85,8 @@ export type ClientCore = {
   readonly self: () => RemoteClient
   /** This device's operator endpoint leg (RemoteClientDeps.localSessions), loaded once; undefined when not injected. */
   readonly localSessions: () => Promise<LocalSessions | undefined>
+  /** Runs `release` when the client closes: state a member keeps per connection must not outlive the client (#14091). */
+  readonly onClose: (release: () => void) => void
 }
 
 const hostSlug = (): string =>
@@ -184,7 +186,10 @@ const notPerson = (member: string): RemoteFailure =>
  * member that needs it and rebuilt after it closes. Every member settles with data under its deadline (deadlines.ts);
  * none throws. `sender` is fixed here, never taken from a member's parameters.
  */
-export function createRemoteClient(sender: RemoteSender, deps: RemoteClientDeps): RemoteClient {
+export function createRemoteClient(
+  sender: RemoteSender,
+  { connect = connectDeviceService, ...deps }: RemoteClientDeps,
+): RemoteClient {
   const timers = deps.timers ?? realTimers
   const stateDir = deps.stateDir ?? deviceServiceStateDir()
   let service: Promise<DeviceService> | undefined
@@ -195,8 +200,7 @@ export function createRemoteClient(sender: RemoteSender, deps: RemoteClientDeps)
     localLeg ??= load()
     return await localLeg
   }
-  const dial = (): Promise<DeviceService> =>
-    (deps.connect ?? connectDeviceService)({ version: deps.version, stateDir, timers })
+  const dial = (): Promise<DeviceService> => connect({ version: deps.version, stateDir, timers })
   const connection = (): Promise<DeviceService> => {
     if (service !== undefined) return service
     const opening = dial().then(
@@ -381,11 +385,26 @@ export function createRemoteClient(sender: RemoteSender, deps: RemoteClientDeps)
 
   let built: RemoteClient | undefined
   let closed = false
+  const releases: (() => void)[] = []
+  const onClose = (release: () => void): void => {
+    releases.push(release)
+  }
   const self = (): RemoteClient => {
     if (built === undefined) throw new Error("the remote client was used before it was built")
     return built
   }
-  const core: ClientCore = { sender, timers, deps, dial, member, sessionsList, devicesList, localSessions, self }
+  const core: ClientCore = {
+    sender,
+    timers,
+    deps,
+    dial,
+    member,
+    sessionsList,
+    devicesList,
+    localSessions,
+    self,
+    onClose,
+  }
 
   built = {
     service: {
@@ -459,6 +478,7 @@ export function createRemoteClient(sender: RemoteSender, deps: RemoteClientDeps)
     aliases: aliasMembers(core),
     close: () => {
       closed = true
+      for (const release of releases.splice(0)) release()
       const open = service
       service = undefined
       void open?.then(
