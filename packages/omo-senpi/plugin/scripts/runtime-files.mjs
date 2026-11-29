@@ -45,7 +45,11 @@ export const SDK_RUNTIME_FILES = [
     // 636,011 with #14937 on train 13 (#15609 #15535 at 8d5148878a; that head builds 636,674 B with #15609's root cut): -663 B
     // #14937's own net effect (no root source change: #15609 owns the devices path; tree-shaking shifts remote/codes.ts -2
     // and local-api/errors.ts +86 per input, the rest folds), measured with bun 1.4.4 and node 24.22.0.
-    ceiling: 636_011,
+    // 636,187 with C1b (#14984) merged onto #14937's train-13 head 251e035fba (636,011 B): +176 B, all C1b's own eager root code
+    // (approved by LEAD 01a21203), per input (metafile bytesInOutput): omo-sdk/assembly.ts +62, root/shipped.ts +66,
+    // config/index.ts +66 (config.status's injected file-system port, threaded through the root's assembly), contract/codes.ts
+    // +14 (internal_error names the diagnostics namespace); threads.js unchanged.
+    ceiling: 636_187,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
