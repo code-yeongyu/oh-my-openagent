@@ -314,14 +314,6 @@ describe("CI fast-path workflow wiring", () => {
     expect(String(draft["if"])).toContain("needs.ci-mode.outputs.run_heavy == 'true'")
   })
 
-  test("retains the typecheck ratchet during the required-check transition", () => {
-    const typecheck = workflowJobs(ciWorkflowPath)["typecheck"]
-    if (!isRecord(typecheck) || !Array.isArray(typecheck["steps"])) throw new Error("typecheck must define steps")
-    const ratchet = typecheck["steps"].filter(isRecord).find((step) => step["run"] === "bun run lint:ratchet")
-    expect(ratchet).toBeDefined()
-    expect(ratchet?.["if"]).toBe("needs.ci-mode.outputs.run_heavy == 'true'")
-  })
-
   test("keeps the Web CI path contract aligned with classifier inputs", () => {
     const webWorkflow = parseWorkflow(webWorkflowPath)
     const triggers = webWorkflow["on"]

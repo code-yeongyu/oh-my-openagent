@@ -1,4 +1,4 @@
-# One TSV row per macOS/Windows job of a workflow run's jobs response: name, result, url, labels.
+# One TSV row per macOS/Windows job of a workflow run's jobs response: name, result, url, labels, job/check-run id.
 # A job that succeeded without running a test step proved nothing. Action steps (`uses:`, listed as "Run <action>@<ref>")
 # and bookkeeping steps never run tests. Such a job's result is "no-tests", never "success", with one exception: ci.yml's
 # macOS required contexts are Linux status jobs that report their own parts of "macos-combined-1" and "macos-combined-2",
@@ -7,14 +7,8 @@
 # absent the status job is "no-tests".
 # The Windows status jobs that report the split Windows parts (#14942) need no exception: their record download and
 # coverage steps run only when every part they report passed, so those steps count as the job's own test steps.
-# A run made before the split has one job, "macos-combined", and neither part; it is judged by the same rule with that
-# single job, so platform-red-first-red.sh still finds green pre-split runs in its 30-run lookback. Remove the legacy
-# branch once 30 ci.yml runs on dev have completed after the split merged.
 .jobs as $jobs
-| (["macos-combined-1", "macos-combined-2"]) as $splitNames
-| (if ($jobs | any(.name as $name | $splitNames | index($name)))
-   or ($jobs | any(.name == "macos-combined") | not)
-   then $splitNames else ["macos-combined"] end) as $macosNames
+| ["macos-combined-1", "macos-combined-2"] as $macosNames
 | ([$macosNames[] as $name | [$jobs[] | select(.name == $name)] | first]) as $macos
 | ($macos | all(. != null and (.conclusion == "success" or .conclusion == "failure"))) as $macosRan
 | $jobs[]
@@ -27,5 +21,5 @@
    elif (.name as $name | $macosNames | index($name) | not) and (.name | test("macos"; "i"))
    then (if $macosRan then "success" else "no-tests" end)
    else "no-tests" end) as $result
-| [.name, $result, .html_url, (.labels | join(", "))]
+| [.name, $result, .html_url, (.labels | join(", ")), (.id // "")]
 | @tsv

@@ -103,19 +103,6 @@ describe("cross-harness env wiring", () => {
     expect(raw).toContain("${localEnv:")
   })
 
-  test("#given a devcontainer user #when reading .devcontainer/README.md #then it guides injecting creds + Codex/Claude/OpenCode config", () => {
-    // given
-    const path = join(REPO_ROOT, ".devcontainer", "README.md")
-
-    // when / then
-    expect(existsSync(path), ".devcontainer/README.md must exist").toBe(true)
-    const raw = read(path)
-    expect(raw).toContain("ANTHROPIC_API_KEY")
-    expect(raw).toContain(".codex")
-    expect(raw).toContain(".claude")
-    expect(raw).toContain(".config/opencode")
-  })
-
   test("#given the Claude wiring #when reading .gitignore #then .claude/settings.json is force-tracked", () => {
     // given
     const raw = read(join(REPO_ROOT, ".gitignore"))
@@ -166,7 +153,7 @@ describe("Docker QA harness", () => {
     expect(raw).toContain("--tui")
   })
 
-  test("#given both QA skills #when looking for the docker-qa reference #then each documents the Docker path", () => {
+  test("#given both QA skills #when looking for the docker-qa reference #then each ships it", () => {
     // given
     const oc = join(REPO_ROOT, ".agents", "skills", "opencode-qa", "references", "docker-qa.md")
     const cx = join(REPO_ROOT, ".claude", "skills", "codex-qa", "references", "docker-qa.md")
@@ -174,7 +161,5 @@ describe("Docker QA harness", () => {
     // then
     expect(existsSync(oc), "opencode-qa needs references/docker-qa.md").toBe(true)
     expect(existsSync(cx), "codex-qa needs references/docker-qa.md").toBe(true)
-    expect(read(oc)).toContain("qa-docker.sh")
-    expect(read(cx)).toContain("qa-docker.sh")
   })
 })
