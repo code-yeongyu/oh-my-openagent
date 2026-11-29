@@ -45,7 +45,3 @@ export function mapsOf(value: Json | undefined): readonly JsonMap[] {
   }
   return maps
 }
-
-export function unwrapJsonText(value: Json | undefined): Json | undefined {
-  return typeof value === "string" ? parseJson(value) : value
-}

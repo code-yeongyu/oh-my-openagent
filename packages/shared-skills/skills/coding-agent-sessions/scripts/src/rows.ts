@@ -33,7 +33,7 @@ export type SearchRow = SessionRow & { readonly match_reasons: readonly MatchRea
 
 export type ChildCounts = ReadonlyMap<string, number>
 
-export function cut(value: string, length: number): string {
+function cut(value: string, length: number): string {
   const points = Array.from(value)
   return points.length <= length ? value : points.slice(0, length).join("")
 }
@@ -52,7 +52,7 @@ export function childCounts(sessions: readonly Session[]): ChildCounts {
   return counts
 }
 
-export function detailHint(item: Session): string {
+function detailHint(item: Session): string {
   return `bun scripts/cli.ts sessions get --session ${item.id} --source ${item.platform}`
 }
 
@@ -104,7 +104,7 @@ function pointIndexOf(haystack: readonly string[], needle: readonly string[]): n
 }
 
 /** Python `_snippet`: 60 code points of lead before the first hit in the lowercased text, 160 wide. */
-export function snippet(value: string, needle: string): string {
+function snippet(value: string, needle: string): string {
   const points = Array.from(value)
   const start = Math.max(pointIndexOf(Array.from(value.toLowerCase()), Array.from(needle)) - 60, 0)
   return points.slice(start, Math.min(start + 160, points.length)).join("")

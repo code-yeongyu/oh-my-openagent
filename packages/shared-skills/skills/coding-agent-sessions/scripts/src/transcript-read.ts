@@ -9,7 +9,7 @@ import { fail, ok, type Ok, type OpError } from "./results.ts"
 import { childCounts, type SessionRow, toRow } from "./rows.ts"
 import type { Runtime } from "./runtime.ts"
 
-export const DEFAULT_SLICE_BYTES = 32_768
+const DEFAULT_SLICE_BYTES = 32_768
 const MAX_SLICE_BYTES = 1_048_576
 
 export type ReadInput = ScopeInput & {

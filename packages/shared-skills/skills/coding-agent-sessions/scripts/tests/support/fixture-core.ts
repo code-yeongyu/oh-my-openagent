@@ -9,7 +9,7 @@ export type SqlParam = string | number | null | Uint8Array
 export type SqlStatement = string | { sql: string; params: readonly SqlParam[] }
 
 /** Every fixture file gets this mtime, so timestamps derived from a file's mtime are stable. */
-export const FIXTURE_MTIME_SECONDS = 1_780_000_000
+const FIXTURE_MTIME_SECONDS = 1_780_000_000
 
 export function writeText(path: string, text: string): void {
   mkdirSync(dirname(path), { recursive: true })

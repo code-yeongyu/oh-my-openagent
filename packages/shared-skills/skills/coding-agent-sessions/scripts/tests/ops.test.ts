@@ -7,6 +7,7 @@ import { join } from "node:path"
 import { sessionsGet, sessionsList, sessionsSearch } from "../src/ops.ts"
 import type { Runtime } from "../src/runtime.ts"
 import { transcriptRead } from "../src/transcript-read.ts"
+import { connect } from "../sdk.ts"
 import { type JsonMap, writeJsonl } from "./support/fixture-core.ts"
 
 let home = ""
@@ -54,6 +55,24 @@ describe("refusals are results with a code and a next action", () => {
       "empty_query",
       "invalid_input",
     ])
+  })
+})
+
+describe("connect()", () => {
+  test("the client's session handle reads the details and the newest events of one session through the injected runtime", async () => {
+    // given
+    claudeSession("handle-1", "2026-11-29T08:00:00Z", ["first ask", "second ask"])
+    const cas = connect(runtime())
+
+    // when
+    const handle = cas.session("handle-1", { source: ["claude"] })
+    const [detail, tail] = await Promise.all([handle.get(), handle.tail(4096)])
+
+    // then
+    expect(detail.kind === "ok" ? detail.results.map((result) => result.prompts) : []).toEqual([
+      { first_user_message: "first ask", last_user_message: "second ask" },
+    ])
+    expect(tail.kind === "ok" ? tail.events.length : 0).toBe(2)
   })
 })
 

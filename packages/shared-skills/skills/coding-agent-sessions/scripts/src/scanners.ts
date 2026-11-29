@@ -13,7 +13,7 @@ import { scanGajaeCode, scanOhMyPi, scanSenpi } from "./sources/pi-family.ts"
 import { scanCursorCli, scanKodu } from "./sources/sqlite-stores.ts"
 import type { ScanContext, Scanner, Session } from "./types.ts"
 
-export const SOURCE_SCANNERS = {
+const SOURCE_SCANNERS = {
   codex: scanCodex,
   claude: scanClaude,
   senpi: scanSenpi,
@@ -101,7 +101,7 @@ function linkageScore(item: Session): number {
 }
 
 /** Python `_dedupe`: the copy with more linkage wins (the first one on a tie) and inherits the twin's prompts. */
-export function dedupe(sessions: readonly Session[]): readonly Session[] {
+function dedupe(sessions: readonly Session[]): readonly Session[] {
   const found = new Map<string, Session>()
   for (const item of sessions) {
     const key = `${item.platform}\u0000${item.id}`

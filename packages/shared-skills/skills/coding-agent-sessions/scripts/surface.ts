@@ -51,7 +51,7 @@ const narrowing = {
   ),
 }
 
-export function createSurface(runtime: Runtime) {
+function createSurface(runtime: Runtime) {
   return defineSurface({
     name: "coding-agent-sessions",
     version: "2.0.0",

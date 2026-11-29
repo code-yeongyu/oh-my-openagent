@@ -5,7 +5,7 @@ import { type Env, type Session, session } from "./types.ts"
 export { contentText, mergeUsage, nickRole, spawnInfo, userText } from "./transcript-fold.ts"
 
 /** One session from a JSONL transcript in the common row shape (Claude, Codex rollouts, the pi family, ...). */
-export async function jsonlSession(platform: string, path: string, fallbackId: string): Promise<Session> {
+async function jsonlSession(platform: string, path: string, fallbackId: string): Promise<Session> {
   const state: FoldState = emptyFold(fallbackId)
   const prompts: string[] = []
   for await (const row of iterJsonl(path)) {

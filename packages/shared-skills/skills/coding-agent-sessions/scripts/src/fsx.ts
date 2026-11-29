@@ -29,7 +29,7 @@ export function glob(root: string, pattern: string, kind: GlobKind = "files"): r
   return found.sort()
 }
 
-export function isDir(path: string): boolean {
+function isDir(path: string): boolean {
   try {
     return statSync(path).isDirectory()
   } catch (error) {

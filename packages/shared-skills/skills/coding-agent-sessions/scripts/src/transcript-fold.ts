@@ -38,11 +38,6 @@ export function emptyFold(fallbackId: string): FoldState {
   }
 }
 
-export function filled(value: Json | undefined): string | undefined {
-  const text = asText(value)
-  return text === undefined || text === "" ? undefined : text
-}
-
 function filledMap(value: Json | undefined): JsonMap | undefined {
   const map = asMap(value)
   return map === undefined || Object.keys(map).length === 0 ? undefined : map

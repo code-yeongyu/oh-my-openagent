@@ -27,7 +27,6 @@ export type { ReadInput, ReadResult } from "./src/transcript-read.ts"
 export type { MatchReason, SearchRow, SessionRow } from "./src/rows.ts"
 export type { ErrorCode, OpError } from "./src/results.ts"
 export type { Runtime } from "./src/runtime.ts"
-export { createSurface, surface } from "./surface.ts"
 
 export function connect(overrides: Partial<Runtime> = {}) {
   const runtime: Runtime = { ...defaultRuntime(), ...overrides }
