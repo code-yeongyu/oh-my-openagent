@@ -22,7 +22,11 @@ describe("schemaDifferences set-narrowing keywords (#15178)", () => {
 
   for (const [keyword, base, head] of CHANGED_KEYWORDS) {
     test(`#given a tool whose ${keyword} narrowed #when compared with the SDK #then the change is reported`, () => {
-      const differences = schemaDifferences({ type: "object", [keyword]: head }, { type: "object", [keyword]: base }, "field")
+      const differences = schemaDifferences(
+        { type: "object", [keyword]: head },
+        { type: "object", [keyword]: base },
+        "field",
+      )
       expect(differences.some((line) => line.includes(`${keyword} is`))).toBe(true)
     })
   }
@@ -55,13 +59,15 @@ describe("schemaDifferences set-narrowing keywords (#15178)", () => {
       { type: "string", contentEncoding: "utf8" },
       "field",
     )
-    expect(differences).toEqual([
-      expect.stringContaining("keyword contentEncoding is not modeled by the parity gate"),
-    ])
+    expect(differences).toEqual([expect.stringContaining("keyword contentEncoding is not modeled by the parity gate")])
   })
 
   test("#given a keyword present on only one side #when compared #then it is refused", () => {
-    const differences = schemaDifferences({ type: "string" }, { type: "string", contentMediaType: "text/html" }, "field")
+    const differences = schemaDifferences(
+      { type: "string" },
+      { type: "string", contentMediaType: "text/html" },
+      "field",
+    )
     expect(differences).toEqual([expect.stringContaining("keyword contentMediaType is not modeled")])
   })
 })
