@@ -38,7 +38,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { type FSWatcher, watch } from "node:fs"
 import { mkdir, open, rename, rm, stat } from "node:fs/promises"
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { homedir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import lockfile from "proper-lockfile"
@@ -80,7 +80,7 @@ const digestPattern = /^[a-f0-9]{64}$/
 
 export function resolveGrantsStorePath(configDir?: string): string {
   return join(
-    resolve(configDir ?? join(process.env.XDG_CONFIG_HOME ?? join(userHomeDir(), ".config"), "omo")),
+    resolve(configDir ?? join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "omo")),
     "mcp-env-grants.json",
   )
 }

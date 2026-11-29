@@ -37,6 +37,20 @@ const ALLOWED: readonly { readonly prefix: string; readonly reason: string }[] =
       "npm-built by lsp-daemon, lsp-tools-mcp and the Codex lsp component, which cannot resolve workspace packages; its Bun callers pass the home",
   },
   { prefix: "packages/lsp-daemon/", reason: `vendored npm package that ${NODE_HONORS_HOME}` },
+  {
+    prefix: "packages/mcp-client-core/src/skill-mcp-manager/env-grants-store.ts",
+    reason: "vendored byte copy of senpi's env-grants store, pinned by env-grants-store-drift.test.ts",
+  },
+  {
+    prefix: "packages/omo-native/remote-cold-wake.ts",
+    reason:
+      "omo remote CLI file under architecture rule G2 (remote-cli-imports.test.ts), which admits node:* and the remote module only",
+  },
+  {
+    prefix: "packages/senpi-desktop-engine/src/acquire.ts",
+    reason:
+      "desktop package boundary (scripts/desktop-package-boundaries.test.mjs) admits senpi-desktop-* edges only; omo's caller passes cacheDir resolved with userHomeDir",
+  },
   { prefix: "packages/omo-codex/plugin/components/git-bash/src/", reason: CODEX_COMPONENT },
   { prefix: "packages/omo-codex/plugin/components/lsp/src/", reason: CODEX_COMPONENT },
   { prefix: "packages/omo-codex/plugin/components/rules/src/", reason: CODEX_COMPONENT },

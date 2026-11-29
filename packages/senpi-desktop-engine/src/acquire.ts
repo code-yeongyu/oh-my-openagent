@@ -12,7 +12,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { homedir } from "node:os"
 import { join } from "node:path"
 import {
   type DesktopEngineLocateDiagnostic,
@@ -59,7 +59,7 @@ export function findCachedDesktopEngine(
   let attemptedPaths: readonly string[] = []
   if (asset === null) return { path: null, attemptedPaths }
   const platform = host.slice(0, host.indexOf("-"))
-  const cacheRoot = options.cacheDir ?? join(userHomeDir(), ".omo", "cache", "senpi-desktop-engine")
+  const cacheRoot = options.cacheDir ?? join(homedir(), ".omo", "cache", "senpi-desktop-engine")
   const hostDir = join(cacheRoot, version, host)
   if (existsSync(hostDir)) {
     for (const entry of readdirSync(hostDir)) {
@@ -147,7 +147,7 @@ export async function acquireDesktopEngine(options: AcquireDesktopEngineOptions)
     if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) {
       return unavailable(`Invalid omo release version: ${version}`)
     }
-    const cacheRoot = options.cacheDir ?? join(userHomeDir(), ".omo", "cache", "senpi-desktop-engine")
+    const cacheRoot = options.cacheDir ?? join(homedir(), ".omo", "cache", "senpi-desktop-engine")
     const hostDir = join(cacheRoot, version, host)
     const cached = findCachedDesktopEngine(options, (path) => {
       attemptedPaths = [...attemptedPaths, path]
@@ -208,7 +208,7 @@ export async function launchDesktopEngine<T>(
       path: source.path,
       sha256: source.sha256,
       version: options.version,
-      directory: join(options.installDir ?? join(userHomeDir(), ".omo", "engines", "senpi-desktop-engine"), options.host),
+      directory: join(options.installDir ?? join(homedir(), ".omo", "engines", "senpi-desktop-engine"), options.host),
     },
     (path) => {
       if (isQuarantinedFile(path)) {

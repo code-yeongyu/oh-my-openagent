@@ -17,8 +17,7 @@
 		"test": "vitest --run test"
 	},
 	"dependencies": {
-		"@oh-my-opencode/senpi-desktop-protocol": "workspace:*",
-		"@oh-my-opencode/utils": "workspace:*"
+		"@oh-my-opencode/senpi-desktop-protocol": "workspace:*"
 	},
 	"devDependencies": {
 		"@types/node": "26.6.2",
