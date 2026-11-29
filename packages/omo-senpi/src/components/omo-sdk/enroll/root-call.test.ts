@@ -152,6 +152,34 @@ describe("devices.enroll on the root", () => {
     expect(box.drivenAs.length).toBeGreaterThan(0)
   })
 
+  test("#given a box with a property whose getter throws (a unibox box's files) #when enrolled through the root #then enroll drives that same object and the getter is never read", async () => {
+    // A unibox box handle is a plain object whose files accessor throws by design.
+    const inner = new Box("Linux")
+    let reads = 0
+    const box = {
+      name: inner.name,
+      exec: (command: string, options?: TargetExecOptions) => inner.exec(command, options),
+      spawn: () => inner.spawn(),
+      get files(): never {
+        reads += 1
+        throw new Error("box.files is not readable here")
+      },
+    }
+    const driven: unknown[] = []
+    const answer = await sdk().devices.enroll({
+      target: new Proxy(box, {
+        get(object, key, receiver) {
+          if (key === "exec" || key === "spawn") driven.push(receiver)
+          return Reflect.get(object, key, receiver)
+        },
+      }),
+      onUserCode: () => undefined,
+    })
+    expect(answer).toMatchObject({ kind: "ok", value: { device: { id: "dev-box" } } })
+    expect(driven.length).toBeGreaterThan(0)
+    expect(reads).toBe(0)
+  })
+
   test("#given an ssh destination #when the package's sshTarget builds it #then the enroll runtime file answers a target named by its host", async () => {
     const answer = await sshTarget({ host: "target.example.test", user: "enroller" })
     if (answer.kind !== "ok") throw new Error(`expected a target, got ${JSON.stringify(answer)}`)
