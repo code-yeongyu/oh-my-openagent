@@ -16,9 +16,8 @@ export type DiscoveredTool = {
 // Names a run-time declaration fills (`ext_<extension>_<tool>`): checked where they are declared, not here.
 const isPattern = (name: string): boolean => name.includes("<")
 
-// Every JSON Schema keyword here changes the accepted set, so a base/head change to any of them must be
-// reported (#15178). A keyword that changes acceptance but is not listed below is refused by the unknown-keyword
-// check instead of being ignored silently.
+// Compare set-narrowing JSON Schema keywords (#15178) and the SDK's callback argument and answer shapes.
+// The unknown-keyword check refuses keywords this comparison does not model.
 const COMPARED = [
   "type",
   "const",
@@ -46,6 +45,7 @@ const COMPARED = [
   "not",
   "dependentRequired",
   "dependentSchemas",
+  "x-callback",
 ] as const
 
 // Descriptions are prose and are deliberately not compared; no other key outside COMPARED is accepted (#15178).

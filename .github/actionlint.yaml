@@ -4,3 +4,5 @@
 self-hosted-runner:
   labels:
     - ubuntu-26.04
+    # This repository's own ephemeral InstaBox runners (ci.yml linux_runner, sdk-parity.yml).
+    - instabox
