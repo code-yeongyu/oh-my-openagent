@@ -798,6 +798,18 @@ export function createRelayTransport(
     )
   }
 
+  // omo#15268: a person's prompt goes straight to the listed session, so a refusal that says its host does not hold it
+  // (or a row that is not live) is checked against the holder's engine: a retired session answers target_retired.
+  const retiredInstead = async (row: RemoteSessionRow, outcome: SendOutcome): Promise<SendOutcome> => {
+    if (outcome.kind !== "error") return outcome
+    const reason = outcome.error.details?.["reason"]
+    const unheld = reason === "unknown_session" || reason === "route_unlisted"
+    if (!unheld && rowStatus(row) === "live") return outcome
+    const { view, retirement } = await holderLookup(remote, row)
+    const retired = retirement ?? (row.durable_id === undefined ? undefined : options.retired?.(row.durable_id))
+    return retired !== undefined && view !== "running" ? retiredFailure(rowKey(row), retired, row.device) : outcome
+  }
+
   // The person at a terminal sends their own input: the engine's `prompt` record, raw text with no envelope (they are
   // that session's user, not a peer), kept by design (#12885). The same preflight as a session's steer, the same
   // idempotency through the tool receipt store, and the same outcome mapping as every other relay request. A person's
@@ -951,8 +963,8 @@ export function createRelayTransport(
           { device: row.device, field: "collapse_key" },
         )
       if (delivery.sender.kind === "person")
-        return await once(delivery.caller_id, delivery.idempotency_key, delivery.args, (_later, sending) =>
-          prompt(delivery, row, sending),
+        return await once(delivery.caller_id, delivery.idempotency_key, delivery.args, async (_later, sending) =>
+          retiredInstead(row, await prompt(delivery, row, sending)),
         )
       if (delivery.mode === "steer" && delivery.expected_turn_id === undefined)
         return fail(

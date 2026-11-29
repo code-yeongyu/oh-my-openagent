@@ -460,6 +460,23 @@ describe("thread SDK: read reaches the account like the agent tools (#12833)", (
     ])
   })
 
+  // omo#15268, measured on two devices: `omo thread send` of b's thread b's engine had retired answered not_resumable
+  // (unknown_session): the person's prompt goes straight to b's session and never asked b's engine.
+  test("#given b's engine retired its thread #when omo thread send names it #then it answers target_retired naming b", async () => {
+    const account = remoteFixture.account({
+      rowState: "ended",
+      live: [],
+      retiredOnB: ["dur-on-b"],
+      aliases: new Map([["lane-b", { session_id: "dur-on-b", device: "b" }]]),
+    })
+    const { sdk } = fixture({ remote: account.remote })
+
+    expect(await sdk.send({ thread: "lane-b", text: "still there?" })).toMatchObject({
+      kind: "error",
+      error: { code: "target_retired", details: { thread: "dur-on-b", device: "b" } },
+    })
+  })
+
   // omo#15268, measured on two devices: the engine retired this device's parked session at another device's request, and
   // `omo thread send` here still queued a delivery for it (the CLI send skipped the retired check the tool makes).
   test("#given a parked thread its engine retired #when omo thread send names it #then it is refused target_retired and nothing is queued or woken", async () => {
