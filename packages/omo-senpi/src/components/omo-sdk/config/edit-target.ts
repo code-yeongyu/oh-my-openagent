@@ -32,7 +32,11 @@ export function editTarget(context: ConfigContext, file: EditFile): EditTarget {
   const engine = file === "engine_global" || file === "engine_project"
   const path = engine
     ? engineSettingsPath(scope === "user" ? "global" : "project", context)
-    : omoFilePath(resolveOmoConfigPaths({ cwd: context.cwd, env: context.env, fileSystem: context.files }), context.cwd, scope)
+    : omoFilePath(
+        resolveOmoConfigPaths({ cwd: context.cwd, env: context.env, fileSystem: context.files }),
+        context.cwd,
+        scope,
+      )
   return { file, path, root: scopeRoot(context, path, scope), scope, engine }
 }
 
@@ -48,9 +52,9 @@ export function crossesSymlink(files: ConfigFiles, path: string, root: string): 
   let current = root
   for (const part of parts) {
     current = join(current, part)
-    const identity = files.identity(current)
-    if (identity === undefined) return false
-    if (identity.isSymbolicLink) return true
+    const entry = files.entry(current)
+    if (entry === undefined) return false
+    if (entry.kind === "symlink") return true
   }
   return false
 }
@@ -63,7 +67,7 @@ export async function underTargetLock<T>(
 ): Promise<T> {
   if (!target.engine) return write()
   files.makeDirectory(dirname(target.path))
-  const release = await files.lock(target.path)
+  const release = await files.lockSettings(target.path)
   try {
     return write()
   } finally {
@@ -73,11 +77,17 @@ export async function underTargetLock<T>(
 
 export function replaceFileDurably(files: ConfigFiles, path: string, content: Uint8Array, mode: number): void {
   const temp = `${path}.${randomBytes(8).toString("hex")}.tmp`
-  files.createFile(temp, content, mode)
+  files.createDurably(temp, content, mode)
   try {
     files.rename(temp, path)
   } catch (error) {
-    if (files.identity(temp) !== undefined) files.remove(temp)
+    files.remove(temp, { force: true })
     throw error
   }
+  files.syncDirectory(dirname(path))
+}
+
+export function removeFileDurably(files: ConfigFiles, path: string): void {
+  files.remove(path)
+  files.syncDirectory(dirname(path))
 }

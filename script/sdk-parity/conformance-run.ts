@@ -188,16 +188,12 @@ async function runOnce(
   const row = rows.find((candidate) => candidate.id === scenario.row)
   const { root, calls, after, sandbox } = setup()
   const invoked: string[] = []
-  const memberOf = (sdk = row?.sdk ?? "", log = invoked): unknown => {
-    let member: unknown = forwarding(root, [], log)
-    for (const key of sdk.split(".")) member = Reflect.get(Object(member), key)
+  const memberOf = (): unknown => {
+    let member: unknown = forwarding(root, [], invoked)
+    for (const key of (row?.sdk ?? "").split(".")) member = Reflect.get(Object(member), key)
     return member
   }
   const controller = new AbortController()
-  for (const call of scenario.before ?? []) {
-    const sdk = rows.find((candidate) => candidate.id === call.row)?.sdk ?? call.row
-    await invoke(memberOf(sdk, []), { input: call.input, kind: "effect" }, controller.signal)
-  }
   if (scenario.abort !== undefined) after?.(scenario.abort.after_ms, () => controller.abort())
   const sequence = [scenario, ...(scenario.then ?? [])]
   const records: EffectEvidence[] = []

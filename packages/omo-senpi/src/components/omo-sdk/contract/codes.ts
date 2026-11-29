@@ -20,30 +20,10 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["account"],
     next_action: "This device is signed in; call account.whoami, or account.signOut before signing in again.",
   },
-  backup_mismatch: {
-    namespaces: ["config"],
-    next_action: "restore the file by hand from your own copy",
-  },
-  backup_missing: {
-    namespaces: ["config"],
-    next_action: "restore the file by hand from your own copy",
-  },
-  changed_since_edit: {
-    namespaces: ["config"],
-    next_action: "read the file's current state; edit it again instead of reverting",
-  },
   device_limit: {
     namespaces: ["account"],
     next_action:
       "The account is at its device limit; revoke one listed in details (devices.revoke), then sign in again.",
-  },
-  invalid_config: {
-    namespaces: ["config"],
-    next_action: "run the configuration check to read the file's problems, fix them by hand, then edit again",
-  },
-  invalid_value: {
-    namespaces: ["config"],
-    next_action: "pass a model id, a list of model ids, a reasoning token, or a value of the engine setting's type",
   },
   machine_exists: {
     namespaces: ["account"],
@@ -65,6 +45,14 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["sync"],
     next_action: "Start again; the approval window passed.",
   },
+  backup_mismatch: {
+    namespaces: ["config"],
+    next_action: "restore the file by hand from your own copy",
+  },
+  backup_missing: {
+    namespaces: ["config"],
+    next_action: "restore the file by hand from your own copy",
+  },
   caller_context_missing: {
     namespaces: ["threads"],
     next_action: "Name the thread: self is an address only a session can use.",
@@ -76,6 +64,10 @@ export const OMO_CODE_REGISTRY = {
   chain_count_limit: {
     namespaces: ["threads"],
     next_action: "End the chain; it is longer than the delivery chain limit.",
+  },
+  changed_since_edit: {
+    namespaces: ["config"],
+    next_action: "read the file's current state; edit it again instead of reverting",
   },
   credential_store_locked: {
     namespaces: ["account"],
@@ -162,6 +154,14 @@ export const OMO_CODE_REGISTRY = {
     ],
     next_action: "Fix the named input and call it again.",
   },
+  invalid_config: {
+    namespaces: ["config"],
+    next_action: "run the configuration check to read the file's problems, fix them by hand, then edit again",
+  },
+  invalid_value: {
+    namespaces: ["config"],
+    next_action: "pass a model id, a list of model ids, a reasoning token, or a value of the engine setting's type",
+  },
   local_only: {
     namespaces: ["threads"],
     next_action: "Call it on the device that holds the thread.",
@@ -203,7 +203,8 @@ export const OMO_CODE_REGISTRY = {
   },
   not_editable_here: {
     namespaces: ["config"],
-    next_action: "edit omo_user, omo_project, engine_global or engine_project; under a desktop launch, change the engine's settings in the desktop app",
+    next_action:
+      "edit omo_user, omo_project, engine_global or engine_project; under a desktop launch, change the engine's settings in the desktop app",
   },
   not_found: {
     namespaces: ["boulder", "daemon", "devices", "diagnostics", "engine", "sync", "threads", "worktrees"],

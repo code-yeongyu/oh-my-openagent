@@ -1,5 +1,3 @@
-import { dirname } from "node:path"
-
 import type { ConfigFiles } from "../../../packages/omo-senpi/src/components/omo-sdk/config/files"
 import type { Recorder } from "./recorder"
 
@@ -61,98 +59,113 @@ export function fsPort(recorder: Recorder, roots: Roots): FakeFsPort {
   }
 }
 
-// The config file-system port (ConfigFiles) over the same recorder, as one in-memory tree per scenario. A path the tree
-// does not hold yet is one fs.read, made the first time the call probes it: the read's result is the file's text, a
-// `{ "symlink": true }` result makes the path a symlink, and no result means nothing is there. What the core writes stays
-// in the tree for the later steps of the scenario: each file created and each rename's destination is one fs.write, each
-// removal one fs.remove. A directory is one the core made or one that holds a file; a path resolves to itself, record ids
-// count up from 1, and the engine lock is always free.
-type Entry =
-  | { readonly kind: "file"; readonly bytes: Uint8Array; mode: number; readonly ino: number }
+// The config file-system port over the same recorder, as a small file system kept for one call. A path's first probe is
+// one fs.read: its result seeds the path (text is a file, { symlink: true } a symlink, { directory: true } a directory,
+// none an absent path; a quoted "~/" or "/agent/" path inside seeded text is the scenario's own home or agent dir, as the
+// trace names them); a directory is also one the call made or one a file sits under. createDurably refuses an existing path and records fs.write, a rename
+// records fs.write of its destination, a removal records fs.remove. A seeded file has device and inode "1"; mode, the
+// directory sync and the settings lock change no file content and are not recorded. A written path drops what each run
+// picks afresh, as the home and agent dir are named: a temp file's suffix (<tmp>), a new edit record's id (<receipt>) and
+// a backup's stamp (<stamp>).
+type FakeEntry =
+  | { readonly kind: "file"; readonly bytes: Uint8Array; readonly mode: number; readonly ino: string }
   | { readonly kind: "symlink" }
+
+const errno = (code: string, path: string): Error => Object.assign(new Error(`${code}: ${path}`), { code })
 
 export function configFilesPort(recorder: Recorder, roots: Roots): ConfigFiles {
   const named = namedIn(roots)
-  const entries = new Map<string, Entry | undefined>()
+  const written = (path: string): string =>
+    named(path)
+      .replace(/\.[0-9a-f-]{16,36}\.tmp$/, ".<tmp>")
+      .replace(/(\/omo-sdk\/config-edits\/)[0-9a-f]{32}\.json$/, "$1<receipt>.json")
+      .replace(/\.bak\.[0-9A-Za-z:.-]+$/, ".bak.<stamp>")
+  const entries = new Map<string, FakeEntry | undefined>()
+  const unnamed = (text: string): string =>
+    text
+      .replaceAll('"~/', `"${roots.home}/`)
+      .replaceAll('"~"', JSON.stringify(roots.home))
+      .replaceAll('"/agent/', `"${roots.agentDir}/`)
   const directories = new Set<string>()
-  let inodes = 0
-  let records = 0
-  const file = (bytes: Uint8Array, mode: number): Entry => ({ kind: "file", bytes, mode, ino: (inodes += 1) })
-  const isDirectory = (path: string): boolean =>
-    directories.has(path) ||
-    [...entries].some(([held, entry]) => entry !== undefined && held.startsWith(`${path}/`))
-  const probe = (path: string): Entry | undefined => {
+  let nextInode = 1000
+  const seeded = (path: string): FakeEntry | undefined => {
     if (!entries.has(path)) {
       const { result } = recorder.record("fs", "read", { path: named(path) })
+      const marker = typeof result === "object" && result !== null ? (result as Record<string, unknown>) : {}
+      if (marker["directory"] === true) directories.add(path)
       entries.set(
         path,
         typeof result === "string"
-          ? file(new TextEncoder().encode(result), 0o644)
-          : Reflect.get(Object(result), "symlink") === true
+          ? { kind: "file", bytes: new TextEncoder().encode(unnamed(result)), mode: 0o644, ino: "1" }
+          : marker["symlink"] === true
             ? { kind: "symlink" }
             : undefined,
       )
     }
     return entries.get(path)
   }
-  const missing = (path: string): Error => Object.assign(new Error(`ENOENT: ${named(path)}`), { code: "ENOENT" })
-  const bytesOf = (path: string): Uint8Array => {
-    const entry = isDirectory(path) ? undefined : probe(path)
-    if (entry?.kind !== "file") throw missing(path)
-    return entry.bytes
-  }
-  const identity = (path: string) => {
-    if (isDirectory(path))
-      return { isFile: false, isDirectory: true, isSymbolicLink: false, mode: 0o755, dev: "1", ino: "0" }
-    const entry = probe(path)
-    if (entry === undefined) return undefined
-    return entry.kind === "symlink"
-      ? { isFile: false, isDirectory: false, isSymbolicLink: true, mode: 0o777, dev: "1", ino: "0" }
-      : { isFile: true, isDirectory: false, isSymbolicLink: false, mode: entry.mode, dev: "1", ino: String(entry.ino) }
-  }
-  const makeDirectory = (path: string): void => {
-    for (let at = path; at !== dirname(at); at = dirname(at)) directories.add(at)
+  const isDirectory = (path: string): boolean =>
+    directories.has(path) || [...entries].some(([held, entry]) => entry !== undefined && held.startsWith(`${path}/`))
+  const file = (path: string): Extract<FakeEntry, { kind: "file" }> => {
+    const entry = seeded(path)
+    if (entry?.kind !== "file") throw errno("ENOENT", named(path))
+    return entry
   }
   return {
-    existsSync: (path) => identity(path) !== undefined,
-    readFileSync: (path) => new TextDecoder().decode(bytesOf(path)),
+    existsSync: (path) => seeded(path) !== undefined || isDirectory(path),
+    readFileSync: (path) => new TextDecoder().decode(file(path).bytes),
+    readBytes: (path) => file(path).bytes,
     lstatSync: (path) => {
-      const found = identity(path)
-      if (found === undefined) throw missing(path)
+      const entry = seeded(path)
+      const directory = entry === undefined && isDirectory(path)
+      if (entry === undefined && !directory) throw errno("ENOENT", named(path))
       return {
-        isSymbolicLink: () => found.isSymbolicLink,
-        isDirectory: () => found.isDirectory,
-        isFile: () => found.isFile,
+        isSymbolicLink: () => entry?.kind === "symlink",
+        isDirectory: () => directory,
+        isFile: () => entry?.kind === "file",
       }
     },
     realpathSync: (path) => path,
-    readBytes: bytesOf,
-    identity,
-    makeDirectory,
-    setMode: (path, mode) => {
-      const entry = entries.get(path)
-      if (entry?.kind === "file") entry.mode = mode
+    entry: (path) => {
+      const entry = seeded(path)
+      if (entry === undefined)
+        return isDirectory(path) ? { kind: "directory", mode: 0o755, dev: "1", ino: "0" } : undefined
+      return entry.kind === "symlink"
+        ? { kind: "symlink", mode: 0o777, dev: "1", ino: "0" }
+        : { kind: "file", mode: entry.mode, dev: "1", ino: entry.ino }
     },
-    createFile: (path, content, mode) => {
-      if (identity(path) !== undefined) throw Object.assign(new Error(`EEXIST: ${named(path)}`), { code: "EEXIST" })
-      makeDirectory(dirname(path))
-      entries.set(path, file(typeof content === "string" ? new TextEncoder().encode(content) : content, mode ?? 0o644))
-      recorder.record("fs", "write", { path: named(path) })
+    makeDirectory: (path) => {
+      for (
+        let current = path;
+        current !== "/" && current !== ".";
+        current = current.slice(0, current.lastIndexOf("/")) || "/"
+      )
+        directories.add(current)
+    },
+    setMode: () => undefined,
+    createDurably: (path, content, mode) => {
+      if (seeded(path) !== undefined) throw errno("EEXIST", named(path))
+      recorder.record("fs", "write", { path: written(path) })
+      const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content
+      entries.set(path, { kind: "file", bytes, mode: mode ?? 0o644, ino: String(nextInode++) })
     },
     rename: (from, to) => {
-      const entry = entries.get(from)
-      if (entry === undefined) throw missing(from)
+      const entry = seeded(from)
+      if (entry === undefined) throw errno("ENOENT", named(from))
+      seeded(to)
+      recorder.record("fs", "write", { path: written(to) })
       entries.set(to, entry)
       entries.set(from, undefined)
-      recorder.record("fs", "write", { path: named(to) })
     },
-    remove: (path) => {
-      if (probe(path) === undefined) throw missing(path)
+    remove: (path, options) => {
+      if (seeded(path) === undefined) {
+        if (options?.force === true) return
+        throw errno("ENOENT", named(path))
+      }
+      recorder.record("fs", "remove", { path: written(path) })
       entries.set(path, undefined)
-      recorder.record("fs", "remove", { path: named(path) })
     },
     syncDirectory: () => undefined,
-    lock: async () => async () => undefined,
-    recordId: () => String((records += 1)).padStart(32, "0"),
+    lockSettings: async () => async () => undefined,
   }
 }

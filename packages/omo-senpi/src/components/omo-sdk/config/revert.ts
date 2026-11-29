@@ -4,7 +4,7 @@ import { ok, type OmoResult, refused } from "../result"
 import type { ConfigContext } from "."
 import { isDesktopStore, notEditableHere, sha256, symlinkRefused, type EditReceipt } from "./edit"
 import { type EditRecord, readEditRecord } from "./edit-record"
-import { crossesSymlink, replaceFileDurably, underTargetLock } from "./edit-target"
+import { crossesSymlink, removeFileDurably, replaceFileDurably, underTargetLock } from "./edit-target"
 import type { ConfigFiles } from "./files"
 
 export type RevertResult = { readonly reverted: true; readonly sha256: string }
@@ -19,32 +19,32 @@ const changedSinceEdit = <T>(record: EditRecord, actual: string | null): OmoResu
 
 /** Steps 3 to 6, under the same lock the edit took: every check runs before the one write. */
 function restore(files: ConfigFiles, record: EditRecord): OmoResult<RevertResult> {
-  const stats = files.identity(record.target)
-  if (stats?.isSymbolicLink === true) return symlinkRefused()
-  if (stats === undefined || !stats.isFile) return changedSinceEdit(record, null)
+  const entry = files.entry(record.target)
+  if (entry?.kind === "symlink") return symlinkRefused()
+  if (entry === undefined || entry.kind !== "file") return changedSinceEdit(record, null)
   const actual = sha256(files.readBytes(record.target))
-  if (stats.dev !== record.dev || stats.ino !== record.ino || actual !== record.after_sha256)
+  if (entry.dev !== record.dev || entry.ino !== record.ino || actual !== record.after_sha256)
     return changedSinceEdit(record, actual)
   if (record.backup === null) {
-    files.remove(record.target)
-    if (files.identity(record.target) !== undefined) throw new Error("the revert left the file")
+    removeFileDurably(files, record.target)
+    if (files.entry(record.target) !== undefined) throw new Error("the revert left the file")
     return ok({ reverted: true, sha256: record.before_sha256 })
   }
-  const backup = files.identity(record.backup)
+  const backup = files.entry(record.backup)
   if (backup === undefined)
     return refused(
       "backup_missing",
       "the edit's backup is gone, so the file cannot be restored",
       "restore the file by hand from your own copy",
     )
-  const bytes = backup.isFile ? files.readBytes(record.backup) : undefined
+  const bytes = backup.kind === "file" ? files.readBytes(record.backup) : undefined
   if (bytes === undefined || sha256(bytes) !== record.before_sha256)
     return refused(
       "backup_mismatch",
       "the edit's backup no longer holds the file as it was before the edit",
       "restore the file by hand from your own copy",
     )
-  replaceFileDurably(files, record.target, bytes, stats.mode)
+  replaceFileDurably(files, record.target, bytes, entry.mode)
   if (sha256(files.readBytes(record.target)) !== record.before_sha256)
     throw new Error("the revert did not restore the file")
   return ok({ reverted: true, sha256: record.before_sha256 })
@@ -72,9 +72,8 @@ export async function revertConfig(
       "pass the receipt config.edit answered, unchanged",
     )
   if (isDesktopStore(context, record.file)) return notEditableHere()
-  const { files } = context
-  if (crossesSymlink(files, record.target, record.root)) return symlinkRefused()
+  if (crossesSymlink(context.files, record.target, record.root)) return symlinkRefused()
   const target = { path: record.target, engine: record.file === "engine_global" || record.file === "engine_project" }
-  if (files.identity(dirname(target.path)) === undefined) return changedSinceEdit(record, null)
-  return underTargetLock(files, target, () => restore(files, record))
+  if (context.files.entry(dirname(target.path)) === undefined) return changedSinceEdit(record, null)
+  return underTargetLock(context.files, target, () => restore(context.files, record))
 }

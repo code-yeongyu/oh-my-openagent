@@ -56,8 +56,8 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
     configPorts: {
       ...(ports.engineVersion === undefined ? {} : { engineVersion: ports.engineVersion }),
       ...(ports.currentSession === undefined ? {} : { currentSession: ports.currentSession }),
-      ...(ports.desktopLaunch === undefined ? {} : { desktopLaunch: ports.desktopLaunch }),
       ...(ports.configFiles === undefined ? {} : { configFiles: ports.configFiles }),
+      ...(ports.desktopLaunch === undefined ? {} : { desktopLaunch: ports.desktopLaunch }),
     },
   })
   const threads = threadsServing(options, env, cwd, principal)

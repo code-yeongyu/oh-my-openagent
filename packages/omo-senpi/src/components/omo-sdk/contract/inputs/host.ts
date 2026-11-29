@@ -22,7 +22,6 @@ export const ConfigCheck = Type.Object({
   session: Type.Optional(Type.String({ minLength: 1 })),
 })
 export const ConfigModelSwaps = Type.Object({ session: Type.Optional(Type.String({ minLength: 1 })) })
-// config.edit writes one of the four files the SDK resolves, never a path; config.revert takes the receipt it answered.
 const EditFile = Type.Union([
   Type.Literal("omo_user"),
   Type.Literal("omo_project"),
@@ -41,7 +40,15 @@ const PolicyRule = Type.Union([
   Type.Literal("speculative_fraction_no_effect"),
   Type.Literal("engine_fallback"),
 ])
-export const ConfigEditCall = Type.Object({
+const PolicyFinding = Type.Object({
+  rule: PolicyRule,
+  severity: Type.Union([Type.Literal("block"), Type.Literal("warn")]),
+  path: Type.String(),
+  message: Type.String(),
+  next_action: Type.String(),
+  details: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+})
+export const ConfigEditInput = Type.Object({
   file: EditFile,
   edits: Type.Array(Type.Object({ path: Type.String({ minLength: 1 }), value: Type.Unknown() }), { minItems: 1 }),
   acknowledge: Type.Optional(Type.Array(PolicyRule)),
@@ -52,17 +59,8 @@ export const ConfigRevert = Type.Object({
     file: EditFile,
     before_sha256: Type.String({ minLength: 1 }),
     after_sha256: Type.String({ minLength: 1 }),
-    changed_paths: Type.Array(Type.String({ minLength: 1 })),
-    findings: Type.Array(
-      Type.Object({
-        rule: PolicyRule,
-        severity: Type.Union([Type.Literal("block"), Type.Literal("warn")]),
-        path: Type.String(),
-        message: Type.String(),
-        next_action: Type.String(),
-        details: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-      }),
-    ),
+    changed_paths: Type.Array(Type.String()),
+    findings: Type.Array(PolicyFinding),
     created: Type.Boolean(),
   }),
 })

@@ -298,26 +298,26 @@ describe("nested input at the root's boundary", async () => {
           file: "omo_user",
           before_sha256: "0".repeat(64),
           after_sha256: "1".repeat(64),
-          changed_paths: ["categories.quick.model"],
+          changed_paths: [],
           findings: [
             {
-              rule: "quota_swap",
+              rule: "deep_family",
               severity: "warn",
-              path: "categories.quick.model",
+              path: "p",
               message: "m",
               next_action: "n",
               details: { field: value },
             },
           ],
-          created: false,
+          created: true,
         },
       }),
       at: (own) =>
         (
-          (own["receipt"] as Record<string, unknown>)["findings"] as readonly {
-            readonly details: Record<string, unknown>
-          }[]
-        )[0]?.details["field"],
+          ((own["receipt"] as Record<string, unknown>)["findings"] as readonly Record<string, unknown>[])[0]?.[
+            "details"
+          ] as Record<string, unknown>
+        )["field"],
     },
     {
       key: "daemon.warm",

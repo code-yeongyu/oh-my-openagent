@@ -71,9 +71,6 @@ export type TableScenario = {
   readonly target?: "this_device" | "other_device"
   /** Calls made after the first, in order, on the state the first left (a retry under the same key after a lost reply). */
   readonly then?: readonly ScenarioStep[]
-  /** Calls of other rows made first, in order, on the scenario's fixture: the state the call starts from (a revert's edit).
-   * Their port calls are part of the fixture, not of the call's evidence. */
-  readonly before?: readonly { readonly row: string; readonly input: Readonly<Record<string, unknown>> }[]
   /** The caller's signal fires this long after the call, on the virtual clock (design 4.4); the scenario must state with
    * `count: 0` the effect that must not have happened. */
   readonly abort?: { readonly after_ms: number }

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto"
 import { join } from "node:path"
 
 import type { ConfigContext } from "."
@@ -29,21 +30,22 @@ export type EditRecord = {
   readonly created_at: string
 }
 
+export const newReceiptId = (): string => randomBytes(16).toString("hex")
+
 const recordsDirectory = (context: ConfigContext): string => join(agentDirOf(context), "omo-sdk", "config-edits")
 
 function assertRealDirectory(files: ConfigFiles, path: string): void {
-  if (files.identity(path)?.isDirectory !== true)
-    throw new Error("the config edit records directory is not a directory")
+  if (files.entry(path)?.kind !== "directory") throw new Error("the config edit records directory is not a directory")
 }
 
 export function writeEditRecord(context: ConfigContext, record: EditRecord): void {
-  const directory = recordsDirectory(context)
   const { files } = context
+  const directory = recordsDirectory(context)
   files.makeDirectory(directory, 0o700)
   assertRealDirectory(files, join(directory, ".."))
   assertRealDirectory(files, directory)
   files.setMode(directory, 0o700)
-  files.createFile(join(directory, `${record.id}.json`), `${JSON.stringify(record, null, 2)}\n`, 0o600)
+  files.createDurably(join(directory, `${record.id}.json`), `${JSON.stringify(record, null, 2)}\n`, 0o600)
   files.syncDirectory(directory)
 }
 
@@ -75,7 +77,7 @@ function isEditRecord(value: unknown, id: string): value is EditRecord {
 export function readEditRecord(context: ConfigContext, id: unknown): EditRecord | undefined {
   if (!isString(id) || !RECEIPT_ID.test(id)) return undefined
   const path = join(recordsDirectory(context), `${id}.json`)
-  if (context.files.identity(path)?.isFile !== true) return undefined
+  if (context.files.entry(path)?.kind !== "file") return undefined
   let parsed: unknown
   try {
     parsed = JSON.parse(context.files.readFileSync(path, "utf-8"))
