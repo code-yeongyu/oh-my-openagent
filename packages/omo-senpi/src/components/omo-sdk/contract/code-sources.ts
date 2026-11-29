@@ -23,6 +23,8 @@ const OMO_SDK_CODES = [
   "accounts_unreachable",
   "path_not_allowed",
   "session_not_found",
+  "account_mismatch",
+  "count_changed",
   "internal_error",
 ] as const satisfies readonly OmoErrorCode[]
 

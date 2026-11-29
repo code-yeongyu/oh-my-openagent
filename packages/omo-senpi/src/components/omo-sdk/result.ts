@@ -16,6 +16,8 @@ export type OmoErrorCode =
   | "accounts_unreachable"
   | "path_not_allowed"
   | "session_not_found"
+  | "account_mismatch"
+  | "count_changed"
   | "internal_error"
 
 export type OmoError = {

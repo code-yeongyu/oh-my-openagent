@@ -1,3 +1,4 @@
+import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type { SurfaceExits } from "."
 
 /** `omo thread` (omo-native bin/lib/thread.js threadExitCode, THREAD_EXIT): 3 unavailable, 5 internal_error. */
@@ -6,6 +7,7 @@ const THREAD: SurfaceExits = {
   refused: {
     exit: 1,
     codes: [
+      "account_mismatch",
       "accounts_unreachable",
       "alias_taken",
       "already_signed_in",
@@ -15,6 +17,7 @@ const THREAD: SurfaceExits = {
       "caller_context_missing",
       "cancelled",
       "chain_count_limit",
+      "count_changed",
       "credential_store_locked",
       "credential_store_unavailable",
       "cursor_invalid",
@@ -58,6 +61,7 @@ const THREAD: SurfaceExits = {
       "session_ended",
       "session_not_found",
       "signed_out",
+      "target_retired",
       "thinking_level_unsupported",
       "timeout",
       "transport_expired",
@@ -80,6 +84,7 @@ const REMOTE: SurfaceExits = {
   refused: {
     exit: 1,
     codes: [
+      "account_mismatch",
       "accounts_unreachable",
       "alias_taken",
       "already_signed_in",
@@ -88,6 +93,7 @@ const REMOTE: SurfaceExits = {
       "approval_expired",
       "caller_context_missing",
       "chain_count_limit",
+      "count_changed",
       "credential_store_locked",
       "credential_store_unavailable",
       "cursor_invalid",
@@ -127,6 +133,7 @@ const REMOTE: SurfaceExits = {
       "service_unreachable",
       "session_not_found",
       "signed_out",
+      "target_retired",
       "thinking_level_unsupported",
       "transport_expired",
       "turn_active",
@@ -149,6 +156,13 @@ const REMOTE: SurfaceExits = {
 }
 
 /** Each surface under the CLI entry strings of the rows whose verbs print through it (rows' cli route, space-joined). */
+/** `omo sync status|disable` (omo-native sync-cli.ts): a success exits 0 and every failure 1, with its message. */
+const SYNC: SurfaceExits = {
+  ok: 0,
+  refused: { exit: 1, codes: Object.keys(OMO_CODE_REGISTRY) },
+  rules: [],
+}
+
 export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "thread list": THREAD,
   "thread read": THREAD,
@@ -164,4 +178,9 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "remote sessions": REMOTE,
   "remote disable": REMOTE,
   "remote wake": REMOTE,
+  "sync status": SYNC,
+  "sync disable": SYNC,
+  "sync ownership": SYNC,
+  "sync ownership use": SYNC,
+  "sync ownership set-aside": SYNC,
 }

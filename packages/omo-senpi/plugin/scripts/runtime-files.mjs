@@ -29,21 +29,21 @@ export const SDK_RUNTIME_FILES = [
     // 795,325 at the merge of dev 99832df216: +1,033 B base-brought, all #15571's Windows SID principal (per input,
     // unminified: process-account.ts +1,312, contract/principal.ts +183, root-principal.ts +87, thread-assembly.ts +6,
     // remote/sessions.ts -18); #15494 adds 0 B to the root; P1c's own inputs and threads.js (277,474) unchanged. Ruling (a).
-    // 795,388 with the generic runtime-file loader (root/runtime-file.ts; the SDK owner's ruling of 2026-11-29: one
-    // standalone pure move before any row, its shape first written in 66ed6f5918): +63 B, measured with bun 1.4.4 and node
-    // 24.22.0 against 795,325 at dev 3ad0cc3b03. The cost is the boundary made generic once: the call site's two row strings
-    // ("threads", "thread") and the parameters the move turns from literals into arguments; each lazy row that follows uses
-    // it instead of copying the boundary.
-    // 747,818 with #15298's config reads as the lazy "config" row (runtime/omo-sdk/config.js) on that loader, measured
-    // with bun 1.4.4 and node 24.22.0 against 795,388 at #15610 31080e9837: -47,570 B. Per input, in bytes of the built
-    // output: the root keeps a config namespace shell, +2,784 B (root/config.ts +1,256, root/config-runtime-file.ts +572,
-    // assembly.ts +381, root/shipped.ts +320, config/files.ts +253, root/thread-runtime-file.ts +2), and #15298's call-table
-    // entries, input checks and codes, +1,015 B (contract/inputs/host.ts +460, contract/codes.ts +232, contract/calls/
-    // host.ts +140, contract/principal-matrix/host.ts +107, contract/call-answers.ts +76). The config core leaves with the
-    // omo-config-core loader and schema (-63,813 B), jsonc-parser (-18,034 B), zod's schema use (-294 B) and
-    // config/index.ts (-473 B), so the root no longer inlines jsonc-parser; the per-input sum is not the file's, the
-    // bundle's shared code making up the rest. threads.js unchanged at 277,474.
-    ceiling: 747_818,
+    // 795,843 at #15242's freeze on dev 3ad0cc3b03 (P1c merged): +518 B, a NAMED exception (STATIC_SINCE_TRAIN_14):
+    // decode bytes on the static devices.list -> remote send edge (STATIC_SINCE_TRAIN_14, #15190/#15576); removed by the #15576 PR
+    // (per input: thread/gateway/adapter.ts +302, thread/remote/relay-transport.ts +293, remote/sessions.ts +39).
+    // 797,248 at omo train 2026-11-29 train 10 (dev 9b4e570ea4 + #15242 #15559 #15216), measured at the train head:
+    // +14 B #15559 (sync.status / sync.disable: contract/codes.ts +7, root/members.ts +7; ruled by the SDK owner) and
+    // +1,418 B #15216 (retired sessions: code table 716 B + relay transport 966 B, per its PR's table; ruled (a));
+    // combined 27 B under the sum of the two because shared minified identifiers fold.
+    // 797,376 after #15614 (enabled_skills: omo-config-core schema/config.ts + loader/disabled-skills.ts on the root's
+    // config path), measured at dev 83940424ec: +128 B; ruled by the r3 LEAD while the SDK owner was unavailable.
+    // 798,882 at omo train 2026-11-29 train 12 (dev 06f2aaea17 + #15610 #15570 #15596), each input ruled by the SDK owner:
+    // #15610 +63 B (generic runtime-file loader), #15570 +662 B (sync.ownership.list/setAside: call table +345, codes
+    // +149, matrix +168), #15596 +781 B (sync.ownership.use: call table +207, codes +149, matrix +427); measured at the
+    // train head 798,886 (+4 B over the sum: minifier identifier folding across the three inputs).
+    // CONFIG_ROW_REMEASURE (#15298): the config row moves the config core out of the root; re-measured below.
+    ceiling: 798_886,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -62,7 +62,13 @@ export const SDK_RUNTIME_FILES = [
     // their sdk-core members (reads.ts children_of, controls.ts handOver/setMetadata); ruling (a).
     // 277,474 at the merge of dev fa4727c923: +25 B dev-brought, senpi-task runners/rpc-host/socket-transport.ts (dev's
     // RPC session attach), reached only through threads.*, so behind the lazy boundary; ruling (a).
-    ceiling: 277_474,
+    // 278,004 at #15242's freeze on dev 3ad0cc3b03 (P1c merged): +530 B core, the engine-turn cap a held delivery names
+    // (per input: thread/control/create.ts +515, thread/gateway/result.ts +131), behind the lazy boundary.
+    // 281,894 at omo train 2026-11-29 train 10, measured at the train head: +3,890 B #15216 (retired-session close,
+    // holder port and retirement-here.ts; thread code behind the lazy boundary).
+    // 282,854 at omo train 2026-11-29 train 11, measured at the train head: +960 B #15076 (thread/contracts/parse.ts
+    // unknown-field refusal text for the 11 thread_* declarations; ruled by the SDK owner), behind the lazy boundary.
+    ceiling: 282_854,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },

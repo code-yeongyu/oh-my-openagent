@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, te
 import { existsSync, readFileSync } from "node:fs"
 import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { spawn, spawnSync } from "node:child_process"
+import { spawn } from "node:child_process"
 import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
@@ -1039,7 +1039,26 @@ describe("omo SDK runtime", () => {
 describe("a probe that never exits", () => {
   test("#given a probe that hangs after its first step #when it passes its bound #then it is reported with that step and no child survives", async () => {
     const marker = `probe-bound-${process.pid}-${Date.now()}`
-    const probe = [`console.log("step one ${marker}")`, "setInterval(() => {}, 1000)"].join("\n")
+    // The probe records its own pid before its first step, so the test checks that exact process on every platform
+    // (no pgrep/pkill on Windows).
+    const pidFile = join(await mkdtemp(join(tmpdir(), "omo-probe-bound-")), "pid")
+    perTestRoots.push(dirname(pidFile))
+    const probe = [
+      `import { writeFileSync } from "node:fs"`,
+      `writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))`,
+      `console.log("step one ${marker}")`,
+      "setInterval(() => {}, 1000)",
+    ].join("\n")
+    const alive = (pid) => {
+      try {
+        process.kill(pid, 0)
+        return true
+      } catch (error) {
+        if (error.code === "ESRCH") return false
+        throw error
+      }
+    }
+    let pid
     // Time is the behaviour under test: the probe's own deadline is tiny, and the test waits at most a few times longer, so
     // a probe that is never killed fails here by assertion, not by hanging until an outer timeout.
     let stop
@@ -1055,10 +1074,16 @@ describe("a probe that never exits", () => {
         waited,
       ])
       expect(outcome).toBe(`probe exceeded 200 ms at step "step one ${marker}"`)
-      expect(spawnSync("pgrep", ["-f", marker], { encoding: "utf8" }).stdout.trim()).toBe("")
+      if (!existsSync(pidFile))
+        throw new Error(`the probe never recorded its pid in ${pidFile}, so no survivor check ran`)
+      const recorded = readFileSync(pidFile, "utf8").trim()
+      if (!/^[1-9]\d*$/.test(recorded))
+        throw new Error(`the probe recorded no usable pid in ${pidFile}: ${JSON.stringify(recorded)}`)
+      pid = Number(recorded)
+      expect(alive(pid)).toBe(false)
     } finally {
       clearTimeout(stop)
-      spawnSync("pkill", ["-KILL", "-f", marker])
+      if (pid !== undefined && alive(pid)) process.kill(pid, "SIGKILL")
     }
   })
 })
