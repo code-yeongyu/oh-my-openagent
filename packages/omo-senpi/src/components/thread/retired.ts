@@ -33,7 +33,7 @@ const text = (value: unknown): string | undefined => (typeof value === "string" 
 const instant = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined
 
-export function readRetiredMark(sessionsDirectory: string, durableId: string): RetiredMark | undefined {
+function readRetiredMark(sessionsDirectory: string, durableId: string): RetiredMark | undefined {
   let parsed: unknown
   try {
     parsed = JSON.parse(readFileSync(markPath(sessionsDirectory, durableId), "utf8"))
