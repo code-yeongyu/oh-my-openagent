@@ -7,9 +7,6 @@ import {
 
 import type { DeliveryServicePort } from "./port"
 
-/** The state dir an environment names (#15214); the wake resolves its port's service from its own env through this. */
-export { deviceServiceStateDirIn } from "@oh-my-opencode/device-service-core/state-dir"
-
 /**
  * The production delivery port (#13037 design 5.4): this device's service through device-service-core's own client,
  * the one module that speaks to the relay daemon. No device service answering means no port, so no consumer. A service
