@@ -106,7 +106,7 @@ function sessionSide(context: Record<string, string>, entries: unknown[] = []) {
     pi as never,
     { logger: { warn: (line: string) => warnings.push(line), info() {}, error() {}, debug() {} } } as never,
   )
-  const ctx = { sessionManager: { getEntries: () => entries } }
+  const ctx = { sessionManager: { getEntries: async () => entries } }
   return {
     entries,
     warnings,

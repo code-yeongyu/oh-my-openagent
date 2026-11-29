@@ -3,8 +3,9 @@ import { once } from "node:events"
 import { mkdtempSync, rmSync } from "node:fs"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { join } from "node:path"
+
+import { ClientOccupancy } from "@code-yeongyu/senpi/rpc-protocol"
 
 import { fakeHostTransport } from "../../../../senpi-task/src/runners/rpc-host/__fixtures__/fake-host-transport"
 import { askHost } from "../../../../senpi-task/src/runners/rpc-host/host-request"
@@ -13,13 +14,6 @@ import { testBudgetSignal } from "../../../../../test-support/test-deadline"
 
 // Released senpi's own classifier (modes/rpc/host-client-occupancy.ts): the host decides idle exit by it, so the
 // occupancy a client causes is pinned against the real class, not a copy of its rule.
-type Occupancy = { admit(client: unknown): boolean; release(client: unknown): boolean }
-const senpiDist = dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi")))
-const { ClientOccupancy } = (await import(
-  pathToFileURL(join(senpiDist, "modes", "rpc", "host-client-occupancy.js")).href
-)) as {
-  ClientOccupancy: new (onAttach: () => void) => Occupancy
-}
 
 type Classified = { readonly attachedAtLine: number | undefined; readonly frames: readonly Record<string, unknown>[] }
 

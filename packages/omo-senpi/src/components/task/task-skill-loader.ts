@@ -3,7 +3,11 @@ import { homedir } from "node:os"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { resolveOmoGitMasterSettings, type OmoGitMasterSettings } from "@oh-my-opencode/omo-config-core"
+import {
+  resolveAgentDirOnly,
+  resolveOmoGitMasterSettings,
+  type OmoGitMasterSettings,
+} from "@oh-my-opencode/omo-config-core"
 import { buildSkillPrepend, createFsSkillLoader, type SkillLoader } from "@oh-my-opencode/senpi-task"
 import { isGitSkillName } from "@oh-my-opencode/skills-loader-core/builtin-skills/skills/git-skill-metadata"
 
@@ -76,6 +80,8 @@ export function createTaskSkillLoader(options: TaskSkillLoaderOptions = {}): Ski
     homeDir,
     agentDir,
     extraDirs: pluginSkillsDirs,
+    // omo#15455: an engine run from its own agent directory gives task children no home skills either.
+    includeHomeSkills: !resolveAgentDirOnly({ env, agentDir }),
   })
   return withGitMasterSettings(loader, loadSettings)
 }
