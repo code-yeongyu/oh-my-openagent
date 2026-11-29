@@ -111,7 +111,7 @@ export interface MemoryRecallWiring {
    * Synchronous ctx read for detached callers. Returns undefined when the ctx carries no usable
    * session; never throws, so a disposed ctx degrades to "no candidates" instead of a failed turn.
    */
-  snapshotSession(eventCtx: unknown): RecallSessionSnapshot | undefined
+  snapshotSession(eventCtx: unknown): Promise<RecallSessionSnapshot | undefined>
   /** Collection over an already-captured snapshot; touches no ctx at all. */
   collectCandidatesFromSnapshot(
     snapshot: RecallSessionSnapshot,
@@ -150,7 +150,7 @@ export function createMemoryRecallWiring(options: MemoryRecallWiringOptions): Me
     if (CHILD_SENTINELS.some((sentinel) => options.env[sentinel] === "1")) return undefined
     // agent_settled carries no session fields, so the session is read from the event context the
     // same way the before_agent_start handler reads it.
-    const session = readSession(eventCtx)
+    const session = await readSession(eventCtx)
     if (session === undefined) return undefined
     return await collectFrom(session, extraTexts)
   }
@@ -233,9 +233,9 @@ export function createMemoryRecallWiring(options: MemoryRecallWiringOptions): Me
         return undefined
       }
     },
-    snapshotSession(eventCtx): RecallSessionSnapshot | undefined {
+    async snapshotSession(eventCtx): Promise<RecallSessionSnapshot | undefined> {
       try {
-        return readSession(eventCtx)
+        return await readSession(eventCtx)
       } catch (error) {
         // A disposed ctx throws on every property read; that is a silent skip, not a turn failure.
         options.logger?.warn("omo-senpi memory recall session snapshot skipped", { error: describe(error) })

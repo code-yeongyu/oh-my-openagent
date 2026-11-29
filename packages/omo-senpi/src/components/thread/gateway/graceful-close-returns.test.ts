@@ -80,13 +80,13 @@ describe("settleGracefulClose", () => {
 })
 
 describe("returnedAtClose", () => {
-  test("#given a session whose newest clean-stop record names returned deliveries #when its shutdown reads it #then those ids are answered", () => {
+  test("#given a session whose newest clean-stop record names returned deliveries #when its shutdown reads it #then those ids are answered", async () => {
     const entries = [
       { type: "custom", customType: "session-closed", data: { returned: { deliveries: ["old"] } } },
       { type: "message" },
       { type: "custom", customType: "session-closed", data: { returned: { deliveries: ["d-1", "d-2"] } } },
     ]
-    expect(returnedAtClose({ sessionManager: { getEntries: () => entries } })).toEqual(["d-1", "d-2"])
-    expect(returnedAtClose({ sessionManager: { getEntries: () => [] } })).toEqual([])
+    expect(await returnedAtClose({ sessionManager: { getEntries: async () => entries } })).toEqual(["d-1", "d-2"])
+    expect(await returnedAtClose({ sessionManager: { getEntries: async () => [] } })).toEqual([])
   })
 })

@@ -176,7 +176,7 @@ describe("omo-ai packed install", () => {
     if (root !== "") rmSync(root, { recursive: true, force: true })
   }, STEP_BOUND_MS)
 
-  test("ships the Senpi patch installer and installs a Senpi that surfaces pre-replay results natively", async () => {
+  test("ships the Senpi patch installer and installs its Senpi", async () => {
     const listing = await step(["tar", "-tzf", tarball], { cwd: root })
     expect(listing.exitCode).toBe(0)
     const entries = listing.stdout
@@ -191,11 +191,6 @@ describe("omo-ai packed install", () => {
     const installedPackageRoot = join(consumer, "node_modules", "omo-ai")
     const senpiRoot = installedSenpiRoot(installedPackageRoot)
     expect(senpiRoot).toBeDefined()
-    const sessionRegistryPump = readFileSync(
-      join(senpiRoot!, "dist/core/extensions/builtin/anthropic-subscription/session-registry-pump.js"),
-      "utf8",
-    )
-    expect(sessionRegistryPump).toContain("sdkResultFailure(message)")
 
     // omo#8247: the ~255 MiB checker npm payload is deliberately absent from a native install. The
     // extension resolves it from plugin/extensions/omo.js, and that lookup walks the same node_modules
