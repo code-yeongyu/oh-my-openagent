@@ -21,6 +21,62 @@
       ]
     },
     {
+      "id": "config.explain/host-read-refuses-connector",
+      "row": "config.explain",
+      "input": {
+        "path": "categories.quick.model"
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.check/host-read-refuses-connector",
+      "row": "config.check",
+      "input": {},
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.modelSwaps/host-read-refuses-connector",
+      "row": "config.modelSwaps",
+      "input": {},
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        }
+      ]
+    },
+    {
       "id": "config.migrate/opencode-change-refuses-connector",
       "row": "config.migrate",
       "input": {},

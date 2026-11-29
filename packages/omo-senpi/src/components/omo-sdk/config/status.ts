@@ -67,7 +67,12 @@ function shownEngine(view: EngineView): EngineView {
 }
 
 export function configStatus(context: ConfigContext): ConfigStatus {
-  const { sources, diagnostics, config } = loadOmoConfig({ cwd: context.cwd, env: context.env, harness: "senpi" })
+  const { sources, diagnostics, config } = loadOmoConfig({
+    cwd: context.cwd,
+    env: context.env,
+    harness: "senpi",
+    fileSystem: context.files,
+  })
   const routing = describeModelChains(resolveModelReferences(config).view, EMPTY_REGISTRY)
   const builtin = builtinNames()
   const engine = readEngineLayers(context)

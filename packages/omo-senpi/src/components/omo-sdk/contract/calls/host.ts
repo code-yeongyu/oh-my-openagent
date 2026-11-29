@@ -7,6 +7,9 @@ import type * as ocResult from "../results/opencode"
 // The config, daemon, diagnostics, install, boulder, worktrees and toolkit calls (first-party design 6.7, 6.11).
 export const HOST_CALLS = {
   "config.status": valueCall<result.ConfigStatus>()(input.ConfigStatus),
+  "config.explain": instantCall<result.ConfigExplanation>()(input.ConfigExplain),
+  "config.check": instantCall<result.PolicyCheck>()(input.ConfigCheck),
+  "config.modelSwaps": instantCall<result.ModelSwaps>()(input.ConfigModelSwaps),
   "config.migrate": valueCall<ocResult.ConfigMigrated>()(input.ConfigMigrate),
   "config.modelCapabilities.refresh": valueCall<ocResult.ModelCapabilitiesRefreshed>()(
     input.ConfigModelCapabilitiesRefresh,
