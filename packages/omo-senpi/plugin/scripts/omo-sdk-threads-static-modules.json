@@ -614,6 +614,7 @@
     "packages/thread-address-core/src/parse.ts",
     "packages/thread-address-core/src/refusals.ts",
     "packages/thread-address-core/src/row.ts",
-    "packages/utils/src/escape-for-display.ts"
+    "packages/utils/src/escape-for-display.ts",
+    "packages/utils/src/home-directory.ts"
   ]
 }

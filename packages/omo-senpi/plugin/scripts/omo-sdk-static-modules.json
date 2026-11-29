@@ -690,6 +690,7 @@
     "packages/omo-senpi/src/components/omo-sdk/root/account-sign-in.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/assemble.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/authority.ts",
+    "packages/omo-senpi/src/components/omo-sdk/root/enroll-runtime-file.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/extension-codes.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/held-allows.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/members.ts",
@@ -746,6 +747,7 @@
     "packages/team-core/src/team-state-store/lock-worker-lifetime.ts",
     "packages/team-core/src/team-state-store/locks.ts",
     "packages/telemetry-core/src/constants.ts",
+    "packages/utils/src/home-directory.ts",
     "packages/utils/src/runtime/file.ts",
     "packages/utils/src/runtime/spawn.ts"
   ]

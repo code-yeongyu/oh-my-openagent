@@ -8,7 +8,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs"
-import { homedir as osHomedir } from "node:os"
+import { userHomeDir } from "./agent-dir.js"
 import { dirname, join, relative } from "node:path"
 import { bunRoot, findBunBinary, isUnderBunGlobalTree } from "./bun-runtime.js"
 
@@ -82,7 +82,7 @@ function repairBinEntry(entry, root, io) {
  */
 export function ensureBunBinShim(input) {
   const env = input.env ?? process.env
-  const homedir = input.homedir ?? osHomedir
+  const homedir = input.homedir ?? userHomeDir
   const platform = input.platform ?? process.platform
   const io = {
     env,

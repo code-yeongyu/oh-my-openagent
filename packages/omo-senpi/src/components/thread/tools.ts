@@ -96,7 +96,8 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
   const { store, pipeline } = createGatewayServices(options, () => view({ offline: true }))
   const now = options.now ?? store.now
   async function view(request?: ThreadHostViewRequest): Promise<ThreadHostView> {
-    await options.ensureHost?.()
+    // An offline view reads nothing live, so it needs no host (omo#15650: only a live view ensures one).
+    if (request?.offline !== true) await options.ensureHost?.()
     return hostView(options, request)
   }
   // Receipts this process began but could not settle (the store gave up at its lock-wait bound):
@@ -385,9 +386,19 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
               options,
               prompted,
               target,
-              await sendToTarget(options, pipeline, prompted, target, send, key, { kind: "session", id: callerId }, send, {
-                authority: "creator",
-              }),
+              await sendToTarget(
+                options,
+                pipeline,
+                prompted,
+                target,
+                send,
+                key,
+                { kind: "session", id: callerId },
+                send,
+                {
+                  authority: "creator",
+                },
+              ),
             ),
           awaitPromptStart: (deliveryId) =>
             awaitPromptStart(

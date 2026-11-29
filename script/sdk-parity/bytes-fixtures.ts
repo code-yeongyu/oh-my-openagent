@@ -33,17 +33,42 @@ function decodeFixtures(value: unknown, problems: string[], at: string): unknown
   return value
 }
 
+const PLACEHOLDER_TARGET = {
+  name: "target",
+  exec: async () => ({ exitCode: 0, stdout: "", timedOut: false }),
+  spawn: async () => ({}),
+}
+
+/**
+ * The input a scenario run calls with: a top-level `"$callback"` becomes a function and `"$target"` the scenario's own fake
+ * machine, the two values only a live caller holds. Every other value, a marker nested in free data included, reaches the
+ * call as the table wrote it.
+ */
+export function liveInput(
+  input: Readonly<Record<string, unknown>>,
+  live: { readonly target?: unknown } = {},
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(input).map(([key, value]) => [
+      key,
+      value === "$callback" ? () => undefined : value === "$target" ? (live.target ?? PLACEHOLDER_TARGET) : value,
+    ]),
+  )
+}
+
 const isHandle = (value: unknown): boolean =>
   typeof value === "object" && value !== null && Object.keys(value).length === 1 && "$handle" in value
 
 /**
  * A scenario's input as the root's boundary receives it: the ONE function the table check and the boundary test both use
  * (design lane ruling). Each table marker becomes the value it stands for, which JSON cannot carry: `$bytes` the
- * fixture's bytes, `"$callback"` a function, `{ "$handle": ... }` a readable stream.
+ * fixture's bytes, `"$callback"` a function, `{ "$handle": ... }` a readable stream, `"$target"` a machine with the box
+ * dialect core's name, exec and spawn.
  */
 export function boundaryInput(value: unknown, problems: string[], at: string): unknown {
   const marked = (item: unknown): unknown => {
     if (item === "$callback") return () => undefined
+    if (item === "$target") return PLACEHOLDER_TARGET
     if (isHandle(item)) return new ReadableStream<Uint8Array>()
     if (isReference(item)) return decodeFixtures(item, problems, at)
     if (Array.isArray(item)) return item.map(marked)
