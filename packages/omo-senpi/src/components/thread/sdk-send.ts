@@ -50,7 +50,7 @@ export type DeliveryEnvelopeMarks = { readonly authority?: DeliveryAuthority; re
 
 type Principal =
   | { readonly kind: "session"; readonly id: string }
-  | { readonly kind: "operator"; readonly uid: number; readonly user: string }
+  | { readonly kind: "operator"; readonly uid: number | string; readonly user: string }
 
 export async function sendThread(
   options: ThreadToolSurfaceOptions,
