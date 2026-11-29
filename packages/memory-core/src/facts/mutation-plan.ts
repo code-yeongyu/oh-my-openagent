@@ -82,7 +82,9 @@ export async function planFactsMutation(
     if (before === undefined || value === undefined) throw new Error(`Incomplete facts mutation plan: ${path}`)
     const worktreeOid = await repo.pathState.hashWorktreeBlob(value, true)
     const indexOid = await repo.pathState.hashIndexBlob(path, value, true)
-    const mode = before.worktree.kind === "file" ? before.worktree.mode : 0o644
+    // Owner-only like every file of the store (fs/resilient); win32 reports every file as 0644 (path-state).
+    const mode =
+      process.platform === "win32" ? 0o644 : before.worktree.kind === "file" ? before.worktree.mode & 0o700 : 0o600
     planned.push({
       path,
       pre: before,
