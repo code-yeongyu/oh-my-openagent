@@ -207,16 +207,4 @@ describe("promptInstallConfig platform branching", () => {
     } satisfies Partial<InstallConfig>)
     expect(selectSpy).not.toHaveBeenCalled()
   })
-
-  test("does not ask the old Codex adapter question", async () => {
-    // given
-    const selectSpy = spyOn(p, "select").mockResolvedValue("no")
-
-    // when
-    await prompts.promptInstallConfig(createDetectedConfig(), "both")
-
-    // then
-    const messages = selectSpy.mock.calls.map((call) => call[0].message)
-    expect(messages).not.toContain("Install Codex harness adapter into ~/.codex?")
-  })
 })

@@ -128,8 +128,13 @@ describe("resolveSenpiLaunch", () => {
     // given
     const root = await tempRoot()
     const shim = join(root, "senpi.cmd")
-    const cli = join(root, "node_modules", "@code-yeongyu", "senpi", "dist", "cli.js")
+    const pkg = join(root, "node_modules", "@code-yeongyu", "senpi")
+    const cli = join(pkg, "dist", "bundle", "cli.js")
     await mkdir(dirname(cli), { recursive: true })
+    await writeFile(
+      join(pkg, "package.json"),
+      JSON.stringify({ name: "@code-yeongyu/senpi", bin: { senpi: "dist/bundle/cli.js" } }),
+    )
     await writeFile(shim, "@echo off\r\n")
     await writeFile(cli, "console.log('senpi')\n")
 

@@ -3,6 +3,7 @@ import { createRequire } from "node:module"
 import { isAbsolute, join, relative } from "node:path"
 
 import {
+  declaredSenpiCli,
   detectBunBinary,
   detectCompiledEngine,
   resolveSenpiLauncher as resolveTaskSenpiLauncher,
@@ -10,7 +11,6 @@ import {
 } from "@oh-my-opencode/senpi-task/rpc-spawn"
 
 const SENPI_PACKAGE_DIR = join("@code-yeongyu", "senpi")
-const CLI_RELATIVE = join("dist", "cli.js")
 
 /**
  * Resolve the senpi CLI to spawn reflection, dream, and facts children with.
@@ -121,11 +121,12 @@ export type SenpiLaunchRuntime = {
   readonly resolveInstalledCli: () => string | null
 }
 
+/** The CLI the nearest installed senpi package declares as its bin (`dist/bundle/cli.js` in a bundle-only package). */
 function resolveInstalledSenpiCli(): string | null {
   const require = createRequire(import.meta.url)
   for (const modulesDir of require.resolve.paths(join(SENPI_PACKAGE_DIR, "package.json")) ?? []) {
-    const candidate = join(modulesDir, SENPI_PACKAGE_DIR, CLI_RELATIVE)
-    if (existsSync(candidate)) return candidate
+    const packageRoot = join(modulesDir, SENPI_PACKAGE_DIR)
+    if (existsSync(join(packageRoot, "package.json"))) return declaredSenpiCli(packageRoot)
   }
   return null
 }
