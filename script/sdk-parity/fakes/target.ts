@@ -4,7 +4,7 @@ import { TargetError } from "../../../packages/omo-senpi/src/components/omo-sdk/
 import type { Recorder } from "./recorder"
 
 // The machine devices.enroll acts on (port `target`, the box dialect core's exec and spawn), standing in for the `"$target"`
-// marker of a scenario's input. It answers each of enroll's programs as an omo install on that machine would, from the
+// marker of a scenario's input. It answers each of enroll's programs as omo installed on that machine would, from the
 // scenario's given state; every call is recorded with the program it ran, the options file with the options written.
 //
 // given target: `reach` (`unreachable`, `auth`, `host_unverified`: every call throws the dialect's error), `os`, `arch`,

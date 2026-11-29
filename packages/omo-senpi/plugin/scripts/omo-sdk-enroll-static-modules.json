@@ -118,6 +118,8 @@
     "packages/omo-opencode/src/cli/service-auth/signed-out-marker.ts",
     "packages/omo-opencode/src/cli/service-auth/state-file-store.ts",
     "packages/omo-opencode/src/cli/service-auth/terminal-text.ts",
+    "packages/omo-senpi/src/components/omo-sdk/account/index.ts",
+    "packages/omo-senpi/src/components/omo-sdk/account/sign-in.ts",
     "packages/omo-senpi/src/components/omo-sdk/enroll/default-ports.ts",
     "packages/omo-senpi/src/components/omo-sdk/enroll/index.ts",
     "packages/omo-senpi/src/components/omo-sdk/enroll/outcome.ts",

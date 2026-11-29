@@ -1,9 +1,10 @@
 import { homedir } from "node:os"
 import { readDeviceServiceDevices } from "@oh-my-opencode/device-service-core"
 import { deviceServiceStateDir } from "@oh-my-opencode/device-service-core/state-dir"
-import { isDeviceRevoked, listLiveDevices } from "@oh-my-opencode/omo-opencode/service-auth"
 import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
-import type { AccountAccess, SignedIn } from "../access"
+import type { AccountAccess } from "../access"
+import { deviceRevoked, liveDevices } from "../account"
+import type { OmoResult } from "../result"
 import type { EnrollPorts, MachineSighting } from "."
 import { StepRefusal } from "./outcome"
 
@@ -40,8 +41,8 @@ export function defaultEnrollPorts(options: {
   readonly home?: string
 }): EnrollPorts {
   const { access } = options
-  const signedIn = async <T>(read: (signedIn: SignedIn) => Promise<T>): Promise<T> => {
-    const result = await access.signedIn(read)
+  const signedIn = async <T>(read: Promise<OmoResult<T>>): Promise<T> => {
+    const result = await read
     if (result.kind === "ok") return result.value
     throw new StepRefusal("signed_out", "this device cannot read its account", result.error.next_action, {
       code: result.error.code,
@@ -50,8 +51,8 @@ export function defaultEnrollPorts(options: {
   const stateDir = deviceServiceStateDir(process.platform, options.env, options.home ?? homedir())
   return {
     origin: access.origin,
-    liveDeviceIds: () => signedIn(async ({ session }) => (await listLiveDevices(session)).map((device) => device.id)),
-    isDeviceRevoked: (id) => signedIn(({ session }) => isDeviceRevoked(session, id)),
+    liveDeviceIds: async () => (await signedIn(liveDevices(access)())).map((device) => device.id),
+    isDeviceRevoked: (id) => signedIn(deviceRevoked(access, id)),
     machines: async () =>
       sightingsOf(await readDeviceServiceDevices({ stateDir, version: createOmoNativeProductConfig().packageVersion })),
     clock: { now: Date.now, sleep },

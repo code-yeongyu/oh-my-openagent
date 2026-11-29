@@ -52,7 +52,10 @@ export const SDK_RUNTIME_FILES = [
     // registry codes, matrix line, call-answers entry, the root member and the enroll loader stub root/enroll-runtime-file.ts
     // on #15610's runtimeFileAccess, the only module the root's static set gains); the enroll body is the enroll row's file
     // (coordinator's ruling on the root pin, declaration bytes only).
-    ceiling: 639_665,
+    // 639,677 with the account view's device listing shared with enroll (#15572's audits): 639,665 -> 639,677, +12 B,
+    // measured: account.devices reads through account/index.ts liveDevices, the one listing reader enroll.js also uses;
+    // the revoked read it adds is enroll's alone and stays out of the root.
+    ceiling: 639_677,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -91,7 +94,10 @@ export const SDK_RUNTIME_FILES = [
     lazy: true,
     // 275,562 at its introduction (#14365): enrollDevice, defaultEnrollPorts and the ssh adapter, with the account and
     // device-service reads they make; the car that introduces a file sets its pin.
-    ceiling: 275_562,
+    // 276,505 with #15572's audits satisfied: 275,562 -> 276,505, +943 B, measured: the ssh adapter spawns through
+    // node:child_process with windowsHide (no Bun.spawn), and the device reads go through the account view
+    // (account/index.ts, which brings account/sign-in.ts) instead of importing the account service's listing.
+    ceiling: 276_505,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },

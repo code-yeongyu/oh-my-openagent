@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -59,9 +60,9 @@ export function sshTarget(ssh: SshDestination): EnrollTarget {
     try {
       if (dir !== undefined) await writeFile(join(dir, "known_hosts"), knownLine(), { mode: 0o600 })
       const timeout = AbortSignal.timeout((options.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1000)
-      const child = Bun.spawn(
+      const child = spawn(
+        "ssh",
         [
-          "ssh",
           "-T",
           "-o",
           "BatchMode=yes",
@@ -79,19 +80,34 @@ export function sshTarget(ssh: SshDestination): EnrollTarget {
           ssh.host,
           command,
         ],
-        { stdin: "pipe", stdout: "pipe", stderr: "pipe", signal: timeout },
+        { stdio: ["pipe", "pipe", "pipe"], signal: timeout, windowsHide: true },
       )
-      if (options.stdin !== undefined) child.stdin.write(options.stdin)
-      child.stdin.end()
-      const [code, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-      ])
+      let stdout = ""
+      let stderr = ""
+      child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+        stdout += chunk
+      })
+      child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+        stderr += chunk
+      })
+      // ssh that exits before reading its input closes the pipe; that end shows in its exit, not as a stdin error.
+      let stdinFailure: Error | undefined
+      child.stdin.on("error", (error: NodeJS.ErrnoException) => {
+        if (error.code !== "EPIPE") stdinFailure = error
+      })
+      child.stdin.end(options.stdin)
+      // A timed-out run is killed through the signal and ends in "close"; any other spawn error is the caller's to see.
+      const code = await new Promise<number | null>((resolve, reject) => {
+        child.once("close", resolve)
+        child.on("error", (error) => {
+          if (!timeout.aborted) reject(error)
+        })
+      })
+      if (stdinFailure !== undefined) throw stdinFailure
       if (timeout.aborted) return { exitCode: undefined, stdout, timedOut: true }
       const failure = sshFailure(code, stderr)
       if (failure !== undefined) throw failure
-      return { exitCode: code, stdout, timedOut: false }
+      return { exitCode: code ?? undefined, stdout, timedOut: false }
     } finally {
       if (dir !== undefined) await rm(dir, { recursive: true, force: true })
     }
