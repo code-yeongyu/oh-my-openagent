@@ -225,7 +225,12 @@ describe("shipped SDK runtimes inline a pinned set of packages", () => {
 // omo train 2026-11-29 train 2: 918,528 B measured on the train tree (P1b + car 2 + the other train-2 cars, regenerated);
 // +33 B over car 2's 918,495 from the combined tree, raised by the measured bytes only.
 // omo train 2026-11-29 train 5 (ruled by 01a21203): #15067 memory-core reflection completion-validation +14 B (918,528 -> 918,542).
-const OMO_SDK_RUNTIME_BYTES = 918_542
+// 919,594 with the Windows account principal (#15571): +1,052 B of its own over 918,542, measured on its merge with dev
+// ac24f24f10 (bun 1.4.4). Per input (metafile bytesInOutput, before the minify pass): process-account.ts +1,312 (the one
+// account derivation: the uid, or the token's user SID from System32's whoami by absolute path, parsed strictly),
+// contract/principal.ts +183 (the sid variants of person and script), root-principal.ts +87, thread-assembly.ts +6,
+// remote/sessions.ts -18.
+const OMO_SDK_RUNTIME_BYTES = 919_594
 const DEFERRED = ["omo-sdk/contract/calls.ts", "components/thread/contracts/", "components/thread/sdk-core/index.ts"]
 
 // What ships and runs at import (design lane ruling of record): the built runtime's inputs that keep bytes in its output,
@@ -369,7 +374,12 @@ describe("thread SDK runtime", () => {
       ),
     ).toEqual([])
     const sdk = await import(outputs.threadSdkOutputPath)
-    expect(Object.keys(sdk).sort()).toEqual(["attachRpcSession", "createThreadSdk", "readSessionFacts"])
+    expect(Object.keys(sdk).sort()).toEqual([
+      "attachRpcSession",
+      "createThreadSdk",
+      "processAccountId",
+      "readSessionFacts",
+    ])
   })
 
   test("#given the built SDK two levels below the extensions directory #when plain node opens it #then the store runs on the emitted worker sidecar", async () => {
