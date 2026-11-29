@@ -63,11 +63,7 @@ function writeMark(sessionsDirectory: string, durableId: string, mark: RetiredMa
   renameSync(temporary, path)
 }
 
-export function retireThread(
-  sessionsDirectory: string,
-  durableId: string,
-  retirement: Retirement,
-): void {
+export function retireThread(sessionsDirectory: string, durableId: string, retirement: Retirement): void {
   writeMark(sessionsDirectory, durableId, retirement)
 }
 
@@ -109,11 +105,7 @@ export function retiredFailure(
   }
 }
 
-export function retirementOf(
-  sessionsDirectory: string,
-  durableId: string,
-  closedAt?: number,
-): Retirement | undefined {
+export function retirementOf(sessionsDirectory: string, durableId: string, closedAt?: number): Retirement | undefined {
   const mark = readRetiredMark(sessionsDirectory, durableId)
   const retiredAt = Math.max(mark?.retired_at ?? -Infinity, closedAt ?? -Infinity)
   if (retiredAt === -Infinity || retiredAt <= (mark?.reopened_at ?? -Infinity)) return undefined

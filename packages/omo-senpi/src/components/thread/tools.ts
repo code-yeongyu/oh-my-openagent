@@ -55,13 +55,7 @@ import { rowCreatedAt, rowFolder } from "./remote/ports"
 import { locateControl } from "./control/locate"
 import { createThread } from "./control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "./control/prompt-start"
-import {
-  closeLocated,
-  interruptThread,
-  NOT_LIVE,
-  setModelOn,
-  setThinkingLevelOn,
-} from "./control/operations"
+import { closeLocated, interruptThread, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
 import { renameThread } from "./control/rename"
 import { sessionErrorText } from "./tools/session-error"
 import { controlRefusalOf } from "./control/port"
@@ -722,7 +716,9 @@ async function deliverThrough(
     )
   const sessions = options.sessionsDirectory?.()
   if (target.kind === "local" && sessions !== undefined) {
-    const live = current.sessions.some((session) => (session.durableSessionId ?? session.sessionId) === target.thread_id)
+    const live = current.sessions.some(
+      (session) => (session.durableSessionId ?? session.sessionId) === target.thread_id,
+    )
     const retired = live ? retirementOf(sessions, target.thread_id) : retirementHere(sessions, target.thread_id)
     if (retired !== undefined) return retiredFailure(target.thread_id, retired)
   }
