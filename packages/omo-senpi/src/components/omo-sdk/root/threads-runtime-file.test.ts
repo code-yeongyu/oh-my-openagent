@@ -51,6 +51,7 @@ function fullCore(overrides: Readonly<Record<string, unknown>> = {}): Record<str
         "send",
         "locate",
         "create",
+        "resume",
         "interrupt",
         "close",
         "rename",
@@ -574,6 +575,7 @@ const MEMBER_INPUTS: Readonly<Record<string, unknown>> = {
   "threads.read": { thread: "t" },
   "threads.send": { thread: "t", message: "m" },
   "threads.locate": { thread: "t" },
+  "threads.resume": { thread: "t" },
   "threads.interrupt": { thread: "t" },
   "threads.setModel": { thread: "t", model: "m" },
   "threads.release": { thread: "t" },
@@ -588,8 +590,8 @@ describe("a thread core that cannot be built from a loaded file", () => {
   }
   const members = Object.keys(namespace(() => Promise.resolve(throwingRuntime)).members)
 
-  test("#given the namespace #then it serves the thirteen thread members this boundary covers", () => {
-    expect(members).toHaveLength(13)
+  test("#given the namespace #then it serves the fourteen thread members this boundary covers", () => {
+    expect(members).toHaveLength(14)
   })
 
   for (const member of members)
@@ -852,7 +854,7 @@ describe("a core's refusal and the root's refusal are told apart for every membe
   const members = Object.keys(namespace(() => Promise.resolve(refusingRuntime([]))).members)
 
   test("#given the members the namespace serves #then the pair below covers every one of them", () => {
-    expect(members.length).toBe(13)
+    expect(members.length).toBe(14)
   })
 
   for (const member of members) {

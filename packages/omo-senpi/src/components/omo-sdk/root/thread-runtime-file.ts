@@ -73,6 +73,7 @@ export const CORE_CALLS = [
   "send",
   "locate",
   "create",
+  "resume",
   "interrupt",
   "close",
   "rename",
