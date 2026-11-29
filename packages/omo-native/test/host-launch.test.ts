@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { observedLaunch, RAW_HOST_LAUNCH_ENV, takeRawHostLaunch } from "../bin/lib/host-launch.js"
 import { capturedStdoutHandoffFor } from "../bin/lib/private-fd-table.js"
-import { formatDoctorLines, formatEndpointLines } from "../bin/lib/daemon-status.js"
+import { endpointFindings, formatEndpointLines } from "../bin/lib/daemon-status.js"
 import { buildSenpiArgs } from "../compile-args"
 
 test("npm daemon run, host ensure, host handoff and host session open give the engine the product launch spec", () => {
@@ -139,6 +139,6 @@ test("status and doctor distinguish the live primary's reported extensions from 
   ] as const) {
     const endpoints = [{ reachable: true, socket: "/agent/rpc/rpc.sock", launchProfile: { core: { extensions } } }]
     expect(formatEndpointLines(endpoints)[0]).toContain(`product plugin: ${expected}`)
-    expect(formatDoctorLines(endpoints)[0]).toContain(`product plugin: ${expected}`)
+    expect(endpointFindings(endpoints)[0]?.message).toContain(`product plugin: ${expected}`)
   }
 })

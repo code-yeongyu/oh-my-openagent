@@ -19,7 +19,7 @@ describe("config.status file-system port", () => {
     const sdk = createOmoSdk({ env: { HOME: home }, cwd: join(home, "project"), ports: { fileSystem } })
     const result = await sdk.config.status()
     expect(reads).toEqual([userConfig])
-    expect(result.kind === "ok" && result.value.files.map((file) => file.path)).toContain(userConfig)
+    expect(result.kind === "ok" && result.value.files).toEqual([{ scope: "user", exists: true, loaded: false }])
     expect(result.kind === "ok" && result.value.diagnostics.length).toBeGreaterThan(0)
   })
 })
