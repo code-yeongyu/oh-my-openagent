@@ -66,7 +66,9 @@ export const SDK_RUNTIME_FILES = [
     // holder port and retirement-here.ts; thread code behind the lazy boundary).
     // 282,854 at omo train 2026-11-29 train 11, measured at the train head: +960 B #15076 (thread/contracts/parse.ts
     // unknown-field refusal text for the 11 thread_* declarations; ruled by the SDK owner), behind the lazy boundary.
-    ceiling: 282_854,
+    // 283,276 at #15170 on #15609 b65f97dfdf, measured: +422 B, thread/remote/outcome.ts (the lost-answer class and
+    // its refusal text, #15093); relay-transport.ts is in neither SDK file and the root is unchanged. Ruled by the SDK owner.
+    ceiling: 283_276,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
