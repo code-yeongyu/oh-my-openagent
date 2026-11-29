@@ -36,7 +36,12 @@ export const SDK_RUNTIME_FILES = [
     // +14 B #15559 (sync.status / sync.disable: contract/codes.ts +7, root/members.ts +7; ruled by the SDK owner) and
     // +1,418 B #15216 (retired sessions: code table 716 B + relay transport 966 B, per its PR's table; ruled (a));
     // combined 27 B under the sum of the two because shared minified identifiers fold.
-    ceiling: 797_248,
+    // 767,056 with #14937 on dev 6d077c9b32 (train 10), measured: -29,502 B. The remote client takes its relay transport as a dep
+    // (RemoteClientDeps.relayTransport) that every client that sends injects; the root's devices.* client injects none and
+    // takes the session factory from remote/factories.ts, not the barrel, so relay-transport.ts with #14937's holder lookup
+    // (find-session.ts, reopen-parked.ts), receipt.ts and the gateway envelope helpers leave the root. #14937's own send
+    // code (thread/sdk-send.ts) is in threads.js.
+    ceiling: 767_746,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -61,7 +66,11 @@ export const SDK_RUNTIME_FILES = [
     // holder port and retirement-here.ts; thread code behind the lazy boundary).
     // 282,854 at omo train 2026-11-29 train 11, measured at the train head: +960 B #15076 (thread/contracts/parse.ts
     // unknown-field refusal text for the 11 thread_* declarations; ruled by the SDK owner), behind the lazy boundary.
-    ceiling: 282_854,
+    // 282,617 with #14937 on dev 6d077c9b32 (train 10), measured: +5,364 B, all #14937's: sdk-core/send.ts routes through the agent's
+    // shared send operation (thread/sdk-send.ts: one locate with the reply-route reads), reached only through threads.send;
+    // +221 B of it since the dev merge is #15216's retired-thread refusal moving into that shared send (sdk-send.ts
+    // 6,836 -> 7,201 B pre-minify), so threads.send refuses a retired thread as the agent tool does.
+    ceiling: 287_258,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },

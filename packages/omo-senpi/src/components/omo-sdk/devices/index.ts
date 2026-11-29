@@ -1,5 +1,9 @@
 import { ApiRefusal, type LiveDevice, renameDevice } from "@oh-my-opencode/omo-opencode/service-auth"
-import { type DeviceRow, type RemoteClientDeps, type RemoteFailure, remoteClientForSession } from "../../remote"
+// The factory itself, not the remote barrel: the barrel also re-exports the relay transport and the thread runtime port,
+// which a devices.* client never uses and the root must not reach statically.
+import type { RemoteClientDeps } from "../../remote/client"
+import { remoteClientForSession } from "../../remote/factories"
+import type { DeviceRow, RemoteFailure } from "../../remote/types"
 import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import type { AccountAccess } from "../access"
 import { noDeviceServiceHome } from "../device-service"

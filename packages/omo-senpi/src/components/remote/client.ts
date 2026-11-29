@@ -20,6 +20,7 @@ import { failureFromError, nextActionFor, remoteFailure } from "./codes"
 import { BOUNDS, CONNECT_SLACK_MS, DEADLINES, withinDeadline } from "./deadlines"
 import { streamMembers } from "./follow"
 import { deviceRefusal, resolveMember } from "./resolve"
+import type { createRelayTransport } from "../thread/remote/relay-transport"
 import type { LocalSessions } from "./local-sessions"
 import { handleOf } from "./seams"
 import { sessionMembers } from "./sessions"
@@ -48,6 +49,12 @@ export type RemoteClientDeps = RemoteClientDepsOver<DeviceService, RemoteAttach>
    * member on this device answers `unsupported{feature:"local_sessions"}`.
    */
   readonly localSessions?: () => Promise<LocalSessions>
+  /**
+   * The relay transport sessions.send delivers through to a session on another device. A caller that sends injects it, so
+   * a caller that never sends (the SDK root's devices.*) carries none of the send path. Absent, sessions.send to another
+   * device answers `unsupported{feature:"relay_transport"}`.
+   */
+  readonly relayTransport?: typeof createRelayTransport
 }
 export type { RemoteClient }
 
