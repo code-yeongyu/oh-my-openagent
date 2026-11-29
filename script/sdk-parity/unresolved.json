@@ -170,12 +170,6 @@
       "issue": "new"
     },
     {
-      "id": "devices.rename",
-      "gap": "its core ignores signal and deadline_ms (H4); no cancellation or deadline scenario yet",
-      "slice": "A1c",
-      "issue": "#14523"
-    },
-    {
       "id": "devices.resolve",
       "gap": "partial: remote module",
       "slice": "T1a",

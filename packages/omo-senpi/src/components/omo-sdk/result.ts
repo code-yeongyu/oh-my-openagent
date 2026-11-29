@@ -15,6 +15,8 @@ export type OmoErrorCode =
   | "machine_exists"
   | "accounts_unreachable"
   | "invalid_arguments"
+  | "cancelled"
+  | "timeout"
   | "internal_error"
 
 export type OmoError = {

@@ -22,6 +22,8 @@ const OMO_SDK_CODES = [
   "machine_exists",
   "accounts_unreachable",
   "invalid_arguments",
+  "cancelled",
+  "timeout",
   "internal_error",
 ] as const satisfies readonly OmoErrorCode[]
 

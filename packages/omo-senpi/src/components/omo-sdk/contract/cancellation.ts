@@ -19,6 +19,7 @@ const HONOURED = new Set<string>([
   "threads.aliases.resolve",
   "threads.aliases.set",
   "threads.aliases.clear",
+  "devices.rename",
   "devices.resolve",
   "deviceService.status",
   "deviceService.info",

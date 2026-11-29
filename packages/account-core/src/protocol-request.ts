@@ -41,7 +41,12 @@ export async function requestApi(api: string, path: string, init: RequestInit, s
     response = await fetch(`${api}${path}`, {
       ...init,
       redirect: "error",
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
+      // The session's own signal, the caller's (`init.signal`: its cancel or deadline) and the request's 30 s bound.
+      signal: AbortSignal.any([
+        ...(signal === undefined ? [] : [signal]),
+        ...(init.signal === undefined || init.signal === null ? [] : [init.signal]),
+        AbortSignal.timeout(30_000),
+      ]),
     })
   } catch (error) {
     const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error

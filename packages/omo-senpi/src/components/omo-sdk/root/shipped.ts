@@ -64,7 +64,10 @@ export function shippedNamespaces(options: {
         ...(options.signIn === undefined ? {} : { inProcess: options.signIn }),
       }),
       "devices.list": devices.list,
-      "devices.rename": devices.rename,
+      "devices.rename": (input: Parameters<typeof devices.rename>[0], callOptions?: CallOptions) => {
+        const signal = callOptions === undefined ? undefined : waitSignal(callOptions)
+        return devices.rename(input, signal === undefined ? {} : { signal })
+      },
       "deviceService.status": serviceStatus(deviceService),
       "config.status": config.status,
     },
