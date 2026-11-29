@@ -1,12 +1,13 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
+import * as path from "node:path";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { defaultEnsureDaemonDeps, ensureDaemonRunning } from "../src/ensure-daemon.js";
-import { daemonPaths } from "../src/paths.js";
+import { daemonPaths, packagedRuntimeDefaults } from "../src/paths.js";
 import { MAX_IN_TEST_BUDGET_MS } from "../vitest.config.js";
 
 // #15470: the shared daemon belongs to the engine processes using it. It stays up while any of them lives, and it
@@ -14,7 +15,8 @@ import { MAX_IN_TEST_BUDGET_MS } from "../vitest.config.js";
 // exit. The engines here are real processes asking for diagnostics of a written `.ts` file, the path every session's
 // post-edit check takes.
 const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
-const daemonClient = fileURLToPath(new URL("../src/daemon-client.ts", import.meta.url));
+// A URL, not a path: a bare `D:\...` specifier is not a valid import target.
+const daemonClient = pathToFileURL(fileURLToPath(new URL("../src/daemon-client.ts", import.meta.url))).href;
 const directories: string[] = [];
 const children = new Set<ChildProcess>();
 
@@ -40,7 +42,8 @@ function setup() {
 	const root = mkdtempSync(join(tmpdir(), "lsp-last-engine-"));
 	directories.push(root);
 	const project = join(root, "project");
-	mkdirSync(join(root, "home"), { recursive: true });
+	const home = join(root, "home");
+	mkdirSync(home, { recursive: true });
 	mkdirSync(project, { recursive: true });
 	const file = join(project, "mod.ts");
 	writeFileSync(file, "export const value: number = 1;\n");
@@ -48,15 +51,26 @@ function setup() {
 	writeFileSync(engine, ENGINE);
 	const env: NodeJS.ProcessEnv = {
 		...process.env,
-		HOME: join(root, "home"),
-		USERPROFILE: join(root, "home"),
+		HOME: home,
+		USERPROFILE: home,
 		OMO_LSP_DAEMON_DIR: join(root, "daemon"),
 		OMO_LSP_DAEMON_CLI: cli,
 		OMO_LSP_DAEMON_VERSION: "last-engine-test",
 		DAEMON_CLIENT: daemonClient,
 		BUN_BE_BUN: "1",
 	};
-	return { project, file, engine, env, paths: daemonPaths(env) };
+	// The daemon and the engines resolve their endpoint from their own `os.homedir()`, which is `home` under this env
+	// (HOME on Unix, USERPROFILE on Windows, where the pipe name hashes the home directory). Resolve it the same way
+	// here, not from this process's home, or the test waits on a pipe nobody listens on.
+	const paths = daemonPaths(env, packagedRuntimeDefaults(), {
+		platform: process.platform,
+		homedir: () => home,
+		tmpdir,
+		getuid: () => (typeof process.getuid === "function" ? process.getuid() : undefined),
+		username: () => userInfo().username,
+		path,
+	});
+	return { project, file, engine, env, paths };
 }
 
 function track(child: ChildProcess): ChildProcess {
@@ -85,11 +99,14 @@ function nextLine(child: ChildProcess): Promise<string> {
 describe("daemon lifetime follows its engines", () => {
 	it("#given two engines on one daemon #when one exits #then the daemon serves the other #and when the last is killed #then the daemon exits", async () => {
 		const deadline = Date.now() + MAX_IN_TEST_BUDGET_MS;
-		const bounded = <T>(promise: Promise<T>, what: string): Promise<T> =>
+		const bounded = <T>(promise: Promise<T>, what: string | (() => string)): Promise<T> =>
 			Promise.race([
 				promise,
 				new Promise<T>((_, reject) =>
-					setTimeout(() => reject(new Error(`waited for ${what}, never happened`)), deadline - Date.now()).unref(),
+					setTimeout(
+						() => reject(new Error(`waited for ${typeof what === "string" ? what : what()}, never happened`)),
+						deadline - Date.now(),
+					).unref(),
 				),
 			]);
 		const { project, file, engine, env, paths } = setup();
@@ -106,7 +123,8 @@ describe("daemon lifetime follows its engines", () => {
 				},
 				{ readyTimeoutMs: MAX_IN_TEST_BUDGET_MS },
 			),
-			"the daemon to come up",
+			() =>
+				`the daemon to come up at ${paths.socket} (daemon ${daemon === undefined ? "not spawned" : `exit code ${daemon.exitCode}, signal ${daemon.signalCode}`})`,
 		);
 		if (daemon === undefined) throw new Error("the daemon was not spawned by this test");
 		const daemonExit = exited(daemon);

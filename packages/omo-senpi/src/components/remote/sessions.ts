@@ -170,12 +170,12 @@ export type SessionTarget = {
 }
 
 /**
- * A person's one identity on a send, as `omo remote send` builds it: the client's fixed uid (this process's own when
- * it is not numeric) and this user's name; the receipt principal is that uid.
+ * A person's one identity on a send, as `omo remote send` builds it: the client's fixed account (a numeric uid, or a
+ * Windows account SID) and this user's name; the receipt principal is that account.
  */
 export function personIdentity(uid: string): { readonly sender: GatewaySender; readonly caller: string } {
-  const numeric = /^\d+$/.test(uid) ? Number(uid) : (process.getuid?.() ?? 0)
-  return { sender: { kind: "person", uid: numeric, user: userInfo().username }, caller: `person:${uid}` }
+  const account = /^\d+$/.test(uid) ? Number(uid) : uid
+  return { sender: { kind: "person", uid: account, user: userInfo().username }, caller: `person:${uid}` }
 }
 
 /** A session's message to a session on its own device: its thread tools deliver it, never this client. */
