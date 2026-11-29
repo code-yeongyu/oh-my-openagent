@@ -9,7 +9,7 @@ import { afterAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, sep } from "node:path"
+import { join } from "node:path"
 
 const repoRoot = join(import.meta.dir, "..")
 const scratch = mkdtempSync(join(tmpdir(), "omo-wrapper-install-"))
@@ -70,8 +70,8 @@ describe.each(["hoisted", "nested"] as const)("oh-my-openagent wrapper installed
         invocation: bin,
         distribution: "oh-my-openagent",
         // Node resolves the payload through real paths, so on macOS (tmpdir under the /var -> /private/var symlink)
-        // the root it reports is the resolved one, ending in the platform separator (`\\` on Windows) (#15469).
-        packageRoot: `${realpathSync(payloadRoot)}${sep}`,
+        // the root it reports is the resolved one (#15469).
+        packageRoot: realpathSync(payloadRoot),
         args: ["--version"],
       })
     },
