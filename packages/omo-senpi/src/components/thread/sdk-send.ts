@@ -45,6 +45,9 @@ export async function viewForSend(
  */
 export type SendResolver = typeof resolveAddress
 
+/** What a delivery's envelope carries beyond the send itself: thread_create's creator authority, a sub-session notice. */
+export type DeliveryEnvelopeMarks = { readonly authority?: DeliveryAuthority; readonly notice?: string }
+
 type Principal =
   | { readonly kind: "session"; readonly id: string }
   | { readonly kind: "operator"; readonly uid: number; readonly user: string }
@@ -59,6 +62,7 @@ export async function sendThread(
   principal: Principal,
   args: unknown,
   match: "exact" | "fuzzy" = "exact",
+  envelope: DeliveryEnvelopeMarks = {},
 ) {
   const target = await locate(
     options,
@@ -70,7 +74,7 @@ export async function sendThread(
     match,
   )
   if (target.kind === "error") return target
-  const sent = await sendToTarget(options, pipeline, target, value, key, principal, args)
+  const sent = await sendToTarget(options, pipeline, target, value, key, principal, args, envelope)
   return { kind: "routed" as const, target, sent }
 }
 
@@ -82,7 +86,7 @@ export async function sendToTarget(
   key: string,
   principal: Principal,
   args: unknown,
-  authority?: DeliveryAuthority,
+  envelope: DeliveryEnvelopeMarks = {},
 ): Promise<DeliveryOutcome> {
   if (principal.kind === "session" && principal.id === UNKNOWN_CALLER)
     return {
@@ -110,7 +114,8 @@ export async function sendToTarget(
     ...("collapse_key" in value && value.collapse_key !== undefined ? { collapse_key: value.collapse_key } : {}),
     args,
     ...(inboundHop === undefined || inboundHop <= 0 ? {} : { inbound_hop: inboundHop }),
-    ...(authority === undefined ? {} : { authority }),
+    ...(envelope.authority === undefined ? {} : { authority: envelope.authority }),
+    ...(envelope.notice === undefined ? {} : { notice: envelope.notice }),
   })
 }
 

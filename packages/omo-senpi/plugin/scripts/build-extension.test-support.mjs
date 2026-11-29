@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process"
+import { rmSync } from "node:fs"
 import { cp, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -29,6 +30,7 @@ export function outputPathsIn(root) {
     telemetryPosthogOutputPath: join(root, "omo-telemetry-posthog.js"),
     telemetryOtlpOutputPath: join(root, "omo-telemetry-otlp.js"),
     memorySyncOutputPath: join(root, "omo-memory-sync.js"),
+    memorySyncRpcOutputPath: join(root, "omo-memory-sync-rpc.js"),
     threadClientOutputPath: join(root, "omo-thread-client.js"),
     wakeOutputPath: join(root, "omo-wake.js"),
     telemetryRecoveryOutputPath: join(root, "omo-telemetry-recovery.js"),
@@ -225,27 +227,52 @@ export function boundBuild(
   })
 }
 
+// #15460: bun test runs every file of a run in one process with one module registry, so the default build and its
+// reproduction are made once per process and shared by every file that reads them (build-extension, its runtimes,
+// bundle-purity), instead of once per file. They are removed when the process exits; a file's cleanupFile leaves them.
+// A fixture with its own buildModule keeps private builds.
+const PROCESS_BUILDS = Symbol.for("omo-senpi.build-extension.process-builds")
+
+function processBuilds() {
+  globalThis[PROCESS_BUILDS] ??= { shared: null, reproduction: null }
+  return globalThis[PROCESS_BUILDS]
+}
+
+function removeAtExit(promise) {
+  promise.then(
+    (built) => {
+      const root = typeof built === "string" ? built : built.root
+      process.once("exit", () => rmSync(root, { recursive: true, force: true }))
+    },
+    () => {},
+  )
+  return promise
+}
+
 export function createBuildFixture({ buildModule } = {}) {
   const perTestRoots = []
-  let sharedBuildPromise = null
-  let reproductionPromise = null
+  const builds = buildModule === undefined ? processBuilds() : { shared: null, reproduction: null }
+  const ownsBuilds = buildModule !== undefined
   // #13965: a build that rejects (its test timed out and the runner killed the shared minifier) must not be
   // cached, or every later case in the file fails on the same rejection in under a millisecond.
   async function sharedOutputs() {
-    sharedBuildPromise ??= (async () => {
-      const root = await mkdtemp(join(tmpdir(), "omo-senpi-extension-test-shared-"))
-      const paths = outputPathsIn(root)
-      try {
-        return { root, ...paths, ...(await boundBuild("shared extension build", root, paths, { buildModule })) }
-      } catch (error) {
-        await rm(root, { recursive: true, force: true })
+    if (builds.shared === null) {
+      const building = (async () => {
+        const root = await mkdtemp(join(tmpdir(), "omo-senpi-extension-test-shared-"))
+        const paths = outputPathsIn(root)
+        try {
+          return { root, ...paths, ...(await boundBuild("shared extension build", root, paths, { buildModule })) }
+        } catch (error) {
+          await rm(root, { recursive: true, force: true })
+          throw error
+        }
+      })().catch((error) => {
+        if (builds.shared === building) builds.shared = null
         throw error
-      }
-    })().catch((error) => {
-      sharedBuildPromise = null
-      throw error
-    })
-    return sharedBuildPromise
+      })
+      builds.shared = ownsBuilds ? building : removeAtExit(building)
+    }
+    return builds.shared
   }
   async function mutableOutputs() {
     const shared = await sharedOutputs()
@@ -255,20 +282,23 @@ export function createBuildFixture({ buildModule } = {}) {
     return { root, ...outputPathsIn(root), mainInputs: shared.mainInputs, taskInputs: shared.taskInputs }
   }
   async function reproductionRoot() {
-    reproductionPromise ??= (async () => {
-      const root = await mkdtemp(join(tmpdir(), "omo-senpi-extension-test-reproduction-"))
-      try {
-        await boundBuild("reproduction extension build", root, outputPathsIn(root), { buildModule })
-        return root
-      } catch (error) {
-        await rm(root, { recursive: true, force: true })
+    if (builds.reproduction === null) {
+      const building = (async () => {
+        const root = await mkdtemp(join(tmpdir(), "omo-senpi-extension-test-reproduction-"))
+        try {
+          await boundBuild("reproduction extension build", root, outputPathsIn(root), { buildModule })
+          return root
+        } catch (error) {
+          await rm(root, { recursive: true, force: true })
+          throw error
+        }
+      })().catch((error) => {
+        if (builds.reproduction === building) builds.reproduction = null
         throw error
-      }
-    })().catch((error) => {
-      reproductionPromise = null
-      throw error
-    })
-    return reproductionPromise
+      })
+      builds.reproduction = ownsBuilds ? building : removeAtExit(building)
+    }
+    return builds.reproduction
   }
   // Run in the file's beforeAll under BUILD_HOOK_OUTER_BOUND_MS: the builds are bounded by CPU and output progress;
   // the hook bound is only the outer limit below the CI job's.
@@ -286,9 +316,10 @@ export function createBuildFixture({ buildModule } = {}) {
       await Promise.all(perTestRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
     },
     cleanupFile: async () => {
+      if (!ownsBuilds) return
       const roots = await Promise.all([
-        sharedBuildPromise?.then((shared) => shared.root).catch(() => undefined),
-        reproductionPromise?.catch(() => undefined),
+        builds.shared?.then((shared) => shared.root).catch(() => undefined),
+        builds.reproduction?.catch(() => undefined),
       ])
       await Promise.all(roots.filter((root) => root != null).map((root) => rm(root, { recursive: true, force: true })))
     },

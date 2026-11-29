@@ -28,10 +28,12 @@ import { hashArgs } from "./gateway/hash-args"
 import { GATEWAY_RECEIPT_RETENTION_MS } from "./gateway/constants"
 import { isLockWaitExceeded } from "./gateway/lock-wait"
 import { resolveAddress } from "./address/lazy"
-import { sendThread, sendToTarget, viewForSend } from "./sdk-send"
+import { sendThread, sendToTarget, viewForSend, type DeliveryEnvelopeMarks } from "./sdk-send"
+import { accountDevices } from "./address/account"
 import type { DeliveryOutcome, DeliveryTarget } from "./gateway/transport"
 import { createGatewayServices } from "./tools/gateway-services"
 import { listThreads, readThread, withBacklog } from "./tools/read-ops"
+import { withParentage, withReadParentage } from "./tools/parentage"
 import { archiveThread } from "./tools/archive-ops"
 import { rowState, threadModel } from "./tools/thread-state"
 import { threadToolPermission } from "./tools/local-permission"
@@ -51,8 +53,10 @@ import {
   setThinkingLevelOn,
 } from "./control/operations"
 import { renameThread } from "./control/rename"
+import { sessionErrorText } from "./tools/session-error"
 import { controlIdentity, controlRefusalOf } from "./control/port"
-import { registerExtensionTools, type ExtensionToolHost } from "./tools/extension-tools"
+import { registerExtensionTools, resolveCallerDurableId, type ExtensionToolHost } from "./tools/extension-tools"
+import type { SubsessionNoticeDeps } from "./subsession-notice"
 import { createMonitorTargetResolver, installMonitorTargetResolution } from "./tools/monitor-target"
 export type { ThreadHost, ThreadHostSession, ThreadToolSurfaceOptions } from "./tools/ports"
 export { UNKNOWN_CALLER } from "./tools/ports"
@@ -90,6 +94,7 @@ export type ThreadSendAs = (callerId: string, args: ThreadSendInput) => Promise<
 function buildThreadTools(surface: ThreadToolSurfaceOptions): {
   readonly tools: readonly AnyTool[]
   readonly sendAs: ThreadSendAs
+  readonly notices: SubsessionNoticeDeps
   readonly dispose: () => void
 } {
   // One ledger of the threads these tools closed on other devices, read by every tool through the remote surface (#14170).
@@ -284,7 +289,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       )
     }
     const failed = async (error: unknown): Promise<ToolOutput> => {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = sessionErrorText(error)
       if (receipted)
         await store
           .toolReceiptSettle({ ...scope, now: now(), error_note: message })
@@ -394,7 +399,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
                 key,
                 { kind: "session", id: callerId },
                 send,
-                "creator",
+                { authority: "creator" },
               ),
             ),
           awaitPromptStart: (deliveryId) =>
@@ -419,11 +424,15 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         args,
         ectx,
         async (current, value) =>
-          await listAcross(
-            options.remote,
-            await withBacklog(options.store, listThreads(options, current, value.all_scope, value.state)),
-            value.all_scope === true,
-            value.state,
+          await withParentage(
+            options.store,
+            await listAcross(
+              options.remote,
+              await withBacklog(options.store, listThreads(options, current, value.all_scope, value.state)),
+              value.all_scope === true,
+              value.state,
+            ),
+            value.children_of,
           ),
       ),
   }
@@ -432,7 +441,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
     parameters: threadToolParamSchemas.thread_read,
     execute: (id: string, args: ThreadReadInput, signal, _onUpdate, ectx) =>
       execute("thread_read", id, args, ectx, async (current, value, _operationId, callerId) =>
-        readThread(options, current, value, callerId, signal),
+        withReadParentage(options.store, await readThread(options, current, value, callerId, signal)),
       ),
   }
   const send: AnyTool = {
@@ -454,6 +463,31 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
     )
     return sent.details.result
   }
+  // #15221 row 25: each sub-session notice is a thread_send as the session whose engine walks, queued behind its target's
+  // turn (never a steer), under its own key; a refused one stops the walk, and the caller logs it.
+  const notices: SubsessionNoticeDeps = {
+    store: options.store,
+    thisDevice: async () =>
+      options.remote === undefined ? "" : ((await accountDevices(options.remote.client)).here ?? ""),
+    send: async (notice) => {
+      const args: ThreadSendInput = {
+        thread: notice.address,
+        message: notice.text,
+        delivery: "follow_up",
+        idempotency_key: notice.idempotency_key,
+      }
+      const sent = await execute(
+        "thread_send",
+        `notice:${notice.idempotency_key}`,
+        args,
+        { sessionManager: { getSessionId: () => notice.from } },
+        async (current, value, operationId, id) =>
+          deliver(current, value, operationId, id, undefined, { notice: notice.notice }),
+      )
+      const result = sent.details.result
+      if (result.kind === "error") throw new Error(`${result.error.code}: ${result.error.message}`)
+    },
+  }
   const interrupt: AnyTool = {
     ...metadata("thread_interrupt"),
     parameters: threadToolParamSchemas.thread_interrupt,
@@ -472,6 +506,11 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       execute("thread_close", id, args, ectx, async (current, value, _operationId, callerId) => {
         const located = await locateControl(options, current, value.thread ?? "self", value.all_scope, callerId)
         if (located.kind === "error") return located.result
+        if (value.mine === true) {
+          const target = located.kind === "control" ? located.control.thread_id : located.thread_id
+          const refused = await notOpenedBy(options, current, callerId, target)
+          if (refused !== undefined) return refused
+        }
         // Nothing live holds it: there is nothing to close, and the thread stays resumable from its session file.
         if (located.kind === "not_live")
           return { kind: "ok", ...controlIdentity(located), closed: false, reason: "not_live", dropped_deliveries: [] }
@@ -536,6 +575,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       }),
     ),
     sendAs,
+    notices,
     dispose,
   }
 
@@ -545,6 +585,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
     idempotencyKey: string,
     callerId: string,
     resolvedBy?: "exact_name" | "fuzzy",
+    envelope?: DeliveryEnvelopeMarks,
   ): Promise<ThreadToolResult> {
     const routed = await sendThread(
       options,
@@ -556,6 +597,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       { kind: "session", id: callerId },
       value,
       resolvedBy === "fuzzy" ? "fuzzy" : "exact",
+      envelope,
     )
     return routed.kind === "error" ? routed : renderSend(options, current, routed.target, routed.sent, resolvedBy)
   }
@@ -657,14 +699,35 @@ export function registerThreadTools(
   pi: ExtensionToolHost,
   options: ThreadToolSurfaceOptions,
   log: (line: string) => void = () => undefined,
-): { readonly sendAs: ThreadSendAs; readonly dispose: () => void } {
+): { readonly sendAs: ThreadSendAs; readonly notices: SubsessionNoticeDeps; readonly dispose: () => void } {
   const built = buildThreadTools(options)
   // Thread tools run on the loop side of a split session (engine `ToolDefinition.runs`).
   for (const tool of built.tools) pi.registerTool({ ...tool, runs: "brain" })
   if (pi.on !== undefined) {
     const host = pi as ExtensionToolHost & Required<Pick<ExtensionToolHost, "on">>
-    registerExtensionTools(host, options, log)
+    registerExtensionTools(host, options, log, built.notices)
     installMonitorTargetResolution(host, createMonitorTargetResolver(options), options.callerSessionId)
   }
-  return { sendAs: built.sendAs, dispose: built.dispose }
+  return { sendAs: built.sendAs, notices: built.notices, dispose: built.dispose }
+}
+
+/** `thread_close` with `mine` (#15221 row 25): a thread the calling session did not open is refused, and nothing is closed. */
+async function notOpenedBy(
+  options: ThreadToolSurfaceOptions,
+  view: ThreadHostView,
+  callerId: string,
+  thread: string,
+): Promise<ThreadToolResult | undefined> {
+  const caller = resolveCallerDurableId(options, view, callerId)
+  const opener = await options.store.threadOpener(thread)
+  if (caller !== undefined && opener?.creator_durable_id === caller) return undefined
+  return {
+    kind: "error",
+    error: threadToolFailure(
+      "not_creator",
+      `This session did not open thread ${thread}, so a close limited to its own threads leaves it open.`,
+      "Close it without mine, or ask the session that opened it (its created_by in tool.thread_list() in an eval cell).",
+      { thread, ...(opener === undefined ? {} : { opened_by: opener.creator_durable_id }) },
+    ),
+  }
 }

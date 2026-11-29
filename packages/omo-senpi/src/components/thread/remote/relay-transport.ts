@@ -17,6 +17,7 @@ import { replyData } from "./remote-ops"
 import { resolveTypedDevice } from "../address/device"
 import { chainCountLimitFailure, engineNotReady, outcomeFailure } from "./outcome"
 import { holderView } from "./find-session"
+import { promptDeliveryId } from "./prompt-delivery-id"
 import { reopenParkedRow } from "./reopen-parked"
 import { outsideCallDeadline } from "../../call-budget/call-deadline"
 import { reconcileRemoteReceipt } from "./receipt"
@@ -606,6 +607,7 @@ export function createRelayTransport(
               hop,
               delivery_id,
               ...(delivery.authority === undefined ? {} : { authority: delivery.authority }),
+              ...(delivery.notice === undefined ? {} : { notice: delivery.notice }),
             },
             body: delivery.text,
             mode_requested: delivery.mode,
@@ -805,12 +807,15 @@ export function createRelayTransport(
     sending: () => void,
     retryUnlisted: (outcome: Exclude<RemoteCommandOutcome, { kind: "ok" }>) => Promise<SendOutcome> | undefined,
   ): Promise<SendOutcome> => {
+    // #15093, #15374: the id the prompt answers by (the one sent, else a bounded one the engine minted), once replied.
+    let promptId: string | undefined
     const ok = (kind: GatewayDeliveryDelivery): RelayDeliverySuccess => ({
       kind: "ok",
       thread_id: rowKey(row),
       delivery: kind,
       deduplicated: false,
       device: row.device,
+      ...(promptId === undefined ? {} : { delivery_id: promptId }),
       effective_mode: kind.kind === "steered" ? "steer" : kind.kind === "started" ? "start" : "follow_up",
     })
     if (delivery.mode === "steer") {
@@ -882,6 +887,7 @@ export function createRelayTransport(
     )
     if (sent.kind !== "ok") return retryUnlisted(sent) ?? outcomeFailure(sent, row.device)
     const reply = replyData(sent.response)
+    promptId = promptDeliveryId(reply, delivery.client_message_id)
     const turnId = reply["turnId"]
     if (reply["disposition"] === "started" && typeof turnId === "string" && turnId.length > 0)
       return ok({ kind: "started", turn_id: turnId })
@@ -896,12 +902,21 @@ export function createRelayTransport(
     // An engine whose prompt reply names no turn (engines through 2026.11.5-1) reports the running turn in get_state.
     if (reply["disposition"] === "started" && settled.turnEpoch !== null)
       return ok({ kind: "started", turn_id: String(settled.turnEpoch) })
+    // #15093: a session its engine holds (a paused goal, a person's Stop) queues the prompt and starts nothing; the
+    // engine counts no pending input for it, so the hold is the answer, as the gateway path gives it.
+    if ("held" in settled && settled.held)
+      return ok({
+        kind: "queued",
+        queue_position: settled.pending ?? 1,
+        waiting_on: { kind: "hold", device: row.device },
+      })
+    if (settled.pending === null && reply["disposition"] === "queued") return ok({ kind: "queued", queue_position: 1 })
     if (settled.pending === null)
       return fail(
         "idempotency_uncertain",
         `Device ${row.device} accepted the message but did not report where it waits.`,
         "Read the thread before deciding whether to send again.",
-        { device: row.device },
+        { device: row.device, ...(promptId === undefined ? {} : { delivery_id: promptId }) },
       )
     return ok({ kind: "queued", queue_position: settled.pending })
   }
