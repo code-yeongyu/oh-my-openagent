@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test"
 
 import { AccountHttpError } from "../../memory-core/src/sync/account/index.ts"
 import { removeWorldStateDirs, verified } from "../../memory-core/src/sync/recovery/testing/world.test-support"
+import { holdWrites } from "../../memory-core/src/sync/recovery/write-hold.ts"
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
 import { classifyTerminal } from "../../omo-senpi/src/components/omo-sdk/terminal-check/check"
@@ -31,16 +32,20 @@ type Options = {
   readonly typed?: readonly string[]
   readonly plain?: boolean
   readonly pairing?: Record<string, unknown>
+  /** A write hold already on record for this account, holding this credential id. */
+  readonly heldCredential?: string
+  readonly signal?: AbortSignal
 }
 
 async function recoverWith(options: Options = {}) {
   const contexts = { count: 0 }
   const confirms = { count: 0, asked: [] as unknown[] }
-  const { world, context } = await recoverWorld({
+  const { world, pinDir, context } = await recoverWorld({
     contexts,
     ...(options.plain === true ? { plain: true } : {}),
     ...(options.pairing === undefined ? {} : { pairing: options.pairing }),
   })
+  if (options.heldCredential !== undefined) await holdWrites(pinDir, world.account, options.heldCredential)
   const phraseTerminal = typing(options.typed ?? [])
   const terminal = options.terminal ?? virtualConsoleWorld()
   const ports: SyncCorePorts = {
@@ -59,6 +64,7 @@ async function recoverWith(options: Options = {}) {
     { cores: { sync: async () => createSyncCore(ports) } },
   )
   const answer = await root.sync.recover({
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
     confirm: async (question) => {
       confirms.count += 1
       confirms.asked.push(question)
@@ -95,6 +101,26 @@ describe("sync.recover", () => {
     })
   })
 
+  // Conductor's read of #15601: a refusal flags a write hold on record as a boolean and never describes the hold, so a
+  // canary stored in the hold's own record reaches no part of the answer.
+  test("#given a write hold on record whose stored credential id is a canary #when recover is refused #then it answers held_writes true and the canary appears nowhere", async () => {
+    const canary = "CANARY-hold-7f3e9a"
+    const r = await recoverWith({ plain: true, heldCredential: canary })
+    expect(r.answer).toMatchObject({
+      kind: "error",
+      error: { code: "not_found", details: { recovery: "no-recovery-key", held_writes: true } },
+    })
+    expect(JSON.stringify(r.answer)).not.toContain(canary)
+  })
+
+  // The parity table marks signal inert (PORT_CONTEXT): a live signal that never aborts changes nothing the core does.
+  test("#given a live caller signal that never aborts #when recover runs #then it answers exactly as with no signal", async () => {
+    const plain = await recoverWith({ typed: [ENROLLED.join(" ")] })
+    const signalled = await recoverWith({ typed: [ENROLLED.join(" ")], signal: new AbortController().signal })
+    expect(signalled.answer).toEqual(plain.answer)
+    expect(signalled.answer).toEqual({ kind: "ok", value: { recovered: true, sync: "on", writable: true } })
+  })
+
   test("#given the person declines at confirm #when recover runs #then it answers cancelled, the phrase terminal never opens and nothing joins", async () => {
     const r = await recoverWith({ confirm: false, typed: [ENROLLED.join(" ")] })
     expect(r.answer).toMatchObject({ kind: "error", error: { code: "cancelled" } })
@@ -110,9 +136,13 @@ describe("sync.recover", () => {
     })
   })
 
-  test("#given a valid phrase this account never enrolled #when recover runs #then it answers conflict (history_incomplete) and nothing joins", async () => {
-    const r = await recoverWith({ typed: [words(99).join(" ")] })
-    expect(r.answer).toMatchObject({ kind: "error", error: { code: "conflict", details: { reason: "history_incomplete" } } })
+  test("#given a valid phrase this account never enrolled, typed three times #when recover runs #then it answers conflict (history_incomplete) and nothing joins", async () => {
+    const unenrolled = words(99).join(" ")
+    const r = await recoverWith({ typed: [unenrolled, unenrolled, unenrolled] })
+    expect(r.answer).toMatchObject({
+      kind: "error",
+      error: { code: "conflict", details: { reason: "history_incomplete", recovery: "history-incomplete" } },
+    })
     expect(await joined(r.world)).toBe(false)
   })
 

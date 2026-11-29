@@ -49,7 +49,7 @@ async function cliAccessToken(
 
 export interface FeedbackSessionLike {
   readonly cwd?: unknown
-  readonly sessionManager?: { getSessionId?(): string; getBranch?(): readonly unknown[] }
+  readonly sessionManager?: { getSessionId?(): string; getBranch?(): Promise<readonly unknown[]> }
   readonly model?: { readonly provider?: unknown; readonly id?: unknown }
 }
 
@@ -66,7 +66,7 @@ export interface FeedbackCoreConfig {
 }
 
 export interface FeedbackCore {
-  prepare(session: FeedbackSessionLike | undefined, input: unknown, redact: UploadRedactor): FeedbackDraft
+  prepare(session: FeedbackSessionLike | undefined, input: unknown, redact: UploadRedactor): Promise<FeedbackDraft>
   submit(input: unknown, redact: UploadRedactor): Promise<SubmitResult>
 }
 
@@ -78,11 +78,11 @@ interface StoredDraft {
   readonly expiresAt: number
 }
 
-const sessionView = (ctx: FeedbackSessionLike | undefined): HostSessionView | undefined => {
+const sessionView = async (ctx: FeedbackSessionLike | undefined): Promise<HostSessionView | undefined> => {
   if (ctx?.sessionManager?.getBranch === undefined) return undefined
   let entries: readonly unknown[]
   try {
-    entries = ctx.sessionManager.getBranch()
+    entries = await ctx.sessionManager.getBranch()
   } catch {
     return undefined
   }
@@ -175,14 +175,19 @@ export function createFeedbackCore(config: FeedbackCoreConfig): FeedbackCore {
   const channel = config.channel ?? (omoVersion.includes("-") ? "beta" : "latest")
   const drafts = new Map<string, StoredDraft>()
 
-  const prepare = (session: FeedbackSessionLike | undefined, input: unknown, redact: UploadRedactor): FeedbackDraft => {
+  const prepare = async (
+    session: FeedbackSessionLike | undefined,
+    input: unknown,
+    redact: UploadRedactor,
+  ): Promise<FeedbackDraft> => {
+    const view = await sessionView(session)
     const host = collectHostSections({
       env,
       omoVersion,
       senpiVersion,
       channel,
       now: now(),
-      ...(sessionView(session) === undefined ? {} : { session: sessionView(session) }),
+      ...(view === undefined ? {} : { session: view }),
     })
     const signedIn = typeof Reflect.get(Object(input), "accessToken") === "string"
     const draft = buildDraft({

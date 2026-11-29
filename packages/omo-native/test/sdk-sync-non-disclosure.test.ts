@@ -32,6 +32,7 @@ type Fault =
   | "recovery"
   | "switch-server"
   | "switch-error"
+  | "held-refusal"
 const FAULTS: readonly Fault[] = [
   "none",
   "context",
@@ -44,6 +45,7 @@ const FAULTS: readonly Fault[] = [
   "recovery",
   "switch-server",
   "switch-error",
+  "held-refusal",
 ]
 const PRINCIPALS: readonly OmoPrincipal[] = [
   { kind: "person", uid: 501 },
@@ -156,6 +158,8 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
                 outcome: { ok: true, state: "recovered", sync: "off" } as never,
                 switchError: new Error(`lower layer: ${CANARY}`),
               }
+            // A refusal that leaves a write hold on record: the answer may flag it, never describe it.
+            if (fault === "held-refusal") return { outcome: { ok: false, reason: "history-incomplete" }, heldWrites: true }
             return { outcome: { ok: false, reason: "cancelled" } }
           },
         }

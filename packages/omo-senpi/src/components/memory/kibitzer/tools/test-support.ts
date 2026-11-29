@@ -171,5 +171,5 @@ export function customMessage(customType: string, id: string, text: string): Rec
 }
 
 export function sessionContext(entries: readonly unknown[]): Record<string, unknown> {
-  return { sessionManager: { getSessionId: () => "parent-session", getBranch: () => entries } }
+  return { sessionManager: { getSessionId: () => "parent-session", getBranch: async () => entries } }
 }

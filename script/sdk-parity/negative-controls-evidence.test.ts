@@ -193,6 +193,50 @@ describe("negative controls: goldens, evidence and the first closure (7.6)", () 
     )
   })
 
+  // #15584 (iii): a fixture's sandbox is fresh per run, so an answer naming a path under it is stable only once the sandbox
+  // is redacted. On Windows the path has backslashes, which a match against the answer's JSON text misses.
+  test.each([
+    [
+      "windows",
+      (id: string) => `C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\omo-test-run-X\\sdk-parity-fakes-${id}`,
+      "\\",
+    ],
+    ["posix", (id: string) => `/tmp/omo-test-run-X/sdk-parity-fakes-${id}`, "/"],
+  ] as const)(
+    "#given a %s sandbox fresh per run #when the answer names a path under it #then both runs' answers compare equal",
+    async (_form, sandboxOf, separator) => {
+      const runs: string[] = []
+      const steady: ScenarioRun = {
+        scenario: { ...scenario("by-id", undefined), answer: { value: { thread: "t1" } } },
+        setup: () => {
+          const sandbox = sandboxOf(crypto.randomUUID())
+          runs.push(sandbox)
+          const calls: ObservedCall[] = []
+          return {
+            sandbox,
+            calls: () => calls,
+            root: {
+              threads: {
+                locate: (input: unknown) => {
+                  calls.push({
+                    port: "host",
+                    op: "listSessions",
+                    args: { allScope: Reflect.get(Object(input), "all_scope") === true },
+                  })
+                  return { kind: "ok", value: { thread: "t1", located: { cwd: `${sandbox}${separator}home` } } }
+                },
+              },
+            },
+          }
+        },
+      }
+      const [record] = await runEffectScenarios(builtRows, [steady])
+      expect(runs).toHaveLength(2)
+      expect(runs[0]).not.toBe(runs[1])
+      expect(record?.unstableAnswer).toBeUndefined()
+    },
+  )
+
   test("#given an evidence record #then it must state its given state (a producer cannot leave it absent)", async () => {
     const [record] = await runEffectScenarios(builtRows, [pair[0] as ScenarioRun])
     if (record === undefined) throw new Error("no record")

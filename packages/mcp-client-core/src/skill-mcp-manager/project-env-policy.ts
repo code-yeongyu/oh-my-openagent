@@ -6,7 +6,7 @@ import { createCleanMcpEnvironment } from "./env-cleaner"
 import type { SkillMcpClientInfo } from "./types"
 import { declarationDigest as hashIdentity } from "./env-grants-store"
 
-export const SAFE_MCP_ENV_NAMES = [
+const SAFE_MCP_ENV_NAMES = [
   "PATH",
   "HOME",
   "USER",

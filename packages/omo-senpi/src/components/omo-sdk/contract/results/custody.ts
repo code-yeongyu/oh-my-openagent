@@ -69,7 +69,8 @@ const SyncRecovered = Type.Object(
     recovered: Type.Literal(true),
     sync: Type.Union([Type.Literal("on"), Type.Literal("off")]),
     writable: Type.Boolean(),
-    // Present only when sync is "off": why the switches failed, as a closed class, never an error's text.
+    // Present only when turning sync on FAILED: why the switches failed, as a closed class, never an error's text. A
+    // read-only join (#15423, its write hold kept) answers sync "off" with writable false and no sync_reason.
     sync_reason: Type.Optional(
       Type.Union([
         Type.Literal("signed_out"),

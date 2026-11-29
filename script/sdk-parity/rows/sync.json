@@ -214,7 +214,8 @@
       "projection": {},
       "scenarios": {
         "effect": [
-          "sync.recover/recovers-and-turns-sync-on"
+          "sync.recover/recovers-and-turns-sync-on",
+          "sync.recover/joined-read-only"
         ],
         "refusal": [
           "sync.recover/declined-at-confirm",

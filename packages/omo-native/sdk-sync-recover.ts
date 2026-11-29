@@ -2,13 +2,19 @@ import { type RecoverSyncOutcome, recoverAndTurnOnSync } from "../memory-core/sr
 import { createRejectionCounter } from "../memory-core/src/sync/crypto/rejection.ts"
 import { createRecoveryBridge } from "../memory-core/src/sync/recovery/bridge.ts"
 import type { PasskeyAuthenticator } from "../memory-core/src/sync/recovery/ports.ts"
+import { loadWriteHold } from "../memory-core/src/sync/recovery/write-hold.ts"
 import type { SyncContext } from "./sync-context"
 import { lazyTerminalSurface, openControllingTerminal, type PhraseTerminal } from "./sync-phrase-tty"
 
 // The recovery of sync.recover (#15212, over the one engine of #14464): the phrase is typed at the controlling terminal,
 // which this port owns (security design 5.1: no phrase argument and no sink), and never leaves it.
 
-export type RecoveryResult = { readonly outcome: RecoverSyncOutcome; readonly switchError?: unknown }
+export type RecoveryResult = {
+  readonly outcome: RecoverSyncOutcome
+  readonly switchError?: unknown
+  /** A refused recovery left this device with a write hold on record (#15423). */
+  readonly heldWrites?: true
+}
 
 export type RecoveryPort = (context: SyncContext) => Promise<RecoveryResult>
 
@@ -43,6 +49,8 @@ export const deviceRecovery =
           switchError = error
         },
       })
+      if (!outcome.ok)
+        return (await loadWriteHold(context.pinDir, context.account)).held ? { outcome, heldWrites: true } : { outcome }
       return switchError === undefined ? { outcome } : { outcome, switchError }
     } finally {
       surface.done()

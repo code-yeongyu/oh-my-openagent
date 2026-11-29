@@ -206,43 +206,47 @@ const syncOffReason = (error: unknown): SyncOffReason => {
   return "read_failed"
 }
 
-function recovered({ outcome, switchError }: RecoveryResult): Answer<{
+function recovered({ outcome, switchError, heldWrites }: RecoveryResult): Answer<{
   readonly recovered: true
   readonly sync: "on" | "off"
   readonly writable: boolean
   readonly sync_reason?: SyncOffReason
 }> {
   if (outcome.ok) {
-    const writable = outcome.state === "recovered"
-    if (outcome.sync === "on") return ok({ recovered: true, sync: "on", writable })
-    return ok({ recovered: true, sync: "off", writable, sync_reason: syncOffReason(switchError) })
+    // #15423: a read-only join keeps its write hold, so sync stays off until a re-run finishes the rotation.
+    if (outcome.state === "joined-read-only") return ok({ recovered: true, sync: "off", writable: false })
+    if (outcome.sync === "on") return ok({ recovered: true, sync: "on", writable: true })
+    return ok({ recovered: true, sync: "off", writable: true, sync_reason: syncOffReason(switchError) })
   }
+  // Every refusal names the engine's own reason (a closed union) in details.recovery, so a renderer keeps #15424's one
+  // cause-and-next-step line per reason; a write hold on record is flagged, never described from its contents.
+  const engine = { recovery: outcome.reason, ...(heldWrites === true ? { held_writes: true } : {}) }
   switch (outcome.reason) {
     case "cancelled":
-      return refuse("cancelled", "Recovery was cancelled. Nothing changed.", "Call sync.recover again when you are ready.")
+      return refuse("cancelled", "Recovery was cancelled. Nothing changed.", "Call sync.recover again when you are ready.", engine)
     case "no-recovery-key":
       return refuse(
         "not_found",
         "This account has no recovery phrase.",
         "Recover with your passkey in the OmO desktop app, or approve this device from one that already syncs (sync.enable here, sync.approve there).",
-        { reason: "no_recovery_phrase" },
+        { reason: "no_recovery_phrase", ...engine },
       )
     case "already-member":
       return refuse(
         "conflict",
         "This device is already part of your memory sync; recovering does not apply.",
         "Call sync.enable instead of recovering.",
-        { reason: "already_member" },
+        { reason: "already_member", ...engine },
       )
     case "history-incomplete":
       return refuse(
         "conflict",
-        "That recovery phrase does not match this account's history. Nothing was stored.",
-        "Check the phrase and call sync.recover again, or recover from another device.",
-        { reason: "history_incomplete" },
+        "That recovery phrase matches none this account enrolled. Nothing was stored.",
+        "Check that it is this account's phrase and call sync.recover again, or approve this device from one that already syncs.",
+        { reason: "history_incomplete", ...engine },
       )
     default:
-      return fail("service_refused", "Recovery did not complete. Nothing secret was stored.", { reason: outcome.reason })
+      return fail("service_refused", "Recovery did not complete. Nothing secret was stored.", engine)
   }
 }
 
