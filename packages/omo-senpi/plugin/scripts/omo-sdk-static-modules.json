@@ -1061,6 +1061,7 @@
     "packages/omo-senpi/src/components/thread/control/session-host.ts",
     "packages/omo-senpi/src/components/thread/control/wait-settled.ts",
     "packages/omo-senpi/src/components/thread/errors.ts",
+    "packages/omo-senpi/src/components/thread/gateway/adapter.ts",
     "packages/omo-senpi/src/components/thread/gateway/constants.ts",
     "packages/omo-senpi/src/components/thread/gateway/decision.ts",
     "packages/omo-senpi/src/components/thread/gateway/envelope.ts",
