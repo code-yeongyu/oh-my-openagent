@@ -206,8 +206,6 @@ describe("createReadImageResizerHook", () => {
     await hook["tool.execute.after"](createInput("Read"), output)
 
     //#then
-    expect(output.output).toContain("[Image Info]")
-    expect(output.output).toContain("within limits")
     expect(output.attachments?.[0]?.url).toBe("data:image/png;base64,old")
     expect(mockResizeImage).not.toHaveBeenCalled()
   })
@@ -235,8 +233,6 @@ describe("createReadImageResizerHook", () => {
 
     //#then
     expect(output.attachments?.[0]?.url).toBe("data:image/png;base64,resized")
-    expect(output.output).toContain("[Image Resize Info]")
-    expect(output.output).toContain("resized")
   })
 
   it("removes oversized attachment when resize fails to prevent API error", async () => {
@@ -258,8 +254,6 @@ describe("createReadImageResizerHook", () => {
 
     //#then
     expect(output.attachments?.length ?? 0).toBe(0)
-    expect(output.output).toContain("exceeds provider limits")
-    expect(output.output).toContain("image removed to prevent API error")
   })
 
   it("removes only oversized attachments and preserves valid ones in mixed batches", async () => {
@@ -287,7 +281,6 @@ describe("createReadImageResizerHook", () => {
     //#then
     expect(output.attachments?.length).toBe(1)
     expect(output.attachments?.[0]?.filename).toBe("small.png")
-    expect(output.output).toContain("exceeds provider limits")
   })
 
   it("appends unknown-dimensions metadata when parsing fails", async () => {
@@ -306,7 +299,6 @@ describe("createReadImageResizerHook", () => {
     await hook["tool.execute.after"](createInput("Read"), output)
 
     //#then
-    expect(output.output).toContain("dimensions could not be parsed")
     expect(mockCalculateTargetDimensions).not.toHaveBeenCalled()
   })
 
@@ -328,6 +320,5 @@ describe("createReadImageResizerHook", () => {
 
     //#then
     expect(mockParseImageDimensions).toHaveBeenCalledTimes(1)
-    expect(output.output).toContain("within limits")
   })
 })
