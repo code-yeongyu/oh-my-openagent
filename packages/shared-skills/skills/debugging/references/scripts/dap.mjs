@@ -5,8 +5,8 @@ import { createConnection } from "node:net"
 import { createInterface } from "node:readline"
 import { stdin, stdout, stderr, env } from "node:process"
 
-export const MAX_ROWS = 100
-export const MAX_OUTPUT_BYTES = 32 * 1024
+const MAX_ROWS = 100
+const MAX_OUTPUT_BYTES = 32 * 1024
 
 export function isTcpAdapterSpec(spec) {
   const separator = spec.lastIndexOf(":")
