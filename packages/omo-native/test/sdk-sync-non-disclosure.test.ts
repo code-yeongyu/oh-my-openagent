@@ -10,6 +10,7 @@ import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
 import type { LiveDevice } from "../../omo-opencode/src/cli/service-auth/devices"
 import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
+import type { Admitted } from "../../omo-senpi/src/components/omo-sdk/terminal-check/check"
 import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
 import type { SyncContext } from "../sync-context"
 
@@ -128,6 +129,7 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
             repoAt: async (path) => (fault === "ownership" ? thrown() : path),
             decide: async () => (fault === "ownership" ? thrown() : { kind: "other_account", account: "acct-other" }),
           },
+          terminal: async () => ({ admitted: true }) as Admitted,
           cwd: "/work",
         }
         const root = assembleOmoSdk(
@@ -140,6 +142,7 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
           await root.sync.ownership.list({}),
           await root.sync.ownership.list({ repo: "/memory/agents/a/repo" }),
           await root.sync.ownership.setAside({}),
+          await root.sync.ownership.use({ files: 2 }),
         ]
         const surfaces = [...answers, ...written, ...(await filesUnder(context.pinDir))]
         expect(surfaces.filter((surface) => JSON.stringify(surface).includes(CANARY))).toEqual([])

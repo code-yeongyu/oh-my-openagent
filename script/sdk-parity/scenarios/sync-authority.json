@@ -448,6 +448,65 @@
           "count": 0
         }
       ]
+    },
+    {
+      "id": "sync.ownership.use/ownership-use-refuses-connector",
+      "row": "sync.ownership.use",
+      "input": {
+        "files": 3
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.use/ownership-use-refuses-session",
+      "row": "sync.ownership.use",
+      "input": {
+        "files": 3
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.use/ownership-use-refuses-service",
+      "row": "sync.ownership.use",
+      "input": {
+        "files": 3
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
     }
   ]
 }

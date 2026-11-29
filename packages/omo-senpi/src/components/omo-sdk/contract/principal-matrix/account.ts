@@ -171,6 +171,19 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.2",
+    capability:
+      "`sync.ownership.use` (uploads memory this device holds to the signed-in account, across an account boundary)",
+    slug: "ownership-use",
+    rows: ["sync.ownership.use"],
+    cells: columns({
+      people: allow("only on an admitted terminal (5.2, steps 1 to 3), checked before any memory file is read"),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
+  },
+  {
+    section: "4.2",
     capability: "`account.audit.list` (8.2)",
     slug: "audit-list",
     rows: [],

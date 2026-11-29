@@ -19,6 +19,7 @@ import { createInMemoryDeviceKeyring } from "../../../packages/memory-core/src/s
 import type { LiveDevice } from "../../../packages/omo-opencode/src/cli/service-auth/devices"
 import { SignInError } from "../../../packages/omo-opencode/src/cli/service-auth/protocol"
 import { memoryRepoAt, type OwnershipPort, type SyncCorePorts } from "../../../packages/omo-native/sdk-sync-core"
+import type { Admitted, Refused } from "../../../packages/omo-senpi/src/components/omo-sdk/terminal-check/check"
 import type { Recorder } from "./recorder"
 
 // The launcher-side sync core's ports over one recorder. The signed-in context reads the credential store once (a
@@ -117,6 +118,8 @@ function ownership(recorder: Recorder, memoryRoot: string): OwnershipPort {
   }
 }
 
+const ADMITTED = { admitted: true } as unknown as Admitted
+
 export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
   return {
     context: async () => {
@@ -143,5 +146,13 @@ export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
     },
     ownership: ownership(recorder, join(home, ".omo", "memory")),
     cwd: home,
+    // The terminal check is its own core (A1d, terminal-check/check.ts, with its own fakes and tests); a scenario states
+    // the check's answer through the `process` given's `terminal` (a 5.2 refusal reason), and the default admits.
+    terminal: async () => {
+      const reason = recorder.given("process")["terminal"] as Refused["reason"] | undefined
+      return reason === undefined
+        ? ADMITTED
+        : { admitted: false, code: "terminal_not_admitted", step: reason === "agent_marker" ? 2 : 1, reason }
+    },
   }
 }
