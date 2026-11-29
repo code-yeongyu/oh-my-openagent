@@ -6,6 +6,7 @@ import {
   deviceKeyringFromMaterial,
   type PairingHttp,
 } from "../memory-core/src/sync/account/index.ts"
+import type { SyncPinFiles } from "../memory-core/src/sync/account/device-switch.ts"
 import type { DeviceKeyring } from "../memory-core/src/sync/keyring-port"
 import type { SyncOperationAuthority } from "../memory-core/src/sync/operation-authority"
 import { syncRequestHeaders } from "../memory-core/src/sync/contract-version"
@@ -37,6 +38,8 @@ export interface SyncContext {
   readonly authority: SyncOperationAuthority
   /** The account's live devices, through the same read `omo account devices` uses. */
   readonly listDevices?: () => Promise<readonly LiveDevice[]>
+  /** The pin directory's files; this device's own files under `pinDir` unless given. */
+  readonly files?: SyncPinFiles
 }
 
 export interface SyncContextOptions {
