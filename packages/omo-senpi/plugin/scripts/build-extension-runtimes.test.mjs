@@ -206,6 +206,11 @@ describe("shipped SDK runtimes inline a pinned set of packages", () => {
 // thread/remote/listing-liveness.ts, senpi-task rpc-host/socket-auth.ts, memory-core locks/process-identity.ts,
 // device-service-core state-dir.ts and engine-endpoint.ts, the rest each under 700 B (per-input table in the PR body); plus
 // #15215's state-dir rule in root/shipped.ts and assembly.ts and dev's send key order (#15233) in sdk-core/send.ts. Ruling (a).
+// 914,696 at the merge of train 1 of 2026-11-29 (origin/train/20261129/t1, 3936495ddc), measured: +12,448 B base-brought.
+// The train's thread cars (#15377, #15378: #15221 row 25) add the ledger hand-over and metadata operations
+// (thread/control/ledger-ops.ts, ledger-change.ts, remote/far-request.ts, opened-by.ts), the opener parentage of
+// list/read (thread/tools/parentage.ts) and the Windows pipe-record liveness in live-surface.ts, which the merge carries
+// into sdk-core (reads.ts children_of, controls.ts handOver/setMetadata/mine) and the facade. Ruling (a).
 // 896,370 with #15033 merged onto P1b's 699c480398: revision 22's matrix lines and the held cells, +3,740 B over P1b's head
 // (on a8ac23291f they were +3,742, 751,758 -> 755,500; per input, unminified: principal-matrix/threads.ts +1,596, account.ts
 // +1,452, host.ts +639, root/pending-cells.ts -481, root/held-allows.ts +659, root/authority.ts +108; ruling (a)).
@@ -214,7 +219,10 @@ describe("shipped SDK runtimes inline a pinned set of packages", () => {
 // 906,047 with #15033 merged onto P1b's merge of train 15's dev (1d56ce93d5, 902,248 B): +3,799 B, all #15033's own (per input,
 // unminified: principal-matrix/threads.ts +1,596, account.ts +1,350, host.ts +639, root/held-allows.ts +1,296,
 // root/authority.ts +262, root/pending-cells.ts -992; ruling (a)).
-const OMO_SDK_RUNTIME_BYTES = 906_047
+// 918,495 with #15033 merged onto P1b's merge of train 1 of 2026-11-29 (ad734f9a90, 914,696 B): +3,799 B, all #15033's
+// own, the same per-input growth as at 906,047 (principal-matrix/threads.ts, account.ts, host.ts, root/held-allows.ts,
+// root/authority.ts, root/pending-cells.ts; ruling (a)).
+const OMO_SDK_RUNTIME_BYTES = 918_495
 const DEFERRED = ["omo-sdk/contract/calls.ts", "components/thread/contracts/", "components/thread/sdk-core/index.ts"]
 
 // What ships and runs at import (design lane ruling of record): the built runtime's inputs that keep bytes in its output,
