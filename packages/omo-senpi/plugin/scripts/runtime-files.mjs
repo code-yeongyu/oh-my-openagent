@@ -29,12 +29,12 @@ export const SDK_RUNTIME_FILES = [
     // 795,325 at the merge of dev 99832df216: +1,033 B base-brought, all #15571's Windows SID principal (per input,
     // unminified: process-account.ts +1,312, contract/principal.ts +183, root-principal.ts +87, thread-assembly.ts +6,
     // remote/sessions.ts -18); #15494 adds 0 B to the root; P1c's own inputs and threads.js (277,474) unchanged. Ruling (a).
-    // 795,710 with the retired state (#15211, #15216) on P1c 890b7e61a8: +1,418 B, the SDK gate owner's ruling (a) for the
+    // 795,710 with the retired state (#15211, #15216) at the merge of dev 3ad0cc3b03 (P1c): +1,418 B, the SDK gate owner's ruling (a) for the
     // registered code and the relay refusal the root holds eagerly; the close body and the mark store load with threads.js.
     // Per input, before the final minify pass (+1,682 B): relay transport 966 B (retired-failure.ts 811, the target_retired
     // refusal it answers; remote/relay-transport.ts 155); code table and contract 716 B (contracts/params.ts 342,
     // thread_close's role and successor; omo-sdk/contract/codes.ts 188; gateway/result.ts 148; remote/receipt.ts 21;
-    // errors.ts 17). Cold import (bun, one core, min of 15): 104.8 ms against the base's 104.5 ms. omo#15576 asks whether
+    // errors.ts 17). Cold import (bun, one core, min of 15): 102.4 ms against the base's 92.2 ms, within its 122 ms budget. omo#15576 asks whether
     // the relay transport's static reach belongs here at all.
     // 797,622 with the holder's retirement (#15268, #15519) on top of #15216's 796,743: +879 B, the SDK gate owner's named
     // exception (a) for two user-visible send defects. Relay-transport send-path bytes on the STATIC_SINCE_TRAIN_14 edge;
@@ -61,10 +61,11 @@ export const SDK_RUNTIME_FILES = [
     // their sdk-core members (reads.ts children_of, controls.ts handOver/setMetadata); ruling (a).
     // 277,474 at the merge of dev fa4727c923: +25 B dev-brought, senpi-task runners/rpc-host/socket-transport.ts (dev's
     // RPC session attach), reached only through threads.*, so behind the lazy boundary; ruling (a).
-    // 281,984 with the retired state (#15211, #15216): +4,510 B, all its own: retired.ts (the mark store, 2,054 B before
-    // the final minify), control/close-located.ts 960, retired-failure.ts 849, wake/session-target.ts 304, tools/read-ops.ts
-    // 288, control/create.ts 179 and the rest each under 180 B; ruling (a).
-    ceiling: 281_984,
+    // 281,364 with the retired state (#15211, #15216) at the merge of dev 3ad0cc3b03 (P1c): +3,890 B, all its own: the mark
+    // store (retired.ts), the close body (control/close-located.ts), the refusal (retired-failure.ts) and the senders'
+    // transcript-close check (retirement-here.ts), each before the final minify pass; the wake path's session target is no
+    // longer reached from the thread core. Ruling (a).
+    ceiling: 281_364,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },

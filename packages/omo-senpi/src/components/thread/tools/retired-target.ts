@@ -1,6 +1,6 @@
 import { retirementOf } from "../retired"
 import { retiredFailure } from "../retired-failure"
-import { retirementHere } from "../wake/session-target"
+import { retirementHere } from "../retirement-here"
 
 /**
  * The one retired check every send to a thread on this device makes, the tool's and the CLI's (omo#15268): a retired
