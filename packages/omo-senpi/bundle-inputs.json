@@ -1452,6 +1452,7 @@
     "packages/omo-senpi/src/components/omo-sdk/enroll/ssh-target.ts",
     "packages/omo-senpi/src/components/omo-sdk/enroll/target.ts",
     "packages/omo-senpi/src/components/omo-sdk/index.ts",
+    "packages/omo-senpi/src/components/omo-sdk/public-options.ts",
     "packages/omo-senpi/src/components/omo-sdk/result.ts",
     "packages/omo-senpi/src/components/omo-sdk/root-principal.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/account-sign-in.ts",

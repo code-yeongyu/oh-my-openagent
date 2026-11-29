@@ -685,6 +685,7 @@
     "packages/omo-senpi/src/components/omo-sdk/device-service/index.ts",
     "packages/omo-senpi/src/components/omo-sdk/devices/index.ts",
     "packages/omo-senpi/src/components/omo-sdk/index.ts",
+    "packages/omo-senpi/src/components/omo-sdk/public-options.ts",
     "packages/omo-senpi/src/components/omo-sdk/result.ts",
     "packages/omo-senpi/src/components/omo-sdk/root-principal.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/account-sign-in.ts",
