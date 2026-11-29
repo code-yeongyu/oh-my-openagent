@@ -11,7 +11,7 @@ const closed = { additionalProperties: false } as const
 
 // An OS account is a POSIX uid, or on Windows (no uids) the account SID: a string, so it never equals any uid.
 const Uid = Type.Integer({ minimum: 0 })
-const Sid = Type.String({ pattern: "^S-1-\\d+(?:-\\d+)+$" })
+const Sid = Type.String({ pattern: "^S-1-5-\\d+(?:-\\d+)*$" })
 const PersonPrincipal = Type.Union([
   Type.Object({ kind: Type.Literal("person"), uid: Uid }, closed),
   Type.Object({ kind: Type.Literal("person"), sid: Sid }, closed),

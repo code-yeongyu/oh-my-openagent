@@ -1,7 +1,6 @@
 import type { WarmAnswer } from "../../../../senpi-task/src/runners/rpc-host/host-warm-reply"
 
 import { assembleThreadFacade } from "../omo-sdk/thread-assembly"
-import { isSid } from "../process-account"
 import type { OmoFailure } from "../omo-sdk/contract"
 import { storeRefusal } from "../omo-sdk/root/extension-codes"
 import { threadToolFailureOf } from "../omo-sdk/root/thread-failures"
@@ -41,8 +40,9 @@ export type ThreadSdkOptions = ThreadCoreOptions
  * The SDK's boundary check: a script that calls `createThreadSdk()` with no options, or without one of the four fields
  * every operation reads, gets a TypeError naming the missing fields instead of a property read deep inside.
  */
-// `uid` is the OS account: a POSIX uid, or on Windows the account SID.
-const isAccountId = (value: unknown): boolean => typeof value === "number" || isSid(value)
+// `uid` is the OS account: a POSIX uid, or on Windows the account SID, which the root's principal check validates.
+const isAccountId = (value: unknown): boolean =>
+  typeof value === "number" || (typeof value === "string" && value !== "")
 
 export function assertThreadSdkOptions(options: unknown): asserts options is ThreadSdkOptions {
   const given = typeof options === "object" && options !== null ? (options as Record<string, unknown>) : {}
