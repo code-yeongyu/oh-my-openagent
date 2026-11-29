@@ -54,7 +54,10 @@ function discoveredStateDir(platform: NodeJS.Platform, defaultDir: string): stri
 export function deviceServiceStateDir(
   platform: NodeJS.Platform = process.platform,
   env: Env = process.env,
-  home: string = homedir(),
+  // The environment's home first (#15214's rule), the OS's record of it only when the environment names none:
+  // os.homedir() keeps the home it read at process start and ignores a later HOME change, so a process that moved its
+  // HOME (a hermetic test, a sandbox) would otherwise still reach the account's real device service.
+  home: string = envHome(platform, env) ?? homedir(),
 ): string {
   // A home is given, so the default always resolves.
   return deviceServiceStateDirIn(platform, env, home) ?? join(home, ".omo", "device-service")

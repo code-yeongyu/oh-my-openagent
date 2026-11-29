@@ -21,6 +21,7 @@ import { resolveThreadSocket } from "../live-surface-paths"
 import { createCarrier, type CarrierEvaluation, type CarrierWakeOutcome } from "./carrier"
 import { connectCarrierHost, type CarrierHostConnection } from "./carrier-connection"
 import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
+import { deviceServiceStateDirIn } from "@oh-my-opencode/device-service-core/state-dir"
 import { connectDeliveryServicePort } from "../consumer/device-service-port"
 import { startDeliveryConsumer, type ServingConsumer } from "./consumer-start"
 import { engineDropsRetainedRecord } from "./engine-minimum"
@@ -329,15 +330,20 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
       agentDir,
       sessionsDirectory,
       deliveries: async () => {
+        // The service this wake's environment names (#15214's rule): its state dir, else its home's default, never this
+        // process's own home. An environment that names neither has no device service, so nothing is dialed.
+        const stateDir = options.deviceServiceStateDir ?? deviceServiceStateDirIn(process.platform, env)
         const port = await (
           options.deliveries ??
           (() =>
-            connectDeliveryServicePort({
-              version: createOmoNativeProductConfig().packageVersion,
-              ...(options.deviceServiceStateDir === undefined ? {} : { stateDir: options.deviceServiceStateDir }),
-              log: reportConsumerFailure,
-              onUnavailable: armConsumerRetry,
-            }))
+            stateDir === undefined
+              ? Promise.resolve(undefined)
+              : connectDeliveryServicePort({
+                  version: createOmoNativeProductConfig().packageVersion,
+                  stateDir,
+                  log: reportConsumerFailure,
+                  onUnavailable: armConsumerRetry,
+                }))
         )()
         livePort = port
         return port

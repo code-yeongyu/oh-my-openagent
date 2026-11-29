@@ -5,13 +5,7 @@ import { awaitSessionRequest } from "./extension-session-await"
 import { AWAIT_REQUEST_ID } from "./extension-registrations"
 import { gatewayDatabasePath } from "./paths"
 import type { SessionCallReply, SessionCallRequest } from "./store-extension-session-ops"
-import type {
-  HandOverResult,
-  SetMetadataResult,
-  ThreadChild,
-  ThreadMetadata,
-  ThreadOpener,
-} from "./store-ledger-ops"
+import type { HandOverResult, SetMetadataResult, ThreadChild, ThreadMetadata, ThreadOpener } from "./store-ledger-ops"
 import type {
   SessionCaller,
   StoreExtensionApi,

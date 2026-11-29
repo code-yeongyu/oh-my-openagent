@@ -158,7 +158,9 @@ export type ThreadSdk = StoreExtensionApi & {
   /** Hands `thread` to the thread `to` as its new opener, recorded on the old opener's, the new one's and the child's devices. */
   readonly handOver: (request: Scoped & { readonly thread: string; readonly to: string }) => Promise<ThreadToolResult>
   /** Sets `thread`'s one JSON metadata value (at most 4 KB, refused `metadata_too_large` above, never cut). */
-  readonly setMetadata: (request: Scoped & { readonly thread: string; readonly value: unknown }) => Promise<ThreadToolResult>
+  readonly setMetadata: (
+    request: Scoped & { readonly thread: string; readonly value: unknown },
+  ) => Promise<ThreadToolResult>
   /** senpi `release_session` on the host that serves `thread`; a thrown transport failure is answered as `host_unavailable`. */
   readonly release: (
     thread: LocatedThread,

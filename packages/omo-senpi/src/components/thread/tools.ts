@@ -66,7 +66,7 @@ import { renameThread } from "./control/rename"
 import { sessionErrorText } from "./tools/session-error"
 import { controlIdentity, controlRefusalOf } from "./control/port"
 import { registerExtensionTools, resolveCallerDurableId, type ExtensionToolHost } from "./tools/extension-tools"
-import type { SubsessionNoticeDeps } from "./subsession-notice"
+import { originateSubsessionNotice, type SubsessionNoticeDeps } from "./subsession-notice"
 import { createMonitorTargetResolver, installMonitorTargetResolution } from "./tools/monitor-target"
 export type { ThreadHost, ThreadHostSession, ThreadToolSurfaceOptions } from "./tools/ports"
 export { UNKNOWN_CALLER } from "./tools/ports"
@@ -419,7 +419,9 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
           retrying,
           view: () => view(),
           deliverPrompt: (prompted, target, send, key) =>
-            deliverThrough(options, pipeline, prompted, target, send, key, callerId, undefined, { authority: "creator" }),
+            deliverThrough(options, pipeline, prompted, target, send, key, callerId, undefined, {
+              authority: "creator",
+            }),
           awaitPromptStart: (deliveryId) =>
             awaitPromptStart(
               store,
@@ -731,7 +733,17 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
   ): Promise<ThreadToolResult> {
     const target = await locate(current, address, value.all_scope, callerId, resolvedBy === "fuzzy" ? "fuzzy" : "exact")
     if (target.kind === "error") return target.result
-    return await deliverThrough(options, pipeline, current, target, value, idempotencyKey, callerId, resolvedBy, envelope)
+    return await deliverThrough(
+      options,
+      pipeline,
+      current,
+      target,
+      value,
+      idempotencyKey,
+      callerId,
+      resolvedBy,
+      envelope,
+    )
   }
 }
 
@@ -881,7 +893,7 @@ export function registerThreadTools(
   for (const tool of built.tools) pi.registerTool({ ...tool, runs: "brain" })
   if (pi.on !== undefined) {
     const host = pi as ExtensionToolHost & Required<Pick<ExtensionToolHost, "on">>
-    registerExtensionTools(host, options, log, built.notices)
+    registerExtensionTools(host, options, log, (outside) => originateSubsessionNotice(built.notices, outside))
     installMonitorTargetResolution(host, createMonitorTargetResolver(options), options.callerSessionId)
   }
   return { sendAs: built.sendAs, notices: built.notices, dispose: built.dispose }
