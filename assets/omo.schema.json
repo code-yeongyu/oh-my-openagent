@@ -1085,10 +1085,11 @@
           "maximum": 9007199254740991
         },
         "host_shard_prewarm": {
-          "default": "first-turn",
+          "default": "intent",
           "type": "string",
           "enum": [
             "off",
+            "intent",
             "first-turn",
             "session-start"
           ]
@@ -3849,6 +3850,7 @@
               "type": "string",
               "enum": [
                 "off",
+                "intent",
                 "first-turn",
                 "session-start"
               ]
@@ -6398,6 +6400,7 @@
               "type": "string",
               "enum": [
                 "off",
+                "intent",
                 "first-turn",
                 "session-start"
               ]
@@ -8947,6 +8950,7 @@
               "type": "string",
               "enum": [
                 "off",
+                "intent",
                 "first-turn",
                 "session-start"
               ]
@@ -11502,6 +11506,7 @@
                 "type": "string",
                 "enum": [
                   "off",
+                  "intent",
                   "first-turn",
                   "session-start"
                 ]
@@ -14051,6 +14056,7 @@
                     "type": "string",
                     "enum": [
                       "off",
+                      "intent",
                       "first-turn",
                       "session-start"
                     ]
@@ -16600,6 +16606,7 @@
                     "type": "string",
                     "enum": [
                       "off",
+                      "intent",
                       "first-turn",
                       "session-start"
                     ]
@@ -19149,6 +19156,7 @@
                     "type": "string",
                     "enum": [
                       "off",
+                      "intent",
                       "first-turn",
                       "session-start"
                     ]

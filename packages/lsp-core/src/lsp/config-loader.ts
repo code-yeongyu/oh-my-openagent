@@ -55,7 +55,7 @@ function loadJsonFile(path: string): ConfigJson | null {
   }
 }
 
-export function loadAllConfigs(): Map<ConfigSource, ConfigJson> {
+function loadAllConfigs(): Map<ConfigSource, ConfigJson> {
   const configs = new Map<ConfigSource, ConfigJson>()
 
   const project = loadFirstJsonFile(getProjectConfigPaths())

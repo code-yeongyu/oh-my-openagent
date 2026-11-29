@@ -25,8 +25,8 @@ export type OmoSdkOptions = {
   readonly cwd?: string
   /** The agent state the thread calls read; absent, the canonical one the omo launcher uses. */
   readonly agentDir?: string
-  /** The OS user the thread calls act as; absent, this process's. */
-  readonly uid?: number
+  /** The OS account the thread calls act as (a POSIX uid, or a Windows account SID); absent, this process's. */
+  readonly uid?: number | string
   readonly user?: string
   readonly threads?: ThreadNamespaceOptions
   /** The home the device service's state dir resolves under; absent, the user's own. */

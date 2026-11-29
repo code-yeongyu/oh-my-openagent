@@ -1,8 +1,5 @@
 /// <reference types="bun-types" />
 
-import { dirname, join } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
-
 import { describe, expect, it } from "bun:test"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
@@ -227,10 +224,7 @@ describe("question-gates", () => {
   })
 })
 
-const senpiDistDir = dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi")))
-const askUserToolModule = (await import(
-  pathToFileURL(join(senpiDistDir, "core", "extensions", "builtin", "ask-user", "tool.js")).href
-)) as {
+const askUserToolModule = (await import("@code-yeongyu/senpi/extension-host")) as {
   createAskUserTool(
     variant: "claude" | "codex",
     pi: unknown,

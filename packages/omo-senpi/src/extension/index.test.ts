@@ -70,7 +70,7 @@ describe("omo-senpi extension entry", () => {
           getSessionId() {
             return "01a0e000-0000-7000-8000-000000000001"
           },
-          getBranch() {
+          async getBranch() {
             return [
               {
                 type: "custom",
