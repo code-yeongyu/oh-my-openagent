@@ -7,6 +7,9 @@ export type CliScenario = {
   readonly capability: string
   readonly surface: "native" | "opencode"
   readonly argv: readonly string[]
+  // The command whose `usage: omo <command>` block the output carries; only that block can take a presentation-only
+  // change (presentation.ts).
+  readonly usage?: string
 }
 
 export type ToolScenario = {
@@ -26,13 +29,45 @@ export type LoopParseScenario = {
   readonly argv: readonly string[]
 }
 
-export type Scenario = CliScenario | ToolScenario | LoopParseScenario
+// The shipped SDK, driven in a child process against the tree's own code: the fixture files written under a sandbox
+// home (and its project directory, the call's cwd), one call of the member, its answer normalized.
+export type SdkScenario = {
+  readonly id: string
+  readonly capability: string
+  readonly surface: "sdk"
+  readonly member: string
+  // Paths relative to the sandbox home; "project/..." lands in the project directory the call runs in.
+  readonly files: Readonly<Record<string, string>>
+}
 
-const native = (id: string, capability: string, argv: readonly string[]): CliScenario => ({
+export type Scenario = CliScenario | ToolScenario | LoopParseScenario | SdkScenario
+
+// What each runner consumes to make its call. A field outside it (the usage block a CLI scenario names) only states an
+// expectation and may change; the call itself may not, for an unresolved capability (gate.ts).
+export function callPart(scenario: Scenario): Readonly<Record<string, unknown>> {
+  switch (scenario.surface) {
+    case "native":
+    case "opencode":
+    case "loop-parse":
+      return { surface: scenario.surface, capability: scenario.capability, argv: scenario.argv }
+    case "tool":
+      return { surface: scenario.surface, capability: scenario.capability, tool: scenario.tool, args: scenario.args }
+    case "sdk":
+      return {
+        surface: scenario.surface,
+        capability: scenario.capability,
+        member: scenario.member,
+        files: scenario.files,
+      }
+  }
+}
+
+const native = (id: string, capability: string, argv: readonly string[], usage?: string): CliScenario => ({
   id,
   capability,
   surface: "native",
   argv,
+  ...(usage === undefined ? {} : { usage }),
 })
 const opencode = (id: string, capability: string, argv: readonly string[]): CliScenario => ({
   id,
@@ -56,9 +91,9 @@ export const SCENARIOS: readonly Scenario[] = [
   native("native-daemon-help", "daemon.run", ["daemon", "--help"]),
   native("native-daemon-attach-retired", "retired.daemon-attach", ["daemon", "attach"]),
   native("native-daemon-foreground-retired", "retired.daemon-run-foreground", ["daemon", "run", "--foreground"]),
-  native("native-remote-help", "deviceService.status", ["remote", "help"]),
-  native("native-remote-unknown", "deviceService.status", ["remote", "bogus"]),
-  native("native-remote-open-no-device", "threads.create", ["remote", "open"]),
+  native("native-remote-help", "deviceService.status", ["remote", "help"], "remote"),
+  native("native-remote-unknown", "deviceService.status", ["remote", "bogus"], "remote"),
+  native("native-remote-open-no-device", "threads.create", ["remote", "open"], "remote"),
   native("native-update-all-refused", "install.update", ["update", "--all"]),
   native("native-update-unknown-flag", "install.update", ["update", "--bogus"]),
   native("native-account-usage", "account.show", ["account"]),
@@ -114,4 +149,17 @@ export const SCENARIOS: readonly Scenario[] = [
   }),
   tool("tool-archive-missing", "threads.archive", "thread_archive", { thread: "missing-thread" }),
   tool("tool-handoff-missing", "threads.handoff", "thread_handoff", { thread: "missing-thread", message: "hi" }),
+  {
+    id: "sdk-config-status-diagnostics",
+    capability: "config.status",
+    surface: "sdk",
+    member: "config.status",
+    files: {
+      ".omo/omo.jsonc": JSON.stringify({
+        zz_fixture_unknown_key: 1,
+        task: { host_engine_policy: "fixture-not-a-policy", zz_fixture_nested_key: true },
+      }),
+      "project/.omo/omo.jsonc": '{ "zz_fixture_parse": ',
+    },
+  },
 ]

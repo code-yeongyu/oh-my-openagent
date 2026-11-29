@@ -28,8 +28,29 @@ describe("#given required CI and an optional full-matrix label run", () => {
 
     // then
     expect(Object.keys(triggers)).toEqual(["pull_request"])
-    expect(pullRequest["types"]).toEqual(["labeled"])
+    expect(pullRequest["types"]).toEqual(["labeled", "edited", "synchronize", "opened", "reopened"])
     expect(pullRequest["branches"]).toEqual(["dev", "master"])
+  })
+
+  test("#then a body edit or push re-evaluates a labeled PR without touching the label", () => {
+    // given
+    const triggers = record(workflow("ci-full-matrix-label.yml")["on"])
+    const pullRequest = record(triggers["pull_request"])
+    const decision = workflow("pr-platform-decision.yml")
+    const decide = record(record(decision["jobs"])["decide"])
+    const run = (decide["steps"] as unknown[])
+      .map(record)
+      .map((step) => String(step["run"] ?? ""))
+      .join("\n")
+
+    // then: the trigger set covers a body fix and a push, the job gate reads the label from the PR rather than the
+    // event's label name, and no message sends the author to remove and re-add the label (#15329).
+    expect(pullRequest["types"]).toEqual(expect.arrayContaining(["edited", "synchronize", "opened", "reopened"]))
+    expect(String(record(record(workflow("ci-full-matrix-label.yml")["jobs"])["gate"])["if"])).toContain(
+      "github.event.pull_request.labels.*.name",
+    )
+    expect(run).toContain("re-runs automatically")
+    expect(JSON.stringify(decision)).not.toContain("re-apply the label")
   })
 
   test("#then the called workflow cannot share normal CI's workflow identity", () => {
@@ -50,7 +71,7 @@ describe("#given required CI and an optional full-matrix label run", () => {
 
     // then: GitHub evaluates the job gate before job-level concurrency.
     expect(caller["concurrency"]).toBeUndefined()
-    expect(job["if"]).toBe("github.event.label.name == 'ci:full-matrix'")
+    expect(job["needs"]).toBe("gate")
     expect(job["uses"]).toBe("./.github/workflows/ci.yml")
     const concurrency = record(job["concurrency"])
     expect(concurrency["cancel-in-progress"]).toBe(true)
@@ -75,7 +96,7 @@ describe("#given required CI and an optional full-matrix label run", () => {
     // then: the label gate is the shared platform decision, failing on a refusal before the reusable full matrix.
     expect(gate["uses"]).toBe("./.github/workflows/pr-platform-decision.yml")
     expect(record(gate["with"])["fail-on-refusal"]).toBe(true)
-    expect(gate["if"]).toBe("github.event.label.name == 'ci:full-matrix'")
+    expect(gate["if"]).toContain("contains(github.event.pull_request.labels.*.name, 'ci:full-matrix')")
     expect(fullMatrix["needs"]).toBe("gate")
     expect(String(decide["runs-on"])).toStartWith("ubuntu-")
     expect(Number(decide["timeout-minutes"])).toBeLessThanOrEqual(5)
@@ -100,6 +121,37 @@ describe("#given required CI and an optional full-matrix label run", () => {
     })
     // One boolean is not worth a full clone: the decision reads the PR's files from the API.
     expect(record(steps[checkout]?.["with"])["fetch-depth"]).toBeUndefined()
+  })
+
+  // A called workflow whose job asks for more than its caller job grants, or receives an undeclared input, never starts:
+  // GitHub ends the run as startup_failure with no job (#14942: ci-mode's actions: read against the label caller).
+  test("#then every reusable call grants each permission and input its callee's jobs declare", () => {
+    const level = { none: 0, read: 1, write: 2 } as const
+    const rank = (value: unknown) => level[String(value ?? "none") as keyof typeof level] ?? Number.NaN
+    const caller = workflow("ci-full-matrix-label.yml")
+    const problems: string[] = []
+    for (const [callerJob, rawJob] of Object.entries(record(caller["jobs"]))) {
+      const job = record(rawJob)
+      const uses = String(job["uses"] ?? "")
+      if (!uses.startsWith("./.github/workflows/")) continue
+      const callee = workflow(uses.slice("./.github/workflows/".length))
+      const granted = record(job["permissions"] ?? caller["permissions"] ?? {})
+      for (const [calleeJob, rawCalleeJob] of Object.entries(record(callee["jobs"]))) {
+        const requested = record(record(rawCalleeJob)["permissions"] ?? callee["permissions"] ?? {})
+        for (const [scope, value] of Object.entries(requested)) {
+          if (!(rank(granted[scope]) >= rank(value))) {
+            problems.push(`${callerJob} -> ${calleeJob}: ${scope}: ${String(value)} not granted`)
+          }
+        }
+      }
+      // js-yaml reads the bare `on` key as the boolean true; an empty `workflow_call:` declares no inputs.
+      const triggers = record(callee["on"] ?? callee["true"])
+      const declared = Object.keys(record(record(triggers["workflow_call"] ?? {})["inputs"] ?? {}))
+      for (const input of Object.keys(record(job["with"] ?? {}))) {
+        if (!declared.includes(input)) problems.push(`${callerJob}: input ${input} not declared by ${uses}`)
+      }
+    }
+    expect(problems).toEqual([])
   })
 
   // Both callers of the classifier pass the event's file count, so they decide alike above the API cap (#13891).
