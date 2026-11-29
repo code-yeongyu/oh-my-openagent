@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { type ChildProcess, spawn } from "node:child_process"
 import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
-import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
+import { join, resolve } from "node:path"
 import { Duplex } from "node:stream"
-import { pathToFileURL } from "node:url"
 import { readFrames, writeFrame } from "../../omo-senpi/src/components/memory/desktop-sync/framing"
 
 // `omo host ensure` starts a `--mode rpc --multi-session --listen` engine, and senpi loads extensions there only on
@@ -14,7 +12,6 @@ import { readFrames, writeFrame } from "../../omo-senpi/src/components/memory/de
 // source, the same branch as the binary) and the npm launcher.
 const PACKAGE_ROOT = resolve(import.meta.dir, "..")
 const REPO_ROOT = resolve(PACKAGE_ROOT, "..", "..")
-const senpiRoot = dirname(createRequire(import.meta.url).resolve("@code-yeongyu/senpi/package.json"))
 const fixture = join(REPO_ROOT, "packages", "omo-senpi", "src", "components", "memory", "index-engine.fixture.ts")
 const BOOTSTRAP_DEADLINE_MS = 10_000
 const STEP_MS = 120_000
@@ -148,9 +145,9 @@ function launchHost(entry: Entry, table: string | undefined) {
     /** Opens the first session (the extension registration runs only now) and asks the fixture for its selection. */
     async selectionAfterSession(): Promise<unknown> {
       await bounded(listening.promise, STEP_MS, () => `the host never listened; ${log()}`)
-      const { RpcClient } = (await import(
-        pathToFileURL(join(senpiRoot, "dist", "modes", "rpc", "rpc-client.js")).href
-      )) as { RpcClient: new (options: { socketPath: string }) => RpcClientLike }
+      const { RpcClient } = (await import("@code-yeongyu/senpi")) as unknown as {
+        RpcClient: new (options: { socketPath: string }) => RpcClientLike
+      }
       const keyRoot = process.env.SENPI_RPC_KEY_ROOT
       process.env.SENPI_RPC_KEY_ROOT = agentDir
       try {

@@ -7,7 +7,8 @@ import { join } from "node:path"
 import { sha256 } from "./baseline"
 import { type ExemptionProvider, loadBaseScenarioTable } from "./declared-change"
 import { candidateDigest, EXEMPTION_PROVIDERS, type GateInput, gateReport, renderReport } from "./gate"
-import { HEAD, input, rows, text, unresolved } from "./gate-fixture"
+import { HEAD, input, liveGolden, PRODUCERS, rows, unresolved } from "./gate-fixture"
+import { REPO_ROOT } from "./registry"
 import { runScenarios, type Outcome } from "./scenario-run"
 import { SCENARIOS, type Scenario } from "./scenarios"
 import { readDeclaredVersions } from "./version-mask"
@@ -57,6 +58,14 @@ describe("the declared form: refusal by security ruling (#15220)", () => {
     const report = gateReport(withOutcomes(answer, refusal, ruling))
     expect(report.failures).toEqual([])
     expect(report.exempted).toEqual([expect.stringMatching(/^s1#exempt=declared:refusal-by-ruling 15220@/)])
+
+    const linkedIssue = ruling.replace("15220", "#15220")
+    const linkedReport = gateReport(withOutcomes(answer, refusal, linkedIssue))
+    expect(linkedReport.failures).toEqual([])
+    expect(linkedReport.exempted).toEqual(report.exempted)
+    expect(linkedReport.digest).toBe(report.digest)
+    const verdict = `Verdict: CLEAR at ${HEAD}\nSDK-Parity-Reviewed: ${linkedReport.digest}\n`
+    expect(verifyReview(renderReport(linkedReport), linkedIssue, verdict).decision).toBe("accepted")
   })
 
   test("the SDK driver envelope admits only the answer-to-error replacement", () => {
@@ -96,6 +105,19 @@ describe("the declared form: refusal by security ruling (#15220)", () => {
       rmSync(tree, { recursive: true, force: true })
     }
   })
+  test("the current SDK refuses without a root home and answers with the sandbox home", async () => {
+    const scenario = SCENARIOS.find((item) => item.id === "deviceService.status/env-without-home")
+    if (scenario?.surface !== "sdk") throw new Error("missing no-home SDK scenario")
+    const control = { ...scenario, id: "named-home", environment: undefined }
+    const outcomes = await runScenarios(REPO_ROOT, [scenario, control])
+    expect(outcomes[scenario.id]).toMatchObject({
+      answer: { kind: "error", error: { code: "device_service_unavailable", details: { code: "no_home" } } },
+    })
+    expect(outcomes[control.id]).toEqual({
+      answer: { kind: "ok", value: { state: "not_running", connected: false, device: null } },
+    })
+  })
+
   test("#given no declaration #then the authority matrix still fails", () => {
     expect(failuresOf(withOutcomes(answer, refusal, "")).join("\n")).toContain("answers differently")
   })
@@ -316,7 +338,7 @@ describe("the merge base's scenario table", () => {
   // Tripwire on the entry's wiring: only an absent file skips the rule; a load failure is a failure of the check.
   test("#given the command-line entry #then it skips the rule only when the base has no table file", async () => {
     const source = await Bun.file(new URL("./gate-cli.ts", import.meta.url)).text()
-    expect(source).toContain('show(mergeBase, "script/sdk-parity/scenarios.ts") === undefined')
+    expect(source).toContain("const baseScenarios = !baseInputs.scenarioTable")
     expect(source).toContain("...(baseTableProblem === undefined ? [] : [baseTableProblem])")
     // A table that fails to load is bound as an empty one, so the report says '0 merge-base scenarios bound', never
     // that the merge base has no table.
@@ -391,8 +413,7 @@ describe("the exempt mark and what it binds", () => {
   test("#given a declared scenario whose difference the version mask absorbs #then the declaration fails as never judged", () => {
     const declared = readDeclaredVersions(".")
     if (declared === undefined) throw new Error("the repository has no native package manifest")
-    const committed = JSON.parse(text("script/sdk-parity/goldens.json")) as Record<string, Outcome>
-    const base = committed["native-version"] ?? {}
+    const base = liveGolden("native-version", declared)
     const bumped = { ...declared, engine: "2099.1.2" }
     const after = { ...base, stdout: `${base["stdout"]}`.split(declared.engine).join("2099.1.2") }
     const report = gateReport(
@@ -522,5 +543,31 @@ describe("verify-review over the two classes", () => {
       decision: "accepted",
       reason: `the CLEAR at ${HEAD.slice(0, 10)} reviewed the 1 candidate(s) of digest ${output.match(/digest=([0-9a-f]{24})/)?.[1]}`,
     })
+  })
+})
+
+// Security contract (limit 1 of the gate-rule read): both trees run the head's runner and normalizer, so a change to them
+// is a gate change. It is flagged and signed, never passed silently because no outcome differs.
+describe("a change to how outcomes are produced or normalized", () => {
+  const verdictFor = (output: string) =>
+    `Verdict: CLEAR at ${HEAD}\nSDK-Parity-Reviewed: ${output.match(/digest=([0-9a-f]{24})/)?.[1] ?? ""}\n`
+
+  for (const file of PRODUCERS)
+    test(`#given ${file} in the diff #then the report flags it, the digest binds it and a review is required`, () => {
+      const gate = input({ changedFiles: [file] })
+      const report = gateReport(gate)
+      expect(report.gateChanges).toEqual([`${file}#gate-change`])
+      const output = renderReport(report)
+      expect(output).toContain("GATE CHANGE:")
+      expect(report.digest).not.toBe(gateReport(input()).digest)
+      expect(verifyReview(output, "", "").decision).toBe("withheld")
+      expect(verifyReview(output, "", verdictFor(output)).decision).toBe("accepted")
+      expect(verifyReview(output, "", verdictFor(renderReport(gateReport(input())))).decision).toBe("withheld")
+    })
+
+  test("#given a diff outside the harness and outside every capability's closure #then there is no gate change and nothing to sign", () => {
+    const report = gateReport(input({ changedFiles: ["docs/reference/omo-thread.md"] }))
+    expect(report.gateChanges).toEqual([])
+    expect(verifyReview(renderReport(report), "", "").decision).toBe("accepted")
   })
 })

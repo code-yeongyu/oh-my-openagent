@@ -392,7 +392,7 @@ async function scenario3And4() {
       "session_start",
       {},
       buildCommandContext(sandbox, {
-        sessionManager: { getSessionId: () => "palace-session", getEntries: () => [] },
+        sessionManager: { getSessionId: () => "palace-session", getEntries: async () => [] },
       }),
     )
     let palacePath = ""

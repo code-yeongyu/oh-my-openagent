@@ -157,7 +157,7 @@ describe("bundled skill scripts", () => {
     // given
     const before = listTree(shippedRoot)
     const entries = pythonEntries(shippedRoot)
-    expect(entries.map((entry) => entry.argv.join(" "))).toContain("scripts/find-agent-sessions.py --help")
+    expect(entries.map((entry) => entry.argv.join(" "))).toContain("-B -m engine --help")
 
     // when
     const exits = await Promise.all(
@@ -179,7 +179,7 @@ describe("bundled skill scripts", () => {
     expect(changedSince(before)).toEqual([])
   }, 120_000)
 
-  test("#given a synthetic session store #when find-agent-sessions really searches it #then it finds the session and the tree stays byte-identical", async () => {
+  test("#given a synthetic session store #when the coding-agent-sessions CLI really searches it #then it finds the session and the tree stays byte-identical", async () => {
     // given
     const home = join(workRoot, "home")
     mkdirSync(join(home, ".claude", "transcripts"), { recursive: true })
@@ -192,7 +192,7 @@ describe("bundled skill scripts", () => {
     }
     writeFileSync(join(home, ".claude", "transcripts", "fixture-11373.jsonl"), `${JSON.stringify(row)}\n`)
     const env = {
-      ...pythonEnv,
+      ...process.env,
       HOME: home,
       USERPROFILE: home,
       XDG_CACHE_HOME: join(home, ".cache"),
@@ -203,7 +203,18 @@ describe("bundled skill scripts", () => {
 
     // when
     const child = Bun.spawn(
-      [python, "scripts/find-agent-sessions.py", "find", "needle-11373", "--platform", "claude", "--limit", "5"],
+      [
+        process.execPath,
+        "scripts/cli.ts",
+        "sessions",
+        "search",
+        "--query",
+        "needle-11373",
+        "--source",
+        "claude",
+        "--limit",
+        "5",
+      ],
       {
         cwd: join(shippedRoot, "coding-agent-sessions"),
         env,

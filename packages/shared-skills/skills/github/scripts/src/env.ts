@@ -53,7 +53,7 @@ const runGit = async (
   }
 };
 
-export const defaultToken = (): (() => Promise<string>) => {
+const defaultToken = (): (() => Promise<string>) => {
   let cached: Promise<string> | undefined;
   return () =>
     (cached ??= (async () => {

@@ -82,8 +82,7 @@ const KINDS: Readonly<Record<string, { readonly args: number; readonly check: Ki
   // issue of the ruling (#15220); it is bound into the exemption detail like any other argument.
   "refusal-by-ruling": {
     args: 1,
-    check: (declaration, _scenario, before, after) => {
-      if (!/^#?[1-9]\d*$/.test(declaration.args[0] ?? "")) return "its argument must name a public issue number"
+    check: (_declaration, _scenario, before, after) => {
       if (!answers(before)) return "the kind refusal-by-ruling needs the merge base to answer"
       if (!refuses(after) || Array.isArray(resultOf(after)?.error))
         return "the kind refusal-by-ruling needs the head to refuse"
@@ -143,6 +142,14 @@ export function parseDeclarations(body: string): { declarations: Declaration[]; 
     if (args.length !== known.args) {
       problems.push(`SDK-Parity-Changed: ${scenario} ${kind} takes ${known.args} argument(s), not ${args.length}`)
       continue
+    }
+    if (kind === "refusal-by-ruling") {
+      const issue = /^#?([1-9]\d*)$/.exec(args[0] ?? "")?.[1]
+      if (issue === undefined) {
+        problems.push(`SDK-Parity-Changed: ${scenario} ${kind}: its argument must name a public issue number`)
+        continue
+      }
+      args[0] = issue
     }
     if (declarations.some((declaration) => declaration.scenario === scenario)) {
       problems.push(`SDK-Parity-Changed: ${scenario} is declared twice`)
