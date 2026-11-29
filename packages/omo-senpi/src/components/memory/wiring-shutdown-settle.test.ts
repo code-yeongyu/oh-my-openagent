@@ -61,7 +61,7 @@ async function bindAndShutDown(overrides: {
   const pi = new MemoryFakeExtensionAPI()
   wiring.registerStatic(pi, componentContext())
   const eventCtx = {
-    sessionManager: { getSessionId: () => sessionId, getEntries: () => [] },
+    sessionManager: { getSessionId: () => sessionId, getEntryCount: () => [].length, getEntries: async () => [] },
     ui: { setStatus: () => {}, notify: () => {} },
   }
   await wiring.afterBind(pi, sessionId, identity, eventCtx)
