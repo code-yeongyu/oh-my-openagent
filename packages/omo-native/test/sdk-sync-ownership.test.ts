@@ -9,7 +9,11 @@ import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
 import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
 import { classifyTerminal } from "../../omo-senpi/src/components/omo-sdk/terminal-check/check"
-import { virtualConsoleWorld, terminalPorts, type World } from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
+import {
+  virtualConsoleWorld,
+  terminalPorts,
+  type World,
+} from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
 import { TERMINAL_HOSTS } from "../../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
 import { createSyncCore, deviceOwnership, type SyncCorePorts } from "../sdk-sync-core"
 import type { SyncContext } from "../sync-context"
@@ -194,7 +198,12 @@ describe("sync.ownership.use", () => {
     ["no controlling terminal", { ...virtualConsoleWorld(), terminal: null }, 1, "no_controlling_terminal"],
     ["a terminal whose foreground group is another", { ...virtualConsoleWorld(), callerPgid: 1 }, 1, "not_foreground"],
     ["an agent session marker", { ...virtualConsoleWorld(), env: { PI_CODING_AGENT: "1" } }, 2, "agent_marker"],
-    ["a platform with no executable identity", { ...virtualConsoleWorld(), identityPlatform: null }, 3, "platform_unsupported"],
+    [
+      "a platform with no executable identity",
+      { ...virtualConsoleWorld(), identityPlatform: null },
+      3,
+      "platform_unsupported",
+    ],
   ] as const)
     test(`#given ${given} #when use runs #then the terminal check refuses it (${reason}) and nothing is read or recorded`, async () => {
       const memory = await memoryWith({ a: { account: "acct", files: 3 } })
@@ -206,7 +215,9 @@ describe("sync.ownership.use", () => {
 
   test("#given a platform where the terminal check admits no terminal #when use runs #then the refusal says use is not available on this platform yet", async () => {
     const memory = await memoryWith({ a: { account: "acct", files: 3 } })
-    const answer = await rootOver(memory, { terminal: { ...virtualConsoleWorld(), identityPlatform: null } }).sync.ownership.use({
+    const answer = await rootOver(memory, {
+      terminal: { ...virtualConsoleWorld(), identityPlatform: null },
+    }).sync.ownership.use({
       files: 3,
     })
     expect(answer).toMatchObject({

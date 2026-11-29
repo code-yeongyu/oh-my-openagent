@@ -89,7 +89,10 @@ function ownership(recorder: Recorder, memoryRoot: string): OwnershipPort {
     for (const [id, notice] of Object.entries(notices)) {
       const gitDir = join(memoryRoot, "agents", id, "repo", ".git")
       mkdirSync(gitDir, { recursive: true })
-      writeFileSync(join(gitDir, UNDECIDED_FILE), JSON.stringify({ account: notice.account ?? ACCOUNT, files: notice.files, at: 1 }))
+      writeFileSync(
+        join(gitDir, UNDECIDED_FILE),
+        JSON.stringify({ account: notice.account ?? ACCOUNT, files: notice.files, at: 1 }),
+      )
     }
   }
   return {
