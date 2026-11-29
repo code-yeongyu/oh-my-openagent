@@ -3,6 +3,7 @@ const { describe, test, expect, beforeEach, afterEach, spyOn, mock } = require("
 import {
   DEFAULT_CATEGORIES,
   CATEGORY_DESCRIPTIONS,
+  CATEGORY_PROMPT_APPENDS,
   isPlanAgent,
   PLAN_AGENT_NAMES,
   isPlanFamily,
@@ -1058,6 +1059,7 @@ describe("sisyphus-task", () => {
       // then
       const resolved = expectResolvedCategoryConfig(result)
       expect(resolved.config.model).toBe("google/gemini-4-argon")
+      expect(resolved.promptAppend).toContain(CATEGORY_PROMPT_APPENDS["visual-engineering"])
     })
 
     test("user config overrides systemDefaultModel", () => {
