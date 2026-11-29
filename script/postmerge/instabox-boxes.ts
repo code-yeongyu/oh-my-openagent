@@ -29,6 +29,9 @@ export interface InstaboxOptions {
 
 const root = "/data/pm"
 const node24 = "/data/tools/node24"
+// The box image ships bun in /usr/local/bin, which the omo runtime wrapper probes by path, so its "bun absent" tests
+// could never pass there. GitHub's runner keeps bun in ~/.bun/bin; the box keeps it in its own tools directory too.
+const bunDir = "/data/tools/bun"
 const shaPattern = /^[0-9a-f]{40}$/
 
 function checkedSha(sha: string): string {
@@ -42,7 +45,12 @@ if [ ! -x ${node24}/bin/node ]; then
   sums="$(curl -fsSL $base/SHASUMS256.txt)"; f="$(printf '%s\\n' "$sums" | awk '/linux-x64.tar.xz$/{print $2}')"
   curl -fsSLO "$base/$f"; printf '%s\\n' "$sums" | grep " $f\\$" | sha256sum -c -
   rm -rf ${node24}; mkdir -p ${node24}; tar -xJf "$f" -C ${node24} --strip-components=1; rm -f "$f"
-fi`
+fi
+mkdir -p ${bunDir}
+for tool in bun bunx; do
+  if [ -e /usr/local/bin/$tool ] || [ -L /usr/local/bin/$tool ]; then sudo -n mv /usr/local/bin/$tool ${bunDir}/$tool; fi
+done
+${bunDir}/bun --version >/dev/null && [ ! -e /usr/local/bin/bun ]`
 
 const startScript = (sha: string) => `set -e; umask 022; wt=${root}/w/${sha}; out=${root}/out/${sha}
 cd /data/w/repo
@@ -52,7 +60,7 @@ git cat-file -e ${sha}^{commit} 2>/dev/null || git fetch -q origin ${sha}
 git worktree add -q --detach $wt ${sha}
 cd $wt; mkdir -p $out
 runner=script/postmerge/linux-suite.sh; [ -f $runner ] || runner=${root}/linux-suite.sh
-nohup setsid env PATH=${node24}/bin:$PATH BUN_INSTALL_CACHE_DIR=/data/cache/bun POSTMERGE_SCRATCH_ROOT=/data/tmp \\
+nohup setsid env PATH=${node24}/bin:${bunDir}:$PATH BUN_INSTALL_CACHE_DIR=/data/cache/bun POSTMERGE_SCRATCH_ROOT=/data/tmp \\
   bash $runner $out > $out.nohup 2>&1 < /dev/null &
 echo "started $(git rev-parse HEAD)"`
 
