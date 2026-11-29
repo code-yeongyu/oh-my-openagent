@@ -80,7 +80,10 @@ export const SDK_RUNTIME_FILES = [
     // 288,705 at omo train 2026-11-29 train 14 (+#14937), measured at the train head: +5,364 B #14937 (thread host
     // reachability), metafile top 3: thread/sdk-send.ts +7,201 (new), thread/tools/reply-target.ts +889 (new),
     // thread/tools/reply-permission.ts +700 (new), offset by sdk-core/send.ts -750; no newly bundled package.
-    ceiling: 288_705,
+    // 287,834 with the holder's retirement (#15268, #15519) on train 14 1534b0ae09, measured: -871 B, the close body
+    // (control/close-located.ts) and the holder port load with the thread client sidecar instead of the thread core; the
+    // root is unchanged (636,341).
+    ceiling: 287_834,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
