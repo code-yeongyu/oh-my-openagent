@@ -1,5 +1,5 @@
 import type { ThreadToolResult } from "../contracts"
-import type { HolderPort } from "../control/operations"
+import type { HolderPort } from "../control/close-located"
 import { createRelayControl } from "../control/relay-control"
 import { reopenParkedRow } from "./reopen-parked"
 import { endpointOutcomeFailure } from "./outcome"
@@ -28,6 +28,14 @@ const NO_RETIRE_SESSION: ReadonlySet<string> = new Set([
   "unsupported",
 ])
 
+/** An engine's refusal of `retire_session` as the answer it means, on any device; `undefined` for any other refusal. */
+export function retireRefusalOf(reason: string): HolderRetirement | undefined {
+  if (NO_RETIRE_SESSION.has(reason) || reason.startsWith("Unknown command")) return { kind: "unenforced" }
+  if (reason === "session_live") return { kind: "live" }
+  if (reason === "session_not_found") return { kind: "absent" }
+  return undefined
+}
+
 export async function retireOnHolder(
   remote: RemoteThreadSurface,
   device: string,
@@ -35,13 +43,8 @@ export async function retireOnHolder(
 ): Promise<HolderRetirement> {
   const outcome = await remote.sessions.endpointCommand(device, { type: "retire_session", durableSessionId: durableId })
   if (outcome.kind === "ok") return { kind: "retired", already: replyData(outcome.response)["alreadyRetired"] === true }
-  if (outcome.kind === "refused") {
-    if (NO_RETIRE_SESSION.has(outcome.reason) || outcome.reason.startsWith("Unknown command"))
-      return { kind: "unenforced" }
-    if (outcome.reason === "session_live") return { kind: "live" }
-    if (outcome.reason === "session_not_found") return { kind: "absent" }
-  }
-  return { kind: "failed", result: endpointOutcomeFailure(outcome, device) }
+  const refused = outcome.kind === "refused" ? retireRefusalOf(outcome.reason) : undefined
+  return refused ?? { kind: "failed", result: endpointOutcomeFailure(outcome, device) }
 }
 
 /** The holder port a close uses on this account (`closeLocated`): the engine's retirement, and its live session by its current key. */

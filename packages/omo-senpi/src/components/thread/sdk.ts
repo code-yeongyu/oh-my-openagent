@@ -22,7 +22,8 @@ import {
 import { createThread } from "./control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "./control/prompt-start"
 import { locateControl } from "./control/locate"
-import { answered, closeLocated, interruptThread, NOT_LIVE, setModelOn } from "./control/operations"
+import { answered, interruptThread, NOT_LIVE, setModelOn } from "./control/operations"
+import { closeLocated } from "./control/close-located"
 import { renameThread } from "./control/rename"
 import { controlRefusalOf } from "./control/port"
 import { inSendResultOrder } from "./contracts/send-result-order"
@@ -512,6 +513,7 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
           sessions: join(options.agentDir, "sessions"),
           now: Date.now,
           ...(remote === undefined ? {} : { holder: holderPort(remote) }),
+          ...(host.retireSession === undefined ? {} : { engine: host.retireSession }),
         })
       }),
     rename: (request) =>

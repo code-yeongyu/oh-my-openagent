@@ -11,6 +11,7 @@ import type {
 } from "../gateway/adapter"
 import type { ProvenanceRuntime } from "../gateway/provenance-resolver"
 import type { SameDeviceWake } from "../gateway/same-device-wake"
+import type { HolderRetirement } from "../remote/holder-retire"
 import type { GatewayStore } from "../gateway/store"
 import type { ThreadTranscriptEntry } from "../reader"
 import type { RemoteThreadSurface } from "../remote/ports"
@@ -150,6 +151,11 @@ export type ThreadHost = {
   readonly setSessionName: (sessionId: string, name: string, durable_session_id?: string) => Promise<void>
   /** senpi `set_session_archived`: writes the flag into the session file. Absent on a port that cannot send it. */
   readonly setSessionArchived?: (sessionId: string, archived: boolean, durable_session_id?: string) => Promise<void>
+  /**
+   * This device's engine retires a session nothing runs, by its durable id (senpi \`retire_session\`, omo#15268), so its
+   * own handover and restart restores skip it. Absent on a host port that cannot reach the engine.
+   */
+  readonly retireSession?: (durableId: string) => Promise<HolderRetirement>
   readonly setModel: (
     sessionId: string,
     provider: string,

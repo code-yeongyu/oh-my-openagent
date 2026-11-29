@@ -144,3 +144,44 @@ describe("a session this device's engine retired at another device's request tak
     expect(openSession.mock.calls.map(([request]) => request.reopenRetired)).toEqual([true])
   })
 })
+
+// #15211's engine half on the device that holds the thread: omo's mark alone leaves the engine free to restore it.
+describe("thread_close of a thread on this device also retires it in this device's engine (omo#15268)", () => {
+  test("#given a thread here nothing runs #when thread_close names it twice #then this device's engine is asked each time, and the answers are retired then already_retired", async () => {
+    const a = account()
+    const { run, engineRetired } = surface(a.remote, { diskSessions: ["dur-saved"], sessionsDirectory: true })
+
+    const first = await run("thread_close", { thread: "dur-saved" })
+    expect(first).toMatchObject({ kind: "ok", thread: "dur-saved", closed: true, reason: "retired" })
+    expect(first).not.toHaveProperty("engine_retired")
+    expect(await run("thread_close", { thread: "dur-saved" })).toMatchObject({
+      closed: false,
+      reason: "already_retired",
+    })
+    expect(engineRetired).toEqual(["dur-saved", "dur-saved"])
+  })
+
+  test("#given a live thread here #when thread_close closes it #then this device's engine retires it after the close", async () => {
+    const a = account()
+    const { run, engineRetired, closed } = surface(a.remote, { sessionsDirectory: true })
+
+    expect(await run("thread_close", { thread: "dur-local" })).toMatchObject({ kind: "ok", closed: true })
+    expect(closed.length).toBeGreaterThan(0)
+    expect(engineRetired).toEqual(["dur-local"])
+  })
+
+  test.each(["unenforced", "throws"] as const)(
+    "#given this device's engine %s on retire_session #when thread_close names a thread here nothing runs #then it is retired for omo and the answer says the engine did not record it",
+    async (engineRetire) => {
+      const a = account()
+      const { run } = surface(a.remote, { diskSessions: ["dur-saved"], sessionsDirectory: true, engineRetire })
+
+      expect(await run("thread_close", { thread: "dur-saved" })).toMatchObject({
+        kind: "ok",
+        closed: true,
+        reason: "retired",
+        engine_retired: false,
+      })
+    },
+  )
+})

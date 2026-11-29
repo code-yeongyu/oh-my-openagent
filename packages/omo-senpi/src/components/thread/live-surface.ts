@@ -31,6 +31,7 @@ import type { ThreadTranscriptEntry, ThreadHost, ThreadHostSession } from "./too
 import type { ThreadHostView, ThreadHostViewRequest, ThreadSessionPort } from "./tools/ports"
 import type { SessionWatchHandlers, SessionWatchOutcome } from "./control/wait-settled"
 import type { JsonObject } from "./remote/ports"
+import { retireRefusalOf } from "./remote/holder-retire"
 import { acceptedControls, LEGACY_TUI_COMMANDS, tuiCommandsFrom } from "./endpoint-controls"
 import { fencedCommand } from "./attachment-fence"
 import { closeLadder, SESSION_GONE } from "./control/close-ladder"
@@ -1038,6 +1039,15 @@ export function createLiveThreadSurface(
      * one was asked for, then read the session list back and merge the entry the host now reports.
      * A created thread lives on the legacy endpoint, so its reply names that socket.
      */
+    retireSession: async (durableId) => {
+      const frame = await callFrame(legacy, "retire_session", { durableSessionId: durableId })
+      if (frame.success !== false)
+        return { kind: "retired", already: record(frame.data) && frame.data["alreadyRetired"] === true }
+      const reason = String(frame.errorCode ?? frame.error)
+      const refused = retireRefusalOf(reason)
+      if (refused === undefined) throw new Error(`retire_session: ${reason}`)
+      return refused
+    },
     openSession: async (params) => {
       // `retain_on_disconnect` (host capability of the same name, wire default false) makes the
       // host DETACH instead of closing when a connection drops. This client is one-shot - the

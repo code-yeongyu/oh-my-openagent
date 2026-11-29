@@ -1066,6 +1066,8 @@ export function createRemoteThreadFixture() {
       sessionsDirectory?: boolean
       /** This device's engine refuses every open_session with this error text, as its host client throws it. */
       openThrows?: string
+      /** omo#15268: how this device's engine takes retire_session; \`absent\` = a host port without the method. Default: it retires. */
+      engineRetire?: "retires" | "unenforced" | "throws" | "absent"
       /**
        * #14060: the first N opens CREATE the session (under the asked `durableSessionId`, as a host with that capability
        * does) and then lose the reply: the connection closes before the response arrives.
@@ -1173,6 +1175,8 @@ export function createRemoteThreadFixture() {
     const watching = new Promise<void>((resolve) => {
       watchStarted = resolve
     })
+    // The durable ids this device's engine was asked to retire (omo#15268).
+    const engineRetired: string[] = []
     const host: ThreadHost = {
       socket: "/tmp/thread-remote-test.sock",
       ...(extra.forks === true ? { capabilities: async () => ["open_session_fork"] } : {}),
@@ -1185,6 +1189,18 @@ export function createRemoteThreadFixture() {
         return sessions
       },
       openSession,
+      ...(extra.engineRetire === "absent"
+        ? {}
+        : {
+            retireSession: async (durableId: string) => {
+              engineRetired.push(durableId)
+              if (extra.engineRetire === "throws")
+                throw new Error("thread RPC connection closed before the response arrived")
+              return extra.engineRetire === "unenforced"
+                ? { kind: "unenforced" as const }
+                : { kind: "retired" as const, already: false }
+            },
+          }),
       getMessages: async () => [...engine.messages],
       getState: async () => ({ isStreaming: false }),
       prompt: async () => {
@@ -1330,6 +1346,7 @@ export function createRemoteThreadFixture() {
       setSessionName,
       store,
       closed,
+      engineRetired,
       forcedCloses,
       closeRequests,
       archived,

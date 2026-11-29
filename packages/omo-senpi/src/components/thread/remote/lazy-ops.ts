@@ -10,7 +10,7 @@ import type * as ReopenParked from "./reopen-parked"
 import type * as HolderRetire from "./holder-retire"
 import type { SessionControl } from "../control/port"
 import type { DeliveryTransport } from "../gateway/transport"
-import type { HolderPort } from "../control/operations"
+import type { HolderPort } from "../control/close-located"
 import type { RemoteSessionRow, RemoteThreadSurface } from "./ports"
 
 type Runtime = Pick<
