@@ -364,7 +364,7 @@ function renderFailure(dependencies: RemoteCommandDependencies, failure: RemoteF
 
 /** Runs one parsed local verb: the account notice, then the read verb on the person client or the verb's connection. */
 export async function runLocalRemoteVerb(dependencies: RemoteCommandDependencies, parsed: Parsed): Promise<number> {
-  const signedOut = await accountNotice(dependencies)
+  const signedOut = await accountNotice(dependencies, parsed.json)
   if (signedOut !== undefined) return signedOut
   if (READ_VERBS.has(parsed.command)) {
     const client = (dependencies.client ?? (() => personClient(dependencies)))()
@@ -407,10 +407,33 @@ export async function connectVerb(dependencies: RemoteCommandDependencies): Prom
   }
 }
 
-export async function accountNotice(dependencies: RemoteCommandDependencies): Promise<number | undefined> {
-  const notice = accountStateNotice(classifyAccountShow(await dependencies.accountShow()))
+export async function accountNotice(
+  dependencies: RemoteCommandDependencies,
+  json = false,
+): Promise<number | undefined> {
+  const state = classifyAccountShow(await dependencies.accountShow())
+  const notice = accountStateNotice(state)
   if (notice === undefined) return undefined
-  dependencies.error(notice)
+  if (json && state.kind !== "signed_in") {
+    // Use the client's failure shape for the bootstrap refusal (#15181).
+    const nextAction = {
+      signed_out: "sign this device in to OmO, then retry",
+      keychain_locked: "unlock the keychain, then retry",
+      store_unavailable: "restore access to the credential store, then retry",
+      account_unavailable: "sign in again with omo login, then retry",
+    }[state.kind]
+    dependencies.output(
+      JSON.stringify({
+        kind: "error",
+        code: "host_unavailable",
+        message: notice,
+        next_action: nextAction,
+        details: { reason: state.kind },
+      } satisfies RemoteFailure),
+    )
+  } else {
+    dependencies.error(notice)
+  }
   return REMOTE_EXIT.unavailable
 }
 
