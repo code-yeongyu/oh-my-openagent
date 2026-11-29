@@ -125,7 +125,7 @@ async function settleRun(f: ReturnType<typeof eventApi>, durableId: string): Pro
 }
 
 describe("thread component control endpoint registration", () => {
-  test("#given an engine without pi.session #when the component registers #then no control endpoint is registered and only the run, message, startup, shutdown and monitor-target (tool_call) hooks exist", () => {
+  test("#given an engine without pi.session #when the component registers #then no control endpoint is registered and only the run, message, admission (sub-session notices), startup, shutdown and monitor-target (tool_call) hooks exist", () => {
     const f = eventApi()
     createThreadComponent({
       host: host(),
@@ -136,6 +136,7 @@ describe("thread component control endpoint registration", () => {
       "agent_end",
       "agent_settled",
       "agent_start",
+      "external_message_admitted",
       "message_end",
       "message_start",
       "session_shutdown",

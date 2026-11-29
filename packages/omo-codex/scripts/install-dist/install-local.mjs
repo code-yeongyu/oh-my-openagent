@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:744c9280d1200f7421e916258ac057f5e01633474e7b406923b413702a4ffcec:ad4af0c11a9d101e3af2b35f947e0e85aafcb488ae5e189378f5276d216c474c
+// omo-codex-install:85267954fc009f3c59fc07d970ce55557d0b3e6529ac72446efe7e1109d2bb9a:bb3ed8b81e0766618bdc7c052af35536ca043c08e955600d26e21014cc3c1dad
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -8241,6 +8241,29 @@ var init_main = __esm(() => {
   })(ParseErrorCode || (ParseErrorCode = {}));
 });
 
+// packages/omo-config-core/src/internal/jsonc-parse.ts
+function stripBom(content) {
+  return content.charCodeAt(0) === 65279 ? content.slice(1) : content;
+}
+function parseJsoncSafe(content) {
+  const errors = [];
+  const data = parse5(stripBom(content), errors, {
+    allowTrailingComma: true,
+    disallowComments: false
+  });
+  return {
+    data: errors.length > 0 ? null : data,
+    errors: errors.map((e) => ({
+      message: printParseErrorCode(e.error),
+      offset: e.offset,
+      length: e.length
+    }))
+  };
+}
+var init_jsonc_parse = __esm(() => {
+  init_main();
+});
+
 // packages/omo-config-core/src/loader/types.ts
 import { existsSync as existsSync3, lstatSync, readFileSync as readFileSync2, realpathSync as realpathSync2 } from "node:fs";
 var MERGED_OMO_CONFIG_PATH = "(merged omo config)", DEFAULT_READ_FILE_SYSTEM;
@@ -8299,7 +8322,7 @@ function resolveAgentDirOnly(options) {
   } catch {
     return false;
   }
-  const parsed = parse5(raw);
+  const parsed = parseJsoncSafe(raw).data;
   if (typeof parsed !== "object" || parsed === null)
     return false;
   const contextFiles = Reflect.get(parsed, "contextFiles");
@@ -8307,7 +8330,7 @@ function resolveAgentDirOnly(options) {
 }
 var AGENT_DIR_ENV_NAMES, AGENT_DIR_ONLY_ENV_NAMES;
 var init_agent_dir_only = __esm(() => {
-  init_main();
+  init_jsonc_parse();
   init_types();
   AGENT_DIR_ENV_NAMES = ["OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"];
   AGENT_DIR_ONLY_ENV_NAMES = [
@@ -8853,7 +8876,7 @@ var init_resolution = __esm(() => {
 });
 
 // packages/omo-config-core/src/loader/loader.ts
-function parseJsoncSafe(content) {
+function parseJsoncSafe2(content) {
   const errors = [];
   const data = parse5(content.charCodeAt(0) === 65279 ? content.slice(1) : content, errors, {
     allowTrailingComma: true,
@@ -8892,7 +8915,7 @@ function readConfigSource(path, scope, fileSystem) {
       source: { exists: true, loaded: false, path, scope }
     };
   }
-  const parsed = parseJsoncSafe(content);
+  const parsed = parseJsoncSafe2(content);
   if (parsed.errors.length > 0) {
     return {
       diagnostics: [
