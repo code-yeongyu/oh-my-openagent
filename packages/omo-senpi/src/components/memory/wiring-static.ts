@@ -230,12 +230,13 @@ export function registerMemoryStatic(input: {
       },
     },
   )
-  registerMemoryFilesystemPolicy(
+  const policy = registerMemoryFilesystemPolicy(
     pi,
     () => (activeSession.current === undefined ? undefined : resolveContext(activeSession.current)),
     resolveMemoryRoot(options.env, options.cwd()),
   )
   registerMemoryGuard(pi, ctx, {
+    hostPrunesWalks: policy.status === "registered" && policy.entryPruning,
     getContext: (eventContext) => {
       const sessionId = sessionIdFrom(eventContext)
       return sessionId === undefined ? undefined : resolveContext(sessionId)
