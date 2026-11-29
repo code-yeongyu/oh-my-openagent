@@ -110,7 +110,7 @@ function compactionEntry(id: string): Record<string, unknown> {
 function sessionCtx(entries: readonly Record<string, unknown>[], sessionId = "session-alpha"): Record<string, unknown> {
   return {
     sessionManager: {
-      getBranch: () => entries,
+      getBranch: async () => entries,
       getSessionId: () => sessionId,
     },
   }

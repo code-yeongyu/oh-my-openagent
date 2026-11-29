@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { createInterface } from "node:readline"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { fileURLToPath } from "node:url"
 import { inflateSync } from "node:zlib"
 
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
@@ -25,10 +25,7 @@ const FAKE_ENGINE = join(
   "../../../../senpi-desktop-service/test/fake-engine.mjs",
 )
 const RECEIVED = "recv "
-const senpiDist = dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi")))
-const wire = (await import(
-  pathToFileURL(join(senpiDist, "..", "..", "..", "@earendil-works", "pi-agent-core", "dist", "index.js")).href
-)) as {
+const wire = (await import("@code-yeongyu/senpi-agent-core")) as {
   encodeRemoteMessage(message: unknown): Uint8Array
   decodeRemoteMessage(payload: Uint8Array): {
     readonly kind: string

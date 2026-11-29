@@ -184,9 +184,22 @@ const fixtureSetup = (scenario: TableScenario): { readonly setup?: Readonly<Reco
   return Object.keys(setup).length === 0 ? {} : { setup }
 }
 
+// The fixture's own directory under a fixed name, in every string of the answer and in either separator form, before the
+// answer is serialised: a match against the serialised text misses a Windows path, whose backslashes JSON escapes (#15584).
+const redacted = (value: unknown, forms: readonly string[]): unknown => {
+  if (typeof value === "string") return forms.reduce((text, form) => text.split(form).join("<sandbox>"), value)
+  if (Array.isArray(value)) return value.map((item) => redacted(item, forms))
+  if (typeof value === "object" && value !== null)
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redacted(item, forms)]))
+  return value
+}
+
 // Each record's answer as the goldens normalise it: the fixture's own directory under a fixed name.
-const answerText = (answered: unknown, sandbox: string | undefined): string =>
-  normalizer(sandbox === undefined ? [] : [[sandbox, "<sandbox>"]])(JSON.stringify(answered ?? null))
+const answerText = (answered: unknown, sandbox: string | undefined): string => {
+  const forms =
+    sandbox === undefined ? [] : [...new Set([sandbox, sandbox.replaceAll("\\", "/"), sandbox.replaceAll("/", "\\")])]
+  return normalizer([])(JSON.stringify(redacted(answered ?? null, forms)))
+}
 
 async function runOnce(
   rows: readonly Row[],

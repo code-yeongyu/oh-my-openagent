@@ -1,17 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import { dirname, join } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
 
 import { createKibitzerEventStream, DEFAULT_KIBITZER_EVENT_CAPS, KIBITZER_EVENT_BUFFER_SIZE, redactKibitzerEventText, renderKibitzerEventBatch } from "./events"
 import { redactSensitiveOutput, redactSensitiveTokenValues } from "./sensitive-output"
 
-// senpi does not export core/sensitive-output from its package entry, so the sidecar carries a
-// mirror; this import reaches the real dist module the same way senpi-test-runtime.ts does.
-const senpiDistDir = dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi")))
-const senpiSensitiveOutput = await import(pathToFileURL(join(senpiDistDir, "core", "sensitive-output.js")).href) as {
-  redactSensitiveOutput(text: string): string
-  redactSensitiveTokenValues(text: string, replacement?: string): string
-}
+// The sidecar carries a mirror of senpi's redaction; parity is pinned against the engine's public redaction entry.
+const senpiSensitiveOutput = await import("@code-yeongyu/senpi/redaction")
 
 const API_KEY = "sk-live-0123456789abcdef0123456789"
 const BEARER = "secret-token-value-9f8e7d6c"

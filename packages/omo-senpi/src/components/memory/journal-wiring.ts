@@ -69,7 +69,7 @@ export function createMemoryJournalWiring(options: MemoryJournalWiringOptions): 
   }
 
   async function reconcileSession(eventCtx: unknown, signal?: AbortSignal): Promise<AppendResult> {
-    const surface = readBranchSurface(eventCtx)
+    const surface = await readBranchSurface(eventCtx)
     if (surface === undefined) return NOOP_APPEND
     try {
       return await journalFor(surface.sessionId).reconcile(projectSessionEntries(surface.entries), signal)
@@ -103,15 +103,15 @@ interface BranchSurface {
   readonly entries: readonly unknown[]
 }
 
-export function readBranchSurface(eventCtx: unknown): BranchSurface | undefined {
+export async function readBranchSurface(eventCtx: unknown): Promise<BranchSurface | undefined> {
   if (!isRecord(eventCtx)) return undefined
   const manager = eventCtx.sessionManager
   if (!isRecord(manager)) return undefined
   const getBranch = manager.getBranch
   const getSessionId = manager.getSessionId
   if (typeof getBranch !== "function" || typeof getSessionId !== "function") return undefined
-  const entries: unknown = Reflect.apply(getBranch, manager, [])
   const sessionId: unknown = Reflect.apply(getSessionId, manager, [])
+  const entries: unknown = await Reflect.apply(getBranch, manager, [])
   if (!Array.isArray(entries) || typeof sessionId !== "string" || sessionId.length === 0) {
     return undefined
   }
