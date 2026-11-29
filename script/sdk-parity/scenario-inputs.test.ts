@@ -44,13 +44,14 @@ describe("the scenario table's inputs", () => {
     ).toEqual([])
   })
 
-  test("#given the table's markers #then the shared boundary input turns each into the value it stands for (control)", () => {
+  test("#given the table's markers #then the shared boundary input turns each into the value it stands for (control)", async () => {
     const input = boundaryInput(
-      { cb: "$callback", credential: { $handle: "fake-readable" }, plain: "x" },
+      { cb: "$callback", answers: { $callback: true }, credential: { $handle: "fake-readable" }, plain: "x" },
       [],
       "control",
     ) as Record<string, unknown>
     expect(typeof input["cb"]).toBe("function")
+    expect(await (input["answers"] as () => Promise<unknown>)()).toBe(true)
     expect(input["credential"]).toBeInstanceOf(ReadableStream)
     expect(input["plain"]).toBe("x")
   })

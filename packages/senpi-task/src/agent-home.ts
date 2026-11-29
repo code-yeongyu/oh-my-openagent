@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, resolve } from "node:path"
 
 /**
@@ -26,7 +26,7 @@ export interface ResolveAgentHomeOptions {
 }
 
 export function resolveAgentHome(options: ResolveAgentHomeOptions): string {
-  const { env, homeDir = homedir(), exists = existsSync } = options
+  const { env, homeDir = userHomeDir(), exists = existsSync } = options
 
   for (const name of AGENT_DIR_ENV_NAMES) {
     const configured = env[name]?.trim()

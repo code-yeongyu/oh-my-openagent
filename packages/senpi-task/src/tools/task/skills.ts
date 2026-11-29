@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { basename, dirname, join, resolve } from "node:path"
 
 import type { loadSkillsFromDir as discoverSkillsFromDir } from "@code-yeongyu/senpi"
@@ -181,7 +181,7 @@ function readSkill(
 // Filesystem-backed loader. Searches project `.senpi/skills`, `~/.senpi/agent/skills`, then any extra
 // dirs (the omo-senpi plugin skills path is injected by the component). Missing names never fail.
 export function createFsSkillLoader(options: FsSkillLoaderOptions = {}): SkillLoader {
-  const home = options.homeDir ?? homedir()
+  const home = options.homeDir ?? userHomeDir()
   const agentDir = options.agentDir ?? join(home, ".senpi", "agent")
   const extraDirs = options.extraDirs ?? []
   const includeHomeSkills = options.includeHomeSkills ?? true

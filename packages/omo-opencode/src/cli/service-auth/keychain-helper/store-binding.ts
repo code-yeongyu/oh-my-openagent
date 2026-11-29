@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import type { SecretApi } from "../keystore"
 import type { HelperLease } from "./client"
 import {
@@ -50,7 +50,7 @@ const backends = new Map<string, Promise<DarwinBackend | null>>()
 function processHandOff(origin: string): () => Promise<boolean> {
   return () => {
     const state = keychainProcessState()
-    state.handOff ??= createCreatorHandOff({ candidates: desktopRuntimeCandidates(homedir()), origin })()
+    state.handOff ??= createCreatorHandOff({ candidates: desktopRuntimeCandidates(userHomeDir()), origin })()
     return state.handOff
   }
 }

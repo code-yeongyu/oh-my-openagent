@@ -45,7 +45,10 @@ export const SDK_RUNTIME_FILES = [
     // 636,011 at omo train 2026-11-29 train 13, measured at the train head: #15609 (devices.list reaches only device
     // listing, not the remote send path; Fixes #15576) takes the remote send path out of the root (-162,875 B incl. the
     // #15242 STATIC_SINCE_TRAIN_14 exception bytes); #15170 adds 0 B to the root; ratcheted down to the measurement.
-    ceiling: 636_011,
+    // 635,866 at omo train 2026-11-29 train 14, measured at the train head: #15529 (shared home resolver) -145 B.
+    // 636,184 at omo train 2026-11-29 train 14 (+#15601), measured at the train head: +318 B #15601 (sync.recover on the
+    // SDK root; ruled by the SDK owner).
+    ceiling: 636_184,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -72,9 +75,12 @@ export const SDK_RUNTIME_FILES = [
     // unknown-field refusal text for the 11 thread_* declarations; ruled by the SDK owner), behind the lazy boundary.
     // 283,276 at #15170 on #15609 b65f97dfdf, measured: +422 B, thread/remote/outcome.ts (the lost-answer class and
     // its refusal text, #15093); relay-transport.ts is in neither SDK file and the root is unchanged. Ruled by the SDK owner.
-    // 282,673 with the holder's retirement (#15268, #15519) on dev 43cf107a0c, measured: -603 B, the close body and the
-    // holder port load with the thread client sidecar instead of the thread core; the root is unchanged (636,011).
-    ceiling: 282_673,
+    // 283,341 at omo train 2026-11-29 train 14, measured at the train head: +65 B #15529 (shared home resolver in the
+    // thread core's home reads; ruled by the SDK owner).
+    // 288,705 at omo train 2026-11-29 train 14 (+#14937), measured at the train head: +5,364 B #14937 (thread host
+    // reachability), metafile top 3: thread/sdk-send.ts +7,201 (new), thread/tools/reply-target.ts +889 (new),
+    // thread/tools/reply-permission.ts +700 (new), offset by sdk-core/send.ts -750; no newly bundled package.
+    ceiling: 288_705,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },

@@ -4,7 +4,7 @@
 
 import { existsSync, readdirSync } from "node:fs"
 import { createRequire } from "node:module"
-import { homedir } from "node:os"
+import { userHomeDir } from "./agent-dir.js"
 import { join, resolve } from "node:path"
 import {
   DEFAULT_RUNTIME_MAX_BYTES,
@@ -26,7 +26,7 @@ const LISTED_IDENTITIES = 10
 
 function memoryRoot(env) {
   const override = env[MEMORY_ROOT_ENV_VAR]
-  if (override === undefined || override.trim() === "") return join(homedir(), ".omo", "memory")
+  if (override === undefined || override.trim() === "") return join(userHomeDir(), ".omo", "memory")
   return resolve(process.cwd(), override)
 }
 

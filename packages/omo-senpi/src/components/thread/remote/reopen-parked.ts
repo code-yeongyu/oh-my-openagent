@@ -41,9 +41,10 @@ export async function reopenParkedRow(
       details,
     )
   const looked = known === undefined ? await holderLookup(remote, listed) : { view: known }
+  if (!("view" in looked)) return { result: looked }
   const view = looked.view
   // omo#15268: a session its holder's engine retired is never reopened for a read or a send.
-  if ("retirement" in looked && looked.retirement !== undefined && view !== "running")
+  if (looked.retirement !== undefined && view !== "running")
     return { result: retiredFailure(thread, looked.retirement, listed.device) }
   if (view === "absent")
     return failure(
