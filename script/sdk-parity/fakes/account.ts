@@ -6,7 +6,8 @@ import type { Recorder } from "./recorder"
 // The account ports (credentialStore, session) over one recorder. The session port is the account service's HTTP
 // client, so each request is named by the operation its path and method are: GET /v1/devices is `devices.list`, PATCH
 // /v1/devices/<id> is `devices.rename {id, name}`, GET /v1/me is `me`. A stated stimulus becomes the service's own
-// answer: a device list, `{ error: { status, code } }` an ApiRefusal, `{ error: "request_failed" }` a RequestFailure.
+// answer: a device list, `{ error: { status, code } }` an ApiRefusal, `{ error: "request_failed" }` a RequestFailure,
+// `"pending"` no answer until the request's signal aborts. A request whose signal has already aborted is never sent.
 
 const SIGNED_IN_DEVICE = { id: "dev-1", name: "laptop" } as const
 
@@ -27,6 +28,12 @@ function thrown(result: unknown): Error | undefined {
   const code = Reflect.get(Object(error), "code")
   if (typeof status === "number") return new ApiRefusal(typeof code === "string" ? code : "refused", status)
   return new Error(`fake session: unreadable stimulus ${JSON.stringify(result)}`)
+}
+
+function pending(signal: AbortSignal | null | undefined, op: string): Promise<never> {
+  if (signal === undefined || signal === null)
+    return Promise.reject(new Error(`fake session: a pending ${op} needs the request's signal to end it`))
+  return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }))
 }
 
 const listed = (devices: readonly object[]) => ({
@@ -60,7 +67,9 @@ export function accountPorts(recorder: Recorder, options: { readonly desktopLaun
       accessToken: async () => "fake-access-token",
       request: async (path, init) => {
         const { op, args } = operation(path, init)
+        init.signal?.throwIfAborted()
         const { result } = recorder.record("session", op, args)
+        if (result === "pending") return await pending(init.signal, op)
         const failure = thrown(result)
         if (failure !== undefined) throw failure
         if (op === "devices.list") return listed(Array.isArray(result) ? result : [SIGNED_IN_DEVICE])

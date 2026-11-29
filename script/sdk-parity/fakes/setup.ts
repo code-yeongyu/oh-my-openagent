@@ -112,7 +112,13 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
     rmSync(scenarioRoot, { recursive: true, force: true })
     await remote.dispose()
   }
-  return { root: callScoped(root, begin, end), calls: recorder.calls, sandbox: scenarioRoot }
+  // These fakes keep no virtual clock, so the only abort they can place is one at 0 ms: the caller's signal has fired
+  // before the call starts. Any later abort is a scenario these fakes cannot run, and says so.
+  const after = (ms: number, fire: () => void): void => {
+    if (ms !== 0) throw new Error(`scenario ${scenario.id}: these fakes have no clock; abort.after_ms must be 0`)
+    fire()
+  }
+  return { root: callScoped(root, begin, end), calls: recorder.calls, after, sandbox: scenarioRoot }
 }
 
 export function scenarioRuns(

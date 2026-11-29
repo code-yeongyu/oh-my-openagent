@@ -118,6 +118,7 @@ async function invoke(
   member: unknown,
   call: Call,
   signal: AbortSignal,
+  wait: TableScenario["wait"],
 ): Promise<{
   readonly code?: string
   readonly codeSource?: "root" | "value"
@@ -126,7 +127,10 @@ async function invoke(
 }> {
   try {
     const settled = await settle(
-      Reflect.apply(member as (input: unknown, options: unknown) => unknown, undefined, [call.input, { signal }]),
+      Reflect.apply(member as (input: unknown, options: unknown) => unknown, undefined, [
+        call.input,
+        { signal, ...wait },
+      ]),
     )
     if ("broken" in settled) return { threw: settled.broken }
     const { code, source } = refusalOf(settled.answer)
@@ -166,7 +170,7 @@ export async function runEffectScenarios(
 
 // The scenario's other fixture forms (calls run before it, a scripted callback): part of where it starts, so two records
 // that differ in them never pair as proof of an input's effect.
-const SETUP_FIELDS = ["before", "callbacks"] as const
+const SETUP_FIELDS = ["before", "callbacks", "wait"] as const
 const fixtureSetup = (scenario: TableScenario): { readonly setup?: Readonly<Record<string, unknown>> } => {
   const setup = Object.fromEntries(
     SETUP_FIELDS.flatMap((field) => {
@@ -200,7 +204,7 @@ async function runOnce(
   for (const [index, step] of sequence.entries()) {
     const seen = calls().length
     const before = invoked.length
-    const result = await invoke(memberOf(), step, controller.signal)
+    const result = await invoke(memberOf(), step, controller.signal, scenario.wait)
     records.push({
       scenario: index === 0 ? scenario.id : `${scenario.id}#step${index + 1}`,
       row: scenario.row,

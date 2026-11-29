@@ -74,6 +74,8 @@ export type TableScenario = {
   /** The caller's signal fires this long after the call, on the virtual clock (design 4.4); the scenario must state with
    * `count: 0` the effect that must not have happened. */
   readonly abort?: { readonly after_ms: number }
+  /** The call's wait options besides its signal (design 4.4): a deadline the root turns into the call's own signal. */
+  readonly wait?: { readonly deadline_ms: number }
   /** A subset of the WHOLE ok answer the call resolved to, in either of the design's shapes: a thread call's flat
    * contract (`{ thread, ... }`) or `{ value }` for every other namespace. Checked beside `expect`, never instead of it. */
   readonly answer?: Readonly<Record<string, unknown>>
