@@ -95,6 +95,9 @@ describe("device-service test guard", () => {
     ["the guarded service's loopback port", (_: string) => [{ port: 41_234, host: "127.0.0.1" }], true],
     ["a fake's socket under tmpdir", (_: string) => [{ path: join(tmpdir(), "omo-fake", "service.sock") }], false],
     ["another loopback port", (_: string) => [{ port: 41_235, host: "127.0.0.1" }], false],
+    // #15547: a Windows named pipe is never realpath'd (that throws on win32) and never sits in the guarded dir.
+    ["a Windows named pipe", (_: string) => [{ path: "\\\\.\\pipe\\omo-fake-service" }], false],
+    ["a Windows named pipe in slash form", (_: string) => ["//./pipe/omo-fake-service"], false],
   ] as const)("#given %s #when checked #then it is refused only if it is the guarded service", (_, args, refused) => {
     const dir = realDir()
     mkdirSync(dir, { recursive: true })
