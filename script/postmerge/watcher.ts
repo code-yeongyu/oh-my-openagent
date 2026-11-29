@@ -168,6 +168,8 @@ export function createWatcher(ports: WatcherPorts, config: WatcherConfig) {
         const stillRunning = (await current()).running.some((other) => other.sha === run.sha && other.part === run.part)
         if (stillRunning) await attempt(`checking ${label(run)}`, () => checkRun(run))
       }
+      for (const sha of Object.keys((await current()).results))
+        await attempt(`settling ${sha}`, () => settleIfDone(sha))
       await attempt("starting queued parts", startQueued)
       await attempt("posting statuses", reportStatuses)
     },
