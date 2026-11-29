@@ -473,7 +473,9 @@ test("#given a child opened by root #when the child runs an outbound op, repeats
     await store.registerStoreExtension({
       name: "ob",
       moduleUrl: new URL("../gateway/testing/outbound-extension.mjs", import.meta.url).href,
-      migrations: [["CREATE TABLE ob_posts (id INTEGER PRIMARY KEY, delivery_id TEXT NOT NULL, channel TEXT NOT NULL)"]],
+      migrations: [
+        ["CREATE TABLE ob_posts (id INTEGER PRIMARY KEY, delivery_id TEXT NOT NULL, channel TEXT NOT NULL)"],
+      ],
       sessionCallable: [
         { op: "postMessage", toolName: "post", description: "Post to a chat.", parameters, outbound: true },
         { op: "logOnly", toolName: "log", description: "Post and report it yourself.", parameters },
@@ -500,7 +502,13 @@ test("#given a child opened by root #when the child runs an outbound op, repeats
     const tool = host.tools.get(name) as unknown as AnyTool | undefined
     if (tool === undefined) throw new Error(`${name} was not registered at session_start`)
     return resultOf(
-      await tool.execute("call", { delivery_id: deliveryId, channel: "C1" }, undefined, undefined, ectxFor("dur-child") as never),
+      await tool.execute(
+        "call",
+        { delivery_id: deliveryId, channel: "C1" },
+        undefined,
+        undefined,
+        ectxFor("dur-child") as never,
+      ),
     )
   }
   expect(await run("ext_ob_post", "dlv-1")).toMatchObject({ kind: "ok" })

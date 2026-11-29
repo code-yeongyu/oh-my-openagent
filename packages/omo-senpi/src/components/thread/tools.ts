@@ -1,6 +1,6 @@
 import { TOOL_CALL_BUDGET_MS, waitWithinCallBudget, withCallDeadline } from "../call-budget/call-deadline"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
-import { gatewaySchemaRefusal } from "./errors"
+import { gatewaySchemaRefusal, threadToolFailure } from "./errors"
 import { type Static } from "typebox"
 import {
   parseThreadParams,
@@ -56,7 +56,7 @@ import { renameThread } from "./control/rename"
 import { sessionErrorText } from "./tools/session-error"
 import { controlIdentity, controlRefusalOf } from "./control/port"
 import { registerExtensionTools, resolveCallerDurableId, type ExtensionToolHost } from "./tools/extension-tools"
-import type { SubsessionNoticeDeps } from "./subsession-notice"
+import { originateSubsessionNotice, type SubsessionNoticeDeps } from "./subsession-notice"
 import { createMonitorTargetResolver, installMonitorTargetResolution } from "./tools/monitor-target"
 export type { ThreadHost, ThreadHostSession, ThreadToolSurfaceOptions } from "./tools/ports"
 export { UNKNOWN_CALLER } from "./tools/ports"
@@ -391,16 +391,9 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
               options,
               prompted,
               target,
-              await sendToTarget(
-                options,
-                pipeline,
-                target,
-                send,
-                key,
-                { kind: "session", id: callerId },
-                send,
-                { authority: "creator" },
-              ),
+              await sendToTarget(options, pipeline, target, send, key, { kind: "session", id: callerId }, send, {
+                authority: "creator",
+              }),
             ),
           awaitPromptStart: (deliveryId) =>
             awaitPromptStart(
@@ -705,7 +698,7 @@ export function registerThreadTools(
   for (const tool of built.tools) pi.registerTool({ ...tool, runs: "brain" })
   if (pi.on !== undefined) {
     const host = pi as ExtensionToolHost & Required<Pick<ExtensionToolHost, "on">>
-    registerExtensionTools(host, options, log, built.notices)
+    registerExtensionTools(host, options, log, (outside) => originateSubsessionNotice(built.notices, outside))
     installMonitorTargetResolution(host, createMonitorTargetResolver(options), options.callerSessionId)
   }
   return { sendAs: built.sendAs, notices: built.notices, dispose: built.dispose }

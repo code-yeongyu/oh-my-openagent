@@ -41,7 +41,8 @@ export async function withParentage(
   if (listed.kind !== "ok" || !("threads" in listed)) return listed
   let openers: Awaited<ReturnType<typeof store.threadOpeners>>
   try {
-    openers = listed.threads.length === 0 ? {} : await store.threadOpeners(listed.threads.map((thread) => thread.thread))
+    openers =
+      listed.threads.length === 0 ? {} : await store.threadOpeners(listed.threads.map((thread) => thread.thread))
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     if (childrenOf !== undefined)

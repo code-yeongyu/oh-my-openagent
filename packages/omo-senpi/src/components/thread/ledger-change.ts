@@ -15,7 +15,13 @@ export type LedgerChange =
 
 export type LedgerAnswer =
   | { readonly kind: "ok" }
-  | { readonly kind: "refused"; readonly code: string; readonly message: string; readonly bytes?: number; readonly limit?: number }
+  | {
+      readonly kind: "refused"
+      readonly code: string
+      readonly message: string
+      readonly bytes?: number
+      readonly limit?: number
+    }
 
 type LedgerStore = Pick<
   ExtensionFacade,
@@ -24,7 +30,7 @@ type LedgerStore = Pick<
 
 const text = (value: unknown): string | undefined => (typeof value === "string" && value.length > 0 ? value : undefined)
 
-export function ledgerChangeOf(data: unknown): LedgerChange | undefined {
+function ledgerChangeOf(data: unknown): LedgerChange | undefined {
   if (typeof data !== "object" || data === null) return undefined
   const record = data as Readonly<Record<string, unknown>>
   const toDevice = text(record["to_device"])
@@ -36,7 +42,12 @@ export function ledgerChangeOf(data: unknown): LedgerChange | undefined {
   }
   const thread = text(record["thread"])
   if (record["op"] === "set_metadata" && thread !== undefined && "value" in record)
-    return { op: "set_metadata", thread, value: record["value"], ...(updatedBy === undefined ? {} : { updated_by: updatedBy }) }
+    return {
+      op: "set_metadata",
+      thread,
+      value: record["value"],
+      ...(updatedBy === undefined ? {} : { updated_by: updatedBy }),
+    }
   return undefined
 }
 
@@ -78,6 +89,10 @@ export async function applyLedgerChange(store: LedgerStore, change: LedgerChange
 export async function answerLedgerRequest(store: LedgerStore, data: unknown): Promise<LedgerAnswer> {
   const change = ledgerChangeOf(data)
   if (change === undefined)
-    return { kind: "refused", code: "invalid_arguments", message: "The ledger request is not a hand_over or set_metadata change." }
+    return {
+      kind: "refused",
+      code: "invalid_arguments",
+      message: "The ledger request is not a hand_over or set_metadata change.",
+    }
   return await applyLedgerChange(store, change)
 }
