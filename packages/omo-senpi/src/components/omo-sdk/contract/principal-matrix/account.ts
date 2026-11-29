@@ -176,7 +176,9 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
     slug: "ownership-use",
     rows: ["sync.ownership.use"],
     cells: columns({
-      people: allow("only on an admitted terminal (5.2, steps 1 to 3), checked before any memory file is read"),
+      people: allow(
+        "person only, admitted terminal (5.2), checked before any memory file is read; not available where 5.2 admits no terminal (Windows, and macOS until its identity reader lands)",
+      ),
       session: refuse(),
       connector: refuse(),
       service: refuse(),

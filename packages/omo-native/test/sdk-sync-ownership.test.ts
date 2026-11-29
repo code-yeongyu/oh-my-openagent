@@ -204,6 +204,20 @@ describe("sync.ownership.use", () => {
       expect(await decision(memory.repo("a"))).toBeNull()
     })
 
+  test("#given a platform where the terminal check admits no terminal #when use runs #then the refusal says use is not available on this platform yet", async () => {
+    const memory = await memoryWith({ a: { account: "acct", files: 3 } })
+    const answer = await rootOver(memory, { terminal: { ...virtualConsoleWorld(), identityPlatform: null } }).sync.ownership.use({
+      files: 3,
+    })
+    expect(answer).toMatchObject({
+      kind: "error",
+      error: { code: "sender_not_allowed", details: { reason: "platform_unsupported" } },
+    })
+    if (answer.kind !== "error") throw new Error("expected a refusal")
+    expect(answer.error.message).toContain("not available on this platform yet")
+    expect(answer.error.next_action).toContain("set it aside")
+  })
+
   for (const principal of [
     { kind: "session", session_id: "s-1" },
     { kind: "connector", binding: "b-1" },

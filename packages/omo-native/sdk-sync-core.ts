@@ -236,6 +236,29 @@ async function target(
   return { repo: only.repo }
 }
 
+// A use the terminal check refused: the person learns why, and on a platform where the check admits no terminal yet
+// (Windows; macOS until its identity reader lands) that use is unavailable there, not that they did something wrong.
+function terminalRefused(terminal: Refused): OmoFailure {
+  const unsupported = terminal.reason === "platform_unsupported"
+  return {
+    kind: "error",
+    error: {
+      code: "sender_not_allowed",
+      message: unsupported
+        ? "Using this memory with your account is not available on this platform yet: the terminal check admits no terminal here."
+        : "Using this memory with your account needs you at a terminal this device admits.",
+      next_action: unsupported
+        ? "Leave this memory waiting until a later OmO version supports this platform, or set it aside with sync.ownership.setAside."
+        : "Run omo sync ownership use yourself, in a terminal on this device and outside any agent session.",
+      details: {
+        reason: terminal.reason,
+        step: terminal.step,
+        ...(terminal.holder_class === undefined ? {} : { holder_class: terminal.holder_class }),
+      },
+    },
+  }
+}
+
 function recorded(result: DecideResult, choice: OwnershipChoice, repo: string): Answer<{ readonly recorded: OwnershipChoice; readonly repo: string }> {
   switch (result.kind) {
     case "recorded":
@@ -321,12 +344,7 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
       // Using this memory uploads it across an account boundary: the principal line admits a person only on an admitted
       // terminal (security design 4.2 and 5.2, steps 1 to 3), checked before the context, the listing or any notice is read.
       const terminal = await ports.terminal()
-      if (!terminal.admitted)
-        return fail("sender_not_allowed", "Using this memory with your account needs you at a terminal this device admits.", {
-          reason: terminal.reason,
-          step: terminal.step,
-          ...(terminal.holder_class === undefined ? {} : { holder_class: terminal.holder_class }),
-        })
+      if (!terminal.admitted) return terminalRefused(terminal)
       return decided(ports, waitSignal(options), repo, "use", files)
     },
   }
