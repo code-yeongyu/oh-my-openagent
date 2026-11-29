@@ -12,6 +12,8 @@
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
         "skills/frontend/scripts/detect/cli.ts",
+        "skills/coding-agent-sessions/scripts/cli.ts",
+        "skills/coding-agent-sessions/scripts/sdk.ts",
         "skills/github/scripts/cli.ts",
         "skills/github/scripts/sdk.ts",
         "skills/programming/scripts/{python,rust,go}/new-*.ts",
