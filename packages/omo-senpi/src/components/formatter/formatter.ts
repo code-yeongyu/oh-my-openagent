@@ -84,7 +84,8 @@ export interface FormatterStepOptions {
 export function createFormatterStep(options: FormatterStepOptions = {}) {
   const missingNotices = new Set<string>()
   const daemonFormat = options.daemonFormat ?? ((filePath) => callPackagedDaemonTool("format", { filePath }))
-  const resolveBunFormat = options.resolveBunFormat ?? ((cwd) => resolveBunProjectCommand("format", cwd, { homeDir: userHomeDir() }))
+  const resolveBunFormat =
+    options.resolveBunFormat ?? ((cwd) => resolveBunProjectCommand("format", cwd, { homeDir: userHomeDir() }))
   return async function formatMutation(event: PostMutationEvent, cwd: string, sessionId = "anonymous") {
     if (event.toolName === undefined || !MUTATION_TOOL_NAMES.has(event.toolName) || event.input === undefined)
       return { content: undefined, error: undefined }

@@ -15,6 +15,7 @@ describe("launcher userHomeDir twin", () => {
   ]
 
   test("#given each environment and platform #when both resolvers run #then they return the same home", () => {
-    for (const [env, platform] of cases) expect(launcherUserHomeDir(env, platform)).toBe(sharedUserHomeDir(env, platform))
+    for (const [env, platform] of cases)
+      expect(launcherUserHomeDir(env, platform)).toBe(sharedUserHomeDir(env, platform))
   })
 })

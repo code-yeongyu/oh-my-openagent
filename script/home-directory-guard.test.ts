@@ -85,7 +85,11 @@ function directHomedirUses(file: string, source: string): number[] {
   const visit = (value: unknown): void => {
     if (Array.isArray(value)) return value.forEach(visit)
     if (!isNode(value)) return
-    if (value.type === "ImportDeclaration" && isNode(value["source"]) && OS_MODULES.has(String(value["source"]["value"]))) {
+    if (
+      value.type === "ImportDeclaration" &&
+      isNode(value["source"]) &&
+      OS_MODULES.has(String(value["source"]["value"]))
+    ) {
       for (const specifier of Array.isArray(value["specifiers"]) ? value["specifiers"] : []) {
         if (!isNode(specifier)) continue
         if (specifier.type === "ImportSpecifier" && propertyName(specifier["imported"]) === "homedir")
@@ -126,7 +130,11 @@ function directUsesByFile(): Map<string, string[]> {
     const source = readFileSync(resolve(ROOT, file), "utf8")
     if (!source.includes("homedir")) continue
     const uses = directHomedirUses(file, source)
-    if (uses.length > 0) found.set(file, uses.map((offset) => `${file}:${lineOf(source, offset)}`))
+    if (uses.length > 0)
+      found.set(
+        file,
+        uses.map((offset) => `${file}:${lineOf(source, offset)}`),
+      )
   }
   return found
 }
@@ -163,7 +171,9 @@ describe("home directory guard (#15526)", () => {
 
   test("#given the allowlist #when scanned #then every entry still covers a direct use", () => {
     const files = [...directUsesByFile().keys()]
-    const stale = ALLOWED.filter(({ prefix }) => !files.some((file) => file.startsWith(prefix))).map(({ prefix }) => prefix)
+    const stale = ALLOWED.filter(({ prefix }) => !files.some((file) => file.startsWith(prefix))).map(
+      ({ prefix }) => prefix,
+    )
     expect(stale).toEqual([])
   })
 })

@@ -216,7 +216,8 @@ export async function handlePostEditDiagnosticsToolResult(
     reportToolHookStatus(ctx, "(OmO) Checking LSP Diagnostics")
   }
   const agentDirs = [resolveSessionAgentDir(ctx) ?? resolveAgentHome({ env: process.env })]
-  const locateFile = (filePath: string) => classifyPostEditFileLocation(filePath, { cwd, agentDirs, homeDirs: [userHomeDir()] })
+  const locateFile = (filePath: string) =>
+    classifyPostEditFileLocation(filePath, { cwd, agentDirs, homeDirs: [userHomeDir()] })
   const result = await appendPostEditDiagnostics(
     event,
     runDiagnostics,
