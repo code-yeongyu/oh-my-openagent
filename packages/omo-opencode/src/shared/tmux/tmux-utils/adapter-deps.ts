@@ -1,8 +1,5 @@
 import type {
   ActivateTmuxPaneDeps,
-  EnforceMainPaneWidthDeps,
-  GetPaneDimensionsDeps,
-  KillTmuxSessionDeps,
   ReplaceTmuxPaneDeps,
   SpawnTmuxPaneDeps,
   SpawnTmuxSessionDeps,
@@ -33,16 +30,4 @@ export function withSessionSpawnDeps(deps?: Partial<SpawnTmuxSessionDeps>): Part
 
 export function paneActivateDeps(): ActivateTmuxPaneDeps {
   return { log, runTmuxCommand, isInsideTmux: isTmuxPaneCompatible, getTmuxPath }
-}
-
-export function paneDimensionsDeps(): GetPaneDimensionsDeps {
-  return { getTmuxPath, runTmuxCommand }
-}
-
-export function mainPaneWidthDeps(): EnforceMainPaneWidthDeps {
-  return { log, getTmuxPath, runTmuxCommand }
-}
-
-export function sessionKillDeps(): KillTmuxSessionDeps {
-  return { log, runTmuxCommand, isInsideTmux, getTmuxPath }
 }

@@ -40,12 +40,12 @@ export function memoryToolProvenance(input: MemoryToolProvenanceInput): Injected
 }
 
 /** The live branch only: an abandoned branch's user messages are not what the user said here. */
-export function activeBranchEntries(eventCtx: unknown): readonly unknown[] | undefined {
+export async function activeBranchEntries(eventCtx: unknown): Promise<readonly unknown[] | undefined> {
   if (!isRecord(eventCtx) || !isRecord(eventCtx.sessionManager)) return undefined
   const manager = eventCtx.sessionManager
   const getBranch = manager.getBranch
   if (typeof getBranch !== "function") return undefined
-  const branch: unknown = Reflect.apply(getBranch, manager, [])
+  const branch: unknown = await Reflect.apply(getBranch, manager, [])
   return Array.isArray(branch) ? branch : undefined
 }
 

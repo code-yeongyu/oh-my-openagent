@@ -210,6 +210,24 @@ describe("runSenpiInstaller", () => {
     expect(await backupFiles(agentDir)).toHaveLength(0)
   })
 
+  // Security review 6075906719 L3: the manifest's import map resolves the SDK root's runtime files; without it bun would
+  // resolve their specifiers through a manifest above the package.
+  test("#given a packed plugin missing its own manifest #when installing #then artifact validation fails before settings change", async () => {
+    // given
+    const agentDir = await makeAgentDir()
+    const pluginPath = await makePluginFixture()
+    await rm(join(pluginPath, "package.json"))
+    await mkdir(agentDir, { recursive: true })
+    await writeFile(join(agentDir, "settings.json"), JSON.stringify({ packages: ["keep-me"] }), "utf8")
+
+    // when
+    const install = runSenpiInstaller({ env: { SENPI_CODING_AGENT_DIR: agentDir }, repoRoot, pluginPath })
+
+    // then
+    await expect(install).rejects.toThrow("missing required runtime artifacts")
+    expect(await readSettings(agentDir)).toEqual({ packages: ["keep-me"] })
+  })
+
   test("#given a packed plugin missing the dream persona #when installing #then artifact validation fails before settings change", async () => {
     // given
     const agentDir = await makeAgentDir()
@@ -261,16 +279,19 @@ describe("runSenpiInstaller", () => {
     expect(await backupFiles(agentDir)).toHaveLength(0)
   })
 
-  test("#given packed plugin missing the lazy task runtime #when installing #then settings stay unchanged", async () => {
-    const agentDir = await makeAgentDir()
-    const pluginPath = await makePluginFixture()
-    await rm(join(pluginPath, "extensions", "omo-task.js"))
+  test.each(["omo-task.js", "omo-memory-sync-rpc.js"])(
+    "#given packed plugin missing %s #when installing #then settings stay unchanged",
+    async (artifact) => {
+      const agentDir = await makeAgentDir()
+      const pluginPath = await makePluginFixture()
+      await rm(join(pluginPath, "extensions", artifact))
 
-    const install = runSenpiInstaller({ env: { SENPI_CODING_AGENT_DIR: agentDir }, repoRoot, pluginPath })
+      const install = runSenpiInstaller({ env: { SENPI_CODING_AGENT_DIR: agentDir }, repoRoot, pluginPath })
 
-    await expect(install).rejects.toThrow("missing required runtime artifacts")
-    await expect(readFile(join(agentDir, "settings.json"), "utf8")).rejects.toThrow()
-  })
+      await expect(install).rejects.toThrow("missing required runtime artifacts")
+      await expect(readFile(join(agentDir, "settings.json"), "utf8")).rejects.toThrow()
+    },
+  )
 
   // Regression: beta.40 shipped without plugin/skills-conditional, so the bundled x-search component
   // advertised a nonexistent skill path and senpi warned "skill path does not exist" at startup.
