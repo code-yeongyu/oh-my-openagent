@@ -30,8 +30,13 @@ const portOf = (stateDir: string): number | undefined => {
 
 const LOOPBACK: ReadonlySet<unknown> = new Set([undefined, "127.0.0.1", "localhost", "::1"])
 
+// A Windows named pipe (\\.\pipe\name, also written //./pipe/name) is not a filesystem path: realpath throws on it,
+// and it can never sit under the state dir, so it is already canonical and compares literally (#15547).
+const WINDOWS_PIPE = /^[\\/]{2}[.?][\\/]pipe[\\/]/i
+
 // The real path when it exists (the socket, else its directory), so a symlinked route to the state dir compares equal.
 const canonical = (path: string): string => {
+  if (WINDOWS_PIPE.test(path)) return path
   const absolute = resolve(path)
   if (existsSync(absolute)) {
     const entry = lstatSync(absolute)
