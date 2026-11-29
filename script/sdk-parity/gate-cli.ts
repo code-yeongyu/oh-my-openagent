@@ -1,3 +1,4 @@
+import { stopAtWrongHead } from "./head-check"
 import { execFileSync } from "node:child_process"
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -16,7 +17,7 @@ import type { Outcome } from "./scenario-run"
 import { offenderGrowth } from "../remote-import-guard-adapter"
 import { ADAPTER_OFFENDERS } from "../remote-import-guard-rules"
 import { conformanceProblems } from "./conformance"
-import { P0_CONTEXT, runEffectScenarios } from "./conformance-run"
+import { loadScenarioRuns, PORT_CONTEXT, runEffectScenarios } from "./conformance-run"
 import { SCENARIOS } from "./scenarios"
 import { loadBaseScenarioTable } from "./declared-change"
 import { GOLDENS_PATH, readBaseInputs } from "./base-inputs"
@@ -52,20 +53,43 @@ function runSide(tree: string): { outcomes: Record<string, Outcome>; tools: Disc
 }
 
 const started = Date.now()
-// In CI the check runs at the pull request's own head (review 6061267823 H4), never at a synthetic merge commit: the
-// digest a reviewer copies is bound to the head this compares, so a checkout of any other commit stops here.
-const expectedHead = arg("--expect-head")
-if (expectedHead !== undefined && git("rev-parse", "HEAD").trim() !== expectedHead) {
-  process.stderr.write(
-    `sdk-parity gate: checked out ${git("rev-parse", "HEAD").trim()}, not the pull request head ${expectedHead}; check out the head itself\n`,
-  )
-  process.exit(1)
-}
+stopAtWrongHead(git("rev-parse", "HEAD").trim(), arg("--expect-head"), {
+  write: (text) => process.stderr.write(text),
+  exit: (code) => process.exit(code),
+})
 const mergeBase = git("merge-base", arg("--base") ?? "origin/dev", "HEAD").trim()
-const scratch = mkdtempSync(join(tmpdir(), "sdk-parity-base-"))
+// A run stopped by a signal skips the finally below, which left the base worktree and its scratch directory behind; the
+// handler removes them and exits with the signal's code.
+// Idempotent: the signal handler and the finally may both run. prune clears a worktree record left half-created.
+// The cleanup is installed before anything is created, so a failure or a signal at any step leaves nothing behind. A
+// signal sent to the gate's pid alone is handled only after the synchronous child it is waiting on returns.
+let scratch: string | undefined
+let removed = false
+const removeBaseTree = (): void => {
+  if (removed) return
+  removed = true
+  if (scratch === undefined) return
+  try {
+    git("worktree", "remove", "--force", join(scratch, "tree"))
+  } catch {
+    // Not a worktree any more (already removed, or never fully added); prune below clears its record.
+  }
+  git("worktree", "prune")
+  rmSync(scratch, { recursive: true, force: true })
+}
+for (const [signal, code] of [
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+  ["SIGHUP", 129],
+] as const)
+  process.once(signal, () => {
+    removeBaseTree()
+    process.exit(code)
+  })
+scratch = mkdtempSync(join(tmpdir(), "sdk-parity-base-"))
 const baseTree = join(scratch, "tree")
-git("worktree", "add", "--detach", baseTree, mergeBase)
 try {
+  git("worktree", "add", "--detach", baseTree, mergeBase)
   const lockMoved = git("diff", "--name-only", mergeBase, "HEAD", "--", "bun.lock").trim() !== ""
   if (lockMoved)
     execFileSync(process.execPath, ["install", "--frozen-lockfile", "--ignore-scripts"], {
@@ -141,10 +165,10 @@ try {
   })
   // The checks that read the merge base's tree run here, in the dedicated job that fetches it, and nowhere else: the
   // ordinary test shards have a shallow checkout without the base ref (design 7.4; train review of 6871a012b9).
-  const evidence = await runEffectScenarios(rows)
+  const evidence = await runEffectScenarios(rows, await loadScenarioRuns())
   const recorded = baseInputs.offendersText
   const baseFailures = [
-    ...conformanceProblems(rows, new Set(unresolved.entries.map((entry) => entry.id)), evidence, P0_CONTEXT),
+    ...conformanceProblems(rows, new Set(unresolved.entries.map((entry) => entry.id)), evidence, PORT_CONTEXT),
     ...offenderGrowth(recorded === undefined ? undefined : JSON.parse(recorded), ADAPTER_OFFENDERS),
   ]
   const baselineFailures = baselineProblems({
@@ -153,7 +177,7 @@ try {
     pinText: readFileSync(join(REPO_ROOT, PIN_PATH), "utf8"),
     unresolved,
     evidence,
-    context: P0_CONTEXT,
+    context: PORT_CONTEXT,
     atBase: {
       originalText: baseInputs.originalText,
       pinText: baseInputs.pinText,
@@ -173,6 +197,5 @@ try {
   if (summary !== undefined) appendFileSync(summary, text)
   process.exitCode = failures.length > 0 ? 1 : 0
 } finally {
-  git("worktree", "remove", "--force", baseTree)
-  rmSync(scratch, { recursive: true, force: true })
+  removeBaseTree()
 }

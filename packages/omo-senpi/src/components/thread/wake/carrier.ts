@@ -1,5 +1,3 @@
-import { statSync } from "node:fs"
-
 import { WAKE_LEASE_MS } from "../gateway/constants"
 import type { IntakeAdmission } from "../gateway/intake-admission"
 import type { GatewayStore } from "../gateway/store"
@@ -8,7 +6,7 @@ import type { CarrierHostConnection } from "./carrier-connection"
 import { settleClosedIntake } from "./closed-intake"
 import { readEngineState, type EngineView } from "./engine-state"
 import { WAKE_MEMORY_FLOOR_BYTES } from "./memory-headroom"
-import { waitBlocksDelivery } from "../gateway/session-wait-types"
+import { heldSinceLastProbe, sessionFileSize as fileSize } from "./held-session"
 import { resolveWakeTarget, type WakeSessionKind } from "./session-target"
 import { ledgerDevice } from "../delivery-ledger"
 
@@ -124,14 +122,6 @@ function dataOf(frame: RpcObject): Record<string, unknown> {
 function busyList(frame: RpcObject): readonly string[] {
   const busy = (frame.errorData as { readonly busy?: unknown } | undefined)?.busy
   return Array.isArray(busy) ? busy.map(String) : []
-}
-
-function fileSize(path: string): number {
-  try {
-    return statSync(path).size
-  } catch {
-    return -1
-  }
 }
 
 /**
@@ -362,8 +352,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
     if (target.kind === "gone" || target.kind === "ambiguous") return target
     if (target.session_kind !== "interactive") return { kind: "not_wakeable", session_kind: target.session_kind }
     const wait = await store.sessionWait.read({ durable_id: durableId })
-    if (wait?.wait === "held" && waitBlocksDelivery(wait) && wait.file_size === fileSize(target.session_path))
-      return { kind: "held" }
+    if (heldSinceLastProbe(wait, target.session_path)) return { kind: "held" }
     const allowance = await openAllowance(durableId, target)
     if (allowance !== "open") {
       if (allowance === "nothing_queued") {
