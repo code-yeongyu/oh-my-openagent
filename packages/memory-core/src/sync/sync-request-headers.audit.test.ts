@@ -82,7 +82,9 @@ test("no sync or account client builds an authorization header except through sy
     for await (const file of new Bun.Glob(scope).scan({ cwd: REPO })) files.add(posixPath(file))
   // Any other source file that names a floored route is a sync client too, wherever it lives. One native
   // `git grep` over the tracked tree finds them; reading every source file in-process took >20 s on a loaded runner.
-  const named = Bun.spawnSync(["git", "grep", "-l", "-F", FLOORED_ROUTE_PREFIX, "--", "packages/*/src/**/*.ts"], { cwd: REPO })
+  const named = Bun.spawnSync(["git", "grep", "-l", "-F", FLOORED_ROUTE_PREFIX, "--", "packages/*/src/**/*.ts"], {
+    cwd: REPO,
+  })
   if (named.exitCode !== 0 && named.exitCode !== 1) throw new Error(`git grep failed: ${named.stderr.toString()}`)
   for (const file of named.stdout.toString().split("\n")) if (file !== "") files.add(posixPath(file))
 
