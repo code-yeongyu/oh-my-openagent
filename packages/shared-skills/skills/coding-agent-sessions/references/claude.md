@@ -29,4 +29,6 @@ projects/<encoded-cwd>/<session-id>/
 
 Subagent JSONL lines look like main-session lines but carry `isSidechain: true`, `agentId`, `promptId`, and `sessionId` pointing at the PARENT session — never treat a subagent file's `sessionId` as its own identity; use the `agentId` (also in the filename) and take the parent from the directory path. The first line's user message is the delegated task prompt; `agent-*.meta.json` gives the human-readable `description` and `agentType`.
 
-The finder models these as `platform: claude` sessions with `id = <agentId>`, `parent_id = <session-id>`, `agent = agentType`. `get <main-session-id>` lists them under `subagents`; `get <agentId>` returns the child transcript events. Older Claude Code versions inlined sidechains in the main JSONL (`isSidechain: true` lines) instead of separate files.
+These are `platform: claude` rows with `id = <agentId>`, `parent_id = <session-id>`, `agent = agentType`. `sessions.get` on the main session lists them under `subagents`; on an `agentId` it returns the child transcript events. Older Claude Code versions inlined sidechains in the main JSONL (`isSidechain: true` lines) instead of separate files.
+
+Sessions run through the Claude Agent SDK or `claude -p` (including omo-harness `claude` children) are ordinary project files here; their lines carry `entrypoint` (`sdk-ts`, `sdk-cli`).

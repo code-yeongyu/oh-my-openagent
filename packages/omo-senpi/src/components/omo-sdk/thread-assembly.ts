@@ -5,7 +5,7 @@ import type { OmoPrincipal, OmoSdkRoot } from "./contract"
 import type { OmoSdkOptions } from "./options"
 import { assembleRoot } from "./root/assemble"
 import { boundaryRefusals } from "./root/authority"
-import type { ThreadsRuntime } from "./root/thread-runtime-file"
+import type { RuntimeFileLoaders } from "./root/runtime-file"
 import { threadsNamespace } from "./root/threads"
 import { processAccountId } from "../process-account"
 import { rootPrincipal } from "./root-principal"
@@ -19,7 +19,7 @@ export function threadsServing(
   cwd: string,
   principal: OmoPrincipal,
   checkModuleUrl = true,
-  loadThreadsRuntime?: () => Promise<ThreadsRuntime>,
+  { loadThreadsRuntime }: RuntimeFileLoaders = {},
 ) {
   const ports = options.ports ?? {}
   return threadsNamespace({

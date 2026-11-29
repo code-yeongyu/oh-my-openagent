@@ -18,7 +18,8 @@ function createWorld(options: { readonly boxes?: number; readonly parts?: number
     posted: [] as DesiredStatus[],
     idled: [] as string[],
     stopped: [] as string[],
-    faults: { start: 0, post: 0, poll: 0 },
+    faults: { start: 0, post: 0, poll: 0, publish: 0 },
+    fleetRunning: 0,
     logs: [] as string[],
   }
   const result = (failedSteps: readonly string[] = []): PartResult => ({ failedSteps, stepCount: 10, summary: "steps" })
@@ -71,17 +72,27 @@ function createWorld(options: { readonly boxes?: number; readonly parts?: number
         world.posted.push(status)
       },
     },
-    logs: { publish: async (head) => `https://gist.example/${head.slice(0, 6)}` },
+    logs: {
+      async publish(head) {
+        if (world.faults.publish > 0) {
+          world.faults.publish -= 1
+          throw new Error("injected publish failure")
+        }
+        return `https://gist.example/${head.slice(0, 6)}`
+      },
+    },
     store: {
       load: async () => world.stored,
       save: async (state) => {
         world.stored = state
       },
     },
+    fleet: { runningBoxes: async () => world.fleetRunning },
     log: (line) => world.logs.push(line),
   }
   const boxNames = Array.from({ length: options.boxes ?? 4 }, (_, index) => `box-${index + 1}`)
-  const start = () => createWatcher(ports, { boxNames, parts, runTimeoutMs: 60_000 })
+  const start = () =>
+    createWatcher(ports, { boxNames, parts, runTimeoutMs: 60_000, busyFleetRunning: 90, busyFleetBoxes: parts })
   const finish = (head: string, part = 1, failed: readonly string[] = []) =>
     world.runs.set(`${head}#${part}`, { progress: "done", result: result(failed) })
   const last = (head: string) => world.posted.filter((status) => status.sha === head).at(-1)
@@ -162,7 +173,7 @@ describe("dev post-merge watcher", () => {
 
   test("#given injected start, poll and status faults #when ticking on #then every head is retried until it reports", async () => {
     const { world, start, finish, last } = createWorld()
-    world.faults = { start: 1, post: 2, poll: 1 }
+    world.faults = { start: 1, post: 2, poll: 1, publish: 0 }
     const watcher = start()
     await watcher.tick()
     expect(world.stored.queue).toEqual([{ sha: sha(1), part: 1 }])
@@ -208,5 +219,36 @@ describe("dev post-merge watcher", () => {
     finish(sha(99), 1, ["deliberate red"])
     await watcher.tick()
     expect(last(sha(99))).toMatchObject({ state: "failure", description: "1/10 failed: deliberate red" })
+  })
+
+  test("#given publishing the summary keeps failing for a whole tick #when a later tick runs #then the head still settles and reports", async () => {
+    const { world, start, finish, last } = createWorld()
+    const watcher = start()
+    await watcher.tick()
+    world.faults.publish = 2
+    finish(sha(1))
+    await watcher.tick()
+    expect(last(sha(1))?.state).toBe("pending")
+    expect(world.runs.size).toBe(1)
+    await watcher.tick()
+    expect(last(sha(1))).toMatchObject({ state: "success", targetUrl: `https://gist.example/${sha(1).slice(0, 6)}` })
+  })
+
+  // r3 LEAD ruling for the account's 100-running cap: at 90+ fleet boxes the watcher runs only `busyFleetBoxes`.
+  test("#given a busy fleet #when parts are queued #then only the reduced box count runs, and full capacity returns once it eases", async () => {
+    const { world, start } = createWorld({ boxes: 4, parts: 1 })
+    world.requests = [sha(2), sha(3), sha(4)]
+    world.fleetRunning = 95
+    const watcher = start()
+    await watcher.tick()
+    expect((await watcher.state()).running.map((run) => run.box)).toEqual(["box-1"])
+    expect((await watcher.state()).queue).toHaveLength(3)
+    world.fleetRunning = 40
+    await watcher.tick()
+    expect((await watcher.state()).running.map((run) => run.box)).toEqual(["box-1", "box-2", "box-3", "box-4"])
+    expect(world.logs.filter((line) => line.startsWith("fleet runs"))).toEqual([
+      "fleet runs 95 boxes: capacity 1 box(es) (threshold 90)",
+      "fleet runs 40 boxes: capacity 4 box(es) (threshold 90)",
+    ])
   })
 })
