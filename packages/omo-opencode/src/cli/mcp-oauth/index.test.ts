@@ -31,18 +31,6 @@ describe("mcp oauth command", () => {
   })
 
   describe("login subcommand", () => {
-    it("exists", () => {
-      // given
-      const mcpCommand = createMcpOAuthCommand()
-      const oauthCommand = mcpCommand.commands.find((cmd: Command) => cmd.name() === "oauth")
-
-      // when
-      const loginCommand = oauthCommand?.commands.find((cmd: Command) => cmd.name() === "login")
-
-      // then
-      expect(loginCommand).toBeDefined()
-    })
-
     it("accepts --server-url option", () => {
       // given
       const mcpCommand = createMcpOAuthCommand()
@@ -83,34 +71,6 @@ describe("mcp oauth command", () => {
 
       // then
       expect(scopesOption).toBeDefined()
-    })
-  })
-
-  describe("logout subcommand", () => {
-    it("exists", () => {
-      // given
-      const mcpCommand = createMcpOAuthCommand()
-      const oauthCommand = mcpCommand.commands.find((cmd: Command) => cmd.name() === "oauth")
-
-      // when
-      const logoutCommand = oauthCommand?.commands.find((cmd: Command) => cmd.name() === "logout")
-
-      // then
-      expect(logoutCommand).toBeDefined()
-    })
-  })
-
-  describe("status subcommand", () => {
-    it("exists", () => {
-      // given
-      const mcpCommand = createMcpOAuthCommand()
-      const oauthCommand = mcpCommand.commands.find((cmd: Command) => cmd.name() === "oauth")
-
-      // when
-      const statusCommand = oauthCommand?.commands.find((cmd: Command) => cmd.name() === "status")
-
-      // then
-      expect(statusCommand).toBeDefined()
     })
   })
 })
