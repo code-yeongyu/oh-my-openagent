@@ -3,6 +3,18 @@ import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+// The packed consumer's own senpi copy, through the subpath it exports publicly: a bundle-only package has no
+// per-file dist modules to reach into.
+function publicExport(senpiRoot, subpath) {
+	const manifest = JSON.parse(readFileSync(join(senpiRoot, "package.json"), "utf8"));
+	const entry = manifest.exports?.[subpath];
+	const target = typeof entry === "string" ? entry : entry?.import;
+	if (typeof target !== "string") {
+		throw new Error(`senpi at ${senpiRoot} exports no ${subpath}`);
+	}
+	return target;
+}
+
 const VALID_ENTRY = {
 	enabled: true,
 	trustedHash: "sha256:packed-consumer",
@@ -36,9 +48,7 @@ function pauseAtBoundary(message, barrierPath) {
 
 async function loadStorage(senpiRoot, agentDir, cwd) {
 	const { FileHookStateStorage } = await import(
-		pathToFileURL(
-			join(senpiRoot, "dist/core/extensions/builtin/hooks/trust-storage.js"),
-		).href
+		pathToFileURL(join(senpiRoot, publicExport(senpiRoot, "./hook-state"))).href
 	);
 	return new FileHookStateStorage({ agentDir, cwd });
 }
