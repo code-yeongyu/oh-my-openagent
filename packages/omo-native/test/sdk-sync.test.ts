@@ -151,33 +151,38 @@ describe("the sync calls' wait options", () => {
     expect(answer).toMatchObject({ kind: "error", error: { code: "timeout" } })
   })
 
-  test("#given the service's switch call is in flight #when the caller's signal fires #then the call answers cancelled, the abort reaches the request and no off mark is written", async () => {
+  test("#given the service's switch request has started #when the caller's signal fires #then the call answers the service's real outcome and the off mark follows", async () => {
     const controller = new AbortController()
-    let requestSignal: AbortSignal | undefined
-    const asked = Promise.withResolvers<void>()
+    let requestSignal: AbortSignal | undefined = new AbortController().signal
     const ctx = await context(
       { disabled: [] },
       {
-        disable: (_id, operation) => {
+        disable: async (_id, operation) => {
           requestSignal = operation?.signal
-          asked.resolve()
-          return new Promise((_resolve, reject) =>
-            operation?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), {
-              once: true,
-            }),
-          )
+          controller.abort()
+          return { ok: true }
         },
       },
     )
-    const answering = rootOver({ context: async () => ctx, engineStatus: engine }).sync.disable(
+    const answer = await rootOver({ context: async () => ctx, engineStatus: engine }).sync.disable(
       {},
       { signal: controller.signal },
     )
-    await asked.promise
-    controller.abort()
-    expect(await answering).toMatchObject({ kind: "error", error: { code: "cancelled" } })
-    expect(requestSignal?.aborted).toBe(true)
-    await expect(readdir(`${ctx.pinDir}/sync-off`)).rejects.toThrow()
+    expect(answer).toEqual({ kind: "ok", value: { enabled: false } })
+    expect(requestSignal).toBeUndefined()
+    expect(await readdir(`${ctx.pinDir}/sync-off`)).toEqual([trustAnchorKey("acct")])
+  })
+
+  test("#given the sync context is still being built #when the deadline passes #then sync.disable answers timeout and the service is never asked", async () => {
+    const calls: Calls = { disabled: [] }
+    const built = Promise.withResolvers<SyncContext>()
+    const answer = await rootOver({ context: () => built.promise, engineStatus: engine }).sync.disable(
+      {},
+      { deadline_ms: 5 },
+    )
+    built.resolve(await context(calls))
+    expect(answer).toMatchObject({ kind: "error", error: { code: "timeout" } })
+    expect(calls.disabled).toEqual([])
   })
 })
 

@@ -57,7 +57,7 @@ function failure(error: unknown, signal: AbortSignal | undefined): OmoFailure {
 }
 
 // The answer, or the caller's signal or deadline first: a read raced on its answer keeps running until it settles and
-// its late result is dropped; a write reaches the service only through the operation's own signal (disable below).
+// its late result is dropped.
 async function answered<T>(
   signal: AbortSignal | undefined,
   run: () => Promise<Answer<T>>,
@@ -81,11 +81,15 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
         ok(await collectSyncStatus(await ports.context(), ports.engineStatus)),
       )
     },
-    disable: (_input, options) => {
+    disable: async (_input, options) => {
       const signal = waitSignal(options)
-      return answered(signal, async () => {
-        const context = await ports.context()
-        const outcome = await disableSync({ ...context, ...(signal === undefined ? {} : { signal }) })
+      // Only building the context, a read, is raced; once the service's switch request starts, the call runs to its real
+      // outcome, so a late signal or deadline never answers cancelled for a device the service has already turned off.
+      const context = await answered(signal, async () => ok(await ports.context()))
+      if (context.kind === "error") return context
+      if (signal?.aborted === true) return stopped(signal)
+      try {
+        const outcome = await disableSync(context.value)
         if (outcome.kind === "refused")
           return fail(
             "service_refused",
@@ -93,7 +97,9 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
             { code: outcome.code },
           )
         return ok({ enabled: false as const })
-      })
+      } catch (error) {
+        return failure(error, undefined)
+      }
     },
   }
 }
