@@ -26,14 +26,17 @@ export const SDK_RUNTIME_FILES = [
     // 794,292 at the merge of dev 87a2bb899b: +14 B base-brought, all of it one input, omo-config-core schema/task.ts
     // (#15558's "intent" prewarm value; the same +14 B moved dev's single-file pin 918,528 -> 918,542); P1c's own inputs
     // are unchanged (per-input metafile diff); threads.js unchanged at 277,474. Ruling (a).
-    // 795,710 with the retired state (#15211, #15216) on P1c afbbebc8b3: +1,418 B, the SDK gate owner's ruling (a) for the
+    // 795,325 at the merge of dev 99832df216: +1,033 B base-brought, all #15571's Windows SID principal (per input,
+    // unminified: process-account.ts +1,312, contract/principal.ts +183, root-principal.ts +87, thread-assembly.ts +6,
+    // remote/sessions.ts -18); #15494 adds 0 B to the root; P1c's own inputs and threads.js (277,474) unchanged. Ruling (a).
+    // 795,710 with the retired state (#15211, #15216) on P1c 890b7e61a8: +1,418 B, the SDK gate owner's ruling (a) for the
     // registered code and the relay refusal the root holds eagerly; the close body and the mark store load with threads.js.
     // Per input, before the final minify pass (+1,682 B): relay transport 966 B (retired-failure.ts 811, the target_retired
     // refusal it answers; remote/relay-transport.ts 155); code table and contract 716 B (contracts/params.ts 342,
     // thread_close's role and successor; omo-sdk/contract/codes.ts 188; gateway/result.ts 148; remote/receipt.ts 21;
     // errors.ts 17). Cold import (bun, one core, min of 15): 104.8 ms against the base's 104.5 ms. omo#15576 asks whether
     // the relay transport's static reach belongs here at all.
-    ceiling: 795_710,
+    ceiling: 796_743,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },

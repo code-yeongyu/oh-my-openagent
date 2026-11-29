@@ -12,7 +12,14 @@ const identity = createMemoryIdentityContext({
   binding: { identity: "agent", repoPathHash: "hash", boundAt: 0 },
 })
 
-const host = { sessionManager: { getSessionId: () => "session-13074", getBranch: () => [], getEntries: () => [] } }
+const host = {
+  sessionManager: {
+    getSessionId: () => "session-13074",
+    getBranch: async () => [],
+    getEntryCount: () => [].length,
+    getEntries: async () => [],
+  },
+}
 const readResult = { toolName: "read", toolCallId: "call-1", content: [{ type: "text", text: "data" }] }
 
 function hookOptions(
@@ -21,7 +28,12 @@ function hookOptions(
 ): KibitzerHooksOptions {
   return {
     env: {},
-    sink: { onPrompt: () => {}, onToolCall: () => {}, onToolResult: () => {}, onSettled: () => {} },
+    sink: {
+      onPrompt: async () => {},
+      onToolCall: async () => {},
+      onToolResult: async () => {},
+      onSettled: async () => {},
+    },
     delivery: {
       onToolResult,
       markRunning: () => {},

@@ -1002,6 +1002,7 @@
     "packages/omo-senpi/src/components/omo-sdk/runtime-stamp.ts",
     "packages/omo-senpi/src/components/omo-sdk/thread-assembly.ts",
     "packages/omo-senpi/src/components/omo-sdk/unexpected-port.ts",
+    "packages/omo-senpi/src/components/process-account.ts",
     "packages/omo-senpi/src/components/remote/aliases.ts",
     "packages/omo-senpi/src/components/remote/attach.ts",
     "packages/omo-senpi/src/components/remote/client-message-id.ts",
