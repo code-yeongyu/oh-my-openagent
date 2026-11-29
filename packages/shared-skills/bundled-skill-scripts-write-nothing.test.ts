@@ -203,7 +203,18 @@ describe("bundled skill scripts", () => {
 
     // when
     const child = Bun.spawn(
-      [process.execPath, "scripts/cli.ts", "sessions", "search", "--query", "needle-11373", "--source", "claude", "--limit", "5"],
+      [
+        process.execPath,
+        "scripts/cli.ts",
+        "sessions",
+        "search",
+        "--query",
+        "needle-11373",
+        "--source",
+        "claude",
+        "--limit",
+        "5",
+      ],
       {
         cwd: join(shippedRoot, "coding-agent-sessions"),
         env,
