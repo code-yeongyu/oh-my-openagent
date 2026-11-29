@@ -224,7 +224,12 @@ describe("shipped SDK runtimes inline a pinned set of packages", () => {
 // root/authority.ts, root/pending-cells.ts; ruling (a)).
 // omo train 2026-11-29 train 2: 918,528 B measured on the train tree (P1b + car 2 + the other train-2 cars, regenerated);
 // +33 B over car 2's 918,495 from the combined tree, raised by the measured bytes only.
-const OMO_SDK_RUNTIME_BYTES = 918_528
+// 918,704 with C1b (#14984) merged onto dev fa4727c923 (918,528 B): +176 B, all eager root code, per input (metafile
+// bytesInOutput): omo-sdk/assembly.ts +62, root/shipped.ts +66, config/index.ts +66 (config.status's injected file-system
+// port, threaded through the root's assembly), contract/codes.ts +14 (internal_error names the diagnostics namespace).
+// The diagnostics core itself stays outside the root (loaded through its loader). Cold import, bun, min of 15 on one
+// core at load ~28: base 91.31/104.54 ms, head 95.03/110.18 ms, under omo#15190's 122 ms bar.
+const OMO_SDK_RUNTIME_BYTES = 918_704
 const DEFERRED = ["omo-sdk/contract/calls.ts", "components/thread/contracts/", "components/thread/sdk-core/index.ts"]
 
 // What ships and runs at import (design lane ruling of record): the built runtime's inputs that keep bytes in its output,

@@ -92,7 +92,7 @@ describe("diagnostics.run through the SDK root against omo doctor", () => {
 
   test("#given an installed engine whose host CLI reports a running daemon and neither caller passes an engine #when the root answers run and the command prints its report #then both carry the daemon and host findings from that CLI", async () => {
     const install = createInstall(roots)
-    const engineCli = join(install.packageRoot, "node_modules", "@code-yeongyu", "senpi", "dist", "cli.js")
+    const engineCli = join(install.packageRoot, "node_modules", "@code-yeongyu", "senpi", "dist", "bundle", "cli.js")
     writeFileSync(engineCli, `process.stdout.write(${JSON.stringify(`${HOSTS}\n`)})\n`)
     copyFileSync(
       join(import.meta.dir, "..", "diagnostics-loader.ts"),

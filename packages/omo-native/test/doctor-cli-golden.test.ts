@@ -34,15 +34,13 @@ function omo(install: Install, args: string[]) {
 }
 
 describe("omo doctor golden (npm launcher, child process)", () => {
-  test("#given an install without staged runtimes #when doctor runs #then the report, the preparation warnings and exit code 0 are exactly today's", () => {
-    const unprepared =
-      "omo: could not prepare the installed engine (omo-ai: rpc_patch_target_missing: dist/modes/rpc/rpc-mode.js); reinstall with: npm i -g omo-ai@beta"
+  test("#given an install without staged runtimes #when doctor runs #then the report and exit code 0 are exactly today's, with no preparation warning (senpi#7658 ships the RPC guard)", () => {
     expect(omo(createInstall(roots), [])).toEqual({
       stdout: [
         "PASS plugin manifest: plugin/package.json",
         "PASS extension: plugin/extensions/omo.js",
         "PASS lsp-daemon runtime: plugin/runtime/lsp-daemon/dist/cli.js",
-        "PASS senpi CLI: <ROOT>/app/node_modules/@code-yeongyu/senpi/dist/cli.js",
+        "PASS senpi CLI: <ROOT>/app/node_modules/@code-yeongyu/senpi/dist/bundle/cli.js",
         "PASS senpi version 2026.8.9",
         "INFO omo · Edition: Native · Installed: 1.2.3-test.0 (engine: senpi 2026.8.9) · Latest: could not check",
         "INFO Update: npm i -g omo-ai@beta",
@@ -58,7 +56,7 @@ describe("omo doctor golden (npm launcher, child process)", () => {
         "INFO Hosts: engine too old to enumerate",
         "WARN computer use: diagnostics unavailable: <runtime message>",
       ].join("\n"),
-      stderr: [unprepared, unprepared].join("\n"),
+      stderr: "",
       exitCode: 0,
     })
   })

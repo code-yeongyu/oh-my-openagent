@@ -49,12 +49,12 @@ export function createInstall(
       name: "@code-yeongyu/senpi",
       version: options.engineVersion ?? PINNED_ENGINE,
       type: "module",
-      exports: { ".": "./dist/index.js" },
+      exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
     }),
   )
   writeFile(join(engine, "dist", "index.js"), "export const fixture = true\n")
-  writeFile(join(engine, "dist", "cli.js"), "process.exit(0)\n")
-  writeFile(join(engine, "dist", "core", "brand.js"), "export {}\n")
+  writeFile(join(engine, "dist", "bundle", "cli.js"), "process.exit(0)\n")
+  writeFile(join(engine, "dist", "bundle", "runtime-manifest.json"), "{}\n")
   for (const artifact of ARTIFACTS) {
     if (!options.missing?.includes(artifact)) writeFile(join(packageRoot, artifact))
   }
