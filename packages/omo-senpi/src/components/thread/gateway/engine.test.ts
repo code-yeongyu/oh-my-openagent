@@ -256,7 +256,9 @@ describe("wake_reached_no_drain", () => {
       expect(summary(result)).toBe("queued_offline")
       // The offline answer names the reopen that drains the queue (#15249): nothing wakes this
       // target on its own, so the next action is the explicit thread_create reopen.
-      expect(result.kind === "ok" && result.delivery.kind === "queued_offline" ? result.delivery.next_action : undefined).toEqual({
+      expect(
+        result.kind === "ok" && result.delivery.kind === "queued_offline" ? result.delivery.next_action : undefined,
+      ).toEqual({
         resume: "reopen",
         tool: "thread_create",
         thread: "T",

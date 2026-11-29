@@ -72,7 +72,8 @@ export const SDK_RUNTIME_FILES = [
     // unknown-field refusal text for the 11 thread_* declarations; ruled by the SDK owner), behind the lazy boundary.
     // 283,276 at #15170 on #15609 b65f97dfdf, measured: +422 B, thread/remote/outcome.ts (the lost-answer class and
     // its refusal text, #15093); relay-transport.ts is in neither SDK file and the root is unchanged. Ruled by the SDK owner.
-    ceiling: 283_276,
+    // 283,364 at #15308: +88 B for the queued_offline reopen action returned by thread sends.
+    ceiling: 283_364,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
