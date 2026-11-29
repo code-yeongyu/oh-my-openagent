@@ -1000,6 +1000,7 @@
     "packages/omo-senpi/src/components/omo-sdk/root/thread-failures.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/threads.ts",
     "packages/omo-senpi/src/components/omo-sdk/thread-assembly.ts",
+    "packages/omo-senpi/src/components/process-account.ts",
     "packages/omo-senpi/src/components/remote/aliases.ts",
     "packages/omo-senpi/src/components/remote/attach.ts",
     "packages/omo-senpi/src/components/remote/client-message-id.ts",

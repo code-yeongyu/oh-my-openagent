@@ -169,7 +169,14 @@ export async function loadThreadSdk({
       error: `the plugin's thread SDK could not be loaded from ${join(pluginRoot, "runtime", "thread-sdk")}: ${error instanceof Error ? error.message : String(error)}`,
     }
   }
-  const who = identity ?? { uid: process.getuid?.() ?? 0, user: userInfo().username }
+  let who = identity
+  if (who === undefined) {
+    try {
+      who = { uid: module.processAccountId(), user: userInfo().username }
+    } catch (error) {
+      return { code: "unsupported", error: error instanceof Error ? error.message : String(error) }
+    }
+  }
   const remote = await cliRemoteSurface({ pluginRoot, env, cwd, stderr, reinstall, importThreadClient })
   return {
     sdk: module.createThreadSdk({
