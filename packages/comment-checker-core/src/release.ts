@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 /** Release pin: https://github.com/code-yeongyu/go-claude-code-comment-checker/releases */
 export const COMMENT_CHECKER_RELEASE_VERSION = "0.8.0"
-export const COMMENT_CHECKER_RELEASE_REPO = "code-yeongyu/go-claude-code-comment-checker"
+const COMMENT_CHECKER_RELEASE_REPO = "code-yeongyu/go-claude-code-comment-checker"
 
 export type CommentCheckerArchiveExtension = "tar.gz" | "zip"
 
