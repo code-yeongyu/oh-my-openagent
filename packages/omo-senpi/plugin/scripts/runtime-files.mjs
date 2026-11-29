@@ -45,7 +45,12 @@ export const SDK_RUNTIME_FILES = [
     // 636,011 at omo train 2026-11-29 train 13, measured at the train head: #15609 (devices.list reaches only device
     // listing, not the remote send path; Fixes #15576) takes the remote send path out of the root (-162,875 B incl. the
     // #15242 STATIC_SINCE_TRAIN_14 exception bytes); #15170 adds 0 B to the root; ratcheted down to the measurement.
-    ceiling: 636_011,
+    // 636,150 (+139 B over dev's built root 636,045) with the thread train #15166 (threads-t1: #14674 #14634 #14673 #14452)
+    // after #15609: contract data the root holds for its own devices/contract path, per input (unminified bytesInOutput,
+    // sum +149): device-service-core device-service.ts +88 (the request field), thread/contracts/params.ts +78 (new
+    // parameter schema fields), remote/codes.ts -29, thread/errors.ts +12 (two registered thread error codes). Nothing from
+    // the cross-device send path. Approved by the SDK gate owner (01a21203); measured at this merge with bun 1.4.4 + node 24.
+    ceiling: 636_150,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -72,7 +77,14 @@ export const SDK_RUNTIME_FILES = [
     // unknown-field refusal text for the 11 thread_* declarations; ruled by the SDK owner), behind the lazy boundary.
     // 283,276 at #15170 on #15609 b65f97dfdf, measured: +422 B, thread/remote/outcome.ts (the lost-answer class and
     // its refusal text, #15093); relay-transport.ts is in neither SDK file and the root is unchanged. Ruled by the SDK owner.
-    ceiling: 283_276,
+    // 294,756 (+11,480 B over dev's built threads.js 283,300) with the thread train #15166, its own thread code
+    // behind the lazy boundary, per input (unminified bytesInOutput, sum +16,450): control/create.ts +6,258, reader.ts +2,952,
+    // reader-file-window.ts +2,405, omo-native thread-read-cursor.js +2,345, control/operations.ts +1,032,
+    // call-budget/call-deadline.ts +631, paged-reader.ts -424, wake/closed-intake.ts +308, control/close-located.ts +202,
+    // tools/read-ops.ts +140, lazy-live-surface.ts +126, control/local-session-host.ts +120, sdk-core/reads.ts +85,
+    // contracts/params.ts +78, control/local-control.ts +78, control/close-ladder.ts +42, tools/extension-tools.ts +36,
+    // gateway/engine.ts +18, errors.ts +12, sdk-core/controls.ts +6. Approved by the SDK gate owner (01a21203).
+    ceiling: 294_756,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
