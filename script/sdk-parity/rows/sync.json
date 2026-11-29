@@ -53,7 +53,7 @@
       "id": "sync.disable",
       "kind": "capability",
       "sdk": "sync.disable",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "A2b"
       ],
@@ -81,8 +81,17 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "sync.disable/switches-off-on-service-then-locally"
+        ],
+        "refusal": [
+          "sync.disable/service-refused",
+          "sync.disable/signed-out",
+          "sync.disable/service-unavailable",
+          "sync.disable/sync-change-refuses-connector",
+          "sync.disable/sync-change-refuses-session",
+          "sync.disable/sync-change-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -247,7 +256,7 @@
       "id": "sync.status",
       "kind": "capability",
       "sdk": "sync.status",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "A2b"
       ],
@@ -277,8 +286,14 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "sync.status/reads-device-devices-pending"
+        ],
+        "refusal": [
+          "sync.status/signed-out",
+          "sync.status/account-read-refuses-connector",
+          "sync.status/account-read-refuses-service"
+        ]
       },
       "modules": []
     }
@@ -309,7 +324,7 @@
         "`sync.disable()`",
         "`omo sync disable`",
         "none",
-        "**no**",
+        "yes",
         "Tool omitted: a person's choice about this device's memory",
         "A2b"
       ]
@@ -324,7 +339,7 @@
         "`sync.status()`",
         "`omo sync status [--json]`",
         "none",
-        "**no**",
+        "yes",
         "Tool omitted: read from the SDK in an eval cell",
         "A2b"
       ]

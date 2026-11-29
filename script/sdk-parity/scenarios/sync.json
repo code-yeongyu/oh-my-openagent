@@ -31,7 +31,7 @@
           "port": "fs",
           "op": "read",
           "args": {
-            "path": "<memory-root>/sync-pin/trust-anchor"
+            "path": "<memory-root>/sync-device/trust-anchor/<account-key>"
           }
         },
         {
@@ -75,7 +75,7 @@
           "port": "fs",
           "op": "write",
           "args": {
-            "path": "<memory-root>/sync-pin/device-switch"
+            "path": "<memory-root>/sync-device/sync-off/<account-key>"
           }
         }
       ]
@@ -118,6 +118,30 @@
         {
           "port": "session",
           "op": "sync.disable",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.disable/service-unavailable",
+      "row": "sync.disable",
+      "kind": "refusal",
+      "refusal": "service_unreachable",
+      "input": {},
+      "expect": [
+        {
+          "port": "session",
+          "op": "sync.disable",
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 503
+            }
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
           "count": 0
         }
       ]

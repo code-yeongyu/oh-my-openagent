@@ -53,7 +53,11 @@ export const SDK_RUNTIME_FILES = [
     // their sdk-core members (reads.ts children_of, controls.ts handOver/setMetadata); ruling (a).
     // 277,474 at the merge of dev fa4727c923: +25 B dev-brought, senpi-task runners/rpc-host/socket-transport.ts (dev's
     // RPC session attach), reached only through threads.*, so behind the lazy boundary; ruling (a).
-    ceiling: 277_474,
+    // 278,004 at #15242's freeze on dev 3ad0cc3b03 (P1c merged): +530 B core, the engine-turn cap a held delivery names
+    // (per input: thread/control/create.ts +515, thread/gateway/result.ts +131), behind the lazy boundary.
+    // 281,894 at omo train 2026-11-29 train 10, measured at the train head: +3,890 B #15216 (retired-session close,
+    // holder port and retirement-here.ts; thread code behind the lazy boundary).
+    ceiling: 281_894,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },

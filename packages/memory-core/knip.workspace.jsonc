@@ -139,8 +139,6 @@
     "packages/memory-core/src/soul/watermark.ts": ["SOUL_NOTICE_WATERMARK_FILENAME"],
     // A3 recovery-phrase stack (#13335): isPhraseIntent is used only inside enable-phrase.ts; nothing imports the export
     "packages/memory-core/src/sync/account/enable-phrase.ts": ["isPhraseIntent"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) AccountHttpError
-    "packages/memory-core/src/sync/account/index.ts": ["AccountHttpError"],
     // pre-existing at origin dev 4686e425b5: unused export(s) hexOfB64url, spaceItems
     "packages/memory-core/src/sync/account/verifier.ts": ["hexOfB64url", "spaceItems"],
     // pre-existing at origin dev 4686e425b5: unused export(s) MAX_CANONICAL_DEPTH
