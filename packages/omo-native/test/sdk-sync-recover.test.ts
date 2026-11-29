@@ -154,10 +154,11 @@ describe("sync.recover", () => {
     ["an agent session marker", { ...virtualConsoleWorld(), env: { PI_CODING_AGENT: "1" } }, 2, "agent_marker"],
     ["a platform with no executable identity", { ...virtualConsoleWorld(), identityPlatform: null }, 3, "platform_unsupported"],
     [
-      "a tmux pane (no rollout hold for an SDK root)",
+      // #15597: with no admitted host on this platform yet, a refused holder answers platform_unsupported.
+      "a tmux pane while no host is listed (no rollout hold for an SDK root)",
       { ...listedEmulatorWorld(), holders: [node(3000, rootFile("/usr/bin/tmux"))] },
       3,
-      "holder_unlisted",
+      "platform_unsupported",
     ],
   ] as const)
     test(`#given ${given} #when recover runs #then the terminal check refuses it (${reason}) before anything is read or asked`, async () => {

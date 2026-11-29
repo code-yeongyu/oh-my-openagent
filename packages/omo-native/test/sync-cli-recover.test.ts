@@ -123,11 +123,13 @@ test("#given the enrolled phrase and a rotation append the service refuses #when
 const NOTICE = "Note: this terminal is not yet checked as strictly as OmO will check it; it is allowed as before."
 const inTmux = { ...listedEmulatorWorld(), holders: [node(3000, rootFile("/usr/bin/tmux"))] }
 
-test("#given a tmux pane, which the 5.2 check refuses as a held multiplexer #when omo sync recover runs #then it recovers as today and says once that the stricter check is not yet applied", async () => {
+// #15597: while no host is listed on a platform, the 5.2 check answers platform_unsupported for every refused holder, a
+// held reason, so the shipped verb works as today; the holder-class notice applies once a host is listed (#15604).
+test("#given a tmux pane while no host is listed #when omo sync recover runs #then it recovers as today", async () => {
   const terminal = typing([ENROLLED.join(" ")])
   const r = await runRecover({ terminal: terminal.open, terminalPorts: () => terminalPorts(inTmux) })
   expect(r.exit).toBe(0)
-  expect(r.err.filter((line) => line === NOTICE)).toHaveLength(1)
+  expect(r.err).not.toContain(NOTICE)
 })
 
 test("#given a platform the 5.2 check does not support yet #when omo sync recover runs #then it recovers as today with no notice", async () => {
@@ -140,9 +142,9 @@ test("#given a platform the 5.2 check does not support yet #when omo sync recove
   expect(r.err).not.toContain(NOTICE)
 })
 
-test("#given a listed emulator's holder outside every list, the unlisted class #when omo sync recover runs #then the hold applies with its notice", async () => {
+test("#given an emulator outside every list while no host is listed #when omo sync recover runs #then it recovers as today", async () => {
   const terminal = typing([ENROLLED.join(" ")])
   const r = await runRecover({ terminal: terminal.open, terminalPorts: () => terminalPorts(listedEmulatorWorld()) })
   expect(r.exit).toBe(0)
-  expect(r.err.filter((line) => line === NOTICE)).toHaveLength(1)
+  expect(r.err).not.toContain(NOTICE)
 })
