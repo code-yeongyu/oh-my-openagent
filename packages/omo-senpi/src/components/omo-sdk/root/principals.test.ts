@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import type { OmoPrincipal } from "../contract"
-import { testOmoSdk } from "../test-root.test-support"
+import { testOmoSdk } from "../sdk-root.test-support"
 import { isPrincipal } from "../contract/validate"
 import { rootPrincipal } from "../root-principal"
 import { assembleThreadFacade } from "../thread-assembly"

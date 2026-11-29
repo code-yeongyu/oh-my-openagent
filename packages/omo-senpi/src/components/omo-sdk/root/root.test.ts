@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { tmpdir } from "node:os"
 
 import { ROOT_CALLS } from "../contract"
-import { testOmoSdk } from "../test-root.test-support"
+import { testOmoSdk } from "../sdk-root.test-support"
 
 const env = { OMO_SERVICE_API_URL: "https://accounts.example.test" }
 const member = (root: unknown, key: string): unknown =>

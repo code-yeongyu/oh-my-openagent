@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { type DeviceServiceStatusPort, type OmoSdk } from ".."
-import { testOmoSdk } from "../test-root.test-support"
+import { testOmoSdk } from "../sdk-root.test-support"
 import type { CallOptions } from "../contract"
 import { ROOT_RACED_CALLS } from "../contract/cancellation"
 import { ROOT_DISPOSED } from "./assemble"

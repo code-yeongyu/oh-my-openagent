@@ -11,7 +11,7 @@ import {
 import { LocalApiError } from "@oh-my-opencode/device-service-core"
 import { closeClients, fakeClock, startOwner } from "../remote/testing/fake-service"
 import { type OmoResult, type OmoSdkPorts } from "."
-import { testOmoSdk } from "./test-root.test-support"
+import { testOmoSdk } from "./sdk-root.test-support"
 
 const ORIGIN = "https://accounts.example.test"
 const ACCESS = "access-token-fixture-value"

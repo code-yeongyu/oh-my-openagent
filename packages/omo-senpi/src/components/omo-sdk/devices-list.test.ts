@@ -6,7 +6,7 @@ import { type Credentials, KeychainLockedError } from "@oh-my-opencode/omo-openc
 import { closeClients, type FakeClock, fakeClock, startModeOwner, startOwner } from "../remote/testing/fake-service"
 import { deviceServiceStateDir } from "@oh-my-opencode/device-service-core/state-dir"
 import { type OmoErrorCode, type OmoResult, type OmoSdk } from "."
-import { testOmoSdk } from "./test-root.test-support"
+import { testOmoSdk } from "./sdk-root.test-support"
 
 // devices.list is the remote module's devices.list (omo#13413, one listing path): the omo SDK builds a session client
 // through the remote barrel against this machine's device service and answers the rows in its own LiveDevice shape.

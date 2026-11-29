@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Credentials } from "@oh-my-opencode/omo-opencode/service-auth"
 import { type OmoResult, type OmoSdkPorts } from "."
-import { testOmoSdk } from "./test-root.test-support"
+import { testOmoSdk } from "./sdk-root.test-support"
 
 // Public API contract of the shipped omo SDK (OMO_SDK_ROOT, first-party design 4.1): P1b extends createOmoSdk into the
 // root additively, so every shipped member and the synchronous close() must stay, with what each answers.

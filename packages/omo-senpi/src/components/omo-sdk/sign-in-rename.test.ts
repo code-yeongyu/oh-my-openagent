@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { ApiRefusal, type Credentials } from "@oh-my-opencode/omo-opencode/service-auth"
 import { type OmoResult, type OmoSdkPorts, type SignInProcess, type UserCode } from "."
-import { testOmoSdk } from "./test-root.test-support"
+import { testOmoSdk } from "./sdk-root.test-support"
 
 const ORIGIN = "https://accounts.example.test"
 const code: UserCode = {
