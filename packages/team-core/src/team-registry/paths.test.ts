@@ -2,7 +2,8 @@
 
 import { afterEach, describe, expect, test } from "bun:test"
 import { chmod, mkdtemp, mkdir, rm, stat, writeFile } from "node:fs/promises"
-import { homedir, tmpdir } from "node:os"
+import { tmpdir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import path from "node:path"
 import { randomUUID } from "node:crypto"
 
@@ -47,7 +48,7 @@ describe("paths", () => {
     const resolvedBaseDir = resolveBaseDir(config)
 
     // then
-    expect(resolvedBaseDir).toBe(path.join(homedir(), ".omo"))
+    expect(resolvedBaseDir).toBe(path.join(userHomeDir(), ".omo"))
   })
 
   test("resolveBaseDir honors override", () => {
@@ -69,7 +70,7 @@ describe("paths", () => {
     const resolvedBaseDir = resolveBaseDir(config)
 
     // then
-    expect(resolvedBaseDir).toBe(path.join(homedir(), ".omo"))
+    expect(resolvedBaseDir).toBe(path.join(userHomeDir(), ".omo"))
   })
 
   test("#given team runtime ids contain traversal #when runtime paths are built #then they are rejected before escaping base dir", () => {

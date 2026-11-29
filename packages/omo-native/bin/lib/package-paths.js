@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "./agent-dir.js"
 import { basename, dirname, join, parse } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -60,7 +60,7 @@ export function updateTarget(
   root = packageRoot,
   platform = process.platform,
   version = installedVersion(root),
-  homeDir = process.env.HOME || process.env.USERPROFILE || homedir(),
+  homeDir = process.env.HOME || process.env.USERPROFILE || userHomeDir(),
   exists = existsSync,
   targetVersion = undefined,
 ) {

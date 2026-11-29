@@ -31,9 +31,19 @@ export const ADOPTED_STATE_FILES = [
   "trust.json",
 ]
 
+/**
+ * The user's home read from the environment on every call, as Node's os.homedir() does: HOME on POSIX, USERPROFILE
+ * on Windows, the OS answer when unset or empty. Bun's os.homedir() keeps the HOME the process started with (#15526).
+ * Plain-JS twin of packages/utils/src/home-directory.ts: bin/ ships unbuilt, so it cannot import that TypeScript.
+ */
+export function userHomeDir(env = process.env, platform = process.platform) {
+  const fromEnv = platform === "win32" ? env.USERPROFILE : env.HOME
+  return fromEnv ? fromEnv : homedir()
+}
+
 /** Windows launches carry the runtime home in the environment, which must outrank os.homedir. */
 export function runtimeHome(env = process.env) {
-  return env.HOME || env.USERPROFILE || homedir()
+  return env.HOME || env.USERPROFILE || userHomeDir(env)
 }
 
 /** Where omo keeps engine state: an explicit override, otherwise the canonical branded location. */

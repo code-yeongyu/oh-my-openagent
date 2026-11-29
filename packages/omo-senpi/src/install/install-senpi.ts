@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
@@ -131,7 +131,7 @@ function resolveInstallContext(options: SenpiInstallOptions): {
     options.repoRoot ??
       (allowBuild ? findRepoRoot(dirname(fileURLToPath(import.meta.url))) : dirname(resolve(options.pluginPath))),
   )
-  const homeDir = options.homeDir ?? env.HOME ?? homedir()
+  const homeDir = options.homeDir ?? env.HOME ?? userHomeDir()
   const agentDir = resolve(options.agentDir ?? resolveAgentHome({ env, homeDir }))
   const pluginPath = resolve(options.pluginPath ?? join(repoRoot, "packages", "omo-senpi", "plugin"))
   return {

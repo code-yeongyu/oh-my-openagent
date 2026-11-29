@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, spyOn, test } from "bun:test"
+import { afterEach, describe, expect, mock, onTestFinished, test } from "bun:test"
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import * as os from "node:os"
 import { dirname, join } from "node:path"
@@ -110,7 +110,13 @@ describe("RpcHostRunner launch spec rejection (#9208)", () => {
     async () => {
       const host = await fakeHost()
       const specPath = pluginSpec(0o664)
-      spyOn(os, "homedir").mockReturnValue(dirname(specPath))
+      // The message names the spec relative to the call-time home, so the spec's directory is made the home.
+      const previousHome = process.env.HOME
+      process.env.HOME = dirname(specPath)
+      onTestFinished(() => {
+        if (previousHome === undefined) delete process.env.HOME
+        else process.env.HOME = previousHome
+      })
       const displaySpecPath = "~/daemon-launch-spec.json"
       const runner = runnerOver(host, { ensureDaemon: realEnsure(host, specPath, []) })
       // The manager's process lane receives a ManagedStartSpec; production adapts it to an RPC child

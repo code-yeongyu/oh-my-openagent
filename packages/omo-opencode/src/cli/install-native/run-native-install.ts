@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { bunWhich } from "../../shared/bun-which-shim"
 import { spawnWithWindowsHide } from "../../shared/spawn-with-windows-hide"
 import { legacyOmoBins, resolveOmoBinEnvironment, scanOmoBins } from "./legacy-omo-bin"
@@ -129,7 +129,7 @@ export function nativeInstallFailureLines(failure: NativeInstallFailure): readon
 function defaultNativeInstallDependencies(): NativeInstallDependencies {
   return {
     isBunAvailable: () => bunWhich("bun") !== null,
-    environment: resolveOmoBinEnvironment({ env: process.env, platform: process.platform, homeDir: homedir() }),
+    environment: resolveOmoBinEnvironment({ env: process.env, platform: process.platform, homeDir: userHomeDir() }),
     spawn: async (command, args) => {
       const proc = spawnWithWindowsHide([command, ...args], {
         env: process.env,
