@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "b110699c690aa7e2a6aaf89bd98a5bb855f543d1d25fc4cf3871b87098e1182f",
+  "workflowSha256": "ce3b038acf8559f490497f23029ac2bf097d14d3f04c2c84404d77dda5d6de66",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -20,18 +20,42 @@
       "Check PR target branch",
       "Write job summary"
     ],
-    "test (windows-latest, 2/2)": [
+    "test-windows-2 (a)": [
       "Run actions/checkout@v7",
       "Run actions/setup-node@v7",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
       "Install dependencies",
       "Remove stale self-package test copies",
       "Create the second local user for the DACL tests",
       "Run vendored lsp-daemon tests",
-      "Run tests",
+      "Run root test shard 2a with Windows telemetry",
+      "Run root test shard 2b with Windows telemetry",
       "Upload Windows post-test telemetry",
+      "Upload Windows shard record",
       "Check that this leg ran its tests",
+      "Write job summary"
+    ],
+    "test-windows-2 (b)": [
+      "Run actions/checkout@v7",
+      "Run actions/setup-node@v7",
+      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "Install dependencies",
+      "Remove stale self-package test copies",
+      "Create the second local user for the DACL tests",
+      "Run vendored lsp-daemon tests",
+      "Run root test shard 2a with Windows telemetry",
+      "Run root test shard 2b with Windows telemetry",
+      "Upload Windows post-test telemetry",
+      "Upload Windows shard record",
+      "Check that this leg ran its tests",
+      "Write job summary"
+    ],
+    "test (windows-latest, 2/2)": [
+      "Run actions/checkout@v7",
+      "Run actions/setup-node@v7",
+      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "Download Windows shard 2 records",
+      "Verify Windows shard 2 coverage",
       "Write job summary"
     ],
     "test-linux (omo-opencode)": [
@@ -576,10 +600,19 @@
       ]
     },
     {
-      "job": "test (windows-latest, 2/2)",
-      "reason": "Windows does not use the POSIX cache.",
+      "job": "test-windows-2 (a)",
+      "reason": "Part a runs only shard 2a; part b runs shard 2b with the DACL user and the LSP daemon tests its packages use.",
       "steps": [
-        "Run actions/cache@v6"
+        "Create the second local user for the DACL tests",
+        "Run vendored lsp-daemon tests",
+        "Run root test shard 2b with Windows telemetry"
+      ]
+    },
+    {
+      "job": "test-windows-2 (b)",
+      "reason": "Part b runs only shard 2b; part a runs shard 2a.",
+      "steps": [
+        "Run root test shard 2a with Windows telemetry"
       ]
     }
   ]
