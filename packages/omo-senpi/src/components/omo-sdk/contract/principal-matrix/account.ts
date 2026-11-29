@@ -10,13 +10,13 @@ export const ACCOUNT_DEVICES_ROW =
 export const ACCOUNT_LINES: readonly MatrixLine[] = [
   {
     section: "4.2",
-    capability: "`devices.list`, `account.whoami`, `sync.status` (reads)",
-    docRow: "`devices.list`, `account.whoami`, `deviceService.status`, `control()`, `wake()`, `sync.status` (reads)",
+    capability: "`devices.list`, `account.whoami`, `sync.status`, `sync.ownership.list` (reads)",
+    docRow: "`devices.list`, `account.whoami`, `deviceService.status`, `control()`, `wake()`, `sync.status`, `sync.ownership.list` (reads)",
     slug: "account-read",
-    rows: ["devices.list", "account.whoami", "sync.status"],
+    rows: ["devices.list", "account.whoami", "sync.status", "sync.ownership.list"],
     cells: columns({
       people: allow(),
-      session: allow(`through the SDK in an eval cell; sync.status ${CREDENTIAL_CHECK}`),
+      session: allow(`through the SDK in an eval cell; sync.status and sync.ownership.list ${CREDENTIAL_CHECK}`),
       connector: refuse("sender_not_allowed", { note: "new" }),
       service: refuse("sender_not_allowed", { note: "the service column allows the service reads only" }),
     }),
@@ -24,7 +24,7 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
   {
     section: "4.2",
     capability: "`deviceService.status`, `control()`, `wake()` (reads)",
-    docRow: "`devices.list`, `account.whoami`, `deviceService.status`, `control()`, `wake()`, `sync.status` (reads)",
+    docRow: "`devices.list`, `account.whoami`, `deviceService.status`, `control()`, `wake()`, `sync.status`, `sync.ownership.list` (reads)",
     slug: "service-read",
     rows: ["deviceService.status", "deviceService.info", "deviceService.control", "deviceService.wake"],
     cells: columns({ people: allow(), session: allow(CREDENTIAL_CHECK), connector: allow(), service: allow() }),
@@ -164,10 +164,25 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.2",
-    capability: "`sync.approve`, `sync.disable`, `sync.retirePin`",
+    capability: "`sync.approve`, `sync.disable`, `sync.retirePin`, `sync.ownership.setAside`",
     slug: "sync-change",
-    rows: ["sync.approve", "sync.disable", "sync.retirePin"],
+    rows: ["sync.approve", "sync.disable", "sync.retirePin", "sync.ownership.setAside"],
     cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+  },
+  {
+    section: "4.2",
+    capability:
+      "`sync.ownership.use` (uploads memory this device holds to the signed-in account, across an account boundary)",
+    slug: "ownership-use",
+    rows: ["sync.ownership.use"],
+    cells: columns({
+      people: allow(
+        "person only, admitted terminal (5.2), checked before any memory file is read; not available where 5.2 admits no terminal (Windows, and macOS until its identity reader lands)",
+      ),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
   },
   {
     section: "4.2",
