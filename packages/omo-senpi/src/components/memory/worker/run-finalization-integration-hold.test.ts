@@ -80,7 +80,7 @@ describe("reflection integration held by a dirty parent (#15414)", () => {
     expect((await item.store.readState()).active).toBeUndefined()
     expect(existsSync(item.worktree.dir)).toBe(false)
     expect(await branchExists(item.repo.dir, item.worktree.branch)).toBe(false)
-  }, 30_000)
+  })
 
   test("#given a held run #when it is finalized again while still dirty #then only the first deferral publishes the parent_dirty notice", async () => {
     // given
@@ -123,7 +123,7 @@ describe("reflection integration held by a dirty parent (#15414)", () => {
     const ledger = parseReservationRunLedger(JSON.parse(await readFile(join(item.runDir, "ledger.json"), "utf8")))
     expect(ledger.integrationDeferredAt).toBe(BASE)
     await expectHeld(item)
-  }, 30_000)
+  })
 
   test("#given a held run past the orphan grace of its branch #when reconciliation sweeps #then the open run keeps its validated worktree and branch", async () => {
     // given
@@ -141,5 +141,5 @@ describe("reflection integration held by a dirty parent (#15414)", () => {
     // then
     expect(results).toEqual([{ runId: "run-1", outcome: "parent_dirty" }])
     await expectHeld(item)
-  }, 30_000)
+  })
 })

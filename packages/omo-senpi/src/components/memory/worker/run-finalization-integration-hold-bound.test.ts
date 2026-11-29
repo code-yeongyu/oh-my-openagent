@@ -63,7 +63,7 @@ describe("held reflection integration ends through the normal failure path (#154
     expect(results).toEqual([{ runId: "run-1", outcome: "parent_dirty" }])
     await expectSettledAndCleaned(item, "parent_dirty")
     expect(await item.repo.status()).toContain(`?? ${DIRTY}`)
-  }, 30_000)
+  })
 
   test("#given a held run #when the parent is cleaned by committing a conflicting change #then the retry settles merge_conflict and cleans up", async () => {
     // given
@@ -83,5 +83,5 @@ describe("held reflection integration ends through the normal failure path (#154
     expect(results).toEqual([{ runId: "run-1", outcome: "merge_conflict" }])
     await expectSettledAndCleaned(item, "merge_conflict")
     expect(await item.repo.status()).toBe("")
-  }, 30_000)
+  })
 })
