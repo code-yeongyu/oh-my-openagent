@@ -25,7 +25,9 @@
       "row": "sync.recover",
       "kind": "effect",
       "input": {
-        "confirm": "$callback"
+        "confirm": {
+          "$callback": true
+        }
       },
       "expect": [
         {
@@ -135,7 +137,9 @@
       "id": "sync.recover/phrase-refuses-connector",
       "row": "sync.recover",
       "input": {
-        "confirm": "$callback"
+        "confirm": {
+          "$callback": true
+        }
       },
       "principal": {
         "kind": "connector",
@@ -155,7 +159,9 @@
       "id": "sync.recover/phrase-refuses-session",
       "row": "sync.recover",
       "input": {
-        "confirm": "$callback"
+        "confirm": {
+          "$callback": true
+        }
       },
       "principal": {
         "kind": "session",
@@ -175,7 +181,9 @@
       "id": "sync.recover/phrase-refuses-service",
       "row": "sync.recover",
       "input": {
-        "confirm": "$callback"
+        "confirm": {
+          "$callback": true
+        }
       },
       "principal": {
         "kind": "service"

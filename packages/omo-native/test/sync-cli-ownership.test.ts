@@ -8,7 +8,10 @@ import { DECISION_FILE, UNDECIDED_FILE } from "../../memory-core/src/sync/engine
 import { Command } from "commander"
 
 import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
-import type { Admitted } from "../../omo-senpi/src/components/omo-sdk/terminal-check/check"
+import {
+  terminalPorts,
+  virtualConsoleWorld,
+} from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
 import { deviceOwnership } from "../sdk-sync-core"
 import { configureSyncCommands } from "../sync-cli"
 import type { SyncContext } from "../sync-context"
@@ -59,7 +62,7 @@ async function ownership(
       return options.confirm ?? false
     },
     interactive: options.interactive ?? true,
-    terminalCheck: async () => ({ admitted: true }) as Admitted,
+    terminalPorts: () => terminalPorts(virtualConsoleWorld()),
     env: {},
     ownership: deviceOwnership(root),
   })

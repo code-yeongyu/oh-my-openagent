@@ -64,7 +64,24 @@ const SignedIn = Type.Object(
 const Keyring = Type.Object({ device_id: Text, signing_public_key: Text, sealing_public_key: Text }, closed)
 
 const SyncEnabled = Type.Object({ enabled: Type.Literal(true) }, closed)
-const SyncRecovered = Type.Object({ recovered: Type.Literal(true) }, closed)
+const SyncRecovered = Type.Object(
+  {
+    recovered: Type.Literal(true),
+    sync: Type.Union([Type.Literal("on"), Type.Literal("off")]),
+    writable: Type.Boolean(),
+    // Present only when turning sync on FAILED: why the switches failed, as a closed class, never an error's text. A
+    // read-only join (#15423, its write hold kept) answers sync "off" with writable false and no sync_reason.
+    sync_reason: Type.Optional(
+      Type.Union([
+        Type.Literal("signed_out"),
+        Type.Literal("network"),
+        Type.Literal("server_refused"),
+        Type.Literal("read_failed"),
+      ]),
+    ),
+  },
+  closed,
+)
 
 const TrustEnsured = Type.Object({ action: Type.Literal("ensure"), generation: Text }, closed)
 

@@ -518,12 +518,6 @@
       "issue": "new"
     },
     {
-      "id": "sync.recover",
-      "gap": "no SDK call",
-      "slice": "A2c",
-      "issue": "#14464"
-    },
-    {
       "id": "sync.retirePin",
       "gap": "no SDK call",
       "slice": "A2b",

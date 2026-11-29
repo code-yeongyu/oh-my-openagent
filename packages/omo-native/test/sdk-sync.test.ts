@@ -62,10 +62,11 @@ async function context(
   }
 }
 
-const noOwnership: Pick<SyncCorePorts, "ownership" | "cwd" | "terminal"> = {
+const noOwnership: Pick<SyncCorePorts, "ownership" | "cwd" | "terminal" | "recovery"> = {
   ownership: { waiting: unused, waitingAt: unused, repoAt: unused, decide: unused },
   cwd: "/work",
   terminal: unused,
+  recovery: unused,
 }
 
 function rootOver(given: Pick<SyncCorePorts, "context" | "engineStatus">, principal?: OmoPrincipal) {

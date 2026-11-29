@@ -27,10 +27,19 @@ import { recover, recoverRefused } from "./sync-recover-cli"
 import { syncStatusLines } from "./sync-status-cli"
 import { listOwnership, setAsideOwnership, useOwnership } from "./sync-ownership-cli"
 import { resolveMemoryRoot } from "../memory-core/src/identity/layout.ts"
-import { type Admitted, classifyTerminal, type Refused } from "../omo-senpi/src/components/omo-sdk/terminal-check/check"
+import { classifyTerminal } from "../omo-senpi/src/components/omo-sdk/terminal-check/check"
 import { TERMINAL_HOSTS } from "../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
 import { realTerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/os/index"
-import { createSyncCore, deviceOwnership, type OwnershipPort, type SyncCorePorts } from "./sdk-sync-core"
+import type { TerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/ports"
+import {
+  createSyncCore,
+  deviceOwnership,
+  type OwnershipPort,
+  type SyncCorePorts,
+  type TerminalAdmission,
+} from "./sdk-sync-core"
+import { deviceRecovery } from "./sdk-sync-recover"
+import { heldForShippedVerb } from "./terminal-hold"
 
 export const EXIT_UNSUPPORTED_HERE = 2
 
@@ -46,8 +55,8 @@ export interface SyncCommandDependencies {
   /** Opens the controlling terminal; null when there is none. Words never go anywhere else. */
   readonly terminal?: () => PhraseTerminal | null
   readonly terminalAvailable?: () => boolean
-  /** The terminal check of security design 5.2 (steps 1 to 3) for `omo sync ownership use`; this process's by default. */
-  readonly terminalCheck?: () => Promise<Admitted | Refused>
+  /** What the terminal check behind the phrase verbs reads (terminal-check/ports.ts); this process's by default. */
+  readonly terminalPorts?: () => TerminalPorts
   /**
    * The service floor reader; tests inject one. Absent, the gate reads the service's own `accepts_phrase_keys`
    * fresh for every creation through the operation's signed-in chain, and any failure refuses (#13631).
@@ -189,6 +198,28 @@ async function enable(dependencies: SyncCommandDependencies, context: SyncContex
   }
 }
 
+// The CLI keeps a shipped verb's behaviour where security design 10 holds it (terminal-hold.ts, the one hold every
+// phrase verb shares): a held refusal, never under an agent marker, admits as today; an SDK root gets the 5.2 check alone.
+// Since #15597 a platform with no admitted host answers platform_unsupported for every refused holder, so the hold
+// covers every terminal until the first host is listed. The hold and its notice end in the change that lists the first
+// host (#15604: done when HELD_CLASSES is empty and heldForShippedVerb is deleted). Until then every held terminal is
+// named, in one line (the LEAD's ruling on #15601).
+const STRICTER_CHECK_PENDING =
+  "Note: this terminal is not yet checked as strictly as OmO will check it; it is allowed as before."
+const heldTerminal =
+  (
+    ports: () => TerminalPorts | Promise<TerminalPorts>,
+    env: Readonly<Record<string, string | undefined>>,
+    notice: (line: string) => void,
+  ) =>
+  async (): Promise<TerminalAdmission> => {
+    const terminal = await classifyTerminal(await ports(), TERMINAL_HOSTS)
+    if (terminal.admitted) return { admitted: true }
+    if (heldForShippedVerb(terminal, env) !== "today") return terminal
+    notice(STRICTER_CHECK_PENDING)
+    return { admitted: true }
+  }
+
 const syncCore = (dependencies: SyncCommandDependencies) => {
   const env = dependencies.env ?? process.env
   const ports: SyncCorePorts = {
@@ -196,8 +227,8 @@ const syncCore = (dependencies: SyncCommandDependencies) => {
     engineStatus: dependencies.engineStatus ?? (() => readEngineSyncStatus(dependencies.env)),
     ownership: dependencies.ownership ?? deviceOwnership(resolveMemoryRoot({ ...env }, process.cwd())),
     cwd: process.cwd(),
-    terminal:
-      dependencies.terminalCheck ?? (async () => classifyTerminal(await realTerminalPorts(env), TERMINAL_HOSTS)),
+    terminal: heldTerminal(dependencies.terminalPorts ?? (() => realTerminalPorts(env)), env, dependencies.error),
+    recovery: deviceRecovery(dependencies.terminal ?? openControllingTerminal),
   }
   return createSyncCore(ports)
 }
@@ -307,7 +338,7 @@ export function configureSyncCommands(
         process.exitCode = EXIT_UNSUPPORTED_HERE
         return
       }
-      await run(dependencies, (context) => recover(dependencies, context))
+      process.exitCode = await recover(dependencies, syncCore(dependencies))
     })
 }
 

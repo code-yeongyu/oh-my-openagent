@@ -57,6 +57,9 @@ function rootOver(
     authority: { signal: new AbortController().signal, admit: <T>(dispatch: () => T): T => dispatch() },
   }
   const ports: SyncCorePorts = {
+    recovery: async () => {
+      throw new Error("recovery is not used by the ownership calls")
+    },
     context: async () => {
       if (options.signedOut === true) {
         const { SignInError } = await import("../../omo-opencode/src/cli/service-auth/protocol")
