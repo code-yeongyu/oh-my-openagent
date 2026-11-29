@@ -14,7 +14,8 @@ export type ThreadCoreOptions = {
   readonly agentDir: string
   /** The caller's working directory: the workspace a call without `all_scope` is scoped to. */
   readonly cwd: string
-  readonly uid: number
+  /** The OS account: a POSIX uid, or a Windows account SID. */
+  readonly uid: number | string
   readonly user: string
   readonly env?: Readonly<Record<string, string | undefined>>
   /**

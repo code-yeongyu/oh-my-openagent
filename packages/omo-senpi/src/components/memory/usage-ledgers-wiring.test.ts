@@ -23,8 +23,9 @@ afterEach(async () => {
 function extensionContext(sessionId: string): unknown {
   return {
     sessionManager: {
-      getBranch: () => [],
-      getEntries: () => [],
+      getBranch: async () => [],
+      getEntryCount: () => [].length,
+      getEntries: async () => [],
       getSessionId: () => sessionId,
     },
     ui: { notify: () => {} },

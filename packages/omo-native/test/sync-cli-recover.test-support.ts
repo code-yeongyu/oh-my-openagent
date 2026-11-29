@@ -74,7 +74,7 @@ export const typing = (entries: ReadonlyArray<string>) => {
       close: () => undefined,
     }
   }
-  return { open, written, opened: () => opened }
+  return { open, written, opened: () => opened, typed: () => next }
 }
 
 const unused = async (): Promise<never> => {

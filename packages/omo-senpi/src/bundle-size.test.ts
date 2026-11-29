@@ -188,6 +188,9 @@ const builtExtensionPath = join(packageRoot, "plugin", "extensions", "omo.js")
 // measures 1,537,619 B (+10,870; linux/amd64, node 24.22 + bun 1.4.4); budget = measured + 4 KiB (lead rule) = 1,541,715.
 // Thread train 4 (8 members) on dev abfb5be796 (dev omo.js 1,540,734 B, ceiling 1,541,715): the train-top regen
 // measures 1,541,622 B (+888; linux/amd64, node 24.22 + bun 1.4.4); budget = measured + 4 KiB (lead rule) = 1,545,718.
+// T1a (#14990) on #14937's b837b076df (omo.js 1,553,232 B, budget 1,553,713): the regen measures 1,554,642 B (+1,410,
+// T1a's own: the same +1,410 it measured on b633aebee8; linux/amd64, node 24.22 + bun 1.4.4); the budget moves by T1a's
+// own bytes (lead ruling for T1a's rows): 1,553,713 + 1,410 = 1,555,123.
 const BUDGET_BYTES = bundleBudget.omoJsBytes
 
 describe("omo-senpi bundle size budget", () => {

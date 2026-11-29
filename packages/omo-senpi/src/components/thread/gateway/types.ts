@@ -179,9 +179,9 @@ export type GatewaySender =
       readonly turn_id?: string
       readonly cause_delivery_id?: string
     }
-  | { readonly kind: "cli"; readonly uid: number; readonly user: string }
+  | { readonly kind: "cli"; readonly uid: number | string; readonly user: string }
   /** The person at a terminal sending their own input to a session on another device (`omo remote send`): a prompt, never a delivery with an envelope. */
-  | { readonly kind: "person"; readonly uid: number; readonly user: string }
+  | { readonly kind: "person"; readonly uid: number | string; readonly user: string }
 
 /** Every gateway sender kind is first party (a person, a script or a session); a connector or a service names its own. */
 export const senderClass = (sender: GatewaySender): "first_party" => {
