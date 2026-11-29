@@ -14,6 +14,8 @@ export type OmoErrorCode =
   | "device_limit"
   | "machine_exists"
   | "accounts_unreachable"
+  | "account_mismatch"
+  | "count_changed"
   | "internal_error"
 
 export type OmoError = {

@@ -4,7 +4,8 @@ import type { TableScenario } from "../../../../../../script/sdk-parity/expectat
 import { scenarioSetup } from "../../../../../../script/sdk-parity/fakes/setup"
 import { THREAD_SUMMARY_MAX_LENGTH } from "../../thread/contracts/fields"
 import { PRINCIPAL_MATRIX } from "../contract"
-import { listProjectedCandidates, mayReadThreads, projectedCandidates } from "./refusal-candidates"
+import { listProjectedCandidates, projectedCandidates } from "../../thread/sdk-core/candidates"
+import { mayReadThreads } from "./refusal-candidates"
 
 // The owner's ruling B2: a resolution call's refusal candidates carry the caller's own threads.list fields for the same
 // rows plus the preview of a row it may read, and no candidate is a row the caller's list would not return.
@@ -157,8 +158,8 @@ describe("whether a caller may read is checked against the read line of the matr
       },
     } as const
     const rows = [{ thread: "t-1", name: "lane", state: "idle" }]
-    const reads = await projectedCandidates(failure, "script", async () => rows)
-    const refused = await projectedCandidates(failure, "connector", async () => rows)
+    const reads = { error: await projectedCandidates(failure.error, mayReadThreads("script"), async () => rows) }
+    const refused = { error: await projectedCandidates(failure.error, mayReadThreads("connector"), async () => rows) }
     expect(candidatesOf(reads)).toEqual([{ ...rows[0], preview: "last words" }])
     expect(candidatesOf(refused)).toEqual([{ ...rows[0] }])
   })

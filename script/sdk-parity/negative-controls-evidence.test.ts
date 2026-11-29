@@ -322,16 +322,15 @@ describe("negative controls: goldens, evidence and the first closure (7.6)", () 
   })
 
   test("#given the initializing pull request (the base has no record) #then the original, its pin and the manifest are admitted together", async () => {
-    // The initializing manifest is the whole original, so that pull request carries no run evidence of a row the original
-    // names as a gap (a row built since, as devices.resolve); a built row outside the original keeps its evidence.
-    const manifest = JSON.parse(original) as Baseline
-    const gaps = new Set(manifest.entries.map((entry) => entry.id))
+    // At initialization the manifest is the original itself and no row it lists has run evidence yet.
+    const initial = JSON.parse(original) as Baseline
+    const listed = new Set(initial.entries.map((entry) => entry.id))
     const state = {
       rows,
       originalText: original,
       pinText: text(PIN_PATH),
-      unresolved: manifest,
-      evidence: (await headEvidence()).filter((record) => !gaps.has(record.row)),
+      unresolved: initial,
+      evidence: (await headEvidence()).filter((record) => !listed.has(record.row)),
       context: CONTEXT,
       atBase: { originalText: undefined, pinText: undefined, unresolved: undefined },
     }

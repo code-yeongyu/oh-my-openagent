@@ -23,6 +23,11 @@ const BASH_ADVISORY =
 export interface MemoryGuardOptions {
   readonly getContext: (eventContext: unknown) => MemoryIdentityContext | undefined
   readonly resolveCwd?: () => string
+  /**
+   * The host prunes other identities out of its own find, ls, grep and glob walks through the memory filesystem
+   * policy (senpi#7576), so an ancestor walk by one of those tools needs neither the scan nor the result re-check.
+   */
+  readonly hostPrunesWalks?: boolean
 }
 
 type ToolCall = {
@@ -108,6 +113,8 @@ export function registerMemoryGuard(
           reason: `cross-identity memory access denied: ${event.toolName} to ${rawPath} belongs to another memory identity`,
         }
       }
+      // Pruned at the source, whenever a foreign identity appears (#12466): the user can still search ~ or ~/.omo.
+      if (options.hostPrunesWalks === true && name === operation) continue
       const scan = listForeignRoots(verdict)
       if (scan.kind !== "clear") return { block: true, reason: ancestorDenyReason(event.toolName, rawPath, scan) }
       ancestor = { areas: verdict.areas, ownRoots: verdict.ownRoots, toolName: event.toolName, rawPath }

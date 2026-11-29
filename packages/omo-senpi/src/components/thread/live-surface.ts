@@ -1075,6 +1075,7 @@ export { outcomeFailure } from "./remote/outcome"
 export { createRelayTransport } from "./remote/relay-transport"
 export { createRelayControl } from "./control/relay-control"
 export { reopenParkedRow } from "./remote/reopen-parked"
+export { closeLocated } from "./control/close-located"
 export { resolve, resolveAddress } from "./address"
 // thread_create's folder and worktree code (#13450): the local open and the worktree request another device sends.
 export { openLocally } from "./control/local-open"

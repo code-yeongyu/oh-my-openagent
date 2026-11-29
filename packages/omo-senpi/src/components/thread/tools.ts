@@ -39,20 +39,13 @@ import { rowState, threadModel } from "./tools/thread-state"
 import { threadToolPermission } from "./tools/local-permission"
 import { withThreadRenderers } from "./tools/render"
 import { threadSendPermission } from "./tools/reply-permission"
-import { listAcross, readReceipt } from "./remote/lazy-ops"
+import { closeLocated, listAcross, readReceipt } from "./remote/lazy-ops"
 import { rowCreatedAt, rowFolder } from "./remote/ports"
 import { locateControl } from "./control/locate"
 import { notLiveAnswer } from "./control/not-live"
 import { createThread } from "./control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "./control/prompt-start"
-import {
-  closeOptions,
-  closeThread,
-  interruptThread,
-  NOT_LIVE,
-  setModelOn,
-  setThinkingLevelOn,
-} from "./control/operations"
+import { interruptThread, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
 import { renameThread } from "./control/rename"
 import { sessionErrorText } from "./tools/session-error"
 import { controlIdentity, controlRefusalOf } from "./control/port"
@@ -164,7 +157,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
     const callerId =
       (ectx as { sessionManager?: { getSessionId?: () => string } } | undefined)?.sessionManager?.getSessionId?.() ??
       options.callerSessionId()
-    const parsed = parseThreadParams(threadToolParamSchemas[name], args)
+    const parsed = parseThreadParams(threadToolParamSchemas[name], args, { tool: name })
     if (parsed.kind === "error") return output(parsed as ThreadToolResult)
     const value = parsed.value as Static<(typeof threadToolParamSchemas)[T]>
     if (
@@ -392,7 +385,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
               options,
               prompted,
               target,
-              await sendToTarget(options, pipeline, target, send, key, { kind: "session", id: callerId }, send, {
+              await sendToTarget(options, pipeline, prompted, target, send, key, { kind: "session", id: callerId }, send, {
                 authority: "creator",
               }),
             ),
@@ -505,9 +498,10 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
           const refused = await notOpenedBy(options, current, callerId, target)
           if (refused !== undefined) return refused
         }
-        // Nothing live holds it: there is nothing to close, and the thread stays resumable from its session file.
-        if (located.kind === "not_live") return notLiveAnswer("close", located)
-        return await closeThread(located.control, closeOptions(value))
+        return await closeLocated(located, value, {
+          sessions: options.sessionsDirectory?.(),
+          now: () => options.store.now(),
+        })
       }),
   }
   const handoff: AnyTool = {

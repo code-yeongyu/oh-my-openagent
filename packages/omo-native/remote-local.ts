@@ -5,8 +5,6 @@ import {
   accountStateNotice,
   classifyAccountShow,
   connectLocalService,
-  createRelayTransport,
-  relaySessions,
   type DeviceService,
   deviceServiceEndpointPath,
   deviceServiceStateDir,
@@ -107,8 +105,6 @@ const personClient = (
     stateDir: dependencies.stateDir,
     connect: () => dependencies.connect(),
     localSessions: dependencies.localSessions,
-    relayTransport: createRelayTransport,
-    relaySessions,
     ...(dependencies.timers === undefined ? {} : { timers: dependencies.timers }),
     ...extra,
   })

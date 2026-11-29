@@ -11,6 +11,9 @@ import { REFUSAL_CODES } from "./gateway/result"
 import { senderClass, type DeliveryAuthority, type GatewaySender } from "./gateway/types"
 import { keyedMessageId } from "./remote/client-message-id"
 import { held } from "./remote/held-answers"
+import { retirementOf } from "./retired"
+import { retiredFailure } from "./retired-failure"
+import { retirementHere } from "./retirement-here"
 import { addressBook, hostView, sendBookFor } from "./tools/internals"
 import { UNKNOWN_CALLER, type ThreadHostView, type ThreadToolSurfaceOptions } from "./tools/ports"
 import { consumedSendersOf } from "./tools/reply-permission"
@@ -69,7 +72,7 @@ export async function sendThread(
   if (target.kind === "error") return target
   const turned = await steerTurn(options, current, target, value, principal)
   if (turned.kind === "error") return turned
-  const sent = await sendToTarget(options, pipeline, target, turned.value, key, principal, args, envelope)
+  const sent = await sendToTarget(options, pipeline, current, target, turned.value, key, principal, args, envelope)
   return { kind: "routed" as const, target, sent }
 }
 
@@ -113,6 +116,7 @@ async function steerTurn(
 export async function sendToTarget(
   options: ThreadToolSurfaceOptions,
   pipeline: DeliveryPipeline,
+  current: ThreadHostView,
   target: DeliveryTarget,
   value: ThreadSendInput | ThreadHandoffInput,
   key: string,
@@ -129,6 +133,15 @@ export async function sendToTarget(
         "Retry from a session that passes its execution context.",
       ),
     }
+  // A retired thread on this device takes no message (#15211): a live session's mark, else its closed file.
+  const sessions = options.sessionsDirectory?.()
+  if (target.kind === "local" && sessions !== undefined) {
+    const live = current.sessions.some(
+      (session) => (session.durableSessionId ?? session.sessionId) === target.thread_id,
+    )
+    const retired = live ? retirementOf(sessions, target.thread_id) : retirementHere(sessions, target.thread_id)
+    if (retired !== undefined) return retiredFailure(target.thread_id, retired)
+  }
   // The operator's local gateway sender is cli; on another device only their own person prompt is admitted.
   const sender: GatewaySender =
     principal.kind === "session"

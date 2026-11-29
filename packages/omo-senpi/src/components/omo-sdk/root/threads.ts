@@ -12,7 +12,10 @@ import { extensionFailure } from "./extension-codes"
 import type { Members, NamespaceServing } from "./members"
 import { notImplemented } from "./not-implemented"
 import { onRoot, threadFailure, threadToolFailureOf } from "./thread-failures"
-import { answered, isFailure, threadCoreAccess, type ThreadsRuntime } from "./thread-runtime-file"
+import type { RuntimeFileLoaders } from "./runtime-file"
+import type { SessionResolution } from "../../thread/sdk-core/resolution"
+import { mayReadThreads } from "./refusal-candidates"
+import { answered, isFailure, threadCoreAccess } from "./thread-runtime-file"
 
 /** The thread options of design 4.1: the facade's own options of the same meaning. */
 export type ThreadNamespaceOptions = {
@@ -155,7 +158,7 @@ export function threadsNamespace(options: {
   /** The public root refuses a module URL that is not an absolute file URL before any effect; the shipped facade does not. */
   readonly checkModuleUrl?: boolean
   /** Loads the thread runtime file; absent, its import-map specifier (test seam: no module mock, no timer). */
-  readonly loadThreadsRuntime?: () => Promise<ThreadsRuntime>
+  readonly loadThreadsRuntime?: RuntimeFileLoaders["loadThreadsRuntime"]
 }): NamespaceServing & FacadeControls {
   // The thread runtime file loads on the first thread call, through the one path thread-runtime-file.ts owns (slice P1c,
   // #15031): every member reaches the core only through `use`, and the runtime's checked values through `runtimeOf`.
@@ -181,9 +184,12 @@ export function threadsNamespace(options: {
   /** devices.resolve over the core's device resolver (the remote client's roster); the row as the client lists it. */
   const resolvedDevice = async (
     device: string,
+    session?: SessionResolution,
   ): Promise<OmoFailure | { readonly kind: "ok"; readonly value: DeviceRow }> => {
     try {
-      const resolved = await use(async (core) => core.resolveDevice(device))
+      const resolved = await use(async (core) =>
+        session === undefined ? core.resolveDevice(device) : core.resolveDeviceForSession(device, session),
+      )
       if (!resolved.ran) return resolved.refusal
       if (resolved.value === undefined) return NO_ACCOUNT
       if (resolved.value.kind === "error") return (await import("./remote-failures")).remoteFailure(resolved.value)
@@ -192,46 +198,30 @@ export function threadsNamespace(options: {
       return UNEXPECTED
     }
   }
-  // A session reaches the resolution calls only, projected to what the owner decided (security design 4.6, revision 22):
-  // identifiers for resolve, the located thread without its endpoint and session file path for locate. Every other
-  // allowed cell of a session or another principal is slice T2's or X1b's (design lane ruling), and the refused cells are
-  // answered before this at the root's boundary.
-  // Ruling B (the owner's, T1a review LOW 1): a SESSION's resolution refusal candidates are its own list rows for the
-  // same threads under the call's scope, plus the preview of a row it may read. A person and a script keep the
-  // candidates the shipped SDK answers today (design lane ruling on the 180-cell locate capture).
-  // The projection reads the principal matrix, so it loads with the call, not the entry (the cold-import decision, #14950).
-  // A root refusal while the list is read (a disposed root, the runtime file) leaves no row to project.
-  const candidateRefusal = async (failure: OmoFailure, allScope?: boolean) =>
-    (await import("./refusal-candidates")).projectedCandidates(failure, options.principal.kind, async () => {
-      const listed = await use(async (core) => core.list(allScope === true ? { all_scope: true } : {}))
-      const rows = listed.ran ? Reflect.get(Object(listed.value), "threads") : undefined
-      return Array.isArray(rows) ? rows : []
-    })
+  // A session reaches the resolution calls only, projected to what the owner decided (security design 4.6, revision 22;
+  // the owner's ruling B on T1a review LOW 1). The projections run in the thread core (sdk-core/resolution.ts); the root
+  // hands it the caller and its matrix answer for a candidate's preview. Every other allowed cell of a session or another
+  // principal is slice T2's or X1b's (design lane ruling), and the refused cells are answered before this at the root.
   if (options.principal.kind === "session") {
-    const caller = { kind: "session", id: options.principal.session_id } as const
+    const session: SessionResolution = {
+      caller: { kind: "session", id: options.principal.session_id },
+      reads: mayReadThreads(options.principal.kind),
+    }
     return {
       members: {
         "threads.resolve": async (input) => {
-          const decided = await use(async (core) => core.resolveThread(input, caller))
+          const decided = await use(async (core) => core.resolveForSession(input, session))
           if (!decided.ran) return decided.refusal
-          if (decided.value.kind === "error")
-            return await candidateRefusal(sessionFailure(decided.value.error), input.all_scope)
-          const { thread, id, device } = decided.value
-          return { kind: "ok", thread, id, device }
+          return decided.value.kind === "error" ? sessionFailure(decided.value.error) : decided.value
         },
         "threads.locate": async (input) => {
-          const located = await use(async (core) => core.locate(input, caller))
+          const located = await use(async (core) => core.locateForSession(input, session))
           if (!located.ran) return located.refusal
-          if (located.value.kind === "error")
-            return await candidateRefusal(sessionFailure(located.value.error), input.all_scope)
-          const { endpoint: _endpoint, session_path: _path, ...shown } = located.value.thread
-          return { kind: "ok", thread: shown.address ?? shown.thread_id, located: shown }
+          return located.value.kind === "error" ? sessionFailure(located.value.error) : located.value
         },
         "devices.resolve": async (input) => {
-          const resolved = await resolvedDevice(input.device)
-          return resolved.kind === "error"
-            ? await candidateRefusal(resolved)
-            : { kind: "ok", value: { id: resolved.value.id } }
+          const resolved = await resolvedDevice(input.device, session)
+          return resolved.kind === "error" ? resolved : { kind: "ok", value: { id: resolved.value.id } }
         },
       },
       releaseLocated: async () => ({ success: false, error: "sender_not_allowed" }),
@@ -268,21 +258,13 @@ export function threadsNamespace(options: {
     },
     "devices.resolve": async (input) => await resolvedDevice(input.device),
     "threads.resolve": async (input) => {
-      const resolved = await use(async (core) => core.resolveThread(input))
-      if (!resolved.ran) return resolved.refusal
-      const decided = resolved.value
+      const row = await use(async (core) => core.resolveAccountRow(input))
+      if (!row.ran) return row.refusal
+      const decided = row.value
       if (decided.kind === "error") return threadFailure(decided.error)
-      const remote = options.ports?.remote
-      if (remote === undefined) return NO_ACCOUNT
-      // Design lane ruling A: the row is the account listing's row for the id the one resolver decided, read by that id.
-      const listed = await remote.client.sessions.list(decided.device === null ? undefined : { device: decided.device })
-      if (listed.kind === "error") return (await import("./remote-failures")).remoteFailure(listed)
-      const session = listed.value.rows.find(
-        (row) =>
-          (decided.device === null ? row.device.self === true : row.device.id === decided.device) &&
-          (row.thread === decided.thread || (decided.id !== "" && row.durable_id === decided.id)),
-      )
-      if (session === undefined)
+      if (decided.kind === "no_account") return NO_ACCOUNT
+      if (decided.kind === "remote_error") return (await import("./remote-failures")).remoteFailure(decided.failure)
+      if (decided.kind === "not_listed")
         return {
           kind: "error",
           error: {
@@ -292,7 +274,7 @@ export function threadsNamespace(options: {
             details: { thread: decided.thread },
           },
         }
-      return { kind: "ok", thread: decided.thread, session, device: session.device.id }
+      return decided
     },
     "threads.locate": async (input) =>
       answered(

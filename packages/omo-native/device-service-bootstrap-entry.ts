@@ -1,4 +1,4 @@
-import { createRelayTransport, relaySessions, remoteClientForService } from "../omo-senpi/src/components/remote/index"
+import { remoteClientForService } from "../omo-senpi/src/components/remote/index"
 import packageJson from "./package.json" with { type: "json" }
 import { bootstrapOnce } from "./remote-bootstrap"
 import type { RemoteVerbDependencies } from "./remote-cli"
@@ -23,8 +23,6 @@ export async function runDeviceServiceBootstrap(dependencies: RemoteVerbDependen
     version: packageJson.version,
     stateDir: dependencies.stateDir,
     connect: () => dependencies.connect(),
-    relayTransport: createRelayTransport,
-    relaySessions,
     bootstrap: async () => {
       const outcome = await bootstrapOnce(dependencies, dependencies.bootstrap, dependencies)
       return outcome.kind === "connected"

@@ -19,11 +19,6 @@ export { resolveTypedAddress } from "../thread/address/typed-address"
 // Seam 5 (#13414 4c-2): the person client's thread surface that resolver reads, and the relay check every verb answers first.
 export { personSurface } from "./person-surface"
 export { relayUnavailable } from "./relay-availability"
-// The relay transport a client that sends injects (RemoteClientDeps.relayTransport); a client that never sends omits it.
-export { createRelayTransport } from "../thread/remote/relay-transport"
-// The relay session host and control a client that opens or controls sessions on another device injects
-// (RemoteClientDeps.relaySessions); a client that never does omits them.
-export { relaySessions } from "../thread/control/relay-sessions"
 export type * from "./types"
 export { deviceRefusal } from "./resolve"
 // What `omo remote`'s local-only path reads beside the client: the account state, this device's state dir and endpoint,
