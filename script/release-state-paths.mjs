@@ -149,6 +149,15 @@ export function stampRefusals(base, head) {
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [mode, base, head] = process.argv.slice(2)
   let refusals
+  if (mode === "--select-regenerated") {
+    // The stamp paths a landing on a newer base rewrites with the stamp procedure instead of merging (#15513): every
+    // listed path except the release notes. NUL-separated paths in and out.
+    const regenerated = readFileSync(0, "utf8")
+      .split("\0")
+      .filter((path) => path.length > 0 && isReleaseStatePath(path) && !isReleaseNotesPath(path))
+    process.stdout.write(regenerated.map((path) => `${path}\0`).join(""))
+    process.exit(0)
+  }
   if (mode === "--check") {
     // NUL-separated paths on stdin (git diff --no-renames --name-only -z).
     refusals = readFileSync(0, "utf8")
@@ -161,7 +170,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     refusals = stampRefusals(base, head)
   } else {
     throw new Error(
-      "usage: release-state-paths.mjs --check < paths | --check-stamp <pin> <stamp> | --check-versions <pin> <stamp> <version> <native-version>",
+      "usage: release-state-paths.mjs --check < paths | --select-regenerated < paths | --check-stamp <pin> <stamp> | --check-versions <pin> <stamp> <version> <native-version>",
     )
   }
   if (refusals.length > 0) {
