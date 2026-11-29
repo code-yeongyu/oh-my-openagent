@@ -29,7 +29,12 @@ export const SDK_RUNTIME_FILES = [
     // 795,325 at the merge of dev 99832df216: +1,033 B base-brought, all #15571's Windows SID principal (per input,
     // unminified: process-account.ts +1,312, contract/principal.ts +183, root-principal.ts +87, thread-assembly.ts +6,
     // remote/sessions.ts -18); #15494 adds 0 B to the root; P1c's own inputs and threads.js (277,474) unchanged. Ruling (a).
-    ceiling: 795_325,
+    // 795,501 with C1b (#14984) merged onto dev 3ad0cc3b03 (795,325 B): +176 B, all C1b's own eager root code (approved by
+    // LEAD 01a21203), per input (metafile bytesInOutput): omo-sdk/assembly.ts +62, root/shipped.ts +66, config/index.ts +66
+    // (config.status's injected file-system port, threaded through the root's assembly), contract/codes.ts +14
+    // (internal_error names the diagnostics namespace); the diagnostics core stays behind its loader; threads.js unchanged.
+    // Cold import, bun, min of 15 on one core at load ~10.5: base 77.39/73.84 ms, head 77.84/75.00 ms (omo#15190 bar 122 ms).
+    ceiling: 795_501,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
