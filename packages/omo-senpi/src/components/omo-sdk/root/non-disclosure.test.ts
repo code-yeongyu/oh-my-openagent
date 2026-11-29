@@ -189,6 +189,8 @@ const PORT_NAMES = {
   deviceServiceStatus: true,
   signInProcess: true,
   remoteTimers: true,
+  engineVersion: true,
+  currentSession: true,
 } as const satisfies Record<keyof OmoSdkPorts, true>
 
 function notFake(ports: OmoSdkPorts): string[] {
@@ -287,6 +289,17 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
     store: fault ? faultingStore() : createGatewayStore({ agentDir: home }),
     remote: fault ? (fakeRemote(true) as RemoteThreadSurface) : listingRemote(),
     now: () => 1_764_000_000_000,
+    // The config reads' engine version and calling session: faulting, each throws a canary; healthy, no session is current.
+    engineVersion: fault
+      ? () => {
+          throw new Error(CANARIES.providerKey)
+        }
+      : () => "0.0.0-scan",
+    currentSession: fault
+      ? () => {
+          throw new Error(CANARIES.providerKey)
+        }
+      : () => undefined,
     // devices.list's clock: real deadlines, so a device service that never answers still settles.
     remoteTimers: {
       after: (ms: number, fn: () => void) => {
@@ -423,13 +436,15 @@ const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, 
 // Built, permitted calls that answer without touching a port, with every port faulting (observed; each with its reason).
 // Permitted, built calls that still answer without a port: GAPS, each with the slice that gives the call its port. The
 // list is closed and self-retiring: once the call touches a port, the exact-list check below fails until its entry is
-// removed. config.status reads the config files under the home directly; daemon.warm opens the daemon's socket directly.
+// removed. config.status and config.explain read the config files under the home directly; daemon.warm opens the daemon's
+// socket directly.
 const PORT_GAPS: readonly {
   readonly call: RootCallKey
   readonly principals: readonly string[]
   readonly owner: string
 }[] = [
   { call: "config.status", principals: ["script", "person"], owner: "C1b" },
+  { call: "config.explain", principals: ["script", "person"], owner: "C1b" },
   { call: "daemon.warm", principals: ["script", "person"], owner: "C1a" },
 ]
 const ANSWERED_WITHOUT_A_PORT: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
@@ -472,6 +487,25 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     kinds: { script: ["ok"], person: ["ok"], session: ["ok"] },
     port: "ports.session",
     scanned: true,
+  },
+  "config.check": {
+    kinds: { script: ["ok", "path_not_allowed"], person: ["ok", "path_not_allowed"] },
+    scanned: true,
+    notServed: { session: NOT_SERVED_CONFIG, service: NOT_SERVED_CONFIG },
+  },
+  "config.explain": {
+    kinds: { script: ["path_not_allowed"], person: ["path_not_allowed"] },
+    scanned: false,
+    owner: "C1b",
+    reason: "the scan's driver inputs name no allowlisted key, so no value is explained",
+    notServed: { session: NOT_SERVED_CONFIG, service: NOT_SERVED_CONFIG },
+  },
+  "config.modelSwaps": {
+    kinds: { script: ["session_not_found"], person: ["session_not_found"] },
+    scanned: false,
+    owner: "C1b",
+    reason: "the scan's fake ports name no current session, so no session record is read",
+    notServed: { session: NOT_SERVED_CONFIG, service: NOT_SERVED_CONFIG },
   },
   "config.status": {
     kinds: {

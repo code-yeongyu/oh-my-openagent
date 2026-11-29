@@ -86,6 +86,18 @@
       "issue": "new"
     },
     {
+      "id": "config.check",
+      "gap": "no conformance scenario of its inputs yet",
+      "slice": "P1b",
+      "issue": "#14366"
+    },
+    {
+      "id": "config.explain",
+      "gap": "no conformance scenario of its inputs yet",
+      "slice": "P1b",
+      "issue": "#14366"
+    },
+    {
       "id": "config.migrate",
       "gap": "no SDK call",
       "slice": "OC1a",
@@ -96,6 +108,12 @@
       "gap": "no SDK call",
       "slice": "OC1a",
       "issue": "new"
+    },
+    {
+      "id": "config.modelSwaps",
+      "gap": "no conformance scenario of its inputs yet",
+      "slice": "P1b",
+      "issue": "#14366"
     },
     {
       "id": "config.status",

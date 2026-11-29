@@ -205,6 +205,10 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["threads"],
     next_action: "Read details.partial for what was done, then call it again for the rest.",
   },
+  path_not_allowed: {
+    namespaces: ["config"],
+    next_action: "use a model-routing key or a typed engine setting",
+  },
   queue_full: {
     namespaces: ["threads"],
     next_action: "Wait for the target to read its queue (threads.wait), then send again.",
@@ -247,6 +251,10 @@ export const OMO_CODE_REGISTRY = {
   session_ended: {
     namespaces: ["account"],
     next_action: "The session ended; open it again with threads.create.",
+  },
+  session_not_found: {
+    namespaces: ["config"],
+    next_action: "pass { session } as a session file path or id, or run inside a session",
   },
   signed_out: {
     namespaces: ["account", "deviceService", "devices", "sync"],
@@ -326,8 +334,6 @@ export const HELD_CODES: Readonly<Record<string, HeldCode>> = {
     row: "threads.create",
     note: "carried inside an ok answer: the thread is created and the first prompt's failure is its prompt.error",
   },
-  path_not_allowed: { because: "held-rows", rows: ["config.explain", "config.check"] },
-  session_not_found: { because: "held-rows", rows: ["config.modelSwaps"] },
   reply_target_mismatch: {
     because: "principal-only",
     note: "the reply policy refuses a session answering a delivery (T1a); a script holds no reply allowance",

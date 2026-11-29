@@ -14,7 +14,7 @@ export const ConfigStatus = None
 export const ConfigExplain = Type.Object({ path: Type.String({ minLength: 1 }) })
 const ConfigEdit = Type.Object({
   path: Type.Union([Type.String({ minLength: 1 }), Type.Array(Type.String({ minLength: 1 }), { minItems: 1 })]),
-  value: Type.Optional(Type.Unknown()),
+  value: Type.Unknown(),
   scope: Type.Optional(Type.Union([Type.Literal("user"), Type.Literal("project")])),
 })
 export const ConfigCheck = Type.Object({
