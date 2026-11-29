@@ -1,7 +1,8 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs"
 
 import { findDiskSessions } from "../address-book"
-import { retirementOf, type Retirement } from "../retired"
+import { retirementOf } from "../retired"
+import type { Retirement } from "../retired-failure"
 import { SESSION_CLOSED_ENTRY } from "../gateway/graceful-close-returns"
 import { parseSessionLines, SESSION_FACTS_WINDOW_BYTES, summarizeSessionEntries } from "../session-facts"
 

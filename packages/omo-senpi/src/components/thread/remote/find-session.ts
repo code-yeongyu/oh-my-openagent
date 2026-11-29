@@ -6,7 +6,8 @@ import { threadToolFailure } from "../errors"
 import { endpointOutcomeFailure } from "./outcome"
 import { type JsonObject, type RemoteCommandOutcome, type RemoteSessionRow, type RemoteThreadSurface } from "./ports"
 import { replyData } from "./remote-ops"
-import { engineRetirementOf, type Retirement } from "../retired"
+import { engineRetirementOf } from "../retired"
+import type { Retirement } from "../retired-failure"
 
 // What an engine that predates `find_session` (senpi#6429) answers it with; relayd refuses a record type the engine's
 // advertised method table lacks as `method_unclassified`.

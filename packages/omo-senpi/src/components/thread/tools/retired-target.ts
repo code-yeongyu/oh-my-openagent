@@ -1,4 +1,5 @@
-import { retiredFailure, retirementOf } from "../retired"
+import { retirementOf } from "../retired"
+import { retiredFailure } from "../retired-failure"
 import { retirementHere } from "../wake/session-target"
 
 /**

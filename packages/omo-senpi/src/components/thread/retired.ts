@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 
-import { threadToolFailure, type ThreadToolFailure } from "./errors"
+import type { Retirement } from "./retired-failure"
 
 /**
  * A retired thread (2026-11-27): thread_close retires the thread it names, live or not, and a seat takeover closes the old
@@ -18,11 +18,6 @@ export type RetiredMark = {
   readonly reopened_at?: number
 }
 
-export type Retirement = {
-  readonly retired_at: number
-  readonly role?: string
-  readonly successor?: string
-}
 
 const RETIRED_DIRECTORY = "retired"
 
@@ -73,37 +68,6 @@ export function recordReopen(sessionsDirectory: string, durableId: string, at: n
   writeMark(sessionsDirectory, durableId, { ...mark, reopened_at: at })
 }
 
-/**
- * Whether the thread is retired now: the newest of its mark and its transcript's close on request, unless an explicit
- * reopen came after it. `closedAt` is the holder's transcript record, absent anywhere else.
- */
-export function retiredFailure(
-  thread: string,
-  retirement: Retirement,
-  device?: string,
-): { readonly kind: "error"; readonly error: ThreadToolFailure } {
-  const handedTo =
-    retirement.successor === undefined
-      ? ""
-      : ` Its ${retirement.role === undefined ? "role" : `role ${retirement.role}`} is held by ${retirement.successor} now.`
-  return {
-    kind: "error",
-    error: threadToolFailure(
-      "target_retired",
-      `Thread ${thread} was retired at ${new Date(retirement.retired_at).toISOString()} and takes no message.${handedTo}`,
-      retirement.successor === undefined
-        ? "Send to the session that holds its role now; reopen it with tool.thread_create({ thread }) only if it must run again."
-        : `Send to ${retirement.successor} instead.`,
-      {
-        thread,
-        retired_at: new Date(retirement.retired_at).toISOString(),
-        ...(retirement.role === undefined ? {} : { role: retirement.role }),
-        ...(retirement.successor === undefined ? {} : { successor: retirement.successor }),
-        ...(device === undefined ? {} : { device }),
-      },
-    ),
-  }
-}
 
 /**
  * A retirement as senpi records it (`{ retiredAt, reason }`, senpi#7581): its `find_session.found.retirement` and the
@@ -139,6 +103,10 @@ function engineRetirement(sessionsDirectory: string, durableId: string): Retirem
   }
 }
 
+/**
+ * Whether the thread is retired now: the newest of its mark and its transcript's close on request, unless an explicit
+ * reopen came after it. `closedAt` is the holder's transcript record, absent anywhere else.
+ */
 export function retirementOf(sessionsDirectory: string, durableId: string, closedAt?: number): Retirement | undefined {
   const mark = readRetiredMark(sessionsDirectory, durableId)
   const engine = engineRetirement(sessionsDirectory, durableId)

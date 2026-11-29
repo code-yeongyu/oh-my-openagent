@@ -5,7 +5,7 @@ import type { ThreadToolResult } from "../contracts"
 import { createRelaySessionHost } from "../control/relay-session-host"
 import { threadToolFailure } from "../errors"
 import { holderLookup, sessionFileOf, type HolderView } from "./find-session"
-import { retiredFailure } from "../retired"
+import { retiredFailure } from "../retired-failure"
 import type { RemoteSessionRow, RemoteThreadSurface } from "./ports"
 
 export type ReopenedRow = { readonly row: RemoteSessionRow } | { readonly result: ThreadToolResult }
