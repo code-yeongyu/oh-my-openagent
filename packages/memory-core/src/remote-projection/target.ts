@@ -96,14 +96,21 @@ export async function readIfPresent(target: ProjectionTarget, path: string): Pro
   }
 }
 
-export async function listFiles(target: ProjectionTarget, dir: string): Promise<string[] | undefined> {
-  let entries: readonly { readonly name: string; readonly kind: string }[]
+export async function listEntries(
+  target: ProjectionTarget,
+  dir: string,
+): Promise<readonly { readonly name: string; readonly kind: string }[] | undefined> {
   try {
-    entries = await target.files.list(dir)
+    return await target.files.list(dir)
   } catch (error) {
     if (isNotFound(error)) return undefined
     throw failed(target, "files.list", error)
   }
+}
+
+export async function listFiles(target: ProjectionTarget, dir: string): Promise<string[] | undefined> {
+  const entries = await listEntries(target, dir)
+  if (entries === undefined) return undefined
   const files: string[] = []
   for (const entry of entries) {
     if (entry.kind === "dir") {

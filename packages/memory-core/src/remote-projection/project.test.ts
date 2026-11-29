@@ -117,6 +117,8 @@ describe("remove", () => {
     expect(first).toEqual({ kind: "removed", changed: true, root: ROOT })
     expect(target.pathsUnder(ROOT)).toEqual([])
     expect(target.dirs.has(ROOT)).toBe(false)
+    expect(target.dirs.has("/home/agent/.omo/memory-projection")).toBe(false)
+    expect(target.dirs.has("/home/agent/.omo")).toBe(true)
     expect(second).toEqual({ kind: "removed", changed: false, root: ROOT })
   })
 

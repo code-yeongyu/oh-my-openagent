@@ -16,6 +16,7 @@ import {
 } from "./layout"
 import { DEFAULT_MEMORY_SCOPE, namesPersonalRecord, scopeProblem, type MemoryScope } from "./scope"
 import {
+  listEntries,
   listFiles,
   onTarget,
   ProjectionRefusal,
@@ -168,12 +169,26 @@ export interface RemoveOptions extends ProjectionOptions {
   readonly discard?: boolean
 }
 
+async function pruneEmptyParents(target: ProjectionTarget, layout: ProjectionLayout): Promise<boolean> {
+  let pruned = false
+  for (const dir of layout.parents) {
+    const entries = await listEntries(target, dir)
+    if (entries === undefined || entries.length > 0) break
+    await onTarget(target, "files.delete", () => target.files.delete(dir, { recursive: true }))
+    pruned = true
+  }
+  return pruned
+}
+
 /** The undo: delete the whole projection and read back that the directory is gone. */
 export function remove(target: ProjectionTarget, options: RemoveOptions): Promise<Removed | ProjectionRefused> {
   return settle(async () => {
     const { layout, manifest } = await prepare(target, options)
     const left = await listFiles(target, layout.root)
-    if (manifest === undefined && left === undefined) return { kind: "removed", changed: false, root: layout.root }
+    if (manifest === undefined && left === undefined) {
+      const pruned = await pruneEmptyParents(target, layout)
+      return { kind: "removed", changed: pruned, root: layout.root }
+    }
     if (manifest === undefined)
       throw new ProjectionRefusal(
         "other_projection",
@@ -198,6 +213,7 @@ export function remove(target: ProjectionTarget, options: RemoveOptions): Promis
         "check the target's permissions, then call remove again",
         { left: after.length, base: BASE_DIR },
       )
+    await pruneEmptyParents(target, layout)
     return { kind: "removed", changed: true, root: layout.root }
   })
 }

@@ -39,6 +39,8 @@ export interface ProjectionLayout {
   readonly base: string
   readonly outbox: string
   readonly manifest: string
+  /** Directories the default root created above itself, innermost first; empty for a caller-given root. */
+  readonly parents: readonly string[]
 }
 
 export const sha256 = (content: string): string => createHash("sha256").update(content, "utf8").digest("hex")
@@ -52,6 +54,7 @@ export async function resolveLayout(
   root: string | undefined,
 ): Promise<ProjectionLayout> {
   let dir = root
+  let parents: string[] = []
   if (dir === undefined) {
     const home = (await run(target, ["printenv", "HOME"])).trim()
     if (!home.startsWith("/"))
@@ -60,13 +63,16 @@ export async function resolveLayout(
         `the target ${target.name} has no absolute HOME`,
         "pass root: an absolute directory on the target",
       )
-    dir = posix.join(home, ".omo", "memory-projection", safeSegment(identity), scope.name)
+    const projections = posix.join(home, ".omo", "memory-projection")
+    parents = [posix.join(projections, safeSegment(identity)), projections]
+    dir = posix.join(parents[0] ?? projections, scope.name)
   }
   return {
     root: dir,
     base: posix.join(dir, BASE_DIR),
     outbox: posix.join(dir, OUTBOX_DIR),
     manifest: posix.join(dir, MANIFEST_FILE),
+    parents,
   }
 }
 
