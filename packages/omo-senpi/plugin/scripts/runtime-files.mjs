@@ -46,7 +46,9 @@ export const SDK_RUNTIME_FILES = [
     // listing, not the remote send path; Fixes #15576) takes the remote send path out of the root (-162,875 B incl. the
     // #15242 STATIC_SINCE_TRAIN_14 exception bytes); #15170 adds 0 B to the root; ratcheted down to the measurement.
     // 636,011 with #14937 on train 13 d79c97fd50: 0 B own (#15609 owns the devices path; #14937 changes no root input).
-    ceiling: 636_011,
+    // 635,866 at omo train 2026-11-29 train 14, measured at the train head: #15529 (shared home resolver) -145 B;
+    // #14937, #15649 and #15656 add 0 B to the root.
+    ceiling: 635_866,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -79,7 +81,10 @@ export const SDK_RUNTIME_FILES = [
     // 6,836 -> 7,201 B pre-minify), so threads.send refuses a retired thread as the agent tool does.
     // 288,640 with #14937 on train 13 d79c97fd50 (283,276 B): +5,364 B own, the shared send operation threads.send takes
     // (thread/sdk-send.ts 7,201 B pre-minify with the retired-thread refusal), behind the lazy boundary; bun 1.4.4, node 24.22.0.
-    ceiling: 288_640,
+    // 288,705 at omo train 2026-11-29 train 14, measured at the train head: #14937's row (+5,364 B: thread/sdk-send.ts
+    // +7,201 new, thread/tools/reply-target.ts +889 new, thread/tools/reply-permission.ts +700 new, offset by
+    // sdk-core/send.ts -750; no newly bundled package; LEAD-accepted) plus +65 B #15529 (shared home resolver, ruled).
+    ceiling: 288_705,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
