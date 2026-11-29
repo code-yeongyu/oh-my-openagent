@@ -42,7 +42,10 @@ export const SDK_RUNTIME_FILES = [
     // #15610 +63 B (generic runtime-file loader), #15570 +662 B (sync.ownership.list/setAside: call table +345, codes
     // +149, matrix +168), #15596 +781 B (sync.ownership.use: call table +207, codes +149, matrix +427); measured at the
     // train head 798,886 (+4 B over the sum: minifier identifier folding across the three inputs).
-    ceiling: 798_886,
+    // 636,011 at omo train 2026-11-29 train 13, measured at the train head: #15609 (devices.list reaches only device
+    // listing, not the remote send path; Fixes #15576) takes the remote send path out of the root (-162,875 B incl. the
+    // #15242 STATIC_SINCE_TRAIN_14 exception bytes); #15170 adds 0 B to the root; ratcheted down to the measurement.
+    ceiling: 636_011,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
