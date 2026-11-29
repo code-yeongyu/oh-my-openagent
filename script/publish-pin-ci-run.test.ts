@@ -57,7 +57,7 @@ const GH_STUB = [
   '    *"/contents/.github/workflows/ci.yml?ref="*) cat "$CI_YML" ;;',
   '    *"/actions/workflows/ci.yml "*) echo \'{"id":11}\' | jq -r "$filter" ;;',
   '    *"/actions/workflows/publish.yml "*) echo \'{"id":12}\' | jq -r "$filter" ;;',
-  '    *"actions/workflows/ci.yml/runs "*"event=workflow_dispatch -f status=completed"*) [ "${REUSE_LIST:-}" = error ] && return 1; printf \'{"workflow_runs":[%s]}\' "${REUSE_RUNS:-}" | jq -r "$filter" ;;',
+  '    *"actions/workflows/ci.yml/runs "*"event=workflow_dispatch -f status=completed"*) [ "${REUSE_LIST:-}" = error ] && return 1; printf \'{"workflow_runs":[%s]}\' "${REUSE_RUNS:-}" | jq -r "$filter" | if [ -n "${REUSE_CRLF:-}" ]; then sed "s/\$/\r/"; else cat; fi ;;',
   '    *"/actions/runs/500 "*) printf \'{"workflow_id":%s,"event":"workflow_dispatch","run_attempt":1,"created_at":"%s"}\' "${PARENT_WORKFLOW:-12}" "${PARENT_CREATED:-2026-01-01T00:00:00Z}" | jq -r "$filter" ;;',
   '    "api --method POST "*"/git/refs "*) [ "${REF_POST:-}" = fails ] && return 1; printf "%s" "$SOURCE_SHA_LOWER" > "$STATE/ref"; [ "${REF_POST:-}" != lost ] ;;',
   '    *"/git/ref/heads/release-ci/"*) [ "${REF_READ:-}" = error ] && { echo "gh: Server Error (HTTP 502)"; return 1; }; { [ -f "$STATE/ref" ] && [ ! -f "$STATE/deleted" ]; } || { echo "gh: Not Found (HTTP 404)"; return 1; }; printf \'{"object":{"sha":"%s"}}\' "$(cat "$STATE/ref")" | jq -r "$filter" ;;',
@@ -91,6 +91,8 @@ interface Pin {
   readonly pin: string
   readonly reuseRuns?: string
   readonly reuseList?: "error"
+  /** Answer the listing with CRLF line ends, as jq does on Windows runners. */
+  readonly reuseCrlf?: boolean
   readonly parentWorkflow?: string
   readonly parentCreated?: string
   readonly ciYml?: string
@@ -173,6 +175,7 @@ function pinCi(input: Pin): Outcome {
     REF_READ: input.refRead ?? "",
     REUSE_RUNS: input.reuseRuns ?? "",
     REUSE_LIST: input.reuseList ?? "",
+    REUSE_CRLF: input.reuseCrlf ? "1" : "",
     PARENT_WORKFLOW: input.parentWorkflow ?? "",
     PARENT_CREATED: input.parentCreated ?? "",
   })
@@ -302,12 +305,18 @@ describe("publish.yml pin-ci (#15094)", () => {
     },
   )
 
-  test("#when a green release-ci run is newer than a red one at the pin #then the green one is reused", () => {
-    const older = listedRun(fixture.sha.B, { id: 59, conclusion: "failure", created_at: "2026-01-01T00:02:00Z" })
-    const result = pinCi({ pin: fixture.sha.B, reuseRuns: `${older},${listedRun(fixture.sha.B)}` })
-    expect(result.status, result.output).toBe(0)
-    expect(result.outputs.ci_run_id).toBe("60")
-  })
+  test.each([
+    ["LF", false],
+    ["CRLF (jq on Windows)", true],
+  ] as const)(
+    "#when a green release-ci run is newer than a red one at the pin and the listing ends lines with %s #then the green one is reused",
+    (_name, reuseCrlf) => {
+      const older = listedRun(fixture.sha.B, { id: 59, conclusion: "failure", created_at: "2026-01-01T00:02:00Z" })
+      const result = pinCi({ pin: fixture.sha.B, reuseRuns: `${older},${listedRun(fixture.sha.B)}`, reuseCrlf })
+      expect(result.status, result.output).toBe(0)
+      expect(result.outputs.ci_run_id).toBe("60")
+    },
+  )
 
   test("#when the pin is given in uppercase #then the ref, dispatch and outputs use the canonical SHA", () => {
     const result = pinCi({ pin: fixture.sha.B.toUpperCase() })
