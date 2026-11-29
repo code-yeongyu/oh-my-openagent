@@ -43,6 +43,7 @@ export interface WatcherPorts {
   readonly statuses: { post(status: DesiredStatus): Promise<void> }
   readonly logs: { publish(sha: string, summary: string): Promise<string> }
   readonly store: { load(): Promise<WatcherState>; save(state: WatcherState): Promise<void> }
+  readonly fleet: { runningBoxes(): Promise<number> }
   readonly log: (line: string) => void
 }
 
@@ -50,6 +51,9 @@ export interface WatcherConfig {
   readonly boxNames: readonly string[]
   readonly parts: number
   readonly runTimeoutMs: number
+  // While the account runs at least `busyFleetRunning` boxes, start parts only up to `busyFleetBoxes` running here.
+  readonly busyFleetRunning: number
+  readonly busyFleetBoxes: number
 }
 
 function verdictOf(results: readonly PartResult[]): { readonly verdict: Verdict; readonly description: string } {
@@ -64,6 +68,7 @@ function verdictOf(results: readonly PartResult[]): { readonly verdict: Verdict;
 
 export function createWatcher(ports: WatcherPorts, config: WatcherConfig) {
   let state: WatcherState | undefined
+  let fleetBusy = false
   const target = (run: Running): RunTarget => ({ sha: run.sha, part: run.part, parts: config.parts })
   const label = (run: Running) => `${run.sha} part ${run.part}/${config.parts}`
 
@@ -131,7 +136,18 @@ export function createWatcher(ports: WatcherPorts, config: WatcherConfig) {
   }
 
   async function startQueued() {
-    const { state: next, starts } = assignBoxes(await current(), config.boxNames, ports.clock.now())
+    const before = await current()
+    if (before.queue.length === 0) return
+    const fleetRunning = await ports.fleet.runningBoxes()
+    const busy = fleetRunning >= config.busyFleetRunning
+    const cap = busy ? config.busyFleetBoxes : config.boxNames.length
+    if (busy !== fleetBusy) {
+      fleetBusy = busy
+      ports.log(`fleet runs ${fleetRunning} boxes: capacity ${cap} box(es) (threshold ${config.busyFleetRunning})`)
+    }
+    const taken = new Set(before.running.map((run) => run.box))
+    const free = config.boxNames.filter((box) => !taken.has(box)).slice(0, Math.max(0, cap - taken.size))
+    const { state: next, starts } = assignBoxes(before, free, ports.clock.now())
     if (starts.length === 0) return
     await commit(next)
     for (const run of starts) {

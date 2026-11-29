@@ -81,7 +81,7 @@
   },
   "native-sync-help": {
     "exit": 0,
-    "stdout": "Usage: omo sync [options] [command]\n\nEnd-to-end encrypted memory sync\n\nOptions:\n  -h, --help        display help for command\n\nCommands:\n  enable            Turn memory sync on for this device, joining your memory if\n                    needed\n  disable           Turn memory sync off for this device only; memory on this\n                    device stays\n  status [options]  Show this device's memory sync state, the account's devices\n                    and the running engine\n  approve [id]      Approve a device that is waiting to join, after comparing\n                    the code on both screens\n  recover           Recover memory after losing every device\n  help [command]    display help for command\n",
+    "stdout": "Usage: omo sync [options] [command]\n\nEnd-to-end encrypted memory sync\n\nOptions:\n  -h, --help        display help for command\n\nCommands:\n  enable            Turn memory sync on for this device, joining your memory if\n                    needed\n  disable           Turn memory sync off for this device only; memory on this\n                    device stays\n  status [options]  Show this device's memory sync state, the account's devices\n                    and the running engine\n  approve [id]      Approve a device that is waiting to join, after comparing\n                    the code on both screens\n  ownership         Choose what happens to memory sync cannot place in an\n                    account\n  recover           Recover memory after losing every device\n  help [command]    display help for command\n",
     "stderr": ""
   },
   "native-app-server-retired": {
@@ -412,13 +412,15 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_close({}). It takes: thread, idempotency_key, all_scope, mine, force, graceful, wait_ms.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_close({}). It takes: thread, idempotency_key, all_scope, role, successor, mine, force, graceful, wait_ms.",
         "details": {
           "field": "unknown_field",
           "accepted": [
             "thread",
             "idempotency_key",
             "all_scope",
+            "role",
+            "successor",
             "mine",
             "force",
             "graceful",

@@ -18,7 +18,10 @@ export interface UniboxBox {
 }
 
 export interface UniboxClient {
-  readonly boxes: { claim(name: string, options: Record<string, unknown>): Promise<UniboxBox> }
+  readonly boxes: {
+    claim(name: string, options: Record<string, unknown>): Promise<UniboxBox>
+    get(name: string): Promise<unknown>
+  }
 }
 
 export interface InstaboxOptions {
@@ -27,6 +30,8 @@ export interface InstaboxOptions {
   readonly runnerScript: string
   readonly leaseSeconds: number
   readonly now: () => number
+  // A claim that has to create its box is a paid start (waking a paused box is free).
+  readonly onPaidStart: (name: string) => void
 }
 
 const root = "/data/pm"
@@ -74,6 +79,7 @@ echo "started $(git rev-parse HEAD)"`
 const runnerPids = (key: string) => `pgrep -f '[l]inux-suite.sh ${root}/out/${key} '`
 
 const summaryScript = (key: string) => `cd ${root}/out/${key}
+echo '## Box'; echo; sed 's/^/    /' logs/box_environment.log; echo
 echo '## Steps'; echo; sed 's/^/    /' steps; echo
 grep -vE ' rc=0 | soft$|^DONE' steps | sed -E 's/ rc=[0-9]+ secs=[0-9]+$//' | while IFS= read -r label; do
   log="logs/$(printf '%s' "$label" | tr -c 'A-Za-z0-9._-' '_').log"
@@ -106,6 +112,13 @@ export function createInstaboxBoxes(options: InstaboxOptions) {
   async function claim(name: string): Promise<UniboxBox> {
     const held = claims.get(name)
     if (held && options.now() - held.at < renewAfterMs) return held.box
+    const existed = await options.ub.boxes.get(name).then(
+      () => true,
+      (error: unknown) => {
+        if (typeof error === "object" && error !== null && "kind" in error && error.kind === "not_found") return false
+        throw error
+      },
+    )
     const box = await options.ub.boxes.claim(name, {
       image: { snapshot: options.snapshot },
       cpu: 8,
@@ -114,6 +127,7 @@ export function createInstaboxBoxes(options: InstaboxOptions) {
       leaseSeconds: options.leaseSeconds,
     })
     claims.set(name, { box, at: options.now() })
+    if (!existed) options.onPaidStart(name)
     return box
   }
 
