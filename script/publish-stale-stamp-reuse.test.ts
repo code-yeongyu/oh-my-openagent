@@ -86,20 +86,11 @@ function pushDev(seed: string): void {
   git(seed, ["push", "-q", "origin", "dev"])
 }
 
-function mergedRelease(
-  fixture: Fixture,
-  version: string,
-  extraContent = false,
-): { readonly stamp: string; readonly merge: string } {
+function mergedRelease(fixture: Fixture, version: string): { readonly stamp: string; readonly merge: string } {
   const seed = join(fixture.root, "seed")
   git(seed, ["checkout", "-q", "-b", "release"])
   const stamp = commit(seed, `release: v${version}`)
   git(seed, ["checkout", "-q", "dev"])
-  if (extraContent) {
-    writeFileSync(join(seed, "later.txt"), "merged after preparation\n")
-    git(seed, ["add", "later.txt"])
-    git(seed, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "later change"])
-  }
   git(seed, [
     "-c",
     "user.email=noreply@github.com",
@@ -121,6 +112,7 @@ function runMergedSelection(
   stamp: string,
   merge: string,
   sourceSha = "",
+  stampSha = "",
 ): { readonly status: number; readonly output: string } {
   const step = workflow.jobs["prepare-release-state"].steps.find((candidate) => candidate.id === "publish_state")
   if (!step?.run) throw new Error("missing publish_state shell")
@@ -156,6 +148,7 @@ ${step.run.slice(start, end)}`,
       FIXTURE_STAMP: stamp,
       FIXTURE_MERGE: merge,
       SOURCE_SHA: sourceSha,
+      STAMP_SHA: stampSha,
       GITHUB_OUTPUT: outputFile,
     },
   })
@@ -216,17 +209,32 @@ describe("publish.yml prepare-release-state reuse decision", () => {
     }
   })
 
-  test("#given dev gained content #when the pinned PR merges or resumes #then publication takes the stamp", () => {
+  test("#given dev gained content #when the pinned PR merges its landing or resumes #then publication takes the stamp", () => {
     const fixture = createFixture()
     try {
       const version = "9.9.9"
-      const { stamp, merge } = mergedRelease(fixture, version, true)
-      const pin = git(join(fixture.root, "seed"), ["rev-parse", `${stamp}^1`])
+      const seed = join(fixture.root, "seed")
+      const pin = git(seed, ["rev-parse", "HEAD"])
+      git(seed, ["checkout", "-q", "-b", "release"])
+      const stamp = commit(seed, `release: v${version}`)
+      git(seed, ["checkout", "-q", "dev"])
+      writeFileSync(join(seed, "later.txt"), "merged after preparation\n")
+      git(seed, ["add", "later.txt"])
+      git(seed, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "later change"])
+      // The release-state PR's head (#15513): the stamp landed on the moved base, stamp as second parent.
+      git(seed, ["checkout", "-q", "--detach", "dev"])
+      git(seed, ["-c", "user.email=t@t", "-c", "user.name=t", "merge", "--no-ff", "-q", "-m", "Land", stamp])
+      const landing = git(seed, ["rev-parse", "HEAD"])
+      git(seed, ["checkout", "-q", "dev"])
+      git(seed, ["-c", "user.email=t@t", "-c", "user.name=t", "merge", "--no-ff", "-q", "-m", "Merge release", landing])
+      pushDev(seed)
+      const merge = git(seed, ["rev-parse", "HEAD"])
       git(fixture.work, ["fetch", "origin"])
-      git(fixture.work, ["checkout", "--detach", stamp])
-      const result = runMergedSelection(fixture, stamp, merge, pin)
+      git(fixture.work, ["checkout", "--detach", landing])
+      const result = runMergedSelection(fixture, landing, merge, pin, stamp)
       expect(result.status).toBe(0)
       expect(result.output.trim()).toBe(`release_sha=${stamp}`)
+      expect(runMergedSelection(fixture, landing, merge, pin, pin).status).not.toBe(0)
       expect(runPrepare(fixture, version, pin).outputs.release_sha).toBe(stamp)
     } finally {
       rmSync(fixture.root, { recursive: true, force: true })
