@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
+import { AccountHttpError } from "../../memory-core/src/sync/account/index.ts"
 import { verified } from "../../memory-core/src/sync/recovery/testing/world.test-support"
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
@@ -20,12 +21,17 @@ type Options = {
   readonly confirm?: boolean
   readonly typed?: readonly string[]
   readonly plain?: boolean
+  readonly pairing?: Record<string, unknown>
 }
 
 async function recoverWith(options: Options = {}) {
   const contexts = { count: 0 }
-  const confirms = { count: 0 }
-  const { world, context } = await recoverWorld({ contexts, ...(options.plain === true ? { plain: true } : {}) })
+  const confirms = { count: 0, asked: [] as unknown[] }
+  const { world, context } = await recoverWorld({
+    contexts,
+    ...(options.plain === true ? { plain: true } : {}),
+    ...(options.pairing === undefined ? {} : { pairing: options.pairing }),
+  })
   const phraseTerminal = typing(options.typed ?? [])
   const terminal = options.terminal ?? virtualConsoleWorld()
   const ports: SyncCorePorts = {
@@ -44,8 +50,9 @@ async function recoverWith(options: Options = {}) {
     { cores: { sync: async () => createSyncCore(ports) } },
   )
   const answer = await root.sync.recover({
-    confirm: async () => {
+    confirm: async (question) => {
       confirms.count += 1
+      confirms.asked.push(question)
       return options.confirm ?? true
     },
   })
@@ -59,8 +66,24 @@ describe("sync.recover", () => {
   test("#given the enrolled phrase typed at an admitted terminal #when recover runs #then the device recovers, joins and sync is on, and no word of the phrase is answered", async () => {
     const r = await recoverWith({ typed: [ENROLLED.join(" ")] })
     expect(r.answer).toEqual({ kind: "ok", value: { recovered: true, sync: "on", writable: true } })
+    expect(r.confirms.asked).toEqual([{ account: r.world.account }])
     expect(await joined(r.world)).toBe(true)
     expect(ENROLLED.filter((word) => JSON.stringify(r.answer).split(/[^a-z]+/u).includes(word))).toEqual([])
+  })
+
+  test("#given recovery succeeds but the service refuses to turn sync on #when recover runs #then it answers recovered with sync off and a closed reason", async () => {
+    const r = await recoverWith({
+      typed: [ENROLLED.join(" ")],
+      pairing: {
+        setAccountSync: async () => {
+          throw new AccountHttpError("switch_refused", 409)
+        },
+      },
+    })
+    expect(r.answer).toEqual({
+      kind: "ok",
+      value: { recovered: true, sync: "off", writable: true, sync_reason: "server_refused" },
+    })
   })
 
   test("#given the person declines at confirm #when recover runs #then it answers cancelled, the phrase terminal never opens and nothing joins", async () => {
@@ -78,9 +101,9 @@ describe("sync.recover", () => {
     })
   })
 
-  test("#given a valid phrase this account never enrolled #when recover runs #then it is refused and nothing joins", async () => {
+  test("#given a valid phrase this account never enrolled #when recover runs #then it answers conflict (history_incomplete) and nothing joins", async () => {
     const r = await recoverWith({ typed: [words(99).join(" ")] })
-    expect(r.answer).toMatchObject({ kind: "error" })
+    expect(r.answer).toMatchObject({ kind: "error", error: { code: "conflict", details: { reason: "history_incomplete" } } })
     expect(await joined(r.world)).toBe(false)
   })
 

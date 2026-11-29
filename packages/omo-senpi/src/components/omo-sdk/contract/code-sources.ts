@@ -21,8 +21,7 @@ const OMO_SDK_CODES = [
   "device_limit",
   "machine_exists",
   "accounts_unreachable",
-  "already_syncing",
-  "history_mismatch",
+  "conflict",
   "internal_error",
 ] as const satisfies readonly OmoErrorCode[]
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { readdir, readFile, stat } from "node:fs/promises"
 import { join } from "node:path"
 
-import type { AccountHttp, PairingHttp } from "../../memory-core/src/sync/account/index.ts"
+import { type AccountHttp, AccountHttpError, type PairingHttp } from "../../memory-core/src/sync/account/index.ts"
 import type { SyncPinFiles } from "../../memory-core/src/sync/account/device-switch.ts"
 import { syncPinFiles } from "../../memory-core/src/sync/account/device-switch.ts"
 import { createInMemoryDeviceKeyring } from "../../memory-core/src/sync/keyring-port"
@@ -20,7 +20,18 @@ import type { SyncContext } from "../sync-context"
 
 const CANARY = "CANARY-sync-7c41e0"
 
-type Fault = "none" | "context" | "devices" | "pending" | "service" | "mark" | "engine" | "terminal" | "recovery"
+type Fault =
+  | "none"
+  | "context"
+  | "devices"
+  | "pending"
+  | "service"
+  | "mark"
+  | "engine"
+  | "terminal"
+  | "recovery"
+  | "switch-server"
+  | "switch-error"
 const FAULTS: readonly Fault[] = [
   "none",
   "context",
@@ -31,6 +42,8 @@ const FAULTS: readonly Fault[] = [
   "engine",
   "terminal",
   "recovery",
+  "switch-server",
+  "switch-error",
 ]
 const PRINCIPALS: readonly OmoPrincipal[] = [
   { kind: "person", uid: 501 },
@@ -130,7 +143,21 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
           context: async () => (fault === "context" ? thrown() : context),
           engineStatus: async () => (fault === "engine" ? thrown() : { kind: "no_engine" }),
           terminal: async () => (fault === "terminal" ? thrown() : { admitted: true }),
-          recovery: async () => (fault === "recovery" ? thrown() : { outcome: { ok: false, reason: "cancelled" } }),
+          recovery: async () => {
+            if (fault === "recovery") thrown()
+            // A recovery whose sync switches failed: the server's refusal code, then a plain error, carry the canary.
+            if (fault === "switch-server")
+              return {
+                outcome: { ok: true, state: "recovered", sync: "off" } as never,
+                switchError: new AccountHttpError(CANARY, 409),
+              }
+            if (fault === "switch-error")
+              return {
+                outcome: { ok: true, state: "recovered", sync: "off" } as never,
+                switchError: new Error(`lower layer: ${CANARY}`),
+              }
+            return { outcome: { ok: false, reason: "cancelled" } }
+          },
         }
         const root = assembleOmoSdk(
           { env: { OMO_SERVICE_API_URL: "https://accounts.example.test" }, cwd: "/work", principal },
@@ -140,6 +167,7 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
           await root.sync.status({}),
           await root.sync.disable({}),
           await root.sync.recover({ confirm: async () => true }),
+          await root.sync.recover({ confirm: async () => false }),
         ]
         const surfaces = [...answers, ...written, ...(await filesUnder(context.pinDir))]
         expect(surfaces.filter((surface) => JSON.stringify(surface).includes(CANARY))).toEqual([])

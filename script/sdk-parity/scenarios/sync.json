@@ -496,10 +496,10 @@
       ]
     },
     {
-      "id": "sync.recover/already-syncing",
+      "id": "sync.recover/already-member",
       "row": "sync.recover",
       "kind": "refusal",
-      "refusal": "already_syncing",
+      "refusal": "conflict",
       "input": {
         "confirm": {
           "$callback": true
@@ -523,10 +523,10 @@
       ]
     },
     {
-      "id": "sync.recover/history-mismatch",
+      "id": "sync.recover/history-incomplete",
       "row": "sync.recover",
       "kind": "refusal",
-      "refusal": "history_mismatch",
+      "refusal": "conflict",
       "input": {
         "confirm": {
           "$callback": true

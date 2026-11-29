@@ -186,26 +186,61 @@ async function admitted(ports: SyncCorePorts): Promise<OmoFailure | null> {
   })
 }
 
+// A refusal with this call's own next step for the person, where the registry's text would be generic.
+const refuse = (
+  code: keyof typeof OMO_CODE_REGISTRY,
+  message: string,
+  next_action: string,
+  details?: Readonly<Record<string, unknown>>,
+): OmoFailure => ({ kind: "error", error: { code, message, next_action, ...(details === undefined ? {} : { details }) } })
+
+export type SyncOffReason = "signed_out" | "network" | "server_refused" | "read_failed"
+
+// Why a recovered device's sync switches failed, as a closed class: an error's own text can carry the server's, and a
+// custody answer never depends on how an error class writes its message.
+const syncOffReason = (error: unknown): SyncOffReason => {
+  if (error instanceof SignInError) return "signed_out"
+  if (error instanceof RequestFailure) return "network"
+  if (error instanceof AccountHttpError) return error.status >= 500 ? "network" : "server_refused"
+  if (error instanceof ApiRefusal) return "server_refused"
+  return "read_failed"
+}
+
 function recovered({ outcome, switchError }: RecoveryResult): Answer<{
   readonly recovered: true
   readonly sync: "on" | "off"
   readonly writable: boolean
-  readonly sync_reason?: string
+  readonly sync_reason?: SyncOffReason
 }> {
   if (outcome.ok) {
     const writable = outcome.state === "recovered"
     if (outcome.sync === "on") return ok({ recovered: true, sync: "on", writable })
-    return ok({ recovered: true, sync: "off", writable, sync_reason: failed(switchError).reason })
+    return ok({ recovered: true, sync: "off", writable, sync_reason: syncOffReason(switchError) })
   }
   switch (outcome.reason) {
     case "cancelled":
-      return fail("cancelled", "Recovery was cancelled. Nothing changed.")
+      return refuse("cancelled", "Recovery was cancelled. Nothing changed.", "Call sync.recover again when you are ready.")
     case "no-recovery-key":
-      return fail("not_found", "This account has no recovery phrase.", { reason: "no_recovery_phrase" })
+      return refuse(
+        "not_found",
+        "This account has no recovery phrase.",
+        "Recover with your passkey in the OmO desktop app, or approve this device from one that already syncs (sync.enable here, sync.approve there).",
+        { reason: "no_recovery_phrase" },
+      )
     case "already-member":
-      return fail("already_syncing", "This device is already part of your memory sync; recovering does not apply.")
+      return refuse(
+        "conflict",
+        "This device is already part of your memory sync; recovering does not apply.",
+        "Call sync.enable instead of recovering.",
+        { reason: "already_member" },
+      )
     case "history-incomplete":
-      return fail("history_mismatch", "That recovery phrase does not match this account's history. Nothing was stored.")
+      return refuse(
+        "conflict",
+        "That recovery phrase does not match this account's history. Nothing was stored.",
+        "Check the phrase and call sync.recover again, or recover from another device.",
+        { reason: "history_incomplete" },
+      )
     default:
       return fail("service_refused", "Recovery did not complete. Nothing secret was stored.", { reason: outcome.reason })
   }
@@ -223,7 +258,8 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
       const signal = waitSignal(options)
       const context = await answered(signal, async () => ok(await ports.context()))
       if (context.kind === "error") return context
-      if (!(await confirm())) return fail("cancelled", "Recovery was cancelled. Nothing changed.")
+      const account = (await context.value.accountEmail?.().catch(() => undefined)) ?? context.value.account
+      if (!(await confirm({ account }))) return fail("cancelled", "Recovery was cancelled. Nothing changed.")
       if (signal?.aborted === true) return stopped(signal)
       try {
         return recovered(await ports.recovery(context.value))

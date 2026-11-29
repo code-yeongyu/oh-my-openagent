@@ -69,7 +69,15 @@ const SyncRecovered = Type.Object(
     recovered: Type.Literal(true),
     sync: Type.Union([Type.Literal("on"), Type.Literal("off")]),
     writable: Type.Boolean(),
-    sync_reason: Type.Optional(Text),
+    // Present only when sync is "off": why the switches failed, as a closed class, never an error's text.
+    sync_reason: Type.Optional(
+      Type.Union([
+        Type.Literal("signed_out"),
+        Type.Literal("network"),
+        Type.Literal("server_refused"),
+        Type.Literal("read_failed"),
+      ]),
+    ),
   },
   closed,
 )

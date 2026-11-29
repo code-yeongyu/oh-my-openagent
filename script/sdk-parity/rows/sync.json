@@ -169,7 +169,19 @@
         "properties": {
           "confirm": {
             "x-callback": {
-              "args": [],
+              "args": [
+                {
+                  "type": "object",
+                  "required": [
+                    "account"
+                  ],
+                  "properties": {
+                    "account": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ],
               "answer": {
                 "type": "boolean"
               }
@@ -207,8 +219,8 @@
         "refusal": [
           "sync.recover/declined-at-confirm",
           "sync.recover/no-recovery-phrase",
-          "sync.recover/already-syncing",
-          "sync.recover/history-mismatch",
+          "sync.recover/already-member",
+          "sync.recover/history-incomplete",
           "sync.recover/no-terminal-refused-before-reading",
           "sync.recover/not-foreground-refused-before-reading",
           "sync.recover/agent-marker-refused-before-reading",

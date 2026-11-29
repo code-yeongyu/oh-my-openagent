@@ -195,7 +195,7 @@ const heldTerminal =
     return terminal.admitted || heldForShippedVerb(terminal, env) === "today" ? { admitted: true } : terminal
   }
 
-export const syncCore = (dependencies: SyncCommandDependencies) => {
+const syncCore = (dependencies: SyncCommandDependencies) => {
   const env = dependencies.env ?? process.env
   const ports: SyncCorePorts = {
     context: dependencies.context,

@@ -1,4 +1,4 @@
-import type { SyncCore } from "./sdk-sync-core"
+import type { SyncCore, SyncOffReason } from "./sdk-sync-core"
 import { EXIT_UNSUPPORTED_HERE, type SyncCommandDependencies } from "./sync-cli"
 import { agentMarkerSet, controllingTerminalAvailable } from "./sync-phrase-tty"
 
@@ -9,8 +9,14 @@ const RECOVER_ELSEWHERE =
 const RECOVER_YOURSELF = "Run `omo sync recover` yourself in a terminal."
 const RECOVERED = "Your memory is recovered on this device and memory sync is on."
 // The same wording #14454 settled for a recovery whose switches failed: the cause, and a read-only join is not called a full recovery.
-const recoveredSyncOff = (readOnly: boolean, reason: string): string =>
-  `${readOnly ? "This device can read your recovered memory" : "Your memory is recovered on this device"}, but memory sync could not be turned on (${reason}). Run \`omo sync enable\` to turn it on.`
+const SYNC_OFF_REASON: Readonly<Record<SyncOffReason, string>> = {
+  signed_out: "you are signed out",
+  network: "the account service could not be reached",
+  server_refused: "the account service refused it",
+  read_failed: "the switch could not be set",
+}
+const recoveredSyncOff = (readOnly: boolean, reason: SyncOffReason): string =>
+  `${readOnly ? "This device can read your recovered memory" : "Your memory is recovered on this device"}, but memory sync could not be turned on (${SYNC_OFF_REASON[reason]}). Run \`omo sync enable\` to turn it on.`
 const RECOVERED_READ_ONLY =
   "This device can read your recovered memory, but another step is still pending before it can write. Run `omo sync recover` again later."
 
@@ -31,7 +37,7 @@ export async function recover(dependencies: SyncCommandDependencies, core: Pick<
   if (answer.kind === "ok") {
     const { sync, writable, sync_reason } = answer.value
     if (sync === "off") {
-      dependencies.error(recoveredSyncOff(!writable, sync_reason ?? "unknown error"))
+      dependencies.error(recoveredSyncOff(!writable, sync_reason ?? "read_failed"))
       return 1
     }
     dependencies.output(writable ? RECOVERED : RECOVERED_READ_ONLY)
@@ -39,17 +45,16 @@ export async function recover(dependencies: SyncCommandDependencies, core: Pick<
   }
   const { code, message, details } = answer.error
   switch (code) {
-    case "already_syncing":
-      dependencies.error("This device is already part of your memory sync. Run `omo sync enable` instead of recovering.")
+    case "conflict":
+      dependencies.error(
+        details?.["reason"] === "already_member"
+          ? "This device is already part of your memory sync. Run `omo sync enable` instead of recovering."
+          : "That recovery phrase does not match this account's history. Your account history looks incomplete; check the phrase, or recover from another device.",
+      )
       return 1
     case "not_found":
       dependencies.error(`This account has no recovery phrase. ${RECOVER_ELSEWHERE}`)
       return EXIT_UNSUPPORTED_HERE
-    case "history_mismatch":
-      dependencies.error(
-        "That recovery phrase does not match this account's history. Your account history looks incomplete; check the phrase, or recover from another device.",
-      )
-      return 1
     case "sender_not_allowed":
       dependencies.error(RECOVER_YOURSELF)
       dependencies.error(RECOVER_ELSEWHERE)
