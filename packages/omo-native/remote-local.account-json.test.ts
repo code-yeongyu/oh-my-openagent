@@ -57,14 +57,26 @@ describe("accountNotice under --json (#15181)", () => {
     expect(stderr).toEqual(["Sign in to OmO first: run omo login (or sign in from the OmO desktop app)."])
   })
 
-  test("#given a locked keychain #when a --json verb hits the precondition #then details.reason names the account-state kind", async () => {
-    const { dependencies, stdout } = deps(() =>
-      Promise.resolve({ exitCode: 7, stdout: JSON.stringify({ keychain: "locked" }) }),
-    )
+  test.each([
+    ["keychain_locked", 7, '{"keychain":"locked"}', "unlock the keychain, then retry"],
+    ["store_unavailable", 8, "", "restore access to the credential store, then retry"],
+    ["account_unavailable", 1, "", "sign in again with omo login, then retry"],
+  ])(
+    "#given a %s account state #when a --json verb is refused #then the action matches the reason",
+    async (reason, exitCode, accountOutput, nextAction) => {
+      const { dependencies, stdout, stderr } = deps(() => Promise.resolve({ exitCode, stdout: accountOutput }))
 
-    expect(await accountNotice(dependencies, true)).toBe(REMOTE_EXIT.unavailable)
-    expect(JSON.parse(stdout[0]).details).toEqual({ reason: "keychain_locked" })
-  })
+      expect(await accountNotice(dependencies, true)).toBe(REMOTE_EXIT.unavailable)
+      expect(stderr).toEqual([])
+      expect(stdout).toHaveLength(1)
+      expect(JSON.parse(stdout[0])).toMatchObject({
+        kind: "error",
+        code: "host_unavailable",
+        next_action: nextAction,
+        details: { reason },
+      })
+    },
+  )
 
   test("#given a signed-in account #when the precondition runs #then nothing is printed", async () => {
     const { dependencies, stdout, stderr } = deps(() =>

@@ -407,25 +407,33 @@ export async function connectVerb(dependencies: RemoteCommandDependencies): Prom
   }
 }
 
-export async function accountNotice(dependencies: RemoteCommandDependencies, json = false): Promise<number | undefined> {
+export async function accountNotice(
+  dependencies: RemoteCommandDependencies,
+  json = false,
+): Promise<number | undefined> {
   const state = classifyAccountShow(await dependencies.accountShow())
   const notice = accountStateNotice(state)
   if (notice === undefined) return undefined
-  if (json) {
-    // Design ruling on #15181 (SDK design coordinator r2): under --json a bootstrap refusal prints the client's
-    // own failure shape on stdout so a script gets something parseable; the exit stays REMOTE_EXIT.unavailable.
+  if (json && state.kind !== "signed_in") {
+    // Use the client's failure shape for the bootstrap refusal (#15181).
+    const nextAction = {
+      signed_out: "sign this device in to OmO, then retry",
+      keychain_locked: "unlock the keychain, then retry",
+      store_unavailable: "restore access to the credential store, then retry",
+      account_unavailable: "sign in again with omo login, then retry",
+    }[state.kind]
     dependencies.output(
       JSON.stringify({
         kind: "error",
         code: "host_unavailable",
         message: notice,
-        next_action: "sign this device in to OmO, then retry",
+        next_action: nextAction,
         details: { reason: state.kind },
-      }),
+      } satisfies RemoteFailure),
     )
-    return REMOTE_EXIT.unavailable
+  } else {
+    dependencies.error(notice)
   }
-  dependencies.error(notice)
   return REMOTE_EXIT.unavailable
 }
 

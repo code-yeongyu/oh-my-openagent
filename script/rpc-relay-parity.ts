@@ -1,12 +1,12 @@
 // Generates docs/reference/rpc-relay-parity.md from the pinned engine's own RPC method table (senpi#4319), so a
 // method the engine adds appears in the table without a hand edit (#13478).
-// The engine package does not export its method table, so the table is imported BY FILE from the resolved package
-// (dist/modes/rpc/method-classes.js): if the engine moves that file, this script and its test fail here first.
+// The table comes from the engine's public `@code-yeongyu/senpi/rpc-protocol` entry (`describeRpcMethodClasses()`).
 // Run: bun script/rpc-relay-parity.ts          writes the table
 //      bun script/rpc-relay-parity.ts --check  exits 1 when the committed table is stale
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { senpiPackageRoot } from "../packages/omo-senpi/test-support/senpi-package-root"
 import { parseSync } from "oxc-parser"
 
 interface MethodClasses {
@@ -23,14 +23,10 @@ interface CuratedRow {
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 export const TABLE_PATH = join(root, "docs/reference/rpc-relay-parity.md")
 const ROWS_PATH = join(root, "script/rpc-relay-parity.rows.json")
-const engineDist = dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi")))
-const engineVersion: string = JSON.parse(readFileSync(join(engineDist, "../package.json"), "utf8")).version
+const engineVersion: string = JSON.parse(readFileSync(join(senpiPackageRoot(), "package.json"), "utf8")).version
 
 export async function engineMethodClasses(): Promise<MethodClasses> {
-  const table = (await import(join(engineDist, "modes/rpc/method-classes.js"))) as {
-    describeRpcMethodClasses: () => MethodClasses
-  }
-  return table.describeRpcMethodClasses()
+  return (await import("@code-yeongyu/senpi/rpc-protocol")).describeRpcMethodClasses() as MethodClasses
 }
 
 const ROW_KEYS: ReadonlySet<string> = new Set(["relay", "test"])
@@ -168,8 +164,7 @@ export function renderTable(methods: MethodClasses, rows: Readonly<Record<string
 record a relay verdict or a pair test in script/rpc-relay-parity.rows.json, then run \`bun script/rpc-relay-parity.ts\`. -->
 
 One row per inbound RPC record type the engine classifies: \`RPC_METHOD_CLASS\` in \`@code-yeongyu/senpi\`
-${engineVersion} (\`dist/modes/rpc/method-classes.js\`, read through \`describeRpcMethodClasses()\`; imported by
-file because the package does not export it, so an engine that moves the file fails the test here), table version
+${engineVersion} (\`@code-yeongyu/senpi/rpc-protocol\`, read through \`describeRpcMethodClasses()\`), table version
 ${methods.version}, digest \`${methods.digest}\`. A method the engine adds, removes or reclassifies changes this
 table, and \`script/rpc-relay-parity.test.ts\` fails until it is regenerated (#13478).
 

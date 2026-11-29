@@ -29,6 +29,10 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["account"],
     next_action: "This machine already has a device on the account; sign in with replace to take it over.",
   },
+  account_mismatch: {
+    namespaces: ["sync"],
+    next_action: "This memory waits for the account in details.account; sign in to that account to choose for it.",
+  },
   alias_taken: {
     namespaces: ["threads"],
     next_action: "Choose another alias, or clear it from its holder (details.holder) first.",
@@ -56,6 +60,10 @@ export const OMO_CODE_REGISTRY = {
   chain_count_limit: {
     namespaces: ["threads"],
     next_action: "End the chain; it is longer than the delivery chain limit.",
+  },
+  count_changed: {
+    namespaces: ["sync"],
+    next_action: "Call sync.ownership.list again and show the person the new count in details.files before choosing.",
   },
   credential_store_locked: {
     namespaces: ["account"],
@@ -86,7 +94,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Call devices.list; retry once the device is online.",
   },
   device_service_unavailable: {
-    namespaces: ["deviceService"],
+    namespaces: ["deviceService", "devices"],
     next_action: "Call deviceService.status, then retry.",
   },
   foreign_live_owner: {
@@ -155,6 +163,11 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["threads"],
     next_action: "Send less in one call.",
   },
+  metadata_too_large: {
+    namespaces: ["threads"],
+    next_action:
+      "Store a value of at most 4096 bytes as JSON (details.limit) and keep the rest in a file the thread can read; nothing was created or changed.",
+  },
   model_ambiguous: {
     namespaces: ["threads"],
     next_action: "Pick one model from details.candidates, or pass provider.",
@@ -171,6 +184,11 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["threads"],
     next_action: "Call deviceService.status to see why this device has no relay transport, then retry.",
   },
+  not_creator: {
+    namespaces: ["threads"],
+    next_action:
+      "Only the thread's opener (its created_by in threads.list) can do this; act without mine, or from the thread that opened it.",
+  },
   not_found: {
     namespaces: ["boulder", "daemon", "devices", "diagnostics", "engine", "sync", "threads", "worktrees"],
     next_action: "Call threads.list or devices.list for the current ids, then call it again.",
@@ -178,6 +196,11 @@ export const OMO_CODE_REGISTRY = {
   not_resumable: {
     namespaces: ["threads"],
     next_action: "Call threads.get for the thread's state; open it again with threads.create before controlling it.",
+  },
+  target_retired: {
+    namespaces: ["threads"],
+    next_action:
+      "Send to the session that holds its role now (details.successor); reopen it with threads.create({ thread }) only if it must run again.",
   },
   not_steerable: {
     namespaces: ["threads"],
@@ -231,11 +254,11 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Read details for the account service's reason.",
   },
   service_unreachable: {
-    namespaces: ["account", "devices", "install"],
+    namespaces: ["account", "install", "sync"],
     next_action: "Check the network, then retry.",
   },
   session_ended: {
-    namespaces: ["account", "devices"],
+    namespaces: ["account"],
     next_action: "The session ended; open it again with threads.create.",
   },
   signed_out: {
@@ -276,7 +299,13 @@ export const OMO_CODE_REGISTRY = {
   },
 } as const satisfies Readonly<Record<string, CodeEntry>>
 
-export type OmoCode = keyof typeof OMO_CODE_REGISTRY
+/**
+ * Design 4.4: reserved for a call whose slice has not landed. It is outside the registry on purpose: no row may return
+ * it as an outcome (a scenario that expects it fails, script/sdk-parity/conformance.ts), so no refusal scenario names it.
+ */
+const RESERVED_CODES = ["not_implemented"] as const
+
+export type OmoCode = keyof typeof OMO_CODE_REGISTRY | (typeof RESERVED_CODES)[number]
 
 export type HeldCode =
   | { readonly because: "held-rows"; readonly rows: readonly string[] }

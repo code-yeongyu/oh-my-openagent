@@ -14,6 +14,18 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { snapshot } from "./senpi-hooks-state-child.mjs";
 
+// The packed consumer's own senpi copy, through the subpath it exports publicly: a bundle-only package has no
+// per-file dist modules to reach into.
+function publicExport(senpiRoot, subpath) {
+	const manifest = JSON.parse(readFileSync(join(senpiRoot, "package.json"), "utf8"));
+	const entry = manifest.exports?.[subpath];
+	const target = typeof entry === "string" ? entry : entry?.import;
+	if (typeof target !== "string") {
+		throw new Error(`senpi at ${senpiRoot} exports no ${subpath}`);
+	}
+	return target;
+}
+
 const MESSAGE_TIMEOUT_MS = 10_000;
 const childEntry = new URL("./senpi-hooks-state-child.mjs", import.meta.url);
 const children = new Set();
@@ -75,9 +87,7 @@ async function main() {
 	const consumerRoot = process.cwd();
 	const senpiRoot = join(consumerRoot, "node_modules/@code-yeongyu/senpi");
 	const { FileHookStateStorage } = await import(
-		pathToFileURL(
-			join(senpiRoot, "dist/core/extensions/builtin/hooks/trust-storage.js"),
-		).href
+		pathToFileURL(join(senpiRoot, publicExport(senpiRoot, "./hook-state"))).href
 	);
 	const root = await mkdtemp(join(tmpdir(), "omo-packed-hooks-"));
 	const agentDir = join(root, "agent");

@@ -100,8 +100,9 @@ function sessionContext(
 ): unknown {
   return {
     sessionManager: {
-      getBranch: () => entries,
-      getEntries: () => entries,
+      getBranch: async () => entries,
+      getEntryCount: () => entries.length,
+      getEntries: async () => entries,
       getSessionId: () => sessionId,
     },
     ui: {
