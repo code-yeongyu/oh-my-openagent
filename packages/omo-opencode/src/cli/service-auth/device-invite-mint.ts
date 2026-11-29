@@ -8,6 +8,7 @@ import {
   inviteMintTranscript,
   newJti,
 } from "./device-invite"
+import { inviteRefusalWire } from "./device-invite-refusal"
 import { ApiRefusal, jsonRequest, RequestFailure } from "./protocol"
 import type { Session } from "./session"
 
@@ -49,13 +50,11 @@ function mintRefusal(error: unknown): MintAnswer {
   if (error instanceof RequestFailure)
     return error.responseStatus === 404 ? refused("invites_unavailable") : refused("accounts_unreachable")
   if (!(error instanceof ApiRefusal)) throw error
-  const { reason, used, limit } = error.reason
+  const { code, reason, used, limit, retryAfterSeconds } = inviteRefusalWire(error)
   // The typed code decides first: its status (a 401 device_revoked, say) must not read as a generic one.
-  switch (error.code) {
-    case "rate_limited": {
-      const seconds = error.retryAfterSeconds
-      return refused("rate_limited", seconds === undefined ? undefined : { retryAfterSeconds: seconds })
-    }
+  switch (code) {
+    case "rate_limited":
+      return refused("rate_limited", retryAfterSeconds === undefined ? undefined : { retryAfterSeconds })
     case "not_available":
       return refused("invites_off")
     case "conflict":
@@ -72,7 +71,7 @@ function mintRefusal(error: unknown): MintAnswer {
             ...(used === undefined ? {} : { used }),
             ...(limit === undefined ? {} : { limit }),
           })
-        : refused("invalid_response", { code: error.code })
+        : refused("invalid_response", { code })
     case "forbidden":
       return reason === "email_unverified" ? refused("email_unverified") : refused("not_a_machine_device")
   }
@@ -81,7 +80,7 @@ function mintRefusal(error: unknown): MintAnswer {
   if (error.status === 401) return refused("signed_out")
   if (error.status === 429) return refused("rate_limited")
   if (error.status >= 500) return refused("accounts_unreachable", { status: error.status })
-  return refused("invalid_response", { code: error.code })
+  return refused("invalid_response", { code })
 }
 
 export type MintOptions = {

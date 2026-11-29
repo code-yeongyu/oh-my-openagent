@@ -45,7 +45,7 @@ function thrown(result: unknown): Error | undefined {
       status,
       undefined,
       typeof retryAfter === "number" ? String(retryAfter) : null,
-      typeof detail === "object" && detail !== null ? { reason: detail } : {},
+      { wire: { code: typeof code === "string" ? code : "refused", detail } },
     )
   return new Error(`fake session: unreadable stimulus ${JSON.stringify(result)}`)
 }

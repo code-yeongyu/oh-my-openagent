@@ -1,4 +1,5 @@
 import { INVITE_ISSUER } from "./device-invite"
+import { inviteRefusalWire } from "./device-invite-refusal"
 import { type PendingInviteKeys, redeemDeviceInvite } from "./device-invite-redeem"
 import { generateDeviceKeys } from "./device-keys"
 import { deviceName, devicePlatform } from "./device-name"
@@ -36,19 +37,17 @@ export type InviteRedeemRefusal =
 function redeemRefusal(error: unknown): InviteRedeemRefusal | undefined {
   if (error instanceof RequestFailure && error.responseStatus === 404) return { reason: "invites_unavailable" }
   if (!(error instanceof ApiRefusal)) return undefined
-  const { reason, used, limit } = error.reason
-  if (error.code === "entitlement_required" && reason === "device_limit")
+  const { code, reason, used, limit, deviceId } = inviteRefusalWire(error)
+  if (code === "entitlement_required" && reason === "device_limit")
     return {
       reason: "device_limit",
       ...(used === undefined ? {} : { used }),
       ...(limit === undefined ? {} : { limit }),
     }
-  if (error.code === "machine_exists") {
-    const { deviceId } = error.machineDevice
+  if (code === "machine_exists")
     return deviceId === undefined ? { reason: "machine_exists" } : { reason: "machine_exists", deviceId }
-  }
-  if (error.code === "clock_skew") return { reason: "clock_skew" }
-  if (error.code === "forbidden") return { reason: "invite_refused" }
+  if (code === "clock_skew") return { reason: "clock_skew" }
+  if (code === "forbidden") return { reason: "invite_refused" }
   return error.status === 404 ? { reason: "invites_unavailable" } : undefined
 }
 
