@@ -19,7 +19,8 @@ Rows: `id` = thread id, `path` = `thread.json`, `agent` = `harness/surface` (e.g
 ```js
 const [thread] = (await cas.sessions.list({ source: ["omo-harness"], since: "1d", limit: 5 })).results ?? []
 const native = thread?.links?.[0]
-if (native) await cas.transcript.read({ source: [native.platform], session: native.id, maxBytes: 8192 })
+if (native?.path) await cas.transcript.read({ path: native.path, maxBytes: 8192 }) // that file only
+else if (native) await cas.transcript.read({ source: [native.platform], session: native.id, maxBytes: 8192 })
 ```
 
 A herdr-core (`hc`) terminal is not a source: it records no session id or transcript, and the agent running inside it is found through its own source (`senpi`, `claude`, `codex`, ...).

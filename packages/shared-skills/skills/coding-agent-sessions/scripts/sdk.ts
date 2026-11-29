@@ -41,7 +41,7 @@ export function connect(overrides: Partial<Runtime> = {}) {
     sources: { list: () => sourcesList() },
     sessions,
     transcript,
-    /** A handle on one session: `get()` for its details, `head()` / `tail()` for a slice of its transcript. */
+    /** A handle on one session id: `get()` for its details, `head()` / `tail()` for a slice of its transcript. */
     session: (id: string, scope: ScopeInput = {}) => ({
       get: () => sessions.get({ ...scope, session: [id] }),
       head: (maxBytes?: number) => transcript.read({ ...scope, session: id, from: "head", maxBytes }),

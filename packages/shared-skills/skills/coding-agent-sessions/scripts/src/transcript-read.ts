@@ -1,5 +1,7 @@
 // A bounded slice of one JSONL transcript: the first or last `maxBytes` bytes, cut to whole lines, each event with
-// its byte offset. A 500 MB transcript costs the same as a small one.
+// its byte offset. A 500 MB transcript costs the same as a small one. Given the `path` of a row, nothing else is
+// read; given a `session` id, the selected sources are scanned first to find its file.
+import { existsSync } from "node:fs"
 import { open } from "node:fs/promises"
 import { type Json, parseJson } from "./json.ts"
 import { resolveOne, type ScopeInput } from "./ops.ts"
@@ -11,7 +13,8 @@ export const DEFAULT_SLICE_BYTES = 32_768
 const MAX_SLICE_BYTES = 1_048_576
 
 export type ReadInput = ScopeInput & {
-  readonly session: string
+  readonly session?: string | undefined
+  readonly path?: string | undefined
   readonly from?: "head" | "tail" | undefined
   readonly maxBytes?: number | undefined
 }
@@ -20,7 +23,7 @@ export type SliceEvent = { readonly byte: number; readonly record: Json }
 
 export type ReadResult =
   | Ok<{
-      readonly session: SessionRow
+      readonly session: SessionRow | null
       readonly path: string
       readonly from: "head" | "tail"
       readonly range: { readonly start_byte: number; readonly end_byte: number; readonly file_bytes: number }
@@ -69,6 +72,39 @@ function sliceEvents(
   return { events, end: start + Math.min(cursor, bytes.length), first }
 }
 
+type Target = { readonly path: string; readonly session: SessionRow | null }
+
+async function locate(input: ReadInput, runtime: Runtime): Promise<Target | OpError> {
+  if ((input.path === undefined) === (input.session === undefined))
+    return fail(
+      "invalid_input",
+      "pass exactly one of session and path",
+      "Pass path: row.path from a list or search row (no scan), or session: an id.",
+    )
+  if (input.path !== undefined) {
+    if (!existsSync(input.path))
+      return fail(
+        "session_not_found",
+        `no file at ${input.path}`,
+        "Take path from a current sessions.list or sessions.search row.",
+      )
+    if (!input.path.endsWith(".jsonl")) return notJsonl(input.path)
+    return { path: input.path, session: null }
+  }
+  const found = await resolveOne({ ...input, session: input.session ?? "" }, runtime)
+  if ("kind" in found) return found
+  if (!found.path.endsWith(".jsonl")) return notJsonl(found.path)
+  return { path: found.path, session: toRow(found, childCounts([found])) }
+}
+
+function notJsonl(path: string): OpError {
+  return fail(
+    "transcript_unavailable",
+    `${path} is not a JSONL transcript`,
+    "Use sessions.get for its prompts and events.",
+  )
+}
+
 export async function transcriptRead(input: ReadInput, runtime: Runtime): Promise<ReadResult> {
   const maxBytes = input.maxBytes ?? DEFAULT_SLICE_BYTES
   if (!Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_SLICE_BYTES)
@@ -77,20 +113,14 @@ export async function transcriptRead(input: ReadInput, runtime: Runtime): Promis
       `maxBytes must be 1..${MAX_SLICE_BYTES}`,
       `Omit maxBytes (${DEFAULT_SLICE_BYTES}) or pass a smaller slice.`,
     )
-  const found = await resolveOne(input, runtime)
-  if ("kind" in found) return found
-  if (!found.path.endsWith(".jsonl"))
-    return fail(
-      "transcript_unavailable",
-      `${found.platform} keeps ${found.id} in ${found.path}, not a JSONL transcript`,
-      "Use sessions.get for its prompts and events.",
-    )
+  const target = await locate(input, runtime)
+  if ("kind" in target) return target
   const from = input.from ?? "tail"
-  const window = await readWindow(found.path, from, maxBytes)
+  const window = await readWindow(target.path, from, maxBytes)
   const { events, end, first } = sliceEvents(window, from)
   return ok({
-    session: toRow(found, childCounts([found])),
-    path: found.path,
+    session: target.session,
+    path: target.path,
     from,
     range: { start_byte: first, end_byte: end, file_bytes: window.size },
     events,

@@ -9,7 +9,7 @@ Find local coding-agent sessions across agent products before answering from mem
 
 ## Start narrow
 
-Every call scans the stores of the sources it selects, so **`source` is what makes a call cheap**: one source reads one product's store, no source reads every store on the machine. `since`, `until`, `cwd`, `model` and `limit` filter what the scan found; they do not shrink the scan. Read a transcript as a slice with `transcript.read`, not through `sessions.get`, which returns every event.
+`sessions.list`, `sessions.search` and `sessions.get` scan the stores of the sources they select, so **`source` is what makes them cheap**: one source reads one product's store, no source reads every store on the machine. `since`, `until`, `cwd`, `model` and `limit` filter what the scan found; they do not shrink the scan. Read a transcript as a slice with `transcript.read({ path: row.path })`, which opens that one file and nothing else; `sessions.get` returns every event.
 
 From a `js` eval cell or a bun script (`skillDir` is the folder holding this SKILL.md):
 
@@ -23,11 +23,11 @@ const recent = await cas.sessions.list({ source: ["senpi"], since: "7d", limit: 
 // 2. Which session did X: two or three query lanes, one or two sources, a time window.
 const found = await cas.sessions.search({ source: ["claude", "codex"], query: ["dashboard PR", "대시보드"], since: "30d", limit: 5 })
 
-// 3. Open the hit as a slice: the newest 8 KiB of whole events, with byte offsets.
+// 3. Open the hit as a slice of its own file: the newest 8 KiB of whole events, with byte offsets. No scan.
 if (found.kind === "ok" && found.results[0]) {
   const hit = found.results[0]
-  const tail = await cas.transcript.read({ source: [hit.platform], session: hit.id, maxBytes: 8192 })
-  const head = await cas.session(hit.id, { source: [hit.platform] }).head(4096) // the first prompt and setup
+  const tail = await cas.transcript.read({ path: hit.path, maxBytes: 8192 })
+  const head = await cas.transcript.read({ path: hit.path, from: "head", maxBytes: 4096 }) // the first prompt and setup
 }
 ```
 
@@ -36,7 +36,7 @@ The same calls from a shell:
 ```bash
 bun scripts/cli.ts sessions list --source senpi --since 7d --limit 10
 bun scripts/cli.ts sessions search --source claude --source codex --query "dashboard PR" --since 30d --limit 5
-bun scripts/cli.ts transcript read --source claude --session <id> --max-bytes 8192
+bun scripts/cli.ts transcript read --path <row path> --max-bytes 8192
 ```
 
 Every SDK call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action } }` and never throws for a refusal. Act on `next_action`. The CLI prints the same JSON and exits non-zero on an error.
@@ -48,7 +48,8 @@ Every SDK call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code,
 | `sources.list()` | nothing | source ids and aliases |
 | `sessions.list` / `sessions.search` with `source` | the newest 2,000 transcripts of each selected source, parsed whole | finding sessions |
 | the same without `source` | every store on the machine | only when you do not know the product |
-| `transcript.read` | one transcript, at most `maxBytes` (default 32 KiB, max 1 MiB) from its head or tail | reading what happened |
+| `transcript.read({ path })` | that one file, at most `maxBytes` (default 32 KiB, max 1 MiB) from its head or tail | reading what happened |
+| `transcript.read({ session })` | the scan of the selected sources to find the id, then the slice | when you only have an id |
 | `sessions.get` | the scan, plus every event of the matched transcripts | the delegation tree, or a full raw event list when a slice is not enough |
 
 Start with one or two sources and widen only when the first batch is empty. Prefer `transcript.read` slices (tail for how it ended, head for the original ask) over `sessions.get` events for long sessions.

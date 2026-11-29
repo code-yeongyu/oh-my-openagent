@@ -14,5 +14,5 @@ Threads started through the omo-harness skill with `harness: "agy"` or `"agy-acp
 
 ```js
 await cas.sessions.list({ source: ["agy"], since: "7d", limit: 10 })
-await cas.transcript.read({ source: ["agy"], session: "<conversation id>", maxBytes: 8192 })
+await cas.transcript.read({ path: "<row path>", maxBytes: 8192 })
 ```

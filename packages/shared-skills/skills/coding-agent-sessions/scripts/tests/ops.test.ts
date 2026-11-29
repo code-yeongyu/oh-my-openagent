@@ -107,6 +107,29 @@ describe("transcript.read", () => {
     expect(result.range.end_byte).toBeLessThanOrEqual(400)
   })
 
+  test("path reads that file alone: a transcript outside every store is still sliced", async () => {
+    // given
+    const path = join(home, "loose", "exported.jsonl")
+    writeJsonl(path, [{ type: "user", content: "exported prompt" }])
+
+    // when
+    const result = await transcriptRead({ path, from: "head" }, runtime())
+
+    // then
+    if (result.kind === "error") throw new Error(result.error.message)
+    expect(result.session).toBeNull()
+    expect(result.events.map((event) => event.record)).toEqual([{ type: "user", content: "exported prompt" }])
+  })
+
+  test("passing both session and path, or neither, is invalid_input", async () => {
+    const both = await transcriptRead({ session: "a", path: "/tmp/a.jsonl" }, runtime())
+    const neither = await transcriptRead({}, runtime())
+    expect([
+      both.kind === "error" ? both.error.code : "ok",
+      neither.kind === "error" ? neither.error.code : "ok",
+    ]).toEqual(["invalid_input", "invalid_input"])
+  })
+
   test("an id prefix shared by two sessions is ambiguous; a missing id is not found", async () => {
     // given
     claudeSession("dup-a", "2026-11-29T08:00:00Z", ["a"])

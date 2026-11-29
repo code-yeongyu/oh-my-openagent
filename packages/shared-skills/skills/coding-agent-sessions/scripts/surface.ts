@@ -100,10 +100,13 @@ export function createSurface(runtime: Runtime) {
       transcript: {
         read: op({
           description:
-            "A slice of one JSONL transcript: the newest (tail) or oldest (head) maxBytes, whole events only, with byte offsets.",
+            "A slice of one JSONL transcript: the newest (tail) or oldest (head) maxBytes, whole events only, with byte offsets. Pass path (from a row) to read only that file; session scans the selected sources first.",
           input: s.object({
             ...scope,
-            session: s.string({ description: "Session id or a unique id prefix." }),
+            path: s.optional(s.string({ description: "The row's path: reads only this file." })),
+            session: s.optional(
+              s.string({ description: "Session id or a unique id prefix (scans the selected sources to find it)." }),
+            ),
             from: s.optional(
               s.enum(["tail", "head"], { description: "tail (default): the newest events; head: the oldest." }),
             ),
