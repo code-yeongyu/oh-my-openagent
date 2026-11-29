@@ -1,3 +1,4 @@
+import { ADMITTED_TERMINAL_HOSTS, runItInAnAdmittedTerminal } from "../admitted-terminals"
 import { afterAll, expect, test } from "bun:test"
 import { WRITE_HOLD_NEXT_STEP } from "../../memory-core/src/sync/recovery/write-hold"
 import { removeWorldStateDirs, verified } from "../../memory-core/src/sync/recovery/testing/world.test-support"
@@ -133,7 +134,9 @@ test("#given a tmux pane on Linux #when omo sync recover runs #then it is refuse
   const terminal = typing([ENROLLED.join(" ")])
   const r = await runRecover({ terminal: terminal.open, terminalPorts: () => terminalPorts(inTmux), platform: "linux" })
   expect(r.exit).toBe(2)
-  expect(r.err).toContain("Run `omo sync recover` yourself in a terminal.")
+  // The same admitted-terminal list use names (admitted-terminals.ts), so the two verbs cannot drift apart.
+  expect(r.err).toContain(runItInAnAdmittedTerminal("`omo sync recover`"))
+  expect(r.err.some((line) => line.includes(ADMITTED_TERMINAL_HOSTS))).toBe(true)
   expect(desktopLine(r.err)).toBe(true)
   expect(r.err).not.toContain(NOTICE)
   expect(terminal.opened()).toBe(0)
@@ -141,7 +144,11 @@ test("#given a tmux pane on Linux #when omo sync recover runs #then it is refuse
 
 test("#given an emulator outside every list on Linux #when omo sync recover runs #then it is refused the same way, with no notice", async () => {
   const terminal = typing([ENROLLED.join(" ")])
-  const r = await runRecover({ terminal: terminal.open, terminalPorts: () => terminalPorts(inAnUnlistedEmulator), platform: "linux" })
+  const r = await runRecover({
+    terminal: terminal.open,
+    terminalPorts: () => terminalPorts(inAnUnlistedEmulator),
+    platform: "linux",
+  })
   expect(r.exit).toBe(2)
   expect(desktopLine(r.err)).toBe(true)
   expect(r.err).not.toContain(NOTICE)
