@@ -74,6 +74,8 @@ export const createRecoveryBridge = (
       if (held !== null) disposeRecoveryKeys(held.keys)
     },
     signalRemoved: (rpId, credentialId) => authenticator.signalRemoved(rpId, credentialId),
-    ...(surface === undefined ? {} : phraseMembers(surface, keyring, handles, options.phraseRandom, options.signal, options.onKeysDerived)),
+    ...(surface === undefined
+      ? {}
+      : phraseMembers(surface, keyring, handles, options.phraseRandom, options.signal, options.onKeysDerived)),
   }
 }
