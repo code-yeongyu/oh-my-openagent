@@ -2,7 +2,7 @@ import type { AccountAccess } from "../access"
 import { createAccountApi, type SignInProcess } from "../account"
 import { launcherSignInProcess } from "../account/sign-in-process"
 import { createConfigApi } from "../config"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { deviceServiceStateDir, deviceServiceStateDirIn } from "@oh-my-opencode/device-service-core/state-dir"
 import type { CallOptions } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
@@ -130,7 +130,7 @@ export function shippedNamespaces(options: {
   // process's own home; one with neither has no device service and refuses with no_home (#15214).
   const stateDir = () =>
     !options.envGiven && options.home === undefined
-      ? deviceServiceStateDir(process.platform, options.env, homedir())
+      ? deviceServiceStateDir(process.platform, options.env, userHomeDir())
       : deviceServiceStateDirIn(process.platform, options.env, options.home)
   const devices = createDevicesApi(options.access, {
     stateDir,

@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 
 import {
@@ -332,7 +332,7 @@ export function registerMemoryStatic(input: {
         if (identity !== undefined) factsWiringFor(identity).launchExtractor()
       },
     },
-    sessionsDir: () => join(options.env.SENPI_CODING_AGENT_DIR ?? join(homedir(), ".senpi", "agent"), "sessions"),
+    sessionsDir: () => join(options.env.SENPI_CODING_AGENT_DIR ?? join(userHomeDir(), ".senpi", "agent"), "sessions"),
   })
   const triggerWiring = createReflectionTriggerWiring({
     resolveSession: triggerSessionFor,

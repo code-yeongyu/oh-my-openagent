@@ -2840,6 +2840,7 @@
     "packages/utils/src/format-duration.ts",
     "packages/utils/src/frontmatter.ts",
     "packages/utils/src/git-worktree/index.ts",
+    "packages/utils/src/home-directory.ts",
     "packages/utils/src/index.ts",
     "packages/utils/src/internal-initiator-marker.ts",
     "packages/utils/src/jsonc-parser.ts",

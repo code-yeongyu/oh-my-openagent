@@ -1,5 +1,5 @@
 import { existsSync, accessSync, constants } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 import { extractSemverFromOutput } from "../../../shared/extract-semver"
 import { bunWhich } from "../../../shared/bun-which-shim"
@@ -28,7 +28,7 @@ export interface OpenCodeBinaryInfo {
 }
 
 function getDesktopAppPaths(platform: NodeJS.Platform): string[] {
-  const home = homedir()
+  const home = userHomeDir()
 
   switch (platform) {
     case "darwin":
