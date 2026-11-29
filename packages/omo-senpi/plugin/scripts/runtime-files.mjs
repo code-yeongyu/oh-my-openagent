@@ -29,6 +29,9 @@ export const SDK_RUNTIME_FILES = [
     // 795,325 at the merge of dev 99832df216: +1,033 B base-brought, all #15571's Windows SID principal (per input,
     // unminified: process-account.ts +1,312, contract/principal.ts +183, root-principal.ts +87, thread-assembly.ts +6,
     // remote/sessions.ts -18); #15494 adds 0 B to the root; P1c's own inputs and threads.js (277,474) unchanged. Ruling (a).
+    // 795,145 at #15529's merge of dev 48fcf2d181 (9f02df0103), measured: -180 B; the new input utils/src/home-directory.ts
+    // (+182 B, the shared HOME resolver every state-dir default reads, #15526) is outweighed by the call sites it
+    // replaces. Ceiling kept; SDK gate owner ruling on #15529.
     ceiling: 795_325,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
@@ -48,7 +51,10 @@ export const SDK_RUNTIME_FILES = [
     // their sdk-core members (reads.ts children_of, controls.ts handOver/setMetadata); ruling (a).
     // 277,474 at the merge of dev fa4727c923: +25 B dev-brought, senpi-task runners/rpc-host/socket-transport.ts (dev's
     // RPC session attach), reached only through threads.*, so behind the lazy boundary; ruling (a).
-    ceiling: 277_474,
+    // 277,539 at #15529's merge of dev 48fcf2d181 (9f02df0103), measured: +65 B, one new input, utils/src/home-directory.ts
+    // (+182 B in the output, -117 B from the call sites it replaces): the shared HOME resolver every state-dir default
+    // reads (#15526), so eager by necessity. SDK gate owner ruling on #15529.
+    ceiling: 277_539,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },

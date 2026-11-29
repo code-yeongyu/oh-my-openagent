@@ -1134,6 +1134,7 @@
     "packages/thread-address-core/src/refusals.ts",
     "packages/thread-address-core/src/row.ts",
     "packages/utils/src/escape-for-display.ts",
+    "packages/utils/src/home-directory.ts",
     "packages/utils/src/runtime/file.ts",
     "packages/utils/src/runtime/spawn.ts"
   ]
