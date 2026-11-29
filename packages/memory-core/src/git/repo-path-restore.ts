@@ -27,7 +27,9 @@ export async function unstagePaths(
   untracked: readonly string[],
 ): Promise<void> {
   if (tracked.length > 0) {
-    await withStrandedGitLockRecovery(git.dir, () => git.run(["restore", "--source=HEAD", "--staged", "--", ...tracked]))
+    await withStrandedGitLockRecovery(git.dir, () =>
+      git.run(["restore", "--source=HEAD", "--staged", "--", ...tracked]),
+    )
   }
   if (untracked.length > 0) {
     await withStrandedGitLockRecovery(git.dir, () =>
