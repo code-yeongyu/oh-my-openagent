@@ -23,6 +23,7 @@ export const DOCTOR: SurfaceExits = {
       "caller_context_missing",
       "cancelled",
       "chain_count_limit",
+      "conflict",
       "count_changed",
       "credential_store_locked",
       "credential_store_unavailable",

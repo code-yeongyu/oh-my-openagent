@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 
-import { createOmoSdk } from ".."
+import { testOmoSdk } from "../sdk-root.test-support"
 
 describe("config.status file-system port", () => {
   test("#given a fake file system holding a user omo.jsonc #when config.status runs #then it reads that file through the port and reports it, writing nothing", async () => {
@@ -16,7 +16,7 @@ describe("config.status file-system port", () => {
         return '{ "task": { "host_engine_policy": "sometimes" } }'
       },
     }
-    const sdk = createOmoSdk({ env: { HOME: home }, cwd: join(home, "project"), ports: { fileSystem } })
+    const sdk = testOmoSdk({ env: { HOME: home }, cwd: join(home, "project"), ports: { fileSystem } })
     const result = await sdk.config.status()
     expect(reads).toEqual([userConfig])
     expect(result.kind === "ok" && result.value.files).toEqual([{ scope: "user", exists: true, loaded: false }])

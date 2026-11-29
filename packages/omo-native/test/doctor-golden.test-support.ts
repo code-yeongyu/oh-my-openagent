@@ -7,8 +7,8 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 const SOURCE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)))
-export const PINNED_ENGINE = "2026.8.9"
-export const ARTIFACTS = ["plugin/package.json", "plugin/extensions/omo.js", "plugin/runtime/lsp-daemon/dist/cli.js"]
+const PINNED_ENGINE = "2026.8.9"
+const ARTIFACTS = ["plugin/package.json", "plugin/extensions/omo.js", "plugin/runtime/lsp-daemon/dist/cli.js"]
 
 export type Install = {
   readonly root: string
