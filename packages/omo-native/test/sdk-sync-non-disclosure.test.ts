@@ -111,7 +111,8 @@ afterEach(() => {
 
 describe("the sync calls hand no canary to any surface (security design 6)", () => {
   test("#given the scanner #when a canary sits in an answer, a written line and a file #then each is found (negative control)", () => {
-    const leaks = (surfaces: readonly unknown[]) => surfaces.filter((surface) => JSON.stringify(surface).includes(CANARY))
+    const leaks = (surfaces: readonly unknown[]) =>
+      surfaces.filter((surface) => JSON.stringify(surface).includes(CANARY))
     expect(leaks([{ kind: "ok", value: { reason: CANARY } }, `line ${CANARY}`, [`/pin/${CANARY}`]])).toHaveLength(3)
   })
 
