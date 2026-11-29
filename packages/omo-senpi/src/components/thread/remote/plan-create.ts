@@ -42,7 +42,15 @@ export type LocalExisting =
    * `name`: the name the thread had, so a reopen keeps it (#14274). `cwd`: the folder its session records, which the
    * reopen names so the engine does not probe the file's path on its loop (#14296).
    */
-  | { readonly kind: "file"; readonly sessionPath: string; readonly name?: string; readonly cwd?: string }
+  | {
+      readonly kind: "file"
+      readonly thread: string
+      readonly sessionPath: string
+      readonly name?: string
+      readonly cwd?: string
+      /** The thread is retired (`retired.ts`), so its reopen asks the engine to lift that (`reopenRetired`). */
+      readonly retired?: true
+    }
   | { readonly kind: "error"; readonly result: ThreadToolResult }
 
 /** This device's side of placement: its name ladder, what it knows of an existing thread, and its SessionHost. */
@@ -137,8 +145,13 @@ export async function planCreate(
     return {
       kind: "open",
       host: local.host,
-      request: { sessionPath: existing.sessionPath, ...(existing.cwd === undefined ? {} : { cwd: existing.cwd }) },
+      request: {
+        sessionPath: existing.sessionPath,
+        ...(existing.cwd === undefined ? {} : { cwd: existing.cwd }),
+        ...(existing.retired === true ? { reopenRetired: true as const } : {}),
+      },
       creates: false,
+      reopenedId: existing.thread,
       ...(existing.name === undefined ? {} : { previousName: existing.name }),
     }
   }
@@ -254,7 +267,11 @@ export async function planCreate(
     return {
       kind: "open",
       host: createRelaySessionHost(remote, target.row.device, target.row),
-      request: { sessionPath: file.path, ...(file.cwd === undefined ? {} : { cwd: file.cwd }) },
+      request: {
+        sessionPath: file.path,
+        ...(file.cwd === undefined ? {} : { cwd: file.cwd }),
+        ...(file.retired === true ? { reopenRetired: true as const } : {}),
+      },
       creates: false,
       ...(target.row.title === "" ? {} : { previousName: target.row.title }),
       ...(target.row.durable_id === undefined || target.row.durable_id === ""

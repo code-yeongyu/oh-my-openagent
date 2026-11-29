@@ -38,7 +38,7 @@ import type { PromptStart } from "./prompt-start"
 import { controlRefusalOf } from "./port"
 import { createdThreadId, type HostedThread, type SessionOpenOutcome } from "./session-host"
 import type { ThreadWorktree } from "../worktree/thread-worktree"
-import { recordReopen } from "../retired"
+import { recordReopen, retirementOf } from "../retired"
 
 /** The longest untyped rename error kept as `local_name_unavailable_reason`, in code points; longer ones end in an ellipsis. */
 const RENAME_REASON_MAX_CHARS = 300
@@ -514,8 +514,13 @@ async function existingHere(
       ),
     }
   const name = entry.name?.trim()
+  const sessions = options.sessionsDirectory?.()
   return {
     kind: "file",
+    thread: resolved.thread,
+    ...(sessions !== undefined && retirementOf(sessions, resolved.thread) !== undefined
+      ? { retired: true as const }
+      : {}),
     sessionPath: entry.session_path,
     ...(name === undefined || name === "" ? {} : { name }),
     ...(isAbsolute(entry.cwd) ? { cwd: entry.cwd } : {}),
@@ -529,6 +534,7 @@ async function existingHere(
 const fileOpen = (file: Extract<LocalExisting, { readonly kind: "file" }>) => ({
   sessionPath: file.sessionPath,
   ...(file.cwd === undefined ? {} : { cwd: file.cwd }),
+  ...(file.retired === true ? { reopenRetired: true as const } : {}),
 })
 
 /** The worktree an uncertain create's first answer kept (its receipt note, `uncertainNote`), when it names a whole one. */

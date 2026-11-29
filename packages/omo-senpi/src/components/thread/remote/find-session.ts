@@ -6,6 +6,7 @@ import { threadToolFailure } from "../errors"
 import { endpointOutcomeFailure } from "./outcome"
 import { type JsonObject, type RemoteCommandOutcome, type RemoteSessionRow, type RemoteThreadSurface } from "./ports"
 import { replyData } from "./remote-ops"
+import { engineRetirementOf, type Retirement } from "../retired"
 
 // What an engine that predates `find_session` (senpi#6429) answers it with; relayd refuses a record type the engine's
 // advertised method table lacks as `method_unclassified`.
@@ -104,18 +105,22 @@ export type HolderView = "running" | "on_disk" | "absent" | "unknown"
  * listing and this surface's closed mark lag a reopen made elsewhere (#14179 review L4), and a wake of a session the
  * holder holds no file for waits out its deadline. An engine without the lookup, or one that does not answer, is
  * `unknown`, which the send treats as on disk: an ended row is woken when this device can, anything else is
- * `not_resumable`.
+ * `not_resumable`. The same answer carries the retirement the holder's engine records for the session (omo#15268).
  */
-export async function holderView(remote: RemoteThreadSurface, row: RemoteSessionRow): Promise<HolderView> {
+export async function holderLookup(
+  remote: RemoteThreadSurface,
+  row: RemoteSessionRow,
+): Promise<{ readonly view: HolderView; readonly retirement?: Retirement }> {
   // find_session looks a session up by its durable id; a row without one cannot be looked up.
   const thread = row.durable_id ?? ""
-  if (thread === "") return "unknown"
+  if (thread === "") return { view: "unknown" }
   const { outcome } = await findSession(remote, row.device, thread)
-  if (outcome.kind !== "ok") return "unknown"
+  if (outcome.kind !== "ok") return { view: "unknown" }
   const data = replyData(outcome.response)
   const found = recordOf(data["found"])
-  if (found !== undefined) return found["open"] === true ? "running" : "on_disk"
-  return data["unknown"] === true ? "absent" : "unknown"
+  if (found === undefined) return { view: data["unknown"] === true ? "absent" : "unknown" }
+  const retirement = engineRetirementOf(found["retirement"])
+  return { view: found["open"] === true ? "running" : "on_disk", ...(retirement === undefined ? {} : { retirement }) }
 }
 
 /**
@@ -127,7 +132,9 @@ export async function holderView(remote: RemoteThreadSurface, row: RemoteSession
 export async function sessionFileOf(
   remote: RemoteThreadSurface,
   row: RemoteSessionRow,
-): Promise<{ readonly path: string; readonly cwd?: string } | { readonly result: ThreadToolResult }> {
+): Promise<
+  { readonly path: string; readonly cwd?: string; readonly retired?: true } | { readonly result: ThreadToolResult }
+> {
   if (row.session_file !== undefined && row.session_file !== "") return { path: row.session_file }
   const thread = row.durable_id ?? ""
   const details = { device: row.device, thread }
@@ -158,8 +165,10 @@ export async function sessionFileOf(
   const path = found?.["sessionPath"]
   // The folder the file records: a reopen names it, so b's engine opens it without probing the path (#14296).
   const cwd = found?.["cwd"]
+  // A file its engine retired opens only by an explicit reopen (`reopenRetired`, senpi#7581), which a reopen is.
+  const retired = engineRetirementOf(found?.["retirement"]) === undefined ? {} : { retired: true as const }
   if (typeof path === "string" && path !== "")
-    return typeof cwd === "string" && isAbsolute(cwd) ? { path, cwd } : { path }
+    return typeof cwd === "string" && isAbsolute(cwd) ? { path, cwd, ...retired } : { path, ...retired }
   if (data["ambiguous"] === true)
     return refusal(
       "ambiguous_target",

@@ -50,7 +50,7 @@ import { withThreadRenderers } from "./tools/render"
 import { consumedSendersOf, threadSendPermission } from "./tools/reply-permission"
 import { otherDevice, replyTargetFailure, replyTargetMismatch } from "./tools/reply-target"
 import { accountDevices } from "./address/account"
-import { listAcross, readReceipt } from "./remote/lazy-ops"
+import { holderPort, listAcross, readReceipt } from "./remote/lazy-ops"
 import { rowCreatedAt, rowFolder } from "./remote/ports"
 import { locateControl } from "./control/locate"
 import { createThread } from "./control/create"
@@ -484,9 +484,11 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       execute("thread_close", id, args, ectx, async (current, value, _operationId, callerId) => {
         const located = await locateControl(options, current, value.thread ?? "self", value.all_scope, callerId)
         if (located.kind === "error") return located.result
+        const remote = options.remote
         return await closeLocated(located, value, {
           sessions: options.sessionsDirectory?.(),
           now: () => options.store.now(),
+          ...(remote === undefined ? {} : { holder: holderPort(remote) }),
         })
       }),
   }

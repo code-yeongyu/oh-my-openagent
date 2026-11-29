@@ -887,12 +887,21 @@ describe("thread SDK: session controls (#13413)", () => {
         .filter((entry) => entry.device === "b" && entry.rpc !== undefined)
         .map((entry) => entry.rpc?.["type"])
         .filter((type) => type !== "get_state"),
-    ).toEqual(["interrupt", "set_session_name", "get_available_models", "set_model", "unload_session"])
+    ).toEqual([
+      "interrupt",
+      "set_session_name",
+      "get_available_models",
+      "set_model",
+      "unload_session",
+      "retire_session",
+    ])
   })
 
-  test("#given a thread that ended on device b #when a script closes it #then it retires it for device b and nothing reaches b's engine", async () => {
+  // omo#15268: the retirement is b's engine's to keep; one retire_session reaches it, and no session command does.
+  test("#given a thread that ended on device b #when a script closes it #then b's engine retires it by id and no session command reaches b", async () => {
     const account = remoteFixture.account({
       rowState: "ended",
+      live: [],
       aliases: new Map([["lane-b", { session_id: "dur-on-b", device: "b" }]]),
     })
     const { sdk } = fixture({ remote: account.remote })
@@ -905,6 +914,7 @@ describe("thread SDK: session controls (#13413)", () => {
       dropped_deliveries: [],
     })
     expect(account.sent.filter((entry) => entry.via === "session")).toEqual([])
+    expect(account.sent.filter((entry) => entry.rpc?.["type"] === "retire_session")).toHaveLength(1)
   })
 
   test("#given device b online #when a script creates a thread on b #then b's engine opens it and the result names device b", async () => {

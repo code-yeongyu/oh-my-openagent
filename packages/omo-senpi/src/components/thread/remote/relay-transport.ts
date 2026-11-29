@@ -16,7 +16,7 @@ import type { JsonObject, RemoteCommandOutcome, RemoteSessionRow, RemoteThreadSu
 import { replyData } from "./remote-ops"
 import { resolveTypedDevice } from "../address/device"
 import { chainCountLimitFailure, engineNotReady, outcomeFailure } from "./outcome"
-import { holderView } from "./find-session"
+import { holderLookup } from "./find-session"
 import { reopenParkedRow } from "./reopen-parked"
 import { retiredFailure, type Retirement } from "../retired"
 import { outsideCallDeadline } from "../../call-budget/call-deadline"
@@ -463,7 +463,9 @@ export function createRelayTransport(
     // The row as a caller addresses it (its thread id, else <device id>/<listing key>); locate reads the thread id itself.
     const thread = rowKey(listed)
     const details = { device: listed.device, thread }
-    const view = await holderView(remote, listed)
+    const { view, retirement } = await holderLookup(remote, listed)
+    // omo#15268: the holder's engine retired it (a close from any device): it takes no delivery, here as there.
+    if (retirement !== undefined && view !== "running") return retiredFailure(thread, retirement, listed.device)
     if (view === "absent")
       return fail(
         "not_found",

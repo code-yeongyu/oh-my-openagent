@@ -7,8 +7,10 @@ import type * as RelayTransport from "./relay-transport"
 import type * as RelayControl from "../control/relay-control"
 import type * as Receipt from "./receipt"
 import type * as ReopenParked from "./reopen-parked"
+import type * as HolderRetire from "./holder-retire"
 import type { SessionControl } from "../control/port"
 import type { DeliveryTransport } from "../gateway/transport"
+import type { HolderPort } from "../control/operations"
 import type { RemoteSessionRow, RemoteThreadSurface } from "./ports"
 
 type Runtime = Pick<
@@ -19,6 +21,7 @@ type Runtime = Pick<
   Pick<typeof RelayControl, "createRelayControl"> &
   Pick<typeof Receipt, "readReceipt"> &
   Pick<typeof ReopenParked, "reopenParkedRow"> &
+  Pick<typeof HolderRetire, "holderPort"> &
   Pick<typeof MonitorSource, "createRemoteMonitorSource" | "resolveMonitorTarget">
 
 // The cross-device half ships in the thread client sidecar (`#omo-thread-client-runtime`), which every thread
@@ -38,6 +41,11 @@ export const claimCreatedAlias = async (...args: Parameters<Runtime["claimCreate
   await (await runtime()).claimCreatedAlias(...args)
 export const reopenParkedRow = async (...args: Parameters<Runtime["reopenParkedRow"]>) =>
   await (await runtime()).reopenParkedRow(...args)
+/** The holder port a close uses (`closeLocated`); each call loads the sidecar's port, which holds no state. */
+export const holderPort = (remote: RemoteThreadSurface): HolderPort => ({
+  retire: async (device, durableId) => (await runtime()).holderPort(remote).retire(device, durableId),
+  control: async (row) => await (await runtime()).holderPort(remote).control(row),
+})
 export const resolveMonitorTarget = async (...args: Parameters<Runtime["resolveMonitorTarget"]>) =>
   await (await runtime()).resolveMonitorTarget(...args)
 

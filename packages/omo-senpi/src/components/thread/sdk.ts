@@ -49,6 +49,7 @@ import { addressBook, hostView, sendAddressBook } from "./tools/internals"
 import { UNKNOWN_CALLER, type ThreadHost, type ThreadToolSurfaceOptions } from "./tools/ports"
 import { listThreads, readThread, withBacklog } from "./tools/read-ops"
 import { listAcross } from "./remote/cross-device"
+import { holderPort } from "./remote/holder-retire"
 import { lazySameDeviceWake } from "./wake/lazy-same-device-wake"
 import { TOOL_CALL_BUDGET_MS, waitWithinCallBudget, withCallDeadline } from "../call-budget/call-deadline"
 import type { RemoteThreadSurface } from "./remote/ports"
@@ -499,7 +500,12 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
       control(threadToolParamSchemas.thread_close, request, async (value) => {
         const found = await located(value.thread ?? "self", value.all_scope)
         if (found.kind === "error") return found.result
-        return await closeLocated(found, value, { sessions: join(options.agentDir, "sessions"), now: Date.now })
+        const remote = options.remote
+        return await closeLocated(found, value, {
+          sessions: join(options.agentDir, "sessions"),
+          now: Date.now,
+          ...(remote === undefined ? {} : { holder: holderPort(remote) }),
+        })
       }),
     rename: (request) =>
       control(threadToolParamSchemas.thread_rename, request, async (value) =>

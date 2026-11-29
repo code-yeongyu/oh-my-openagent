@@ -122,6 +122,8 @@ export type ThreadHost = {
     readonly thinkingLevel?: string
     /** The id a NEW session is created under (host capability `durable_session_id`; ignored on resume, #14060). */
     readonly durableSessionId?: string
+    /** An explicit reopen of a session its engine retired (senpi#7581). */
+    readonly reopenRetired?: true
   }) => Promise<ThreadHostSession>
   readonly getMessages: (sessionId: string) => Promise<readonly ThreadTranscriptEntry[]>
   readonly getState: (
