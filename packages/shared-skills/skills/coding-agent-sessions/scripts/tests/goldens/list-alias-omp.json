@@ -1,0 +1,56 @@
+{
+  "count": 3,
+  "results": [
+    {
+      "platform": "oh-my-pi",
+      "id": "omp-work",
+      "path": "<ROOT>/home/.omp/profiles/work/agent/sessions/-repo/2026-07-20T00-00-00-000Z_omp-work.jsonl",
+      "cwd": "/repo",
+      "created_at": "2026-07-20T00:00:00.000Z",
+      "updated_at": "2026-07-20T00:00:01.000Z",
+      "provider": null,
+      "model": "provider/synthetic-model",
+      "first_user_message": "omp profile prompt",
+      "last_user_message": "omp profile prompt",
+      "usage": {},
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read omp-work --platform oh-my-pi"
+    },
+    {
+      "platform": "oh-my-pi",
+      "id": "omp-1",
+      "path": "<ROOT>/home/.omp/agent/sessions/-tmp-omp/2026-07-20T00-00-00-000Z_omp-1.jsonl",
+      "cwd": "/tmp/omp",
+      "created_at": "2026-07-20T00:00:00.000Z",
+      "updated_at": "2026-07-20T00:00:01.000Z",
+      "provider": null,
+      "model": "provider/synthetic-model",
+      "first_user_message": "oh-my-pi prompt alpha",
+      "last_user_message": "oh-my-pi prompt alpha",
+      "usage": {},
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read omp-1 --platform oh-my-pi"
+    },
+    {
+      "platform": "oh-my-pi",
+      "id": "omp-xdg",
+      "path": "<ROOT>/home/xdg-data/omp/profiles/work/sessions/-repo/2026-07-20T00-00-00-000Z_omp-xdg.jsonl",
+      "cwd": "/repo",
+      "created_at": "2026-07-20T00:00:00.000Z",
+      "updated_at": "2026-07-20T00:00:01.000Z",
+      "provider": null,
+      "model": "provider/synthetic-model",
+      "first_user_message": "omp xdg profile prompt",
+      "last_user_message": "omp xdg profile prompt",
+      "usage": {},
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read omp-xdg --platform oh-my-pi"
+    }
+  ]
+}

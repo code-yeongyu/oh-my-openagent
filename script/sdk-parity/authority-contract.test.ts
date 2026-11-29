@@ -23,13 +23,19 @@ import {
 } from "../../packages/omo-senpi/src/components/omo-sdk/contract"
 import {
   behaviourChangeProblems,
+  awaitingPairProblems,
   documentRowProblems,
   inventoryProblems,
   matrixProblems,
+  overlapProblems,
   refusalScenarioProblems,
   sectionFourRows,
   withoutAwaited,
+  type AwaitingOwnerRow,
 } from "./authority-check"
+import awaitingOwnerRows from "./awaiting-owner-rows.json"
+
+const AWAITING_OWNER_ROWS: readonly AwaitingOwnerRow[] = awaitingOwnerRows.rows
 import {
   AWAITING_ENGINE_PIN,
   AWAITING_REVISION,
@@ -44,7 +50,6 @@ import {
   pinnedEngineExportsContract,
   sessionShapeProblems,
 } from "./engine-snapshot-check"
-import { REPO_ROOT } from "./registry"
 import {
   type AUTHORITY_ROOT_OPTIONS,
   calls,
@@ -63,7 +68,7 @@ import {
 import { inputProblems } from "./contract-check"
 import { TYPED_AHEAD_INPUTS, typedAheadProblems } from "./typed-ahead"
 import { custodyResultProblems, gatedProblems, principalInputProblems } from "./custody-check"
-import { scenarioProblems, scenarioShapeProblems } from "./scenario-check"
+import { SCENARIO_FILL_OWNERS, scenarioProblems, scenarioShapeProblems } from "./scenario-check"
 
 // Slice P1a-s (#14949): the security-sensitive contracts of the omo SDK against the security design (#14945). Each check
 // has a negative control in authority-controls.test.ts.
@@ -106,24 +111,35 @@ describe("principals of slice P1a-s (#14949)", () => {
 
   test("#given the root #then it has the five principals of section 3, each with its id, and no call takes one", () => {
     expect([...PRINCIPAL_KINDS]).toEqual(["person", "script", "connector", "session", "service"])
+    // A person or a script is its OS account: the POSIX uid, or on Windows the account SID (#15571, owner and LEAD ruling).
     expect(PRINCIPAL_ID).toEqual({
-      person: "uid",
-      script: "uid",
-      connector: "binding",
-      session: "session_id",
-      service: undefined,
+      person: ["uid", "sid"],
+      script: ["uid", "sid"],
+      connector: ["binding"],
+      session: ["session_id"],
+      service: [],
     })
     expect(principalInputProblems(calls)).toEqual([])
   })
 
-  test("#given section 4 #then every refused cell has its code and a scenario answering it before any side effect", () => {
-    expect(matrixProblems(PRINCIPAL_MATRIX, rows, securityDesign, SOURCE_CODES)).toEqual([])
-    expect(sectionFourRows(securityDesign).length).toBeGreaterThanOrEqual(50)
-    expect(documentRowProblems(PRINCIPAL_MATRIX, securityDesign)).toEqual([])
-    const ids = new Set(rows.filter((row) => row.kind === "capability").map((row) => row.id))
-    const inventory = inventoryProblems(PRINCIPAL_MATRIX, REFUSALS, securityDesign, ids, CALL_ALIASES)
-    expect(withoutAwaited(inventory, AWAITING_REVISION)).toEqual([])
-    expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, files)).toEqual([])
+  // The tree's document is revision 22 (PR 15033), so awaiting entries are validated exactly against it.
+  test.each([["the tree's document", securityDesign, true]] as const)(
+    "#given section 4 of %s #then every refused cell has its code and a scenario answering it before any side effect",
+    (_name, document, exact) => {
+      const ids = new Set(rows.filter((row) => row.kind === "capability").map((row) => row.id))
+      expect(matrixProblems(PRINCIPAL_MATRIX, rows, document, SOURCE_CODES)).toEqual([])
+      expect(sectionFourRows(document).length).toBeGreaterThanOrEqual(50)
+      expect(documentRowProblems(PRINCIPAL_MATRIX, document, AWAITING_OWNER_ROWS, exact)).toEqual([])
+      const lined = new Set(PRINCIPAL_MATRIX.flatMap((line) => line.rows as readonly string[]))
+      expect(awaitingPairProblems(AWAITING_OWNER_ROWS, document, ids, lined)).toEqual([])
+      const inventory = inventoryProblems(PRINCIPAL_MATRIX, REFUSALS, document, ids, CALL_ALIASES, AWAITING_OWNER_ROWS)
+      expect(withoutAwaited(inventory, AWAITING_REVISION)).toEqual([])
+      expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, files)).toEqual([])
+    },
+  )
+
+  test("#given two lines on one registry row #then they never disagree, allow against refuse, unless an input or root option tells them apart", () => {
+    expect(overlapProblems(PRINCIPAL_MATRIX)).toEqual([])
   })
 
   test("#given section 10 #then B1 to B6 are data and each scenario asserts what its evidence flag selects", () => {
@@ -170,11 +186,11 @@ describe("custody of slice P1a-s (#14949)", () => {
     expect<readonly string[]>([...AUTH_ACCOUNT_CHECK_CODES]).toEqual([...snapshot.check_codes])
   })
 
-  test("#given omo's engine pin #then it does not export the contract yet, or the snapshot is stale and must be replaced", () => {
-    const manifest = JSON.parse(readFileSync(join(REPO_ROOT, "node_modules/@code-yeongyu/senpi/package.json"), "utf8"))
+  test("#given omo's engine pin #then it does not export the contract yet, or the snapshot is stale and must be replaced", async () => {
+    const engineExports = await import("@code-yeongyu/senpi/engine")
     // The engine pin's pull request owns the swap: delete the snapshot and import the engine's contract.
     expect({
-      exportsContract: pinnedEngineExportsContract(manifest.exports ?? {}),
+      exportsContract: pinnedEngineExportsContract(engineExports),
       why: AWAITING_ENGINE_PIN.why,
     }).toEqual({
       exportsContract: false,
@@ -203,7 +219,10 @@ describe("the table P1a held, slice P1a-s (#14949)", () => {
   test("#given the rows and fields this slice typed #then P1a's input, scenario and code checks hold over them", () => {
     expect(inputProblems(sliceRows, sliceInputContract)).toEqual([])
     expect(typedAheadProblems(TYPED_AHEAD_INPUTS, rows, contractCalls, UNRESOLVED_IDS)).toEqual([])
-    expect(scenarioProblems(sliceRows, sliceContract, sliceFiles)).toEqual([])
+    // Only this slice's rows' owner entries: another slice's filled row is that slice's to check.
+    const sliceIds = new Set(sliceRows.map((row) => row.id))
+    const sliceOwners = Object.fromEntries(Object.entries(SCENARIO_FILL_OWNERS).filter(([id]) => sliceIds.has(id)))
+    expect(scenarioProblems(sliceRows, sliceContract, sliceFiles, sliceOwners)).toEqual([])
     const byId = new Map(rows.map((row) => [row.id, row]))
     const elsewhere = files.flatMap((file) =>
       file.scenarios

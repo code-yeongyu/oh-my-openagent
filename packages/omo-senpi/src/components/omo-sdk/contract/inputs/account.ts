@@ -8,6 +8,7 @@ const Id = Type.String({ minLength: 1 })
 const None = Type.Object({})
 
 export const AccountWhoami = None
+export const AccountDevices = None
 export const AccountShow = Type.Object({ account: Type.Optional(Id) })
 export const AccountSignInCheck = None
 export const AccountSignOut = None
@@ -52,3 +53,12 @@ export const SyncApprove = Type.Object({
   confirmCode: Type.String({ minLength: 1, description: "The code the person compared on both screens." }),
 })
 export const SyncRetirePin = Type.Object({ account: Id })
+const OwnershipRepo = Type.Optional(
+  Type.String({ minLength: 1, description: "The memory repository; needed only when more than one waits." }),
+)
+export const SyncOwnershipList = Type.Object({ repo: OwnershipRepo })
+export const SyncOwnershipSetAside = Type.Object({ repo: OwnershipRepo })
+export const SyncOwnershipUse = Type.Object({
+  repo: OwnershipRepo,
+  files: Type.Integer({ minimum: 0, description: "The file count sync.ownership.list showed the person." }),
+})

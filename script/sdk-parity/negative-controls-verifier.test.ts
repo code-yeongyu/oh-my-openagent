@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { spawnSync } from "node:child_process"
-import { join } from "node:path"
+import { headRefusal, stopAtWrongHead } from "./head-check"
 
 import { candidateDigest, gateReport, renderReport } from "./gate"
 import { EARLIER, HEAD, input } from "./gate-fixture"
-import { REPO_ROOT } from "./registry"
 import { verifyReview } from "./verify-review"
 
 // Negative controls of design 7.4 and 7.6 for the candidate tier's verifier (amendment 3, review 6061267823 H4): the
@@ -60,12 +58,55 @@ describe("negative controls: the candidate verifier (7.4, 7.6, review 6061267823
   })
 
   test("#given a checkout that is not the pull request head #then the gate stops before comparing", () => {
-    const run = spawnSync(
-      process.execPath,
-      [join(REPO_ROOT, "script/sdk-parity/gate-cli.ts"), "--expect-head", "0".repeat(40)],
-      { cwd: REPO_ROOT, encoding: "utf8" },
+    expect(headRefusal("a".repeat(40), "0".repeat(40))).toContain(
+      `not the pull request head ${"0".repeat(40)}; check out the head itself`,
     )
-    expect(run.status).toBe(1)
-    expect(run.stderr).toContain(`not the pull request head ${"0".repeat(40)}; check out the head itself`)
+    expect(headRefusal("a".repeat(40), "a".repeat(40))).toBeUndefined()
+    expect(headRefusal("a".repeat(40), undefined)).toBeUndefined()
+  })
+
+  test("#given a refused head #when the gate's entry checks it #then it writes the refusal and exits 1 before comparing", () => {
+    const written: string[] = []
+    const exits: number[] = []
+    const stopped = new Error("exited")
+    const io = {
+      write: (text: string) => written.push(text),
+      exit: (code: number): never => {
+        exits.push(code)
+        throw stopped
+      },
+    }
+    expect(() => stopAtWrongHead("a".repeat(40), "0".repeat(40), io)).toThrow(stopped)
+    expect(exits).toEqual([1])
+    expect(written).toEqual([headRefusal("a".repeat(40), "0".repeat(40)) ?? ""])
+    stopAtWrongHead("a".repeat(40), "a".repeat(40), io)
+    expect(exits).toEqual([1])
+  })
+})
+
+// Three classes in the review tool (security review of the merge of #15208): declared scenarios, declared rows, the rest.
+// A row changed on purpose is never covered by the author's Unchanged line, and the body's rows equal the printed ones.
+describe("negative controls: the verifier's cleared rows", () => {
+  const { unresolved: open } = input().head
+  const head = { ...input().head, unresolved: open.filter((entry) => entry.id !== "threads.locate") }
+  const rowBody = "SDK-Parity-Row-Cleared: threads.locate\n"
+  const output = renderReport(gateReport(input({ head, body: rowBody })))
+  const digest = candidateDigest(HEAD, ["threads.locate#row-cleared"])
+  const verdict = `Verdict: CLEAR at ${HEAD}\nSDK-Parity-Reviewed: ${digest}\n`
+
+  test("#given only a declared row printed #when the body also carries Unchanged #then withheld; without it accepted", () => {
+    expect(verifyReview(output, `SDK-Parity-Unchanged: yes\n${rowBody}`, verdict)).toEqual({
+      decision: "withheld",
+      reason: "the body carries SDK-Parity-Unchanged: yes, but it covers no candidate",
+    })
+    expect(verifyReview(output, rowBody, verdict).decision).toBe("accepted")
+  })
+
+  test("#given a row added to or removed from the body after the review #then the verifier withholds", () => {
+    expect(verifyReview(output, `${rowBody}SDK-Parity-Row-Cleared: threads.close\n`, verdict).decision).toBe("withheld")
+    expect(verifyReview(output, "", verdict)).toEqual({
+      decision: "withheld",
+      reason: "the body names no row cleared, the check printed threads.locate",
+    })
   })
 })

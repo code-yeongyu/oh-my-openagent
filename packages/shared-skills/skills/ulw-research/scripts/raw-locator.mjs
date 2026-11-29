@@ -5,7 +5,7 @@
 const chars = (text) => [...text]
 
 /** Context is copied before normalization, around the value (or the whole quote for Q rows). */
-export function quoteContext(text, start, end) {
+function quoteContext(text, start, end) {
   return {
     prefix: chars(text.slice(0, start)).slice(-32).join(""),
     suffix: chars(text.slice(end)).slice(0, 32).join(""),

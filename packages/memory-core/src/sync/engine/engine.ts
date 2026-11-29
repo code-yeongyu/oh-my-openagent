@@ -224,10 +224,10 @@ export class SyncEngine {
     this.stage = "load"
     const wasLoaded = this.loaded
     if (!this.loaded) {
+      // The account goes first: an undecided or unproven claim fails the cycle before the item store is read (#15425).
+      await claimAccount(deps, journal)
       await deps.store.load()
-      const switched = await claimAccount(deps, journal)
-      const reload = await journal.claim(deps.store.peer(), deps.space, deps.legacySpace, deps.log)
-      if (switched || reload) await deps.store.load()
+      if (await journal.claim(deps.store.peer(), deps.space, deps.legacySpace, deps.log)) await deps.store.load()
       if ((await journal.state()).lastSyncedAt !== null) this.gap = { applied: 0 }
       this.loaded = true
     }

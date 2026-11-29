@@ -39,7 +39,8 @@ function eventContext(sessionId: string, entries: readonly SessionEntryFixture[]
   return {
     sessionManager: {
       getSessionId: () => sessionId,
-      getEntries: () => entries,
+      getEntryCount: () => entries.length,
+      getEntries: async () => entries,
     },
   }
 }
