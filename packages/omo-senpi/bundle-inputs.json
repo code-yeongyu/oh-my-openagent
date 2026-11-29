@@ -1927,6 +1927,7 @@
     "packages/omo-senpi/src/components/thread/sdk-core/reads.ts",
     "packages/omo-senpi/src/components/thread/sdk-core/runtime-entry.ts",
     "packages/omo-senpi/src/components/thread/sdk-core/send.ts",
+    "packages/omo-senpi/src/components/thread/sdk-send.ts",
     "packages/omo-senpi/src/components/thread/sdk.ts",
     "packages/omo-senpi/src/components/thread/session-facts.ts",
     "packages/omo-senpi/src/components/thread/subsession-notice.ts",
