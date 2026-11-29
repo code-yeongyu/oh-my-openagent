@@ -29,7 +29,12 @@ export const SDK_RUNTIME_FILES = [
     // 795,325 at the merge of dev 99832df216: +1,033 B base-brought, all #15571's Windows SID principal (per input,
     // unminified: process-account.ts +1,312, contract/principal.ts +183, root-principal.ts +87, thread-assembly.ts +6,
     // remote/sessions.ts -18); #15494 adds 0 B to the root; P1c's own inputs and threads.js (277,474) unchanged. Ruling (a).
-    ceiling: 795_325,
+    // 795,388 with the generic runtime-file loader (root/runtime-file.ts; the SDK owner's ruling of 2026-11-29: one
+    // standalone pure move before any row, its shape first written in 66ed6f5918): +63 B, measured with bun 1.4.4 and node
+    // 24.22.0 against 795,325 at dev 3ad0cc3b03. The cost is the boundary made generic once: the call site's two row strings
+    // ("threads", "thread") and the parameters the move turns from literals into arguments; each lazy row that follows uses
+    // it instead of copying the boundary.
+    ceiling: 795_388,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
