@@ -119,6 +119,20 @@ jobs:
             echo "ci.yml at ${SOURCE_SHA} has no workflow_dispatch trigger (${triggers}); gate-reuse waits for its dev push run."
             exit 0
           fi
+          # A release-ci run an earlier attempt dispatched for this source that already finished green is reused (#15454):
+          # this attempt then owns no ref, so unpin-ci leaves that run and its ref alone. gate-reuse judges it like its own.
+          source .github/scripts/release-ci-reuse.sh
+          if ! reuse="$(reusable_release_ci "$GH_REPO" "$SOURCE_SHA")"; then
+            echo "::warning::Could not look for a finished release-ci run for ${SOURCE_SHA}; dispatching a new one."
+            reuse=""
+          fi
+          if [ -n "$reuse" ]; then
+            IFS=$'\t' read -r run_id ref <<< "$reuse"
+            echo "ci_ref=${ref}" >> "$GITHUB_OUTPUT"
+            echo "ci_run_id=${run_id}" >> "$GITHUB_OUTPUT"
+            echo "Reusing ci.yml run ${run_id} on ${ref}: it already finished green for ${SOURCE_SHA}." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           ref="release-ci/${SOURCE_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           echo "ci_ref=${ref}" >> "$GITHUB_OUTPUT"
           # The name is this attempt's alone, so cleanup is registered before the create: whatever its answer, unpin-ci
@@ -270,6 +284,7 @@ jobs:
             source .github/scripts/release-source-admission.sh
             admit_release_source
           fi
+          source .github/scripts/release-ci-reuse.sh
 
           # Explicit, logged waiver of the hosted CI wait. An empty receipt keeps the default path below.
           if [ -n "$CI_BASIS_RECEIPT" ]; then
@@ -361,12 +376,14 @@ jobs:
           }
 
           # The release's own run is a receipt only if it is this repository's ci.yml, dispatched by its workflow token on a
-          # release-ci ref for the source. The parent knows the exact ref (and got the id from its own dispatch). The tagged
-          # child gets the id as an input, so it also requires that it was itself dispatched by the workflow token and that
-          # the ref names a real publish.yml attempt of this repository, created before that run.
+          # release-ci ref for the source. The parent knows the exact ref (pin-ci dispatched it, or reused one that already
+          # finished green). The tagged child gets the id as an input, or finds it the same way pin-ci does (#15454), so it
+          # requires that the ref names a real publish.yml attempt of this repository created before that run, and that a
+          # publish.yml attempt recorded a receipt binding the run to this source and prepared SHA. Who started this attempt
+          # (the workflow token, a rerun, a maintainer) does not matter: the run and the receipt are what is checked.
           # Called in an || list, so errexit is off inside: every lookup refuses explicitly when it fails.
           verify_owned_run() {
-            local sha="$1" ci_workflow publish_workflow run parent_id parent_attempt parent receipt receipts
+            local sha="$1" ci_workflow publish_workflow run receipt receipt_runs receipt_run receipt_owner receipt_workflow receipt_event bound
             if ! [[ "$owned" =~ ^[0-9]+$ ]]; then
               echo "::error::The release's CI run id '${owned}' is not a run id."
               return 1
@@ -387,28 +404,35 @@ jobs:
               fi
               return 0
             fi
-            if [ "$TRIGGERING_ACTOR" != "github-actions[bot]" ] || ! [[ "$run_branch" =~ ^release-ci/${sha}-([0-9]+)-([0-9]+)$ ]]; then
-              echo "::error::CI run ${owned} is not a run this release dispatched for ${sha} (branch ${run_branch:-?}; this run was started by ${TRIGGERING_ACTOR})."
+            if ! [[ "$run_branch" =~ ^release-ci/${sha}-[0-9]+-[0-9]+$ ]]; then
+              echo "::error::CI run ${owned} is not a run this release dispatched for ${sha} (branch ${run_branch:-?})."
               return 1
             fi
-            parent_id="${BASH_REMATCH[1]}"
-            parent_attempt="${BASH_REMATCH[2]}"
-            parent="$(retry_gh "Read the parent release run" gh api "repos/${REPOSITORY}/actions/runs/${parent_id}" \
-              --jq '[.workflow_id, .event, .run_attempt, .created_at] | @tsv')" || return 1
             publish_workflow="$(retry_gh "Read the publish.yml workflow" gh api "repos/${REPOSITORY}/actions/workflows/publish.yml" --jq .id)" || return 1
-            IFS=$'\t' read -r parent_workflow parent_event parent_run_attempt parent_created <<< "$parent"
-            if ! [[ "$publish_workflow" =~ ^[0-9]+$ ]] || [ "$parent_workflow" != "$publish_workflow" ] ||
-              [ "$parent_event" != workflow_dispatch ] || ! [[ "$parent_run_attempt" =~ ^[0-9]+$ ]] || [ "$parent_run_attempt" -lt "$parent_attempt" ] || [[ "$parent_created" > "$run_created" ]]; then
-              echo "::error::CI run ${owned} names release attempt ${parent_id}-${parent_attempt}, which is not a publish.yml release of this repository that started it."
+            if ! release_ci_parent_ok "$REPOSITORY" "$run_branch" "$run_created" "$publish_workflow"; then
+              echo "::error::CI run ${owned} names release attempt ${run_branch#release-ci/${sha}-}, which is not a publish.yml release of this repository that started it."
               return 1
             fi
+            # The receipt may come from the attempt that dispatched the run or from a later one that reused it.
             receipt="release-ci-receipt-${sha}-${PREPARED_RELEASE_SHA}-${owned}"
-            receipts="$(retry_gh "Read the parent release's CI receipt" gh api --method GET "repos/${REPOSITORY}/actions/runs/${parent_id}/artifacts" \
-              -f name="$receipt" --jq "[.artifacts[] | select(.workflow_run.id == ${parent_id})] | length")" || return 1
-            if ! [[ "$receipts" =~ ^[1-9][0-9]*$ ]]; then
-              echo "::error::Release attempt ${parent_id} recorded no receipt binding CI run ${owned} to ${sha} and ${PREPARED_RELEASE_SHA} (${receipt})."
+            receipt_runs="$(retry_gh "Read the release's CI receipt" gh api --method GET "repos/${REPOSITORY}/actions/artifacts" \
+              -f name="$receipt" -f per_page=100 --jq '[.artifacts[] | select(.expired == false) | .workflow_run.id] | unique | .[]')" || return 1
+            bound=""
+            while read -r receipt_run; do
+              [[ "$receipt_run" =~ ^[0-9]+$ ]] || continue
+              receipt_owner="$(retry_gh "Read the receipt's release run" gh api "repos/${REPOSITORY}/actions/runs/${receipt_run}" \
+                --jq '[.workflow_id, .event] | @tsv')" || return 1
+              IFS=$'\t' read -r receipt_workflow receipt_event <<< "$receipt_owner"
+              if [ "$receipt_workflow" = "$publish_workflow" ] && [ "$receipt_event" = workflow_dispatch ]; then
+                bound="$receipt_run"
+                break
+              fi
+            done <<< "$receipt_runs"
+            if [ -z "$bound" ]; then
+              echo "::error::No publish.yml release attempt recorded a receipt binding CI run ${owned} to ${sha} and ${PREPARED_RELEASE_SHA} (${receipt})."
               return 1
             fi
+            echo "CI run ${owned} is bound to ${sha} and ${PREPARED_RELEASE_SHA} by release attempt ${bound}'s receipt."
           }
 
           # Unpinned releases can also use the release-state PR's CI at the prepared SHA.
@@ -420,6 +444,14 @@ jobs:
             local sha="$1" event="${2:-}" push_run owned="" owned_status="" owned_conclusion="" unproven_push="" owned_verified=""
             if [ "$event" = "push" ]; then set -- -f "event=push"; else set --; fi
             if [ "$event" = "push" ] && [ "$sha" = "$SOURCE_SHA" ]; then owned="${RELEASE_CI_RUN:-}"; fi
+            # A tagged child given no run id finds the finished green release-ci run of its source the way pin-ci does.
+            if [ "$event" = "push" ] && [ "$sha" = "$SOURCE_SHA" ] && [ -z "$owned" ] && [ -n "$PREPARED_RELEASE_SHA" ]; then
+              local reuse=""
+              if reuse="$(reusable_release_ci "$REPOSITORY" "$sha")" && [ -n "$reuse" ]; then
+                owned="${reuse%%$'\t'*}"
+                echo "Found finished release-ci run ${owned} (${reuse#*$'\t'}) for ${sha}."
+              fi
+            fi
             # Its own run starts with the release, so it gets a full CI run's time (about 70 minutes) plus margin.
             local attempts=120
             if [ -n "$owned" ]; then attempts=400; fi
@@ -718,7 +750,6 @@ jobs:
             fi
             for plat in "${PLATFORMS[@]}"; do
               ALL_PACKAGES+=("oh-my-opencode-${plat}")
-              ALL_PACKAGES+=("oh-my-openagent-${plat}")
             done
           fi
 
@@ -1025,6 +1056,8 @@ jobs:
           done
 
           jq --arg v "$VERSION" '.optionalDependencies = (.optionalDependencies | to_entries | map(.value = $v) | from_entries)' package.json > tmp.json && mv tmp.json package.json
+          # The oh-my-openagent wrapper pins its payload exactly, so both move to the release version together.
+          jq --arg v "$VERSION" '.version = $v | .dependencies["oh-my-opencode"] = $v' packages/oh-my-openagent-wrapper/package.json > tmp.json && mv tmp.json packages/oh-my-openagent-wrapper/package.json
 
           node packages/omo-codex/plugin/scripts/sync-version.mjs
           jq --arg v "$VERSION" '.version = $v' packages/omo-senpi/package.json > tmp.json && mv tmp.json packages/omo-senpi/package.json
@@ -1052,10 +1085,13 @@ jobs:
           # The committed service-auth bundle inlines packages/omo-native/package.json's version;
           # rebuild it too or script/build-service-auth.test.ts rejects the release commit as stale (#12046).
           bun script/build-service-auth.ts
+          # The committed Remote SDK bundle embeds the same version; rebuild it too or verify-exact-pinned-stamp's
+          # `build-remote-sdk.ts --check` rejects the stamp as stale (v5.1.85 publish run 46141759988).
+          bun script/build-remote-sdk.ts
 
           git config --global user.email "code.yeon.gyu@gmail.com"
           git config --global user.name "YeonGyu-Kim"
-          git add CHANGELOG.md package.json packages/omo-native/package.json packages/oh-my-opencode-*/package.json packages/omo-senpi/package.json packages/omo-senpi/plugin/package.json packages/omo-codex/package.json packages/omo-codex/plugin/package.json packages/omo-codex/plugin/package-lock.json packages/omo-codex/plugin/.codex-plugin/plugin.json packages/omo-codex/plugin/components/*/package.json packages/omo-codex/plugin/hooks/*.json packages/omo-codex/plugin/components/*/hooks/hooks.json bun.lock
+          git add CHANGELOG.md package.json packages/omo-native/package.json packages/oh-my-opencode-*/package.json packages/oh-my-openagent-wrapper/package.json packages/omo-senpi/package.json packages/omo-senpi/plugin/package.json packages/omo-codex/package.json packages/omo-codex/plugin/package.json packages/omo-codex/plugin/package-lock.json packages/omo-codex/plugin/.codex-plugin/plugin.json packages/omo-codex/plugin/components/*/package.json packages/omo-codex/plugin/hooks/*.json packages/omo-codex/plugin/components/*/hooks/hooks.json bun.lock
           # build-extension.mjs also rewrites the committed bundles under plugin/runtime (the
           # agent-toolkit SDK, the rollback migrator); commit every tracked one it touched or the
           # freshness check rejects the release commit as stale-output (#8329, v5.1.1). `-u` stages
@@ -1255,6 +1291,19 @@ jobs:
               exit 0
             fi
 
+            # A closed or conflicting stamp PR can never merge, and a conflict also keeps its CI from starting, so stop now
+            # instead of polling it for the whole wait (run 46118333194 polled the conflicting #15385 for 51 min, #15400).
+            # UNKNOWN is GitHub still computing mergeability: keep waiting.
+            if [ "$PR_STATE" = "CLOSED" ]; then
+              echo "::error::Release-state PR #${PR_NUMBER} was closed without merging; refusing to publish npm packages."
+              exit 1
+            fi
+            MERGEABLE="$(retry_gh "Read release-state PR mergeability" gh pr view "$PR_NUMBER" --json mergeable --jq '.mergeable')"
+            if [ "$MERGEABLE" = "CONFLICTING" ]; then
+              echo "::error::Release-state PR #${PR_NUMBER} conflicts with ${BASE_REF}, so it cannot merge and its checks cannot start; refusing to publish npm packages. Re-dispatch publish.yml so it regenerates the stamp on the current ${BASE_REF}."
+              exit 1
+            fi
+
             FAILURES="$(retry_gh "Read release-state PR checks" gh pr view "$PR_NUMBER" --json statusCheckRollup --jq '[.statusCheckRollup[] | select(.conclusion == "FAILURE" or .conclusion == "CANCELLED" or .conclusion == "TIMED_OUT")] | length')"
             if [ "$FAILURES" != "0" ]; then
               echo "::error::Release-state PR #${PR_NUMBER} has failing checks; refusing to publish npm packages."
@@ -1284,7 +1333,13 @@ jobs:
 
   verify-exact-pinned-stamp:
     needs: [prepare-release-state, release-metadata]
-    if: inputs.source_sha != ''
+    # always(): pin-ci never runs in a tagged child, and without a status function that skip upstream would skip this
+    # job, then tag-prepared-source and every publisher (run 46188516505). Its own needs decide instead.
+    if: >-
+      always() &&
+      inputs.source_sha != '' &&
+      needs.prepare-release-state.result == 'success' &&
+      needs.release-metadata.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -1598,64 +1653,6 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
-      - name: Verify platform packages are published
-        if: inputs.lazycodex_only != true
-        env:
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-        run: |
-          set -uo pipefail
-
-          PLATFORMS=(darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64)
-          # npm reads have lagged successful publishes by 10-25 minutes in this release lane
-          # (#8691: 12-16 min on beta.84; 5.1.1: linux-arm64-musl still 404 when the old
-          # 5-minute window closed). 120 x 15s = 30 minutes covers that with margin, so the
-          # wrapper publish does not strand an otherwise successful platform release.
-          ATTEMPTS="${PROPAGATION_ATTEMPTS:-120}"
-          DELAY="${PROPAGATION_DELAY:-15}"
-
-          PENDING=()
-          for platform in "${PLATFORMS[@]}"; do
-            for family in oh-my-opencode oh-my-openagent; do
-              PENDING+=("${family}-${platform}")
-            done
-          done
-
-          # The platform publish jobs have already succeeded when this runs, but the registry read
-          # path lags the write: a version can 404 for a short while after a successful publish.
-          # A single probe therefore proves nothing, so re-probe only what is still pending and
-          # fail once the window closes - a genuinely unpublished package still blocks the release.
-          for attempt in $(seq 1 "$ATTEMPTS"); do
-            STILL_PENDING=()
-            for pkg in "${PENDING[@]}"; do
-              STATUS="$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/${pkg}/${VERSION}" || echo 000)"
-              if [ "$STATUS" = "200" ]; then
-                echo "OK   ${pkg}@${VERSION}"
-              else
-                # 000 means curl itself failed (network/DNS), which is not evidence of absence.
-                echo "WAIT ${pkg}@${VERSION} (HTTP ${STATUS})"
-                STILL_PENDING+=("${pkg}")
-              fi
-            done
-
-            if [ "${#STILL_PENDING[@]}" -eq 0 ]; then
-              echo "All ${#PENDING[@]} platform package(s) are visible at ${VERSION}"
-              break
-            fi
-
-            PENDING=("${STILL_PENDING[@]}")
-
-            if [ "$attempt" -ge "$ATTEMPTS" ]; then
-              echo "::error::Missing platform package(s); refusing to publish wrappers. Still absent after ${ATTEMPTS} attempts:"
-              for pkg in "${PENDING[@]}"; do
-                echo "::error::  ${pkg}@${VERSION}"
-              done
-              exit 1
-            fi
-
-            echo "Waiting for platform package registry propagation (attempt ${attempt}/${ATTEMPTS}; ${#PENDING[@]} pending)"
-            sleep "$DELAY"
-          done
-
       - name: Check if already published
         id: check
         env:
@@ -1671,25 +1668,6 @@ jobs:
           if [ "$STATUS" = "200" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "✓ oh-my-opencode@${VERSION} already published"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Check if oh-my-openagent already published
-        id: check-openagent
-        env:
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-          LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
-        run: |
-          if [ "$LAZYCODEX_ONLY" = "true" ]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "LazyCodex-only release: oh-my-openagent is not published"
-            exit 0
-          fi
-          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/oh-my-openagent/${VERSION}")
-          if [ "$STATUS" = "200" ]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "✓ oh-my-openagent@${VERSION} already published"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
@@ -1711,7 +1689,6 @@ jobs:
       - name: Update version
         if: >-
           steps.check.outputs.skip != 'true' ||
-          steps.check-openagent.outputs.skip != 'true' ||
           (inputs.publish_lazycodex == true && steps.check-lazycodex.outputs.skip != 'true')
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
@@ -1736,15 +1713,13 @@ jobs:
       - name: Build main package
         if: >-
           steps.check.outputs.skip != 'true' ||
-          steps.check-openagent.outputs.skip != 'true' ||
           (inputs.publish_lazycodex == true && steps.check-lazycodex.outputs.skip != 'true')
         run: bun run build:codex-install && bun run build:lsp-tools-mcp && bun run build:lsp-daemon && bun run build
 
-      # Must run before every publish below: all three packages ship the plugin tree (lazycodex#45).
+      # Must run before every publish below: oh-my-opencode and lazycodex-ai ship the plugin tree (lazycodex#45).
       - name: Build Codex plugin components
         if: >-
           steps.check.outputs.skip != 'true' ||
-          steps.check-openagent.outputs.skip != 'true' ||
           (inputs.publish_lazycodex == true && steps.check-lazycodex.outputs.skip != 'true')
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
@@ -1768,7 +1743,6 @@ jobs:
       - name: Verify npm payload containment
         if: >-
           steps.check.outputs.skip != 'true' ||
-          steps.check-openagent.outputs.skip != 'true' ||
           (inputs.publish_lazycodex == true && steps.check-lazycodex.outputs.skip != 'true')
         run: node script/verify-npm-payload.mjs
 
@@ -1815,10 +1789,67 @@ jobs:
         if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true
         run: node script/verify-omo-ai-payload.mjs --release
 
+      # Runs after the build steps (they do not need it) and before every npm publish, so the ~4-min registry poll
+      # overlaps nothing that waits on it and the platform-before-wrapper order is unchanged (#15400).
+      - name: Verify platform packages are published
+        if: inputs.lazycodex_only != true
+        env:
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+        run: |
+          set -uo pipefail
+
+          PLATFORMS=(darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64)
+          # npm reads have lagged successful publishes by 10-25 minutes in this release lane
+          # (#8691: 12-16 min on beta.84; 5.1.1: linux-arm64-musl still 404 when the old
+          # 5-minute window closed). 120 x 15s = 30 minutes covers that with margin, so the
+          # wrapper publish does not strand an otherwise successful platform release.
+          ATTEMPTS="${PROPAGATION_ATTEMPTS:-120}"
+          DELAY="${PROPAGATION_DELAY:-15}"
+
+          PENDING=()
+          for platform in "${PLATFORMS[@]}"; do
+            PENDING+=("oh-my-opencode-${platform}")
+          done
+
+          # The platform publish jobs have already succeeded when this runs, but the registry read
+          # path lags the write: a version can 404 for a short while after a successful publish.
+          # A single probe therefore proves nothing, so re-probe only what is still pending and
+          # fail once the window closes - a genuinely unpublished package still blocks the release.
+          for attempt in $(seq 1 "$ATTEMPTS"); do
+            STILL_PENDING=()
+            for pkg in "${PENDING[@]}"; do
+              STATUS="$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/${pkg}/${VERSION}" || echo 000)"
+              if [ "$STATUS" = "200" ]; then
+                echo "OK   ${pkg}@${VERSION}"
+              else
+                # 000 means curl itself failed (network/DNS), which is not evidence of absence.
+                echo "WAIT ${pkg}@${VERSION} (HTTP ${STATUS})"
+                STILL_PENDING+=("${pkg}")
+              fi
+            done
+
+            if [ "${#STILL_PENDING[@]}" -eq 0 ]; then
+              echo "All ${#PENDING[@]} platform package(s) are visible at ${VERSION}"
+              break
+            fi
+
+            PENDING=("${STILL_PENDING[@]}")
+
+            if [ "$attempt" -ge "$ATTEMPTS" ]; then
+              echo "::error::Missing platform package(s); refusing to publish wrappers. Still absent after ${ATTEMPTS} attempts:"
+              for pkg in "${PENDING[@]}"; do
+                echo "::error::  ${pkg}@${VERSION}"
+              done
+              exit 1
+            fi
+
+            echo "Waiting for platform package registry propagation (attempt ${attempt}/${ATTEMPTS}; ${#PENDING[@]} pending)"
+            sleep "$DELAY"
+          done
+
       - name: Strip token auth from .npmrc to force OIDC
         if: >-
           steps.check.outputs.skip != 'true' ||
-          steps.check-openagent.outputs.skip != 'true' ||
           (inputs.publish_lazycodex == true && steps.check-lazycodex.outputs.skip != 'true')
         run: |
           for f in .npmrc "$HOME/.npmrc"; do
@@ -1840,35 +1871,6 @@ jobs:
           else
             npm publish --ignore-scripts --access public --provenance --tag latest --loglevel verbose
           fi
-
-      - name: Publish oh-my-openagent
-        if: steps.check-openagent.outputs.skip != 'true'
-        env:
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-          DIST_TAG: ${{ needs.release-metadata.outputs.dist_tag }}
-          NPM_CONFIG_PROVENANCE: true
-        run: |
-          # Update package name, version, and optionalDependencies for oh-my-openagent
-          jq --arg v "$VERSION" '
-            .name = "oh-my-openagent" |
-            .version = $v |
-            .optionalDependencies = (
-              .optionalDependencies | to_entries |
-              map(.key = (.key | sub("^oh-my-opencode-"; "oh-my-openagent-")) | .value = $v) |
-              from_entries
-            )
-          ' package.json > tmp.json && mv tmp.json package.json
-
-          if [ -n "$DIST_TAG" ]; then
-            npm publish --ignore-scripts --access public --provenance --tag "$DIST_TAG" --loglevel verbose
-          else
-            npm publish --ignore-scripts --access public --provenance --tag latest --loglevel verbose
-          fi
-
-      - name: Restore package.json
-        if: always() && steps.check-openagent.outputs.skip != 'true'
-        run: |
-          git checkout -- package.json
 
       - name: Publish lazycodex-ai
         if: inputs.publish_lazycodex == true && steps.check-lazycodex.outputs.skip != 'true'
@@ -1928,11 +1930,106 @@ jobs:
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
             - Verifies platform packages exist before wrapper publish.
-            - Publishes `oh-my-opencode`, `oh-my-openagent`, and optionally `lazycodex-ai`.
+            - Publishes `oh-my-opencode` and optionally `lazycodex-ai`; the `oh-my-openagent` wrapper follows in publish-wrapper.
             - omo-ai mapped version: `${{ needs.release-metadata.outputs.omo_ai_version }}` (already published before this run: `${{ needs.release-metadata.outputs.already_published }}`).
             - omo-ai beta publish, registry readiness, dist-tag guard, and live-install gates: `${{ job.status }}`.
             - Smoke-tests the published LazyCodex package when it was published.
           JOB_SUMMARY_NEXT: Check package existence probes first, then npm publish logs and the LazyCodex smoke section.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  publish-wrapper:
+    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9937.
+    runs-on: ubuntu-24.04
+    # oh-my-openagent is a thin wrapper that pins oh-my-opencode exactly, so it is uninstallable until npm serves that
+    # payload, which took up to ~55 minutes (#15400). The wait runs here, beside the release job, so it never holds
+    # publish-main or the GitHub release, installer channel and omo-ai checks that follow it. One 90-minute deadline
+    # inside the job timeout, as in registry-wait.
+    timeout-minutes: 105
+    needs: [release-metadata, prepare-release-state, publish-main]
+    if: >-
+      always() &&
+      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      inputs.prepared_release_sha != '' &&
+      inputs.lazycodex_only != true &&
+      needs.release-metadata.result == 'success' &&
+      needs.publish-main.result == 'success'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare-release-state.outputs.release_sha }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Upgrade npm for trusted publishing (>=11.5.1)
+        run: npm install -g npm@11.18.0
+
+      - name: Check if oh-my-openagent already published
+        id: check
+        env:
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+        run: |
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/oh-my-openagent/${VERSION}")
+          if [ "$STATUS" = "200" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "✓ oh-my-openagent@${VERSION} already published"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Wait for the oh-my-opencode payload on the registry
+        if: steps.check.outputs.skip != 'true'
+        env:
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          REGISTRY_WAIT_DEADLINE_SECONDS: "5400"
+        run: node script/wait-registry-versions.mjs "oh-my-opencode@$VERSION"
+
+      # The wrapper cannot export a file of its payload, so it ships a copy of the payload's schema, taken from the
+      # published tarball the wrapper pins.
+      - name: Stage the wrapper
+        if: steps.check.outputs.skip != 'true'
+        env:
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+        run: |
+          set -euo pipefail
+          jq --arg v "$VERSION" '.version = $v | .dependencies["oh-my-opencode"] = $v' packages/oh-my-openagent-wrapper/package.json > tmp.json && mv tmp.json packages/oh-my-openagent-wrapper/package.json
+          payload="$(mktemp -d)"
+          (cd "$payload" && npm pack "oh-my-opencode@$VERSION" --silent && tar -xzf ./*.tgz package/dist/oh-my-opencode.schema.json)
+          cp "$payload/package/dist/oh-my-opencode.schema.json" packages/oh-my-openagent-wrapper/
+          rm -rf "$payload"
+          node script/verify-openagent-wrapper.mjs
+
+      - name: Strip token auth from .npmrc to force OIDC
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          for f in .npmrc "$HOME/.npmrc"; do
+            if [ -f "$f" ]; then
+              sed -i.bak '/_authToken/d' "$f"
+              rm -f "$f.bak"
+              echo "Cleaned $f"
+            fi
+          done
+
+      - name: Publish oh-my-openagent
+        if: steps.check.outputs.skip != 'true'
+        working-directory: packages/oh-my-openagent-wrapper
+        env:
+          DIST_TAG: ${{ needs.release-metadata.outputs.dist_tag }}
+          NPM_CONFIG_PROVENANCE: true
+        run: npm publish --ignore-scripts --access public --provenance --tag "${DIST_TAG:-latest}" --loglevel verbose
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: oh-my-openagent wrapper publish
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Waits until npm serves `oh-my-opencode@${{ needs.release-metadata.outputs.version }}`, the payload the wrapper pins.
+            - Checks the wrapper is a thin forwarder, then publishes `oh-my-openagent` from `packages/oh-my-openagent-wrapper`.
+          JOB_SUMMARY_NEXT: Check the payload wait first, then the wrapper shape check and the npm publish log.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   verify-release-notes:
@@ -2348,12 +2445,15 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   release-announce:
-    needs: [release-metadata, release, post-publish-verify, installer-mirror]
+    # The announcement is the one step that still waits for every package on the registry (registry-wait): it tells
+    # users to install the wrappers too, so it must not go out before npm serves them.
+    needs: [release-metadata, release, post-publish-verify, installer-mirror, registry-wait]
     if: >-
       !cancelled() &&
       needs.release.outputs.created == 'true' &&
       needs.release.result == 'success' &&
       needs.post-publish-verify.result == 'success' &&
+      needs.registry-wait.result == 'success' &&
       (needs.installer-mirror.result == 'success' || (inputs.skip_platform == true && needs.installer-mirror.result == 'skipped')) &&
       needs.release-metadata.outputs.dist_tag == '' &&
       inputs.lazycodex_only != true &&
@@ -2450,16 +2550,18 @@ jobs:
   registry-wait:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9940.
     runs-on: ubuntu-24.04
-    # The wait below has one 60-minute deadline; the margin covers checkout and setup.
-    timeout-minutes: 75
-    needs: [release-metadata, prepare-release-state, publish-main]
-    # A pure registry read that needs only publish-main, so it runs beside the release job instead of after it.
-    # Nothing waits on it except post-publish-verify, so it cannot hold back the GitHub release either.
+    # The wait below has one 90-minute deadline; the margin covers checkout and setup.
+    timeout-minutes: 105
+    needs: [release-metadata, prepare-release-state, publish-main, publish-wrapper]
+    # A pure registry read that needs only the publish jobs, so it runs beside the release job instead of after it.
+    # Only release-announce waits on it: the GitHub release, post-publish-verify and the installer channel do not, so a
+    # slow wrapper package on npm (#15400) no longer holds back get.omo.dev.
     if: >-
       always() &&
       inputs.prepared_release_sha != '' &&
       needs.release-metadata.result == 'success' &&
-      needs.publish-main.result == 'success'
+      needs.publish-main.result == 'success' &&
+      (inputs.lazycodex_only == true || needs.publish-wrapper.result == 'success')
     steps:
       - uses: actions/checkout@v7
         with:
@@ -2476,9 +2578,10 @@ jobs:
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
-          # ONE 60-minute deadline shared by every package, probe time included (each probe is capped at
-          # 15 s): well inside the job's 120-minute timeout, so a missing package fails with its name.
-          REGISTRY_WAIT_DEADLINE_SECONDS: "3600"
+          # ONE 90-minute deadline shared by every package, probe time included (each probe is capped at
+          # 15 s): inside the job's 105-minute timeout, so a missing package fails with its name. npm's slow
+          # processing step lands at 55.3-56 min (#15400), which left a 60-minute deadline only ~5 min of headroom.
+          REGISTRY_WAIT_DEADLINE_SECONDS: "5400"
         run: |
           set -euo pipefail
           # npm answers every publish with 202 "being processed": 5.1.38's oh-my-openagent printed
@@ -2507,7 +2610,7 @@ jobs:
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
             - Reads every main and platform package of this release back from the registry at its exact version.
-            - Runs beside the release job; post-publish-verify starts once both are done.
+            - Runs beside the release job and post-publish-verify; only the release announcement waits for it.
           JOB_SUMMARY_NEXT: Check the named package on npm; the publish already succeeded, so this is registry propagation.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
@@ -2516,8 +2619,11 @@ jobs:
     runs-on: ubuntu-24.04
     # The readiness loop below is 240 x (15 s sleep + two npm views + a curl HEAD); bound the job so a stuck
     # probe can't hold a runner for GitHub's 6 h default (#9492).
-    timeout-minutes: 120
-    needs: [release-metadata, prepare-release-state, publish-main, release, registry-wait]
+    timeout-minutes: 150
+    # It does not need registry-wait: it waits for omo-ai itself (the readiness loop below), and the LazyCodex smoke
+    # polls for lazycodex-ai itself, so the installer channel that follows it no longer waits on the two wrapper
+    # packages, which alone hit npm's ~55-minute processing step (#15400).
+    needs: [release-metadata, prepare-release-state, publish-main, release]
     # Post-publish verification runs AFTER the release exists. These probes assert registry state that is
     # already public by this point, so blocking the release job on them could only produce the worst
     # outcome: packages on npm with no GitHub release and no marketplace sync. A failure here is still a
@@ -2527,8 +2633,7 @@ jobs:
       inputs.prepared_release_sha != '' &&
       needs.release-metadata.result == 'success' &&
       needs.publish-main.result == 'success' &&
-      needs.release.result == 'success' &&
-      needs.registry-wait.result == 'success'
+      needs.release.result == 'success'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -2555,7 +2660,7 @@ jobs:
           # therefore failed the run AFTER a successful publish. Size the wait to the registry's stated
           # contract and read with --prefer-online so a cached "not found" cannot mask a landed version.
           READINESS_INTERVAL_SECONDS=15
-          READINESS_ATTEMPTS=240  # 240 x 15 s = 60 minutes; npm took ~55 minutes to serve omo-ai@5.1.13 (#9492)
+          READINESS_ATTEMPTS=360  # 360 x 15 s = 90 minutes; npm took ~55 minutes to serve omo-ai@5.1.13 (#9492, #15400)
           for attempt in $(seq 1 "$READINESS_ATTEMPTS"); do
             IMMUTABLE_VERSION=$(npm view --prefer-online "omo-ai@$OMO_AI_VERSION" version 2>/dev/null || true)
             TARBALL_URL=$(npm view --prefer-online "omo-ai@$OMO_AI_VERSION" dist.tarball 2>/dev/null || true)
@@ -2814,7 +2919,13 @@ jobs:
           # version 4-5 minutes after `npm publish` returns, and a 12 x 10 s budget failed a successful
           # lazycodex-ai publish in beta.31, beta.34, and 5.0.0-beta.57 (#8182).
           SMOKE_READINESS_INTERVAL_SECONDS=15
-          SMOKE_READINESS_ATTEMPTS=60   # 60 x 15 s = 15 minutes
+          # 60 x 15 s = 15 minutes. The workflow-execution test sets a few polls so its exhausted-budget case does not
+          # run all 60 through its npm/sleep stubs (over 30 s on Windows Git Bash, #15444); a release never sets it.
+          SMOKE_READINESS_ATTEMPTS="${LAZYCODEX_SMOKE_READINESS_ATTEMPTS:-60}"
+          if ! [[ "$SMOKE_READINESS_ATTEMPTS" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::warning::LAZYCODEX_SMOKE_READINESS_ATTEMPTS='${SMOKE_READINESS_ATTEMPTS}' is not a positive integer; waiting the default 60 polls."
+            SMOKE_READINESS_ATTEMPTS=60
+          fi
 
           smoke_lazycodex_package() {
             package_spec="$1"
