@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:85267954fc009f3c59fc07d970ce55557d0b3e6529ac72446efe7e1109d2bb9a:bb3ed8b81e0766618bdc7c052af35536ca043c08e955600d26e21014cc3c1dad
+// omo-codex-install:3c28771f0be65e9a207268cac08a86ec9d207524d53d08a586ebcf71c11474e3:624b7a9c9db229ace0dc834ee0a5d6240d954e8973053296b5b10916c37f36f5
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -6894,7 +6894,7 @@ var init_task = __esm(() => {
     process_runner: _enum(["host", "child-process"]).default("host"),
     host_engine_policy: _enum(["upgrade", "fallback"]).default("upgrade"),
     host_idle_exit_ms: number2().int().positive().optional(),
-    host_shard_prewarm: _enum(["off", "first-turn", "session-start"]).default("first-turn"),
+    host_shard_prewarm: _enum(["off", "intent", "first-turn", "session-start"]).default("intent"),
     default_concurrency: number2().int().nonnegative().default(5),
     global_concurrency: number2().int().nonnegative().default(8),
     provider_concurrency: record(string2(), number2().int().nonnegative()).optional(),
@@ -6944,7 +6944,7 @@ var init_task = __esm(() => {
     process_runner: _enum(["host", "child-process"]).optional(),
     host_engine_policy: _enum(["upgrade", "fallback"]).optional(),
     host_idle_exit_ms: number2().int().positive().optional(),
-    host_shard_prewarm: _enum(["off", "first-turn", "session-start"]).optional(),
+    host_shard_prewarm: _enum(["off", "intent", "first-turn", "session-start"]).optional(),
     default_concurrency: number2().int().nonnegative().optional(),
     global_concurrency: number2().int().nonnegative().optional(),
     provider_concurrency: record(string2(), number2().int().nonnegative()).optional(),
@@ -7101,7 +7101,7 @@ var init_operator_alerts = __esm(() => {
 });
 
 // packages/omo-config-core/src/schema/config.ts
-var OmoOpenCodeHarnessConfigSchema, OmoDisabledSkillsSchema, OmoExcludedModelsSchema, OmoTypedHarnessConfigSchema, OmoConfigProfileSchema, OmoConfigSchema, OmoConfigLayerSchema;
+var OmoOpenCodeHarnessConfigSchema, OmoDisabledSkillsSchema, OmoEnabledSkillsSchema, OmoExcludedModelsSchema, OmoTypedHarnessConfigSchema, OmoConfigProfileSchema, OmoConfigSchema, OmoConfigLayerSchema;
 var init_config = __esm(() => {
   init_zod();
   init_agent();
@@ -7124,6 +7124,7 @@ var init_config = __esm(() => {
   init_operator_alerts();
   OmoOpenCodeHarnessConfigSchema = record(string2(), unknown());
   OmoDisabledSkillsSchema = array(string2());
+  OmoEnabledSkillsSchema = array(string2());
   OmoExcludedModelsSchema = array(string2());
   OmoTypedHarnessConfigSchema = object({
     provenance: OmoProvenanceSettingsSchema.optional(),
@@ -7145,6 +7146,7 @@ var init_config = __esm(() => {
     side_panel: OmoSidePanelSettingsLayerSchema.optional(),
     computer: OmoComputerSettingsLayerSchema.optional(),
     disabled_skills: OmoDisabledSkillsSchema.optional(),
+    enabled_skills: OmoEnabledSkillsSchema.optional(),
     keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional()
   }).strict();
@@ -7168,6 +7170,7 @@ var init_config = __esm(() => {
     side_panel: OmoSidePanelSettingsLayerSchema.optional(),
     computer: OmoComputerSettingsLayerSchema.optional(),
     disabled_skills: OmoDisabledSkillsSchema.optional(),
+    enabled_skills: OmoEnabledSkillsSchema.optional(),
     keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional(),
     "[opencode]": OmoOpenCodeHarnessConfigSchema.optional(),
@@ -7196,6 +7199,7 @@ var init_config = __esm(() => {
     side_panel: OmoSidePanelSettingsSchema.optional(),
     computer: OmoComputerSettingsSchema.optional(),
     disabled_skills: OmoDisabledSkillsSchema.optional(),
+    enabled_skills: OmoEnabledSkillsSchema.optional(),
     keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional(),
     "[opencode]": OmoOpenCodeHarnessConfigSchema.optional(),
@@ -7227,6 +7231,7 @@ var init_config = __esm(() => {
     side_panel: OmoSidePanelSettingsLayerSchema.optional(),
     computer: OmoComputerSettingsLayerSchema.optional(),
     disabled_skills: OmoDisabledSkillsSchema.optional(),
+    enabled_skills: OmoEnabledSkillsSchema.optional(),
     keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional(),
     "[opencode]": OmoOpenCodeHarnessConfigSchema.optional(),

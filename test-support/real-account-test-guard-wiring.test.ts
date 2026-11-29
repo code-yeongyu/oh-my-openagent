@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { parseSync } from "oxc-parser"
+import { deviceServiceStateDir } from "../packages/device-service-core/src/state-dir"
 
 // Security contract: each preload entry file every bun runner loads (test-setup.ts, posthog-test-guard.preload.ts; the
 // preload audit pins that every runner loads one) installs the real-account guards itself. A child bun test runs with
@@ -15,11 +16,10 @@ const ENTRIES = ["test-setup.ts", "test-support/posthog-test-guard.preload.ts"] 
 
 const PROBE = `import { test } from "bun:test"
 import { createConnection } from "node:net"
-import { join } from "node:path"
 test("probe", async () => {
   let dial = "allowed"
   try {
-    const socket = createConnection({ path: join(process.env.PROBE_STATE_DIR ?? "", "service.sock") })
+    const socket = createConnection(JSON.parse(process.env.PROBE_DIAL ?? "{}"))
     socket.on("error", () => {})
     socket.destroy()
   } catch (error) {
@@ -46,16 +46,22 @@ async function probeUnder(
   const home = join(dir, "home")
   mkdirSync(home)
   writeFileSync(join(dir, "probe.test.ts"), PROBE)
-  // The child's home is the "machine's own": its device-service dir is what the guard must refuse.
+  // The child's home is the "machine's own": its device-service dir is what the guard must refuse. The dir comes from the
+  // resolver the preload itself uses (on Windows it is under AppData\Local, not ~/.omo), and the probe dials it the way
+  // the client does (local-api/transport.ts connectLocal): the Unix socket on POSIX, the loopback port that
+  // endpoint.json names on Windows.
+  const env = { PATH: process.env["PATH"] ?? "", HOME: home, USERPROFILE: home, TMPDIR: dir }
+  const stateDir = deviceServiceStateDir(process.platform, env, home)
+  let dial: object = { path: join(stateDir, "service.sock") }
+  if (process.platform === "win32") {
+    const port = 41_234
+    mkdirSync(stateDir, { recursive: true })
+    writeFileSync(join(stateDir, "endpoint.json"), JSON.stringify({ port }))
+    dial = { host: "127.0.0.1", port }
+  }
   const child = Bun.spawn([process.execPath, "test", "--preload", join(REPO, entry), "./probe.test.ts"], {
     cwd: dir,
-    env: {
-      PATH: process.env["PATH"] ?? "",
-      HOME: home,
-      USERPROFILE: home,
-      TMPDIR: dir,
-      PROBE_STATE_DIR: join(home, ".omo", "device-service"),
-    },
+    env: { ...env, PROBE_DIAL: JSON.stringify(dial) },
     stdout: "pipe",
     stderr: "pipe",
   })

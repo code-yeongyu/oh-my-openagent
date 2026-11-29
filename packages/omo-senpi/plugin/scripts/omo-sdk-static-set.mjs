@@ -1,7 +1,7 @@
 // What ships and runs at import in the SDK root runtime (design lane ruling of record, P1b #14950): the inputs of the
 // built runtime file that keep bytes in its output, reached from the entry by static edges only, plus the node builtins
 // a kept module imports. A module the bundler drops costs nothing at import and is not in the set. The metafile is the
-// one of the repository's own build of that file (build-extension-core.mjs buildOmoSdkRuntime), never a separate build.
+// one of the repository's own build of that file (build-extension-core.mjs buildRuntimeFile), never a separate build.
 // The list is the same in every install layout: a module is named by its real file, a workspace package's file as
 // `packages/<dir>/...` whether the build reached it through `node_modules/<name>` or `packages/<dir>`, a third-party
 // file as `node_modules/<package>/...` with bun's store directory (`.bun/<name>@<version>/`) dropped so a lockfile bump
@@ -11,12 +11,14 @@ import { tmpdir } from "node:os"
 import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { buildOmoSdkRuntime, omoSenpiBuildDefines } from "./build-extension-core.mjs"
+import { buildRuntimeFile, omoSenpiBuildDefines } from "./build-extension-core.mjs"
+import { SDK_RUNTIME_FILES } from "./runtime-files.mjs"
 
 const scriptsDir = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolvePath(scriptsDir, "../../../..")
-export const STATIC_SET_PATH = join(scriptsDir, "omo-sdk-static-modules.json")
-const omoSdkEntryPath = join(REPO_ROOT, "packages", "omo-senpi", "src", "extension", "omo-sdk.ts")
+// Each SDK runtime file of the table has its own committed list, named by its row (slice P1c, #15031).
+export const staticSetPath = (row) => resolvePath(scriptsDir, row.staticSet)
+export const STATIC_SET_PATH = staticSetPath(SDK_RUNTIME_FILES[0])
 
 function workspacePackages(repoRoot = REPO_ROOT) {
   const names = new Map()
@@ -67,13 +69,19 @@ export function normalizeModulePath(
 
 const SCHEMA_LIBRARIES = ["zod", "typebox", "@sinclair/typebox"]
 
-export async function staticModuleSet(entry = omoSdkEntryPath, options = {}) {
+export async function staticModuleSet(entry, options = {}) {
+  const row = options.row ?? SDK_RUNTIME_FILES[0]
+  entry ??= resolvePath(REPO_ROOT, "packages", "omo-senpi", row.entry)
   const { version } = JSON.parse(readFileSync(join(REPO_ROOT, "packages", "omo-senpi", "package.json"), "utf8"))
   const dir = mkdtempSync(join(tmpdir(), "omo-sdk-static-set-"))
   let metafile
   try {
     const metafilePath = join(dir, "meta.json")
-    await buildOmoSdkRuntime(join(dir, "sdk.js"), omoSenpiBuildDefines(version), { entry, keepMetafile: metafilePath })
+    await buildRuntimeFile(row, join(dir, "out.js"), omoSenpiBuildDefines(version), {
+      entry,
+      keepMetafile: metafilePath,
+      table: options.table,
+    })
     metafile = JSON.parse(readFileSync(metafilePath, "utf8"))
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -166,47 +174,18 @@ export async function staticModuleSet(entry = omoSdkEntryPath, options = {}) {
   }
 }
 
-// Deferred by P1b's design, static on dev since train 14: its devices.list imports the remote client, whose session control
-// reaches the thread contracts (measured on train 14's tip alone too). Owner: omo#15190, which empties and deletes this list.
-// send-result-order joined on the same chain at P1b's merge of train 15's dev: the session control's tool internals import
-// it for a send's key order (#15233), base-brought like the others.
-export const TRAIN_14_LISTING = "packages/omo-senpi/src/components/omo-sdk/devices/index.ts"
-export const STATIC_SINCE_TRAIN_14 = [
-  "create-params",
-  "fields",
-  "index",
-  "params",
-  "parse",
-  "permission-presets",
-  "results",
-  "send-result-order",
-  "state",
-].map((module) => `packages/omo-senpi/src/components/thread/contracts/${module}.ts`)
-export const STATIC_SINCE_TRAIN_14_CHAIN = [
-  "packages/omo-senpi/src/extension/omo-sdk.ts",
-  "packages/omo-senpi/src/components/omo-sdk/index.ts",
-  "packages/omo-senpi/src/components/omo-sdk/assembly.ts",
-  "packages/omo-senpi/src/components/omo-sdk/root/shipped.ts",
-  TRAIN_14_LISTING,
-  "packages/omo-senpi/src/components/remote/index.ts",
-  "packages/omo-senpi/src/components/remote/factories.ts",
-  "packages/omo-senpi/src/components/remote/client.ts",
-  "packages/omo-senpi/src/components/remote/sessions.ts",
-  "packages/omo-senpi/src/components/thread/control/port.ts",
-  "packages/omo-senpi/src/components/thread/tools/thread-state.ts",
-  "packages/omo-senpi/src/components/thread/contracts/index.ts",
-]
-
-export const STATIC_SET_DEFINITION =
-  "modules of runtime/omo-sdk/sdk.js that keep bytes in its output and are reached from the entry by static edges only, plus the node builtins a kept module imports; named by real path, layout-independent"
+export const staticSetDefinition = (row) =>
+  `modules of ${row.output} that keep bytes in its output and are reached from the entry by static edges only, plus the node builtins a kept module imports; named by real path, layout-independent`
 
 export const difference = (actual, pinned) => ({
   added: actual.filter((path) => !pinned.includes(path)),
   removed: pinned.filter((path) => !actual.includes(path)),
 })
 
-if (import.meta.main && process.argv.includes("--write")) {
-  const { set } = await staticModuleSet()
-  writeFileSync(STATIC_SET_PATH, `${JSON.stringify({ definition: STATIC_SET_DEFINITION, modules: set }, null, 2)}\n`)
-  console.log(`${set.length} modules -> ${relative(REPO_ROOT, STATIC_SET_PATH)}`)
-}
+if (import.meta.main && process.argv.includes("--write"))
+  for (const row of SDK_RUNTIME_FILES) {
+    const { set } = await staticModuleSet(undefined, { row })
+    const path = staticSetPath(row)
+    writeFileSync(path, `${JSON.stringify({ definition: staticSetDefinition(row), modules: set }, null, 2)}\n`)
+    console.log(`${set.length} modules -> ${relative(REPO_ROOT, path)}`)
+  }

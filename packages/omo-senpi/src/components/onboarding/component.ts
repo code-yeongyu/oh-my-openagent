@@ -294,9 +294,9 @@ export function createOnboardingComponent(
               return
           } else if (!(await claim(ctx, forced))) return
           if (
-            ctx.sessionManager
-              .getBranch()
-              .some((entry) => entry.type === "custom_message" && entry.customType === "omo-onboarding:context")
+            (await ctx.sessionManager.getBranch()).some(
+              (entry) => entry.type === "custom_message" && entry.customType === "omo-onboarding:context",
+            )
           )
             return
           return {

@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "77c5047d68c7c8bb429d8acc540ec6e489b1bacd5d2bd3f00733078ba5dc8033",
+  "workflowSha256": "98a94e7cd052bb01fc27bef760a5a517c530e80e3f16bb1067ee08709bb534d2",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -242,7 +242,6 @@
       "Verify @types/node resolves from omo-senpi",
       "Type check",
       "Lint",
-      "Raw TLS client guard",
       "Dead-code check (knip)",
       "Write job summary"
     ],
@@ -397,6 +396,7 @@
       "Install dependencies",
       "Build",
       "Verify build output",
+      "Raw TLS client guard",
       "Verify generated schema artifacts are committed",
       "Verify dist bundle tests",
       "Write job summary"
