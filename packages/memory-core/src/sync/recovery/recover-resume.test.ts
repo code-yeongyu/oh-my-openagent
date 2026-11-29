@@ -34,7 +34,10 @@ const recover = (
     rpId: RP_ID,
     keyring: device.keyring,
     bridge: createRecoveryBridge(
-      fakeAuthenticator(world.provider, options.credential === undefined ? {} : { choose: () => options.credential ?? null }),
+      fakeAuthenticator(
+        world.provider,
+        options.credential === undefined ? {} : { choose: () => options.credential ?? null },
+      ),
       device.keyring,
     ),
     transport: options.transport ?? transportFor(world, device),

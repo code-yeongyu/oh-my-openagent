@@ -29,7 +29,11 @@ export async function holdIntegration(
   const deferredAt = ledger.integrationDeferredAt
   if (deferredAt !== undefined && now - deferredAt >= REFLECTION_ORPHAN_GRACE_MS) return undefined
   if (deferredAt === undefined) await updateRunLedger(join(runDir, "ledger.json"), { integrationDeferredAt: now })
-  return { kind: "integration_held", ...(detail === undefined ? {} : { detail }), firstDeferral: deferredAt === undefined }
+  return {
+    kind: "integration_held",
+    ...(detail === undefined ? {} : { detail }),
+    firstDeferral: deferredAt === undefined,
+  }
 }
 
 export async function heldRunResult(

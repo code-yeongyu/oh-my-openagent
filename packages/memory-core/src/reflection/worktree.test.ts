@@ -203,7 +203,11 @@ describe("reflection worktree finalization", () => {
     const worktree = await createReflectionWorktree(repo, "parent-dirty-retry", worktreesDir)
     await commit(worktree, "learned.md", "learned\n")
     await writeFile(join(parentDir, "local.md"), "uncommitted\n")
-    const options = { mode: "auto", summary: "retried", withWriterLock: async <T>(op: () => Promise<T>) => op() } as const
+    const options = {
+      mode: "auto",
+      summary: "retried",
+      withWriterLock: async <T>(op: () => Promise<T>) => op(),
+    } as const
     expect((await finalizeReflectionWorktree(worktree, options)).status).toBe("parent_dirty")
     await rm(join(parentDir, "local.md"))
 
