@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test"
 describe("omo SDK bundle", () => {
   test("#given the committed bundle #when imported through the plugin import map #then createOmoSdk answers typed reads", async () => {
     const sdk = await import("#omo-sdk")
-    expect(Object.keys(sdk).sort()).toEqual(["SDK_VERSION", "createOmoSdk"])
+    expect(Object.keys(sdk).sort()).toEqual(["SDK_VERSION", "createOmoSdk", "sshTarget"])
     expect(sdk.SDK_VERSION).not.toBe("dev")
     const omo = sdk.createOmoSdk({ ports: { desktopLaunch: () => false, credentialStore: { read: async () => null } } })
     const devices = await omo.devices.list()
