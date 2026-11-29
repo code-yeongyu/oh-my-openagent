@@ -18,7 +18,6 @@ export type RetiredMark = {
   readonly reopened_at?: number
 }
 
-
 const RETIRED_DIRECTORY = "retired"
 
 const markPath = (sessionsDirectory: string, durableId: string): string =>
@@ -67,8 +66,6 @@ export function recordReopen(sessionsDirectory: string, durableId: string, at: n
   if (mark === undefined) return
   writeMark(sessionsDirectory, durableId, { ...mark, reopened_at: at })
 }
-
-
 
 /**
  * The engine's own retirement of the session (omo#15268): a retirement another device asked this device's engine for
