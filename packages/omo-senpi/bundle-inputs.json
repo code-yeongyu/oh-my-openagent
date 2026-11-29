@@ -1035,6 +1035,7 @@
     "packages/omo-senpi/src/components/lsp/adapter/schema.ts",
     "packages/omo-senpi/src/components/lsp/config-paths.ts",
     "packages/omo-senpi/src/components/lsp/daemon-runtime.ts",
+    "packages/omo-senpi/src/components/lsp/daemon-scope.ts",
     "packages/omo-senpi/src/components/lsp/daemon-tool-client.ts",
     "packages/omo-senpi/src/components/lsp/index.ts",
     "packages/omo-senpi/src/components/lsp/post-edit-diagnostics.ts",
