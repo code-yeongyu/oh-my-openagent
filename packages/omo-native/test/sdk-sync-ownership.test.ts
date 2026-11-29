@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises"
+import { realpathSync } from "node:fs"
 import { join } from "node:path"
 
 import type { AccountHttp, PairingHttp } from "../../memory-core/src/sync/account/index.ts"
@@ -22,16 +23,28 @@ const unused = (): never => {
   throw new Error("not used by this case")
 }
 
-type Memory = { readonly root: string; readonly repo: (id: string) => string }
+type Memory = {
+  readonly root: string
+  /** A repository as the caller spells it, through `root`. */
+  readonly repo: (id: string) => string
+  /** The one spelling every sync.ownership answer gives for that repository: its realpath. */
+  readonly canonical: (id: string) => string
+}
 
+// The memory root is handed out under a second spelling of the same directory (a junction, which Windows creates
+// without privilege; a symlink elsewhere), as Windows hands out an 8.3 short temp path: an answer that echoes the
+// caller's spelling instead of the repository's realpath shows here on every platform.
 async function memoryWith(notices: Readonly<Record<string, { account: string; files: number }>>): Promise<Memory> {
-  const root = await temporaryHome()
+  const home = await temporaryHome()
+  await mkdir(join(home, "memory"))
+  const root = join(home, "memory-alias")
+  await symlink(join(home, "memory"), root, "junction")
   const repo = (id: string) => join(root, "agents", id, "repo")
   for (const [id, notice] of Object.entries(notices)) {
     await mkdir(join(repo(id), ".git"), { recursive: true })
     await writeFile(join(repo(id), ".git", UNDECIDED_FILE), JSON.stringify({ ...notice, at: 1 }))
   }
-  return { root, repo }
+  return { root, repo, canonical: (id) => realpathSync.native(repo(id)) }
 }
 
 const decision = async (repo: string): Promise<unknown> =>
@@ -89,8 +102,8 @@ describe("sync.ownership.list", () => {
       kind: "ok",
       value: {
         waiting: [
-          { repo: memory.repo("a"), files: 3 },
-          { repo: memory.repo("c"), files: 1 },
+          { repo: memory.canonical("a"), files: 3 },
+          { repo: memory.canonical("c"), files: 1 },
         ],
       },
     })
@@ -100,7 +113,7 @@ describe("sync.ownership.list", () => {
     const memory = await memoryWith({ a: { account: "acct", files: 3 }, c: { account: "acct", files: 1 } })
     expect(await rootOver(memory).sync.ownership.list({ repo: memory.repo("c") })).toEqual({
       kind: "ok",
-      value: { waiting: [{ repo: memory.repo("c"), files: 1 }] },
+      value: { waiting: [{ repo: memory.canonical("c"), files: 1 }] },
     })
   })
 
@@ -125,7 +138,7 @@ describe("sync.ownership.setAside", () => {
     const memory = await memoryWith({ a: { account: "acct", files: 3 } })
     expect(await rootOver(memory).sync.ownership.setAside({})).toEqual({
       kind: "ok",
-      value: { recorded: "set_aside", repo: memory.repo("a") },
+      value: { recorded: "set_aside", repo: memory.canonical("a") },
     })
     expect(await decision(memory.repo("a"))).toEqual({ account: "acct", decision: "set_aside", files: 0 })
   })
@@ -146,8 +159,8 @@ describe("sync.ownership.setAside", () => {
         code: "ambiguous_target",
         details: {
           candidates: [
-            { repo: memory.repo("a"), files: 3 },
-            { repo: memory.repo("c"), files: 1 },
+            { repo: memory.canonical("a"), files: 3 },
+            { repo: memory.canonical("c"), files: 1 },
           ],
         },
       },
@@ -178,7 +191,7 @@ describe("sync.ownership.use", () => {
     const memory = await memoryWith({ a: { account: "acct", files: 3 } })
     expect(await rootOver(memory).sync.ownership.use({ files: 3 })).toEqual({
       kind: "ok",
-      value: { recorded: "use", repo: memory.repo("a") },
+      value: { recorded: "use", repo: memory.canonical("a") },
     })
     expect(await decision(memory.repo("a"))).toEqual({ account: "acct", decision: "use", files: 3 })
   })
@@ -265,15 +278,18 @@ describe("a named repo is only ever one of this device's memory repositories", (
     expect(await decision(outside)).toBeNull()
   })
 
-  test("#given a symlink inside the memory root that points outside it #when setAside names it #then it answers not_found and nothing is written", async () => {
+  test("#given a symlink inside the memory root that points outside it #when setAside names it or runs unnamed #then it answers not_found, list skips it, and nothing is written", async () => {
     const memory = await memoryWith({})
     const outside = await forged()
     await mkdir(join(memory.root, "agents", "x"), { recursive: true })
     await symlink(outside, memory.repo("x"))
-    expect(await rootOver(memory).sync.ownership.setAside({ repo: memory.repo("x") })).toMatchObject({
-      kind: "error",
-      error: { code: "not_found" },
-    })
+    const root = rootOver(memory)
+    for (const answer of [
+      await root.sync.ownership.setAside({ repo: memory.repo("x") }),
+      await root.sync.ownership.setAside({}),
+    ])
+      expect(answer).toMatchObject({ kind: "error", error: { code: "not_found" } })
+    expect(await root.sync.ownership.list({})).toEqual({ kind: "ok", value: { waiting: [] } })
     expect(await decision(outside)).toBeNull()
   })
 

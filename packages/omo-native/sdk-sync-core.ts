@@ -29,6 +29,7 @@ import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
 
 /** The memory repositories that wait for an account's choice, and the record of one (memory-core ownership-decision.ts). */
 export interface OwnershipPort {
+  /** The memory repositories waiting for `account`'s choice, each named by its canonical path (as `repoAt` names it). */
   readonly waiting: (account: string) => Promise<readonly Undecided[]>
   /** The named repository when its engine waits for `account`'s choice, else null. */
   readonly waitingAt: (repo: string, account: string) => Promise<Undecided | null>
@@ -63,7 +64,18 @@ export const memoryRepoAt = async (memoryRoot: string, path: string): Promise<st
 
 export const deviceOwnership = (memoryRoot: string): OwnershipPort => ({
   repoAt: (path) => memoryRepoAt(memoryRoot, path),
-  waiting: (account) => listUndecided(memoryRoot, account),
+  // Every answer names a repository by the one spelling `repoAt` gives it, so the scan's own `<memory root>/agents/<id>/repo`
+  // spelling (a Windows 8.3 short path, a symlinked root) never reaches an answer, and a scanned entry that resolves
+  // outside this device's memory repositories is skipped, as a named one is refused.
+  waiting: async (account) => {
+    const waiting = await Promise.all(
+      (await listUndecided(memoryRoot, account)).map(async ({ repo, notice }) => {
+        const canonical = await memoryRepoAt(memoryRoot, repo)
+        return canonical === null ? [] : [{ repo: canonical, notice }]
+      }),
+    )
+    return waiting.flat()
+  },
   waitingAt: async (repo, account) => {
     const notice = await readUndecided(join(repo, ".git"))
     return notice?.account === account ? { repo, notice } : null
