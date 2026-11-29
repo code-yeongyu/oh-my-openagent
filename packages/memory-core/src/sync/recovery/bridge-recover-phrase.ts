@@ -9,7 +9,7 @@ import type { RecoveryHandles } from "./recovery-handles.ts"
  * How many valid phrases that match no enrolled phrase key one recovery begin accepts before it refuses (#15573).
  * Typos and other parse failures do not count: they are asked again as before.
  */
-export const UNENROLLED_PHRASE_ATTEMPTS = 3
+const UNENROLLED_PHRASE_ATTEMPTS = 3
 
 /** A valid phrase that derived to no served hint; `attemptsLeft` more such entries are accepted before the refusal. */
 export type UnenrolledPhrase = { readonly ok: false; readonly reason: "unenrolled"; readonly attemptsLeft: number }
