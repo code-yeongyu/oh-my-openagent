@@ -57,7 +57,8 @@ export function defaultCommentCheckerCacheDir(
 ): string {
   // #15471: an engine run from its own agent directory under agentDirOnly keeps its tool cache there.
   const agentDir = explicitAgentDir(env)
-  if (agentDir !== undefined && resolveAgentDirOnly({ env, agentDir })) return join(agentDir, "cache", "comment-checker")
+  if (agentDir !== undefined && resolveAgentDirOnly({ env, agentDir }))
+    return join(agentDir, "cache", "comment-checker")
   return commentCheckerCacheDir({ platform, env, homedir: homedir(), cacheDirName })
 }
 
