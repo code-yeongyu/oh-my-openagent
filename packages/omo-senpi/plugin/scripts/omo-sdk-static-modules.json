@@ -698,6 +698,7 @@
     "packages/omo-senpi/src/components/omo-sdk/root/members.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/not-implemented.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/pending-cells.ts",
+    "packages/omo-senpi/src/components/omo-sdk/root/refusal-candidates.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/restore.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/runtime-file.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/shipped.ts",
