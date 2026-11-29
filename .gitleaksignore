@@ -4,3 +4,8 @@
 # (the durable-id lookup of a session handle). Code, not a credential (#14937).
 eb9dbcd93d533f57a14f2560814fa54ce63dafb3:packages/omo-native/bin/lib/service-auth.generated.js:generic-api-key:129
 eb9dbcd93d533f57a14f2560814fa54ce63dafb3:packages/omo-native/bin/lib/remote-sdk.generated.js:generic-api-key:65
+# generic-api-key on the regenerated omo.js and omo-feedback.js bundles (#14984's regen after dev + #14937): the matched value
+# is PostHog's public project key (phc_..., an ingestion-only client key) in telemetry-core's defaultApiKey, shipped in the
+# bundle by design. Not a secret.
+b4904ca00ac80568910c87f4db8775f16332dfeb:packages/omo-senpi/plugin/extensions/omo-feedback.js:generic-api-key:2
+b4904ca00ac80568910c87f4db8775f16332dfeb:packages/omo-senpi/plugin/extensions/omo.js:generic-api-key:2

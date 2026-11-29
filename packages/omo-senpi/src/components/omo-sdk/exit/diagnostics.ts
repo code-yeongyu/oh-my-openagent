@@ -65,6 +65,7 @@ export const DOCTOR: SurfaceExits = {
       "service_unreachable",
       "session_ended",
       "signed_out",
+      "target_retired",
       "thinking_level_unsupported",
       "timeout",
       "transport_expired",
