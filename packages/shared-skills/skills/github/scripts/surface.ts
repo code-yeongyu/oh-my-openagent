@@ -38,7 +38,7 @@ import { variableOps } from "./src/variables.ts";
 import { waitOps } from "./src/wait.ts";
 import { workflowOps } from "./src/workflows.ts";
 
-export const createSurface = (gh: GitHub, tokenInjected = false) =>
+const createSurface = (gh: GitHub, tokenInjected = false) =>
   defineSurface({
     name: "github",
     version: "0.2.0",
