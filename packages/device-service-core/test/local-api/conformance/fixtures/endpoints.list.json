@@ -1,0 +1,80 @@
+{
+  "request": "endpoints.list",
+  "cases": [
+    {
+      "name": "lists the registered agent dirs, sorted",
+      "outcome": "ok",
+      "steps": [
+        {
+          "send": {
+            "id": "1",
+            "type": "endpoints.register",
+            "agent_dir": "/home/user/work/agent"
+          }
+        },
+        {
+          "expect": {
+            "id": "1",
+            "type": "response",
+            "ok": true,
+            "data": {}
+          }
+        },
+        {
+          "send": {
+            "id": "2",
+            "type": "endpoints.register",
+            "agent_dir": "/home/user/.omo/agent"
+          }
+        },
+        {
+          "expect": {
+            "id": "2",
+            "type": "response",
+            "ok": true,
+            "data": {}
+          }
+        },
+        {
+          "send": {
+            "id": "3",
+            "type": "endpoints.list"
+          }
+        },
+        {
+          "expect": {
+            "id": "3",
+            "type": "response",
+            "ok": true,
+            "data": {
+              "agent_dirs": ["/home/user/.omo/agent", "/home/user/work/agent"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a field the request does not define is refused",
+      "outcome": "refusal",
+      "steps": [
+        {
+          "send": {
+            "id": "1",
+            "type": "endpoints.list",
+            "agent_dir": "/home/user/.omo/agent"
+          }
+        },
+        {
+          "expect": {
+            "id": "1",
+            "type": "response",
+            "ok": false,
+            "error": {
+              "code": "invalid_request"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
