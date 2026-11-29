@@ -829,7 +829,6 @@ export function createRelayTransport(
     )
   }
 
-
   // The person at a terminal sends their own input: the engine's `prompt` record, raw text with no envelope (they are
   // that session's user, not a peer), kept by design (#12885). The same preflight as a session's steer, the same
   // idempotency through the tool receipt store, and the same outcome mapping as every other relay request. A person's
