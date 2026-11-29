@@ -34,7 +34,10 @@ export const SDK_RUNTIME_FILES = [
     // thread call, so the root keeps no components/thread/remote/ module (relay-transport.ts, remote/sessions.ts, the
     // thread control and contracts they reach) and only the registered codes (remote/codes.ts, thread/errors.ts).
     // threads.js unchanged at 277,474.
-    ceiling: 633_865,
+    // 634,390 with #15216 and #15519 on #15609: #15519's own root bytes are 0 (its relay send path moved out of the root with
+    // #15609); the +525 B over #15609's 633,865 is #15216's code table and contract fields (thread_close's role and
+    // successor, target_retired), the SDK gate owner's ruling (a). Cold import (min of 15, one core): 86.5 ms.
+    ceiling: 634_390,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -53,7 +56,9 @@ export const SDK_RUNTIME_FILES = [
     // their sdk-core members (reads.ts children_of, controls.ts handOver/setMetadata); ruling (a).
     // 277,474 at the merge of dev fa4727c923: +25 B dev-brought, senpi-task runners/rpc-host/socket-transport.ts (dev's
     // RPC session attach), reached only through threads.*, so behind the lazy boundary; ruling (a).
-    ceiling: 277_474,
+    // 280,761 with the holder's retirement (#15268, #15519) on #15216's 281,364: -603 B, the close body and the holder port
+    // load with the thread client sidecar instead of the thread core.
+    ceiling: 280_761,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
