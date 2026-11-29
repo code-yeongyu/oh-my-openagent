@@ -1453,6 +1453,7 @@
     "packages/omo-senpi/src/components/omo-sdk/enroll/index.ts",
     "packages/omo-senpi/src/components/omo-sdk/enroll/invite-sign-in.ts",
     "packages/omo-senpi/src/components/omo-sdk/enroll/outcome.ts",
+    "packages/omo-senpi/src/components/omo-sdk/enroll/read-back.ts",
     "packages/omo-senpi/src/components/omo-sdk/enroll/remote.ts",
     "packages/omo-senpi/src/components/omo-sdk/enroll/request.ts",
     "packages/omo-senpi/src/components/omo-sdk/enroll/runtime-entry.ts",
