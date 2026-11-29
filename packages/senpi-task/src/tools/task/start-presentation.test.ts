@@ -4,7 +4,7 @@ import type { SkillInvocationState } from "../../agents"
 import type { StartResult } from "../../manager"
 import { CTX, createFakeManager, makeDeps } from "./__fixtures__/task-tool-fakes"
 import { buildTaskExecute } from "./execute"
-import { backgroundStartText } from "./start-presentation"
+import { backgroundConversionText, backgroundStartText } from "./start-presentation"
 
 const STARTED = {
   kind: "started" as const,
@@ -34,6 +34,16 @@ describe("backgroundStartText", () => {
     expect(backgroundStartText({ ...STARTED, name: STARTED.task_id }, {})).toContain(
       "Started task st_00000001 (running)",
     )
+  })
+})
+
+describe("backgroundConversionText", () => {
+  test("#given a foreground wait converting to background #when the text is built #then it reports the conversion", () => {
+    // given / when
+    const text = backgroundConversionText(STARTED, {}, 120)
+
+    // then
+    expect(text).toContain("continues in background")
   })
 })
 
