@@ -31,7 +31,7 @@ const identity = {
   sourceKind: "sidecar",
   projectRoot: "/project",
   serverName: "demo",
-  raw: { command: "node", args: ["server.js"], env: { TOKEN: "${TOKEN}" } },
+  raw: { command: "node", args: ["server.js"], env: { TOKEN: "env:TOKEN" } },
   cwdBase: "/project",
 }
 const label = { project: "/project", skill: "demo", server: "demo" }
