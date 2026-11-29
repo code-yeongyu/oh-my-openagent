@@ -32,6 +32,9 @@ import {
 import { THREAD_FAMILY_PROMPT_GUIDELINES } from "./metadata"
 import { withClosedRows } from "./remote/closed-rows"
 import { threadLink } from "./thread-link"
+import { retirementOf } from "./retired"
+import { retiredFailure } from "./retired-failure"
+import { retirementHere } from "./retirement-here"
 import { sentThreadLink } from "./tools/send-link"
 export type { ThreadTranscriptEntry } from "./reader"
 import { hashArgs } from "./gateway/hash-args"
@@ -50,19 +53,12 @@ import { withThreadRenderers } from "./tools/render"
 import { consumedSendersOf, threadSendPermission } from "./tools/reply-permission"
 import { otherDevice, replyTargetFailure, replyTargetMismatch } from "./tools/reply-target"
 import { accountDevices } from "./address/account"
-import { listAcross, readReceipt } from "./remote/lazy-ops"
+import { closeLocated, listAcross, readReceipt } from "./remote/lazy-ops"
 import { rowCreatedAt, rowFolder } from "./remote/ports"
 import { locateControl } from "./control/locate"
 import { createThread } from "./control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "./control/prompt-start"
-import {
-  closeOptions,
-  closeThread,
-  interruptThread,
-  NOT_LIVE,
-  setModelOn,
-  setThinkingLevelOn,
-} from "./control/operations"
+import { interruptThread, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
 import { renameThread } from "./control/rename"
 import { sessionErrorText } from "./tools/session-error"
 import { controlIdentity, controlRefusalOf } from "./control/port"
@@ -532,10 +528,10 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
           const refused = await notOpenedBy(options, current, callerId, target)
           if (refused !== undefined) return refused
         }
-        // Nothing live holds it: there is nothing to close, and the thread stays resumable from its session file.
-        if (located.kind === "not_live")
-          return { kind: "ok", ...controlIdentity(located), closed: false, reason: "not_live", dropped_deliveries: [] }
-        return await closeThread(located.control, closeOptions(value))
+        return await closeLocated(located, value, {
+          sessions: options.sessionsDirectory?.(),
+          now: () => options.store.now(),
+        })
       }),
   }
   const handoff: AnyTool = {
@@ -774,6 +770,14 @@ async function deliverThrough(
       "A gateway send needs the calling session's durable id.",
       "Retry from a session that passes its execution context.",
     )
+  const sessions = options.sessionsDirectory?.()
+  if (target.kind === "local" && sessions !== undefined) {
+    const live = current.sessions.some(
+      (session) => (session.durableSessionId ?? session.sessionId) === target.thread_id,
+    )
+    const retired = live ? retirementOf(sessions, target.thread_id) : retirementHere(sessions, target.thread_id)
+    if (retired !== undefined) return retiredFailure(target.thread_id, retired)
+  }
   const turn = options.callerTurnId?.()
   const cause = options.callerCause?.()
   const name = options.callerName?.()?.trim()
