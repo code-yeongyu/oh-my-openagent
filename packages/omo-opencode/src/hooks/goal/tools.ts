@@ -11,7 +11,7 @@ function formatResponse(goal: ReturnType<GoalController["getGoal"]>): string {
   return JSON.stringify(GoalToolResponseSchema.parse({ goal }), null, 2)
 }
 
-export function createGoalTool(deps: GoalToolsDeps): ToolDefinition {
+function createGoalTool(deps: GoalToolsDeps): ToolDefinition {
   return tool({
     description: `Create or replace the active goal for the current session.
 
@@ -33,7 +33,7 @@ The objective should be concise (under 2000 characters) and describe the desired
   })
 }
 
-export function updateGoalTool(deps: GoalToolsDeps): ToolDefinition {
+function updateGoalTool(deps: GoalToolsDeps): ToolDefinition {
   return tool({
     description: `Update the active goal for the current session.
 
@@ -63,7 +63,7 @@ Use this to pause, resume, complete, or change the objective of the current goal
   })
 }
 
-export function getGoalTool(deps: GoalToolsDeps): ToolDefinition {
+function getGoalTool(deps: GoalToolsDeps): ToolDefinition {
   return tool({
     description: `Read the active goal for the current session.
 

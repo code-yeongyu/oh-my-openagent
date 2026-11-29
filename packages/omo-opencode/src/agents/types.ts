@@ -2,7 +2,6 @@ import type { AgentConfig } from "@opencode-ai/sdk"
 
 import {
   isClaudeFableOrMythosModel,
-  isClaudeOpus46Model,
   isClaudeOpus47OrLaterModel,
   isGeminiModel,
   isGlmModel,
@@ -11,15 +10,11 @@ import {
   isGrok46Model,
   isKimiK2CodeModel,
   isKimiK2Model,
-  isKimiK27Model,
-  isKimiK28Model,
   isKimiK3Model,
   isMiniMaxModel,
 } from "@oh-my-opencode/model-core"
 
 export {
-  isClaudeFableOrMythosModel,
-  isClaudeOpus46Model,
   isClaudeOpus47OrLaterModel,
   isGeminiModel,
   isGlmModel,
@@ -28,8 +23,6 @@ export {
   isGrok46Model,
   isKimiK2CodeModel,
   isKimiK2Model,
-  isKimiK27Model,
-  isKimiK28Model,
   isKimiK3Model,
   isMiniMaxModel,
 }
