@@ -7,8 +7,12 @@ import {
   nonempty,
   replaceMismatchSchema,
   RequestFailure,
+  type ServiceResource,
   SignInError,
 } from "./protocol"
+
+const resourceOf = (path: string): ServiceResource | undefined =>
+  path === "/v1/me" ? "account" : path.startsWith("/v1/devices") ? "device" : undefined
 
 // The service's one HTTP entry point (fetch), kept apart from the credential schemas in protocol.ts so a module that
 // only reads or validates credentials never reaches the network.
@@ -92,6 +96,7 @@ export async function requestApi(api: string, path: string, init: RequestInit, s
     {
       ...(machineDevice?.success === true ? { machineDevice: machineDevice.data } : {}),
       replaceMismatch: error.code === "invalid_grant" && replaceMismatchSchema.safeParse(error.detail).success,
+      ...(resourceOf(path) === undefined ? {} : { resource: resourceOf(path) }),
     },
   )
 }

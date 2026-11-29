@@ -18,7 +18,7 @@ export function createDevicesApi(access: AccountAccess): DevicesApi {
         await renameDevice(session, id, name)
         const renamed = (await listLiveDevices(session)).find((device) => device.id === id)
         // A device revoked between the rename and the read-back is gone from the account, as a 404 would have said.
-        if (renamed === undefined) throw new ApiRefusal("not_found", 404)
+        if (renamed === undefined) throw new ApiRefusal("not_found", 404, undefined, null, { resource: "device" })
         return renamed
       }),
   }
