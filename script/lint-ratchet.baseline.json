@@ -2185,9 +2185,6 @@
   "script/fixtures/senpi-hooks-state-error-runner.ts": {
     "omo-testing/no-module-mock": 1
   },
-  "script/fixtures/senpi-hooks-state-legacy-reader.ts": {
-    "omo-testing/no-module-mock": 2
-  },
   "script/gpt-mini-reference-audit.test.ts": {
     "omo-testing/no-flake-masking": 1
   },
@@ -2274,7 +2271,7 @@
     "omo-testing/no-flake-masking": 3
   },
   "script/senpi-hooks-state.test.ts": {
-    "omo-testing/no-flake-masking": 2
+    "omo-testing/no-flake-masking": 1
   },
   "script/senpi-worker-compile.test.ts": {
     "omo-testing/no-flake-masking": 1

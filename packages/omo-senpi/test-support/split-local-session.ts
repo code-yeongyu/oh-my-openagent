@@ -6,14 +6,9 @@
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { join } from "node:path"
 
 type ExtensionFactory = (pi: never) => unknown
-
-const senpiDist = dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi")))
-const scopeDir = join(senpiDist, "..", "..", "..", "@earendil-works")
-const importDist = async <T>(path: string): Promise<T> => (await import(pathToFileURL(path).href)) as T
 
 interface Transport {
   readonly __transport: unique symbol
@@ -22,7 +17,8 @@ interface TransportSide extends Transport {
   readonly __side: unique symbol
 }
 
-const core = await importDist<{
+// The harness drives engine-internal shapes loosely, so each module is read through the shape it uses.
+const core = (await import("@code-yeongyu/senpi-agent-core")) as unknown as {
   createInProcessNetwork(): {
     listen(endpoint: unknown, side: TransportSide): () => void
     dial(endpoint: unknown, side: TransportSide): { connect(): void; drop(): void }
@@ -44,8 +40,8 @@ const core = await importDist<{
     planes?: Record<string, unknown>
   }): unknown
   localEndpoint(platform: string, name: string, root: string): unknown
-}>(join(scopeDir, "pi-agent-core", "dist", "index.js"))
-const ai = await importDist<{
+}
+const ai = (await import("@earendil-works/pi-ai/compat")) as unknown as {
   registerFauxProvider(): {
     getModel(): { provider: string; id: string }
     setResponses(responses: unknown[]): void
@@ -55,15 +51,16 @@ const ai = await importDist<{
   }
   fauxAssistantMessage(content: unknown, options?: { stopReason?: string }): unknown
   fauxToolCall(name: string, args: Record<string, unknown>, options?: { id?: string }): unknown
-}>(join(scopeDir, "pi-ai", "dist", "compat.js"))
-const args = await importDist<{ parseArgs(argv: string[]): unknown }>(join(senpiDist, "cli", "args.js"))
-const scopes = await importDist<{
+}
+const args = (await import("@code-yeongyu/senpi")) as unknown as { parseArgs(argv: string[]): unknown }
+const scopes = (await import("@code-yeongyu/senpi/extension-host")) as unknown as {
   createLooplessHandScopes(configuration: unknown, local: { extensionFactories: ExtensionFactory[] }): unknown
-}>(join(senpiDist, "modes", "rpc", "remote-executor-scope.js"))
-const forwarding = await importDist<{ EXTENSION_EVENTS_PLANE: string; serveExtensionEvents(runner: unknown): unknown }>(
-  join(senpiDist, "core", "extensions", "two-sided-forwarding.js"),
-)
-const sdk = await importDist<{
+}
+const forwarding = (await import("@code-yeongyu/senpi/extension-host")) as unknown as {
+  EXTENSION_EVENTS_PLANE: string
+  serveExtensionEvents(runner: unknown): unknown
+}
+const sdk = (await import("@code-yeongyu/senpi")) as unknown as {
   createAgentSession(options: Record<string, unknown>): Promise<{ session: SplitSession }>
   DefaultResourceLoader: new (options: Record<string, unknown>) => {
     reload(): Promise<void>
@@ -76,7 +73,7 @@ const sdk = await importDist<{
     find(provider: string, id: string): unknown
   }
   ModelRuntime: { createSync(options: { modelsPath: null }): unknown }
-}>(join(senpiDist, "index.js"))
+}
 
 export interface SplitSession {
   readonly agent: { toolHost?: unknown; toolExecution?: "sequential" | "parallel" }

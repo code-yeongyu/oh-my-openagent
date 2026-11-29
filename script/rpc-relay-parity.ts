@@ -7,6 +7,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { senpiPackageRoot } from "../packages/omo-senpi/test-support/senpi-package-root"
 import { parseSync } from "oxc-parser"
 
 interface MethodClasses {
@@ -23,14 +24,10 @@ interface CuratedRow {
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 export const TABLE_PATH = join(root, "docs/reference/rpc-relay-parity.md")
 const ROWS_PATH = join(root, "script/rpc-relay-parity.rows.json")
-const engineDist = dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi")))
-const engineVersion: string = JSON.parse(readFileSync(join(engineDist, "../package.json"), "utf8")).version
+const engineVersion: string = JSON.parse(readFileSync(join(senpiPackageRoot(), "package.json"), "utf8")).version
 
 export async function engineMethodClasses(): Promise<MethodClasses> {
-  const table = (await import(join(engineDist, "modes/rpc/method-classes.js"))) as {
-    describeRpcMethodClasses: () => MethodClasses
-  }
-  return table.describeRpcMethodClasses()
+  return (await import("@code-yeongyu/senpi/rpc-protocol")).describeRpcMethodClasses() as MethodClasses
 }
 
 const ROW_KEYS: ReadonlySet<string> = new Set(["relay", "test"])

@@ -17,6 +17,7 @@ import { buildIdentityPaths } from "@oh-my-opencode/memory-core"
 import { Type } from "typebox"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
+import { senpiPackageRoot } from "../../../test-support/senpi-package-root"
 import { createMemoryIdentityContext, type MemoryIdentityContext } from "./context"
 import { registerMemoryGuard } from "./guard"
 import { UNVERIFIED_RECEIPT_NOTICE } from "./receipt-read-guard"
@@ -331,12 +332,7 @@ const ENUMERATION_TOOLS = ["ls", "find", "grep", "glob"] as const
 // `finalizeExecutedToolCall` path a model-issued call takes. That package is a devDependency pinned to the
 // version senpi itself depends on; the test below fails loudly when a senpi adopt leaves the pin behind.
 test("#given the senpi-agent-core devDependency #when compared with the installed senpi's own dependency #then the pins agree", () => {
-  const senpiManifest = JSON.parse(
-    readFileSync(
-      join(dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi"))), "..", "package.json"),
-      "utf8",
-    ),
-  ) as {
+  const senpiManifest = JSON.parse(readFileSync(join(senpiPackageRoot(), "package.json"), "utf8")) as {
     readonly dependencies?: Record<string, string>
   }
   const ownManifest = JSON.parse(

@@ -1,15 +1,15 @@
 import { expect, test } from "bun:test"
 import { readFile } from "node:fs/promises"
-import { dirname, join } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { join } from "node:path"
+import { pathToFileURL } from "node:url"
 
 import { engineDependencyDir } from "../bin/lib/engine-dependency.js"
 import { sameVersion } from "../bin/lib/same-version.js"
 import providerMap from "../bin/lib/provider-map.json"
+import { senpiPackageRoot as resolveSenpiPackageRoot } from "../../omo-senpi/test-support/senpi-package-root"
 import omoNativeManifest from "../package.json"
 
-const senpiEntryPath = fileURLToPath(import.meta.resolve("@code-yeongyu/senpi"))
-const senpiPackageRoot = dirname(dirname(senpiEntryPath))
+const senpiPackageRoot = resolveSenpiPackageRoot()
 const senpiManifest = JSON.parse(await readFile(join(senpiPackageRoot, "package.json"), "utf8")) as { version: string }
 const piAiRoot = engineDependencyDir(senpiPackageRoot, "@earendil-works/pi-ai")
 if (piAiRoot === undefined) throw new Error(`@earendil-works/pi-ai is not resolvable from ${senpiPackageRoot}`)
