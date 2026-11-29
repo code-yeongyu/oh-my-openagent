@@ -408,8 +408,8 @@ Both editions register `login`, `logout` and `whoami` over the same core (`C/cli
 | Capability and SDK inputs | CLI today | Tool | SDK today | Adapter | Slice |
 |---|---|---|---|---|---|
 | `sync.enable({ onCode, confirm, signal? })`, eligibility checked before a phrase exists; the phrase's surface is fixed by S0 | `omo sync enable` | none | **no**; custody (S0) | Tool omitted: the ceremony has a person compare codes on two screens and keep a phrase | A2b |
-| `sync.disable()` | `omo sync disable` | none | **no** | Tool omitted: a person's choice about this device's memory | A2b |
-| `sync.status()` | `omo sync status [--json]` | none | **no** | Tool omitted: read from the SDK in an eval cell | A2b |
+| `sync.disable()` | `omo sync disable` | none | yes | Tool omitted: a person's choice about this device's memory | A2b |
+| `sync.status()` | `omo sync status [--json]` | none | yes | Tool omitted: read from the SDK in an eval cell | A2b |
 | `sync.approve({ id?, confirmCode })` | `omo sync approve [id]` | none | **no** | Tool omitted: the approval is the comparison a person makes | A2b |
 | `sync.recover({ confirm, signal? })`, over the one recovery engine of #14464; the phrase's surface is fixed by S0 | `omo sync recover` | none | **no**; custody (S0); built in the memory-sync lane's pull requests | Tool omitted: takes the recovery phrase | A2c |
 | `sync.retirePin({ account })` | `omo account retire-sync --account <id>` | none | **no** | Tool omitted: called by the desktop app when it discards its own sealed session | A2b |
