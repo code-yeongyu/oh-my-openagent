@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test"
 import { createHash } from "node:crypto"
-import { homedir, tmpdir } from "node:os"
+import { tmpdir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, resolve } from "node:path"
 import { AGENTS_DIRNAME, MEMORY_ROOT_ENV_VAR } from "./layout"
 import { resolveMemoryIdentity } from "./resolve"
@@ -61,7 +62,7 @@ describe("resolveMemoryIdentity auto mode", () => {
     // given / when
     const identity = resolveMemoryIdentity("auto", "/repo/alpha", {})
     // then
-    const expectedRoot = join(homedir(), ".omo", "memory", AGENTS_DIRNAME, identity.id)
+    const expectedRoot = join(userHomeDir(), ".omo", "memory", AGENTS_DIRNAME, identity.id)
     expect(identity.paths.root).toBe(expectedRoot)
     expect(identity.paths.repo).toBe(join(expectedRoot, "repo"))
   })
@@ -75,7 +76,7 @@ describe("resolveMemoryIdentity explicit mode", () => {
     const expectedId = `backend-lead-${expectedHash("backend-lead")}`
     expect(identity.safeSlug).toBe("backend-lead")
     expect(identity.id).toBe(expectedId)
-    expect(identity.paths.root).toBe(join(homedir(), ".omo", "memory", AGENTS_DIRNAME, expectedId))
+    expect(identity.paths.root).toBe(join(userHomeDir(), ".omo", "memory", AGENTS_DIRNAME, expectedId))
   })
 
   it("#given an explicit id with surrounding whitespace #when resolved #then it matches the trimmed form", () => {

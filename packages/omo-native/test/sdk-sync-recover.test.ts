@@ -168,11 +168,11 @@ describe("sync.recover", () => {
       "platform_unsupported",
     ],
     [
-      // #15597: with no admitted host on this platform yet, a refused holder answers platform_unsupported.
-      "a tmux pane while no host is listed (no rollout hold for an SDK root)",
+      // #15649 lists Linux hosts, so a multiplexer is a holder the list does not admit; an SDK root is never held.
+      "a tmux pane on Linux (no rollout hold for an SDK root)",
       { ...listedEmulatorWorld(), holders: [node(3000, rootFile("/usr/bin/tmux"))] },
       3,
-      "platform_unsupported",
+      "holder_unlisted",
     ],
   ] as const)
     test(`#given ${given} #when recover runs #then the terminal check refuses it (${reason}) before anything is read or asked`, async () => {

@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
+
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import { OMO_BRAND_LOGO } from "../../../omo-native/bin/lib/brand-logo.generated.js"
 import { LAUNCHER_CMD_SHIM, LAUNCHER_HEADER, launcherCmdOwnership, launcherOwnership } from "./launcher-ownership"
@@ -22,12 +23,12 @@ export interface LocalLauncherOptions {
   readonly platform?: NodeJS.Platform
 }
 
-export function localLauncherPath(homeDir: string = homedir()): string {
+export function localLauncherPath(homeDir: string = userHomeDir()): string {
   return join(homeDir, ".local", "bin", "omo")
 }
 
 /** Windows cannot execute an extensionless shebang script, so it gets a resolvable wrapper. */
-export function localLauncherCmdPath(homeDir: string = homedir()): string {
+export function localLauncherCmdPath(homeDir: string = userHomeDir()): string {
   return join(homeDir, ".local", "bin", "omo.cmd")
 }
 
@@ -128,7 +129,7 @@ export function installLocalLauncher(options: LocalLauncherOptions): string | un
 }
 
 /** Removes the launcher and its `omo.cmd` wrapper, but only files this installer wrote. */
-export function uninstallLocalLauncher(homeDir: string = homedir()): boolean {
+export function uninstallLocalLauncher(homeDir: string = userHomeDir()): boolean {
   const path = resolve(localLauncherPath(homeDir))
   if (launcherOwnership(path).kind !== "owned") return false
 

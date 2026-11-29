@@ -1,6 +1,6 @@
 import { join, resolve } from "node:path"
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import {
   installCachedPlugin,
   linkCachedPluginBins,
@@ -38,7 +38,7 @@ export async function runCodexInstaller(options: CodexInstallOptions = {}): Prom
   const env = options.env ?? process.env
   const platform = options.platform ?? process.platform
   const repoRoot = resolve(options.repoRoot ?? findRepoRoot({ importerDir: import.meta.dir, env }))
-  const codexHome = resolve(options.codexHome ?? env.CODEX_HOME ?? join(homedir(), ".codex"))
+  const codexHome = resolve(options.codexHome ?? env.CODEX_HOME ?? join(userHomeDir(), ".codex"))
   const projectDirectory = resolve(options.projectDirectory ?? env.OMO_CODEX_PROJECT ?? process.cwd())
   const binDir = resolveCodexInstallerBinDir({ binDir: options.binDir, codexHome, env })
   const runCommand = options.runCommand ?? defaultRunCommand
