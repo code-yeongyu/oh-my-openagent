@@ -37,9 +37,9 @@ describe.skipIf(process.platform !== "linux" || XVFB_RUN === null || XTERM === n
         })
         const exited = await Promise.race([
           child.exited,
-          Bun.sleep(60_000).then(() => {
+          Bun.sleep(15_000).then(() => {
             child.kill()
-            throw new Error("xterm under xvfb-run did not exit within 60 s")
+            throw new Error("xterm under xvfb-run did not exit within 15 s")
           }),
         ])
         expect(exited).toBe(0)
@@ -50,6 +50,6 @@ describe.skipIf(process.platform !== "linux" || XVFB_RUN === null || XTERM === n
       } finally {
         rmSync(dir, { recursive: true, force: true })
       }
-    }, 90_000)
+    })
   },
 )
