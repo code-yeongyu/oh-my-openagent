@@ -36,6 +36,16 @@ describe("typed task handles", () => {
     evidence("real-session", receipt)
   })
 
+  test("#given a restored session whose start registers after the tool reports #when the task tool returns #then its handle is still read", async () => {
+    // given / when
+    const receipt = await realSessionHandle({ startAfterReport: true })
+    // then
+    expect(receipt.response.details).toMatchObject({ status: "running" })
+    matched(receipt.response.details, receipt.record)
+    expect(receipt.sessionText).toBe("TYPED_HANDLE_SESSION_SENTINEL")
+    expect(receipt.transcriptMessages).toHaveLength(1)
+  })
+
   test("#given foreground output containing unrelated ids #when completed #then the body and record identity are preserved", async () => {
     // given
     const { manager, store, inProcess } = makeManager()

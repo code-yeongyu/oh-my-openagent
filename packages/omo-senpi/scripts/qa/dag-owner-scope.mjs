@@ -30,7 +30,7 @@ export function parseArgs(args) {
   const options = {
     scenario: "unrelated",
     pluginRoot: join(root, "packages/omo-senpi/plugin"),
-    senpiCli: join(root, "node_modules/@code-yeongyu/senpi/dist/cli.js"),
+    senpiCli: fileURLToPath(import.meta.resolve("@code-yeongyu/senpi/cli")),
   }
   const keys = {
     "--scenario": "scenario",

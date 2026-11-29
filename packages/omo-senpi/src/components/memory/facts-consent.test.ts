@@ -42,7 +42,9 @@ async function recordedReceipt(after: readonly RawMessage[], quote: string): Pro
   const branch: unknown[] = []
   const settle = async (messages: readonly RawMessage[]): Promise<void> => {
     for (const message of messages) branch.push({ type: "message", id: `e${branch.length + 1}`, message })
-    await journal.reconcileSession({ sessionManager: { getBranch: () => branch, getSessionId: () => conversation } })
+    await journal.reconcileSession({
+      sessionManager: { getBranch: async () => branch, getSessionId: () => conversation },
+    })
     await facts.enqueueSettled(conversation)
   }
   await settle([text("user", "Clean up the plugins."), text("assistant", PROPOSAL)])
