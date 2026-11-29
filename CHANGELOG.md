@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.88] - 2026-11-29
+
+### Fixed
+
+- A session that only writes files no LSP server handles (including files an eval cell writes) no longer starts the shared LSP daemon and leaves it running after the session ends (#15501). ([#15501](https://github.com/code-yeongyu/oh-my-openagent/pull/15501))
+- The `oh-my-opencode` launcher now passes its package root to the platform binary as a plain path with no trailing separator on every platform; on Windows it used to end in `\`. ([#15492](https://github.com/code-yeongyu/oh-my-openagent/pull/15492))
+
 ## [5.1.87] - 2026-11-29
 
 On macOS, privacy prompts you already answered for the device service are no longer asked again after a device-service update or rollback, and delegated session commands reach an engine that enforces session attachment: omo now installs device service 0.1.54. ([#15404](https://github.com/code-yeongyu/oh-my-openagent/pull/15404))
