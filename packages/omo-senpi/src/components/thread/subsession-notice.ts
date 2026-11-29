@@ -28,7 +28,7 @@ export type SubsessionNoticeDeps = {
   readonly send: NoticeSend
 }
 
-export function subsessionNoticeText(outside: OutsideSend): string {
+function subsessionNoticeText(outside: OutsideSend): string {
   return `Sub-session notice: thread ${outside.child} sent delivery ${outside.delivery_id} to ${outside.destination}. It is reported to every session above it; reply only if it needs your action.`
 }
 

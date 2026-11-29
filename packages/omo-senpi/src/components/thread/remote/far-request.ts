@@ -14,7 +14,8 @@ const unsupported = (device: string, message: string, next: string): ThreadDataE
   error: threadToolFailure("unsupported", message, next, { device }),
 })
 
-export type FarAnswer = { readonly kind: "answered"; readonly data: JsonObject; readonly leftOpen?: string } | ThreadDataError
+export type FarAnswer =
+  { readonly kind: "answered"; readonly data: JsonObject; readonly leftOpen?: string } | ThreadDataError
 
 /**
  * One request to another device's omo. The relay carries only engine records, so the device's own omo does the work:
@@ -39,7 +40,11 @@ export async function farExtensionRequest(
   const data = replyData(opened.response)
   const engineId = openedEngineId(data, isObject(data["state"]) ? data["state"] : {})
   if (engineId === undefined)
-    return unsupported(device, `Device ${device} opened no session for the ${name} request.`, "Update omo on that device.")
+    return unsupported(
+      device,
+      `Device ${device} opened no session for the ${name} request.`,
+      "Update omo on that device.",
+    )
   const located = await remote.sessions.locate(device, engineId, opened.located)
   if (located.kind !== "ok")
     return (

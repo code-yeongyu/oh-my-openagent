@@ -69,10 +69,13 @@ function lead(agentDir: string, store: GatewayStore) {
     stateDirectory: join(agentDir, "state"),
     agentDir: () => agentDir,
     store,
-  }).register(pi as never, {
-    logger: { info() {}, error() {}, warn: (line: string) => warnings.push(line) },
-    config: { getFlag: () => undefined },
-  } as never)
+  }).register(
+    pi as never,
+    {
+      logger: { info() {}, error() {}, warn: (line: string) => warnings.push(line) },
+      config: { getFlag: () => undefined },
+    } as never,
+  )
   const admitted = async (text: string) => {
     const ctx = { sessionManager: { getSessionId: () => "lead" } }
     for (const handler of handlers.get("external_message_admitted") ?? [])
@@ -119,7 +122,13 @@ test("#given lead opened by root #when a notice is admitted into lead twice and 
       .query("SELECT target_durable_id, sender, envelope, mode_requested, body FROM deliveries ORDER BY seq")
       .all() as { target_durable_id: string; sender: string; envelope: string; mode_requested: string; body: string }[]
     expect(
-      rows.map((row) => [row.target_durable_id, row.sender, JSON.parse(row.envelope).notice, row.mode_requested, row.body]),
+      rows.map((row) => [
+        row.target_durable_id,
+        row.sender,
+        JSON.parse(row.envelope).notice,
+        row.mode_requested,
+        row.body,
+      ]),
     ).toEqual([["root", "session:lead", "dlv-1", "follow_up", NOTICE_BODY]])
   } finally {
     db.close()

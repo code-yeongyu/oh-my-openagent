@@ -347,7 +347,10 @@ describe("SessionHost: the creator record and the alias follow the open on both 
   test("#given a thread the caller opened and one it did not #when it closes each with mine #then the first is closed and the second is refused not_creator", async () => {
     const { run } = surface(account().remote, { sessions: [caller, local] })
     const made = (await run("thread_create", { name: "mine to close" })) as { thread: string }
-    expect(await run("thread_close", { thread: made.thread, mine: true })).toMatchObject({ kind: "ok", thread: made.thread })
+    expect(await run("thread_close", { thread: made.thread, mine: true })).toMatchObject({
+      kind: "ok",
+      thread: made.thread,
+    })
     expect(await run("thread_close", { thread: "dur-local", mine: true })).toMatchObject({
       kind: "error",
       error: { code: "not_creator", details: { thread: "dur-local" } },
