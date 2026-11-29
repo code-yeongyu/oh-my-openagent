@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:85267954fc009f3c59fc07d970ce55557d0b3e6529ac72446efe7e1109d2bb9a:bb3ed8b81e0766618bdc7c052af35536ca043c08e955600d26e21014cc3c1dad
+// omo-codex-install:d701433910f1ea1dc1f317a6a44e692ec413933624742ab1d6c7f9867af98887:100fbd2a389daccade29a56f0bcd5e99680afbff1241d809a852dbea09f1789a
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -6894,7 +6894,7 @@ var init_task = __esm(() => {
     process_runner: _enum(["host", "child-process"]).default("host"),
     host_engine_policy: _enum(["upgrade", "fallback"]).default("upgrade"),
     host_idle_exit_ms: number2().int().positive().optional(),
-    host_shard_prewarm: _enum(["off", "first-turn", "session-start"]).default("first-turn"),
+    host_shard_prewarm: _enum(["off", "intent", "first-turn", "session-start"]).default("intent"),
     default_concurrency: number2().int().nonnegative().default(5),
     global_concurrency: number2().int().nonnegative().default(8),
     provider_concurrency: record(string2(), number2().int().nonnegative()).optional(),
@@ -6944,7 +6944,7 @@ var init_task = __esm(() => {
     process_runner: _enum(["host", "child-process"]).optional(),
     host_engine_policy: _enum(["upgrade", "fallback"]).optional(),
     host_idle_exit_ms: number2().int().positive().optional(),
-    host_shard_prewarm: _enum(["off", "first-turn", "session-start"]).optional(),
+    host_shard_prewarm: _enum(["off", "intent", "first-turn", "session-start"]).optional(),
     default_concurrency: number2().int().nonnegative().optional(),
     global_concurrency: number2().int().nonnegative().optional(),
     provider_concurrency: record(string2(), number2().int().nonnegative()).optional(),
