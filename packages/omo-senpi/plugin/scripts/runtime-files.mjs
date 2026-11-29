@@ -36,10 +36,12 @@ export const SDK_RUNTIME_FILES = [
     // +14 B #15559 (sync.status / sync.disable: contract/codes.ts +7, root/members.ts +7; ruled by the SDK owner) and
     // +1,418 B #15216 (retired sessions: code table 716 B + relay transport 966 B, per its PR's table; ruled (a));
     // combined 27 B under the sum of the two because shared minified identifiers fold.
-    // 797,068 at #15529's merge of dev 92dd135163, measured: -180 B; the new input utils/src/home-directory.ts (+182 B, the
+    // 797,376 after #15614 (enabled_skills: omo-config-core schema/config.ts + loader/disabled-skills.ts on the root's
+    // config path), measured at dev 83940424ec: +128 B; ruled by the r3 LEAD while the SDK owner was unavailable.
+    // 797,196 at #15529's merge of dev 06f2aaea17, measured: -180 B; the new input utils/src/home-directory.ts (+182 B, the
     // shared HOME resolver every state-dir default reads, #15526) is outweighed by the call sites it replaces (-362 B).
     // Ceiling kept; SDK gate owner ruling on #15529.
-    ceiling: 797_248,
+    ceiling: 797_376,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -62,10 +64,12 @@ export const SDK_RUNTIME_FILES = [
     // (per input: thread/control/create.ts +515, thread/gateway/result.ts +131), behind the lazy boundary.
     // 281,894 at omo train 2026-11-29 train 10, measured at the train head: +3,890 B #15216 (retired-session close,
     // holder port and retirement-here.ts; thread code behind the lazy boundary).
-    // 281,959 at #15529's merge of dev 92dd135163, measured: +65 B, one new input, utils/src/home-directory.ts (+182 B in
+    // 282,854 at omo train 2026-11-29 train 11, measured at the train head: +960 B #15076 (thread/contracts/parse.ts
+    // unknown-field refusal text for the 11 thread_* declarations; ruled by the SDK owner), behind the lazy boundary.
+    // 282,919 at #15529's merge of dev 06f2aaea17, measured: +65 B, one new input, utils/src/home-directory.ts (+182 B in
     // the output, -117 B from the call sites it replaces): the shared HOME resolver every state-dir default reads (#15526),
     // so eager by necessity. SDK gate owner ruling on #15529.
-    ceiling: 281_959,
+    ceiling: 282_919,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
