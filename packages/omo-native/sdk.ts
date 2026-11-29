@@ -9,6 +9,7 @@ export type * from "../omo-senpi/src/components/omo-sdk/index.ts"
 
 export function createOmoSdk(options: PublicOmoSdkOptions = {}): OmoSdk {
   return assembleOmoSdk(publicOptions(options), {
+    markerEnv: process.env,
     cores: {
       install: async () => installCore(),
       sync: async (context) => (await import("./sdk-sync-core")).deviceSyncCore(context),

@@ -59,7 +59,11 @@ export const SDK_RUNTIME_FILES = [
     // accepted by the r3 LEAD's security read) and assemble from a fresh object of the public keys only, so nothing
     // inherited or answered by a proxy reaches the root (+278 B, asked for in the same read): 639,677 -> 640,178, +501 B,
     // measured at dev 4633b341c2.
-    ceiling: 640_178,
+    // 641,899 with the agent-session gate (the r3 LEAD's ruling on the principal table): rows that need a person's intent
+    // refuse under 5.1's agent markers, read from the process environment; 640,178 -> 641,899, +1,721 B: the gate table
+    // over the matrix (root/agent-gate.ts), its wrapper in root/assemble.ts, the marker facts in assembly.ts, and the
+    // markers' own module (terminal-check/agent-markers.ts, split from hosts.ts so the host table stays out of the root).
+    ceiling: 641_899,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },

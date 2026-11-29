@@ -1,3 +1,4 @@
+import type { CallGate } from "./agent-gate"
 import type { Namespace, OmoFailure, OmoSdkRoot, OmoStream, RootCallKey } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import { ROOT_CALL_ANSWERS } from "../contract/call-answers"
@@ -353,6 +354,27 @@ function loaded(key: RootCallKey, loads: ReadonlyMap<string, Load>): Call | unde
   return async (...args) => (await target())(...args)
 }
 
+// The agent-session gate reads the input the member then gets: the caller's own enumerable data fields, copied once, so a
+// getter or a proxy cannot show the gate one value and the member another. A refused call reaches no member and no port.
+function gated(key: RootCallKey, gate: CallGate, call: Call, servings: readonly NamespaceServing[]): Call {
+  return (...args) => {
+    const input = ownData(args[0])
+    const refusal = gate(input ?? {})
+    if (refusal !== undefined) return refusing(key, refusal, servings)()
+    return input === undefined ? call(...args) : call(input, ...args.slice(1))
+  }
+}
+
+function ownData(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined
+  const copy: Record<string, unknown> = {}
+  for (const key of Object.keys(value)) {
+    const field = Object.getOwnPropertyDescriptor(value, key)
+    if (field !== undefined && "value" in field) copy[key] = field.value
+  }
+  return copy
+}
+
 /** Design ruling on the disposed root: one answer for every call after close() or dispose(), fixed text. */
 export const ROOT_DISPOSED: OmoFailure["error"] = {
   code: "internal_error",
@@ -379,6 +401,7 @@ export function assembleRoot(
   loaders: CoreLoaders,
   context: CoreContext,
   refusals: ReadonlyMap<RootCallKey, OmoFailure["error"]>,
+  gates: ReadonlyMap<RootCallKey, CallGate> = new Map(),
 ): OmoSdkRoot {
   const tree: Node = {}
   const loads = namespaceLoads(loaders, context)
@@ -405,10 +428,11 @@ export function assembleRoot(
           : serving?.legacy?.includes(key) === true
             ? legacyChecked(key, member as Call, lifecycle)
             : checked(key, member as Call, servings, lifecycle)
+    const gate = refused === undefined ? gates.get(key) : undefined
     place(
       tree,
       key,
-      openOnly(key, call, () => disposed),
+      openOnly(key, gate === undefined ? call : gated(key, gate, call, servings), () => disposed),
     )
   }
   // close() keeps the shipped surface's behavior (its account calls answer closed, its local reads still answer); a

@@ -16,5 +16,5 @@ export { sshTarget } from "./root/enroll-runtime-file"
 
 /** The omo SDK: one root over every core (first-party design 4.1). Building it opens nothing. */
 export function createOmoSdk(options: PublicOmoSdkOptions = {}): OmoSdk {
-  return assembleOmoSdk(publicOptions(options), {})
+  return assembleOmoSdk(publicOptions(options), { markerEnv: process.env })
 }
