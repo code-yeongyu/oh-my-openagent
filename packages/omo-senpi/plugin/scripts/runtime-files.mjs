@@ -26,7 +26,10 @@ export const SDK_RUNTIME_FILES = [
     // 794,292 at the merge of dev 87a2bb899b: +14 B base-brought, all of it one input, omo-config-core schema/task.ts
     // (#15558's "intent" prewarm value; the same +14 B moved dev's single-file pin 918,528 -> 918,542); P1c's own inputs
     // are unchanged (per-input metafile diff); threads.js unchanged at 277,474. Ruling (a).
-    // 795,710 with the retired state (#15211, #15216) on P1c afbbebc8b3: +1,418 B, the SDK gate owner's ruling (a) for the
+    // 795,325 at the merge of dev 99832df216: +1,033 B base-brought, all #15571's Windows SID principal (per input,
+    // unminified: process-account.ts +1,312, contract/principal.ts +183, root-principal.ts +87, thread-assembly.ts +6,
+    // remote/sessions.ts -18); #15494 adds 0 B to the root; P1c's own inputs and threads.js (277,474) unchanged. Ruling (a).
+    // 795,710 with the retired state (#15211, #15216) on P1c 890b7e61a8: +1,418 B, the SDK gate owner's ruling (a) for the
     // registered code and the relay refusal the root holds eagerly; the close body and the mark store load with threads.js.
     // Per input, before the final minify pass (+1,682 B): relay transport 966 B (retired-failure.ts 811, the target_retired
     // refusal it answers; remote/relay-transport.ts 155); code table and contract 716 B (contracts/params.ts 342,
@@ -38,7 +41,7 @@ export const SDK_RUNTIME_FILES = [
     // whose host no longer holds the session asks its holder), retired-failure.ts 242 (engineRetirementOf, the engine's
     // record as a retirement), remote/find-session.ts 212 (holderLookup), remote/reopen-parked.ts 183. The holder port and
     // the close body load with the thread client sidecar. Cold import (min of 15, one core): 96.7 ms.
-    ceiling: 796_589,
+    ceiling: 797_622,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },

@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { dirname, join } from "node:path"
 
 import { buildSenpiArgs } from "../compile-args"
 
@@ -11,29 +10,22 @@ import { buildSenpiArgs } from "../compile-args"
 // (`runtimeBuildId`). The host child re-enters this binary, so whatever the compiled wrapper adds to that argv must
 // be something the CLI predicted too, or one binary reports two ids and every handover is refused.
 
-const SOURCE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)))
-const ENGINE_ROOT = dirname(dirname(Bun.resolveSync("@code-yeongyu/senpi", SOURCE_ROOT)))
-const engineModule = async (relative: string): Promise<Record<string, unknown>> =>
-  import(pathToFileURL(join(ENGINE_ROOT, "dist", relative)).href)
-
 type LaunchProfile = { core: { extensions: string[]; multi_session: boolean; session_runtime: string } }
 type ResolvedSpec = { hostArgs: readonly string[] }
 
+// The engine's host launch identity, from its public host-launch entry, read through the shapes this test drives.
 async function engine() {
-  const spec = await engineModule("modes/rpc/host-launch-spec.js")
-  const identity = await engineModule("modes/rpc/protocol-identity.js")
-  const buildId = await engineModule("modes/rpc/runtime-build-id.js")
-  const lifecycle = await engineModule("modes/rpc/host-lifecycle-launch.js")
+  const host = (await import("@code-yeongyu/senpi/host-launch")) as unknown as Record<string, unknown>
   return {
-    loadHostLaunchSpec: spec.loadHostLaunchSpec as (path: string) => Promise<ResolvedSpec>,
-    defaultSpec: spec.DEFAULT_HOST_LAUNCH_SPEC as ResolvedSpec,
-    hostLaunchProfile: identity.hostLaunchProfile as (argv: readonly string[], cwd: string) => LaunchProfile,
-    socketHostLaunchProfile: identity.socketHostLaunchProfile as (
+    loadHostLaunchSpec: host.loadHostLaunchSpec as (path: string) => Promise<ResolvedSpec>,
+    defaultSpec: host.DEFAULT_HOST_LAUNCH_SPEC as ResolvedSpec,
+    hostLaunchProfile: host.hostLaunchProfile as (argv: readonly string[], cwd: string) => LaunchProfile,
+    socketHostLaunchProfile: host.socketHostLaunchProfile as (
       hostArgs: readonly string[],
       cwd: string,
     ) => LaunchProfile,
-    computeRuntimeBuildId: buildId.computeRuntimeBuildId as (input: unknown) => Promise<string>,
-    resolveHostChildLaunch: lifecycle.resolveHostChildLaunch as (
+    computeRuntimeBuildId: host.computeRuntimeBuildId as (input: unknown) => Promise<string>,
+    resolveHostChildLaunch: host.resolveHostChildLaunch as (
       launch: { hostArgs: readonly string[] },
       internalSocket: string,
       compiled: boolean,

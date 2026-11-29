@@ -3361,7 +3361,6 @@
   },
   "script/senpi-hooks-state.test.ts": {
     "timeout": [
-      60000,
       60000
     ]
   },

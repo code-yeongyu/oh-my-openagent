@@ -194,13 +194,13 @@ async function prunedSession(options: { readonly stamp: boolean; readonly fully?
   const journalDir = join(paths.transcripts, "session-r1")
   const warnings: string[] = []
   const journal = new TranscriptJournal({ journalDir, now: () => new Date(daysAgo(20)) })
-  await journal.reconcile(projectSessionEntries(manager.getBranch()))
+  await journal.reconcile(projectSessionEntries(await manager.getBranch()))
   const snapshot = await journal.captureReflectionSnapshot()
   if (snapshot === null) throw new Error("expected a snapshot")
   await journal.finalizeReflection(snapshot, true)
   if (options.fully !== true) {
     ids.push(append(manager, { role: "user", text: "u3" }), append(manager, { role: "assistant", text: "a3" }))
-    await journal.reconcile(projectSessionEntries(manager.getBranch()))
+    await journal.reconcile(projectSessionEntries(await manager.getBranch()))
   }
   await ageTree(journalDir, daysAgo(20))
   if (options.stamp) {
@@ -212,10 +212,10 @@ async function prunedSession(options: { readonly stamp: boolean; readonly fully?
   return { paths, manager, ids, journalDir, warnings }
 }
 
-function reopened(session: PrunedSession): ReturnType<typeof projectSessionEntries> {
+async function reopened(session: PrunedSession): Promise<ReturnType<typeof projectSessionEntries>> {
   const file = session.manager.getSessionFile()
   if (file === undefined) throw new Error("expected a persisted session file")
-  return projectSessionEntries(SessionManager.open(file).getBranch())
+  return projectSessionEntries(await SessionManager.open(file).getBranch())
 }
 
 function journalOf(session: PrunedSession): TranscriptJournal {
@@ -227,7 +227,7 @@ describe("transcript rebuild after a prune against real senpi sessions (R1)", ()
     const session = await prunedSession({ stamp: true })
 
     const journal = journalOf(session)
-    await journal.reconcile(reopened(session))
+    await journal.reconcile(await reopened(session))
 
     const state = await journal.getState()
     expect(state.reflected_through_message_id).toBe(session.ids[3])
@@ -242,7 +242,7 @@ describe("transcript rebuild after a prune against real senpi sessions (R1)", ()
     const u4 = append(session.manager, { role: "user", text: "u4" })
 
     const journal = journalOf(session)
-    const projection = reopened(session)
+    const projection = await reopened(session)
     expect(projection.map((message) => message.messageId)).toEqual([...session.ids.slice(2), u4])
     await journal.reconcile(projection)
 
@@ -263,7 +263,7 @@ describe("transcript rebuild after a prune against real senpi sessions (R1)", ()
     append(session.manager, { role: "assistant", text: "a4" })
 
     const journal = journalOf(session)
-    const projection = reopened(session)
+    const projection = await reopened(session)
     expect(projection.map((message) => message.messageId).includes(session.ids[3] ?? "")).toBe(false)
     expect(projection[0]?.messageId).toBe(session.ids[4])
     await journal.reconcile(projection)
@@ -285,7 +285,7 @@ describe("transcript rebuild after a prune against real senpi sessions (R1)", ()
     append(session.manager, { role: "assistant", text: "a4" })
 
     const journal = journalOf(session)
-    await journal.reconcile(reopened(session))
+    await journal.reconcile(await reopened(session))
 
     const state = await journal.getState()
     expect(state.reflected_through_message_id).toBe(session.ids[3])
@@ -375,7 +375,7 @@ describe("byte offset after a prune (M5, A28)", () => {
     ).toBe(0)
 
     const journal = journalOf(session)
-    await journal.reconcile(reopened(session))
+    await journal.reconcile(await reopened(session))
     const rows = await journal.readEntries()
     const rebuilt = JSON.parse(await readFile(join(session.journalDir, "state.json"), "utf8")) as Record<
       string,

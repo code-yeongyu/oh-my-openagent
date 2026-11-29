@@ -66,7 +66,7 @@ describe("memory pressure dream wiring", () => {
     const pi = new MemoryFakeExtensionAPI()
     wiring.registerStatic(pi, componentContext())
     const eventCtx = {
-      sessionManager: { getSessionId: () => sessionId, getEntries: () => [] },
+      sessionManager: { getSessionId: () => sessionId, getEntryCount: () => [].length, getEntries: async () => [] },
       ui: {
         setStatus: () => {},
         notify: () => {
