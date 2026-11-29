@@ -64,7 +64,11 @@ export const SDK_RUNTIME_FILES = [
     // and node 24.22.0: +318 B own with every input put back at once: the custody contract (recover's input and result)
     // +154 and the conflict code (codes.ts, code-sources.ts, result.ts) +164; cancellation.ts and exit/surfaces.ts 0 B. The
     // SDK gate owner's yes for +318 B.
-    ceiling: 639_850,
+    // 640,007 with sync.enable (part of #14957), measured at its merge with #15601's head on train 14, bun 1.4.4 and
+    // node 24.22.0: own bytes with every input put back at once; results/custody.ts (the history class and its closed
+    // check_reason) and inputs/custody.ts (confirm asks with the account); cancellation.ts and exit/surfaces.ts 0 B; no new
+    // code. The SDK gate owner's yes for +157 B.
+    ceiling: 640_007,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
