@@ -84,6 +84,24 @@ describe("account.signIn", () => {
     ).toBe("internal_error")
   })
 
+  test("#given an onUserCode that throws #when the code then expires #then the answer names the callback's failure, not the process", async () => {
+    const { process } = scripted([
+      { event: "code", ...code },
+      { event: "refused", code: "approval_expired", message: "expired", next_action: "start a new sign-in" },
+    ])
+    const error = errorOf(
+      await sdkWith({ signInProcess: process }).account.signIn({
+        onUserCode: () => {
+          throw new TypeError("the code could not be shown")
+        },
+      }),
+    )
+    expect(error).toMatchObject({
+      code: "internal_error",
+      details: { reason: "on_user_code_failed", name: "TypeError" },
+    })
+  })
+
   test("#given an engine the omo launcher did not start #when signIn runs #then it refuses without running anything", async () => {
     const sdk = createOmoSdk({ env: {}, ports: { desktopLaunch: () => false } })
     expect(errorOf(await sdk.account.signIn({ onUserCode: () => undefined })).code).toBe("internal_error")
