@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 
 import { PORT_EFFECTS } from "../../packages/omo-senpi/src/components/omo-sdk/contract/ports"
-import { runInput } from "./bytes-fixtures"
+import { liveInput } from "./bytes-fixtures"
 import { loadScenarioTable } from "./scenario-table"
 import type { ConformanceContext, EffectEvidence } from "./conformance"
 import type { ObservedCall, TableScenario } from "./expectation"
@@ -26,6 +26,8 @@ export type ScenarioSetup = {
   readonly after?: (ms: number, fire: () => void) => void
   /** The fixture's own directory, fresh per setup: replaced by a fixed name when two runs' answers are compared. */
   readonly sandbox?: string
+  /** The fakes a table marker in the input stands for (`"$target"`), so the call reaches the scenario's own fakes. */
+  readonly live?: { readonly target?: unknown }
 }
 
 export type ScenarioRun = { readonly scenario: TableScenario; readonly setup: () => ScenarioSetup }
@@ -126,6 +128,7 @@ async function invoke(
   member: unknown,
   call: Call,
   signal: AbortSignal,
+  live: ScenarioSetup["live"],
 ): Promise<{
   readonly code?: string
   readonly codeSource?: "root" | "value"
@@ -135,7 +138,7 @@ async function invoke(
   try {
     const settled = await settle(
       Reflect.apply(member as (input: unknown, options: unknown) => unknown, undefined, [
-        runInput(call.input),
+        liveInput(call.input, live),
         { signal },
       ]),
     )
@@ -210,7 +213,7 @@ async function runOnce(
   { scenario, setup }: ScenarioRun,
 ): Promise<{ readonly records: EffectEvidence[]; readonly answers: readonly string[] }> {
   const row = rows.find((candidate) => candidate.id === scenario.row)
-  const { root, calls, after, sandbox } = setup()
+  const { root, calls, after, sandbox, live } = setup()
   const invoked: string[] = []
   const memberOf = (): unknown => {
     let member: unknown = forwarding(root, [], invoked)
@@ -224,7 +227,7 @@ async function runOnce(
   for (const [index, step] of sequence.entries()) {
     const seen = calls().length
     const before = invoked.length
-    const result = await invoke(memberOf(), step, controller.signal)
+    const result = await invoke(memberOf(), step, controller.signal, live)
     records.push({
       scenario: index === 0 ? scenario.id : `${scenario.id}#step${index + 1}`,
       row: scenario.row,

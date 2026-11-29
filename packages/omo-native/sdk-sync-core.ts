@@ -17,14 +17,13 @@ import {
   readUndecided,
   type Undecided,
 } from "../memory-core/src/sync/engine/ownership-decision.ts"
-
+import { type SyncContext, signedInSyncContext } from "./sync-context"
 import { classifyTerminal, type Refused } from "../omo-senpi/src/components/omo-sdk/terminal-check/check"
 import { TERMINAL_HOSTS } from "../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
 import { realTerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/os/index"
 import { deviceEnable, type EnablePort, type EnableRun, systemClock } from "./sdk-sync-enable"
 import { deviceRecovery, type RecoveryPort, type RecoveryResult } from "./sdk-sync-recover"
 import { runItInAnAdmittedTerminal } from "./admitted-terminals"
-import { type SyncContext, signedInSyncContext } from "./sync-context"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
 
 // The sync namespace of the omo SDK root (first-party design 6.6, slice A2b): one body per call, which `omo sync`
