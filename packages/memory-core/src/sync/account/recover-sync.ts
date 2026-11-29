@@ -13,18 +13,19 @@ export type RecoverSyncInput = RecoverInput &
   }
 
 export type RecoverSyncOutcome =
-  | Exclude<RecoverOutcome, { readonly ok: true }>
-  | (Extract<RecoverOutcome, { readonly ok: true }> & { readonly sync: "on" | "off" })
+  | Exclude<RecoverOutcome, { readonly state: "recovered" }>
+  | (Extract<RecoverOutcome, { readonly state: "recovered" }> & { readonly sync: "on" | "off" })
 
 /**
  * Recovery on a fresh device, then sync turned on for it (D12 section 1, the staging finding on #14122): the service
  * gates every sync read on the device's own switch, which a freshly signed-in device holds off. The switches change
- * only after recovery succeeded, in enable's order and through the same operation-scoped ports; a refusal or a
- * cancel leaves both untouched. A recovery whose switch call fails is still complete and answers `sync: "off"`.
+ * only after recovery completed, in enable's order and through the same operation-scoped ports; a refusal, a cancel or
+ * a read-only join (its write hold is still on, #15423) leaves both untouched. A recovery whose switch call fails is
+ * still complete and answers `sync: "off"`.
  */
 export async function recoverAndTurnOnSync(input: RecoverSyncInput): Promise<RecoverSyncOutcome> {
   const outcome = await recoverOnFreshDevice(input)
-  if (!outcome.ok) return outcome
+  if (!outcome.ok || outcome.state !== "recovered") return outcome
   const pairing = pairingOperation(input.pairing, input)
   try {
     await pairing.setAccountSync(true)

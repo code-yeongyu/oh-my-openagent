@@ -667,6 +667,33 @@
       ]
     },
     {
+      "id": "sync.recover/joined-read-only",
+      "row": "sync.recover",
+      "kind": "effect",
+      "input": {
+        "confirm": {
+          "$callback": true
+        }
+      },
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.recover",
+          "count": 1,
+          "result": {
+            "ok": true,
+            "state": "joined-read-only",
+            "credentialId": "cred-1"
+          }
+        }
+      ]
+    },
+    {
       "id": "sync.enable/turns-sync-on",
       "row": "sync.enable",
       "kind": "effect",
@@ -921,6 +948,39 @@
           "port": "session",
           "op": "sync.enable",
           "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.enable/history-unchecked",
+      "row": "sync.enable",
+      "kind": "effect",
+      "input": {
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
+      },
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.enable",
+          "count": 1,
+          "result": {
+            "stage": "joined",
+            "via": "genesis",
+            "notice": {
+              "rootCheck": {
+                "kind": "skipped",
+                "reason": "EACCES"
+              }
+            }
+          }
         }
       ]
     }

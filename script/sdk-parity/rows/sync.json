@@ -165,7 +165,8 @@
       "projection": {},
       "scenarios": {
         "effect": [
-          "sync.enable/turns-sync-on"
+          "sync.enable/turns-sync-on",
+          "sync.enable/history-unchecked"
         ],
         "refusal": [
           "sync.enable/declined-at-confirm",
@@ -237,7 +238,8 @@
       "projection": {},
       "scenarios": {
         "effect": [
-          "sync.recover/recovers-and-turns-sync-on"
+          "sync.recover/recovers-and-turns-sync-on",
+          "sync.recover/joined-read-only"
         ],
         "refusal": [
           "sync.recover/declined-at-confirm",

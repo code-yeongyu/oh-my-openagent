@@ -38,6 +38,8 @@ export interface ReservationRunResult {
   readonly completion?: ReflectionCompletionRecord
   readonly launch?: ReservedRun
   readonly park?: ReflectionParkTransition
+  /** Held open by a dirty parent: no completion is recorded yet; `notice` is set on the first deferral only. */
+  readonly integrationPending?: { readonly notice?: ReflectionCompletionRecord }
 }
 
 export interface DurableFinalizationDecision {

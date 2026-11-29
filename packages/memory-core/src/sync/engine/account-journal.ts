@@ -78,7 +78,10 @@ async function finish(deps: EngineDeps, journal: SyncJournal, marker: SwitchMark
   for (const file of await filesUnder(toTree))
     if (!(await moveIfPresent(join(toTree, file), join(root, file)))) kept.push(file)
   if (kept.length === 0) await rm(toTree, { recursive: true, force: true })
-  else deps.log?.(`sync: ${kept.length} memories of this account stay parked: a file of the same name is in the way`)
+  else
+    deps.log?.(
+      `sync: ${kept.length} memories of this account were not restored (a file of the same name is in the way); they are kept in ${toTree}`,
+    )
   await commitSwitch(deps, marker)
   await journal.updateState({ account: marker.to })
   await removeAtomic(markerPath(journal))
@@ -126,6 +129,13 @@ type Ownership = "own" | "other" | "undecided"
 const PROOF_RECORDS = 3
 
 /**
+ * The journals (one per engine) whose newest applied records the service was asked about and none could place (#15425).
+ * History is never un-trimmed and nothing of an undecided journal moves until the person decides, so the answer holds
+ * for the engine's life: later cycles wait for the decision without asking the service again. A restart asks once more.
+ */
+const unplaced = new WeakSet<SyncJournal>()
+
+/**
  * Whether a journal that names no account (an older build wrote it) belongs to the signed-in account (review r2 H2):
  * one of its newest applied records must be the row that account's server still keeps at the same seq, by batch id and
  * digest. A retained row that differs, or a head below the journal's cursor, proves another owner; so does a retained
@@ -135,12 +145,13 @@ const PROOF_RECORDS = 3
  * proven by the service at all (review r6 M1): a journal that applied nothing is the signed-in account's only while
  * nothing of it could leak, no queued edit and no owned file on disk; otherwise the person chooses. A repository with
  * no journal yet (this device never ran sync) is a normal enable. The pulls run outside the writer lock (sync-design
- * §5); a pull that fails proves nothing either way.
+ * §5); a pull that fails proves nothing either way. Without `ask` the service already placed none of them (#15425).
  */
-async function ownership(deps: EngineDeps, dir: string, queued: boolean): Promise<Ownership> {
+async function ownership(deps: EngineDeps, dir: string, queued: boolean, ask = true): Promise<Ownership> {
   if (!existsSync(join(dir, "state.json"))) return "own"
   const { applied } = await readJson<{ readonly applied: number }>(join(dir, "state.json"), { applied: 0 })
   if (applied === 0) return queued || (await ownedFileCount(deps.repo.root)) > 0 ? "undecided" : "own"
+  if (!ask) return "undecided"
   const index = await readJson<Record<string, { readonly seq: number; readonly digest: string }>>(
     join(dir, "applied.json"),
     {},
@@ -165,19 +176,18 @@ async function ownership(deps: EngineDeps, dir: string, queued: boolean): Promis
   return "undecided"
 }
 
-async function pruneRetired(path: string, keep: string): Promise<void> {
-  const prefix = `${basename(path)}.retired-`
-  for (const name of await readdir(dirname(path)))
-    if (name.startsWith(prefix) && name !== basename(keep))
-      await rm(join(dirname(path), name), { recursive: true, force: true })
-}
-
+/**
+ * A parked copy of the account being parked again (a journal a crash left, or memories a restore could not place) is
+ * set aside, never deleted (#15426): it is not restored automatically, so the log names where it stays.
+ */
 async function switchAccount(deps: EngineDeps, journal: SyncJournal, from: string, to: string): Promise<void> {
   const suffix = `.retired-${Date.now()}-${randomBytes(4).toString("hex")}`
   for (const stale of [parkedJournal(journal, from), parkedTree(journal, from)])
     if (existsSync(stale)) {
       await rename(stale, `${stale}${suffix}`)
-      await pruneRetired(stale, `${stale}${suffix}`)
+      deps.log?.(
+        `sync: an older parked copy of this account's memory is kept, not restored, at ${basename(stale)}${suffix}`,
+      )
     }
   const files = [...(await itemPathsOnDisk(deps.repo.root)).byKey.values()]
     .filter((path): path is string => path !== null)
@@ -187,31 +197,33 @@ async function switchAccount(deps: EngineDeps, journal: SyncJournal, from: strin
   await finish(deps, journal, marker)
 }
 
-/**
- * Finishes a switch a crash interrupted, then gives the repository to the signed-in account: its own state is kept,
- * another account's is parked, and an unproven older journal is parked as an unknown account's and never uploaded; it
- * is restored once an account proves it. The moves run under the writer lock, so no memory write lands between the
- * snapshot and the renames (review r2 M3). Answers whether the state changed hands, so the caller reloads the store.
- */
 /** The person chose to use this memory with `account`: the old journal is retired and every owned file is captured fresh. */
 async function useHere(deps: EngineDeps, journal: SyncJournal, account: string): Promise<void> {
   await journal.retire()
   await journal.updateState({ account })
 }
 
-export async function claimAccount(deps: EngineDeps, journal: SyncJournal): Promise<boolean> {
+/**
+ * Finishes a switch a crash interrupted, then gives the repository to the signed-in account: its own state is kept,
+ * another account's is parked, and an unproven older journal is parked as an unknown account's and never uploaded; it
+ * is restored once an account proves it. The moves run under the writer lock, so no memory write lands between the
+ * snapshot and the renames (review r2 M3). The caller loads the item store after it, from the state it leaves.
+ */
+export async function claimAccount(deps: EngineDeps, journal: SyncJournal): Promise<void> {
   const pending = await readJson<SwitchMarker | null>(markerPath(journal), null)
   if (pending !== null) await deps.lock.withLock(() => finish(deps, journal, pending))
   const account = deps.account
-  if (account === undefined) return pending !== null
+  if (account === undefined) return
   const owner = (await journal.state()).account
-  if (owner === account) return pending !== null
+  if (owner === account) return
   if (owner === null) {
-    const verdict = await ownership(deps, journal.dir, (await journal.pending()).items.length > 0)
+    const queued = (await journal.pending()).items.length > 0
+    const verdict = await ownership(deps, journal.dir, queued, !unplaced.has(journal))
     if (verdict === "undecided") {
       const gitDir = dirname(journal.dir)
       const decision = await takeDecision(gitDir, deps.repo.root, account)
       if (decision === null) {
+        unplaced.add(journal)
         await writeUndecided(gitDir, deps.repo.root, account, deps.clock.now())
         throw new OwnershipUndecidedError()
       }
@@ -219,13 +231,13 @@ export async function claimAccount(deps: EngineDeps, journal: SyncJournal): Prom
       if (decision === "use") {
         await deps.lock.withLock(() => useHere(deps, journal, account))
         deps.log?.("sync: as chosen, this device's memory now syncs to this account and is uploaded to it")
-        return true
+        return
       }
     }
     if (verdict !== "undecided") await settleOwnership(dirname(journal.dir))
     if (verdict === "own") {
       await journal.updateState({ account })
-      return pending !== null
+      return
     }
   }
   const unknown = parkedJournal(journal, UNKNOWN_ACCOUNT)
@@ -246,5 +258,4 @@ export async function claimAccount(deps: EngineDeps, journal: SyncJournal): Prom
       ? "sync: local memory from another account was set aside; it is restored when that account signs in here"
       : "sync: this repository synced another account; its memories are parked and this account's are restored",
   )
-  return true
 }

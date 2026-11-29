@@ -72,7 +72,7 @@ function reachable(entries: readonly string[]): Set<string> {
         if (error instanceof Error) continue
         throw error
       }
-      if (target.startsWith(repo) && !target.includes("/node_modules/")) queue.push(target)
+      if (target.startsWith(repo) && !target.split(/[\\/]/).includes("node_modules")) queue.push(target)
     }
   }
   return seen
