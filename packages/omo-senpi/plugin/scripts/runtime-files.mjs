@@ -29,15 +29,23 @@ export const SDK_RUNTIME_FILES = [
     // 795,325 at the merge of dev 99832df216: +1,033 B base-brought, all #15571's Windows SID principal (per input,
     // unminified: process-account.ts +1,312, contract/principal.ts +183, root-principal.ts +87, thread-assembly.ts +6,
     // remote/sessions.ts -18); #15494 adds 0 B to the root; P1c's own inputs and threads.js (277,474) unchanged. Ruling (a).
-    // 633,865 (-161,460 B) with devices.list on the remote client's connection alone (#15576): no root call needs the
-    // cross-device send path at import. A thread call loads threads.js first and cross-device delivery runs only from a
-    // thread call, so the root keeps no components/thread/remote/ module (relay-transport.ts, remote/sessions.ts, the
-    // thread control and contracts they reach) and only the registered codes (remote/codes.ts, thread/errors.ts).
-    // threads.js unchanged at 277,474.
-    // 634,390 with #15216 and #15519 on #15609: #15519's own root bytes are 0 (its relay send path moved out of the root with
-    // #15609); the +525 B over #15609's 633,865 is #15216's code table and contract fields (thread_close's role and
-    // successor, target_retired), the SDK gate owner's ruling (a). Cold import (min of 15, one core): 86.5 ms.
-    ceiling: 634_390,
+    // 795,843 at #15242's freeze on dev 3ad0cc3b03 (P1c merged): +518 B, a NAMED exception (STATIC_SINCE_TRAIN_14):
+    // decode bytes on the static devices.list -> remote send edge (STATIC_SINCE_TRAIN_14, #15190/#15576); removed by the #15576 PR
+    // (per input: thread/gateway/adapter.ts +302, thread/remote/relay-transport.ts +293, remote/sessions.ts +39).
+    // 797,248 at omo train 2026-11-29 train 10 (dev 9b4e570ea4 + #15242 #15559 #15216), measured at the train head:
+    // +14 B #15559 (sync.status / sync.disable: contract/codes.ts +7, root/members.ts +7; ruled by the SDK owner) and
+    // +1,418 B #15216 (retired sessions: code table 716 B + relay transport 966 B, per its PR's table; ruled (a));
+    // combined 27 B under the sum of the two because shared minified identifiers fold.
+    // 797,376 after #15614 (enabled_skills: omo-config-core schema/config.ts + loader/disabled-skills.ts on the root's
+    // config path), measured at dev 83940424ec: +128 B; ruled by the r3 LEAD while the SDK owner was unavailable.
+    // 798,882 at omo train 2026-11-29 train 12 (dev 06f2aaea17 + #15610 #15570 #15596), each input ruled by the SDK owner:
+    // #15610 +63 B (generic runtime-file loader), #15570 +662 B (sync.ownership.list/setAside: call table +345, codes
+    // +149, matrix +168), #15596 +781 B (sync.ownership.use: call table +207, codes +149, matrix +427); measured at the
+    // train head 798,886 (+4 B over the sum: minifier identifier folding across the three inputs).
+    // 636,011 at omo train 2026-11-29 train 13, measured at the train head: #15609 (devices.list reaches only device
+    // listing, not the remote send path; Fixes #15576) takes the remote send path out of the root (-162,875 B incl. the
+    // #15242 STATIC_SINCE_TRAIN_14 exception bytes); #15170 adds 0 B to the root; ratcheted down to the measurement.
+    ceiling: 636_011,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -56,9 +64,15 @@ export const SDK_RUNTIME_FILES = [
     // their sdk-core members (reads.ts children_of, controls.ts handOver/setMetadata); ruling (a).
     // 277,474 at the merge of dev fa4727c923: +25 B dev-brought, senpi-task runners/rpc-host/socket-transport.ts (dev's
     // RPC session attach), reached only through threads.*, so behind the lazy boundary; ruling (a).
-    // 280,761 with the holder's retirement (#15268, #15519) on #15216's 281,364: -603 B, the close body and the holder port
-    // load with the thread client sidecar instead of the thread core.
-    ceiling: 280_761,
+    // 278,004 at #15242's freeze on dev 3ad0cc3b03 (P1c merged): +530 B core, the engine-turn cap a held delivery names
+    // (per input: thread/control/create.ts +515, thread/gateway/result.ts +131), behind the lazy boundary.
+    // 281,894 at omo train 2026-11-29 train 10, measured at the train head: +3,890 B #15216 (retired-session close,
+    // holder port and retirement-here.ts; thread code behind the lazy boundary).
+    // 282,854 at omo train 2026-11-29 train 11, measured at the train head: +960 B #15076 (thread/contracts/parse.ts
+    // unknown-field refusal text for the 11 thread_* declarations; ruled by the SDK owner), behind the lazy boundary.
+    // 283,276 at #15170 on #15609 b65f97dfdf, measured: +422 B, thread/remote/outcome.ts (the lost-answer class and
+    // its refusal text, #15093); relay-transport.ts is in neither SDK file and the root is unchanged. Ruled by the SDK owner.
+    ceiling: 283_276,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },

@@ -75,7 +75,10 @@ const deviceRow = (row: WireDeviceRow): DeviceRow => ({
   caps: { attach: true, machine: false, control: false },
 })
 
-export function createDeviceConnection({ connect = connectDeviceService, ...deps }: DeviceConnectionDeps): DeviceConnection {
+export function createDeviceConnection({
+  connect = connectDeviceService,
+  ...deps
+}: DeviceConnectionDeps): DeviceConnection {
   const timers = deps.timers ?? realTimers
   const stateDir = deps.stateDir ?? deviceServiceStateDir()
   let service: Promise<DeviceService> | undefined

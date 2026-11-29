@@ -3,6 +3,7 @@ import { rowKey } from "@oh-my-opencode/thread-address-core"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { rowStatus } from "./ports"
 import { pairLoopGuardMessage, pairLoopGuardNextAction, threadToolFailure, type ThreadToolFailure } from "../errors"
+import { engineTurnCapOf } from "../gateway/adapter"
 import { hashArgs } from "../gateway/hash-args"
 import { decideDelivery, effectiveLaneOf } from "../gateway/decision"
 import { senderFacts } from "../gateway/envelope"
@@ -15,7 +16,7 @@ import { UNKNOWN_CALLER } from "../tools/ports"
 import type { JsonObject, RemoteCommandOutcome, RemoteSessionRow, RemoteThreadSurface } from "./ports"
 import { replyData } from "./remote-ops"
 import { resolveTypedDevice } from "../address/device"
-import { chainCountLimitFailure, engineNotReady, outcomeFailure } from "./outcome"
+import { chainCountLimitFailure, engineNotReady, LOST_ANSWER, outcomeFailure } from "./outcome"
 import { holderLookup } from "./find-session"
 import { promptDeliveryId } from "./prompt-delivery-id"
 import { reopenParkedRow } from "./reopen-parked"
@@ -97,15 +98,17 @@ function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
 
 const ADMIT_RECORD = "admit_external_message"
 
-// The get_state probe is read-only and runs before any record is sent: one that ends uncertain changed nothing on that
-// device, so it is a transport failure that is safe to retry, never idempotency_uncertain (#12925).
+// The get_state probe is read-only and runs before any record is sent, so this call sends no record when it fails. A
+// probe whose answer was lost (it ended uncertain, or the port refused it with a lost-answer reason) still says the
+// device is losing answers, which proves nothing about what reached it: the send is uncertain and the caller reads the
+// thread before sending again, as for a lost answer to the record itself (#15093, which superseded #12925's retry).
 function probeFailure(outcome: Exclude<RemoteCommandOutcome, { readonly kind: "ok" }>, device: string): Failure {
-  if (outcome.kind !== "uncertain") return outcomeFailure(outcome, device)
+  if (outcome.kind !== "uncertain" && !LOST_ANSWER.has(outcome.reason)) return outcomeFailure(outcome, device)
   return fail(
-    "host_unavailable",
-    `Device ${device} did not answer the state read (${outcome.reason}); nothing was sent there.`,
-    "Retry; nothing needs to be checked first.",
-    { device, reason: outcome.reason },
+    "idempotency_uncertain",
+    `Device ${device} lost its answer to the state read before sending (${escapeForDisplay(outcome.reason)}); this call sent no record, but an earlier send to it may have arrived unconfirmed.`,
+    "Read the thread (tool.thread_read({ thread }) in an eval cell) before sending the message again.",
+    { device, reason: escapeForDisplay(outcome.reason), sent: false },
   )
 }
 
@@ -716,6 +719,15 @@ export function createRelayTransport(
     // A receiver parked on an approval (an open question its human must answer on that device) waits behind that
     // approval (#12886); a paused or held one waits on its holds. `held` is the engine's own word for that: idle under a
     // hold a peer cannot release (a Stop, an interrupted run, a parent's run hold; senpi#7014), kept until it is released.
+    // senpi#7138: `held` with `engineTurnCap` instead of `holds` is kept behind the engine-turn cap, which no hold
+    // release lifts: the wait names the cap.
+    const cap = kind === "held" ? engineTurnCapOf(reply["engineTurnCap"]) : undefined
+    if (cap !== undefined)
+      return ok({
+        kind: "queued",
+        queue_position: pending ?? 1,
+        waiting_on: { kind: "engine_turn_cap", ...cap, device: row.device },
+      })
     if (kind === "held" || (kind === "queued" && afterState?.held === true))
       return ok({ kind: "queued", queue_position: pending ?? 1, waiting_on: { kind: "hold", device: row.device } })
     if (kind === "queued" && afterState?.parkedOnApproval === true)
@@ -771,7 +783,10 @@ export function createRelayTransport(
           kind: "queued",
           queue_position: 1,
           waiting_on: {
-            kind: typeof wait === "string" && WAITS.has(wait) ? (wait as DeliveryWait["kind"]) : "wake",
+            kind:
+              typeof wait === "string" && WAITS.has(wait)
+                ? (wait as Exclude<DeliveryWait["kind"], "engine_turn_cap">)
+                : "wake",
             device,
           },
         },
@@ -782,7 +797,14 @@ export function createRelayTransport(
     const turnId = typeof data["turnId"] === "string" ? data["turnId"] : ""
     if (kind === "started" || kind === "steered") return ok({ kind, turn_id: turnId })
     if (kind === "already_admitted") return ok({ kind: "queued", queue_position: 1 }, true)
-    if (kind === "held") return ok({ kind: "queued", queue_position: 1, waiting_on: { kind: "hold", device } })
+    if (kind === "held") {
+      const cap = engineTurnCapOf(data["engineTurnCap"])
+      return ok({
+        kind: "queued",
+        queue_position: 1,
+        waiting_on: cap === undefined ? { kind: "hold", device } : { kind: "engine_turn_cap", ...cap, device },
+      })
+    }
     return fail(
       "idempotency_uncertain",
       `Device ${device} accepted the message but answered an unknown admission (${String(kind)}).`,

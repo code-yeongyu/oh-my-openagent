@@ -1,5 +1,6 @@
 // The engine side of an ownership decision (#14491): counting the memory files a "use" uploads, writing the notice,
-// and consuming a decision. Kept apart from ownership-decision.ts so the CLI never pulls the working-tree reader.
+// and consuming a decision. Kept apart from ownership-decision.ts so the omo SDK's sync.ownership call, which reads
+// notices and records decisions, never pulls the working-tree reader.
 
 import { join } from "node:path"
 

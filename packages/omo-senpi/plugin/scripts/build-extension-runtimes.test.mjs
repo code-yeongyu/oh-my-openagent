@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, te
 import { existsSync, readFileSync } from "node:fs"
 import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { spawn, spawnSync } from "node:child_process"
+import { spawn } from "node:child_process"
 import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
@@ -268,13 +268,41 @@ describe("the provisioned SDK root runtime's cold import (P1b decision)", () => 
   // runs only from a thread call), so devices.list reaches the remote client's connection alone. This replaces the
   // train-14 record (STATIC_SINCE_TRAIN_14) and the two named exceptions on its devices.list -> remote send edge, which
   // leave the root with it: #15242's gateway adapter decode (518 B) and #15216's relay-transport target_retired refusal
-  // (966 B); measured with this change on P1c 890b7e61a8 merged with each PR's head, 532 B and 907 B leave.
-  test("#given the runtime entry #then no thread remote module and no remote session member is on a static import path", async () => {
+  // (966 B); measured per input at dev 92dd135163, both leave whole: 518 B and 966 B.
+  // The remote barrel reached the send path by three branches; each one is named with the far-end modules it brought, so a
+  // re-added edge fails with its own branch.
+  const REMOTE_BRANCHES = [
+    [
+      "(a) factories/client/sessions -> thread/control, relay-transport",
+      ["packages/omo-senpi/src/components/thread/remote/relay-transport.ts"],
+    ],
+    [
+      "(b) person-surface -> port/sessions-port -> port/device-service -> call-budget/call-deadline",
+      ["packages/omo-senpi/src/components/call-budget/call-deadline.ts"],
+    ],
+    [
+      "(c) relay-availability -> thread/remote/remote-ops -> outcome",
+      [
+        "packages/omo-senpi/src/components/thread/remote/remote-ops.ts",
+        "packages/omo-senpi/src/components/thread/remote/outcome.ts",
+      ],
+    ],
+  ]
+  test("#given the runtime entry #then no branch of the remote graph is on a static import path", async () => {
     const { reached, set } = await staticModuleSet()
+    expect(
+      REMOTE_BRANCHES.flatMap(([branch, modules]) =>
+        modules
+          .filter((path) => reached.includes(path) || set.includes(path))
+          .map((path) => `${branch}: ${path} is on the root's static import path`),
+      ),
+    ).toEqual([])
     const sendPath = (path) =>
-      path.includes("components/thread/remote/") || path.endsWith("components/remote/sessions.ts")
+      path.includes("components/thread/remote/") ||
+      path.includes("components/thread/control/") ||
+      path.includes("components/call-budget/") ||
+      /components\/remote\/(index|sessions|person-surface|relay-availability|port\/[^/]+)\.ts$/.test(path)
     expect(reached.filter(sendPath)).toEqual([])
-    expect(set).not.toContain("packages/omo-senpi/src/components/thread/remote/relay-transport.ts")
     expect(set).toContain("packages/omo-senpi/src/components/remote/device-connection.ts")
   })
 })
@@ -982,7 +1010,26 @@ describe("omo SDK runtime", () => {
 describe("a probe that never exits", () => {
   test("#given a probe that hangs after its first step #when it passes its bound #then it is reported with that step and no child survives", async () => {
     const marker = `probe-bound-${process.pid}-${Date.now()}`
-    const probe = [`console.log("step one ${marker}")`, "setInterval(() => {}, 1000)"].join("\n")
+    // The probe records its own pid before its first step, so the test checks that exact process on every platform
+    // (no pgrep/pkill on Windows).
+    const pidFile = join(await mkdtemp(join(tmpdir(), "omo-probe-bound-")), "pid")
+    perTestRoots.push(dirname(pidFile))
+    const probe = [
+      `import { writeFileSync } from "node:fs"`,
+      `writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))`,
+      `console.log("step one ${marker}")`,
+      "setInterval(() => {}, 1000)",
+    ].join("\n")
+    const alive = (pid) => {
+      try {
+        process.kill(pid, 0)
+        return true
+      } catch (error) {
+        if (error.code === "ESRCH") return false
+        throw error
+      }
+    }
+    let pid
     // Time is the behaviour under test: the probe's own deadline is tiny, and the test waits at most a few times longer, so
     // a probe that is never killed fails here by assertion, not by hanging until an outer timeout.
     let stop
@@ -998,10 +1045,16 @@ describe("a probe that never exits", () => {
         waited,
       ])
       expect(outcome).toBe(`probe exceeded 200 ms at step "step one ${marker}"`)
-      expect(spawnSync("pgrep", ["-f", marker], { encoding: "utf8" }).stdout.trim()).toBe("")
+      if (!existsSync(pidFile))
+        throw new Error(`the probe never recorded its pid in ${pidFile}, so no survivor check ran`)
+      const recorded = readFileSync(pidFile, "utf8").trim()
+      if (!/^[1-9]\d*$/.test(recorded))
+        throw new Error(`the probe recorded no usable pid in ${pidFile}: ${JSON.stringify(recorded)}`)
+      pid = Number(recorded)
+      expect(alive(pid)).toBe(false)
     } finally {
       clearTimeout(stop)
-      spawnSync("pkill", ["-KILL", "-f", marker])
+      if (pid !== undefined && alive(pid)) process.kill(pid, "SIGKILL")
     }
   })
 })

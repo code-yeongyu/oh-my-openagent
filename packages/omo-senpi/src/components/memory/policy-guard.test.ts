@@ -25,7 +25,13 @@ import {
   hasFilesystemPolicySupport,
   registerMemoryFilesystemPolicy,
 } from "./policy-guard"
-import { canonical, policyFixture, registeredPolicy, type PolicyFixture } from "./policy-guard.test-support"
+import {
+  canonical,
+  PolicyCapturingFakeExtensionAPI,
+  policyFixture,
+  registeredPolicy,
+  type PolicyFixture,
+} from "./policy-guard.test-support"
 
 const roots: string[] = []
 
@@ -123,7 +129,7 @@ describe("memory filesystem policy guard", () => {
 
     const result = registerMemoryFilesystemPolicy(setup.pi, () => setup.own, setup.memoryRoot)
 
-    expect(result).toEqual({ status: "registered" })
+    expect(result).toEqual({ status: "registered", entryPruning: false })
     expect(setup.pi.filesystemPolicies).toHaveLength(1)
     const deniedRoots = registeredPolicy(setup).deniedRoots ?? []
     expect(deniedRoots).toContain(canonical(setup.foreignRoot))
@@ -204,7 +210,7 @@ describe("memory filesystem policy guard", () => {
 
     const result = registerMemoryFilesystemPolicy(setup.pi, () => undefined, setup.memoryRoot)
 
-    expect(result).toEqual({ status: "registered" })
+    expect(result).toEqual({ status: "registered", entryPruning: false })
     const policy = registeredPolicy(setup)
     const transientFile = join(setup.memoryRoot, TRANSIENT_DIRNAME, "run-1", "agents", "own", "repo", "notes.md")
     mkdirSync(dirname(transientFile), { recursive: true })
@@ -348,5 +354,61 @@ describe("memory filesystem policy guard", () => {
     expect(runtimeSenpiImports).toEqual([])
     expect(source).not.toContain("require(")
     expect(source).not.toContain("as any")
+  })
+})
+
+class PruningHostFakeExtensionAPI extends PolicyCapturingFakeExtensionAPI {
+  override registerFilesystemPolicy(policy: FilesystemPolicy): { applied: true; entryPruning: true } {
+    super.registerFilesystemPolicy(policy)
+    return { applied: true, entryPruning: true }
+  }
+}
+
+describe("memory filesystem policy walk pruning (#12466)", () => {
+  test("#given a host that answers entryPruning #when the policy registers #then the registration reports it", () => {
+    const setup = policyFixture(roots)
+    const pi = new PruningHostFakeExtensionAPI()
+
+    expect(registerMemoryFilesystemPolicy(pi, () => setup.own, setup.memoryRoot)).toEqual({
+      status: "registered",
+      entryPruning: true,
+    })
+  })
+
+  test("#given a bound identity #when walked entries are asked about #then only other identities are excluded, including one created after registration", () => {
+    const setup = policyFixture(roots)
+    registerMemoryFilesystemPolicy(setup.pi, () => setup.own, setup.memoryRoot)
+    const policy = registeredPolicy(setup)
+    const excludes = (path: string) => policy.excludesEntry?.(path, "grep")
+    const late = buildIdentityPaths(setup.memoryRoot, "late-id")
+    mkdirSync(join(late.repo, "system"), { recursive: true })
+
+    expect(excludes(canonical(setup.foreignFile))).toBe(true)
+    expect(excludes(canonical(late.root))).toBe(true)
+    expect(excludes(canonical(setup.ownRepoFile))).toBe(false)
+    expect(excludes(canonical(setup.agentsRoot))).toBe(false)
+    expect(excludes(canonical(setup.outsideFile))).toBe(false)
+  })
+
+  test("#given a bound identity #when a walk root is asked about #then only roots that can reach another identity prune", () => {
+    const setup = policyFixture(roots)
+    registerMemoryFilesystemPolicy(setup.pi, () => setup.own, setup.memoryRoot)
+    const policy = registeredPolicy(setup)
+    const prunes = (path: string) => policy.prunesBelow?.(path, "grep")
+
+    expect(prunes(canonical(setup.memoryRoot))).toBe(true)
+    expect(prunes(canonical(setup.agentsRoot))).toBe(true)
+    expect(prunes(canonical(setup.foreignRoot))).toBe(true)
+    expect(prunes(canonical(setup.own.identityPaths.root))).toBe(false)
+    expect(prunes(canonical(setup.workspace))).toBe(false)
+  })
+
+  test("#given no bound identity #when entries or roots are asked about #then nothing is pruned, as a host with no policy", () => {
+    const setup = policyFixture(roots)
+    registerMemoryFilesystemPolicy(setup.pi, () => undefined, setup.memoryRoot)
+    const policy = registeredPolicy(setup)
+
+    expect(policy.excludesEntry?.(canonical(setup.foreignFile), "grep")).toBe(false)
+    expect(policy.prunesBelow?.(canonical(setup.memoryRoot), "grep")).toBe(false)
   })
 })
