@@ -36,7 +36,10 @@ export async function captureOwnedFactsState(
  * Its plan is stale (routing and content were read at the old HEAD) but discarding it loses no write, so the caller
  * re-plans instead of failing closed for good (#15417). A path at its post-state or anywhere else keeps the recovery.
  */
-export async function isUnappliedStaleFactsRecovery(repo: GitMemoryRepo, recovery: FactsApplyRecovery): Promise<boolean> {
+export async function isUnappliedStaleFactsRecovery(
+  repo: GitMemoryRepo,
+  recovery: FactsApplyRecovery,
+): Promise<boolean> {
   if ((await repo.head()) === recovery.headBeforeApply) return false
   const current = await repo.pathState.captureAll(recovery.paths.map((entry) => entry.path))
   return recovery.paths.every((entry) => {

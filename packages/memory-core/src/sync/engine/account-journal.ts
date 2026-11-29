@@ -177,7 +177,9 @@ async function switchAccount(deps: EngineDeps, journal: SyncJournal, from: strin
   for (const stale of [parkedJournal(journal, from), parkedTree(journal, from)])
     if (existsSync(stale)) {
       await rename(stale, `${stale}${suffix}`)
-      deps.log?.(`sync: an older parked copy of this account's memory is kept, not restored, at ${basename(stale)}${suffix}`)
+      deps.log?.(
+        `sync: an older parked copy of this account's memory is kept, not restored, at ${basename(stale)}${suffix}`,
+      )
     }
   const files = [...(await itemPathsOnDisk(deps.repo.root)).byKey.values()]
     .filter((path): path is string => path !== null)
