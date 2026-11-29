@@ -6,6 +6,7 @@ import {
   removeWorldStateDirs,
   verified,
 } from "../../memory-core/src/sync/recovery/testing/world.test-support"
+import { loadWriteHold } from "../../memory-core/src/sync/recovery/write-hold"
 import { OFFLINE, words, ENROLLED, typing, consentService, runRecover } from "./sync-cli-recover.test-support"
 
 afterAll(removeWorldStateDirs)
@@ -55,6 +56,23 @@ test("#given a device that already syncs this account #when omo sync recover run
     (record) => record.body.kind === "recovery-join",
   )
   expect(joined).toBe(false)
+})
+
+test("#given a device that joined read-only #when omo sync recover runs again on it #then it finishes the rotation, releases the hold and turns both switches on (#15423)", async () => {
+  const service = consentService()
+  const held = await runRecover(
+    { terminal: typing([ENROLLED.join(" ")]).open },
+    { chain: { appendKeys: async () => ({ ok: false, reason: "refused" }) }, pairing: service.pairing },
+  )
+  expect(await loadWriteHold(held.pinDir, held.world.account)).toMatchObject({ held: true })
+  const again = await runRecover(
+    { terminal: typing([ENROLLED.join(" ")]).open },
+    { again: { world: held.world, device: held.device }, pinDir: held.pinDir, pairing: service.pairing },
+  )
+  expect([again.exit, again.err]).toEqual([0, []])
+  expect(again.out).toContain("Your memory is recovered on this device and memory sync is on.")
+  expect(service.state).toEqual({ account: true, device: true })
+  expect(await loadWriteHold(held.pinDir, held.world.account)).toEqual({ held: false })
 })
 
 test("#given a phrase that does not match #when omo sync recover refuses #then neither switch was touched", async () => {
