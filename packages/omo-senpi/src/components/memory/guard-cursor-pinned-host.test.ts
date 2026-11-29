@@ -7,6 +7,7 @@ import { buildIdentityPaths } from "@oh-my-opencode/memory-core"
 
 import {
   createAgentSession,
+  createAgentSessionRuntime,
   DefaultResourceLoader,
   ModelRegistry,
   ModelRuntime,
@@ -84,7 +85,8 @@ async function cursorGrepFrame(options: { readonly lateIdentityDuringWalk: boole
   // The provider streams the turn and, mid-stream, asks the exec handlers the session's agent hands it for a grep:
   // the Cursor provider's road into the pinned senpi's exec bridge, reached through the public session only.
   const frames: unknown[] = []
-  const registry = new ModelRegistry(ModelRuntime.createSync({ modelsPath: null }))
+  const modelRuntime = ModelRuntime.createSync({ modelsPath: null })
+  const registry = new ModelRegistry(modelRuntime)
   Reflect.apply(registry.registerProvider, registry, [
     PROVIDER,
     {
@@ -119,18 +121,42 @@ async function cursorGrepFrame(options: { readonly lateIdentityDuringWalk: boole
       },
     },
   ])
-  const { session } = await createAgentSession({
-    cwd,
-    agentDir,
-    settingsManager,
-    modelRegistry: registry,
-    model: registry.find(PROVIDER, PROVIDER),
-    thinkingLevel: "off",
-    resourceLoader: loader,
-    sessionManager: SessionManager.inMemory(cwd),
-    autoTitleSessions: false,
-  })
-  await session.bindExtensions({})
+  // Through the runtime, so teardown is the host's: its dispose emits session_shutdown, which clears what the session's
+  // builtin extensions armed during the turn (a bare session.dispose() leaves their timers to fire on a stale ctx later
+  // in the same test process).
+  const runtime = await createAgentSessionRuntime(
+    async (runtimeOptions) => {
+      const created = await createAgentSession({
+        cwd,
+        agentDir,
+        settingsManager,
+        modelRegistry: registry,
+        model: registry.find(PROVIDER, PROVIDER),
+        thinkingLevel: "off",
+        resourceLoader: loader,
+        sessionManager: runtimeOptions.sessionManager,
+        sessionStartEvent: runtimeOptions.sessionStartEvent,
+        autoTitleSessions: false,
+      })
+      await created.session.bindExtensions({})
+      return {
+        ...created,
+        diagnostics: [],
+        services: {
+          cwd,
+          agentDir,
+          authStorage: registry.authStorage,
+          modelRegistry: registry,
+          modelRuntime,
+          settingsManager,
+          resourceLoader: loader,
+          diagnostics: [],
+        },
+      }
+    },
+    { cwd, agentDir, sessionManager: SessionManager.inMemory(cwd) },
+  )
+  const { session } = runtime
   const grep = session.getRegisteredTool("grep")
   if (grep === undefined) throw new Error("no grep tool")
   const realExecute = grep.execute.bind(grep)
@@ -147,7 +173,7 @@ async function cursorGrepFrame(options: { readonly lateIdentityDuringWalk: boole
     await session.prompt("grep the memory root")
     return frames[0]
   } finally {
-    session.dispose()
+    await runtime.dispose()
   }
 }
 
