@@ -1,1 +1,1 @@
-export { parseVariantFromModelID, parseModelString } from "@oh-my-opencode/model-core"
+export { parseModelString } from "@oh-my-opencode/model-core"

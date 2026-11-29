@@ -1,5 +1,1 @@
-export {
-  toHashlineContent,
-  generateUnifiedDiff,
-  countLineDiffs,
-} from "@oh-my-opencode/hashline-core"
+export { generateUnifiedDiff, countLineDiffs } from "@oh-my-opencode/hashline-core"

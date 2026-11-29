@@ -164,12 +164,33 @@ function normalizeSenpiLauncher(executable: string, runtime: RpcSpawnRuntime): S
     return { command: executable, prefixArgs: [] }
   }
   const shimDir = dirname(executable)
-  const cliCandidates = [
-    join(shimDir, "node_modules", "@code-yeongyu", "senpi", "dist", "cli.js"),
-    join(shimDir, "..", "@code-yeongyu", "senpi", "dist", "cli.js"),
-  ]
-  const cliPath = cliCandidates.find((candidate) => existsSync(candidate))
-  return cliPath === undefined ? null : { command: runtime.execPath, prefixArgs: [cliPath] }
+  const packageRoot = [
+    join(shimDir, "node_modules", "@code-yeongyu", "senpi"),
+    join(shimDir, "..", "@code-yeongyu", "senpi"),
+  ].find((candidate) => existsSync(join(candidate, "package.json")))
+  if (packageRoot === undefined) return null
+  const cliPath = declaredSenpiCli(packageRoot)
+  return { command: runtime.execPath, prefixArgs: [cliPath] }
+}
+
+/**
+ * The CLI an npm shim's senpi package declares as its `senpi` bin (`dist/bundle/cli.js` once the package ships only its
+ * bundle). The shim names this package, so a declared entry that is missing is an error, never a reason to launch some
+ * other engine.
+ */
+export function declaredSenpiCli(packageRoot: string): string {
+  const manifest = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8")) as { bin?: unknown }
+  const bin = manifest.bin
+  const relative =
+    typeof bin === "string" ? bin : isRecord(bin) && typeof bin["senpi"] === "string" ? bin["senpi"] : undefined
+  if (relative === undefined) throw new Error(`senpi package at ${packageRoot} declares no senpi bin`)
+  const cliPath = join(packageRoot, relative)
+  if (!existsSync(cliPath)) throw new Error(`senpi package at ${packageRoot} declares ${cliPath}, which is missing`)
+  return cliPath
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
 /**

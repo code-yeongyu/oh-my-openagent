@@ -44,7 +44,7 @@ export function createOnboardingHarness(
   const ctx = {
     hasUI: true,
     mode,
-    sessionManager: { getSessionId: () => sessionId, getBranch: () => branch },
+    sessionManager: { getSessionId: () => sessionId, getBranch: async () => branch },
     ui: {
       setWidget(key: string, lines: string[] | undefined) {
         if (lines) widgets.set(key, lines)
