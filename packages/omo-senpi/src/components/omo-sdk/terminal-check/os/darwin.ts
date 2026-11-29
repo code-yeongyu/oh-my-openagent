@@ -5,12 +5,26 @@ import type { ControllingTerminal, ExecutableIdentity, ProcessNode, TerminalPort
 // a name or path. Anything that cannot be read is answered as unreadable, so the check refuses (default deny). The
 // struct offsets follow <sys/proc_info.h>; the real-port test on a macOS host proves them.
 
-export type DarwinSignature = { readonly team_id: string; readonly bundle_id: string; readonly verified: boolean }
+export type DarwinSignature = {
+  readonly team_id: string | null
+  readonly bundle_id: string
+  readonly verified: boolean
+  /** The live process satisfies the code requirement `anchor apple` (an Apple platform binary, which has no team). */
+  readonly apple_anchored: boolean
+}
+
+/** The reserved team of Apple platform code; only an `anchor apple` check on the live process ever yields it. */
+const APPLE_PLATFORM_TEAM = "apple"
 
 /** The native calls the ports need, one method each, so the decoders above them are testable byte for byte. */
 export interface DarwinNative {
   readonly pid: number
+  /** struct proc_bsdinfo: refused for processes of another user, so only the caller's own is read. */
   bsdInfo(pid: number): Uint8Array | null
+  /** struct proc_bsdshortinfo: readable for every process, root's included. */
+  shortInfo(pid: number): Uint8Array | null
+  /** The process's start time from the kernel's process table, for any process. */
+  startTime(pid: number): string | null
   sessionId(pid: number): number | null
   descriptorDevice(fd: number): number | null
   listPids(): readonly number[] | null
@@ -23,6 +37,7 @@ const NODEV = 0xffffffff
 const TTYS_MAJOR = 16
 const PTC_MAJOR = 15
 const BSDINFO_SIZE = 136
+const SHORTINFO_SIZE = 64
 const VNODE_PATH_INFO_SIZE = 1200
 const RDEV_OFFSET = 24 + 116
 const PATH_OFFSET = 24 + 152
@@ -37,14 +52,11 @@ type BsdInfo = {
   readonly pgid: number
   readonly tdev: number
   readonly tpgid: number
-  readonly started: string
 }
 
 function decodeBsdInfo(buffer: Uint8Array | null): BsdInfo | null {
   if (buffer === null || buffer.byteLength < BSDINFO_SIZE) return null
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
-  const seconds = view.getBigUint64(120, true)
-  const micros = view.getBigUint64(128, true)
   return {
     ppid: view.getUint32(16, true),
     uid: view.getUint32(20, true),
@@ -52,8 +64,13 @@ function decodeBsdInfo(buffer: Uint8Array | null): BsdInfo | null {
     pgid: view.getUint32(100, true),
     tdev: view.getUint32(108, true),
     tpgid: view.getUint32(112, true),
-    started: `darwin-start:${seconds}.${micros}`,
   }
+}
+
+function decodeShortInfo(buffer: Uint8Array | null) {
+  if (buffer === null || buffer.byteLength < SHORTINFO_SIZE) return null
+  const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+  return { ppid: view.getUint32(4, true), uid: view.getUint32(36, true), ruid: view.getUint32(44, true) }
 }
 
 function decodeVnodePathInfo(buffer: Uint8Array | null): { readonly rdev: number; readonly path: string } | null {
@@ -74,13 +91,21 @@ export function darwinTerminalPorts(
 ): TerminalPorts {
   const identity = (pid: number): ExecutableIdentity | null => {
     const signature = native.signature(pid)
-    return signature === null ? null : { kind: "darwin_signature", ...signature }
+    if (signature === null) return null
+    const { bundle_id, verified } = signature
+    // The security owner's ruling on #15597: the apple team comes only from a verified `anchor apple` check, and a
+    // signing team that calls itself "apple", or code with no team at all, has no identity.
+    if (signature.apple_anchored)
+      return verified ? { kind: "darwin_signature", team_id: APPLE_PLATFORM_TEAM, bundle_id, verified } : null
+    if (signature.team_id === null || signature.team_id === APPLE_PLATFORM_TEAM) return null
+    return { kind: "darwin_signature", team_id: signature.team_id, bundle_id, verified }
   }
   const node = (pid: number): ProcessNode | null => {
-    const info = decodeBsdInfo(native.bsdInfo(pid))
-    return info === null
+    const info = decodeShortInfo(native.shortInfo(pid))
+    const started = native.startTime(pid)
+    return info === null || started === null
       ? null
-      : { pid, started_at: info.started, executable: identity(pid), root: info.uid === 0 && info.ruid === 0 }
+      : { pid, started_at: started, executable: identity(pid), root: info.uid === 0 && info.ruid === 0 }
   }
   const own = decodeBsdInfo(native.bsdInfo(native.pid))
   const ownTerminal = () => {
@@ -113,7 +138,7 @@ export function darwinTerminalPorts(
     walk: async () => {
       const nodes: ProcessNode[] = []
       for (let pid = native.pid; pid > 0;) {
-        const info = decodeBsdInfo(native.bsdInfo(pid))
+        const info = decodeShortInfo(native.shortInfo(pid))
         const current = node(pid)
         if (info === null || current === null) return "unreadable"
         nodes.push(current)

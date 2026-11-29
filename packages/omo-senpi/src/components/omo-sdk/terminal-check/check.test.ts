@@ -217,11 +217,35 @@ describe("the terminal check refuses, one row per 5.2 step", () => {
     })
   })
 
-  test("#given the shipped list, which names no emulator yet #then an emulator is refused as unlisted (default deny)", async () => {
-    expect(await classify({}, TERMINAL_HOSTS)).toMatchObject({
+  test("#given the shipped list, which names no Linux host yet #then a Linux pty is platform_unsupported, not unlisted", async () => {
+    expect(await classify({}, TERMINAL_HOSTS)).toEqual({
+      admitted: false,
+      code: "terminal_not_admitted",
+      step: 3,
+      reason: "platform_unsupported",
+    })
+  })
+
+  test("#given macOS and no macOS host listed #then an unknown terminal is platform_unsupported", async () => {
+    expect(
+      await classify(
+        { identityPlatform: "darwin", ...holding(signed("TEAMOTHER1", "com.example.other")) },
+        { ...HOSTS, admitted: HOSTS.admitted.filter((rule) => rule.kind !== "darwin_signature") },
+      ),
+    ).toMatchObject({ admitted: false, step: 3, reason: "platform_unsupported" })
+  })
+
+  test("#given macOS with one signed-off host #then an unknown terminal is refused as unlisted", async () => {
+    expect(
+      await classify({ identityPlatform: "darwin", ...holding(signed("TEAMOTHER1", "com.example.other")) }),
+    ).toMatchObject({ admitted: false, step: 3, reason: "holder_unlisted", holder_class: "unlisted" })
+  })
+
+  test("#given no host listed for the platform and one of our own panes holds the terminal #then it is still refused as product_pane", async () => {
+    expect(await classify(holding(PANE), { ...HOSTS, admitted: [] })).toMatchObject({
       admitted: false,
       reason: "holder_unlisted",
-      holder_class: "unlisted",
+      holder_class: "product_pane",
     })
   })
 
@@ -333,6 +357,44 @@ describe("step 2's walk ends at the first root-owned ancestor (the security owne
       admitted: false,
       reason: "holder_unlisted",
       holder_class: "unlisted",
+    })
+  })
+})
+
+describe("the shipped macOS hosts (the security owner's sign-off on #15597)", () => {
+  const darwinHolder = (identity: ReturnType<typeof signed>) =>
+    classify({ identityPlatform: "darwin", ...holding(identity) }, TERMINAL_HOSTS)
+
+  test("#given Terminal.app under the reserved apple identity #then it is admitted", async () => {
+    expect(await darwinHolder(signed("apple", "com.apple.Terminal"))).toMatchObject({ admitted: true })
+  })
+
+  test("#given Ghostty signed by its recorded team #then it is admitted", async () => {
+    const ghostty = TERMINAL_HOSTS.admitted.find(
+      (rule) => rule.kind === "darwin_signature" && rule.bundle_id === "com.mitchellh.ghostty",
+    )
+    if (ghostty === undefined || ghostty.kind !== "darwin_signature") throw new Error("no Ghostty entry")
+    expect(await darwinHolder(signed(ghostty.team_id, ghostty.bundle_id))).toMatchObject({ admitted: true })
+  })
+
+  test("#given a non-Apple binary that calls itself com.apple.Terminal #then it is refused as unlisted", async () => {
+    expect(await darwinHolder(signed("TEAMOTHER1", "com.apple.Terminal"))).toMatchObject({
+      admitted: false,
+      reason: "holder_unlisted",
+    })
+  })
+
+  test("#given Finder, Apple-anchored but not a listed host #then it is refused as unlisted", async () => {
+    expect(await darwinHolder(signed("apple", "com.apple.finder"))).toMatchObject({
+      admitted: false,
+      reason: "holder_unlisted",
+    })
+  })
+
+  test("#given Ghostty's bundle id under another team #then it is refused as unlisted", async () => {
+    expect(await darwinHolder(signed("TEAMOTHER1", "com.mitchellh.ghostty"))).toMatchObject({
+      admitted: false,
+      reason: "holder_unlisted",
     })
   })
 })

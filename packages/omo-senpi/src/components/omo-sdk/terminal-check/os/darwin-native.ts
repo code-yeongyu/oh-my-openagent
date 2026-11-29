@@ -4,6 +4,10 @@ import type { DarwinNative } from "./darwin"
 
 // Request sizes from <sys/proc_info.h>: struct proc_bsdinfo and struct vnode_fdinfowithpath.
 const BSDINFO_SIZE = 136
+const SHORTINFO_SIZE = 64
+const PROC_PIDT_SHORTBSDINFO = 13
+// struct kinfo_proc from sysctl({CTL_KERN, KERN_PROC, KERN_PROC_PID, pid}); p_starttime is its first field.
+const KINFO_PROC_SIZE = 648
 const VNODE_PATH_INFO_SIZE = 1200
 const PROC_PIDTBSDINFO = 3
 const PROC_PIDLISTFDS = 1
@@ -21,6 +25,11 @@ export async function darwinNative(): Promise<DarwinNative> {
     proc_pidfdinfo: { args: [FFIType.i32, FFIType.i32, FFIType.i32, FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
     proc_listallpids: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
     getsid: { args: [FFIType.i32], returns: FFIType.i32 },
+    dlsym: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.u64 },
+    sysctl: {
+      args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.ptr, FFIType.u64, FFIType.u64],
+      returns: FFIType.i32,
+    },
   })
   const cf = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", {
     CFStringCreateWithCString: { args: [FFIType.u64, FFIType.ptr, FFIType.u32], returns: FFIType.u64 },
@@ -40,10 +49,22 @@ export async function darwinNative(): Promise<DarwinNative> {
     },
     SecCodeCheckValidity: { args: [FFIType.u64, FFIType.u32, FFIType.u64], returns: FFIType.i32 },
     SecCodeCopySigningInformation: { args: [FFIType.u64, FFIType.u32, FFIType.ptr], returns: FFIType.i32 },
+    SecRequirementCreateWithString: { args: [FFIType.u64, FFIType.u32, FFIType.ptr], returns: FFIType.i32 },
   })
   const cString = (text: string) => new TextEncoder().encode(`${text}\0`)
   const cfString = (text: string) => BigInt(cf.symbols.CFStringCreateWithCString(0n, ptr(cString(text)), UTF8))
+  // The CF-type callbacks make the dictionary compare keys with CFEqual, so Security finds its own kSecGuestAttributePid.
+  const RTLD_DEFAULT = 0xfffffffffffffffen
+  const keyCallbacks = BigInt(libSystem.symbols.dlsym(RTLD_DEFAULT, ptr(cString("kCFTypeDictionaryKeyCallBacks"))))
+  const valueCallbacks = BigInt(libSystem.symbols.dlsym(RTLD_DEFAULT, ptr(cString("kCFTypeDictionaryValueCallBacks"))))
   const keys = { pid: cfString("pid"), team: cfString("teamid"), identifier: cfString("identifier") }
+  const appleAnchor = (() => {
+    const text = cfString("anchor apple")
+    const out = new BigUint64Array(1)
+    const created = sec.symbols.SecRequirementCreateWithString(text, 0, ptr(out))
+    cf.symbols.CFRelease(text)
+    return created === 0 ? (out[0] ?? 0n) : 0n
+  })()
   const readString = (value: bigint): string | null => {
     if (value === 0n) return null
     const buffer = new Uint8Array(512)
@@ -58,6 +79,19 @@ export async function darwinNative(): Promise<DarwinNative> {
   return {
     pid: process.pid,
     bsdInfo: (pid) => pidInfo(pid, PROC_PIDTBSDINFO, BSDINFO_SIZE),
+    shortInfo: (pid) => pidInfo(pid, PROC_PIDT_SHORTBSDINFO, SHORTINFO_SIZE),
+    startTime: (pid) => {
+      const mib = new Int32Array([1, 14, 1, pid])
+      const buffer = new Uint8Array(KINFO_PROC_SIZE)
+      const length = new BigUint64Array([BigInt(KINFO_PROC_SIZE)])
+      if (
+        libSystem.symbols.sysctl(ptr(mib), 4, ptr(buffer), ptr(length), 0n, 0n) !== 0 ||
+        length[0] !== BigInt(KINFO_PROC_SIZE)
+      )
+        return null
+      const view = new DataView(buffer.buffer)
+      return `darwin-start:${view.getBigInt64(0, true)}.${view.getInt32(8, true)}`
+    },
     sessionId: (pid) => {
       const sid = libSystem.symbols.getsid(pid)
       return sid < 0 ? null : sid
@@ -100,8 +134,8 @@ export async function darwinNative(): Promise<DarwinNative> {
           ptr(new BigUint64Array([keys.pid])),
           ptr(new BigUint64Array([number])),
           1,
-          0n,
-          0n,
+          keyCallbacks,
+          valueCallbacks,
         ),
       )
       const codeOut = new BigUint64Array(1)
@@ -115,8 +149,9 @@ export async function darwinNative(): Promise<DarwinNative> {
         const info = infoOut[0] ?? 0n
         const team = readString(BigInt(cf.symbols.CFDictionaryGetValue(info, keys.team)))
         const bundle = readString(BigInt(cf.symbols.CFDictionaryGetValue(info, keys.identifier)))
-        // An ad-hoc or unsigned binary has no team: it is no identity at all, never a verified one.
-        return team === null || bundle === null ? null : { team_id: team, bundle_id: bundle, verified }
+        if (bundle === null) return null
+        const appleAnchored = appleAnchor !== 0n && sec.symbols.SecCodeCheckValidity(code, 0, appleAnchor) === 0
+        return { team_id: team, bundle_id: bundle, verified, apple_anchored: appleAnchored }
       } finally {
         for (const owned of [infoOut[0], codeOut[0], attributes, number])
           if (owned !== undefined && owned !== 0n) cf.symbols.CFRelease(owned)

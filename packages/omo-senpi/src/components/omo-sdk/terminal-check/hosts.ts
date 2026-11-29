@@ -21,8 +21,12 @@ export type TerminalHosts = {
 
 const linux = (path: string): IdentityRule => ({ kind: "linux_file", path })
 
+const darwin = (team_id: string, bundle_id: string): IdentityRule => ({ kind: "darwin_signature", team_id, bundle_id })
+
 export const TERMINAL_HOSTS: TerminalHosts = {
-  admitted: [],
+  // Signed off by the security owner on #15597, from readings of real installs. "apple" is the reserved team of
+  // Apple platform code (os/darwin.ts gives it only after an `anchor apple` check on the live process).
+  admitted: [darwin("apple", "com.apple.Terminal"), darwin("24VZTF6M5V", "com.mitchellh.ghostty")],
   productPanes: [],
   agentHarnesses: [],
   refusedClasses: [

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
+import type { ExecutableIdentity } from "../ports"
 import { darwinTerminalPorts, type DarwinNative, type DarwinSignature } from "./darwin"
 
 // The macOS ports over a fake native layer that answers the raw libproc structs, laid out as <sys/proc_info.h> declares
@@ -40,6 +41,17 @@ function bsdInfo(pid: number, process: FakeProcess): Uint8Array {
   return buffer
 }
 
+function shortInfo(pid: number, process: FakeProcess): Uint8Array {
+  const buffer = new Uint8Array(64)
+  const view = new DataView(buffer.buffer)
+  view.setUint32(0, pid, true)
+  view.setUint32(4, process.ppid, true)
+  view.setUint32(8, process.pgid ?? pid, true)
+  view.setUint32(36, process.uid ?? 501, true)
+  view.setUint32(44, process.ruid ?? process.uid ?? 501, true)
+  return buffer
+}
+
 function vnodePathInfo(rdev: number, path: string): Uint8Array {
   const buffer = new Uint8Array(1200)
   const view = new DataView(buffer.buffer)
@@ -48,8 +60,17 @@ function vnodePathInfo(rdev: number, path: string): Uint8Array {
   return buffer
 }
 
-const TERMINAL = { team_id: "TEAMFAKE01", bundle_id: "com.example.term", verified: true }
-const SHELL_SIG = { team_id: "APPLE00001", bundle_id: "com.apple.zsh", verified: true }
+const TERMINAL = { team_id: "TEAMFAKE01", bundle_id: "com.example.term", verified: true, apple_anchored: false }
+const SHELL_SIG = { team_id: null, bundle_id: "com.apple.zsh", verified: true, apple_anchored: true }
+const identityOf = (signature: DarwinSignature): ExecutableIdentity =>
+  signature.apple_anchored
+    ? { kind: "darwin_signature", team_id: "apple", bundle_id: signature.bundle_id, verified: true }
+    : {
+        kind: "darwin_signature",
+        team_id: signature.team_id ?? "",
+        bundle_id: signature.bundle_id,
+        verified: signature.verified,
+      }
 
 function world(
   processes: Record<number, FakeProcess>,
@@ -58,9 +79,18 @@ function world(
   const caller = processes[4242]
   const native: DarwinNative = {
     pid: 4242,
+    // As on a real Mac, the full BSD info of another user's process (launchd, uid 0) is refused; the short one is not.
     bsdInfo: (pid) => {
       const process = processes[pid]
-      return process === undefined ? null : bsdInfo(pid, process)
+      return process === undefined || (process.uid ?? 501) !== 501 ? null : bsdInfo(pid, process)
+    },
+    shortInfo: (pid) => {
+      const process = processes[pid]
+      return process === undefined ? null : shortInfo(pid, process)
+    },
+    startTime: (pid) => {
+      const process = processes[pid]
+      return process === undefined ? null : `darwin-start:${process.start ?? 1_700_000_000 + pid}.0`
     },
     sessionId: (pid) => (processes[pid] === undefined ? null : 4100),
     descriptorDevice: (fd) => (options.stdio ?? [caller?.tdev ?? null, caller?.tdev ?? null])[fd] ?? null,
@@ -113,7 +143,7 @@ describe("the macOS terminal ports", () => {
       leader: {
         pid: 4100,
         started_at: "darwin-start:1700004100.0",
-        executable: { kind: "darwin_signature", ...SHELL_SIG },
+        executable: identityOf(SHELL_SIG),
         root: false,
       },
     })
@@ -136,7 +166,7 @@ describe("the macOS terminal ports", () => {
     expect(walk).toEqual([
       expect.objectContaining({ pid: 4242, root: false }),
       expect.objectContaining({ pid: 4100 }),
-      expect.objectContaining({ pid: 3000, executable: { kind: "darwin_signature", ...TERMINAL } }),
+      expect.objectContaining({ pid: 3000, executable: identityOf(TERMINAL) }),
       { pid: 1, started_at: "darwin-start:1700000001.0", executable: null, root: true },
     ])
   })
@@ -160,7 +190,8 @@ describe("the macOS terminal ports", () => {
     expect(walk.find((node) => node.pid === 4100)?.executable).toBeNull()
     expect(walk.find((node) => node.pid === 3000)?.executable).toEqual({
       kind: "darwin_signature",
-      ...TERMINAL,
+      team_id: "TEAMFAKE01",
+      bundle_id: "com.example.term",
       verified: false,
     })
   })
@@ -175,7 +206,7 @@ describe("the macOS terminal ports", () => {
       {
         pid: 3000,
         started_at: "darwin-start:1700003000.0",
-        executable: { kind: "darwin_signature", ...TERMINAL },
+        executable: identityOf(TERMINAL),
         root: false,
       },
     ])
@@ -193,6 +224,39 @@ describe("the macOS terminal ports", () => {
     const terminal = await ports.controllingTerminal()
     if (terminal === null) throw new Error("no terminal")
     expect(await ports.holders(terminal)).toBe("unreadable")
+  })
+
+  test("#given Apple-anchored code with no team id #then its identity is the reserved apple team with its bundle id", async () => {
+    const walk = await world(desktop()).walk()
+    if (walk === "unreadable") throw new Error("walk unreadable")
+    expect(walk.find((node) => node.pid === 4100)?.executable).toEqual({
+      kind: "darwin_signature",
+      team_id: "apple",
+      bundle_id: "com.apple.zsh",
+      verified: true,
+    })
+  })
+
+  test("#given a team-signed app whose team field reads 'apple' but which is not Apple-anchored #then it has no identity", async () => {
+    const walk = await world(
+      desktop({
+        3000: {
+          signature: { team_id: "apple", bundle_id: "com.apple.Terminal", verified: true, apple_anchored: false },
+        },
+      }),
+    ).walk()
+    if (walk === "unreadable") throw new Error("walk unreadable")
+    expect(walk.find((node) => node.pid === 3000)?.executable).toBeNull()
+  })
+
+  test("#given Apple-anchored code whose validity check failed #then it is not given the apple team", async () => {
+    const walk = await world(
+      desktop({
+        3000: { signature: { team_id: null, bundle_id: "com.apple.Terminal", verified: false, apple_anchored: true } },
+      }),
+    ).walk()
+    if (walk === "unreadable") throw new Error("walk unreadable")
+    expect(walk.find((node) => node.pid === 3000)?.executable).toBeNull()
   })
 
   test("#given macOS #then no user manager ends the walk: desktop terminals descend from launchd itself", async () => {
