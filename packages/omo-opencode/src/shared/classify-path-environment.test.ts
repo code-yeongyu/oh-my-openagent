@@ -31,5 +31,3 @@ describe("classifyPathEnvironment", () => {
     expect(classifyPathEnvironment("/Users/x/oNeDrIvE/foo")).toBe("onedrive")
   })
 })
-
-describe("describePathClassification", () => {})
