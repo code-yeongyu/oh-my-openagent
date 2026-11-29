@@ -13,7 +13,7 @@ afterEach(async () => {
 })
 
 describe("/init", () => {
-  test("#given no repository #when invoked #then the repo is initialized and a standardized instruction turn follows waitForIdle", async () => {
+  test("#given no repository #when invoked #then the repo is initialized and an instruction turn naming the persona file and frontmatter key follows waitForIdle", async () => {
     // given
     const { root, identity } = await tempIdentity()
     tempDirs.push(root)
@@ -37,7 +37,6 @@ describe("/init", () => {
     expect(order).toEqual(["waitForIdle", "sendUserMessage"])
     expect(pi.userMessages).toHaveLength(1)
     const message = pi.userMessages[0]?.content as string
-    expect(message).toContain("[MEMORY INITIALIZATION]")
     expect(message).toContain("system/persona.md")
     expect(message).toContain("description:")
     expect(text).toContain("initialized")

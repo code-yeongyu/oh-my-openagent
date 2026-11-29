@@ -1,5 +1,9 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import path from "node:path"
+import { ALLOWLIST } from "./no-raw-tls-client-allowlist"
+import { checkShippedTree } from "./no-raw-tls-client-check"
 import {
   type AllowlistEntry,
   type ScanItem,
@@ -12,97 +16,6 @@ import {
   readSourceFile,
   WORKSPACE_ROOT,
 } from "./no-raw-tls-client-scan"
-
-// Reviewed allowlist. Each entry pins one exact call: the repo-relative
-// file, the detected call's normalized text (whitespace collapsed outside
-// string literals, exactly as the failure message prints it), the expected
-// occurrence count, and a one-line reason stating where the host comes
-// from. A reason is valid only if the host reaches TLS through a URL parse
-// - new URL(...).hostname, or an API such as https.get(urlString) /
-// http2.connect(authority) that parses its argument - or is a literal.
-// Adding or editing an entry is a reviewed act: name the host provenance
-// and reference senpi#3078.
-// Known limits: createRequire through namespace/default module imports or
-// require("node:module") chains; require.apply, require aliases/sequence calls;
-// detached getBuiltinModule aliases/.call; variable Bun keys; globalThis Bun
-// destructuring; variable/const-folded module specifiers; Reflect.get(Bun, "connect").
-// This is a regression guard, not a complete data-flow or evasion detector.
-const ALLOWLIST: AllowlistEntry[] = [
-  {
-    file: "packages/omo-senpi/plugin/runtime/bunshin-ts/sdk.js",
-    call: "t.connect()",
-    count: 1,
-    reason:
-      'no TLS and no remote host: `t` is the SDK\'s relay transport, whose connect() opens the local device service through node:net createConnection({ path: <stateDir>/<socket> }) or, on Windows, { host: "127.0.0.1", port } (vendor/bunshin-ts-relay/index.js:766); the bundle imports no node:tls/https/http2 and has no wss URL (#12258, senpi#3078).',
-  },
-  ...["omo-codex", "omo-senpi"].flatMap((edition) =>
-    ["https", "tls"].map((module) => ({
-      file: `packages/${edition}/plugin/skills/browser/runtime/omowright/index.js`,
-      call: `__require("${module}")`,
-      count: 1,
-      reason:
-        "bundled ws@8.21.3 acquisition: request options and tls.connect(options) derive host/servername from new URL(address).hostname; the connector call remains independently pinned (omowright#40, senpi#3078).",
-    })),
-  ),
-  {
-    file: "packages/omo-native/trust-acquisition.ts",
-    call: 'import { getCACertificates} from "node:tls"',
-    count: 1,
-    reason:
-      'no connection and no host: the launcher trust importer reads getCACertificates("bundled") only to pass Bun\'s compiled-in roots to the Windows trust helper on stdin (#10762, design 4.2); it never calls connect, createConnection, TLSSocket, createSecureContext or checkServerIdentity (senpi#3078).',
-  },
-  {
-    file: "packages/omo-native/trust-stage.ts",
-    call: 'import { getCACertificates} from "node:tls"',
-    count: 1,
-    reason:
-      'no connection and no host: the launcher trust stage reads getCACertificates("extra"), Bun\'s own parse of the native NODE_EXTRA_CA_CERTS, to compare the loaded set at adoption and capture user extras (#10762, design 5.2, 5.9); it never calls connect, createConnection, TLSSocket, createSecureContext or checkServerIdentity (senpi#3078).',
-  },
-  {
-    file: "packages/omo-codex/plugin/scripts/auto-update-release-notes.mjs",
-    call: 'import { get as httpsGet } from "node:https"',
-    count: 1,
-    reason:
-      "this acquisition supplies the single pinned httpsGet(url, ...) call below; https.get parses the literal api.github.com authority before TLS (senpi#3078).",
-  },
-  {
-    file: "packages/omo-codex/plugin/scripts/auto-update-release-notes.mjs",
-    call: 'httpsGet(url, { headers: { Accept: "application/vnd.github+json", "User-Agent": "lazycodex-auto-update", }, }, (response) => { if (response.statusCode !== 200) { response.resume(); resolve(undefined); return; } let body = ""; response.setEncoding("utf8"); response.on("data", (chunk) => { body += chunk; if (body.length > 128_000) request.destroy(); }); response.on("end", () => { try { const parsed = JSON.parse(body); resolve(typeof parsed.body === "string" && parsed.body.trim() ? truncateReleaseNotes(parsed.body) : undefined); } catch (error) { if (error instanceof Error) { resolve(undefined); return; } throw error; } }); })',
-    count: 1,
-    reason:
-      "the only outbound call; the url argument is the api.github.com template prefix built in fetchGithubReleaseNotes (repo and version interpolate into the path, not the host) and https.get URL-parses it before TLS (senpi#3078).",
-  },
-  {
-    file: "packages/omo-codex/plugin/skills/browser/runtime/omowright/index.js",
-    call: "tls.connect(options)",
-    count: 1,
-    reason:
-      "bundled ws@8.21.3 WebSocket client: host and servername come from new URL(address).hostname (ws/lib/websocket.js:703-758,1083-1090); verified on Bun 1.4.2 in omowright#40",
-  },
-  {
-    file: "packages/omo-senpi/plugin/skills/browser/runtime/omowright/index.js",
-    call: "tls.connect(options)",
-    count: 1,
-    reason:
-      "bundled ws@8.21.3 WebSocket client: host and servername come from new URL(address).hostname (ws/lib/websocket.js:703-758,1083-1090); verified on Bun 1.4.2 in omowright#40",
-  },
-]
-
-const OFFENDER_GUIDANCE = [
-  "Shipped source must not gain raw TLS/HTTPS client calls.",
-  "Bun before 1.4.3 carries CVE-2026-48618 (senpi#3078), and users may still run it:",
-  "its TLS hostname check accepts look-alike-dot hosts. We are safe only because every shipped",
-  "outbound TLS path reaches its host through a URL parse - new URL() normalizes",
-  "the dots, and APIs like https.get(urlString)/http2.connect(authority) parse",
-  "their argument. If this call's host provably does the same, or is a literal,",
-  "add a reviewed entry to ALLOWLIST in",
-  "script/no-raw-tls-client.test.ts:",
-  '    { file: "<path>", call: "<exact normalized call text>", count: <n>, reason: "<host provenance>" },',
-  "Otherwise route the request through fetch(), which parses the URL.",
-].join("\n")
-
-const STALE_GUIDANCE =
-  "Every allowlist entry must match the shipped tree: file scanned, normalized call text found, occurrence count exact, reason present."
 
 describe("no raw TLS client calls in shipped source (CVE-2026-48618, Bun 1.4.2)", () => {
   test("#given raw client samples #when scanned #then sampled client patterns, module forms and bindings are caught with line numbers", () => {
@@ -311,26 +224,53 @@ describe("no raw TLS client calls in shipped source (CVE-2026-48618, Bun 1.4.2)"
     })
   })
 
-  test("#given shipped production source #when scanned #then no raw TLS client call exists outside the reviewed allowlist", () => {
-    const files = collectShippedSourceFiles()
-    expect(files.length).toBeGreaterThan(1000)
-    const scan: ScanItem[] = []
-    for (const file of files) {
-      const content = readSourceFile(path.join(WORKSPACE_ROOT, file))
-      if (content !== null) scan.push({ path: file, content })
-    }
-    // Built-runtime entries are skipped when no build ran: the omowright
-    // runtime is gitignored build output, and CI always builds before
-    // running tests, so absence locally means there is nothing to guard.
-    const effective = ALLOWLIST.filter(
-      (entry) => scan.some((item) => item.path === entry.file) || !isKnownBuiltRuntime(entry.file),
-    )
-    const verdict = evaluateShippedSource(scan, effective)
-    expect(verdict.offenders, OFFENDER_GUIDANCE).toEqual([])
-    expect(verdict.stale, STALE_GUIDANCE).toEqual([])
+  test("#given the reviewed allowlist #then every entry has a reason and names a shipped file or an unbuilt runtime", () => {
+    const shipped = new Set(collectShippedSourceFiles())
     for (const entry of ALLOWLIST) {
       expect(entry.reason.trim().length > 0, "allowlist entry without a reason: " + entry.file).toBe(true)
+      expect(
+        shipped.has(entry.file) || isKnownBuiltRuntime(entry.file),
+        entry.file + ": stale allowlist entry (no longer shipped)",
+      ).toBe(true)
     }
-    // The whole-tree scan takes ~10 s; the preload's 20 s default reaches only the first file of a multi-file run.
-  }, 60_000)
+  })
+
+  describe("the whole-tree check on a small corpus", () => {
+    const corpus = mkdtempSync(path.join(tmpdir(), "tls-check-"))
+    afterAll(() => rmSync(corpus, { recursive: true, force: true }))
+    const write = (file: string, text: string) => {
+      mkdirSync(path.dirname(path.join(corpus, file)), { recursive: true })
+      writeFileSync(path.join(corpus, file), text)
+    }
+    write("a/clean.ts", "export const x = fetch('https://example.com')\n")
+    write("a/pinned.ts", 'import tls from "node:tls"\nexport const s = tls.connect(options)\n')
+    write("b/offender.ts", 'import https from "node:https"\nexport const r = https.request(options)\n')
+    const pinned: AllowlistEntry = { file: "a/pinned.ts", call: "tls.connect(options)", count: 1, reason: "fixture" }
+    const moduleAccess = (file: string): AllowlistEntry => ({
+      file,
+      call: findRawTlsClients(readFileSync(path.join(corpus, file), "utf8"), file)[0]?.text ?? "",
+      count: 1,
+      reason: "fixture",
+    })
+    const files = ["a/clean.ts", "a/pinned.ts", "b/offender.ts"]
+
+    test("#given a corpus #then every listed file is scanned exactly once", () => {
+      const result = checkShippedTree(corpus, files, [])
+      expect([...result.scanned].sort()).toEqual([...files].sort())
+      expect(new Set(result.scanned).size).toBe(files.length)
+    })
+
+    test("#given an unlisted raw client call #then it is an offender, and pinned calls are not", () => {
+      const result = checkShippedTree(corpus, files, [pinned, moduleAccess("a/pinned.ts")])
+      expect(result.offenders.length).toBeGreaterThan(0)
+      expect(result.offenders.every((offender) => offender.startsWith("b/offender.ts:"))).toBe(true)
+    })
+
+    test("#given an allowlist entry whose call is gone #then it is reported stale", () => {
+      const gone: AllowlistEntry = { file: "a/clean.ts", call: "tls.connect(options)", count: 1, reason: "fixture" }
+      expect(checkShippedTree(corpus, files, [gone]).stale).toEqual([
+        "a/clean.ts: expected tls.connect(options) x1, found x0",
+      ])
+    })
+  })
 })
