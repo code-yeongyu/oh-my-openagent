@@ -19,7 +19,7 @@ import { chainCountLimitFailure, engineNotReady, outcomeFailure } from "./outcom
 import { holderView } from "./find-session"
 import { promptDeliveryId } from "./prompt-delivery-id"
 import { reopenParkedRow } from "./reopen-parked"
-import { retiredFailure, type Retirement } from "../retired"
+import { retiredFailure, type Retirement } from "../retired-failure"
 import { outsideCallDeadline } from "../../call-budget/call-deadline"
 import { reconcileRemoteReceipt } from "./receipt"
 
