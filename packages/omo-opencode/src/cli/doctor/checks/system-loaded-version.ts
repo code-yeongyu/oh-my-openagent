@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { createRequire } from "node:module"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { resolveSymlink } from "../../../shared/file-utils"
@@ -35,9 +35,9 @@ export interface LoadedVersionInfo {
 }
 
 function getPlatformDefaultCacheDir(platform: NodeJS.Platform = process.platform): string {
-  if (platform === "darwin") return join(homedir(), "Library", "Caches")
-  if (platform === "win32") return process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local")
-  return join(homedir(), ".cache")
+  if (platform === "darwin") return join(userHomeDir(), "Library", "Caches")
+  if (platform === "win32") return process.env.LOCALAPPDATA ?? join(userHomeDir(), "AppData", "Local")
+  return join(userHomeDir(), ".cache")
 }
 
 function resolveOpenCodeCacheDir(): string {

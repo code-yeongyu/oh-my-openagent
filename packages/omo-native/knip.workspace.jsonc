@@ -81,6 +81,8 @@
       "legacyFlatAgentDir",
       "ensureAgentDir",
       "adoptLegacyFlatState",
+      // userHomeDir (#15529): consumed by bin/lib/legacy-bun-global-migration.js and test/home-dir-twin.test.ts through agent-dir.js; knip does not link the .d.ts twin to those .js callers
+      "userHomeDir",
     ],
     // pre-existing at origin dev 4686e425b5: unused export(s) AGENT_DIR_ENV_NAMES, ADOPTED_STATE_FILES, defaultAgentDir
     "packages/omo-native/bin/lib/agent-dir.js": ["AGENT_DIR_ENV_NAMES", "ADOPTED_STATE_FILES", "defaultAgentDir"],

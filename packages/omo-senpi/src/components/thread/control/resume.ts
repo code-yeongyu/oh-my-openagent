@@ -1,3 +1,4 @@
+import type { Failed } from "../address/refusals"
 import { threadToolFailure } from "../errors"
 import { authenticateRpcHost, withRpcSocket, type RpcObject } from "@oh-my-opencode/senpi-task/rpc-socket-client"
 import { fencedCommand } from "../attachment-fence"
@@ -207,7 +208,7 @@ export async function resumeAddress(
   current: ThreadHostView,
   input: ThreadCreateInput,
   caller: string,
-  locate: () => Promise<DeliveryTarget | { kind: "error"; result: ThreadToolResult }>,
+  locate: () => Promise<DeliveryTarget | Failed>,
   /** The caller's signal and deadline (the omo SDK root's call options); a stop before the resume is written throws ResumeStopped. */
   stop?: AbortSignal,
 ): Promise<ThreadToolResult> {
@@ -234,7 +235,7 @@ export async function resumeAddress(
       ),
     }
   const target = await untilStopped(stop, locate)
-  if (target.kind === "error") return target.result
+  if (target.kind === "error") return target
   const id = target.kind === "local" ? target.thread_id : target.row.durable_id
   if (!id) return denied(input.thread, "identity_mismatch")
   if (id === caller)

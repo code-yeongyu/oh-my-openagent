@@ -45,10 +45,10 @@ export const SDK_RUNTIME_FILES = [
     // 636,011 at omo train 2026-11-29 train 13, measured at the train head: #15609 (devices.list reaches only device
     // listing, not the remote send path; Fixes #15576) takes the remote send path out of the root (-162,875 B incl. the
     // #15242 STATIC_SINCE_TRAIN_14 exception bytes); #15170 adds 0 B to the root; ratcheted down to the measurement.
-    // 636,613 with #15280 (threads.resume, contract row 30): +602 B over dev 855f7d1f93, contract only (the call spec,
-    // its principal-matrix line, answer kind and cancellation entry, the member, root/wait-signal.ts); SDK owner's
-    // approval.
-    ceiling: 636_613,
+    // 636,011 with #14937 on train 13 d79c97fd50: 0 B own (#15609 owns the devices path; #14937 changes no root input).
+    // 635,866 at omo train 2026-11-29 train 14, measured at the train head: #15529 (shared home resolver) -145 B;
+    // #14937, #15649 and #15656 add 0 B to the root.
+    ceiling: 635_866,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -75,9 +75,16 @@ export const SDK_RUNTIME_FILES = [
     // unknown-field refusal text for the 11 thread_* declarations; ruled by the SDK owner), behind the lazy boundary.
     // 283,276 at #15170 on #15609 b65f97dfdf, measured: +422 B, thread/remote/outcome.ts (the lost-answer class and
     // its refusal text, #15093); relay-transport.ts is in neither SDK file and the root is unchanged. Ruled by the SDK owner.
-    // 287,476 with #15280: +4,200 B, the resume core in the lazy file (thread/control/resume.ts and the engine-turn-cap
-    // next_action beside the hold's); SDK owner's approval.
-    ceiling: 287_476,
+    // 287,258 with #14937 on dev 6d077c9b32 (train 10), measured: +5,364 B, all #14937's: sdk-core/send.ts routes through the agent's
+    // shared send operation (thread/sdk-send.ts: one locate with the reply-route reads), reached only through threads.send;
+    // +221 B of it since the dev merge is #15216's retired-thread refusal moving into that shared send (sdk-send.ts
+    // 6,836 -> 7,201 B pre-minify), so threads.send refuses a retired thread as the agent tool does.
+    // 288,640 with #14937 on train 13 d79c97fd50 (283,276 B): +5,364 B own, the shared send operation threads.send takes
+    // (thread/sdk-send.ts 7,201 B pre-minify with the retired-thread refusal), behind the lazy boundary; bun 1.4.4, node 24.22.0.
+    // 288,705 at omo train 2026-11-29 train 14, measured at the train head: #14937's row (+5,364 B: thread/sdk-send.ts
+    // +7,201 new, thread/tools/reply-target.ts +889 new, thread/tools/reply-permission.ts +700 new, offset by
+    // sdk-core/send.ts -750; no newly bundled package; LEAD-accepted) plus +65 B #15529 (shared home resolver, ruled).
+    ceiling: 288_705,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },

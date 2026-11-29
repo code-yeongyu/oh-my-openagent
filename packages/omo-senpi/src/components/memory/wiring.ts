@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import { InFlightReads, MemoryBlockCache } from "@oh-my-opencode/memory-core"
 
@@ -182,7 +182,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
     hostSweep: () =>
       process.env.CI !== undefined || process.env.OMO_SENPI_TASK_RPC_CHILD === "1"
         ? undefined
-        : { settings: resolveMemorySettings(options.loadConfig({ cwd: homedir() }).config.memory) },
+        : { settings: resolveMemorySettings(options.loadConfig({ cwd: userHomeDir() }).config.memory) },
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   })
 

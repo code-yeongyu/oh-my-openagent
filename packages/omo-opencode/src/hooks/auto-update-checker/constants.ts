@@ -1,5 +1,5 @@
 import * as path from "node:path"
-import * as os from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { getOpenCodeCacheDir } from "../../shared/data-path"
 import { getOpenCodeConfigDir } from "../../shared/opencode-config-dir"
 import {
@@ -27,7 +27,7 @@ const VERSION_FILE = path.join(CACHE_ROOT_DIR, "version")
 
 export function getWindowsAppdataDir(): string | null {
   if (process.platform !== "win32") return null
-  return process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming")
+  return process.env.APPDATA ?? path.join(userHomeDir(), "AppData", "Roaming")
 }
 
 export function getUserConfigDir(): string {

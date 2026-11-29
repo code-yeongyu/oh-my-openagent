@@ -14,7 +14,6 @@ import {
   unknownKeys,
 } from "../contracts"
 import { resolveAddress } from "../address"
-import { toThreadAddressEntries } from "../address-book"
 import { createThread } from "../control/create"
 import { handOverThreadOp, setThreadMetadataOp } from "../control/ledger-ops"
 import { locateControl } from "../control/locate"
@@ -24,12 +23,11 @@ import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAI
 import { renameThread } from "../control/rename"
 import { resumeAddress, ResumeStopped } from "../control/resume"
 import { threadToolFailure } from "../errors"
-import { hostView, sendAddressBook } from "../tools/internals"
+import { hostView, sendBookFor } from "../tools/internals"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { waitWithinCallBudget } from "../../call-budget/call-deadline"
 import type { ThreadCoreContext } from "./context"
 import { type Failure, fail, guarded } from "./failures"
-import { bareOf } from "./send"
 
 type Scoped = { readonly all_scope?: boolean }
 
@@ -85,6 +83,7 @@ export function createControls(context: ThreadCoreContext) {
   // Contract row 30: the guarded resume of an interrupted run, addressed as a send is; a remote row is refused.
   async function resume(value: ThreadCreateInput, stop: AbortSignal | undefined): Promise<ThreadToolResult> {
     const current = await hostView(surface, { offline: true })
+    const localFor = sendBookFor(surface, current)
     return resumeAddress(
       controls,
       current,
@@ -92,12 +91,10 @@ export function createControls(context: ThreadCoreContext) {
       principal,
       async () => {
         const address = value.thread ?? ""
-        const found = await resolveAddress(
-          resolveContext(toThreadAddressEntries(sendAddressBook(surface, current, bareOf(address), true))),
-          address,
-          { all_scope: value.all_scope },
-        )
-        if (found.kind === "error") return { kind: "error", result: { kind: "error", error: found } }
+        const found = await resolveAddress({ ...resolveContext(localFor(address)), localFor }, address, {
+          all_scope: value.all_scope,
+        })
+        if (found.kind === "error") return { kind: "error", error: found }
         return found.where.kind === "device"
           ? { kind: "remote", row: found.where.row }
           : { kind: "local", thread_id: found.thread }

@@ -2,7 +2,7 @@ import type { LoadedSkill, SkillMetadata } from "../types"
 import type { SkillDefinition } from "../../../types"
 import type { CommandDefinition } from "@oh-my-opencode/claude-code-compat-core/claude-code-command-loader/types"
 import { dirname, isAbsolute, resolve } from "path"
-import { homedir } from "os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { isWithinProject, parseFrontmatter } from "@oh-my-opencode/utils"
 import { sanitizeModelField } from "@oh-my-opencode/model-core"
 import { log } from "../../../shared"
@@ -19,7 +19,7 @@ function resolveFilePath(from: string, configDir?: string): string {
   }
 
   if (filePath.startsWith("~/")) {
-    return resolve(homedir(), filePath.slice(2))
+    return resolve(userHomeDir(), filePath.slice(2))
   }
 
   if (isAbsolute(filePath)) {
