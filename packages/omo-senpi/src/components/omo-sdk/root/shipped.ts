@@ -1,7 +1,7 @@
 import type { AccountAccess } from "../access"
 import { createAccountApi, type SignInProcess } from "../account"
 import { launcherSignInProcess } from "../account/sign-in-process"
-import { createConfigApi } from "../config"
+import { type ConfigFileSystemPort, createConfigApi } from "../config"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { deviceServiceStateDir, deviceServiceStateDirIn } from "@oh-my-opencode/device-service-core/state-dir"
 import type { CallOptions } from "../contract"
@@ -116,6 +116,7 @@ export function shippedNamespaces(options: {
   readonly home?: string
   readonly signInProcess?: SignInProcess
   readonly deviceServiceStatus?: DeviceServiceStatusPort
+  readonly fileSystem?: ConfigFileSystemPort
   readonly remoteTimers?: DeviceListing["timers"]
   readonly enrollPorts?: Partial<Omit<EnrollPorts, "origin">>
   readonly loadEnrollRuntime?: RuntimeFileLoaders["loadEnrollRuntime"]
@@ -153,7 +154,11 @@ export function shippedNamespaces(options: {
         ...options.enrollPorts,
       }),
   )
-  const config = createConfigApi({ cwd: options.cwd, env: options.env })
+  const config = createConfigApi({
+    cwd: options.cwd,
+    env: options.env,
+    ...(options.fileSystem === undefined ? {} : { fileSystem: options.fileSystem }),
+  })
   return {
     members: {
       "account.whoami": account.whoami,

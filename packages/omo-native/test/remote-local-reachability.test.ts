@@ -73,7 +73,8 @@ const SPAWN_CALL_SITES = [
   "packages/memory-core/src/locks/process-identity.ts: readWin32ImageName(pid; -)",
   "packages/memory-core/src/locks/process-identity.ts: readWin32StartIdentity(pid; -)",
   "packages/omo-native/account-show.ts: packages/omo-opencode/src/cli/service-auth/keystore.ts#createCredentialStore(api; {wait})",
-  'packages/omo-native/bin/lib/process-list.js: node:child_process#spawnSync("ps"; ["-ww", "-axo", "pid=,ppid=,etime=,tty=,args="])',
+  'packages/omo-native/bin/lib/process-list.js: node:child_process#spawnSync("ps"; PS_ARGV)',
+  'packages/omo-native/bin/lib/process-list.js: port.spawn("ps"; PS_ARGV)',
   "packages/omo-opencode/src/cli/service-auth/credential-lock.ts: credentialLockBusy(error; -)",
   "packages/omo-opencode/src/cli/service-auth/credential-lock.ts: packages/memory-core/src/locks/process-identity.ts#getProcessCommandName(holder.ownerPid; -)",
   // omo#13748: `open --prompt` hands the new session its first message through the person client's sessions.open.
