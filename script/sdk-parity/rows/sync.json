@@ -158,6 +158,112 @@
       "modules": []
     },
     {
+      "id": "sync.ownership.list",
+      "kind": "capability",
+      "sdk": "sync.ownership.list",
+      "today": "yes",
+      "slices": [
+        "A2b"
+      ],
+      "input": {
+        "properties": {
+          "repo": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": []
+      },
+      "cli": [
+        {
+          "edition": "native",
+          "via": "launcher",
+          "route": [
+            "sync",
+            "ownership"
+          ],
+          "flags": {},
+          "positionals": {},
+          "values": []
+        }
+      ],
+      "tool": [],
+      "planned": {},
+      "omitted": {
+        "tool": "Tool omitted: read from the SDK in an eval cell"
+      },
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "sync.ownership.list/lists-this-accounts-waiting-memory",
+          "sync.ownership.list/lists-the-named-repository"
+        ],
+        "refusal": [
+          "sync.ownership.list/signed-out",
+          "sync.ownership.list/account-read-refuses-connector",
+          "sync.ownership.list/account-read-refuses-service"
+        ]
+      },
+      "modules": []
+    },
+    {
+      "id": "sync.ownership.setAside",
+      "kind": "capability",
+      "sdk": "sync.ownership.setAside",
+      "today": "yes",
+      "slices": [
+        "A2b"
+      ],
+      "input": {
+        "properties": {
+          "repo": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": []
+      },
+      "cli": [
+        {
+          "edition": "native",
+          "via": "launcher",
+          "route": [
+            "sync",
+            "ownership",
+            "set-aside"
+          ],
+          "flags": {
+            "--repo": "repo"
+          },
+          "positionals": {},
+          "values": []
+        }
+      ],
+      "tool": [],
+      "planned": {},
+      "omitted": {
+        "tool": "Tool omitted: a person's choice about this device's memory"
+      },
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "sync.ownership.setAside/records-the-only-waiting-memory",
+          "sync.ownership.setAside/records-the-named-memory"
+        ],
+        "refusal": [
+          "sync.ownership.setAside/nothing-waits",
+          "sync.ownership.setAside/several-wait-no-repo",
+          "sync.ownership.setAside/another-accounts-memory",
+          "sync.ownership.setAside/signed-out",
+          "sync.ownership.setAside/sync-change-refuses-connector",
+          "sync.ownership.setAside/sync-change-refuses-session",
+          "sync.ownership.setAside/sync-change-refuses-service",
+          "sync.ownership.setAside/outside-the-memory-root"
+        ]
+      },
+      "modules": []
+    },
+    {
       "id": "sync.recover",
       "kind": "capability",
       "sdk": "sync.recover",
@@ -386,6 +492,36 @@
         "none",
         "**no**",
         "Tool omitted: called by the desktop app when it discards its own sealed session",
+        "A2b"
+      ]
+    },
+    {
+      "table": "6.6",
+      "position": 7,
+      "ids": [
+        "sync.ownership.list"
+      ],
+      "cells": [
+        "`sync.ownership.list({ repo? })`: the memories that wait for the signed-in account's choice, each with the files a use would upload",
+        "`omo sync ownership`",
+        "none",
+        "yes",
+        "Tool omitted: read from the SDK in an eval cell",
+        "A2b"
+      ]
+    },
+    {
+      "table": "6.6",
+      "position": 8,
+      "ids": [
+        "sync.ownership.setAside"
+      ],
+      "cells": [
+        "`sync.ownership.setAside({ repo? })`",
+        "`omo sync ownership set-aside [--repo]`",
+        "none",
+        "yes",
+        "Tool omitted: a person's choice about this device's memory",
         "A2b"
       ]
     }

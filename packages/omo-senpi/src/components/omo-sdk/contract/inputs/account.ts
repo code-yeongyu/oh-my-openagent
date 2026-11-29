@@ -53,3 +53,8 @@ export const SyncApprove = Type.Object({
   confirmCode: Type.String({ minLength: 1, description: "The code the person compared on both screens." }),
 })
 export const SyncRetirePin = Type.Object({ account: Id })
+const OwnershipRepo = Type.Optional(
+  Type.String({ minLength: 1, description: "The memory repository; needed only when more than one waits." }),
+)
+export const SyncOwnershipList = Type.Object({ repo: OwnershipRepo })
+export const SyncOwnershipSetAside = Type.Object({ repo: OwnershipRepo })

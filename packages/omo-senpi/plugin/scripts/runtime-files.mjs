@@ -36,7 +36,12 @@ export const SDK_RUNTIME_FILES = [
     // +14 B #15559 (sync.status / sync.disable: contract/codes.ts +7, root/members.ts +7; ruled by the SDK owner) and
     // +1,418 B #15216 (retired sessions: code table 716 B + relay transport 966 B, per its PR's table; ruled (a));
     // combined 27 B under the sum of the two because shared minified identifiers fold.
-    ceiling: 797_248,
+    // 797,910 with #15570 (sync.ownership.list and setAside, part of #15207), measured at its merge with dev c2b74439a1, bun
+    // 1.4.4 and node 24.22.0: +662 B own with every input put back at once; by group, the call table (calls/account.ts,
+    // inputs/account.ts, results/account.ts, call-answers.ts) +345, the codes (account_mismatch) +149, the principal matrix
+    // (account-read and sync-change naming both calls) +168; cancellation.ts and exit/surfaces.ts 0 B; threads.js unchanged.
+    // The SDK gate owner's yes for +669 B.
+    ceiling: 797_910,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },

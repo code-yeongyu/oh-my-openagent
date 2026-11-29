@@ -58,7 +58,7 @@ const OWNERSHIP_UNDECIDED: SyncFailure = {
   reason:
     "This device has memory from before its account's oldest kept sync history, so OmO cannot tell which account it belongs to.",
   action:
-    "Nothing is uploaded and this memory stays on this device. This version of OmO has no command to choose what happens to it yet; a later version adds one.",
+    "Nothing is uploaded: run `omo sync ownership set-aside` to keep it aside on this device. Uploading it to this account arrives in a later OmO version.",
 }
 
 const OFFLINE: SyncFailure = {

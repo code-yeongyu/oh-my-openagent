@@ -7,6 +7,7 @@ const THREAD: SurfaceExits = {
   refused: {
     exit: 1,
     codes: [
+      "account_mismatch",
       "accounts_unreachable",
       "alias_taken",
       "already_signed_in",
@@ -80,6 +81,7 @@ const REMOTE: SurfaceExits = {
   refused: {
     exit: 1,
     codes: [
+      "account_mismatch",
       "accounts_unreachable",
       "alias_taken",
       "already_signed_in",
@@ -172,4 +174,6 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "remote wake": REMOTE,
   "sync status": SYNC,
   "sync disable": SYNC,
+  "sync ownership": SYNC,
+  "sync ownership set-aside": SYNC,
 }
