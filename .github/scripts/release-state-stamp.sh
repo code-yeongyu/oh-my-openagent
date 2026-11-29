@@ -1,0 +1,60 @@
+# shellcheck shell=bash
+# The release stamp's write procedure, shared by publish.yml's prepare-release-state generation steps: the stamp on the
+# release source ("Prepare release state (generation)") and the landing of a pinned stamp on the current base (#15513).
+# Both load it from the DISPATCH commit (git show "$GITHUB_SHA:..."), never from the tree being stamped, so a historical
+# pin cannot change what a stamp writes. Repo-controlled generation runs here: callers keep every credential out of
+# the environment. Inputs: VERSION and OMO_AI_VERSION; run from the repository root.
+
+install_release_dependencies() {
+  bun install --frozen-lockfile --ignore-scripts
+}
+
+# Writes the release versions into every manifest a release stamps, refreshes both lockfiles, rebuilds every committed
+# bundle that embeds a version, and stages exactly those files. The release notes are not written here: only the stamp
+# on the release source assembles them.
+apply_release_stamp() {
+  jq --arg v "$VERSION" '.version = $v' package.json > tmp.json && mv tmp.json package.json
+  jq --arg v "$OMO_AI_VERSION" '.version = $v' packages/omo-native/package.json > tmp.json && mv tmp.json packages/omo-native/package.json
+
+  local platform package_dir
+  for platform in darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64; do
+    package_dir="packages/oh-my-opencode-${platform}"
+    jq --arg v "$VERSION" '.version = $v' "${package_dir}/package.json" > tmp.json
+    mv tmp.json "${package_dir}/package.json"
+  done
+
+  jq --arg v "$VERSION" '.optionalDependencies = (.optionalDependencies | to_entries | map(.value = $v) | from_entries)' package.json > tmp.json && mv tmp.json package.json
+  # The oh-my-openagent wrapper pins its payload exactly, so both move to the release version together.
+  jq --arg v "$VERSION" '.version = $v | .dependencies["oh-my-opencode"] = $v' packages/oh-my-openagent-wrapper/package.json > tmp.json && mv tmp.json packages/oh-my-openagent-wrapper/package.json
+
+  node packages/omo-codex/plugin/scripts/sync-version.mjs
+  jq --arg v "$VERSION" '.version = $v' packages/omo-senpi/package.json > tmp.json && mv tmp.json packages/omo-senpi/package.json
+  node packages/omo-senpi/plugin/scripts/sync-version.mjs
+  node packages/omo-codex/plugin/scripts/sync-hook-status-messages.mjs
+  npm --prefix packages/omo-codex/plugin install --package-lock-only --ignore-scripts --no-audit --fund=false
+  bun install --lockfile-only
+
+  # The version bump restamps OMO_SENPI_PACKAGE_VERSION inside the committed Senpi
+  # bundles; rebuild them so the release commit passes bundle-freshness CI.
+  node packages/omo-senpi/plugin/scripts/build-extension.mjs
+  # The committed Codex installer bundle embeds packages/omo-codex/package.json, and its
+  # freshness marker digests that file; rebuild it too or codex-install-bundle-freshness
+  # rejects the release commit as stale (v5.0.0-beta.83 release-state PR).
+  bun run build:codex-install
+  # The committed service-auth bundle inlines packages/omo-native/package.json's version;
+  # rebuild it too or script/build-service-auth.test.ts rejects the release commit as stale (#12046).
+  bun script/build-service-auth.ts
+  # The committed Remote SDK bundle embeds the same version; rebuild it too or verify-exact-pinned-stamp's
+  # `build-remote-sdk.ts --check` rejects the stamp as stale (v5.1.85 publish run 46141759988).
+  bun script/build-remote-sdk.ts
+
+  git add package.json packages/omo-native/package.json packages/oh-my-opencode-*/package.json packages/oh-my-openagent-wrapper/package.json packages/omo-senpi/package.json packages/omo-senpi/plugin/package.json packages/omo-codex/package.json packages/omo-codex/plugin/package.json packages/omo-codex/plugin/package-lock.json packages/omo-codex/plugin/.codex-plugin/plugin.json packages/omo-codex/plugin/components/*/package.json packages/omo-codex/plugin/hooks/*.json packages/omo-codex/plugin/components/*/hooks/hooks.json bun.lock
+  # build-extension.mjs also rewrites the committed bundles under plugin/runtime (the
+  # agent-toolkit SDK, the rollback migrator); commit every tracked one it touched or the
+  # freshness check rejects the release commit as stale-output (#8329, v5.1.1). `-u` stages
+  # only tracked files, so gitignored staged runtimes (lsp-daemon, ast-grep-mcp) stay out.
+  git add -f packages/omo-senpi/plugin/extensions
+  git add -u packages/omo-senpi/plugin/runtime
+  git add packages/omo-codex/scripts/install-dist/install-local.mjs
+  git add -u packages/omo-native/bin/lib
+}

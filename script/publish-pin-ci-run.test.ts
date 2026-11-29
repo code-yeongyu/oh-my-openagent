@@ -43,6 +43,9 @@ function stepRun(job: string, name: string): string {
   return run
 }
 
+// REUSE_RUNS: the finished ci.yml workflow_dispatch runs listed for the source (#15454); run 500 is the publish.yml
+// attempt a release-ci ref names, of workflow PARENT_WORKFLOW (12 = publish.yml) created at PARENT_CREATED; REUSE_LIST:
+// "error" fails that listing.
 // REF_POST: "lost" creates the ref but answers with an error, "fails" creates nothing. REF_READ: "error" answers HTTP 502.
 // DISPATCH: "no-id" answers without a run id; the ref then has one unknown queued run, 78. RUN_LIST: "error" fails listing it, "never" never lists it; RUN_VISIBLE_AFTER: lists before it shows up. RUN_READ / CANCEL: "error" fails that call. RUN_STATUS: the run's status.
 const GH_STUB = [
@@ -52,6 +55,10 @@ const GH_STUB = [
   '  for argument in "$@"; do [ "$previous" = --jq ] && filter="$argument"; previous="$argument"; done',
   '  case "$*" in',
   '    *"/contents/.github/workflows/ci.yml?ref="*) cat "$CI_YML" ;;',
+  '    *"/actions/workflows/ci.yml "*) echo \'{"id":11}\' | jq -r "$filter" ;;',
+  '    *"/actions/workflows/publish.yml "*) echo \'{"id":12}\' | jq -r "$filter" ;;',
+  '    *"actions/workflows/ci.yml/runs "*"event=workflow_dispatch -f status=completed"*) [ "${REUSE_LIST:-}" = error ] && return 1; printf \'{"workflow_runs":[%s]}\' "${REUSE_RUNS:-}" | jq -r "$filter" | if [ -n "${REUSE_CRLF:-}" ]; then sed "s/\$/\r/"; else cat; fi ;;',
+  '    *"/actions/runs/500 "*) printf \'{"workflow_id":%s,"event":"workflow_dispatch","run_attempt":1,"created_at":"%s"}\' "${PARENT_WORKFLOW:-12}" "${PARENT_CREATED:-2026-01-01T00:00:00Z}" | jq -r "$filter" ;;',
   '    "api --method POST "*"/git/refs "*) [ "${REF_POST:-}" = fails ] && return 1; printf "%s" "$SOURCE_SHA_LOWER" > "$STATE/ref"; [ "${REF_POST:-}" != lost ] ;;',
   '    *"/git/ref/heads/release-ci/"*) [ "${REF_READ:-}" = error ] && { echo "gh: Server Error (HTTP 502)"; return 1; }; { [ -f "$STATE/ref" ] && [ ! -f "$STATE/deleted" ]; } || { echo "gh: Not Found (HTTP 404)"; return 1; }; printf \'{"object":{"sha":"%s"}}\' "$(cat "$STATE/ref")" | jq -r "$filter" ;;',
   '    "api --method DELETE "*) touch "$STATE/deleted" ;;',
@@ -82,6 +89,12 @@ afterEach(() => {
 
 interface Pin {
   readonly pin: string
+  readonly reuseRuns?: string
+  readonly reuseList?: "error"
+  /** Answer the listing with CRLF line ends, as jq does on Windows runners. */
+  readonly reuseCrlf?: boolean
+  readonly parentWorkflow?: string
+  readonly parentCreated?: string
   readonly ciYml?: string
   readonly refPost?: "lost" | "fails"
   readonly dispatch?: "no-id"
@@ -137,9 +150,10 @@ function pinCi(input: Pin): Outcome {
   git(["fetch", "origin"])
   git(["update-ref", "refs/remotes/origin/master", fixture.sha.A])
   git(["checkout", "--detach", "origin/dev"])
-  const admission = ".github/scripts/release-source-admission.sh"
-  mkdirSync(join(checkout, dirname(admission)), { recursive: true })
-  copyFileSync(new URL(`../${admission}`, import.meta.url), join(checkout, admission))
+  for (const script of [".github/scripts/release-source-admission.sh", ".github/scripts/release-ci-reuse.sh"]) {
+    mkdirSync(join(checkout, dirname(script)), { recursive: true })
+    copyFileSync(new URL(`../${script}`, import.meta.url), join(checkout, script))
+  }
   const output = join(root, "output")
   writeFileSync(output, "")
   writeFileSync(join(root, "gh-calls"), "")
@@ -159,6 +173,11 @@ function pinCi(input: Pin): Outcome {
     REF_POST: input.refPost ?? "",
     DISPATCH: input.dispatch ?? "",
     REF_READ: input.refRead ?? "",
+    REUSE_RUNS: input.reuseRuns ?? "",
+    REUSE_LIST: input.reuseList ?? "",
+    REUSE_CRLF: input.reuseCrlf ? "1" : "",
+    PARENT_WORKFLOW: input.parentWorkflow ?? "",
+    PARENT_CREATED: input.parentCreated ?? "",
   })
   const outputs = Object.fromEntries(
     readFileSync(output, "utf8")
@@ -220,6 +239,84 @@ describe("publish.yml pin-ci (#15094)", () => {
     expect(result.ghCalls).toContain(`repos/${REPO}/git/refs -f ref=refs/heads/${ref} -f sha=${fixture.sha.B}`)
     expect(result.ghCalls).toContain(`actions/workflows/ci.yml/dispatches -f ref=${ref} -F return_run_details=true`)
   })
+
+  // A ci.yml run listed for the source: by default the one an earlier publish.yml attempt (run 500) dispatched on its own
+  // release-ci ref, finished green.
+  function listedRun(sha: string, change: Record<string, unknown> = {}): string {
+    return JSON.stringify({
+      id: 60,
+      workflow_id: 11,
+      head_sha: sha,
+      event: "workflow_dispatch",
+      status: "completed",
+      conclusion: "success",
+      head_branch: `release-ci/${sha}-500-1`,
+      head_repository: { full_name: REPO },
+      triggering_actor: { login: "github-actions[bot]" },
+      created_at: "2026-01-01T00:05:00Z",
+      ...change,
+    })
+  }
+
+  test("#when an earlier attempt's release-ci run for the pin already finished green #then it is reused and nothing is created or dispatched (#15454)", () => {
+    const result = pinCi({ pin: fixture.sha.B, reuseRuns: listedRun(fixture.sha.B) })
+    expect(result.status, result.output).toBe(0)
+    expect(result.outputs).toEqual({
+      source_sha: fixture.sha.B,
+      ci_ref: `release-ci/${fixture.sha.B}-500-1`,
+      ci_run_id: "60",
+    })
+    expect(result.ghCalls).not.toContain("--method POST")
+  })
+
+  test.each([
+    ["it concluded red", { conclusion: "failure" }, {}],
+    ["it was cancelled", { conclusion: "cancelled" }, {}],
+    ["it tested another commit", { head_sha: "0123456789abcdef0123456789abcdef01234567" }, {}],
+    ["its ref names another source", { head_branch: "release-ci/0123456789abcdef0123456789abcdef01234567-500-1" }, {}],
+    ["a person dispatched it", { triggering_actor: { login: "maint" } }, {}],
+    ["it is another workflow's run", { workflow_id: 99 }, {}],
+    ["its head is a fork's", { head_repository: { full_name: "someone/oh-my-openagent" } }, {}],
+    ["its ref names no publish.yml attempt", {}, { parentWorkflow: "99" }],
+    ["the attempt its ref names started after it", {}, { parentCreated: "2026-01-01T00:10:00Z" }],
+    ["the runs cannot be listed", {}, { reuseList: "error" as const }],
+  ] as const)(
+    "#when the only listed run is unusable because %s #then pin-ci dispatches its own run",
+    (_name, run, pin) => {
+      const result = pinCi({ pin: fixture.sha.B, reuseRuns: listedRun(fixture.sha.B, run), ...pin })
+      expect(result.status, result.output).toBe(0)
+      expect(result.outputs.ci_run_id).toBe("77")
+      expect(result.outputs.ref_owned).toBe("true")
+      expect(result.ghCalls).toContain("actions/workflows/ci.yml/dispatches")
+    },
+  )
+
+  test.each([
+    ["a later release-ci run at the pin concluded red", "failure", "77"],
+    ["a later release-ci run at the pin timed out", "timed_out", "77"],
+    ["a later release-ci run at the pin was only cancelled", "cancelled", "60"],
+  ] as const)(
+    "#when %s #then the earlier green run is reused only if that later run gave no verdict",
+    (_name, later, chosen) => {
+      const newer = listedRun(fixture.sha.B, { id: 61, conclusion: later, created_at: "2026-01-01T00:08:00Z" })
+      const result = pinCi({ pin: fixture.sha.B, reuseRuns: `${listedRun(fixture.sha.B)},${newer}` })
+      expect(result.status, result.output).toBe(0)
+      expect(result.outputs.ci_run_id).toBe(chosen)
+    },
+  )
+
+  test.each([
+    ["LF", false],
+    ["CRLF (jq on Windows)", true],
+  ] as const)(
+    "#when a green release-ci run is newer than a red one at the pin and the listing ends lines with %s #then the green one is reused",
+    (_name, reuseCrlf) => {
+      const older = listedRun(fixture.sha.B, { id: 59, conclusion: "failure", created_at: "2026-01-01T00:02:00Z" })
+      const result = pinCi({ pin: fixture.sha.B, reuseRuns: `${older},${listedRun(fixture.sha.B)}`, reuseCrlf })
+      expect(result.status, result.output).toBe(0)
+      expect(result.outputs.ci_run_id).toBe("60")
+    },
+  )
 
   test("#when the pin is given in uppercase #then the ref, dispatch and outputs use the canonical SHA", () => {
     const result = pinCi({ pin: fixture.sha.B.toUpperCase() })
