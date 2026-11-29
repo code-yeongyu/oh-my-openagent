@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs"
 
 /**
- * The file-system port of the config core (first-party design amendment 15, slice C1b): every read of an omo config
+ * The config file-system port: every read the config core makes of an omo config
  * file, an engine settings file or a session record goes through it, so the parity fakes observe each one. It is the
  * omo-config-core loader's read file system, with the two stat answers the engine and session lookups need.
  */

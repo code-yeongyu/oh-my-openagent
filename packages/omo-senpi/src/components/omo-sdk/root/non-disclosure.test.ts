@@ -457,7 +457,7 @@ const PORT_GAPS: readonly {
   readonly principals: readonly string[]
   readonly owner: string
 }[] = [
-  { call: "config.explain", principals: ["script", "person"], owner: "C1b" },
+  { call: "config.explain", principals: ["script", "person"], owner: "config file-system port" },
   { call: "daemon.warm", principals: ["script", "person"], owner: "C1a" },
 ]
 const ANSWERED_WITHOUT_A_PORT: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
@@ -510,14 +510,14 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
   "config.explain": {
     kinds: { script: ["path_not_allowed"], person: ["path_not_allowed"] },
     scanned: false,
-    owner: "C1b",
+    owner: "config file-system port",
     reason: "the scan's driver inputs name no allowlisted key, so no value is explained",
     notServed: { session: NOT_SERVED_CONFIG, service: NOT_SERVED_CONFIG },
   },
   "config.modelSwaps": {
     kinds: { script: ["session_not_found"], person: ["session_not_found"] },
     scanned: false,
-    owner: "C1b",
+    owner: "config file-system port",
     reason: "the scan's fake ports name no current session, so no session record is read",
     notServed: { session: NOT_SERVED_CONFIG, service: NOT_SERVED_CONFIG },
   },
