@@ -269,16 +269,34 @@ describe("the provisioned SDK root runtime's cold import (P1b decision)", () => 
   // train-14 record (STATIC_SINCE_TRAIN_14) and the two named exceptions on its devices.list -> remote send edge, which
   // leave the root with it: #15242's gateway adapter decode (518 B) and #15216's relay-transport target_retired refusal
   // (966 B); measured with this change on P1c 890b7e61a8 merged with each PR's head, 532 B and 907 B leave.
-  // The remote barrel reached the send path by three branches; each one's far end is named here.
-  const REMOTE_BRANCHES = {
-    client: "packages/omo-senpi/src/components/thread/remote/relay-transport.ts",
-    personSurface: "packages/omo-senpi/src/components/call-budget/call-deadline.ts",
-    relayAvailability: "packages/omo-senpi/src/components/thread/remote/remote-ops.ts",
-    relayAvailabilityOutcome: "packages/omo-senpi/src/components/thread/remote/outcome.ts",
-  }
+  // The remote barrel reached the send path by three branches; each one is named with the far-end modules it brought, so a
+  // re-added edge fails with its own branch.
+  const REMOTE_BRANCHES = [
+    [
+      "(a) factories/client/sessions -> thread/control, relay-transport",
+      ["packages/omo-senpi/src/components/thread/remote/relay-transport.ts"],
+    ],
+    [
+      "(b) person-surface -> port/sessions-port -> port/device-service -> call-budget/call-deadline",
+      ["packages/omo-senpi/src/components/call-budget/call-deadline.ts"],
+    ],
+    [
+      "(c) relay-availability -> thread/remote/remote-ops -> outcome",
+      [
+        "packages/omo-senpi/src/components/thread/remote/remote-ops.ts",
+        "packages/omo-senpi/src/components/thread/remote/outcome.ts",
+      ],
+    ],
+  ]
   test("#given the runtime entry #then no branch of the remote graph is on a static import path", async () => {
     const { reached, set } = await staticModuleSet()
-    expect(Object.values(REMOTE_BRANCHES).filter((path) => reached.includes(path))).toEqual([])
+    expect(
+      REMOTE_BRANCHES.flatMap(([branch, modules]) =>
+        modules
+          .filter((path) => reached.includes(path) || set.includes(path))
+          .map((path) => `${branch}: ${path} is on the root's static import path`),
+      ),
+    ).toEqual([])
     const sendPath = (path) =>
       path.includes("components/thread/remote/") ||
       path.includes("components/thread/control/") ||
