@@ -18,7 +18,7 @@ export function nativeEditionStateDir(): string {
   return join(getUserConfigDir(), "oh-my-openagent")
 }
 
-export function detectNativeEdition(): boolean {
+function detectNativeEdition(): boolean {
   return existsSync(join(homedir(), ".omo", "agent"))
 }
 
