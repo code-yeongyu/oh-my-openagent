@@ -99,7 +99,7 @@
       "id": "sync.enable",
       "kind": "capability",
       "sdk": "sync.enable",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "A2b"
       ],
@@ -119,7 +119,19 @@
           },
           "confirm": {
             "x-callback": {
-              "args": [],
+              "args": [
+                {
+                  "type": "object",
+                  "required": [
+                    "account"
+                  ],
+                  "properties": {
+                    "account": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ],
               "answer": {
                 "type": "boolean"
               }
@@ -152,8 +164,20 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "sync.enable/turns-sync-on",
+          "sync.enable/history-unchecked"
+        ],
+        "refusal": [
+          "sync.enable/declined-at-confirm",
+          "sync.enable/join-expired",
+          "sync.enable/join-refused",
+          "sync.enable/ceremony-in-progress",
+          "sync.enable/no-terminal-refused-before-join",
+          "sync.enable/not-foreground-refused-before-join",
+          "sync.enable/agent-marker-refused-before-join",
+          "sync.enable/signed-out"
+        ]
       },
       "modules": []
     },
@@ -503,7 +527,7 @@
         "`sync.enable({ onCode, confirm, signal? })`, eligibility checked before a phrase exists; the phrase's surface is fixed by S0",
         "`omo sync enable`",
         "none",
-        "**no**; custody (S0)",
+        "yes",
         "Tool omitted: the ceremony has a person compare codes on two screens and keep a phrase",
         "A2b"
       ]
