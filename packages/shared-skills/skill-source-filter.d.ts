@@ -1,5 +1,4 @@
 export const ignoredSkillSourceDirNames: readonly string[]
-export const ignoredSkillSourceFileNames: readonly string[]
 
 export interface SkillSourceCopyFilterOptions {
   /** Additional file names (basename) to skip, merged with the shared defaults. */

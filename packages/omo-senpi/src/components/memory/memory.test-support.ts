@@ -113,7 +113,8 @@ export function sessionContext(
   } = {},
 ): {
   readonly sessionManager: {
-    getEntries(): readonly SessionEntryFixture[]
+    getEntryCount(): number
+    getEntries(): Promise<readonly SessionEntryFixture[]>
     getSessionId(): string
   }
   readonly ui: { notify(message: string, level: string): void }
@@ -122,7 +123,8 @@ export function sessionContext(
   const notifications = options.notifications ?? []
   return {
     sessionManager: {
-      getEntries: () => options.entries ?? [],
+      getEntryCount: () => (options.entries ?? []).length,
+      getEntries: async () => options.entries ?? [],
       getSessionId: () => options.sessionId ?? "session-1",
     },
     ui: { notify: (message, level) => notifications.push({ message, level }) },

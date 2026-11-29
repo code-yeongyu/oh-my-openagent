@@ -1,15 +1,5 @@
+export { extractApplyPatchEdits, getApplyPatchMetadataFiles, getString, isRecord } from "./apply-patch-edits"
 export {
-  extractApplyPatchEdits,
-  getApplyPatchMetadataFiles,
-  getString,
-  isRecord,
-  joinPatchLines,
-  makeAccumulator,
-  parseApplyPatchRequests,
-  readApplyPatchMetadataFiles,
-} from "./apply-patch-edits"
-export {
-  COMMENT_CHECKER_RELEASE_REPO,
   COMMENT_CHECKER_RELEASE_VERSION,
   commentCheckerBinaryName,
   commentCheckerCacheDir,
@@ -21,7 +11,7 @@ export {
   isCachedCommentCheckerCurrent,
   recordCachedCommentCheckerRelease,
 } from "./cached-release"
-export { COMMENT_CHECKER_PACKAGE_NAME, findCommentCheckerPackageBinary } from "./package-binary"
+export { findCommentCheckerPackageBinary } from "./package-binary"
 export { resolveCommentCheckerBinary, runCommentChecker } from "./runner"
 export { sendAndCloseStdin } from "./stdin-delivery"
 export type {
