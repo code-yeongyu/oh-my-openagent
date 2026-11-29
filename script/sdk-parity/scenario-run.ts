@@ -12,6 +12,7 @@ import {
   type ToolScenario,
 } from "./scenarios"
 import { discoverOmoTools, openToolSession } from "./tool-registry"
+import { type DeclaredVersions, maskDeclaredVersions, readDeclaredVersions } from "./version-mask"
 
 // Runs the scenario table against one tree and records each outcome, normalized so that the merge base and the head
 // can be compared byte for byte: the sandbox, the tree and the temp directory are replaced by fixed names.
@@ -164,6 +165,19 @@ async function runScenarios(
   return out
 }
 
+// The committed goldens (--out) hold each outcome with the tree's declared versions masked (#15464).
+function goldensOf(outcomes: Record<string, Outcome>, versions: DeclaredVersions | undefined): Record<string, Outcome> {
+  if (versions === undefined) return outcomes
+  return Object.fromEntries(
+    Object.entries(outcomes).map(([id, outcome]) => {
+      const golden = maskDeclaredVersions(outcome, versions)
+      if (golden === undefined)
+        throw new Error(`scenario ${id} prints a version placeholder itself; it cannot be masked`)
+      return [id, golden]
+    }),
+  )
+}
+
 if (import.meta.main) {
   const at = (flag: string): string | undefined => {
     const index = process.argv.indexOf(flag)
@@ -171,9 +185,13 @@ if (import.meta.main) {
   }
   const tree = at("--tree") ?? REPO_ROOT
   const outcomes = await runScenarios(tree)
-  const side = process.argv.includes("--with-tools") ? { outcomes, tools: await discoverOmoTools(tree) } : outcomes
-  const text = `${JSON.stringify(side, null, 2)}\n`
   const out = at("--out")
+  const side = process.argv.includes("--with-tools")
+    ? { outcomes, tools: await discoverOmoTools(tree) }
+    : out === undefined
+      ? outcomes
+      : goldensOf(outcomes, readDeclaredVersions(tree))
+  const text = `${JSON.stringify(side, null, 2)}\n`
   if (out === undefined) process.stdout.write(text)
   else writeFileSync(out, text)
   process.exit(0)
