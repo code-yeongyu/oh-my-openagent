@@ -13,7 +13,6 @@ import type { UnexpectedPort } from "../unexpected-port"
 import { type EnrollRuntime, enrollRuntime } from "./enroll-runtime-file"
 import type { RuntimeFileLoaders } from "./runtime-file"
 import type { MemberOf } from "./members"
-import { devicesRevoke } from "../devices/revoke"
 import { accountSignIn } from "./account-sign-in"
 import type { NamespaceServing } from "./members"
 
@@ -158,8 +157,10 @@ export function shippedNamespaces(options: {
     ...(options.deviceServiceStatus === undefined ? {} : { status: options.deviceServiceStatus }),
   })
   let enrollPorts: EnrollPorts | undefined
+  // One loader for the enroll row: devices.enroll and devices.revoke both take their body from it.
+  const loadEnroll = enrollRuntime(options.loadEnrollRuntime, options.onUnexpected)
   const enroll = devicesEnroll(
-    enrollRuntime(options.loadEnrollRuntime, options.onUnexpected),
+    loadEnroll,
     (loaded) =>
       (enrollPorts ??= {
         ...loaded.defaultEnrollPorts({
@@ -179,7 +180,10 @@ export function shippedNamespaces(options: {
       "devices.list": devices.list,
       "devices.enroll": enroll,
       "devices.rename": devices.rename,
-      "devices.revoke": devicesRevoke(options.access),
+      "devices.revoke": async (input) => {
+        const loaded = await loadEnroll()
+        return "kind" in loaded ? loaded : loaded.devicesRevoke(options.access)(input)
+      },
       "deviceService.status": serviceStatus(deviceService),
       "config.status": config.status,
     },

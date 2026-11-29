@@ -122,6 +122,31 @@ describe("devices.enroll on the root", () => {
     expect(box.drivenAs).toEqual([])
   })
 
+  test("#given an enroll runtime file that cannot load #when a device is revoked through the root #then the same loader's runtime_file_unavailable refusal for the enroll file answers and nothing is read", async () => {
+    let reads = 0
+    const root = assembleOmoSdk(
+      {
+        env: { OMO_SERVICE_API_URL: ORIGIN },
+        ports: {
+          desktopLaunch: () => false,
+          credentialStore: {
+            read: async () => {
+              reads += 1
+              return null
+            },
+          },
+        },
+      },
+      { loadEnrollRuntime: () => Promise.reject(new Error("ENOENT: runtime/omo-sdk/enroll.js")) },
+    )
+    const answer = await root.devices.revoke({ device: "dev-2", confirm_name: "desktop" })
+    expect(answer).toMatchObject({
+      kind: "error",
+      error: { code: "internal_error", details: { reason: RUNTIME_FILE_UNAVAILABLE, file: "enroll" } },
+    })
+    expect(reads).toBe(0)
+  })
+
   test("#given an ssh destination #when the package's sshTarget builds it #then the enroll runtime file answers a target named by its host", async () => {
     const answer = await sshTarget({ host: "target.example.test", user: "enroller" })
     if (answer.kind !== "ok") throw new Error(`expected a target, got ${JSON.stringify(answer)}`)
