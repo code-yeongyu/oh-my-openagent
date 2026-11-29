@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "../utils/src/home-directory"
 import type { AccountShowResult } from "../device-service-core/src/account-state.ts"
 import { resolveMemoryRoot } from "../memory-core/src/identity/layout"
 import { loadTrustAnchor } from "../memory-core/src/sync/crypto/trust-pin.ts"
@@ -78,7 +78,7 @@ async function syncStateOf(pinDir: string, account: string): Promise<"joined" | 
 }
 
 const accountSignedOutMarker = (dependencies: Pick<AccountShowDependencies, "api" | "home">) =>
-  readSignedOutMarker(signedOutMarkerPath(dependencies.home ?? homedir(), credentialId(dependencies.api)))
+  readSignedOutMarker(signedOutMarkerPath(dependencies.home ?? userHomeDir(), credentialId(dependencies.api)))
 
 export async function showAccount(dependencies: AccountShowDependencies, flags: readonly string[]): Promise<number> {
   const current = await dependencies.store.read()

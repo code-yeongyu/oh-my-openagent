@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "../../../../utils/src/home-directory.ts"
 
 import {
   isOmoTelemetryEnabled,
@@ -32,7 +32,7 @@ export type CodexOmoConfig = OmoConfig & {
 
 function resolveHomeDir(options: CodexOmoConfigOptions): string {
   const env = options.env ?? process.env
-  return options.homeDir ?? env["HOME"] ?? env["USERPROFILE"] ?? homedir()
+  return options.homeDir ?? env["HOME"] ?? env["USERPROFILE"] ?? userHomeDir()
 }
 
 function environmentWithHome(env: OmoConfigEnv, homeDir: string): OmoConfigEnv {

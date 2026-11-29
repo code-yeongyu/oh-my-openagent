@@ -5,7 +5,7 @@
  */
 
 import { existsSync, readFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "./agent-dir.js"
 import { join } from "node:path"
 import { literalConfigValue } from "./auth-store.js"
 import {
@@ -286,7 +286,7 @@ function withCatalog(config, opencodeAuth, builtin, home, env, notices) {
 
 /** Every OpenCode custom or catalog provider the engine can serve, converted; everything else as a notice. */
 export function planOpencodeProviders(options = {}) {
-  const home = options.home ?? homedir()
+  const home = options.home ?? userHomeDir()
   const env = options.env ?? process.env
   const notices = []
   const config = readOpencodeSection(opencodeConfigSources(home, env).files, "provider", "custom providers", notices)

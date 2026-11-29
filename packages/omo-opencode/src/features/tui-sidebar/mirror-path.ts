@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto"
 import { realpathSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, resolve } from "node:path"
 
 import { MIRROR_DIR_NAME } from "./constants"
 
 export function mirrorStorageDir(): string {
   return join(
-    process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"),
+    process.env.XDG_DATA_HOME ?? join(userHomeDir(), ".local", "share"),
     "opencode",
     "storage",
     "oh-my-openagent",

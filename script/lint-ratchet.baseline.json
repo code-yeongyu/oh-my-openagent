@@ -30,9 +30,6 @@
   "packages/claude-code-compat-core/src/features/claude-code-plugin-loader/mcp-server-loader.test.ts": {
     "omo-testing/no-module-mock": 1
   },
-  "packages/claude-code-compat-core/src/features/claude-code-plugin-loader/scope-filter.test.ts": {
-    "omo-testing/no-module-mock": 2
-  },
   "packages/device-service-core/test/local-api/conformance/runner.ts": {
     "omo-testing/no-flake-masking": 2
   },

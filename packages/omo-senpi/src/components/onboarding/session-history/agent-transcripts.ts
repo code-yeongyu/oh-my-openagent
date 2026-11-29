@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, resolve } from "node:path"
 
 import {
@@ -30,7 +30,7 @@ export interface SourceCandidates {
 /** `CLAUDE_CONFIG_DIR` or `~/.claude`, and `CODEX_HOME` or `~/.codex`, as each CLI resolves its own home. */
 export function defaultAgentHomes(
   env: Readonly<Record<string, string | undefined>>,
-  homeDir = homedir(),
+  homeDir = userHomeDir(),
 ): Array<AgentHome> {
   const configured = (value: string | undefined, fallback: string) => {
     const trimmed = value?.trim() ?? ""
