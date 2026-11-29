@@ -45,14 +45,51 @@ describe("instabox boxes", () => {
       release: async () => undefined,
     }
     const boxes = createInstaboxBoxes({
-      ub: { boxes: { claim: async () => box } },
+      ub: { boxes: { claim: async () => box, get: async () => box } },
       snapshot: "s",
       runnerScript: "",
       leaseSeconds: 3600,
       now: () => 0,
+      onPaidStart: () => {},
     })
     expect(await boxes.poll("omo-postmerge-1", { sha: "e".repeat(40), part: 2, parts: 3 })).toEqual({ kind: "running" })
     expect(resumes).toBe(1)
+  })
+
+  // Reporting contract (r3 LEAD): every box the watcher had to create is a paid start and is counted; waking a
+  // paused box is free and is not.
+  test("#given one missing and one paused box #when each is claimed #then only the created one counts as a paid start", async () => {
+    const existing = new Set(["omo-postmerge-1"])
+    const box: UniboxBox = {
+      exec: async () => ({ exitCode: 0, stdout: "", stderr: "" }),
+      resume: async () => undefined,
+      files: { write: async () => undefined },
+      release: async () => undefined,
+    }
+    const paid: string[] = []
+    const boxes = createInstaboxBoxes({
+      ub: {
+        boxes: {
+          claim: async (name) => {
+            existing.add(name)
+            return box
+          },
+          get: async (name) => {
+            if (!existing.has(name)) throw Object.assign(new Error(`no box ${name}`), { kind: "not_found" })
+            return box
+          },
+        },
+      },
+      snapshot: "s",
+      runnerScript: "",
+      leaseSeconds: 3600,
+      now: () => 0,
+      onPaidStart: (name) => paid.push(name),
+    })
+    const target = { sha: "e".repeat(40), part: 1, parts: 1 }
+    await boxes.poll("omo-postmerge-1", target)
+    await boxes.poll("omo-postmerge-2", target)
+    expect(paid).toEqual(["omo-postmerge-2"])
   })
 })
 

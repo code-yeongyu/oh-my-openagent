@@ -39,6 +39,9 @@ const HONOURED = new Set<string>([
   "deviceService.bootstrap",
   "sync.status",
   "sync.disable",
+  "sync.ownership.list",
+  "sync.ownership.setAside",
+  "sync.ownership.use",
 ])
 
 export type Cancellation = "honoured" | "gap"

@@ -7,6 +7,7 @@ const THREAD: SurfaceExits = {
   refused: {
     exit: 1,
     codes: [
+      "account_mismatch",
       "accounts_unreachable",
       "alias_taken",
       "already_signed_in",
@@ -16,6 +17,7 @@ const THREAD: SurfaceExits = {
       "caller_context_missing",
       "cancelled",
       "chain_count_limit",
+      "count_changed",
       "credential_store_locked",
       "credential_store_unavailable",
       "cursor_invalid",
@@ -80,6 +82,7 @@ const REMOTE: SurfaceExits = {
   refused: {
     exit: 1,
     codes: [
+      "account_mismatch",
       "accounts_unreachable",
       "alias_taken",
       "already_signed_in",
@@ -88,6 +91,7 @@ const REMOTE: SurfaceExits = {
       "approval_expired",
       "caller_context_missing",
       "chain_count_limit",
+      "count_changed",
       "credential_store_locked",
       "credential_store_unavailable",
       "cursor_invalid",
@@ -173,4 +177,7 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "remote wake": REMOTE,
   "sync status": SYNC,
   "sync disable": SYNC,
+  "sync ownership": SYNC,
+  "sync ownership use": SYNC,
+  "sync ownership set-aside": SYNC,
 }

@@ -36,10 +36,13 @@ export const SDK_RUNTIME_FILES = [
     // +14 B #15559 (sync.status / sync.disable: contract/codes.ts +7, root/members.ts +7; ruled by the SDK owner) and
     // +1,418 B #15216 (retired sessions: code table 716 B + relay transport 966 B, per its PR's table; ruled (a));
     // combined 27 B under the sum of the two because shared minified identifiers fold.
-    // 797,987 with #15280 (threads.resume, contract row 30): +739 B over dev 92dd135163, contract only (the call spec,
-    // its principal-matrix line, answer kind and cancellation entry, the member, root/wait-signal.ts); SDK owner's
-    // approval.
-    ceiling: 797_987,
+    // 797,376 after #15614 (enabled_skills: omo-config-core schema/config.ts + loader/disabled-skills.ts on the root's
+    // config path), measured at dev 83940424ec: +128 B; ruled by the r3 LEAD while the SDK owner was unavailable.
+    // 798,882 at omo train 2026-11-29 train 12 (dev 06f2aaea17 + #15610 #15570 #15596), each input ruled by the SDK owner:
+    // #15610 +63 B (generic runtime-file loader), #15570 +662 B (sync.ownership.list/setAside: call table +345, codes
+    // +149, matrix +168), #15596 +781 B (sync.ownership.use: call table +207, codes +149, matrix +427); measured at the
+    // train head 798,886 (+4 B over the sum: minifier identifier folding across the three inputs).
+    ceiling: 798_886,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -62,9 +65,9 @@ export const SDK_RUNTIME_FILES = [
     // (per input: thread/control/create.ts +515, thread/gateway/result.ts +131), behind the lazy boundary.
     // 281,894 at omo train 2026-11-29 train 10, measured at the train head: +3,890 B #15216 (retired-session close,
     // holder port and retirement-here.ts; thread code behind the lazy boundary).
-    // 286,099 with #15280: +4,205 B, the resume core in the lazy file (thread/control/resume.ts and the engine-turn-cap
-    // next_action beside the hold's); SDK owner's approval.
-    ceiling: 286_099,
+    // 282,854 at omo train 2026-11-29 train 11, measured at the train head: +960 B #15076 (thread/contracts/parse.ts
+    // unknown-field refusal text for the 11 thread_* declarations; ruled by the SDK owner), behind the lazy boundary.
+    ceiling: 282_854,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },

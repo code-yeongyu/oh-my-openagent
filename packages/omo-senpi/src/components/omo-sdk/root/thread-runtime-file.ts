@@ -1,30 +1,16 @@
 import type { ThreadCore } from "../../thread/sdk-core"
-import type * as ThreadsRuntimeEntry from "../../thread/sdk-core/runtime-entry"
 import type { OmoFailure } from "../contract"
-import { OMO_CODE_REGISTRY } from "../contract/codes"
-import { RUNTIME_STAMP } from "../runtime-stamp"
-import { reportUnexpected, type UnexpectedPort, withUnexpectedLog } from "../unexpected-port"
+import type { UnexpectedPort } from "../unexpected-port"
 import { ROOT_DISPOSED } from "./assemble"
+import { isPlainRecord, type RuntimeFileExports, type RuntimeFileLoaders, runtimeFileAccess } from "./runtime-file"
+
+export { RUNTIME_FILE_MISMATCH, RUNTIME_FILE_UNAVAILABLE } from "./runtime-file"
 
 // The SDK root's thread runtime file at its boundary (slice P1c, #15031): what the root takes from the file, the checks
 // a loaded file passes before any member uses it, and the one path that loads it and builds the core.
 
 /** What the root takes from its thread runtime file (slice P1c, #15031): functions and plain data only. */
-export type ThreadsRuntime = Pick<
-  typeof ThreadsRuntimeEntry,
-  "RUNTIME_STAMP" | "createThreadCore" | "fail" | "threadToolParamSchemas"
->
-
-export const RUNTIME_FILE_UNAVAILABLE = "runtime_file_unavailable"
-export const RUNTIME_FILE_MISMATCH = "runtime_file_mismatch"
-
-// A file that is missing loads on a later call once it is back; one whose evaluation failed stays failed for this process,
-// because the platform's module loader keeps it (review 6075851574, MEDIUM 5), so the text names both recoveries.
-const RUNTIME_FILE_MESSAGE =
-  "A part of the omo SDK runtime could not be loaded. Reinstall or update the omo package, then retry; if it still fails, restart this process."
-
-const MISMATCH_MESSAGE =
-  "The omo SDK runtime installed on this device changed while this process was running. Restart the process to use it."
+export type ThreadsRuntime = RuntimeFileExports["threads"]
 
 const CORE_MESSAGE = "The omo SDK thread core could not be started."
 
@@ -33,8 +19,8 @@ const CORE_MESSAGE = "The omo SDK thread core could not be started."
 const DISPOSED: OmoFailure = { kind: "error", error: ROOT_DISPOSED }
 
 // What the root takes from a loaded thread runtime file, checked once at the boundary (a file on disk is a system
-// boundary; design lane ruling on review 6077124491): this build's stamp, the factory, the create call's fields and the
-// author refusal. The call sites read only these checked values, so no member dereferences the file itself. The answer
+// boundary; design lane ruling on review 6077124491): after the loader's stamp check, the factory, the create call's
+// fields and the author refusal. The call sites read only these checked values, so no member dereferences the file itself. The answer
 // names the check that failed, never a value read from the file.
 export type CheckedRuntime = {
   readonly createThreadCore: ThreadsRuntime["createThreadCore"]
@@ -42,9 +28,7 @@ export type CheckedRuntime = {
   readonly authorRefusal: ReturnType<ThreadsRuntime["fail"]>["error"]
 }
 
-function checkRuntime(loaded: unknown): CheckedRuntime | string {
-  const file = (isPlainRecord(loaded) ? loaded : {}) as Readonly<Record<string, unknown>>
-  if (file.RUNTIME_STAMP !== RUNTIME_STAMP) return "its build stamp is not this root's"
+function checkRuntime(file: Readonly<Record<string, unknown>>): CheckedRuntime | string {
   if (typeof file.createThreadCore !== "function") return "it has no createThreadCore function"
   if (typeof file.fail !== "function") return "it has no fail function"
   if (!isPlainRecord(file.threadToolParamSchemas)) return "it has no threadToolParamSchemas object"
@@ -93,11 +77,6 @@ function coreMismatch(core: unknown): string | undefined {
   return undefined
 }
 
-const isPlainRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  (typeof value === "object" || typeof value === "function") && value !== null && !Array.isArray(value)
-
-const importThreadsRuntime = (): Promise<ThreadsRuntime> => import("#omo-sdk-threads-runtime")
-
 export const isFailure = (value: object): value is OmoFailure => (value as { readonly kind?: unknown }).kind === "error"
 
 /**
@@ -111,53 +90,25 @@ export const answered = <R>(outcome: CoreOutcome<R>): R | OmoFailure => (outcome
 
 /**
  * The thread core of one threads namespace, reached on ONE path (review 6076881626, the design lane's ruling): `acquire`
- * loads the file, checks it, builds the core with `construct` and checks the core; the pending creation is assigned before
+ * loads and checks the file through the runtime-file loader, builds the core with `construct` and checks the core; the pending creation is assigned before
  * any await, so `dispose` waits for it and disposes what it built, and a creation that resumes after a dispose builds
  * nothing and answers the disposed refusal. A load, a check or a construction that fails is not kept; each answers
  * internal_error with fixed text, its exception at the logger port alone.
  */
-export function threadCoreAccess(options: {
-  readonly loadThreadsRuntime?: () => Promise<ThreadsRuntime>
-  readonly onUnexpected?: UnexpectedPort
-  readonly construct: (runtime: CheckedRuntime) => ThreadCore | Promise<ThreadCore>
-  readonly disposePorts: () => Promise<void>
-}) {
-  let runtime: Promise<ThreadsRuntime> | undefined
-  const refuse = (error: unknown, message: string, reason?: string): OmoFailure => {
-    runtime = undefined
-    const written = reportUnexpected(options.onUnexpected, error)
-    return {
-      kind: "error",
-      error: {
-        code: "internal_error",
-        message: withUnexpectedLog(message, written),
-        next_action: OMO_CODE_REGISTRY.internal_error.next_action,
-        ...(reason === undefined ? {} : { details: { reason, file: "threads" } }),
-      },
-    }
-  }
-  const mismatched = (mismatch: string): OmoFailure =>
-    refuse(
-      new Error(`The thread runtime file does not match this root: ${mismatch}.`),
-      MISMATCH_MESSAGE,
-      RUNTIME_FILE_MISMATCH,
-    )
-  const loadRuntime = async (): Promise<CheckedRuntime | OmoFailure> => {
-    let loaded: ThreadsRuntime
-    try {
-      loaded = await (runtime ??= (options.loadThreadsRuntime ?? importThreadsRuntime)())
-    } catch (error) {
-      return refuse(error, RUNTIME_FILE_MESSAGE, RUNTIME_FILE_UNAVAILABLE)
-    }
-    // Reading the file's exports is part of the boundary too: a getter or a fail that throws is a mismatch.
-    let checked: CheckedRuntime | string
-    try {
-      checked = checkRuntime(loaded)
-    } catch {
-      checked = "reading its exports threw"
-    }
-    return typeof checked === "string" ? mismatched(checked) : checked
-  }
+export function threadCoreAccess(
+  options: Pick<RuntimeFileLoaders, "loadThreadsRuntime"> & {
+    readonly onUnexpected?: UnexpectedPort
+    readonly construct: (runtime: CheckedRuntime) => ThreadCore | Promise<ThreadCore>
+    readonly disposePorts: () => Promise<void>
+  },
+) {
+  const [loadRuntime, refuseFile, fileMismatched] = runtimeFileAccess(
+    "threads",
+    "thread",
+    options.loadThreadsRuntime ?? (() => import("#omo-sdk-threads-runtime")),
+    checkRuntime,
+    options.onUnexpected,
+  )
   type Ready = { readonly runtime: CheckedRuntime; readonly core: ThreadCore }
   let disposed = false
   let pending: Promise<Ready | OmoFailure> | undefined
@@ -170,9 +121,9 @@ export function threadCoreAccess(options: {
       try {
         const core = await options.construct(loaded)
         const mismatch = coreMismatch(core)
-        return mismatch === undefined ? { runtime: loaded, core } : mismatched(mismatch)
+        return mismatch === undefined ? { runtime: loaded, core } : fileMismatched(mismatch)
       } catch (error) {
-        return refuse(error, CORE_MESSAGE)
+        return refuseFile(error, CORE_MESSAGE)
       }
     })().then((made) => {
       // A creation that fails after dispose() began answers the disposed refusal (its exception already reached the

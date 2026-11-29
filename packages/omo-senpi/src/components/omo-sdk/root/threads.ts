@@ -11,7 +11,8 @@ import { extensionFailure } from "./extension-codes"
 import type { Members, NamespaceServing } from "./members"
 import { notImplemented } from "./not-implemented"
 import { onRoot, threadFailure, threadToolFailureOf } from "./thread-failures"
-import { answered, isFailure, threadCoreAccess, type ThreadsRuntime } from "./thread-runtime-file"
+import type { RuntimeFileLoaders } from "./runtime-file"
+import { answered, isFailure, threadCoreAccess } from "./thread-runtime-file"
 import { stoppedBy, waitSignal } from "./wait-signal"
 
 /** The thread options of design 4.1: the facade's own options of the same meaning. */
@@ -129,7 +130,7 @@ export function threadsNamespace(options: {
   /** The public root refuses a module URL that is not an absolute file URL before any effect; the shipped facade does not. */
   readonly checkModuleUrl?: boolean
   /** Loads the thread runtime file; absent, its import-map specifier (test seam: no module mock, no timer). */
-  readonly loadThreadsRuntime?: () => Promise<ThreadsRuntime>
+  readonly loadThreadsRuntime?: RuntimeFileLoaders["loadThreadsRuntime"]
 }): NamespaceServing & FacadeControls {
   // Only a script or a person reaches the thread core through the root; every allowed cell of another principal is
   // slice T2's or X1b's (design lane ruling), and the refused cells are answered before this at the root's boundary.
