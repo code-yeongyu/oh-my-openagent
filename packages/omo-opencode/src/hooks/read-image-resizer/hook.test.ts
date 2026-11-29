@@ -208,6 +208,8 @@ describe("createReadImageResizerHook", () => {
     //#then
     expect(output.attachments?.[0]?.url).toBe("data:image/png;base64,old")
     expect(mockResizeImage).not.toHaveBeenCalled()
+    expect(output.output.startsWith("original output")).toBe(true)
+    expect(output.output).not.toBe("original output")
   })
 
   it("replaces attachment URL and appends resize metadata for oversized image", async () => {
@@ -233,6 +235,8 @@ describe("createReadImageResizerHook", () => {
 
     //#then
     expect(output.attachments?.[0]?.url).toBe("data:image/png;base64,resized")
+    expect(output.output.startsWith("original output")).toBe(true)
+    expect(output.output).not.toBe("original output")
   })
 
   it("removes oversized attachment when resize fails to prevent API error", async () => {
@@ -300,6 +304,8 @@ describe("createReadImageResizerHook", () => {
 
     //#then
     expect(mockCalculateTargetDimensions).not.toHaveBeenCalled()
+    expect(output.output.startsWith("original output")).toBe(true)
+    expect(output.output).not.toBe("original output")
   })
 
   it("fires for lowercase read tool name", async () => {
