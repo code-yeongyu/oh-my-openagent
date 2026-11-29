@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rename, symlink, writeFile } from "node:fs/promises"
 import { realpathSync } from "node:fs"
-import { join } from "node:path"
+import { join, posix, win32 } from "node:path"
 
 import type { AccountHttp, PairingHttp } from "../../memory-core/src/sync/account/index.ts"
 import { createInMemoryDeviceKeyring } from "../../memory-core/src/sync/keyring-port"
@@ -16,7 +16,7 @@ import {
   type World,
 } from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
 import { TERMINAL_HOSTS } from "../../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
-import { createSyncCore, deviceOwnership, type SyncCorePorts } from "../sdk-sync-core"
+import { createSyncCore, deviceOwnership, memoryRepoWithin, type SyncCorePorts } from "../sdk-sync-core"
 import type { SyncContext } from "../sync-context"
 
 const unused = (): never => {
@@ -291,6 +291,112 @@ describe("a named repo is only ever one of this device's memory repositories", (
       expect(answer).toMatchObject({ kind: "error", error: { code: "not_found" } })
     expect(await root.sync.ownership.list({})).toEqual({ kind: "ok", value: { waiting: [] } })
     expect(await decision(outside)).toBeNull()
+  })
+
+  test("#given a sibling of the agents directory whose name extends it (agents2) #when setAside and list name a repo there #then each answers not_found and nothing is written", async () => {
+    const memory = await memoryWith({ a: { account: "acct", files: 3 } })
+    const sibling = join(memory.root, "agents2", "x", "repo")
+    await mkdir(join(sibling, ".git"), { recursive: true })
+    await writeFile(join(sibling, ".git", UNDECIDED_FILE), JSON.stringify({ account: "acct", files: 3, at: 1 }))
+    const root = rootOver(memory)
+    for (const answer of [
+      await root.sync.ownership.setAside({ repo: sibling }),
+      await root.sync.ownership.list({ repo: sibling }),
+    ])
+      expect(answer).toMatchObject({ kind: "error", error: { code: "not_found" } })
+    expect(await decision(sibling)).toBeNull()
+  })
+
+  test("#given a memory repository whose .git is a symlink to a directory outside #when setAside names it or runs unnamed, and list runs #then it is refused, never listed, and nothing is written outside", async () => {
+    const memory = await memoryWith({})
+    const outside = await forged()
+    await mkdir(memory.repo("x"), { recursive: true })
+    await symlink(join(outside, ".git"), join(memory.repo("x"), ".git"), "junction")
+    const root = rootOver(memory)
+    for (const answer of [
+      await root.sync.ownership.setAside({ repo: memory.repo("x") }),
+      await root.sync.ownership.setAside({}),
+      await root.sync.ownership.list({ repo: memory.repo("x") }),
+    ])
+      expect(answer).toMatchObject({ kind: "error", error: { code: "not_found" } })
+    expect(await root.sync.ownership.list({})).toEqual({ kind: "ok", value: { waiting: [] } })
+    expect(await decision(outside)).toBeNull()
+  })
+
+  test("#given a memory repository whose notice file is a symlink to a notice outside #when list and setAside run #then the outside notice is never read as this repository's", async () => {
+    const memory = await memoryWith({})
+    const outside = await forged()
+    await mkdir(join(memory.repo("x"), ".git"), { recursive: true })
+    await symlink(join(outside, ".git", UNDECIDED_FILE), join(memory.repo("x"), ".git", UNDECIDED_FILE))
+    const root = rootOver(memory)
+    expect(await root.sync.ownership.list({})).toEqual({ kind: "ok", value: { waiting: [] } })
+    for (const answer of [
+      await root.sync.ownership.list({ repo: memory.repo("x") }),
+      await root.sync.ownership.setAside({ repo: memory.repo("x") }),
+      await root.sync.ownership.setAside({}),
+    ])
+      expect(answer).toMatchObject({ kind: "error", error: { code: "not_found" } })
+    expect(await decision(memory.repo("x"))).toBeNull()
+  })
+
+  // The check and the use are separate steps: a repository swapped for a symlink between them must not take the decision.
+  for (const [given, swap] of [
+    [
+      "the repository directory",
+      async (memory: Memory, outside: string) => {
+        await rename(memory.repo("a"), join(memory.root, "moved"))
+        await symlink(outside, memory.repo("a"), "junction")
+      },
+    ],
+    [
+      "its .git directory",
+      async (memory: Memory, outside: string) => {
+        await rename(join(memory.repo("a"), ".git"), join(memory.root, "moved-git"))
+        await symlink(join(outside, ".git"), join(memory.repo("a"), ".git"), "junction")
+      },
+    ],
+  ] as const)
+    test(`#given ${given} is swapped for a symlink to outside after the repository was resolved #when the decision is read and written #then both refuse and nothing is written outside`, async () => {
+      const memory = await memoryWith({ a: { account: "acct", files: 3 } })
+      const outside = await forged()
+      const ownership = deviceOwnership(memory.root)
+      const resolved = await ownership.repoAt(memory.repo("a"))
+      if (resolved === null) throw new Error("expected the memory repository to resolve")
+      await swap(memory, outside)
+      await expect(ownership.waitingAt(resolved, "acct")).rejects.toThrow()
+      await expect(ownership.decide(resolved, "acct", "set_aside", 0)).rejects.toThrow()
+      expect(await decision(outside)).toBeNull()
+    })
+
+  // Platform contract: containment is decided on path segments with each platform's own comparison (Windows: drive
+  // letters and case-insensitive names), never on a string prefix, so the decision holds where the test cannot run.
+  test("#given the agents directory #when a candidate is judged on each platform's path rules #then only <agents>/<id>/repo is contained", () => {
+    for (const [p, agents, inside, outside] of [
+      [
+        posix,
+        "/m/agents",
+        ["/m/agents/x/repo"],
+        ["/m/agents2/x/repo", "/m/agents/x/repo2", "/m/agents/repo", "/m/agents/x/y/repo", "/repo", "/m/agents"],
+      ],
+      [
+        win32,
+        "C:\\Users\\runneradmin\\m\\agents",
+        ["C:\\Users\\runneradmin\\m\\agents\\x\\repo", "c:\\USERS\\RunnerAdmin\\M\\Agents\\x\\Repo"],
+        [
+          "C:\\Users\\runneradmin\\m\\agents2\\x\\repo",
+          "C:\\Users\\runneradmin\\m\\agents\\x\\repo2",
+          "D:\\repo",
+          "D:\\x\\repo",
+          "\\\\server\\share\\repo",
+          "C:\\Users\\runneradmin\\m\\agents",
+        ],
+      ],
+    ] as const) {
+      for (const candidate of inside)
+        expect([candidate, memoryRepoWithin(agents, candidate, p)]).toEqual([candidate, true])
+      for (const candidate of outside)
+        expect([candidate, memoryRepoWithin(agents, candidate, p)]).toEqual([candidate, false])
+    }
   })
 
   test("#given a path with .. segments that leaves the memory root #when setAside names it #then it answers not_found", async () => {

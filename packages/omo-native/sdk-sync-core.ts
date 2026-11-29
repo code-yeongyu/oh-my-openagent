@@ -5,10 +5,11 @@ import { OMO_CODE_REGISTRY } from "../omo-senpi/src/components/omo-sdk/contract/
 import type { OmoFailure } from "../omo-senpi/src/components/omo-sdk/contract/failure.ts"
 import type { CallOptions } from "../omo-senpi/src/components/omo-sdk/contract/root.ts"
 import { ApiRefusal, RequestFailure, SignInError } from "../omo-opencode/src/cli/service-auth/protocol"
-import { realpath } from "node:fs/promises"
-import { join, relative, resolve, sep } from "node:path"
+import { lstat, realpath } from "node:fs/promises"
+import path, { join, resolve } from "node:path"
 
 import { AGENTS_DIRNAME, REPO_DIRNAME, resolveMemoryRoot } from "../memory-core/src/identity/layout.ts"
+import { MovedDuringUse } from "../memory-core/src/sync/engine/atomic.ts"
 import {
   type DecideResult,
   decideOwnership,
@@ -58,29 +59,70 @@ export const memoryRepoAt = async (memoryRoot: string, path: string): Promise<st
     realpath(path).catch(() => null),
   ])
   if (agents === null || canonical === null) return null
-  const parts = relative(agents, canonical).split(sep)
-  return parts.length === 2 && parts[0] !== ".." && parts[0] !== "" && parts[1] === REPO_DIRNAME ? canonical : null
+  return memoryRepoWithin(agents, canonical) ? canonical : null
+}
+
+/**
+ * Whether `canonical` is `<agents>/<id>/repo`, both already realpaths: decided on path segments under the platform's own
+ * rules (on Windows `relative` compares case-insensitively, and a path on another drive or share comes back absolute and
+ * is refused), never on a string prefix, so `<agents>2/...` and `<agents>/<id>/repo2` are not inside.
+ */
+export const memoryRepoWithin = (agents: string, canonical: string, p: typeof path = path): boolean => {
+  const fromAgents = p.relative(agents, canonical)
+  if (p.isAbsolute(fromAgents)) return false
+  const [id, repo, ...deeper] = fromAgents.split(p.sep)
+  const name = (part: string | undefined) => (p.sep === "\\" ? part?.toLowerCase() : part)
+  return deeper.length === 0 && id !== undefined && id !== "" && id !== ".." && name(repo) === name(REPO_DIRNAME)
+}
+
+const samePlace = (a: string, b: string): boolean => path.relative(a, b) === ""
+
+// A repository's .git is in place when it is absent (nothing there to follow) or its own realpath: a symlink there could
+// lead a decision file anywhere.
+async function gitDirInPlace(repo: string): Promise<boolean> {
+  const gitDir = join(repo, ".git")
+  const entry = await lstat(gitDir).catch(() => null)
+  if (entry === null) return true
+  const real = await realpath(gitDir).catch(() => null)
+  return real !== null && samePlace(real, gitDir)
+}
+
+/**
+ * The memory repository at `path` by its canonical path, with the check every read and write of its notice and decision
+ * files re-runs at the point of use (atomic.ts `ConfirmPlace`): it is still that memory repository, symlinks resolved,
+ * and its .git is still in place. Null when `path` is not one of this device's memory repositories now.
+ */
+async function placedRepo(memoryRoot: string, path: string) {
+  const repo = await memoryRepoAt(memoryRoot, path)
+  if (repo === null || !(await gitDirInPlace(repo))) return null
+  const confirm = async () => {
+    const still = await memoryRepoAt(memoryRoot, repo)
+    if (still === null || !samePlace(still, repo) || !(await gitDirInPlace(repo))) throw new MovedDuringUse()
+  }
+  return { repo, confirm }
+}
+
+async function placedOrMoved(memoryRoot: string, repo: string) {
+  const placed = await placedRepo(memoryRoot, repo)
+  if (placed === null) throw new MovedDuringUse()
+  return placed
 }
 
 export const deviceOwnership = (memoryRoot: string): OwnershipPort => ({
-  repoAt: (path) => memoryRepoAt(memoryRoot, path),
+  repoAt: async (path) => (await placedRepo(memoryRoot, path))?.repo ?? null,
   // Every answer names a repository by the one spelling `repoAt` gives it, so the scan's own `<memory root>/agents/<id>/repo`
-  // spelling (a Windows 8.3 short path, a symlinked root) never reaches an answer, and a scanned entry that resolves
-  // outside this device's memory repositories is skipped, as a named one is refused.
-  waiting: async (account) => {
-    const waiting = await Promise.all(
-      (await listUndecided(memoryRoot, account)).map(async ({ repo, notice }) => {
-        const canonical = await memoryRepoAt(memoryRoot, repo)
-        return canonical === null ? [] : [{ repo: canonical, notice }]
-      }),
-    )
-    return waiting.flat()
-  },
+  // spelling (a Windows 8.3 short path, a symlinked root) never reaches an answer, and a scanned entry that is not one of
+  // this device's memory repositories is skipped, as a named one is refused.
+  waiting: (account) => listUndecided(memoryRoot, account, (repo) => placedRepo(memoryRoot, repo)),
   waitingAt: async (repo, account) => {
-    const notice = await readUndecided(join(repo, ".git"))
-    return notice?.account === account ? { repo, notice } : null
+    const placed = await placedOrMoved(memoryRoot, repo)
+    const notice = await readUndecided(join(placed.repo, ".git"), placed.confirm)
+    return notice?.account === account ? { repo: placed.repo, notice } : null
   },
-  decide: (repo, account, choice, files) => decideOwnership(join(repo, ".git"), account, choice, files),
+  decide: async (repo, account, choice, files) => {
+    const placed = await placedOrMoved(memoryRoot, repo)
+    return decideOwnership(join(placed.repo, ".git"), account, choice, files, placed.confirm)
+  },
 })
 
 // sync.status (#14435): a read-only report of this device's memory sync. It reads the signed-in context, the local pin and
@@ -203,6 +245,7 @@ const stopped = (signal: AbortSignal): OmoFailure =>
 
 function failure(error: unknown, signal: AbortSignal | undefined): OmoFailure {
   if (signal?.aborted === true) return stopped(signal)
+  if (error instanceof MovedDuringUse) return notAMemoryRepository()
   if (error instanceof ApiRefusal) return fail("service_refused", error.message, { code: error.code })
   if (error instanceof RequestFailure) return fail("service_unreachable", error.message)
   if (error instanceof SignInError) return fail("signed_out", error.message)
