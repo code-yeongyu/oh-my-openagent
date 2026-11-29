@@ -187,7 +187,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
     const callerId =
       (ectx as { sessionManager?: { getSessionId?: () => string } } | undefined)?.sessionManager?.getSessionId?.() ??
       options.callerSessionId()
-    const parsed = parseThreadParams(threadToolParamSchemas[name], args)
+    const parsed = parseThreadParams(threadToolParamSchemas[name], args, { tool: name })
     if (parsed.kind === "error") return output(parsed as ThreadToolResult)
     const value = parsed.value as Static<(typeof threadToolParamSchemas)[T]>
     if (

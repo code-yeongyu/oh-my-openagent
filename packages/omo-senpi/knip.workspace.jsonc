@@ -76,6 +76,7 @@
       "ignoreFiles": [
         // A1d-core (#15551): the terminal check's real OS ports land ahead of their first caller, by the SDK owner's split
         // (account.credentials.handOver, #14957 sync.enable, #15212 sync.recover); the first caller removes these two lines
+        "src/components/omo-sdk/terminal-check/os/darwin-native.ts",
         "src/components/omo-sdk/terminal-check/os/index.ts",
         "src/components/omo-sdk/terminal-check/os/linux.ts",
         // type declarations for scripts/qa/thread-tools/lib/gateway.mjs, which script/qa/sdk-proof imports from TypeScript

@@ -61,7 +61,9 @@ export const SDK_RUNTIME_FILES = [
     // (per input: thread/control/create.ts +515, thread/gateway/result.ts +131), behind the lazy boundary.
     // 281,894 at omo train 2026-11-29 train 10, measured at the train head: +3,890 B #15216 (retired-session close,
     // holder port and retirement-here.ts; thread code behind the lazy boundary).
-    ceiling: 281_894,
+    // 282,854 at omo train 2026-11-29 train 11, measured at the train head: +960 B #15076 (thread/contracts/parse.ts
+    // unknown-field refusal text for the 11 thread_* declarations; ruled by the SDK owner), behind the lazy boundary.
+    ceiling: 282_854,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
