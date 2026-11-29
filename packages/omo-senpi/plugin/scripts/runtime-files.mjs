@@ -38,7 +38,10 @@ export const SDK_RUNTIME_FILES = [
     // (thread/gateway/adapter.ts +302, thread/remote/relay-transport.ts +293, remote/sessions.ts +39) and #15216's 966 B
     // (thread/remote/relay-transport.ts +155, thread/retired-failure.ts 811); all four inputs keep 0 B in the root here.
     // threads.js unchanged at 281,894.
-    ceiling: 634_377,
+    // 634,505 at the merge of dev c4a0f8f398 (dev's root 797,248 -> 634,505, -162,743 B): +128 B base-brought, #15614's
+    // enabled_skills (omo-config-core schema/config.ts, loader/disabled-skills.ts, the only root inputs dev changed since
+    // 92dd135163); the kept list is unchanged and threads.js stays at dev's 282,854. Ruling (a).
+    ceiling: 634_505,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
