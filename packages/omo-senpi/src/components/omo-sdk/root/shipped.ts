@@ -8,8 +8,10 @@ import type { CallOptions } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import { createDeviceServiceApi, type DeviceServiceApi, type DeviceServiceStatusPort } from "../device-service"
 import { createDevicesApi, type DeviceListing } from "../devices"
-import { enrollDevice, type EnrollPorts } from "../enroll"
-import { defaultEnrollPorts } from "../enroll/default-ports"
+import type { EnrollPorts } from "../enroll"
+import type { UnexpectedPort } from "../unexpected-port"
+import { type EnrollRuntime, enrollRuntime } from "./enroll-runtime-file"
+import type { RuntimeFileLoaders } from "./runtime-file"
 import type { MemberOf } from "./members"
 import { accountSignIn } from "./account-sign-in"
 import type { NamespaceServing } from "./members"
@@ -68,11 +70,17 @@ function answeredInTime<T>(read: () => Promise<T>): (input?: unknown, options?: 
 }
 
 // devices.enroll answers the root's shape: the enrolled device, or a refusal whose code is enroll's own, with the step it
-// stopped at and every step's receipt in details. The codes go to the caller's callback in the root's field names.
-function devicesEnroll(ports: () => EnrollPorts): MemberOf<"devices.enroll"> {
+// stopped at and every step's receipt in details. The codes go to the caller's callback in the root's field names. The
+// enroll body is its own runtime file: a file that cannot load answers the loader's refusal before anything is reached.
+function devicesEnroll(
+  load: ReturnType<typeof enrollRuntime>,
+  ports: (defaults: Pick<EnrollRuntime, "defaultEnrollPorts">) => EnrollPorts,
+): MemberOf<"devices.enroll"> {
   return async (input, options = {}) => {
+    const loaded = await load()
+    if ("kind" in loaded) return loaded
     const signal = waitSignal(options)
-    const outcome = await enrollDevice(
+    const outcome = await loaded.enrollDevice(
       {
         target: input.target,
         onUserCode: (code) =>
@@ -86,7 +94,7 @@ function devicesEnroll(ports: () => EnrollPorts): MemberOf<"devices.enroll"> {
         ...(input.replace === undefined ? {} : { replace: input.replace }),
         ...(signal === undefined ? {} : { signal }),
       },
-      ports(),
+      ports(loaded),
     )
     if (outcome.kind === "enrolled") {
       const { device, already, api, steps } = outcome
@@ -110,6 +118,8 @@ export function shippedNamespaces(options: {
   readonly deviceServiceStatus?: DeviceServiceStatusPort
   readonly remoteTimers?: DeviceListing["timers"]
   readonly enrollPorts?: Partial<Omit<EnrollPorts, "origin">>
+  readonly loadEnrollRuntime?: RuntimeFileLoaders["loadEnrollRuntime"]
+  readonly onUnexpected?: UnexpectedPort
 }): NamespaceServing {
   const account = createAccountApi(options.access, {
     process: options.signInProcess ?? launcherSignInProcess(options.env["OMO_BIN"]),
@@ -132,9 +142,10 @@ export function shippedNamespaces(options: {
   })
   let enrollPorts: EnrollPorts | undefined
   const enroll = devicesEnroll(
-    () =>
+    enrollRuntime(options.loadEnrollRuntime, options.onUnexpected),
+    (loaded) =>
       (enrollPorts ??= {
-        ...defaultEnrollPorts({
+        ...loaded.defaultEnrollPorts({
           access: options.access,
           env: options.env,
           ...(options.home === undefined ? {} : { home: options.home }),

@@ -10,7 +10,6 @@ export type { EnrollCode, EnrollOutcome, EnrollStep, StepReceipt } from "./outco
 export type { EnrollRequest } from "./request"
 export type { SshDestination } from "./ssh-target"
 export type { EnrollTarget, TargetExecOptions, TargetExecResult } from "./target"
-export { sshTarget } from "./ssh-target"
 
 export type EnrollClock = {
   readonly now: () => number

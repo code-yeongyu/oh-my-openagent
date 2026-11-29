@@ -48,7 +48,11 @@ export const SDK_RUNTIME_FILES = [
     // 636,034 with enroll's device-service read (#14365, d7d7b80085): 636,011 -> 636,034, +23 B, measured: the root's
     // readDeviceServiceStatus now runs through device-service-core's one-shot readOnce helper it shares with
     // readDeviceServiceDevices (which the root does not ship); no enroll code reaches the root.
-    ceiling: 636_034,
+    // 639,665 with devices.enroll declared on the root (#14365): 636,034 -> 639,665, +3,631 B of declaration only (its
+    // registry codes, matrix line, call-answers entry, the root member and the enroll loader stub root/enroll-runtime-file.ts
+    // on #15610's runtimeFileAccess, the only module the root's static set gains); the enroll body is the enroll row's file
+    // (coordinator's ruling on the root pin, declaration bytes only).
+    ceiling: 639_665,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -78,6 +82,18 @@ export const SDK_RUNTIME_FILES = [
     ceiling: 283_276,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
+  },
+  {
+    name: "enroll",
+    entry: "src/components/omo-sdk/enroll/runtime-entry.ts",
+    output: "runtime/omo-sdk/enroll.js",
+    specifier: "#omo-sdk-enroll-runtime",
+    lazy: true,
+    // 275,562 at its introduction (#14365): enrollDevice, defaultEnrollPorts and the ssh adapter, with the account and
+    // device-service reads they make; the car that introduces a file sets its pin.
+    ceiling: 275_562,
+    staticSet: "omo-sdk-enroll-static-modules.json",
+    packages: ["zod"],
   },
 ]
 

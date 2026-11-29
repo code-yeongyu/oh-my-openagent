@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { createOmoSdk } from ".."
+import { createOmoSdk, sshTarget } from ".."
+import { assembleOmoSdk } from "../assembly"
+import { RUNTIME_FILE_UNAVAILABLE } from "../root/runtime-file"
 import type { UserCode } from "../contract/results/custody"
 import type { EnrollPorts, TargetExecOptions, TargetExecResult } from "."
 import { SIGN_IN_EXITED } from "./remote"
@@ -103,5 +105,29 @@ describe("devices.enroll on the root", () => {
       { step: "reach", outcome: "ok" },
       { step: "preflight", outcome: "refused", note: "unsupported_platform" },
     ])
+  })
+
+  test("#given an enroll runtime file that cannot load #when enrolled through the root #then it answers the loader's runtime_file_unavailable refusal for the enroll file and the box is never driven", async () => {
+    const box = new Box("Linux")
+    const root = assembleOmoSdk(
+      { env: { OMO_SERVICE_API_URL: ORIGIN }, ports: { desktopLaunch: () => false, enroll: ports } },
+      { loadEnrollRuntime: () => Promise.reject(new Error("ENOENT: runtime/omo-sdk/enroll.js")) },
+    )
+    const answer = await root.devices.enroll({ target: box, onUserCode: () => undefined })
+    expect(answer).toMatchObject({
+      kind: "error",
+      error: { code: "internal_error", details: { reason: RUNTIME_FILE_UNAVAILABLE, file: "enroll" } },
+    })
+    expect(box.drivenAs).toEqual([])
+  })
+
+  test("#given an ssh destination #when the package's sshTarget builds it #then the enroll runtime file answers a target named by its host", async () => {
+    const answer = await sshTarget({ host: "target.example.test", user: "enroller" })
+    if (answer.kind !== "ok") throw new Error(`expected a target, got ${JSON.stringify(answer)}`)
+    expect({ name: answer.value.name, exec: typeof answer.value.exec, spawn: typeof answer.value.spawn }).toEqual({
+      name: "target.example.test",
+      exec: "function",
+      spawn: "function",
+    })
   })
 })

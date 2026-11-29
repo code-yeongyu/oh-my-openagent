@@ -706,7 +706,7 @@ describe("omo SDK runtime", () => {
     // then
     expect({ exitCode, stderr: unexpectedStderr(stderr) }).toEqual({ exitCode: 0, stderr: "" })
     expect(JSON.parse(stdout.trim())).toEqual({
-      exports: ["SDK_VERSION", "createOmoSdk"],
+      exports: ["SDK_VERSION", "createOmoSdk", "sshTarget"],
       devices: "signed_out",
       status: "not_running",
       config: "ok",
