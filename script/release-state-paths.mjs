@@ -17,6 +17,7 @@ const VERSION_STAMPED_PATHS = [
   /^bun\.lock$/,
   /^packages\/omo-native\/package\.json$/,
   /^packages\/oh-my-opencode-[^/]+\/package\.json$/,
+  /^packages\/oh-my-openagent-wrapper\/package\.json$/,
   /^packages\/omo-senpi\/package\.json$/,
   /^packages\/omo-senpi\/plugin\/package\.json$/,
   /^packages\/omo-codex\/package\.json$/,
@@ -88,6 +89,22 @@ export function versionRefusals(pin, stamp, version, nativeVersion) {
   )) {
     if (value !== version) errors.push(`package.json: expected optional dependency ${name} at ${version}`)
   }
+  if (git(["ls-tree", "--name-only", stamp, "--", WRAPPER_MANIFEST]).trim() === WRAPPER_MANIFEST) {
+    errors.push(...wrapperPinRefusals(JSON.parse(git(["show", `${stamp}:${WRAPPER_MANIFEST}`])), version))
+  }
+  return errors
+}
+
+const WRAPPER_MANIFEST = "packages/oh-my-openagent-wrapper/package.json"
+
+// oh-my-openagent pins its payload exactly: a wrapper at the release version whose pin names another version would
+// install a payload from a different release.
+export function wrapperPinRefusals(manifest, version) {
+  const errors = []
+  if (manifest.version !== version) errors.push(`${WRAPPER_MANIFEST}: expected release version ${version}`)
+  if (manifest.dependencies?.["oh-my-opencode"] !== version) {
+    errors.push(`${WRAPPER_MANIFEST}: expected dependency oh-my-opencode at exactly ${version}`)
+  }
   return errors
 }
 
@@ -132,6 +149,15 @@ export function stampRefusals(base, head) {
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [mode, base, head] = process.argv.slice(2)
   let refusals
+  if (mode === "--select-regenerated") {
+    // The stamp paths a landing on a newer base rewrites with the stamp procedure instead of merging (#15513): every
+    // listed path except the release notes. NUL-separated paths in and out.
+    const regenerated = readFileSync(0, "utf8")
+      .split("\0")
+      .filter((path) => path.length > 0 && isReleaseStatePath(path) && !isReleaseNotesPath(path))
+    process.stdout.write(regenerated.map((path) => `${path}\0`).join(""))
+    process.exit(0)
+  }
   if (mode === "--check") {
     // NUL-separated paths on stdin (git diff --no-renames --name-only -z).
     refusals = readFileSync(0, "utf8")
@@ -144,7 +170,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     refusals = stampRefusals(base, head)
   } else {
     throw new Error(
-      "usage: release-state-paths.mjs --check < paths | --check-stamp <pin> <stamp> | --check-versions <pin> <stamp> <version> <native-version>",
+      "usage: release-state-paths.mjs --check < paths | --select-regenerated < paths | --check-stamp <pin> <stamp> | --check-versions <pin> <stamp> <version> <native-version>",
     )
   }
   if (refusals.length > 0) {

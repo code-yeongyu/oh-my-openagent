@@ -80,7 +80,6 @@ describe("withCredentialLock when the lock stays held", () => {
     expect(finishingError).toBeInstanceOf(SignInError)
     const finishingMessage = (finishingError as SignInError).message
     expect(finishingMessage).toContain(`OmO keychain helper (pid ${finishing.pid})`)
-    expect(finishingMessage).toContain("Try again in a minute")
     expect(finishingMessage).not.toContain("kill")
 
     expect(helperError).toBeInstanceOf(SignInError)

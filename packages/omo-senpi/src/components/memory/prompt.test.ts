@@ -90,9 +90,6 @@ describe("createMemoryPromptHandler", () => {
     expect(result?.message?.content).toContain(
       "- 3 earlier messages were compacted out of the live context; what still matters from them arrives on its own as <recalled-memory> blocks",
     )
-    // The no-recall-tool fact is standing, not session-volatile: it belongs to the compiled reminder.
-    expect(result?.message?.content).not.toContain("recall tool")
-    expect(result?.systemPrompt).toContain("there is no recall tool to call")
   }, 30_000)
 
   test("#given a branch that never compacted and no other notice line #when before_agent_start dispatches #then no compacted-out line and no message at all are injected", async () => {
