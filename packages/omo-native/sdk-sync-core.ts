@@ -5,9 +5,10 @@ import { OMO_CODE_REGISTRY } from "../omo-senpi/src/components/omo-sdk/contract/
 import type { OmoFailure } from "../omo-senpi/src/components/omo-sdk/contract/failure.ts"
 import type { CallOptions } from "../omo-senpi/src/components/omo-sdk/contract/root.ts"
 import { ApiRefusal, RequestFailure, SignInError } from "../omo-opencode/src/cli/service-auth/protocol"
-import { join, resolve } from "node:path"
+import { realpath } from "node:fs/promises"
+import { join, relative, resolve, sep } from "node:path"
 
-import { resolveMemoryRoot } from "../memory-core/src/identity/layout.ts"
+import { AGENTS_DIRNAME, REPO_DIRNAME, resolveMemoryRoot } from "../memory-core/src/identity/layout.ts"
 import {
   type DecideResult,
   decideOwnership,
@@ -17,7 +18,7 @@ import {
   type Undecided,
 } from "../memory-core/src/sync/engine/ownership-decision.ts"
 import { type SyncContext, signedInSyncContext } from "./sync-context"
-import { agentMarkerSet } from "./sync-phrase-tty"
+import { agentMarkerSet, controllingTerminalAvailable } from "./sync-phrase-tty"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
 
 // The sync namespace of the omo SDK root (first-party design 6.6, slice A2b): one body per call, which `omo sync`
@@ -29,6 +30,11 @@ export interface OwnershipPort {
   readonly waiting: (account: string) => Promise<readonly Undecided[]>
   /** The named repository when its engine waits for `account`'s choice, else null. */
   readonly waitingAt: (repo: string, account: string) => Promise<Undecided | null>
+  /**
+   * The canonical path of `path` when it is one of this device's memory repositories (`<memory root>/agents/<id>/repo`,
+   * symlinks resolved), else null: a decision is never read from or written into any other directory.
+   */
+  readonly repoAt: (path: string) => Promise<string | null>
   readonly decide: (repo: string, account: string, choice: OwnershipChoice, files: number) => Promise<DecideResult>
 }
 
@@ -41,9 +47,22 @@ export interface SyncCorePorts {
   readonly env: Readonly<Record<string, string | undefined>>
   /** The root's working directory, against which a relative repo resolves. */
   readonly cwd: string
+  /** Whether this process has a controlling terminal a person can be at (security design 5.1). */
+  readonly terminalAvailable: () => boolean
+}
+
+export const memoryRepoAt = async (memoryRoot: string, path: string): Promise<string | null> => {
+  const [agents, canonical] = await Promise.all([
+    realpath(join(memoryRoot, AGENTS_DIRNAME)).catch(() => null),
+    realpath(path).catch(() => null),
+  ])
+  if (agents === null || canonical === null) return null
+  const parts = relative(agents, canonical).split(sep)
+  return parts.length === 2 && parts[0] !== ".." && parts[0] !== "" && parts[1] === REPO_DIRNAME ? canonical : null
 }
 
 export const deviceOwnership = (memoryRoot: string): OwnershipPort => ({
+  repoAt: (path) => memoryRepoAt(memoryRoot, path),
   waiting: (account) => listUndecided(memoryRoot, account),
   waitingAt: async (repo, account) => {
     const notice = await readUndecided(join(repo, ".git"))
@@ -191,6 +210,9 @@ async function answered<T>(
   ])
 }
 
+const notAMemoryRepository = (): OmoFailure =>
+  fail("not_found", "That path is not one of this device's memory repositories. Nothing was recorded.")
+
 const candidatesOf = (waiting: readonly Undecided[]) =>
   waiting.map(({ repo, notice }) => ({ repo, files: notice.files }))
 
@@ -200,7 +222,10 @@ async function target(
   account: string,
   repo: string | undefined,
 ): Promise<{ readonly repo: string } | OmoFailure> {
-  if (repo !== undefined) return { repo: resolve(ports.cwd, repo) }
+  if (repo !== undefined) {
+    const named = await ports.ownership.repoAt(resolve(ports.cwd, repo))
+    return named === null ? notAMemoryRepository() : { repo: named }
+  }
   const waiting = await ports.ownership.waiting(account)
   const [only, ...more] = waiting
   if (only === undefined) return fail("not_found", "No memory on this device is waiting for this choice.")
@@ -285,17 +310,24 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
       return answered(signal, async () => {
         const { account } = await ports.context()
         if (repo === undefined) return ok({ waiting: candidatesOf(await ports.ownership.waiting(account)) })
-        const named = await ports.ownership.waitingAt(resolve(ports.cwd, repo), account)
+        const canonical = await ports.ownership.repoAt(resolve(ports.cwd, repo))
+        if (canonical === null) return notAMemoryRepository()
+        const named = await ports.ownership.waitingAt(canonical, account)
         return ok({ waiting: named === null ? [] : candidatesOf([named]) })
       })
     },
     "ownership.setAside": (input, options) => decided(ports, waitSignal(options), input?.repo, "set_aside", 0),
     "ownership.use": async ({ repo, files }, options) => {
-      // Using this memory uploads it across an account boundary: only a person chooses it, so an agent session is refused
-      // before anything is read (security design 4.2, the person-only line of sync.ownership.use).
+      // Using this memory uploads it across an account boundary: only a person at this device's terminal chooses it, so an
+      // agent session and a process with no controlling terminal are refused before anything is read (security design 4.2,
+      // the person-only line of sync.ownership.use, and 5.1).
       if (agentMarkerSet(ports.env))
         return fail("sender_not_allowed", "Using this memory with your account uploads it there, so only you can choose it.", {
           reason: "agent_session",
+        })
+      if (!ports.terminalAvailable())
+        return fail("sender_not_allowed", "Using this memory with your account needs you at this device's terminal.", {
+          reason: "no_terminal",
         })
       return decided(ports, waitSignal(options), repo, "use", files)
     },
@@ -309,4 +341,5 @@ export const deviceSyncCore = (root: CoreContext): SyncCore =>
     ownership: deviceOwnership(resolveMemoryRoot({ ...root.env }, root.cwd)),
     env: root.env,
     cwd: root.cwd,
+    terminalAvailable: controllingTerminalAvailable,
   })

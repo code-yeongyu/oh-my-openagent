@@ -18,7 +18,7 @@ import {
 import { createInMemoryDeviceKeyring } from "../../../packages/memory-core/src/sync/keyring-port"
 import type { LiveDevice } from "../../../packages/omo-opencode/src/cli/service-auth/devices"
 import { SignInError } from "../../../packages/omo-opencode/src/cli/service-auth/protocol"
-import type { OwnershipPort, SyncCorePorts } from "../../../packages/omo-native/sdk-sync-core"
+import { memoryRepoAt, type OwnershipPort, type SyncCorePorts } from "../../../packages/omo-native/sdk-sync-core"
 import type { Recorder } from "./recorder"
 
 // The launcher-side sync core's ports over one recorder. The signed-in context reads the credential store once (a
@@ -92,6 +92,10 @@ function ownership(recorder: Recorder, memoryRoot: string): OwnershipPort {
     }
   }
   return {
+    repoAt: async (path) => {
+      seed()
+      return memoryRepoAt(memoryRoot, path)
+    },
     waiting: async (account) => {
       seed()
       recorder.record("fs", "list", { path: named(join(memoryRoot, "agents")) })
@@ -140,5 +144,6 @@ export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
     ownership: ownership(recorder, join(home, ".omo", "memory")),
     env: (recorder.given("process")["env"] ?? {}) as Record<string, string>,
     cwd: home,
+    terminalAvailable: () => recorder.given("process")["terminal"] !== false,
   }
 }

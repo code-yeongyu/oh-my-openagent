@@ -712,6 +712,44 @@
       ]
     },
     {
+      "id": "sync.ownership.setAside/outside-the-memory-root",
+      "row": "sync.ownership.setAside",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "repo": "elsewhere/repo"
+      },
+      "given": [
+        {
+          "port": "fs",
+          "state": {
+            "notices": {
+              "a": {
+                "files": 3
+              }
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
       "id": "sync.ownership.setAside/signed-out",
       "row": "sync.ownership.setAside",
       "kind": "refusal",
@@ -939,6 +977,55 @@
             "env": {
               "PI_CODING_AGENT": "true"
             }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "list",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.use/no-terminal-refused-before-reading",
+      "row": "sync.ownership.use",
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": {
+        "files": 3
+      },
+      "given": [
+        {
+          "port": "fs",
+          "state": {
+            "notices": {
+              "a": {
+                "files": 3
+              }
+            }
+          }
+        },
+        {
+          "port": "process",
+          "state": {
+            "terminal": false
           }
         }
       ],

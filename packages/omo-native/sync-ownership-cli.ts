@@ -20,9 +20,11 @@ const candidatesOf = (details: Readonly<Record<string, unknown>> | undefined): r
 }
 
 function failed(dependencies: SyncCommandDependencies, error: Extract<Answer<unknown>, { kind: "error" }>["error"]) {
-  dependencies.error(error.message)
-  for (const candidate of candidatesOf(error.details))
-    dependencies.error(`  ${candidate.repo} (${candidate.files} memory files)`)
+  const candidates = candidatesOf(error.details)
+  dependencies.error(
+    candidates.length > 0 ? "More than one memory is waiting for this choice; name one with --repo:" : error.message,
+  )
+  for (const candidate of candidates) dependencies.error(`  ${candidate.repo} (${candidate.files} memory files)`)
   return 1
 }
 

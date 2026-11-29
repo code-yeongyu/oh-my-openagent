@@ -257,7 +257,8 @@
           "sync.ownership.setAside/signed-out",
           "sync.ownership.setAside/sync-change-refuses-connector",
           "sync.ownership.setAside/sync-change-refuses-session",
-          "sync.ownership.setAside/sync-change-refuses-service"
+          "sync.ownership.setAside/sync-change-refuses-service",
+          "sync.ownership.setAside/outside-the-memory-root"
         ]
       },
       "modules": []
@@ -319,7 +320,8 @@
           "sync.ownership.use/missing-files",
           "sync.ownership.use/ownership-use-refuses-connector",
           "sync.ownership.use/ownership-use-refuses-session",
-          "sync.ownership.use/ownership-use-refuses-service"
+          "sync.ownership.use/ownership-use-refuses-service",
+          "sync.ownership.use/no-terminal-refused-before-reading"
         ]
       },
       "modules": []

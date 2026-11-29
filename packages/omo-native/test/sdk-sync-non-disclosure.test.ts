@@ -125,8 +125,10 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
           ownership: {
             waiting: async () => (fault === "ownership" ? thrown() : [canaryNotice]),
             waitingAt: async () => (fault === "ownership" ? thrown() : canaryNotice),
+            repoAt: async (path) => (fault === "ownership" ? thrown() : path),
             decide: async () => (fault === "ownership" ? thrown() : { kind: "other_account", account: "acct-other" }),
           },
+          terminalAvailable: () => true,
           env: {},
           cwd: "/work",
         }

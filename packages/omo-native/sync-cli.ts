@@ -192,6 +192,7 @@ const syncCore = (dependencies: SyncCommandDependencies) => {
     ownership: dependencies.ownership ?? deviceOwnership(resolveMemoryRoot({ ...env }, process.cwd())),
     env,
     cwd: process.cwd(),
+    terminalAvailable: dependencies.terminalAvailable ?? controllingTerminalAvailable,
   }
   return createSyncCore(ports)
 }

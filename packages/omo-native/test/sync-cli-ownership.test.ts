@@ -58,6 +58,7 @@ async function ownership(
       return options.confirm ?? false
     },
     interactive: options.interactive ?? true,
+    terminalAvailable: () => options.interactive ?? true,
     env: {},
     ownership: deviceOwnership(root),
   })
@@ -103,7 +104,7 @@ describe("omo sync ownership", () => {
     const { err, exit } = await ownership(["set-aside"], memory.root)
     expect(exit).toBe(1)
     expect(err).toEqual([
-      "More than one memory is waiting for this choice; name one with repo.",
+      "More than one memory is waiting for this choice; name one with --repo:",
       `  ${memory.repo("a")} (3 memory files)`,
       `  ${memory.repo("b")} (5 memory files)`,
     ])

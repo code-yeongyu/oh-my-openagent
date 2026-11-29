@@ -176,7 +176,9 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
     slug: "ownership-use",
     rows: ["sync.ownership.use"],
     cells: columns({
-      people: allow("refused before any memory file is read when an agent session marker is in the environment"),
+      people: allow(
+        "only a person at this device's terminal: refused before any memory file is read when an agent session marker is in the environment or the process has no controlling terminal (5.1); moves to the terminal check of 5.2 with slice A1d",
+      ),
       session: refuse(),
       connector: refuse(),
       service: refuse(),

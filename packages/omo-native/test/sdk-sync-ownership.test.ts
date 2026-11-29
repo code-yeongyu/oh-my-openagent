@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import type { AccountHttp, PairingHttp } from "../../memory-core/src/sync/account/index.ts"
@@ -32,7 +32,12 @@ const decision = async (repo: string): Promise<unknown> =>
 
 function rootOver(
   memory: Memory,
-  options: { readonly principal?: OmoPrincipal; readonly env?: Record<string, string>; readonly signedOut?: boolean } = {},
+  options: {
+    readonly principal?: OmoPrincipal
+    readonly env?: Record<string, string>
+    readonly signedOut?: boolean
+    readonly terminal?: boolean
+  } = {},
 ) {
   const context: SyncContext = {
     account: "acct",
@@ -55,6 +60,7 @@ function rootOver(
     ownership: deviceOwnership(memory.root),
     env: options.env ?? {},
     cwd: memory.root,
+    terminalAvailable: () => options.terminal ?? true,
   }
   return assembleOmoSdk(
     {
@@ -187,6 +193,15 @@ describe("sync.ownership.use", () => {
     expect(await decision(memory.repo("a"))).toBeNull()
   })
 
+  test("#given a process with no controlling terminal #when use runs #then it is refused before any memory is read and nothing is recorded", async () => {
+    const memory = await memoryWith({ a: { account: "acct", files: 3 } })
+    expect(await rootOver(memory, { terminal: false }).sync.ownership.use({ files: 3 })).toMatchObject({
+      kind: "error",
+      error: { code: "sender_not_allowed", details: { reason: "no_terminal" } },
+    })
+    expect(await decision(memory.repo("a"))).toBeNull()
+  })
+
   for (const principal of [
     { kind: "session", session_id: "s-1" },
     { kind: "connector", binding: "b-1" },
@@ -200,4 +215,60 @@ describe("sync.ownership.use", () => {
       })
       expect(await decision(memory.repo("a"))).toBeNull()
     })
+})
+
+describe("a named repo is only ever one of this device's memory repositories", () => {
+  async function forged(account = "acct"): Promise<string> {
+    const outside = join(await temporaryHome(), "forged")
+    await mkdir(join(outside, ".git"), { recursive: true })
+    await writeFile(join(outside, ".git", UNDECIDED_FILE), JSON.stringify({ account, files: 3, at: 1 }))
+    return outside
+  }
+
+  test("#given a directory outside the memory root with a notice naming this account #when setAside, use and list name it #then each answers not_found and nothing is written there", async () => {
+    const memory = await memoryWith({ a: { account: "acct", files: 3 } })
+    const outside = await forged()
+    const root = rootOver(memory)
+    for (const answer of [
+      await root.sync.ownership.setAside({ repo: outside }),
+      await root.sync.ownership.use({ repo: outside, files: 3 }),
+      await root.sync.ownership.list({ repo: outside }),
+    ])
+      expect(answer).toMatchObject({ kind: "error", error: { code: "not_found" } })
+    expect(await decision(outside)).toBeNull()
+  })
+
+  test("#given a symlink inside the memory root that points outside it #when setAside names it #then it answers not_found and nothing is written", async () => {
+    const memory = await memoryWith({})
+    const outside = await forged()
+    await mkdir(join(memory.root, "agents", "x"), { recursive: true })
+    await symlink(outside, memory.repo("x"))
+    expect(await rootOver(memory).sync.ownership.setAside({ repo: memory.repo("x") })).toMatchObject({
+      kind: "error",
+      error: { code: "not_found" },
+    })
+    expect(await decision(outside)).toBeNull()
+  })
+
+  test("#given a path with .. segments that leaves the memory root #when setAside names it #then it answers not_found", async () => {
+    const memory = await memoryWith({ a: { account: "acct", files: 3 } })
+    const outside = await forged()
+    const climbing = join(memory.repo("a"), "..", "..", "..", "..", outside)
+    expect(await rootOver(memory).sync.ownership.setAside({ repo: climbing })).toMatchObject({
+      kind: "error",
+      error: { code: "not_found" },
+    })
+    expect(await decision(outside)).toBeNull()
+  })
+
+  test("#given a symlink from outside that points at a memory repository #when setAside names it #then the decision is recorded for that repository", async () => {
+    const memory = await memoryWith({ a: { account: "acct", files: 3 } })
+    const link = join(await temporaryHome(), "link")
+    await symlink(memory.repo("a"), link)
+    expect(await rootOver(memory).sync.ownership.setAside({ repo: link })).toMatchObject({
+      kind: "ok",
+      value: { recorded: "set_aside" },
+    })
+    expect(await decision(memory.repo("a"))).toEqual({ account: "acct", decision: "set_aside", files: 0 })
+  })
 })
