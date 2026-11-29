@@ -42,8 +42,13 @@ export const SDK_RUNTIME_FILES = [
     // #15610 +63 B (generic runtime-file loader), #15570 +662 B (sync.ownership.list/setAside: call table +345, codes
     // +149, matrix +168), #15596 +781 B (sync.ownership.use: call table +207, codes +149, matrix +427); measured at the
     // train head 798,886 (+4 B over the sum: minifier identifier folding across the three inputs).
-    // CONFIG_ROW_REMEASURE (#15298): the config row moves the config core out of the root; re-measured below.
-    ceiling: 798_886,
+    // 751,184 with #15298's config reads as the lazy "config" row (runtime/omo-sdk/config.js) on #15610's loader, measured
+    // with bun 1.4.4 and node 24.22.0 against 798,886 at dev 3b4d876693: -47,702 B. The root keeps a config namespace
+    // shell (root/config.ts, root/config-runtime-file.ts, assembly.ts, root/shipped.ts, config/files.ts) and #15298's
+    // call-table entries, input checks and codes; the config core leaves with the omo-config-core loader and schema,
+    // jsonc-parser and zod's schema use (per input at #15610 31080e9837: shell +2,784 B, contract +1,015 B, config core
+    // -82,614 B; ruled by the SDK owner, 2026-11-29). threads.js unchanged at 282,854.
+    ceiling: 751_184,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -81,7 +86,9 @@ export const SDK_RUNTIME_FILES = [
     // 265,333 at its first build (#15298 on #15610 31080e9837), measured with bun 1.4.4 and node 24.22.0: the config core
     // (config.status, explain, check and modelSwaps) with the omo-config-core loader and schema, model-core's routing and
     // catalog reads, senpi-task's category and agent model chains, jsonc-parser and zod.
-    ceiling: 265_333,
+    // 265,478 on dev 3b4d876693 (bun 1.4.4, node 24.22.0): +145 B over the first build, from dev's newer versions of the
+    // row's own modules (omo-config-core loader and schema); the kept-module list is unchanged.
+    ceiling: 265_478,
     staticSet: "omo-sdk-config-static-modules.json",
     packages: ["jsonc-parser", "zod"],
   },
