@@ -12,7 +12,8 @@ import type { Recorder } from "./recorder"
 // `{ device }`, signed in), `sign_in` (`signed_in` | `pending`, never answering | `{ refused: code }` |
 // `{ device_service }` | `machine_exists`, refused unless the options replace), `device` (the new device's id),
 // `routes` (what `--check` advertises; both by default) and `invite` (`redeemed` | `{ refused: code }`, the redeem's
-// answer). An invite step is recorded by its step alone (`keys`, `redeem`): the invite on its stdin is never recorded.
+// answer), `service` (`install_failed`: read_back's probe finds no service and no background enable; otherwise it
+// reports a connected service). An invite step is recorded by its step alone (`keys`, `redeem`): the invite on its stdin is never recorded.
 
 type SignIn =
   "signed_in" | "pending" | "machine_exists" | { readonly refused: string } | { readonly device_service: string }
@@ -21,6 +22,7 @@ const WORK_DIR = "/tmp/omo-enroll.Parity01"
 const json = (value: unknown): string => JSON.stringify(value)
 
 function programOf(command: string): string {
+  if (command.includes("remote status --json")) return "service_status"
   if (command.startsWith("uname -s")) return "preflight"
   if (command.includes("account sign-in --check")) return "sign_in_check"
   if (command.includes("account sign-in --stdin")) return "sign_in"
@@ -112,6 +114,13 @@ export function targetPort(recorder: Recorder): EnrollTarget {
           return answer([json({ signedIn: true, ...(account as object) })])
         case "work_dir":
           return answer([WORK_DIR])
+        case "service_status":
+          return given["service"] === "install_failed"
+            ? answer([
+                json({ kind: "error", code: "host_unavailable", details: { reason: "service_not_installed" } }),
+                "omo-enroll:enable-idle",
+              ])
+            : answer([json({ state: "connected" }), "omo-enroll:enable-idle"])
         case "sign_in_poll":
           return answer(signInLines())
         default:

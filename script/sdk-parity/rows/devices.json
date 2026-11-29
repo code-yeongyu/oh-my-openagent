@@ -183,7 +183,8 @@
           "devices.enroll/target-omo-outdated",
           "devices.enroll/issuer-mismatch",
           "devices.enroll/invite-refused-in-agent-session",
-          "devices.enroll/caller-relay-plan-required"
+          "devices.enroll/caller-relay-plan-required",
+          "devices.enroll/target-device-service-install-failed"
         ]
       },
       "modules": []

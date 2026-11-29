@@ -42,6 +42,7 @@ export type EnrollCode =
   | "clock_skew"
   | "invite_refused"
   | "issuer_mismatch"
+  | "target_device_service_install_failed"
   | "relay_requires_paid_plan"
   | "internal_error"
 

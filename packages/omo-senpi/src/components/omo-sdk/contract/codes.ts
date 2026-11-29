@@ -385,6 +385,11 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["devices"],
     next_action: "This device minted too many invites; wait details.retryAfterSeconds, then call devices.enroll again.",
   },
+  target_device_service_install_failed: {
+    namespaces: ["devices"],
+    next_action:
+      "The target signed in but its device service did not install or is held closed (details.state); run omo remote enable on the target to see why, fix it, then call devices.enroll again.",
+  },
   target_omo_outdated: {
     namespaces: ["devices"],
     next_action: "The target's omo takes no device invite; update omo there, or call devices.enroll with via code.",

@@ -45,6 +45,7 @@ const OMO_SDK_CODES = [
   "invite_refused",
   "target_omo_outdated",
   "issuer_mismatch",
+  "target_device_service_install_failed",
 ] as const satisfies readonly OmoErrorCode[]
 
 type Missing = Exclude<OmoErrorCode, (typeof OMO_SDK_CODES)[number]>

@@ -2636,6 +2636,127 @@
               "name": "target-host"
             }
           ]
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "service_status"
+          },
+          "count": 20
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/target-device-service-install-failed",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "device": "dev-peer-2",
+            "service": "install_failed"
+          }
+        }
+      ],
+      "refusal": "target_device_service_install_failed",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {}
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 4,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            },
+            {
+              "id": "dev-peer-2",
+              "name": "target-host"
+            }
+          ]
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "service_status"
+          },
+          "count": 1
         }
       ]
     },

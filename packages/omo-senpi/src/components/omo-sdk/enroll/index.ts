@@ -11,6 +11,7 @@ import {
   signInEventSchema,
 } from "./events"
 import { signInWithInvite } from "./invite-sign-in"
+import { probeTarget, stoppedRefusal, TARGET_PROBE_MS } from "./read-back"
 import { type EnrolledDevice, type EnrollOutcome, type EnrollStep, type StepReceipt, StepRefusal } from "./outcome"
 import { type EnrollRequest, requestProblem } from "./request"
 import { cancelled, targetSession } from "./target-session"
@@ -49,38 +50,6 @@ export type EnrollPorts = {
 // (omo-native/remote-bootstrap.ts), so a shorter wait would report a machine that is about to come online as failed.
 export const READ_BACK_DEADLINE_MS = 300_000
 
-// A stopped state of the caller's own device service in enroll's codes: read_back refuses at once instead of waiting out
-// its deadline, because that service cannot see the new machine come online until the person acts on it.
-function stoppedRefusal(state: string, deviceId: string): StepRefusal {
-  const details = { deviceId, state }
-  if (state === "plan_required")
-    return new StepRefusal(
-      "relay_requires_paid_plan",
-      "this account's plan has no relay, so this device cannot see the new machine come online",
-      "upgrade the account's plan, then check the new device with devices.list",
-      details,
-    )
-  if (state === "signed_out" || state === "sign_in_required")
-    return new StepRefusal(
-      "signed_out",
-      "this device's device service is not signed in",
-      "sign this device in to OmO, then enroll again",
-      details,
-    )
-  if (state === "keychain_locked")
-    return new StepRefusal(
-      "credential_store_locked",
-      "this device's device service cannot read its keychain",
-      "unlock this device's keychain, then enroll again",
-      details,
-    )
-  return new StepRefusal(
-    "device_service_unavailable",
-    "this device's device service is not running its connection",
-    "check this device's device service (deviceService.status), then enroll again",
-    details,
-  )
-}
 const READ_BACK_INTERVAL_MS = 5_000
 const INSTALL_TIMEOUT_SECONDS = 900
 
@@ -248,6 +217,7 @@ export async function enrollDevice(request: EnrollRequest, ports: EnrollPorts): 
     begin("read_back")
     const deadline = ports.clock.now() + READ_BACK_DEADLINE_MS
     let seen: { listed: boolean; machine: MachineSighting["state"] | "absent" } = { listed: false, machine: "absent" }
+    let probeAt = ports.clock.now() + TARGET_PROBE_MS
     for (;;) {
       const [ids, machines] = await Promise.all([ports.liveDeviceIds(), ports.machines()])
       // Online-ness is read through this device's own device service: without it no wait can ever succeed, and the
@@ -263,6 +233,11 @@ export async function enrollDevice(request: EnrollRequest, ports: EnrollPorts): 
       const machine = machines.find((row) => row.id === device.id)
       seen = { listed: ids.includes(device.id), machine: machine?.state ?? "absent" }
       if (seen.listed && seen.machine === "online") break
+      if (ports.clock.now() >= probeAt) {
+        probeAt = ports.clock.now() + TARGET_PROBE_MS
+        const failed = await probeTarget(session, device.id)
+        if (failed !== undefined) throw failed
+      }
       if (ports.clock.now() >= deadline)
         throw new StepRefusal(
           "not_online_before_deadline",
