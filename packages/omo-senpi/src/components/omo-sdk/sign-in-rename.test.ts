@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { ApiRefusal, type Credentials } from "@oh-my-opencode/account-core"
+import { createSession } from "@oh-my-opencode/account-core/session"
+import { fakeApi, memorySecrets, refusal, temporaryHome } from "@oh-my-opencode/account-core/test-support"
 import { createOmoSdk, type OmoResult, type OmoSdkPorts, type SignInProcess, type UserCode } from "."
 
 const ORIGIN = "https://accounts.example.test"
@@ -149,6 +151,17 @@ function account(initial: Record<string, string>) {
   }
   return { ports, requests, names }
 }
+
+describe("a 404 from the account service (#14523)", () => {
+  test("#given /v1/me answers 404 #when whoami runs #then not_found names the account, not a device", async () => {
+    const api = fakeApi(() => refusal("not_found", undefined, 404))
+    const store = memorySecrets().store(api)
+    await store.write(stored)
+    const session = createSession({ api, store, home: await temporaryHome(), beforeKeysDiscarded: async () => undefined })
+    const error = errorOf(await sdkWith({ credentialStore: store, session }).account.whoami())
+    expect({ code: error.code, resource: error.details?.["resource"] }).toEqual({ code: "not_found", resource: "account" })
+  })
+})
 
 describe("devices.rename", () => {
   test("#given a device of the account #when renamed #then the list read back names it and one PATCH was sent", async () => {
