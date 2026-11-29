@@ -1,6 +1,7 @@
 {
   "definition": "modules of runtime/omo-sdk/sdk.js that keep bytes in its output and are reached from the entry by static edges only, plus the node builtins a kept module imports; named by real path, layout-independent",
   "modules": [
+    "node:./outcome",
     "node:async_hooks",
     "node:buffer",
     "node:child_process",
@@ -1011,7 +1012,6 @@
     "packages/omo-senpi/src/components/remote/deadlines.ts",
     "packages/omo-senpi/src/components/remote/factories.ts",
     "packages/omo-senpi/src/components/remote/follow.ts",
-    "packages/omo-senpi/src/components/remote/index.ts",
     "packages/omo-senpi/src/components/remote/port/device-service.ts",
     "packages/omo-senpi/src/components/remote/port/listing-round.ts",
     "packages/omo-senpi/src/components/remote/port/lookup-gate.ts",
@@ -1055,7 +1055,6 @@
     "packages/omo-senpi/src/components/thread/remote/attach-pool.ts",
     "packages/omo-senpi/src/components/thread/remote/client-message-id.ts",
     "packages/omo-senpi/src/components/thread/remote/held-answers.ts",
-    "packages/omo-senpi/src/components/thread/remote/lazy-ops.ts",
     "packages/omo-senpi/src/components/thread/remote/outcome.ts",
     "packages/omo-senpi/src/components/thread/remote/ports.ts",
     "packages/omo-senpi/src/components/thread/remote/remote-ops.ts",

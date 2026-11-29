@@ -8,7 +8,7 @@ import {
 } from "@oh-my-opencode/device-service-core/device-service"
 import { closingPorts } from "./testing/closing-ports"
 import type { JsonObject, RemoteResync, RemoteSessionRow, RemoteThreadSurface } from "./ports"
-import { followRemote } from "./remote-ops"
+import { followRemote } from "./follow-remote"
 
 type AttachEvent = Parameters<Parameters<RemoteAttach["onEvent"]>[0]>[0]
 type AttachRecord = Extract<AttachEvent, { readonly kind: "records" }>["records"][number]

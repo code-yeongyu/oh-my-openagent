@@ -443,14 +443,8 @@
     "packages/omo-opencode/src/hooks/ralph-loop/index.ts": ["readState", "writeState"],
     // pre-existing at origin dev 4686e425b5: unused export(s) getStateFilePath
     "packages/omo-opencode/src/hooks/ralph-loop/storage.ts": ["getStateFilePath"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) GITHUB_INSTRUCTIONS_PATTERN, OPENCODE_USER_RULE_DIRS, PROJECT_MARKERS, PROJECT_RULE_FILES, PROJECT_RULE_SUBDIRS, RULE_EXTENSIONS, USER_RULE_DIR
-    "packages/omo-opencode/src/hooks/rules-injector/constants.ts": ["GITHUB_INSTRUCTIONS_PATTERN", "OPENCODE_USER_RULE_DIRS", "PROJECT_MARKERS", "PROJECT_RULE_FILES", "PROJECT_RULE_SUBDIRS", "RULE_EXTENSIONS", "USER_RULE_DIR"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) calculateDistance
-    "packages/omo-opencode/src/hooks/rules-injector/finder.ts": ["calculateDistance"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) calculateDistance, findProjectRoot, findRuleFiles
-    "packages/omo-opencode/src/hooks/rules-injector/index.ts": ["calculateDistance", "findProjectRoot", "findRuleFiles"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) calculateDistance
-    "packages/omo-opencode/src/hooks/rules-injector/rule-distance.ts": ["calculateDistance"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) findProjectRoot, findRuleFiles
+    "packages/omo-opencode/src/hooks/rules-injector/index.ts": ["findProjectRoot", "findRuleFiles"],
     // pre-existing at origin dev 4686e425b5: unused export(s) safeRealpathSync
     "packages/omo-opencode/src/hooks/rules-injector/rule-file-scanner.ts": ["safeRealpathSync"],
     // pre-existing at origin dev 4686e425b5: unused export(s) HOOK_NAME
@@ -493,18 +487,8 @@
     "packages/omo-opencode/src/tools/delegate-task/index.ts": ["resolveCategoryConfig", "buildSystemContent", "buildTaskPrompt"],
     // pre-existing at origin dev 4686e425b5: unused export(s) resolveCategoryConfig
     "packages/omo-opencode/src/tools/delegate-task/tools.ts": ["resolveCategoryConfig"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) NIBBLE_STR, HASHLINE_DICT, HASHLINE_REF_PATTERN, HASHLINE_OUTPUT_PATTERN
-    "packages/omo-opencode/src/tools/hashline-edit/constants.ts": ["NIBBLE_STR", "HASHLINE_DICT", "HASHLINE_REF_PATTERN", "HASHLINE_OUTPUT_PATTERN"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) toHashlineContent
-    "packages/omo-opencode/src/tools/hashline-edit/diff-utils.ts": ["toHashlineContent"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) applyHashlineEdits
-    "packages/omo-opencode/src/tools/hashline-edit/edit-operations.ts": ["applyHashlineEdits"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) computeLegacyLineHash, formatHashLine, formatHashLines, streamHashLinesFromUtf8, streamHashLinesFromLines
-    "packages/omo-opencode/src/tools/hashline-edit/hash-computation.ts": ["computeLegacyLineHash", "formatHashLine", "formatHashLines", "streamHashLinesFromUtf8", "streamHashLinesFromLines"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) computeLineHash, formatHashLine, formatHashLines, streamHashLinesFromLines, streamHashLinesFromUtf8, parseLineRef, validateLineRef, NIBBLE_STR, HASHLINE_DICT, HASHLINE_REF_PATTERN and 2 more
-    "packages/omo-opencode/src/tools/hashline-edit/index.ts": ["computeLineHash", "formatHashLine", "formatHashLines", "streamHashLinesFromLines", "streamHashLinesFromUtf8", "parseLineRef", "validateLineRef", "NIBBLE_STR", "HASHLINE_DICT", "HASHLINE_REF_PATTERN", "HASHLINE_OUTPUT_PATTERN", "applyHashlineEdits"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) parseLineRef, validateLineRef, validateLineRefs, normalizeLineRef
-    "packages/omo-opencode/src/tools/hashline-edit/validation.ts": ["parseLineRef", "validateLineRef", "validateLineRefs", "normalizeLineRef"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) computeLineHash
+    "packages/omo-opencode/src/tools/hashline-edit/index.ts": ["computeLineHash"],
     // pre-existing at origin dev 4686e425b5: unused export(s) startTmuxCheck, createTeamSendMessageTool
     "packages/omo-opencode/src/tools/index.ts": ["startTmuxCheck", "createTeamSendMessageTool"],
     // pre-existing at origin dev 4686e425b5: unused export(s) readSessionTranscript

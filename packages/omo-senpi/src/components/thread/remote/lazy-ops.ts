@@ -5,7 +5,6 @@ import type * as CrossDevice from "./cross-device"
 import type * as MonitorSource from "./monitor-source"
 import type * as RelayTransport from "./relay-transport"
 import type * as RelayControl from "../control/relay-control"
-import type * as RelaySessionHost from "../control/relay-session-host"
 import type * as Receipt from "./receipt"
 import type * as ReopenParked from "./reopen-parked"
 import type { SessionControl } from "../control/port"
@@ -18,7 +17,6 @@ type Runtime = Pick<
 > &
   Pick<typeof RelayTransport, "createRelayTransport"> &
   Pick<typeof RelayControl, "createRelayControl"> &
-  Pick<typeof RelaySessionHost, "createRelaySessionHost"> &
   Pick<typeof Receipt, "readReceipt"> &
   Pick<typeof ReopenParked, "reopenParkedRow"> &
   Pick<typeof MonitorSource, "createRemoteMonitorSource" | "resolveMonitorTarget">
@@ -65,13 +63,6 @@ export const createRelayTransport = (
     },
   }
 }
-
-/** Opens a session on another device through the sidecar's relay session host, loaded on the first open. */
-export const openRelaySession = async (
-  remote: RemoteThreadSurface,
-  device: string,
-  ...args: Parameters<ReturnType<Runtime["createRelaySessionHost"]>["open"]>
-) => await (await runtime()).createRelaySessionHost(remote, device).open(...args)
 
 /** The control of a thread on another device, from the sidecar; its identity is the listing row's key (as the sidecar's), read with no load. */
 export const createRelayControl = (remote: RemoteThreadSurface, row: RemoteSessionRow): SessionControl => {

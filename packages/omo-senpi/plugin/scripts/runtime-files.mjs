@@ -23,16 +23,20 @@ export const SDK_RUNTIME_FILES = [
     // controls (handOver, setMetadata) on the root's one core path; ruling (a).
     // 794,278 at the merge of dev fa4727c923 (P1b and car 2 merged; dev's single-file pin 918,528): +4 B dev-brought. The
     // split keeps the root 124,250 B under dev's pin for its cold import (omo#15190); thread code stays in threads.js.
-    // 765,970 with #14937 on P1c 92b40cde44, measured: -28,308 B. The remote client's session send (remote/sessions.ts)
-    // takes the relay transport from thread/remote/lazy-ops.ts, so relay-transport.ts, find-session.ts, reopen-parked.ts,
-    // receipt.ts and the gateway envelope helpers load from the thread client sidecar on the first delivery; the root reaches
-    // that client for devices.* only. #14937's own send code (thread/sdk-send.ts) is in threads.js.
-    // 734,267 with T1a (#14990) on #14937's dd606c8997, measured: -31,703 B. The remote client's session open and control
-    // (remote/sessions.ts) take the relay session host and relay control from thread/remote/lazy-ops.ts, and the remote
-    // module's typed device and address resolvers (its barrel, remote-ops.ts) load from the thread client sidecar through
-    // thread/address/lazy.ts, so the address resolver, the refusal texts (thread/refusal-texts.ts and its tables) and the
-    // control path leave the root; T1a's threads.resolve and devices.resolve reach the core through use().
-    ceiling: 734_267,
+    // 794,292 at the merge of dev 87a2bb899b: +14 B base-brought, all of it one input, omo-config-core schema/task.ts
+    // (#15558's "intent" prewarm value; the same +14 B moved dev's single-file pin 918,528 -> 918,542); P1c's own inputs
+    // are unchanged (per-input metafile diff); threads.js unchanged at 277,474. Ruling (a).
+    // 766,023 with #14937 on P1c afbbebc8b3, measured: -28,269 B. The remote client takes its relay transport as a dep
+    // (RemoteClientDeps.relayTransport) that every client that sends injects; the root's devices.* client injects none and
+    // takes the session factory from remote/factories.ts, not the barrel, so relay-transport.ts with #14937's holder lookup
+    // (find-session.ts, reopen-parked.ts), receipt.ts and the gateway envelope helpers leave the root. #14937's own send
+    // code (thread/sdk-send.ts) is in threads.js.
+    // 733,786 with T1a (#14990) on #14937's b633aebee8, measured: -32,237 B. The remote client takes its relay session host
+    // and relay control as a dep too (RemoteClientDeps.relaySessions, thread/control/relay-sessions.ts) that every client
+    // that opens or controls a session on another device injects, and follow-remote.ts leaves remote-ops.ts, so the address
+    // resolver, the refusal texts (thread/refusal-texts.ts and its tables) and the control path leave the root; T1a's
+    // threads.resolve and devices.resolve reach the core through use().
+    ceiling: 733_786,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -51,13 +55,13 @@ export const SDK_RUNTIME_FILES = [
     // their sdk-core members (reads.ts children_of, controls.ts handOver/setMetadata); ruling (a).
     // 277,474 at the merge of dev fa4727c923: +25 B dev-brought, senpi-task runners/rpc-host/socket-transport.ts (dev's
     // RPC session attach), reached only through threads.*, so behind the lazy boundary; ruling (a).
-    // 282,617 with #14937 on P1c 92b40cde44, measured: +5,143 B, all #14937's: sdk-core/send.ts routes through the agent's
+    // 282,617 with #14937 on P1c afbbebc8b3, measured: +5,143 B, all #14937's: sdk-core/send.ts routes through the agent's
     // shared send operation (thread/sdk-send.ts: one locate with the reply-route reads), reached only through threads.send.
-    // 296,181 with T1a (#14990) on #14937's dd606c8997, measured: +13,564 B, all T1a's, reached only through threads.*:
+    // 296,185 with T1a (#14990) on #14937's b633aebee8, measured: +13,568 B, all T1a's, reached only through threads.*:
     // the one per-code refusal renderer and its tables (thread/refusal-texts.ts, address/, remote/), the address contract
     // and reply rules (address/contract.ts, principal.ts, reply.ts), the held-answers list and the keyed client message id
     // (thread/remote/held-answers.ts, client-message-id.ts), and the core's resolveThread and resolveDevice.
-    ceiling: 296_181,
+    ceiling: 296_185,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },

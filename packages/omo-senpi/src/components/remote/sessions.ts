@@ -15,10 +15,7 @@ import { senderClass, type GatewaySender } from "../thread/gateway/types"
 import { namedDeviceRow } from "../thread/remote/address-book"
 import { outcomeFailure } from "../thread/remote/outcome"
 import type { JsonObject, RemoteThreadSurface } from "../thread/remote/ports"
-// The relay transport, a remote session's control and its open load from the thread client sidecar on first use
-// (lazy-ops.ts), so the SDK root, which reaches this client for devices.* only, carries none of the session path.
-import { createRelayControl, createRelayTransport, openRelaySession } from "../thread/remote/lazy-ops"
-import type { RelayTransportOptions } from "../thread/remote/relay-transport"
+import type { createRelayTransport, RelayTransportOptions } from "../thread/remote/relay-transport"
 import { replyData } from "../thread/remote/remote-ops"
 import { stampThisDevice } from "../thread/remote/this-device"
 import { type ClientCore, ok, type Outcome, type RemoteClient } from "./client"
@@ -196,6 +193,24 @@ const noLocalSessions = (device: string): RemoteFailure =>
     { details: { feature: "local_sessions", device } },
   )
 
+// A client built without the relay transport (RemoteClientDeps.relayTransport) sends to no session on another device.
+const noRelayTransport = (device: string): RemoteFailure =>
+  remoteFailure(
+    "unsupported",
+    "This client cannot send to a session on another device: it was built without the relay transport.",
+    "Call this member on a client built with relayTransport.",
+    { details: { feature: "relay_transport", device } },
+  )
+
+// A client built without the relay sessions (RemoteClientDeps.relaySessions) opens and controls no session on another device.
+const noRelaySessions = (device: string): RemoteFailure =>
+  remoteFailure(
+    "unsupported",
+    "This client cannot open or control a session on another device: it was built without the relay sessions.",
+    "Call this member on a client built with relaySessions.",
+    { details: { feature: "relay_sessions", device } },
+  )
+
 const selfDelivery = (device: string): RemoteFailure =>
   remoteFailure(
     "local_only",
@@ -304,7 +319,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
   const opens = new Map<string, { readonly hash: string; readonly result: R<OpenResult>; settled: boolean }>()
   const legs = new WeakMap<
     DeviceService,
-    { readonly remote: RemoteThreadSurface; readonly relay: ReturnType<typeof createRelayTransport> }
+    { readonly remote: RemoteThreadSurface; readonly relay?: ReturnType<typeof createRelayTransport> }
   >()
   // One port per proven connection: a rebuilt connection gets a new one; the port never closes the shared connection.
   // An open_session rides a connection of its own, closed once it settles, as `omo remote open` does (#13761): opened
@@ -335,7 +350,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       },
       chain: { stamp: (record) => record },
     }
-    const relay = createRelayTransport({
+    const relay = core.deps.relayTransport?.({
       remote,
       store: receipts,
       senderProvenance: () => stampThisDevice(resolveProvenance({ cwd: process.cwd(), env: process.env }), remote),
@@ -361,8 +376,8 @@ export function sessionMembers(core: ClientCore): SessionMembers {
   }
 
   // The relay control of one session: a control body's typed refusal is answered as data by `answered`.
-  const controlOf = (svc: DeviceService, { device, session }: Target): SessionControl =>
-    createRelayControl(legOf(svc).remote, namedDeviceRow(device, session))
+  const controlOf = (svc: DeviceService, { device, session }: Target): SessionControl | undefined =>
+    core.deps.relaySessions?.control(legOf(svc).remote, namedDeviceRow(device, session))
 
   // A session on this device is served by its own operator endpoint: the relay cannot route to the device that asks.
   const onThisDevice = async <T>(
@@ -468,7 +483,9 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     const target = resolved.value
     return core.member(stage(), DEADLINES.drive, true, async (svc) => {
       if (await isThisDevice(svc, target.device)) return await onThisDevice(target)
-      const result = await answered(() => body(controlOf(svc, target), target, svc))
+      const control = controlOf(svc, target)
+      if (control === undefined) return noRelaySessions(target.device)
+      const result = await answered(() => body(control, target, svc))
       return result.kind === "error" ? fromThread(result.error) : ok(value(result))
     })
   }
@@ -550,7 +567,9 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       // earlier identical send's (send-transcript.ts). A send nobody follows reads nothing.
       if (clientMessageId !== undefined && followsSend(core, thread))
         preSend = await preSendView(request.text, () => readOn(svc, target, { tail: SEND_TAIL }))
-      const sent = await legOf(svc).relay.deliver({
+      const { relay } = legOf(svc)
+      if (relay === undefined) return noRelayTransport(target.device)
+      const sent = await relay.deliver({
         sender: from.sender,
         caller_id: from.caller,
         target: { kind: "remote", row },
@@ -675,7 +694,9 @@ export function sessionMembers(core: ClientCore): SessionMembers {
           if (local.kind === "ok") return ok({ device: device.value, key: local.key, warnings: [] })
           return "error" in local ? fromThread(local.error) : modelUnavailable(local, request.model)
         }
-        const outcome = await openRelaySession(legOf(svc).remote, device.value.id, asked)
+        const host = core.deps.relaySessions?.host
+        if (host === undefined) return noRelaySessions(device.value.id)
+        const outcome = await host(legOf(svc).remote, device.value.id).open(asked)
         if (outcome.kind === "error") return modelUnavailable(fromThread(outcome.error), request.model)
         return ok({
           device: device.value,
@@ -842,7 +863,9 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       return core.member(stage(), DEADLINES.close, true, async (svc) => {
         if (await isThisDevice(svc, target.device))
           return await onThisDevice(target.device, (local) => local.close(target, closeOptions(opts ?? {})))
-        const result = await answered(() => closeThread(controlOf(svc, target), closeOptions(opts ?? {})))
+        const control = controlOf(svc, target)
+        if (control === undefined) return noRelaySessions(target.device)
+        const result = await answered(() => closeThread(control, closeOptions(opts ?? {})))
         if (result.kind === "error") return fromThread(result.error)
         return ok({
           closed: "closed" in result && result.closed === true,

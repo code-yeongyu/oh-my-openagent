@@ -196,7 +196,6 @@ export const STATIC_SINCE_TRAIN_14_CHAIN = [
   "packages/omo-senpi/src/components/omo-sdk/assembly.ts",
   "packages/omo-senpi/src/components/omo-sdk/root/shipped.ts",
   TRAIN_14_LISTING,
-  "packages/omo-senpi/src/components/remote/index.ts",
   "packages/omo-senpi/src/components/remote/factories.ts",
   "packages/omo-senpi/src/components/remote/client.ts",
   "packages/omo-senpi/src/components/remote/sessions.ts",

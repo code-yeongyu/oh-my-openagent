@@ -100,22 +100,33 @@ test("#given a switch back to A that died after parking B's journal #when produc
   expect(await d.read("first.md")).toBe(note("first on a\n"))
 })
 
-test("#given stale parked state of the account being switched away from #when it switches #then only the newest retired copy is kept", async () => {
+// #15426: a re-parked account's older copies are never deleted, and each copy set aside is named in the log.
+test("#given stale parked state of the account being switched away from #when it switches #then every retired copy and its memories are kept and the new ones are logged", async () => {
   const serverA = new FakeSyncServer()
   const serverB = new FakeSyncServer()
-  const d = await makeDevice(serverA, "d", undefined, { realStore: true, account: "acc_a" })
+  const logs: string[] = []
+  const d = await makeDevice(serverA, "d", undefined, { realStore: true, account: "acc_a", log: (l) => logs.push(l) })
   devices.push(d)
   await d.write("first.md", note("first on a\n"))
   await settle(d)
   const git = join(d.repo.root, ".git")
   const parkedA = `omo-sync.account-${tag("acc_a")}`
-  for (const name of [parkedA, `${parkedA}.retired-1-aaaa`, `${parkedA}.retired-2-bbbb`])
+  const older = [`${parkedA}.retired-1-aaaa`, `${parkedA}.retired-2-bbbb`, `${parkedA}.tree.retired-1-cccc`]
+  for (const name of [parkedA, `${parkedA}.tree`, ...older]) {
     await mkdir(join(git, name), { recursive: true })
+    await writeFile(join(git, name, "kept.md"), note(`${name}\n`))
+  }
 
   await d.restart(undefined, undefined, { server: serverB, account: "acc_b" })
   await settle(d)
 
-  const retired = (await readdir(git)).filter((name) => name.startsWith(`${parkedA}.retired-`))
-  expect(retired).toHaveLength(1)
-  expect(retired[0]).not.toMatch(/retired-[12]-/)
+  const names = await readdir(git)
+  const retired = names.filter((name) => name.startsWith(`${parkedA}.retired-`))
+  const retiredTrees = names.filter((name) => name.startsWith(`${parkedA}.tree.retired-`))
+  expect(retired).toHaveLength(3)
+  expect(retiredTrees).toHaveLength(2)
+  for (const name of older) expect(await readFile(join(git, name, "kept.md"), "utf8")).toBe(note(`${name}\n`))
+  const fresh = [...retired, ...retiredTrees].filter((name) => !older.includes(name))
+  expect(fresh).toHaveLength(2)
+  for (const name of fresh) expect(logs.some((line) => line.includes(name))).toBe(true)
 })

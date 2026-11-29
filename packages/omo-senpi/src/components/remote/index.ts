@@ -13,12 +13,17 @@ export {
 // Seam 1 (the only thread-address parser) and seam 2 (the only thread-naming helper): surfaces parse and name threads here.
 export { canonicalizeThreadHandle, type CanonicalThread, describeThread, handleOf } from "./seams"
 // Seam 3 (the only device resolver for a typed device): thread_create's resolveDevice over the account's devices.
+export { resolveTypedDevice } from "../thread/address"
 // Seam 4 (the only resolver for a typed thread address, #14305): every `omo remote` verb resolves what a person typed here.
-// Both load from the thread client sidecar (address/lazy.ts), so a bundle of this barrel carries neither resolver.
-export { resolveTypedAddress, resolveTypedDevice } from "../thread/address/lazy"
+export { resolveTypedAddress } from "../thread/address/typed-address"
 // Seam 5 (#13414 4c-2): the person client's thread surface that resolver reads, and the relay check every verb answers first.
 export { personSurface } from "./person-surface"
 export { relayUnavailable } from "./relay-availability"
+// The relay transport a client that sends injects (RemoteClientDeps.relayTransport); a client that never sends omits it.
+export { createRelayTransport } from "../thread/remote/relay-transport"
+// The relay session host and control a client that opens or controls sessions on another device injects
+// (RemoteClientDeps.relaySessions); a client that never does omits them.
+export { relaySessions } from "../thread/control/relay-sessions"
 export type * from "./types"
 export { deviceRefusal } from "./resolve"
 // What `omo remote`'s local-only path reads beside the client: the account state, this device's state dir and endpoint,
