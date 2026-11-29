@@ -36,7 +36,10 @@ export const SDK_RUNTIME_FILES = [
     // +14 B #15559 (sync.status / sync.disable: contract/codes.ts +7, root/members.ts +7; ruled by the SDK owner) and
     // +1,418 B #15216 (retired sessions: code table 716 B + relay transport 966 B, per its PR's table; ruled (a));
     // combined 27 B under the sum of the two because shared minified identifiers fold.
-    ceiling: 797_248,
+    // 797,987 with #15280 (threads.resume, contract row 30): +739 B over dev 92dd135163, contract only (the call spec,
+    // its principal-matrix line, answer kind and cancellation entry, the member, root/wait-signal.ts); SDK owner's
+    // approval.
+    ceiling: 797_987,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -59,7 +62,9 @@ export const SDK_RUNTIME_FILES = [
     // (per input: thread/control/create.ts +515, thread/gateway/result.ts +131), behind the lazy boundary.
     // 281,894 at omo train 2026-11-29 train 10, measured at the train head: +3,890 B #15216 (retired-session close,
     // holder port and retirement-here.ts; thread code behind the lazy boundary).
-    ceiling: 281_894,
+    // 286,099 with #15280: +4,205 B, the resume core in the lazy file (thread/control/resume.ts and the engine-turn-cap
+    // next_action beside the hold's); SDK owner's approval.
+    ceiling: 286_099,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
