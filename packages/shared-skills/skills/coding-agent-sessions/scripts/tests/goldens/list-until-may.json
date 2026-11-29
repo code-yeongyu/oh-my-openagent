@@ -1,0 +1,267 @@
+{
+  "count": 14,
+  "results": [
+    {
+      "platform": "codebuff",
+      "id": "chat-1",
+      "path": "<ROOT>/home/.config/manicode/projects/proj/chats/chat-1/chat-messages.json",
+      "cwd": null,
+      "created_at": "2026-05-28T20:26:40+00:00",
+      "updated_at": "2026-05-28T20:26:40+00:00",
+      "provider": null,
+      "model": null,
+      "first_user_message": "codebuff prompt alpha",
+      "last_user_message": "codebuff last prompt",
+      "usage": {
+        "message_count": 3
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read chat-1 --platform codebuff"
+    },
+    {
+      "platform": "roo-code",
+      "id": "roo-task",
+      "path": "<ROOT>/home/.config/Code/User/globalStorage/rooveterinaryinc.roo-cline/tasks/roo-task/api_conversation_history.json",
+      "cwd": null,
+      "created_at": "2026-05-28T20:26:40+00:00",
+      "updated_at": "2026-05-28T20:26:40+00:00",
+      "provider": null,
+      "model": null,
+      "first_user_message": "roo prompt alpha",
+      "last_user_message": "roo prompt alpha",
+      "usage": {
+        "message_count": 2
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read roo-task --platform roo-code"
+    },
+    {
+      "platform": "cline",
+      "id": "cline-task",
+      "path": "<ROOT>/home/.config/Code/User/globalStorage/saoudrizwan.claude-dev/tasks/cline-task/api_conversation_history.json",
+      "cwd": null,
+      "created_at": "2026-05-28T20:26:40+00:00",
+      "updated_at": "2026-05-28T20:26:40+00:00",
+      "provider": null,
+      "model": null,
+      "first_user_message": "cline prompt",
+      "last_user_message": "cline prompt",
+      "usage": {
+        "message_count": 2
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read cline-task --platform cline"
+    },
+    {
+      "platform": "kilo-code",
+      "id": "kilo-task",
+      "path": "<ROOT>/home/.config/Code/User/globalStorage/kilocode.kilo-code/tasks/kilo-task/api_conversation_history.json",
+      "cwd": null,
+      "created_at": "2026-05-28T20:26:40+00:00",
+      "updated_at": "2026-05-28T20:26:40+00:00",
+      "provider": null,
+      "model": null,
+      "first_user_message": "kilo code prompt",
+      "last_user_message": "kilo code prompt",
+      "usage": {
+        "message_count": 2
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read kilo-task --platform kilo-code"
+    },
+    {
+      "platform": "cursor-cli",
+      "id": "cursor-session",
+      "path": "<ROOT>/home/.cursor/chats/hash/cursor-session/store.db",
+      "cwd": null,
+      "created_at": "2026-05-28T20:26:40+00:00",
+      "updated_at": "2026-05-28T20:26:40+00:00",
+      "provider": "cursor",
+      "model": null,
+      "first_user_message": "cursor prompt alpha",
+      "last_user_message": "cursor prompt alpha",
+      "usage": {
+        "blob_count": 4
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read cursor-session --platform cursor-cli"
+    },
+    {
+      "platform": "claude",
+      "id": "claude-pc",
+      "path": "<ROOT>/home/.claude/pre-compact-session-histories/claude-pc.jsonl",
+      "cwd": "/tmp/pc",
+      "created_at": "2026-05-02T00:00:00Z",
+      "updated_at": "2026-05-02T00:00:00Z",
+      "provider": null,
+      "model": null,
+      "first_user_message": "pre compact prompt",
+      "last_user_message": "pre compact prompt",
+      "usage": {},
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read claude-pc --platform claude"
+    },
+    {
+      "platform": "codex",
+      "id": "2026-05-01T00-00-00-arch-1",
+      "path": "<ROOT>/home/.codex/archived_sessions/rollout-2026-05-01T00-00-00-arch-1.jsonl",
+      "cwd": null,
+      "created_at": "2026-05-01T00:00:01.000Z",
+      "updated_at": "2026-05-01T00:00:01.000Z",
+      "provider": null,
+      "model": null,
+      "first_user_message": "archived rollout prompt",
+      "last_user_message": "archived rollout prompt",
+      "usage": {},
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read 2026-05-01T00-00-00-arch-1 --platform codex"
+    },
+    {
+      "platform": "amp",
+      "id": "T-amp-1",
+      "path": "<ROOT>/home/.local/share/amp/threads/T-amp-1.json",
+      "cwd": "/tmp/amp",
+      "created_at": "2026-02-22T08:26:37.025000+00:00",
+      "updated_at": "2026-05-28T20:26:40+00:00",
+      "provider": null,
+      "model": "claude-synthetic-amp",
+      "first_user_message": "amp prompt alpha",
+      "last_user_message": "amp last prompt",
+      "usage": {
+        "message_count": 3
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read T-amp-1 --platform amp"
+    },
+    {
+      "platform": "kiro",
+      "id": "kiro-session",
+      "path": "<ROOT>/home/.kiro/sessions/cli/kiro-session.json",
+      "cwd": "/tmp/kiro",
+      "created_at": "2026-02-13T11:50:26.420000+00:00",
+      "updated_at": "2026-05-28T20:26:40+00:00",
+      "provider": "amazon-bedrock",
+      "model": "kiro-synthetic",
+      "first_user_message": "kiro prompt alpha",
+      "last_user_message": "kiro prompt alpha",
+      "usage": {
+        "turn_count": 1
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read kiro-session --platform kiro"
+    },
+    {
+      "platform": "crush",
+      "id": "s1",
+      "path": "<ROOT>/home/.local/share/crush/crush.db",
+      "cwd": null,
+      "created_at": "2026-02-13T11:50:26.420000+00:00",
+      "updated_at": "2026-05-28T20:26:40+00:00",
+      "provider": null,
+      "model": null,
+      "first_user_message": "crush prompt alpha",
+      "last_user_message": "crush prompt alpha",
+      "usage": {
+        "message_count": 2
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read s1 --platform crush"
+    },
+    {
+      "platform": "hermes",
+      "id": "s1",
+      "path": "<ROOT>/home/.hermes/state.db",
+      "cwd": null,
+      "created_at": "2026-02-13T11:50:26.420000+00:00",
+      "updated_at": "2026-05-28T20:26:40+00:00",
+      "provider": "anthropic",
+      "model": "claude-synthetic",
+      "first_user_message": "hermes prompt alpha",
+      "last_user_message": "plain last prompt",
+      "usage": {
+        "message_count": 3
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read s1 --platform hermes"
+    },
+    {
+      "platform": "kilo-cli",
+      "id": "s1",
+      "path": "<ROOT>/home/.local/share/kilo/kilo.db",
+      "cwd": null,
+      "created_at": "2026-02-13T11:50:26.420000+00:00",
+      "updated_at": "2026-05-28T20:26:40+00:00",
+      "provider": "anthropic",
+      "model": "claude-synthetic",
+      "first_user_message": "kilo cli prompt alpha",
+      "last_user_message": "plain last prompt",
+      "usage": {
+        "message_count": 3
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read s1 --platform kilo-cli"
+    },
+    {
+      "platform": "goose",
+      "id": "s1",
+      "path": "<ROOT>/home/.local/share/goose/sessions/sessions.db",
+      "cwd": null,
+      "created_at": "2026-02-13T11:50:26.420000+00:00",
+      "updated_at": "2026-05-28T20:26:40+00:00",
+      "provider": "anthropic",
+      "model": "claude-synthetic",
+      "first_user_message": "goose prompt alpha",
+      "last_user_message": "plain last prompt",
+      "usage": {
+        "message_count": 3
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read s1 --platform goose"
+    },
+    {
+      "platform": "codex",
+      "id": "old-1",
+      "path": "/tmp/o.jsonl",
+      "cwd": "/tmp/codex-old",
+      "created_at": "2026-02-02T02:40:00+00:00",
+      "updated_at": "2026-02-02T02:43:20+00:00",
+      "provider": "openai",
+      "model": "gpt-legacy",
+      "first_user_message": "legacy prompt",
+      "last_user_message": "legacy prompt",
+      "usage": {
+        "total_tokens": 1
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read old-1 --platform codex"
+    }
+  ]
+}

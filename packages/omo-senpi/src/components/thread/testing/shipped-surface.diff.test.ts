@@ -51,7 +51,7 @@ describe("the shipped thread surface against dev", () => {
     expect([...devAhead].filter((key) => !keys.includes(key))).toEqual([])
     // The compared surface is pinned (review of 5774980bda, LOW 1 and 2): a cell dropped from both CELLS and the capture,
     // or a regression silenced by listing its cells as dev-ahead, changes a number here. Since the recapture at dev
-    // 72fdeff11d no cell is dev-ahead: every cell answers here what dev answers.
+    // 43cf107a0c no cell is dev-ahead: every cell answers here what dev answers.
     expect(keys.length).toBe(160)
     expect(devAhead.size).toBe(0)
     expect([...devAhead].filter((key) => !key.startsWith("sdk send"))).toEqual([])

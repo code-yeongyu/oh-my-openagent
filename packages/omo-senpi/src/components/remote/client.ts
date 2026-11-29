@@ -148,10 +148,7 @@ const notPerson = (member: string): RemoteFailure =>
  * member that needs it and rebuilt after it closes. Every member settles with data under its deadline (deadlines.ts);
  * none throws. `sender` is fixed here, never taken from a member's parameters.
  */
-export function createRemoteClient(
-  sender: RemoteSender,
-  deps: RemoteClientDeps,
-): RemoteClient {
+export function createRemoteClient(sender: RemoteSender, deps: RemoteClientDeps): RemoteClient {
   const devices = createDeviceConnection(deps)
   const { timers, stateDir, dial, connection, member, listDevices, devicesList } = devices
   let localLeg: Promise<LocalSessions> | undefined

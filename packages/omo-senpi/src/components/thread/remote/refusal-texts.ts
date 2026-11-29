@@ -22,10 +22,11 @@ const HELD_STEER_ENDED =
  * filled by `pairLoopGuardMessage` / `pairLoopGuardNextAction`, shared with the same-device send.
  */
 export const RELAY_TEXTS = {
-  "relay.state_read_unanswered": {
-    code: "host_unavailable",
-    message: "Device {device} did not answer the state read ({reason}); nothing was sent there.",
-    next_action: "Retry; nothing needs to be checked first.",
+  "relay.state_read_lost": {
+    code: "idempotency_uncertain",
+    message:
+      "Device {device} lost its answer to the state read before sending ({reason}); this call sent no record, but an earlier send to it may have arrived unconfirmed.",
+    next_action: "Read the thread (tool.thread_read({{ thread }}) in an eval cell) before sending the message again.",
   },
   "relay.wake_session_gone": {
     code: "not_found",

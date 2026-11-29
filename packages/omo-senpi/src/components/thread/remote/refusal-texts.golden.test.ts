@@ -10,13 +10,15 @@ const GOLDEN: Record<
   string,
   { readonly id: RefusalId; readonly slots: Readonly<Record<string, string>>; readonly want: Sentence }
 > = {
-  state_read_unanswered: {
-    id: "relay.state_read_unanswered",
+  // Dev's wording since #14937 (4187d8e2dd): a lost answer to the state read is uncertain, and the call sent no record.
+  state_read_lost: {
+    id: "relay.state_read_lost",
     slots: { device: "dev-b", reason: "x-reason" },
     want: {
-      code: "host_unavailable",
-      message: "Device dev-b did not answer the state read (x-reason); nothing was sent there.",
-      next_action: "Retry; nothing needs to be checked first.",
+      code: "idempotency_uncertain",
+      message:
+        "Device dev-b lost its answer to the state read before sending (x-reason); this call sent no record, but an earlier send to it may have arrived unconfirmed.",
+      next_action: "Read the thread (tool.thread_read({ thread }) in an eval cell) before sending the message again.",
     },
   },
   wake_session_gone: {
