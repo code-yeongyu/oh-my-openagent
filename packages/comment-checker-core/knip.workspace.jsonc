@@ -15,13 +15,7 @@
     }
   },
   "preExistingExports": {
-    // pre-existing at origin dev 4686e425b5: unused export(s) extractApplyPatchEdits, getApplyPatchMetadataFiles, readApplyPatchMetadataFiles, parseApplyPatchRequests, makeAccumulator, getString, joinPatchLines, isRecord, COMMENT_CHECKER_RELEASE_VERSION, COMMENT_CHECKER_RELEASE_REPO and 11 more
-    "packages/comment-checker-core/index.d.ts": ["extractApplyPatchEdits", "getApplyPatchMetadataFiles", "readApplyPatchMetadataFiles", "parseApplyPatchRequests", "makeAccumulator", "getString", "joinPatchLines", "isRecord", "COMMENT_CHECKER_RELEASE_VERSION", "COMMENT_CHECKER_RELEASE_REPO", "resolveCommentCheckerReleaseAsset", "commentCheckerBinaryName", "commentCheckerCacheDir", "COMMENT_CHECKER_VERSION_MARKER", "isCachedCommentCheckerCurrent", "recordCachedCommentCheckerRelease", "COMMENT_CHECKER_PACKAGE_NAME", "findCommentCheckerPackageBinary", "resolveCommentCheckerBinary", "runCommentChecker", "sendAndCloseStdin"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) readApplyPatchMetadataFiles, parseApplyPatchRequests, makeAccumulator, joinPatchLines
-    "packages/comment-checker-core/src/apply-patch-edits.ts": ["readApplyPatchMetadataFiles", "parseApplyPatchRequests", "makeAccumulator", "joinPatchLines"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) joinPatchLines, makeAccumulator, parseApplyPatchRequests, readApplyPatchMetadataFiles, COMMENT_CHECKER_RELEASE_REPO, COMMENT_CHECKER_PACKAGE_NAME
-    "packages/comment-checker-core/src/index.ts": ["joinPatchLines", "makeAccumulator", "parseApplyPatchRequests", "readApplyPatchMetadataFiles", "COMMENT_CHECKER_RELEASE_REPO", "COMMENT_CHECKER_PACKAGE_NAME"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) COMMENT_CHECKER_RELEASE_REPO
-    "packages/comment-checker-core/src/release.ts": ["COMMENT_CHECKER_RELEASE_REPO"]
+    // pre-existing at origin dev 4686e425b5: unused export(s) extractApplyPatchEdits, getApplyPatchMetadataFiles, getString, isRecord, COMMENT_CHECKER_RELEASE_VERSION, resolveCommentCheckerReleaseAsset, commentCheckerBinaryName, commentCheckerCacheDir, COMMENT_CHECKER_VERSION_MARKER, isCachedCommentCheckerCurrent and 5 more
+    "packages/comment-checker-core/index.d.ts": ["extractApplyPatchEdits", "getApplyPatchMetadataFiles", "getString", "isRecord", "COMMENT_CHECKER_RELEASE_VERSION", "resolveCommentCheckerReleaseAsset", "commentCheckerBinaryName", "commentCheckerCacheDir", "COMMENT_CHECKER_VERSION_MARKER", "isCachedCommentCheckerCurrent", "recordCachedCommentCheckerRelease", "findCommentCheckerPackageBinary", "resolveCommentCheckerBinary", "runCommentChecker", "sendAndCloseStdin"],
   }
 }
