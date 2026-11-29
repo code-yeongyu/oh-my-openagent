@@ -37,6 +37,7 @@ export const recoverBeginWithPhraseInBridge = async (
   surface: PhraseEntrySurface,
   handles: RecoveryHandles,
   request: PhraseRecoverBeginRequest,
+  onUnmatchedKeys?: (keys: RecoveryKeyPairs) => void,
 ): Promise<RecoverBeginResult> => {
   handles.disposeAll()
   if (request.hints.length === 0) return { ok: false, reason: "not-enrolled" }
@@ -63,6 +64,7 @@ export const recoverBeginWithPhraseInBridge = async (
           publicKeys.sealing_public_key !== hint.sealing_public_key ||
           publicKeys.signing_public_key !== hint.signing_public_key
         ) {
+          onUnmatchedKeys?.(keys)
           disposeRecoveryKeys(keys)
           continue
         }

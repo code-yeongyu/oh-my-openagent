@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "bun:test"
 import { createRejectionCounter } from "../crypto/rejection.ts"
 import { createRecoveryBridge } from "./bridge.ts"
+import type { RecoveryKeyPairs } from "./derive.ts"
 import { enrollPhraseRecoveryKey } from "./enroll-phrase.ts"
 import { generateRecoveryPhrase, TypedPhrase } from "./phrase.ts"
 import { recoverOnFreshDevice } from "./recover.ts"
@@ -45,18 +46,28 @@ const enrolledWorld = async () => {
   return { world, words: shown, credentialId: enrolled.credentialId }
 }
 
-/** Types each phrase in turn, then cancels; records why each entry was asked and how often the key list was read. */
+const zeroed = (keys: RecoveryKeyPairs): boolean =>
+  keys.sealPrivate.every((byte) => byte === 0) && keys.signSeed.every((byte) => byte === 0)
+
+/**
+ * Types each phrase in turn, then cancels; records why each entry was asked, how often the key list was read, every
+ * derived key pair the bridge reports, and whether all of them were already zeroed when each entry was asked for.
+ */
 const recoverWith = async (
   world: Awaited<ReturnType<typeof enrolledWorld>>["world"],
   typed: ReadonlyArray<ReadonlyArray<string>>,
 ) => {
   const fresh = await newDevice()
   const entries: string[] = []
+  const derived: RecoveryKeyPairs[] = []
+  const zeroedAtEntry: boolean[] = []
   const bridge = createRecoveryBridge(fakeAuthenticator(world.provider), fresh.keyring, {
+    onKeysDerived: (keys) => derived.push(keys),
     phraseSurface: {
       show: async () => false,
       confirm: async () => null,
       enter: async (retry) => {
+        zeroedAtEntry.push(derived.every(zeroed))
         entries.push(
           retry === null ? "first" : retry.reason === "unenrolled" ? `unenrolled:${retry.attemptsLeft}` : retry.reason,
         )
@@ -83,7 +94,7 @@ const recoverWith = async (
     stateDir: freshStateDir(),
     method: "phrase",
   })
-  return { outcome, entries, fresh, reads }
+  return { outcome, entries, fresh, reads, derived, zeroedAtEntry }
 }
 
 const joins = async (world: Awaited<ReturnType<typeof enrolledWorld>>["world"]) =>
@@ -123,6 +134,18 @@ test("#given a valid but unenrolled phrase then the enrolled one #when they are 
   expect(entries).toEqual(["first", "unenrolled:2"])
   expect(reads.listKeys).toBe(firstTry.reads.listKeys)
   expect(await joins(s.world)).toBe(1)
+})
+
+test("#given two valid but unenrolled phrases #when each is refused and the phrase is asked for again #then every key derived for the refused attempts is already zeroed at each new prompt", async () => {
+  const s = await enrolledWorld()
+  const other = generateRecoveryPhrase((bytes) => void bytes.fill(99))
+  const { outcome, entries, derived, zeroedAtEntry } = await recoverWith(s.world, [other.reveal(), other.reveal()])
+  other.dispose()
+  expect(outcome).toEqual({ ok: false, reason: "cancelled" })
+  expect(entries).toEqual(["first", "unenrolled:2", "unenrolled:1"])
+  expect(derived.length).toBe(2)
+  expect(zeroedAtEntry).toEqual([true, true, true])
+  expect(derived.every(zeroed)).toBe(true)
 })
 
 test("#given an unenrolled phrase, a typo, then two more unenrolled phrases #when they are typed #then the typo uses no attempt and the third unenrolled phrase refuses", async () => {
