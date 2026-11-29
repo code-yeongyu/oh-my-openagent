@@ -118,7 +118,7 @@ describe("the located-row release stays internal", () => {
   test("#given the public root #when its thread members and the public entries' exports are read #then neither names the internal release", async () => {
     const root = createOmoSdk({ env: {}, cwd: tmpdir() })
     expect(Object.keys(root.threads)).not.toContain("releaseLocated")
-    expect(Object.keys(await import("../omo-sdk"))).toEqual(["createOmoSdk"])
+    expect(Object.keys(await import("../omo-sdk"))).toEqual(["createOmoSdk", "sshTarget"])
     // @ts-expect-error the public options carry no internal member
     expect(() => createOmoSdk({ env: {}, releaseLocated: () => undefined })).not.toThrow()
   })
