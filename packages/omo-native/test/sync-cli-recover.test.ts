@@ -125,26 +125,27 @@ const inTmux = { ...listedEmulatorWorld(), holders: [node(3000, rootFile("/usr/b
 
 // #15597: while no host is listed on a platform, the 5.2 check answers platform_unsupported for every refused holder, a
 // held reason, so the shipped verb works as today; the holder-class notice applies once a host is listed (#15604).
-test("#given a tmux pane while no host is listed #when omo sync recover runs #then it recovers as today", async () => {
+test("#given a tmux pane while no host is listed #when omo sync recover runs #then it recovers as today and says once that the stricter check is not yet applied", async () => {
   const terminal = typing([ENROLLED.join(" ")])
   const r = await runRecover({ terminal: terminal.open, terminalPorts: () => terminalPorts(inTmux) })
   expect(r.exit).toBe(0)
-  expect(r.err).not.toContain(NOTICE)
+  expect(r.err.filter((line) => line === NOTICE)).toHaveLength(1)
 })
 
-test("#given a platform the 5.2 check does not support yet #when omo sync recover runs #then it recovers as today with no notice", async () => {
+// The LEAD's ruling on #15601: a held platform_unsupported says so in one fixed line, with no holder details.
+test("#given a platform the 5.2 check does not support yet #when omo sync recover runs #then it recovers as today and prints exactly the fixed notice line", async () => {
   const terminal = typing([ENROLLED.join(" ")])
   const r = await runRecover({
     terminal: terminal.open,
     terminalPorts: () => terminalPorts({ ...virtualConsoleWorld(), identityPlatform: null }),
   })
   expect(r.exit).toBe(0)
-  expect(r.err).not.toContain(NOTICE)
+  expect(r.err.filter((line) => line.startsWith("Note:"))).toEqual([NOTICE])
 })
 
-test("#given an emulator outside every list while no host is listed #when omo sync recover runs #then it recovers as today", async () => {
+test("#given an emulator outside every list while no host is listed #when omo sync recover runs #then it recovers as today with the notice", async () => {
   const terminal = typing([ENROLLED.join(" ")])
   const r = await runRecover({ terminal: terminal.open, terminalPorts: () => terminalPorts(listedEmulatorWorld()) })
   expect(r.exit).toBe(0)
-  expect(r.err).not.toContain(NOTICE)
+  expect(r.err.filter((line) => line === NOTICE)).toHaveLength(1)
 })
