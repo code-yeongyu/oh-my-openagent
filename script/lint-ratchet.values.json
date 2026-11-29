@@ -1645,11 +1645,6 @@
       30000
     ]
   },
-  "packages/omo-senpi/src/components/memory/journal-wiring.test.ts": {
-    "timeout": [
-      30000
-    ]
-  },
   "packages/omo-senpi/src/components/memory/kibitzer/delivery-idle.test.ts": {
     "timeout": [
       5000
@@ -3125,11 +3120,6 @@
     ]
   },
   "packages/utils/src/ast-grep/sg-probe-contract.test.ts": {
-    "timeout": [
-      30000
-    ]
-  },
-  "packages/utils/src/ast-grep/sg-resolution.test.ts": {
     "timeout": [
       30000
     ]
