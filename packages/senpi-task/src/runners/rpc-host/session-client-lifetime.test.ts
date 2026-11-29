@@ -41,7 +41,8 @@ describe("HostSessionClient connection lifetime", () => {
     expect(host.connections).toBe(0)
   })
 
-  test("#given an unacknowledged close_session #when teardown detaches #then it releases the in-flight close transport", async () => {    const host = await harness.fakeHost()
+  test("#given an unacknowledged close_session #when teardown detaches #then it releases the in-flight close transport", async () => {
+    const host = await harness.fakeHost()
     const client = harness.hostClient(host)
     await client.open(childOpenInput("/tmp/sessions/lifetime-unacknowledged-close.jsonl"))
     await host.waitForConnections(1)
