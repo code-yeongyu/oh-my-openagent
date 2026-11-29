@@ -14,11 +14,14 @@ const code: UserCode = {
 const SECRETS = ["dc.secret-device-code", "access-token-fixture", "refresh-token-fixture", "private-key-fixture"]
 const WORK_DIR = "/tmp/omo-enroll.AbCd1234"
 
-type Kind = "preflight" | "install" | "sign_in_check" | "account_show" | "work_dir" | "options" | "sign_in" | "poll" | "clean_up"
+type Kind =
+  "preflight" | "install" | "sign_in_check" | "account_show" | "work_dir" | "options" | "sign_in" | "poll" | "clean_up"
 type Script = { readonly lines: readonly string[]; readonly exit?: number; readonly fail?: TargetError }
 /** The sign-in's event lines as successive polls see them; the last poll also sees the process ended. */
 type SignInScript = readonly (readonly string[])[]
-type Scripts = Partial<Record<Exclude<Kind, "sign_in" | "poll" | "work_dir" | "options" | "clean_up">, Script | Script[]>> & {
+type Scripts = Partial<
+  Record<Exclude<Kind, "sign_in" | "poll" | "work_dir" | "options" | "clean_up">, Script | Script[]>
+> & {
   readonly sign_in?: SignInScript
 }
 
@@ -147,7 +150,12 @@ describe("enrollDevice", () => {
       preflight: preflightLinux,
       sign_in_check: ready,
       account_show: signedOut,
-      sign_in: [[], [json({ event: "code", ...code })], [], [json({ event: "signed_in", device: { id: "dev-new", name: "b" }, deviceService: "on" })]],
+      sign_in: [
+        [],
+        [json({ event: "code", ...code })],
+        [],
+        [json({ event: "signed_in", device: { id: "dev-new", name: "b" }, deviceService: "on" })],
+      ],
     })
     const outcome = await enrollDevice(
       {
@@ -231,7 +239,9 @@ describe("enrollDevice", () => {
       preflight: preflightLinux,
       sign_in_check: ready,
       account_show: signedOut,
-      sign_in: [[json({ event: "code", ...code }), json({ event: "refused", code: "device_limit", details: { devices } })]],
+      sign_in: [
+        [json({ event: "code", ...code }), json({ event: "refused", code: "device_limit", details: { devices } })],
+      ],
     })
     expect(await enrollDevice(request(w), w.ports)).toMatchObject({
       step: "sign_in",
@@ -247,7 +257,10 @@ describe("enrollDevice", () => {
       account_show: signedOut,
       sign_in: signedIn("kept_off"),
     })
-    expect(await enrollDevice(request(w), w.ports)).toMatchObject({ step: "device_service", code: "device_service_off" })
+    expect(await enrollDevice(request(w), w.ports)).toMatchObject({
+      step: "device_service",
+      code: "device_service_off",
+    })
   })
 
   test("#given a device that never comes online #when read back #then not_online_before_deadline on the virtual clock", async () => {
@@ -275,7 +288,7 @@ describe("enrollDevice", () => {
     const w = world({ preflight: preflightLinux, sign_in_check: ready, account_show: signedOut })
     controller.abort()
     const outcome = await enrollDevice(request(w, { signal: controller.signal }), w.ports)
-    expect(outcome).toMatchObject({ kind: "refused", step: "reach", code: "aborted" })
+    expect(outcome).toMatchObject({ kind: "refused", step: "reach", code: "cancelled" })
     expect(w.kinds()).toEqual([])
   })
 
@@ -291,10 +304,14 @@ describe("enrollDevice", () => {
     expect(w.kinds()).toEqual(["preflight"])
   })
 
-  test("#given a target without the dialect core's exec and spawn #when enrolled #then invalid_request before any call", async () => {
+  test("#given a target without the dialect core's exec and spawn #when enrolled #then invalid_arguments before any call", async () => {
     const w = world({})
     const outcome = await enrollDevice({ ...request(w), target: { name: "x" } as unknown as EnrollTarget }, w.ports)
-    expect(outcome).toMatchObject({ step: "request", code: "invalid_request", details: { problem: "invalid_target" } })
+    expect(outcome).toMatchObject({
+      step: "request",
+      code: "invalid_arguments",
+      details: { problem: "invalid_target" },
+    })
     expect(w.calls).toEqual([])
   })
 
@@ -317,7 +334,12 @@ describe("enrollDevice", () => {
       [
         json({ event: "code", ...code, deviceCode: SECRETS[0] }),
         `noise ${SECRETS[1]} ${SECRETS[3]}`,
-        json({ event: "signed_in", device: { id: "dev-new", name: "device-b" }, deviceService: "on", token: SECRETS[2] }),
+        json({
+          event: "signed_in",
+          device: { id: "dev-new", name: "device-b" },
+          deviceService: "on",
+          token: SECRETS[2],
+        }),
       ],
     ]
     shown.length = 0
@@ -335,12 +357,14 @@ describe("enrollDevice", () => {
       { machines: async () => "unavailable" as const },
     )
     const outcome = await enrollDevice(request(w), w.ports)
-    expect(outcome).toMatchObject({ kind: "refused", step: "read_back", code: "caller_device_service_unavailable" })
+    expect(outcome).toMatchObject({ kind: "refused", step: "read_back", code: "device_service_unavailable" })
     expect(w.sleepsOf(5000)).toEqual([])
   })
 
   test("#given the target refuses with a code named like an object member #when signed in #then internal_error", async () => {
-    const refused: SignInScript = [[json({ event: "code", ...code }), json({ event: "refused", code: "constructor", message: "x" })]]
+    const refused: SignInScript = [
+      [json({ event: "code", ...code }), json({ event: "refused", code: "constructor", message: "x" })],
+    ]
     const w = world({ preflight: preflightLinux, sign_in_check: ready, account_show: signedOut, sign_in: refused })
     const outcome = await enrollDevice(request(w), w.ports)
     expect(outcome).toMatchObject({ kind: "refused", step: "sign_in", code: "internal_error" })

@@ -22,7 +22,7 @@ const HOST_KEY =
 
 export type SshDestinationProblem = "invalid_host" | "invalid_user" | "invalid_port" | "invalid_host_key"
 
-export function sshDestinationProblem(ssh: SshDestination): SshDestinationProblem | undefined {
+function sshDestinationProblem(ssh: SshDestination): SshDestinationProblem | undefined {
   const { host, user, port, hostKey } = ssh
   if (host.startsWith("-") || !SAFE_WORD.test(host)) return "invalid_host"
   if (user !== undefined && (user.startsWith("-") || !SAFE_USER.test(user))) return "invalid_user"
@@ -34,7 +34,9 @@ export function sshDestinationProblem(ssh: SshDestination): SshDestinationProble
 /** How ssh itself ended, read from its own exit and its own diagnostics, never from the remote program's output. */
 const sshFailure = (code: number | null, stderr: string): TargetError | undefined => {
   if (code !== 255) return undefined
-  if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|No [A-Z0-9-]+ host key is known/.test(stderr))
+  if (
+    /Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|No [A-Z0-9-]+ host key is known/.test(stderr)
+  )
     return new TargetError("auth", "host_unverified")
   if (/Permission denied|Too many authentication failures/.test(stderr)) return new TargetError("auth", "auth_failed")
   return new TargetError("unreachable", "ssh_unreachable")

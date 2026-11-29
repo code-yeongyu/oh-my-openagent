@@ -43,7 +43,7 @@ export function defaultEnrollPorts(options: {
   const signedIn = async <T>(read: (signedIn: SignedIn) => Promise<T>): Promise<T> => {
     const result = await access.signedIn(read)
     if (result.kind === "ok") return result.value
-    throw new StepRefusal("caller_signed_out", "this device cannot read its account", result.error.next_action, {
+    throw new StepRefusal("signed_out", "this device cannot read its account", result.error.next_action, {
       code: result.error.code,
     })
   }

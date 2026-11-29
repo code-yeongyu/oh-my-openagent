@@ -132,7 +132,7 @@ export async function enrollDevice(request: EnrollRequest, ports: EnrollPorts): 
     steps.push({ step, outcome, ...(note === undefined ? {} : { note }) })
   const begin = (step: EnrollStep) => {
     current = step
-    if (signal?.aborted === true) throw new StepRefusal("aborted", "the enrollment was cancelled", "enroll again")
+    if (signal?.aborted === true) throw new StepRefusal("cancelled", "the enrollment was cancelled", "enroll again")
   }
 
   const { target } = request
@@ -140,7 +140,7 @@ export async function enrollDevice(request: EnrollRequest, ports: EnrollPorts): 
     try {
       return await call()
     } catch (error) {
-      if (signal?.aborted === true) throw new StepRefusal("aborted", "the enrollment was cancelled", "enroll again")
+      if (signal?.aborted === true) throw new StepRefusal("cancelled", "the enrollment was cancelled", "enroll again")
       switch (targetFailure(error)) {
         case "host_unverified":
           throw new StepRefusal(
@@ -155,9 +155,14 @@ export async function enrollDevice(request: EnrollRequest, ports: EnrollPorts): 
             "give the target a key or login it accepts, then enroll again",
           )
         default:
-          throw new StepRefusal("target_unreachable", "the target could not be reached", "check the target, then retry", {
-            name: error instanceof Error ? error.name : typeof error,
-          })
+          throw new StepRefusal(
+            "target_unreachable",
+            "the target could not be reached",
+            "check the target, then retry",
+            {
+              name: error instanceof Error ? error.name : typeof error,
+            },
+          )
       }
     }
   }
@@ -225,7 +230,7 @@ export async function enrollDevice(request: EnrollRequest, ports: EnrollPorts): 
     const problem = requestProblem(request)
     if (problem !== undefined)
       throw new StepRefusal(
-        "invalid_request",
+        "invalid_arguments",
         "the enroll request is not valid",
         "fix the request, then enroll again",
         {
@@ -372,7 +377,7 @@ export async function enrollDevice(request: EnrollRequest, ports: EnrollPorts): 
       // fault is on this side, not the target's.
       if (machines === "unavailable")
         throw new StepRefusal(
-          "caller_device_service_unavailable",
+          "device_service_unavailable",
           "this device's own device service is not running, so it cannot see the new machine come online",
           "start this device's device service, then enroll again",
           { deviceId: device.id, listed: ids.includes(device.id) },
@@ -399,7 +404,7 @@ export async function enrollDevice(request: EnrollRequest, ports: EnrollPorts): 
       error instanceof StepRefusal
         ? error
         : signal?.aborted === true
-          ? new StepRefusal("aborted", "the enrollment was cancelled", "enroll again")
+          ? new StepRefusal("cancelled", "the enrollment was cancelled", "enroll again")
           : new StepRefusal(
               "internal_error",
               "the enrollment failed unexpectedly",

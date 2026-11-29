@@ -1,4 +1,4 @@
-export const ENROLL_STEPS = [
+const ENROLL_STEPS = [
   "request",
   "reach",
   "preflight",
@@ -11,7 +11,7 @@ export const ENROLL_STEPS = [
 export type EnrollStep = (typeof ENROLL_STEPS)[number]
 
 export type EnrollCode =
-  | "invalid_request"
+  | "invalid_arguments"
   | "target_unreachable"
   | "target_auth_failed"
   | "target_host_unverified"
@@ -28,9 +28,9 @@ export type EnrollCode =
   | "accounts_unreachable"
   | "device_service_off"
   | "not_online_before_deadline"
-  | "caller_device_service_unavailable"
-  | "aborted"
-  | "caller_signed_out"
+  | "device_service_unavailable"
+  | "cancelled"
+  | "signed_out"
   | "internal_error"
 
 export type StepReceipt = {

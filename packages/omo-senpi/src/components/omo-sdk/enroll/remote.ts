@@ -67,5 +67,4 @@ export function remoteCommand(program: RemoteProgram): string {
 }
 
 /** Writes the sign-in options into the work dir from stdin, so the device name never reaches argv. */
-export const writeOptionsCommand = (dir: string): string =>
-  `umask 077 && cat > ${dirWord(dir)}/options.json`
+export const writeOptionsCommand = (dir: string): string => `umask 077 && cat > ${dirWord(dir)}/options.json`

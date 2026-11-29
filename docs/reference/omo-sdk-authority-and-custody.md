@@ -147,6 +147,7 @@ A connector root and a service root are narrow by construction. A program that h
 | `deviceService.bootstrap` | A | R | R | A | The remote module | `R/client.ts:411` |
 | `devices.rename` | A | A, as shipped in the omo SDK | R | R | The account service | `S/devices/index.ts` |
 | `devices.revoke` (never this device; an ambiguous name or prefix revokes nothing; the name as confirmation) | A | R **new** | R **new** | R | The account service, after the core's checks | `N/account-devices.ts:33-101` (a command only today) |
+| `devices.enroll` (signs another machine into this account; its codes reach a callback a person reads) | A | R **new**: it adds a device to the account | R **new** | R | The root's boundary; the target's own sign-in, which a person approves | `S/enroll/index.ts` |
 | `account.signIn` | A | A only where the shipped SDK allows it today: it hands the code to a callback a person reads. The shipped call can remove a device: it takes `replace`, which replaces this machine's earlier device. `replace` from a session is R **new**, decided by the security owner (section 11) | R | R | The device flow | `S/account/sign-in.ts:16-17, :98`; `N/account-sign-in.ts:196-205` |
 | The account service origin on any account call | A, as today: the caller supplies it | R **new**: a session's call uses the configured origin | R | R | The account access layer | `S/access.ts:44-45, :94-100` |
 | `account.signOut`, `account.forget` | A | R **new** | R **new** | R | The session | `N/compile-entry.ts:184` (sign-out), `N/account-cli.ts:147-184` (forget) |

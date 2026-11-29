@@ -91,6 +91,13 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.2",
+    capability: "`devices.enroll` (signs another machine into this account; its codes reach a callback a person reads)",
+    slug: "enroll",
+    rows: ["devices.enroll"],
+    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+  },
+  {
+    section: "4.2",
     capability: "`account.signIn`",
     slug: "sign-in",
     rows: ["account.signIn"],

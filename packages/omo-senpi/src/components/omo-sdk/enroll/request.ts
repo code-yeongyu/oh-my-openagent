@@ -17,12 +17,7 @@ const isFunction = (value: unknown): boolean => typeof value === "function"
 
 export function requestProblem(request: EnrollRequest): RequestProblem | undefined {
   const { target } = request
-  if (
-    typeof target?.name !== "string" ||
-    !isFunction(target.exec) ||
-    !isFunction(target.spawn)
-  )
-    return "invalid_target"
+  if (typeof target?.name !== "string" || !isFunction(target.exec) || !isFunction(target.spawn)) return "invalid_target"
   const name = request.deviceName
   if (name !== undefined && (name.trim() === "" || name.length > 128 || /[\u0000-\u001f]/.test(name)))
     return "invalid_device_name"

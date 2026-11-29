@@ -58,6 +58,7 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
     ...(ports.signInProcess === undefined ? {} : { signInProcess: ports.signInProcess }),
     ...(ports.deviceServiceStatus === undefined ? {} : { deviceServiceStatus: ports.deviceServiceStatus }),
     ...(ports.remoteTimers === undefined ? {} : { remoteTimers: ports.remoteTimers }),
+    ...(ports.enroll === undefined ? {} : { enrollPorts: ports.enroll }),
   })
   const threads = threadsServing(options, env, cwd, principal, true, assembly)
   const root = assembleRoot(
