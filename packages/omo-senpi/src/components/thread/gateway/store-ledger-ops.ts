@@ -157,6 +157,23 @@ export async function handOverThread(ctx: StoreContext, request: HandOverRequest
   })
 }
 
+/** Marks that `durable_id` passed on the notice of outside send `notice_id`; true only the first time. */
+export async function markNoticeSeen(
+  ctx: StoreContext,
+  request: { readonly now: number; readonly durable_id: string; readonly notice_id: string },
+): Promise<boolean> {
+  return await transaction(
+    ctx,
+    "mark_notice_seen",
+    () =>
+      ctx.sql.run("INSERT OR IGNORE INTO subsession_notices (durable_id, notice_id, seen_at) VALUES (?, ?, ?)", [
+        request.durable_id,
+        request.notice_id,
+        request.now,
+      ]) === 1,
+  )
+}
+
 /** One JSON value per thread, at most 4 KB in UTF-8 bytes: a larger value is refused, never cut. */
 export async function setThreadMetadata(ctx: StoreContext, request: SetMetadataRequest): Promise<SetMetadataResult> {
   const json = JSON.stringify(request.value)

@@ -10,6 +10,7 @@ import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 
 import type { ThreadToolResult } from "../contracts"
 import type { DeclaredSessionOp, StoreExtensionResult } from "../gateway/store"
+import { originateSubsessionNotice, type OutsideSend, type SubsessionNoticeDeps } from "../subsession-notice"
 import { addressBook, hostView, type AnyTool } from "./internals"
 import { UNKNOWN_CALLER, type ThreadHostView, type ThreadToolSurfaceOptions } from "./ports"
 
@@ -73,7 +74,21 @@ function output(result: ExtensionCallResult): ExtensionToolOutput {
   }
 }
 
-function extensionTool(options: ThreadToolSurfaceOptions, op: DeclaredSessionOp): AnyTool {
+/** The outside send an outbound op answered with (`{ delivery_id, destination }`), or none when it answered otherwise. */
+function outsideSendOf(result: ExtensionCallResult, child: string): OutsideSend | undefined {
+  if (result.kind !== "ok") return undefined
+  const value = result.value as { readonly delivery_id?: unknown; readonly destination?: unknown } | null
+  if (typeof value?.delivery_id !== "string" || value.delivery_id === "") return undefined
+  if (typeof value.destination !== "string") return undefined
+  return { delivery_id: value.delivery_id, child, destination: value.destination }
+}
+
+function extensionTool(
+  options: ThreadToolSurfaceOptions,
+  op: DeclaredSessionOp,
+  notices: SubsessionNoticeDeps | undefined,
+  log: (line: string) => void,
+): AnyTool {
   return {
     name: op.registeredName,
     label: op.registeredName,
@@ -91,15 +106,29 @@ function extensionTool(options: ThreadToolSurfaceOptions, op: DeclaredSessionOp)
           message: "The calling session's durable id is not in the thread address book; the op was not run.",
         })
       }
-      return output(await options.store.extensionSessionAwait(op.extension, op.op, args, { callerDurableId: caller }))
+      const result = await options.store.extensionSessionAwait(op.extension, op.op, args, { callerDurableId: caller })
+      // #15221 row 25: an outbound op's committed send is told up the caller's openers. A notice that cannot go is
+      // logged and never turns the committed op into a failure.
+      const outside = op.outbound === true ? outsideSendOf(result, caller) : undefined
+      if (outside !== undefined && notices !== undefined)
+        await originateSubsessionNotice(notices, outside).catch((error: unknown) =>
+          log(
+            `thread gateway: the sub-session notice of delivery ${escapeForDisplay(outside.delivery_id)} stopped: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        )
+      return output(result)
     },
   }
 }
 
 /** One tool per declared session op; reads the store's declarations and imports no extension module. */
-export async function buildExtensionTools(options: ThreadToolSurfaceOptions): Promise<AnyTool[]> {
+export async function buildExtensionTools(
+  options: ThreadToolSurfaceOptions,
+  notices?: SubsessionNoticeDeps,
+  log: (line: string) => void = () => undefined,
+): Promise<AnyTool[]> {
   const ops = await options.store.sessionCallableOps()
-  return ops.map((op) => extensionTool(options, op))
+  return ops.map((op) => extensionTool(options, op, notices, log))
 }
 
 export type ExtensionToolHost = {
@@ -121,6 +150,7 @@ export function registerExtensionTools(
   pi: ExtensionToolHost & Required<Pick<ExtensionToolHost, "on">>,
   options: ThreadToolSurfaceOptions,
   log: (line: string) => void,
+  notices?: SubsessionNoticeDeps,
 ): void {
   options.store.onEvent((event) => {
     if (event.kind === "extension_error" && event.phase === "after_commit")
@@ -136,7 +166,7 @@ export function registerExtensionTools(
     log(`thread gateway: extension session tool ${escapeForDisplay(name)} was not registered: ${why}`)
   }
   pi.on("session_start", () => {
-    void buildExtensionTools(options).then(
+    void buildExtensionTools(options, notices, log).then(
       (tools) => {
         const present = new Set((pi.getAllTools?.() ?? []).map((tool) => tool.name))
         const counts = new Map<string, number>()

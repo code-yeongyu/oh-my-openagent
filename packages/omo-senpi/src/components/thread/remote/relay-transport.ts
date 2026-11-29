@@ -597,6 +597,7 @@ export function createRelayTransport(
               hop,
               delivery_id,
               ...(delivery.authority === undefined ? {} : { authority: delivery.authority }),
+              ...(delivery.notice === undefined ? {} : { notice: delivery.notice }),
             },
             body: delivery.text,
             mode_requested: delivery.mode,
