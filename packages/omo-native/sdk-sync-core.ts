@@ -364,5 +364,5 @@ export const deviceSyncCore = (root: CoreContext): SyncCore =>
     engineStatus: () => readEngineSyncStatus(root.env),
     ownership: deviceOwnership(resolveMemoryRoot({ ...root.env }, root.cwd)),
     cwd: root.cwd,
-    terminal: () => classifyTerminal(realTerminalPorts(root.env), TERMINAL_HOSTS),
+    terminal: async () => classifyTerminal(await realTerminalPorts(root.env), TERMINAL_HOSTS),
   })
