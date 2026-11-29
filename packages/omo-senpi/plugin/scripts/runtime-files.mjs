@@ -36,13 +36,17 @@ export const SDK_RUNTIME_FILES = [
     // +14 B #15559 (sync.status / sync.disable: contract/codes.ts +7, root/members.ts +7; ruled by the SDK owner) and
     // +1,418 B #15216 (retired sessions: code table 716 B + relay transport 966 B, per its PR's table; ruled (a));
     // combined 27 B under the sum of the two because shared minified identifiers fold.
-    // 797,694 with #15601 (sync.recover, part of #15212), measured at its merge with dev 83940424ec, bun 1.4.4 and node
-    // 24.22.0: dev's own root at that commit is 797,376 B (128 B over dev's row of 797,248, brought by c2b74439a1..c4a0f8f398,
-    // not by this pull request), and this pull request adds +318 B own with every input put back at once: the custody
-    // contract (recover's input and result) +154 and the conflict code (codes.ts, code-sources.ts, result.ts) +164;
-    // cancellation.ts and exit/surfaces.ts 0 B; the recovery engine stays behind the launcher-side core. The SDK gate owner's
-    // yes for +318 B.
-    ceiling: 797_694,
+    // 797,376 after #15614 (enabled_skills: omo-config-core schema/config.ts + loader/disabled-skills.ts on the root's
+    // config path), measured at dev 83940424ec: +128 B; ruled by the r3 LEAD while the SDK owner was unavailable.
+    // 798,882 at omo train 2026-11-29 train 12 (dev 06f2aaea17 + #15610 #15570 #15596), each input ruled by the SDK owner:
+    // #15610 +63 B (generic runtime-file loader), #15570 +662 B (sync.ownership.list/setAside: call table +345, codes
+    // +149, matrix +168), #15596 +781 B (sync.ownership.use: call table +207, codes +149, matrix +427); measured at the
+    // train head 798,886 (+4 B over the sum: minifier identifier folding across the three inputs).
+    // 799,204 with #15601 (sync.recover, part of #15212), measured at its merge with dev 3b4d876693, bun 1.4.4 and node
+    // 24.22.0: +318 B own with every input put back at once: the custody contract (recover's input and result) +154 and
+    // the conflict code (codes.ts, code-sources.ts, result.ts) +164; cancellation.ts and exit/surfaces.ts 0 B; the recovery
+    // engine stays behind the launcher-side core. The SDK gate owner's yes for +318 B.
+    ceiling: 799_204,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },

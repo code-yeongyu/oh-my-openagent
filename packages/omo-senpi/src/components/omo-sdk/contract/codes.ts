@@ -29,6 +29,10 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["account"],
     next_action: "This machine already has a device on the account; sign in with replace to take it over.",
   },
+  account_mismatch: {
+    namespaces: ["sync"],
+    next_action: "This memory waits for the account in details.account; sign in to that account to choose for it.",
+  },
   alias_taken: {
     namespaces: ["threads"],
     next_action: "Choose another alias, or clear it from its holder (details.holder) first.",
@@ -59,7 +63,12 @@ export const OMO_CODE_REGISTRY = {
   },
   conflict: {
     namespaces: ["sync"],
-    next_action: "The device's or the account's state does not allow this; details.reason says which, and the message what to do.",
+    next_action:
+      "The device's or the account's state does not allow this; details.reason says which, and the message what to do.",
+  },
+  count_changed: {
+    namespaces: ["sync"],
+    next_action: "Call sync.ownership.list again and show the person the new count in details.files before choosing.",
   },
   credential_store_locked: {
     namespaces: ["account"],

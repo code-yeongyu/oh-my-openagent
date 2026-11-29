@@ -187,7 +187,10 @@ export function scenarioProblems(
       }
       problems.push(...scenarioShapeProblems(scenario, row, file.domain, contract))
       for (const [field, value] of Object.entries((scenario.input ?? {}) as Readonly<Record<string, unknown>>))
-        if ((value === "$callback" || isCallbackAnswer(value)) && !Object.hasOwn(Object(row.input.properties[field]), "x-callback"))
+        if (
+          (value === "$callback" || isCallbackAnswer(value)) &&
+          !Object.hasOwn(Object(row.input.properties[field]), "x-callback")
+        )
           problems.push(
             `scenario ${scenario.id}: ${field} is passed a callback, but row ${row.id} does not type it as one; type it with the contract's callback helper (its argument and answer shapes)`,
           )

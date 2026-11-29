@@ -51,6 +51,8 @@ async function recoverWith(options: Options = {}) {
   const ports: SyncCorePorts = {
     context,
     engineStatus: unused,
+    ownership: { waiting: unused, waitingAt: unused, repoAt: unused, decide: unused },
+    cwd: "/work",
     terminal: async () =>
       terminal === "throws" ? unused() : classifyTerminal(terminalPorts(terminal), TERMINAL_HOSTS),
     recovery: deviceRecovery(phraseTerminal.open),
@@ -83,7 +85,13 @@ describe("sync.recover", () => {
     expect(r.answer).toEqual({ kind: "ok", value: { recovered: true, sync: "on", writable: true } })
     expect(r.confirms.asked).toEqual([{ account: r.world.account }])
     expect(await joined(r.world)).toBe(true)
-    expect(ENROLLED.filter((word) => JSON.stringify(r.answer).split(/[^a-z]+/u).includes(word))).toEqual([])
+    expect(
+      ENROLLED.filter((word) =>
+        JSON.stringify(r.answer)
+          .split(/[^a-z]+/u)
+          .includes(word),
+      ),
+    ).toEqual([])
   })
 
   test("#given recovery succeeds but the service refuses to turn sync on #when recover runs #then it answers recovered with sync off and a closed reason", async () => {
@@ -152,7 +160,12 @@ describe("sync.recover", () => {
     ["no controlling terminal", { ...virtualConsoleWorld(), terminal: null }, 1, "no_controlling_terminal"],
     ["a terminal whose foreground group is another", { ...virtualConsoleWorld(), callerPgid: 1 }, 1, "not_foreground"],
     ["an agent session marker", { ...virtualConsoleWorld(), env: { PI_CODING_AGENT: "1" } }, 2, "agent_marker"],
-    ["a platform with no executable identity", { ...virtualConsoleWorld(), identityPlatform: null }, 3, "platform_unsupported"],
+    [
+      "a platform with no executable identity",
+      { ...virtualConsoleWorld(), identityPlatform: null },
+      3,
+      "platform_unsupported",
+    ],
     [
       // #15597: with no admitted host on this platform yet, a refused holder answers platform_unsupported.
       "a tmux pane while no host is listed (no rollout hold for an SDK root)",
@@ -163,7 +176,10 @@ describe("sync.recover", () => {
   ] as const)
     test(`#given ${given} #when recover runs #then the terminal check refuses it (${reason}) before anything is read or asked`, async () => {
       const r = await recoverWith({ terminal: world, typed: [ENROLLED.join(" ")] })
-      expect(r.answer).toMatchObject({ kind: "error", error: { code: "sender_not_allowed", details: { step, reason } } })
+      expect(r.answer).toMatchObject({
+        kind: "error",
+        error: { code: "sender_not_allowed", details: { step, reason } },
+      })
       expect(r.contexts.count).toBe(0)
       expect(r.confirms.count).toBe(0)
       expect(r.terminal.opened()).toBe(0)

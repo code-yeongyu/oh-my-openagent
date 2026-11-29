@@ -4,6 +4,9 @@
     "account.devices": "P1b",
     "sync.disable": "A2b",
     "sync.status": "A2b",
+    "sync.ownership.list": "A2b",
+    "sync.ownership.setAside": "A2b",
+    "sync.ownership.use": "A2b",
     "sync.recover": "A2c"
   }
 }
