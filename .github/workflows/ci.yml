@@ -8,6 +8,9 @@ on:
     types: [opened, synchronize, reopened]
   merge_group:
     types: [checks_requested]
+  # publish.yml dispatches CI on a release-ci/<sha>-<run>-<attempt> ref at a pinned release source, so the release owns a run that no
+  # later dev merge can cancel while it is pending (#15094).
+  workflow_dispatch:
   workflow_call:
 
 concurrency:
@@ -770,7 +773,7 @@ jobs:
         timeout-minutes: 20
         env:
           CI_JUNIT_DIR: ${{ runner.temp }}/junit
-        run: bash .github/scripts/ci-senpi-posix.sh
+        run: bash .github/scripts/ci-senpi-posix.sh pair
 
       # The JUnit reports prove a re-sharded layout runs exactly the tests this one runs (#13315).
       - name: Upload macOS JUnit reports

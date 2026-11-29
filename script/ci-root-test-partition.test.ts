@@ -3,6 +3,23 @@ import { existsSync, readFileSync } from "node:fs"
 import { ROOT_TEST_SERIAL_QUARANTINE_PATHS, serialQuarantineCommand } from "./root-test-serial-quarantine.ts"
 
 const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8")
+const workflowJobs = (Bun.YAML.parse(workflow) as { jobs: Record<string, WorkflowJob> }).jobs
+
+interface WorkflowJob {
+  readonly name?: string
+  readonly needs?: readonly string[]
+  readonly if?: string
+  readonly "runs-on"?: string
+  readonly strategy?: { readonly matrix?: { readonly include?: ReadonlyArray<Record<string, string>> } }
+  readonly steps?: ReadonlyArray<{ readonly id?: string; readonly run?: string }>
+}
+
+// The arguments of every `windows-ci-telemetry.ps1 -Invocation <name>` call in a job, keyed by invocation name.
+function telemetryInvocations(jobId: string): Map<string, string> {
+  const runs = (workflowJobs[jobId]?.steps ?? []).map((step) => step.run ?? "").join("\n")
+  const calls = runs.split("& .github/scripts/windows-ci-telemetry.ps1").slice(1)
+  return new Map(calls.map((call) => [/-Invocation "([^"]+)"/.exec(call)?.[1] ?? "", call]))
+}
 const posixShard2 = readFileSync(new URL("../.github/scripts/ci-root-shard-2.sh", import.meta.url), "utf8")
 const windowsTelemetryScript = readFileSync(
   new URL("../.github/scripts/windows-ci-telemetry.ps1", import.meta.url),
@@ -45,9 +62,7 @@ function workflowSlice(from: string, to: string): string {
 }
 
 const windowsShard1Job = () => workflowSlice("test-windows-1", "windows-test-1-status")
-const windowsShard1StatusJob = () => workflowSlice("windows-test-1-status", "typecheck")
 const windowsShard2Job = () => workflowSlice("test-windows-2", "windows-test-2-status")
-const windowsShard2StatusJob = () => workflowSlice("windows-test-2-status", "test-linux")
 const senpiCompatibilityJob = () => workflowSlice("senpi-tests-windows", "windows-senpi-status")
 
 interface TestBunfig {
@@ -93,15 +108,17 @@ function assertWindowsTelemetryContract(script: string): void {
 
 describe("root test CI partition", () => {
   test("#given required status check names #when the root matrix is declared #then only os and shard appear", () => {
-    for (const [status, parts, shard] of [
-      [windowsShard1StatusJob(), "test-windows-1", "1/2"],
-      [windowsShard2StatusJob(), "test-windows-2", "2/2"],
-    ]) {
-      const matrix = status.slice(status.indexOf("include:"), status.indexOf("steps:"))
-      expect(status).toContain(
-        `name: test\n    needs: [ci-mode, ${parts}]\n    if: \${{ always() && !cancelled() }}\n    runs-on: ubuntu-26.04`,
-      )
-      expect(matrix).toBe(`include:\n          - os: windows-latest\n            shard: "${shard}"\n    `)
+    for (const [statusId, parts, shard] of [
+      ["windows-test-1-status", "test-windows-1", "1/2"],
+      ["windows-test-2-status", "test-windows-2", "2/2"],
+    ] as const) {
+      expect(workflowJobs[statusId]).toMatchObject({
+        name: "test",
+        needs: ["ci-mode", parts],
+        if: "${{ always() && !cancelled() }}",
+        "runs-on": "ubuntu-26.04",
+      })
+      expect(workflowJobs[statusId]?.strategy?.matrix?.include).toEqual([{ os: "windows-latest", shard }])
     }
 
     const linux = linuxTestJobs()
@@ -294,12 +311,12 @@ describe("root test CI partition", () => {
     const job = windowsShard2Job()
 
     expect([...job.matchAll(/& \.github\/scripts\/windows-ci-telemetry\.ps1/g)]).toHaveLength(4)
-    expect([...windowsShard1Job().matchAll(/& \.github\/scripts\/windows-ci-telemetry\.ps1/g)]).toHaveLength(2)
-    expect(windowsShard1Job()).toContain('-Invocation "shard-1a" `\n            -TimingRecord `')
-    expect(windowsShard1Job()).toContain('-Invocation "shard-1b" `\n            -TimingRecord `')
-    for (const invocation of ["shard-2-rpc-host", "shard-2a", "shard-2-quarantine", "shard-2b"]) {
-      expect(job).toContain(`-Invocation "${invocation}" \`\n            -TimingRecord \``)
-    }
+    const shard1 = telemetryInvocations("test-windows-1")
+    expect([...shard1.keys()].sort()).toEqual(["shard-1a", "shard-1b"])
+    for (const call of shard1.values()) expect(call).toMatch(/-TimingRecord\b/)
+    const shard2 = telemetryInvocations("test-windows-2")
+    expect([...shard2.keys()].sort()).toEqual(["shard-2-quarantine", "shard-2-rpc-host", "shard-2a", "shard-2b"])
+    for (const call of shard2.values()) expect(call).toMatch(/-TimingRecord\b/)
     expect(job).toContain("WINDOWS_TEST_SHARD: 2/2")
   })
 

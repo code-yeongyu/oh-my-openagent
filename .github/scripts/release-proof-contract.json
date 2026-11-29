@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "ff8368c1524ecb270ce0b97c2952d9a62ef5e8a3740b32dae3c8ef3acff8f09f",
+  "workflowSha256": "77cb5ec73a93dabb1e06c7ef68c9e3a4d9e2083ef6b8a4b46027dc178f73f96b",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -479,60 +479,61 @@
     },
     {
       "job": "ci-mode",
+      "reason": "Compares against a pull request base; push runs have none.",
       "steps": [
         "Report-only temp-leak list only shrinks"
-      ],
-      "reason": "Compares against a pull request base; push runs have none."
+      ]
     },
     {
       "job": "codex-compatibility (ubuntu-latest, full)",
+      "reason": "The Linux leg runs the full suite; the platform smoke runs on the Windows leg.",
       "steps": [
         "Build Codex platform smoke prerequisites",
         "Run Codex platform smoke tests (.mjs via node --test)",
         "Run Codex platform smoke tests (.ts via bun test)"
-      ],
-      "reason": "The Linux leg runs the full suite; the platform smoke runs on the Windows leg."
+      ]
     },
     {
       "job": "codex-compatibility (windows-latest, platform)",
+      "reason": "The Windows leg runs the platform smoke; the full suite runs on the Linux leg.",
       "steps": [
         "Run full Codex compatibility suite",
         "Run omo-codex component checks and tests"
-      ],
-      "reason": "The Windows leg runs the platform smoke; the full suite runs on the Linux leg."
+      ]
     },
     {
       "job": "test-windows-1 (a)",
+      "reason": "Part a runs only shard 1a; part b runs shard 1b.",
       "steps": [
         "Run root test shard 1b with Windows telemetry"
-      ],
-      "reason": "Part a runs only shard 1a; part b runs shard 1b."
+      ]
     },
     {
       "job": "test-windows-1 (b)",
+      "reason": "Part b runs only shard 1b; part a runs shard 1a.",
       "steps": [
         "Run root test shard 1a with Windows telemetry"
-      ],
-      "reason": "Part b runs only shard 1b; part a runs shard 1a."
+      ]
     },
     {
       "job": "test-windows-2 (a)",
+      "reason": "Part a runs only shard 2a; part b runs shard 2b with the DACL user and the LSP daemon tests its packages use.",
       "steps": [
         "Create the second local user for the DACL tests",
         "Run vendored lsp-daemon tests",
         "Run root test shard 2b with Windows telemetry"
-      ],
-      "reason": "Part a runs only shard 2a; part b runs shard 2b with the DACL user and the LSP daemon tests its packages use."
+      ]
     },
     {
       "job": "test-windows-2 (b)",
+      "reason": "Part b runs only shard 2b; part a runs shard 2a.",
       "steps": [
         "Run root test shard 2a with Windows telemetry"
-      ],
-      "reason": "Part b runs only shard 2b; part a runs shard 2a."
+      ]
     },
     {
       "job": "test-linux (memory-core)",
+      "reason": "Each Linux shard runs only its own install and test commands; memory-core keeps no shard record.",
       "steps": [
         "Install dependencies",
         "Run vendored lsp-daemon tests",
@@ -543,11 +544,11 @@
         "Run the first remainder half",
         "Run the second remainder half",
         "Upload root shard record"
-      ],
-      "reason": "Each Linux shard runs only its own install and test commands; memory-core keeps no shard record."
+      ]
     },
     {
       "job": "test-linux (omo-opencode)",
+      "reason": "Each Linux shard runs only its own test commands; only remainder shards keep shard records.",
       "steps": [
         "Install memory-core test dependencies",
         "Run memory-core tests in a PID namespace",
@@ -556,11 +557,11 @@
         "Run the first remainder half",
         "Run the second remainder half",
         "Upload root shard record"
-      ],
-      "reason": "Each Linux shard runs only its own test commands; only remainder shards keep shard records."
+      ]
     },
     {
       "job": "test-linux (remainder-1)",
+      "reason": "Each Linux shard runs only its own test commands; timing snapshots are optional partitioning data.",
       "steps": [
         "Install memory-core test dependencies",
         "Run vendored lsp-daemon tests",
@@ -569,11 +570,11 @@
         "Run memory-core tests in a PID namespace",
         "Run the second remainder half",
         "Restore selected shard timing snapshot"
-      ],
-      "reason": "Each Linux shard runs only its own test commands; timing snapshots are optional partitioning data."
+      ]
     },
     {
       "job": "test-linux (remainder-2)",
+      "reason": "Each Linux shard runs only its own test commands; timing snapshots are optional partitioning data.",
       "steps": [
         "Install memory-core test dependencies",
         "Run vendored lsp-daemon tests",
@@ -582,39 +583,38 @@
         "Run memory-core tests in a PID namespace",
         "Run the first remainder half",
         "Restore selected shard timing snapshot"
-      ],
-      "reason": "Each Linux shard runs only its own test commands; timing snapshots are optional partitioning data."
+      ]
     },
     {
       "job": "senpi-tests-linux (one)",
+      "reason": "Timing snapshots are optional partitioning data for the Senpi tests.",
       "steps": [
         "Restore selected shard timing snapshot"
-      ],
-      "reason": "Timing snapshots are optional partitioning data for the Senpi tests."
+      ]
     },
     {
       "job": "senpi-tests-linux (two)",
+      "reason": "Timing snapshots are optional partitioning data for the Senpi tests.",
       "steps": [
         "Restore selected shard timing snapshot"
-      ],
-      "reason": "Timing snapshots are optional partitioning data for the Senpi tests."
+      ]
     },
     {
       "job": "native-binary-parity (macos-15, darwin-arm64, aarch64-apple-darwin, omo-darwin-arm64, true)",
+      "reason": "macOS compares against the npm launcher; empty-folder launches run on Windows; uploads are failure diagnostics.",
       "steps": [
         "Run the binary from an empty download folder twice",
         "Upload parity runs"
-      ],
-      "reason": "macOS compares against the npm launcher; empty-folder launches run on Windows; uploads are failure diagnostics."
+      ]
     },
     {
       "job": "native-binary-parity (windows-latest, windows-x64, x86_64-pc-windows-msvc, omo-windows-x64.exe, f...",
+      "reason": "The keychain helper and npm comparison are macOS-only; uploads are failure diagnostics.",
       "steps": [
         "Build the keychain helper the binary embeds",
         "Compare the binary with the npm launcher",
         "Upload parity runs"
-      ],
-      "reason": "The keychain helper and npm comparison are macOS-only; uploads are failure diagnostics."
+      ]
     }
   ]
 }
