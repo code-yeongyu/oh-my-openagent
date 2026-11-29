@@ -169,7 +169,7 @@ export const SDK_MESSAGE_PAGE_SIZE = 100
 // cursorReadable is false when the response exposed no headers, so whether older pages exist is unknown.
 export type SessionMessagePage = { messages: SessionMessage[]; nextCursor?: string; cursorReadable: boolean }
 
-export async function getSdkSessionMessagePage(
+async function getSdkSessionMessagePage(
   client: PluginInput["client"],
   sessionID: string,
   page: { limit: number; before?: string },
