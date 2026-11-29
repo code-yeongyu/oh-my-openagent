@@ -13,6 +13,7 @@ export const DOCTOR: SurfaceExits = {
   refused: {
     exit: 1,
     codes: [
+      "account_mismatch",
       "accounts_unreachable",
       "alias_taken",
       "already_signed_in",
@@ -22,6 +23,7 @@ export const DOCTOR: SurfaceExits = {
       "caller_context_missing",
       "cancelled",
       "chain_count_limit",
+      "count_changed",
       "credential_store_locked",
       "credential_store_unavailable",
       "cursor_invalid",
