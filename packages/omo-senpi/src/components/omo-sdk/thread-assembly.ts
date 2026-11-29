@@ -40,10 +40,7 @@ export function threadsServing(
 
 /** What only the compatibility facades reach besides the root: the thread facade's release of a row it located, and its
  * hand-over and metadata controls. */
-export type FacadeInternals = Pick<
-  ReturnType<typeof threadsNamespace>,
-  "releaseLocated" | "handOver" | "setMetadata"
->
+export type FacadeInternals = Pick<ReturnType<typeof threadsNamespace>, "releaseLocated" | "handOver" | "setMetadata">
 
 /**
  * The root the thread facade is a projection of: the threads namespace with every other call answering not_implemented,
