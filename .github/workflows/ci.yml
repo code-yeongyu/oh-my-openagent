@@ -778,7 +778,7 @@ jobs:
         timeout-minutes: 20
         env:
           CI_JUNIT_DIR: ${{ runner.temp }}/junit
-        run: bash .github/scripts/ci-senpi-posix.sh
+        run: bash .github/scripts/ci-senpi-posix.sh pair
 
       # The JUnit reports prove a re-sharded layout runs exactly the tests this one runs (#13315).
       - name: Upload macOS JUnit reports

@@ -7,7 +7,7 @@ import { join } from "node:path"
 import { sha256 } from "./baseline"
 import { type ExemptionProvider, loadBaseScenarioTable } from "./declared-change"
 import { candidateDigest, EXEMPTION_PROVIDERS, type GateInput, gateReport, renderReport } from "./gate"
-import { HEAD, input, PRODUCERS, rows, text, unresolved } from "./gate-fixture"
+import { HEAD, input, liveGolden, PRODUCERS, rows, unresolved } from "./gate-fixture"
 import type { Outcome } from "./scenario-run"
 import { SCENARIOS, type Scenario } from "./scenarios"
 import { readDeclaredVersions } from "./version-mask"
@@ -315,8 +315,7 @@ describe("the exempt mark and what it binds", () => {
   test("#given a declared scenario whose difference the version mask absorbs #then the declaration fails as never judged", () => {
     const declared = readDeclaredVersions(".")
     if (declared === undefined) throw new Error("the repository has no native package manifest")
-    const committed = JSON.parse(text("script/sdk-parity/goldens.json")) as Record<string, Outcome>
-    const base = committed["native-version"] ?? {}
+    const base = liveGolden("native-version", declared)
     const bumped = { ...declared, engine: "2099.1.2" }
     const after = { ...base, stdout: `${base["stdout"]}`.split(declared.engine).join("2099.1.2") }
     const report = gateReport(
