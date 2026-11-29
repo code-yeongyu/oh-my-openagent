@@ -10,7 +10,9 @@ import type { Recorder } from "./recorder"
 // given target: `reach` (`unreachable`, `auth`, `host_unverified`: every call throws the dialect's error), `os`, `arch`,
 // `omo` (`present` | `absent`), `install` (`ok` | `fails`), `account` (`signed_out` | `locked` | `unavailable` |
 // `{ device }`, signed in), `sign_in` (`signed_in` | `pending`, never answering | `{ refused: code }` |
-// `{ device_service }` | `machine_exists`, refused unless the options replace), `device` (the new device's id).
+// `{ device_service }` | `machine_exists`, refused unless the options replace), `device` (the new device's id),
+// `routes` (what `--check` advertises; both by default) and `invite` (`redeemed` | `{ refused: code }`, the redeem's
+// answer). An invite step is recorded by its step alone (`keys`, `redeem`): the invite on its stdin is never recorded.
 
 type SignIn =
   "signed_in" | "pending" | "machine_exists" | { readonly refused: string } | { readonly device_service: string }
@@ -36,6 +38,8 @@ export function targetPort(recorder: Recorder): EnrollTarget {
   const account = given["account"] ?? "signed_out"
   let options: { readonly deviceName?: string; readonly replace?: boolean } = {}
   let installed = given["omo"] !== "absent"
+  const invite = given["invite"] ?? "redeemed"
+  const routes = given["routes"] ?? ["code", "invite"]
   const reachable = (): void => {
     const reach = given["reach"]
     if (reach === "host_unverified") throw new TargetError("unreachable", "host_unverified")
@@ -67,6 +71,25 @@ export function targetPort(recorder: Recorder): EnrollTarget {
     exec: async (command, execOptions) => {
       const program = programOf(command)
       if (program === "options") options = JSON.parse(execOptions?.stdin ?? "{}") as typeof options
+      if (program === "sign_in") {
+        const asked = JSON.parse(execOptions?.stdin ?? "{}") as { readonly step?: string; readonly deviceName?: string }
+        const step = asked.step === "keys" ? "keys" : "redeem"
+        recorder.record("target", "exec", { program: "invite", step })
+        reachable()
+        if (step === "keys")
+          return answer([
+            json({
+              event: "invite_keys",
+              signingKey: "K".repeat(43),
+              platform: "linux",
+              name: asked.deviceName ?? "target-host",
+            }),
+          ])
+        const refusedWith = typeof invite === "object" && invite !== null ? Reflect.get(invite, "refused") : undefined
+        if (typeof refusedWith === "string") return answer([json({ event: "refused", code: refusedWith })], 1)
+        const device = { id: String(given["device"] ?? "dev-peer-1"), name: "target-host" }
+        return answer([json({ event: "signed_in", device, deviceService: "on" })])
+      }
       recorder.record("target", "exec", program === "options" ? { program, options } : { program })
       reachable()
       switch (program) {
@@ -81,7 +104,7 @@ export function targetPort(recorder: Recorder): EnrollTarget {
           installed = given["install"] !== "fails"
           return answer([], installed ? 0 : 1)
         case "sign_in_check":
-          return answer(installed ? [json({ event: "ready" })] : [], installed ? 0 : 127)
+          return answer(installed ? [json({ event: "ready", via: routes })] : [], installed ? 0 : 127)
         case "account_show":
           if (account === "locked") return answer([], 7)
           if (account === "unavailable") return answer([], 8)

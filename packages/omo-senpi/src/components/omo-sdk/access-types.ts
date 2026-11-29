@@ -8,7 +8,11 @@ export type SessionPort = {
 }
 
 export type CredentialStorePort = {
-  readonly read: () => Promise<{ readonly device: { readonly id: string; readonly name: string } } | null>
+  readonly read: () => Promise<{
+    readonly device: { readonly id: string; readonly name: string }
+    /** This device's registered signing key, lent only to the invite mint's signature (SignedIn.withSigningKey). */
+    readonly signingPrivateKey: string
+  } | null>
 }
 
 export type AccessPorts = {
@@ -21,4 +25,6 @@ export type AccessPorts = {
 export type SignedIn = {
   readonly device: { readonly id: string; readonly name: string }
   readonly session: SessionPort
+  /** Lends this device's registered signing key (pkcs8 DER, base64) to `use` alone; nothing else here holds it. */
+  readonly withSigningKey: <T>(use: (signingPrivateKey: string) => T) => T
 }

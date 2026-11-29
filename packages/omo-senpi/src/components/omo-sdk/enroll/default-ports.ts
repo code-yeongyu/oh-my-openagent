@@ -1,6 +1,7 @@
 import { readDeviceServiceDevices } from "@oh-my-opencode/device-service-core"
 import { deviceServiceStateDir } from "@oh-my-opencode/device-service-core/state-dir"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { mintDeviceInvite, signWithDeviceKey } from "@oh-my-opencode/omo-opencode/service-auth"
 import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import type { AccountAccess } from "../access"
 import { deviceRevoked, liveDevices } from "../account"
@@ -53,6 +54,13 @@ export function defaultEnrollPorts(options: {
     origin: access.origin,
     liveDeviceIds: async () => (await signedIn(liveDevices(access)())).map((device) => device.id),
     isDeviceRevoked: (id) => signedIn(deviceRevoked(access, id)),
+    // The key goes from the caller's credentials to the signature and nowhere else.
+    mintInvite: (body) =>
+      signedIn(
+        access.signedIn(({ session, withSigningKey }) =>
+          mintDeviceInvite(session, body, { sign: (text) => withSigningKey((key) => signWithDeviceKey(key, text)) }),
+        ),
+      ),
     machines: async () =>
       sightingsOf(await readDeviceServiceDevices({ stateDir, version: createOmoNativeProductConfig().packageVersion })),
     clock: { now: Date.now, sleep },

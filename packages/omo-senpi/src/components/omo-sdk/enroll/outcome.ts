@@ -17,6 +17,7 @@ export type EnrollCode =
   | "target_host_unverified"
   | "unsupported_platform"
   | "install_failed"
+  | "target_omo_outdated"
   | "signed_in_elsewhere"
   | "device_revoked_here"
   | "credential_store_locked"
@@ -31,6 +32,15 @@ export type EnrollCode =
   | "device_service_unavailable"
   | "cancelled"
   | "signed_out"
+  | "invites_unavailable"
+  | "invites_off"
+  | "email_unverified"
+  | "rate_limited"
+  | "key_known"
+  | "not_a_machine_device"
+  | "access_not_open"
+  | "clock_skew"
+  | "invite_refused"
   | "internal_error"
 
 export type StepReceipt = {

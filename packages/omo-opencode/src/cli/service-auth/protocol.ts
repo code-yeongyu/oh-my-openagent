@@ -1,7 +1,9 @@
 import { z } from "zod"
-import { signInHint } from "./accounts-gate"
 import { credentialOwnerSchema } from "./credential-owner"
+import { isKnownRefusal, type RefusalCode, refusalGuidance, refusalMessage } from "./refusal-guidance"
 import { terminalText } from "./terminal-text"
+
+export { type RefusalCode, type RefusalGuidance, refusalGuidance, refusalMessage } from "./refusal-guidance"
 
 export class SignInError extends Error {
   override readonly name = "SignInError"
@@ -69,7 +71,21 @@ export const machineDeviceSchema = z.object({ deviceId: nonempty.optional(), dev
 export type MachineDevice = z.infer<typeof machineDeviceSchema>
 /** #14032: a replace sign-in whose approved device is not this computer's (terminal: start a new sign-in). */
 export const replaceMismatchSchema = z.object({ reason: z.literal("replace_mismatch") })
-export type RefusalContext = { readonly machineDevice?: MachineDevice; readonly replaceMismatch?: boolean }
+/** The typed facts a refusal's detail may carry beside its code (the device invite's `reason`, `used`, `limit`). */
+export const refusalReasonSchema = z.object({
+  reason: z
+    .string()
+    .regex(/^[a-z_]{1,64}$/)
+    .optional(),
+  used: z.number().int().nonnegative().optional(),
+  limit: z.number().int().nonnegative().optional(),
+})
+export type RefusalReason = z.infer<typeof refusalReasonSchema>
+export type RefusalContext = {
+  readonly machineDevice?: MachineDevice
+  readonly replaceMismatch?: boolean
+  readonly reason?: RefusalReason
+}
 export const deviceListSchema = z.object({
   devices: z.array(z.object({ id: nonempty, name: nonempty, revokedAt: timestamp.nullable() })),
 })
@@ -86,94 +102,6 @@ export function currentServiceDevice(body: unknown): string | null {
   return only !== undefined && only.revokedAt === null ? only.id : null
 }
 export type ChooseDevice = (devices: readonly ListedDevice[]) => Promise<string | null>
-
-const REFUSAL_CODES = [
-  "unauthorized",
-  "account_deleted",
-  "reauth_required",
-  "invalid_grant",
-  "device_revoked",
-  "entitlement_required",
-  "authorization_pending",
-  "slow_down",
-  "access_denied",
-  "expired_token",
-  "rate_limited",
-  "internal",
-  "unavailable",
-  "forbidden",
-  "invalid_request",
-  "not_found",
-  "client_upgrade_required",
-  "writer_floor_mismatch",
-  "service_upgrade_required",
-  "refresh_recovery_expired",
-  "machine_exists",
-] as const
-export type RefusalCode = (typeof REFUSAL_CODES)[number] | "unknown"
-const isKnownRefusal = (code: string): code is (typeof REFUSAL_CODES)[number] =>
-  (REFUSAL_CODES as readonly string[]).includes(code)
-
-/** What a refused request asks of the person; the message keys on this, never on the server's text. */
-export type RefusalGuidance =
-  "sign_in_again" | "wait" | "service_trouble" | "update_omo" | "account_deleted" | "account_refused" | "machine_exists"
-
-export function refusalGuidance(code: RefusalCode, status: number): RefusalGuidance {
-  switch (code) {
-    case "unauthorized":
-    case "reauth_required":
-    case "invalid_grant":
-    case "device_revoked":
-    case "expired_token":
-      return "sign_in_again"
-    case "rate_limited":
-    case "slow_down":
-      return "wait"
-    case "internal":
-    case "unavailable":
-      return "service_trouble"
-    case "invalid_request":
-    case "not_found":
-      return "update_omo"
-    case "account_deleted":
-      return "account_deleted"
-    case "machine_exists":
-      return "machine_exists"
-    case "entitlement_required":
-    case "forbidden":
-    case "access_denied":
-    case "authorization_pending":
-      return "account_refused"
-    case "client_upgrade_required":
-    case "writer_floor_mismatch":
-    case "service_upgrade_required":
-    case "refresh_recovery_expired":
-    case "unknown":
-      if (status === 401) return "sign_in_again"
-      if (status === 429) return "wait"
-      if (status >= 500) return "service_trouble"
-      return "account_refused"
-  }
-}
-
-export function refusalMessage(guidance: RefusalGuidance): string {
-  switch (guidance) {
-    case "sign_in_again":
-      return `Your OmO sign-in ended. ${signInHint("again")}`
-    case "wait":
-      return "OmO accounts got too many requests from this computer. Wait a minute, then try again."
-    case "service_trouble":
-      return "OmO accounts are having trouble right now. Try again in a few minutes."
-    case "update_omo":
-      return "This version of omo can't complete that request. Update omo with omo update, then try again."
-    case "account_deleted":
-      return "This OmO account was deleted. Sign in with another account to keep using OmO."
-    case "account_refused":
-      return "OmO accounts refused this request for your account. Check your account and its devices, then try again."
-    case "machine_exists":
-      return "This computer already has an OmO device. Use its existing sign-in, or remove or replace that device on the Devices page of your OmO account, then try again."
-  }
-}
 
 export class ApiRefusal extends SignInError {
   readonly code: RefusalCode
@@ -204,6 +132,14 @@ export class ApiRefusal extends SignInError {
   }
   get replaceMismatch(): boolean {
     return this.#context.replaceMismatch === true
+  }
+  /** The detail's typed reason and counts; empty when the detail carries none. */
+  get reason(): RefusalReason {
+    return this.#context.reason ?? {}
+  }
+  /** The `retry-after` header in whole seconds, when it is one. */
+  get retryAfterSeconds(): number | undefined {
+    return this.#retryAfter !== null && /^\d+$/.test(this.#retryAfter) ? Number(this.#retryAfter) : undefined
   }
   retryDelay(now: number, fallback: number): number {
     const raw = this.#retryAfter

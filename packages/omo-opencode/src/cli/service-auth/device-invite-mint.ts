@@ -1,0 +1,123 @@
+import {
+  accessTokenClaims,
+  DEVICE_INVITE,
+  epochSeconds,
+  type InviteMintBody,
+  inviteMintTranscript,
+  newJti,
+} from "./device-invite"
+import { ApiRefusal, jsonRequest, RequestFailure } from "./protocol"
+import type { Session } from "./session"
+
+// The inviting device's half (#14368): it mints an invite for exactly the key a new machine reported, proving its own
+// registered key in a mint assertion (decision 1). The invite is in the minted answer only; a refusal is typed, and no
+// answer here carries a service message.
+
+export type MintRefusalCode =
+  | "invites_unavailable"
+  | "invites_off"
+  | "email_unverified"
+  | "rate_limited"
+  | "device_limit"
+  | "key_known"
+  | "device_revoked"
+  | "not_a_machine_device"
+  | "access_not_open"
+  | "clock_skew"
+  | "signed_out"
+  | "accounts_unreachable"
+  | "invalid_response"
+
+export type MintAnswer =
+  | { readonly kind: "minted"; readonly invite: string; readonly issuer: string }
+  | {
+      readonly kind: "refused"
+      readonly code: MintRefusalCode
+      readonly details?: Readonly<Record<string, unknown>>
+    }
+
+const refused = (code: MintRefusalCode, details?: Readonly<Record<string, unknown>>): MintAnswer => ({
+  kind: "refused",
+  code,
+  ...(details === undefined ? {} : { details }),
+})
+
+/** The mint route's typed refusals (the service's mint-route.ts) in this client's codes. */
+function mintRefusal(error: unknown): MintAnswer {
+  if (error instanceof RequestFailure)
+    return error.responseStatus === 404 ? refused("invites_unavailable") : refused("accounts_unreachable")
+  if (!(error instanceof ApiRefusal)) throw error
+  const { reason, used, limit } = error.reason
+  // The typed code decides first: its status (a 401 device_revoked, say) must not read as a generic one.
+  switch (error.code) {
+    case "rate_limited": {
+      const seconds = error.retryAfterSeconds
+      return refused("rate_limited", seconds === undefined ? undefined : { retryAfterSeconds: seconds })
+    }
+    case "not_available":
+      return refused("invites_off")
+    case "conflict":
+      return refused("key_known")
+    case "device_revoked":
+      return refused("device_revoked")
+    case "access_not_open":
+      return refused("access_not_open")
+    case "clock_skew":
+      return refused("clock_skew")
+    case "entitlement_required":
+      return reason === "device_limit"
+        ? refused("device_limit", {
+            ...(used === undefined ? {} : { used }),
+            ...(limit === undefined ? {} : { limit }),
+          })
+        : refused("invalid_response", { code: error.code })
+    case "forbidden":
+      return reason === "email_unverified" ? refused("email_unverified") : refused("not_a_machine_device")
+  }
+  // Both routes answer as an unknown route while the service variable is off (decision 1).
+  if (error.status === 404) return refused("invites_unavailable")
+  if (error.status === 401) return refused("signed_out")
+  if (error.status === 429) return refused("rate_limited")
+  if (error.status >= 500) return refused("accounts_unreachable", { status: error.status })
+  return refused("invalid_response", { code: error.code })
+}
+
+export type MintOptions = {
+  /** Signs a transcript with this device's registered key; the key itself never reaches this module. */
+  readonly sign: (transcript: string) => string
+  readonly now?: () => number
+}
+
+/** `POST /v1/device-invites`, authenticated by the access token and the mint assertion. */
+export async function mintDeviceInvite(
+  session: Pick<Session, "accessToken" | "request">,
+  body: InviteMintBody,
+  options: MintOptions,
+): Promise<MintAnswer> {
+  let access: string
+  try {
+    access = await session.accessToken()
+  } catch (error) {
+    if (error instanceof ApiRefusal || error instanceof RequestFailure) return mintRefusal(error)
+    throw error
+  }
+  const { iss, acc, dev } = accessTokenClaims(access)
+  if (dev === undefined) return refused("not_a_machine_device")
+  if (iss === undefined || acc === undefined) return refused("invalid_response", { code: "token_claims" })
+  const iat = epochSeconds((options.now ?? Date.now)())
+  const jti = newJti()
+  const signature = options.sign(inviteMintTranscript(iss, { acc, dev, iat, jti }, body))
+  const request = jsonRequest({ ...body, iat, jti, signature })
+  let answer: unknown
+  try {
+    answer = await session.request("/v1/device-invites", {
+      ...request,
+      headers: { "content-type": "application/json", authorization: `Bearer ${access}` },
+    })
+  } catch (error) {
+    return mintRefusal(error)
+  }
+  const invite = typeof answer === "object" && answer !== null ? Reflect.get(answer, "invite") : undefined
+  if (typeof invite !== "string" || !DEVICE_INVITE.test(invite)) return refused("invalid_response", { code: "invite" })
+  return { kind: "minted", invite, issuer: iss }
+}

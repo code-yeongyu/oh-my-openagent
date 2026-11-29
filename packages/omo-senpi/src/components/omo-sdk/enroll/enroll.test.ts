@@ -86,6 +86,9 @@ function world(scripts: Scripts, overrides: Partial<EnrollPorts> & { readonly on
     origin: ORIGIN,
     liveDeviceIds: async () => (now >= (overrides.onlineAfterMs ?? 0) ? ["dev-a", "dev-new"] : ["dev-a"]),
     isDeviceRevoked: async () => false,
+    mintInvite: async () => {
+      throw new Error("a device-code enrollment mints no invite")
+    },
     machines: async () => [
       { id: "dev-new", state: now >= (overrides.onlineAfterMs ?? 0) ? ("online" as const) : ("offline" as const) },
     ],

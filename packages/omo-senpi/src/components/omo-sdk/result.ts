@@ -27,6 +27,16 @@ export type OmoErrorCode =
   | "target_host_unverified"
   | "target_unreachable"
   | "unsupported_platform"
+  | "invites_unavailable"
+  | "invites_off"
+  | "email_unverified"
+  | "rate_limited"
+  | "key_known"
+  | "not_a_machine_device"
+  | "access_not_open"
+  | "clock_skew"
+  | "invite_refused"
+  | "target_omo_outdated"
 
 export type OmoError = {
   readonly code: OmoErrorCode

@@ -13,6 +13,7 @@ import type { UnexpectedPort } from "../unexpected-port"
 import { type EnrollRuntime, enrollRuntime } from "./enroll-runtime-file"
 import type { RuntimeFileLoaders } from "./runtime-file"
 import type { MemberOf } from "./members"
+import { devicesRevoke } from "../devices/revoke"
 import { accountSignIn } from "./account-sign-in"
 import type { NamespaceServing } from "./members"
 
@@ -77,23 +78,39 @@ function devicesEnroll(
   ports: (defaults: Pick<EnrollRuntime, "defaultEnrollPorts">) => EnrollPorts,
 ): MemberOf<"devices.enroll"> {
   return async (input, options = {}) => {
+    const { onUserCode } = input
+    if (input.via !== "invite" && onUserCode === undefined)
+      return {
+        kind: "error",
+        error: {
+          code: "invalid_arguments",
+          message: "onUserCode is required unless via is invite.",
+          next_action: OMO_CODE_REGISTRY.invalid_arguments.next_action,
+          details: { problem: "missing_on_user_code" },
+        },
+      }
     const loaded = await load()
     if ("kind" in loaded) return loaded
     const signal = waitSignal(options)
+    const common = {
+      target: input.target,
+      ...(input.deviceName === undefined ? {} : { deviceName: input.deviceName }),
+      ...(signal === undefined ? {} : { signal }),
+    }
     const outcome = await loaded.enrollDevice(
-      {
-        target: input.target,
-        onUserCode: (code) =>
-          input.onUserCode({
-            verification_uri: code.verificationUri,
-            user_code: code.userCode,
-            matching_code: code.matchingCode,
-            expires_at: code.expiresAt,
-          }),
-        ...(input.deviceName === undefined ? {} : { deviceName: input.deviceName }),
-        ...(input.replace === undefined ? {} : { replace: input.replace }),
-        ...(signal === undefined ? {} : { signal }),
-      },
+      input.via === "invite"
+        ? { ...common, via: "invite" }
+        : {
+            ...common,
+            ...(input.replace === undefined ? {} : { replace: input.replace }),
+            onUserCode: (code) =>
+              onUserCode?.({
+                verification_uri: code.verificationUri,
+                user_code: code.userCode,
+                matching_code: code.matchingCode,
+                expires_at: code.expiresAt,
+              }),
+          },
       ports(loaded),
     )
     if (outcome.kind === "enrolled") {
@@ -162,6 +179,7 @@ export function shippedNamespaces(options: {
       "devices.list": devices.list,
       "devices.enroll": enroll,
       "devices.rename": devices.rename,
+      "devices.revoke": devicesRevoke(options.access),
       "deviceService.status": serviceStatus(deviceService),
       "config.status": config.status,
     },

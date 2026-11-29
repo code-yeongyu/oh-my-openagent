@@ -46,6 +46,13 @@ export const ADDRESS_PURITY_OFFENDERS: Readonly<Record<string, Offender>> = {
     uses: ["resolveDevice"],
     removedBy: "T1a deliverable 4: omo account devices revoke resolves its device through devices.resolve on the root",
   },
+  // The SDK twin of the CLI revoke above (#15631, written before T1a's list): devices.revoke resolves the reference over
+  // the account service's listing (every row, offline and machine-bound ones too), which devices.resolve's device-service
+  // roster does not hold.
+  "packages/omo-senpi/src/components/omo-sdk/devices/revoke.ts": {
+    uses: ["resolveDevice"],
+    removedBy: "T1a deliverable 4: devices.revoke resolves its device through devices.resolve on the root",
+  },
 }
 
 // T1a deliverable 6 (#14937 carried): the stale-route recovery of a send lives once, in the thread core's relay transport

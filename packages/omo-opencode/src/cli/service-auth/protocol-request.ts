@@ -5,6 +5,7 @@ import {
   limitSchema,
   machineDeviceSchema,
   nonempty,
+  refusalReasonSchema,
   replaceMismatchSchema,
   RequestFailure,
   SignInError,
@@ -84,6 +85,7 @@ export async function requestApi(api: string, path: string, init: RequestInit, s
   const error = envelope.data.error
   const detail = limitSchema.safeParse(error.detail)
   const machineDevice = error.code === "machine_exists" ? machineDeviceSchema.safeParse(error.detail) : undefined
+  const reason = refusalReasonSchema.safeParse(error.detail)
   throw new ApiRefusal(
     error.code,
     response.status,
@@ -91,6 +93,7 @@ export async function requestApi(api: string, path: string, init: RequestInit, s
     response.headers.get("retry-after"),
     {
       ...(machineDevice?.success === true ? { machineDevice: machineDevice.data } : {}),
+      ...(reason.success ? { reason: reason.data } : {}),
       replaceMismatch: error.code === "invalid_grant" && replaceMismatchSchema.safeParse(error.detail).success,
     },
   )

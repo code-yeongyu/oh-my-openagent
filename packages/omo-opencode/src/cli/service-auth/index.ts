@@ -1,5 +1,14 @@
 export { accountHome, credentialLockPaths, withCredentialLock } from "./credential-lock"
-export { isDeviceRevoked, type LiveDevice, listLiveDevices, renameDevice } from "./devices"
+export { type InviteMintBody, signWithDeviceKey } from "./device-invite"
+export { type MintAnswer, type MintRefusalCode, mintDeviceInvite } from "./device-invite-mint"
+export {
+  isDeviceRevoked,
+  type LiveDevice,
+  listLiveDevices,
+  renameDevice,
+  type RevokeOutcome,
+  revokeDevice,
+} from "./devices"
 export { currentServiceDevice } from "./protocol"
 export {
   CredentialIdentityChanged,

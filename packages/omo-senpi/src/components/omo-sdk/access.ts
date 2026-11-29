@@ -124,7 +124,8 @@ export function createAccountAccess(options: {
         const credentials = await openStore().read()
         if (credentials === null) return refused("signed_out", "this device is not signed in", SIGN_IN)
         const device = { id: credentials.device.id, name: credentials.device.name }
-        return ok(await read({ device, session: openSession() }))
+        const withSigningKey = <T>(use: (signingPrivateKey: string) => T): T => use(credentials.signingPrivateKey)
+        return ok(await read({ device, session: openSession(), withSigningKey }))
       } catch (error) {
         return failure(error)
       }

@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto"
 import { ApiRefusal, type Credentials, RequestFailure } from "@oh-my-opencode/omo-opencode/service-auth"
 
 import type { AccessPorts } from "../../../packages/omo-senpi/src/components/omo-sdk/access"
@@ -5,17 +6,28 @@ import type { Recorder } from "./recorder"
 
 // The account ports (credentialStore, session) over one recorder. The session port is the account service's HTTP
 // client, so each request is named by the operation its path and method are: GET /v1/devices is `devices.list`, PATCH
-// /v1/devices/<id> is `devices.rename {id, name}`, GET /v1/me is `me`. A stated stimulus becomes the service's own
-// answer: a device list, `{ error: { status, code } }` an ApiRefusal, `{ error: "request_failed" }` a RequestFailure.
+// /v1/devices/<id> is `devices.rename {id, name}`, DELETE /v1/devices/<id> is `devices.revoke {id}`, GET /v1/me is `me`,
+// POST /v1/device-invites is `devices.invite {signingKey, platform, name}` (it answers a fixed invite unless stated).
+// A stated stimulus becomes the service's own answer: a device list, `{ error: { status, code } }` an ApiRefusal,
+// `{ error: "request_failed" }` a RequestFailure. With no stated list the account holds the scenario table's roster
+// (laptop, desktop, mini), and a revoke the fake answered leaves it, so a read-back sees the device gone.
 
 const SIGNED_IN_DEVICE = { id: "dev-1", name: "laptop" } as const
+// A device token names its issuer, account and device, and the device holds a real Ed25519 key, so a mint signs.
+const segment = (value: object): string => Buffer.from(JSON.stringify(value)).toString("base64url")
+const ACCESS_TOKEN = `${segment({ alg: "EdDSA" })}.${segment({ iss: "https://auth.example.test", acc: "acc-1", dev: "dev-1" })}.sig`
+const SIGNING_KEY = generateKeyPairSync("ed25519")
+  .privateKey.export({ format: "der", type: "pkcs8" })
+  .toString("base64")
+const INVITE = { invite: `dit1.YWNjLTE.${"p".repeat(43)}`, expiresAt: "2099-01-01T00:05:00.000Z" }
+const ROSTER = [SIGNED_IN_DEVICE, { id: "dev-2", name: "desktop" }, { id: "dev-3", name: "mini" }] as const
 
 const credentials = (device: { readonly id: string; readonly name: string }): Credentials => ({
-  accessToken: "fake-access-token",
+  accessToken: ACCESS_TOKEN,
   accessTokenExpiresAt: "2099-01-01T00:00:00.000Z",
   refreshToken: "fake-refresh-token",
   device,
-  signingPrivateKey: "fake-signing-key",
+  signingPrivateKey: SIGNING_KEY,
   sealingPrivateKey: "fake-sealing-key",
 })
 
@@ -25,7 +37,16 @@ function thrown(result: unknown): Error | undefined {
   if (error === "request_failed") return new RequestFailure(true)
   const status = Reflect.get(Object(error), "status")
   const code = Reflect.get(Object(error), "code")
-  if (typeof status === "number") return new ApiRefusal(typeof code === "string" ? code : "refused", status)
+  const detail = Reflect.get(Object(error), "detail")
+  const retryAfter = Reflect.get(Object(error), "retry_after")
+  if (typeof status === "number")
+    return new ApiRefusal(
+      typeof code === "string" ? code : "refused",
+      status,
+      undefined,
+      typeof retryAfter === "number" ? String(retryAfter) : null,
+      typeof detail === "object" && detail !== null ? { reason: detail } : {},
+    )
   return new Error(`fake session: unreadable stimulus ${JSON.stringify(result)}`)
 }
 
@@ -37,15 +58,25 @@ function operation(path: string, init: RequestInit): { op: string; args: Record<
   const method = (init.method ?? "GET").toUpperCase()
   if (path === "/v1/devices" && method === "GET") return { op: "devices.list", args: {} }
   if (path === "/v1/me" && method === "GET") return { op: "me", args: {} }
-  const renamed = /^\/v1\/devices\/([^/]+)$/.exec(path)
-  if (renamed !== null && method === "PATCH") {
+  if (path === "/v1/device-invites" && method === "POST") {
     const body = typeof init.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {}
-    return { op: "devices.rename", args: { id: decodeURIComponent(renamed[1] ?? ""), name: body["name"] } }
+    return {
+      op: "devices.invite",
+      args: { signingKey: body["signingKey"], platform: body["platform"], name: body["name"] },
+    }
   }
+  const named = /^\/v1\/devices\/([^/]+)$/.exec(path)
+  const id = decodeURIComponent(named?.[1] ?? "")
+  if (named !== null && method === "PATCH") {
+    const body = typeof init.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {}
+    return { op: "devices.rename", args: { id, name: body["name"] } }
+  }
+  if (named !== null && method === "DELETE") return { op: "devices.revoke", args: { id } }
   throw new Error(`fake session: ${method} ${path} is not an account operation this fake knows`)
 }
 
 export function accountPorts(recorder: Recorder, options: { readonly desktopLaunch?: boolean } = {}): AccessPorts {
+  const revoked = new Set<unknown>()
   return {
     desktopLaunch: () => options.desktopLaunch === true,
     credentialStore: {
@@ -57,13 +88,16 @@ export function accountPorts(recorder: Recorder, options: { readonly desktopLaun
       },
     },
     session: {
-      accessToken: async () => "fake-access-token",
+      accessToken: async () => ACCESS_TOKEN,
       request: async (path, init) => {
         const { op, args } = operation(path, init)
         const { result } = recorder.record("session", op, args)
         const failure = thrown(result)
         if (failure !== undefined) throw failure
-        if (op === "devices.list") return listed(Array.isArray(result) ? result : [SIGNED_IN_DEVICE])
+        if (op === "devices.list")
+          return listed(Array.isArray(result) ? result : ROSTER.filter((device) => !revoked.has(device.id)))
+        if (op === "devices.revoke") revoked.add(args["id"])
+        if (op === "devices.invite") return result ?? INVITE
         return result ?? {}
       },
     },
