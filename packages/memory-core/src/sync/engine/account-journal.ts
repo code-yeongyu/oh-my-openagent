@@ -78,7 +78,10 @@ async function finish(deps: EngineDeps, journal: SyncJournal, marker: SwitchMark
   for (const file of await filesUnder(toTree))
     if (!(await moveIfPresent(join(toTree, file), join(root, file)))) kept.push(file)
   if (kept.length === 0) await rm(toTree, { recursive: true, force: true })
-  else deps.log?.(`sync: ${kept.length} memories of this account stay parked: a file of the same name is in the way`)
+  else
+    deps.log?.(
+      `sync: ${kept.length} memories of this account were not restored (a file of the same name is in the way); they are kept in ${toTree}`,
+    )
   await commitSwitch(deps, marker)
   await journal.updateState({ account: marker.to })
   await removeAtomic(markerPath(journal))
@@ -165,19 +168,16 @@ async function ownership(deps: EngineDeps, dir: string, queued: boolean): Promis
   return "undecided"
 }
 
-async function pruneRetired(path: string, keep: string): Promise<void> {
-  const prefix = `${basename(path)}.retired-`
-  for (const name of await readdir(dirname(path)))
-    if (name.startsWith(prefix) && name !== basename(keep))
-      await rm(join(dirname(path), name), { recursive: true, force: true })
-}
-
+/**
+ * A parked copy of the account being parked again (a journal a crash left, or memories a restore could not place) is
+ * set aside, never deleted (#15426): it is not restored automatically, so the log names where it stays.
+ */
 async function switchAccount(deps: EngineDeps, journal: SyncJournal, from: string, to: string): Promise<void> {
   const suffix = `.retired-${Date.now()}-${randomBytes(4).toString("hex")}`
   for (const stale of [parkedJournal(journal, from), parkedTree(journal, from)])
     if (existsSync(stale)) {
       await rename(stale, `${stale}${suffix}`)
-      await pruneRetired(stale, `${stale}${suffix}`)
+      deps.log?.(`sync: an older parked copy of this account's memory is kept, not restored, at ${basename(stale)}${suffix}`)
     }
   const files = [...(await itemPathsOnDisk(deps.repo.root)).byKey.values()]
     .filter((path): path is string => path !== null)
