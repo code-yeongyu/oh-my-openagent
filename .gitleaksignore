@@ -1,7 +1,12 @@
-# generic-api-key (#15576): `git diff origin/dev...HEAD | gitleaks stdin` flags the minified
-# `keyed=<redacted>===void 0` on the regenerated remote-sdk.generated.js and service-auth.generated.js lines
-# (removed and added line of each); a bundler-local name, not a credential. Fingerprints are diff line numbers.
-:generic-api-key:53
-:generic-api-key:54
-:generic-api-key:78
-:generic-api-key:79
+# generic-api-key (#15576): `git diff origin/dev...HEAD | gitleaks stdin` flags lines of regenerated bundles. Fingerprints are
+# diff line numbers. `keyed=<name>===void 0` (remote-sdk.generated.js, service-auth.generated.js; removed and added line
+# of each) is a bundler-local name, not a credential. `defaultApiKey:"phc_..."` (omo-device-service.js, omo-wake.js;
+# removed and added line of each) is the PostHog project's public ingestion key that dev's bundles already ship.
+:generic-api-key:118
+:generic-api-key:119
+:generic-api-key:143
+:generic-api-key:144
+:generic-api-key:239
+:generic-api-key:242
+:generic-api-key:347
+:generic-api-key:349
