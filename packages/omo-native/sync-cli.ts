@@ -204,7 +204,10 @@ const syncCore = (dependencies: SyncCommandDependencies) => {
 /** Renders one sync call's answer: a failure is its message on stderr and exit 1. */
 async function rendered<T>(
   dependencies: SyncCommandDependencies,
-  answer: Promise<{ readonly kind: "ok"; readonly value: T } | { readonly kind: "error"; readonly error: { readonly message: string } }>,
+  answer: Promise<
+    | { readonly kind: "ok"; readonly value: T }
+    | { readonly kind: "error"; readonly error: { readonly message: string } }
+  >,
   render: (value: T) => void,
 ): Promise<void> {
   const result = await answer
