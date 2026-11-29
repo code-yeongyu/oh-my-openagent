@@ -60,12 +60,20 @@ test("#given an opener held on another device #when the walk reaches it #then it
 
 test("#given two devices #when the notice arrives on the opener's device #then that device continues to the root with the same key, text and delivery id", async () => {
   const a = device("dev-a")
-  await a.store.recordThreadCreation({ creator_durable_id: "lead", created_durable_id: "child", creator_device: "dev-b" })
+  await a.store.recordThreadCreation({
+    creator_durable_id: "lead",
+    created_durable_id: "child",
+    creator_device: "dev-b",
+  })
   await originateSubsessionNotice(a.deps, OUTSIDE)
   const arriving = a.sent[0]
   if (arriving === undefined) throw new Error("no notice left device a")
   const b = device("dev-b")
-  await b.store.recordThreadCreation({ creator_durable_id: "root", created_durable_id: "lead", creator_device: "dev-b" })
+  await b.store.recordThreadCreation({
+    creator_durable_id: "root",
+    created_durable_id: "lead",
+    creator_device: "dev-b",
+  })
   const text = renderDeliveryText({
     delivery_id: "row-on-b",
     body: arriving.text,
@@ -124,7 +132,7 @@ test("#given openers that form a cycle on this device #when a notice starts in i
 
 test("#given an ordinary delivery or a thread with no opener #when handled #then nothing is sent", async () => {
   const { sent, deps } = device("dev-a")
-  await forwardReceivedNotice(deps, { receiver: "lead", text: "From w / p [OMO_GATEWAY v=1 hop=1]\nx\n\"hi\"" })
+  await forwardReceivedNotice(deps, { receiver: "lead", text: 'From w / p [OMO_GATEWAY v=1 hop=1]\nx\n"hi"' })
   await originateSubsessionNotice(deps, { ...OUTSIDE, child: "orphan" })
   expect(sent).toEqual([])
 })

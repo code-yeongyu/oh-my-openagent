@@ -13,4 +13,6 @@ export function failedPost() {
   throw new Error("the chat refused the post")
 }
 
-export const migrations = [["CREATE TABLE ob_posts (id INTEGER PRIMARY KEY, delivery_id TEXT NOT NULL, channel TEXT NOT NULL)"]]
+export const migrations = [
+  ["CREATE TABLE ob_posts (id INTEGER PRIMARY KEY, delivery_id TEXT NOT NULL, channel TEXT NOT NULL)"],
+]

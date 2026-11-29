@@ -52,7 +52,8 @@ async function spread(
   for (const place of places) {
     if (place.device === undefined || place.device === hereId) continue
     const known = far.get(place.device)
-    if (known === undefined) far.set(place.device, place.cwd !== undefined && isAbsolute(place.cwd) ? place.cwd : undefined)
+    if (known === undefined)
+      far.set(place.device, place.cwd !== undefined && isAbsolute(place.cwd) ? place.cwd : undefined)
   }
   const recorded_on: string[] = [hereId ?? "here"]
   const not_recorded: NotRecorded[] = []
@@ -109,7 +110,10 @@ export async function handOverThreadOp(
     )
   const caller = resolveCallerDurableId(options, view, callerId)
   if (caller !== undefined && caller !== opener.creator_durable_id)
-    return refusal({ kind: "refused", code: "not_creator", message: `${caller} did not open ${created.thread}.` }, created.thread)
+    return refusal(
+      { kind: "refused", code: "not_creator", message: `${caller} did not open ${created.thread}.` },
+      created.thread,
+    )
   const here = await thisDeviceId(options.remote)
   const toDevice = to.device ?? ("device" in here ? here.device : undefined)
   const change: LedgerChange = {
@@ -121,7 +125,8 @@ export async function handOverThreadOp(
   }
   const local = await applyLedgerChange(options.store, change)
   if (local.kind !== "ok") return refusal(local, created.thread)
-  const previous: { device?: string; cwd?: string } = opener.creator_device === null ? {} : { device: opener.creator_device }
+  const previous: { device?: string; cwd?: string } =
+    opener.creator_device === null ? {} : { device: opener.creator_device }
   if (previous.device !== undefined && previous.device !== created.device && previous.device !== to.device) {
     const found = await locateControl(options, view, opener.creator_durable_id, true, callerId)
     if (found.kind !== "error") previous.cwd = whereOf(found).cwd

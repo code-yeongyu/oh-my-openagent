@@ -21,7 +21,11 @@ const handOver = { op: "hand_over", created: "child", from: "lead", to: "heir", 
 test("#given the opener's, the new opener's and the child's stores #when each applies the hand-over #then all three name the new opener", async () => {
   const [openerDevice, heirDevice, childDevice] = [device(), device(), device()]
   for (const store of [openerDevice, childDevice])
-    await store.recordThreadCreation({ creator_durable_id: "lead", created_durable_id: "child", creator_device: "dev-a" })
+    await store.recordThreadCreation({
+      creator_durable_id: "lead",
+      created_durable_id: "child",
+      creator_device: "dev-a",
+    })
   for (const store of [openerDevice, heirDevice, childDevice]) {
     expect(await applyLedgerChange(store, handOver)).toEqual({ kind: "ok" })
     expect(await store.threadOpener("child")).toMatchObject({ creator_durable_id: "heir", creator_device: "dev-c" })

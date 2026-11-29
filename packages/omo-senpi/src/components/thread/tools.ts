@@ -419,7 +419,9 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
           retrying,
           view: () => view(),
           deliverPrompt: (prompted, target, send, key) =>
-            deliverThrough(options, pipeline, prompted, target, send, key, callerId, undefined, { authority: "creator" }),
+            deliverThrough(options, pipeline, prompted, target, send, key, callerId, undefined, {
+              authority: "creator",
+            }),
           awaitPromptStart: (deliveryId) =>
             awaitPromptStart(
               store,
@@ -731,7 +733,17 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
   ): Promise<ThreadToolResult> {
     const target = await locate(current, address, value.all_scope, callerId, resolvedBy === "fuzzy" ? "fuzzy" : "exact")
     if (target.kind === "error") return target.result
-    return await deliverThrough(options, pipeline, current, target, value, idempotencyKey, callerId, resolvedBy, envelope)
+    return await deliverThrough(
+      options,
+      pipeline,
+      current,
+      target,
+      value,
+      idempotencyKey,
+      callerId,
+      resolvedBy,
+      envelope,
+    )
   }
 }
 
