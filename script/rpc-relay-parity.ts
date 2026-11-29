@@ -1,7 +1,6 @@
 // Generates docs/reference/rpc-relay-parity.md from the pinned engine's own RPC method table (senpi#4319), so a
 // method the engine adds appears in the table without a hand edit (#13478).
-// The engine package does not export its method table, so the table is imported BY FILE from the resolved package
-// (dist/modes/rpc/method-classes.js): if the engine moves that file, this script and its test fail here first.
+// The table comes from the engine's public `@code-yeongyu/senpi/rpc-protocol` entry (`describeRpcMethodClasses()`).
 // Run: bun script/rpc-relay-parity.ts          writes the table
 //      bun script/rpc-relay-parity.ts --check  exits 1 when the committed table is stale
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
@@ -165,8 +164,7 @@ export function renderTable(methods: MethodClasses, rows: Readonly<Record<string
 record a relay verdict or a pair test in script/rpc-relay-parity.rows.json, then run \`bun script/rpc-relay-parity.ts\`. -->
 
 One row per inbound RPC record type the engine classifies: \`RPC_METHOD_CLASS\` in \`@code-yeongyu/senpi\`
-${engineVersion} (\`dist/modes/rpc/method-classes.js\`, read through \`describeRpcMethodClasses()\`; imported by
-file because the package does not export it, so an engine that moves the file fails the test here), table version
+${engineVersion} (\`@code-yeongyu/senpi/rpc-protocol\`, read through \`describeRpcMethodClasses()\`), table version
 ${methods.version}, digest \`${methods.digest}\`. A method the engine adds, removes or reclassifies changes this
 table, and \`script/rpc-relay-parity.test.ts\` fails until it is regenerated (#13478).
 
