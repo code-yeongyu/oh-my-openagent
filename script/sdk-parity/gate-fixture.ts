@@ -5,7 +5,9 @@ import { type Baseline, ORIGINAL_PATH, UNRESOLVED_PATH } from "./baseline"
 import type { GateInput } from "./gate"
 import { outcomeProducers } from "./outcome-producers"
 import { allRows, loadDomainFiles, REPO_ROOT } from "./registry"
+import type { Outcome } from "./scenario-run"
 import type { Scenario } from "./scenarios"
+import type { DeclaredVersions } from "./version-mask"
 
 // The shared fixture of the gate's negative controls: the real rows and manifest, one scenario on threads.send, and two
 // fixed heads, so each control changes exactly one input of gateReport.
@@ -13,6 +15,14 @@ import type { Scenario } from "./scenarios"
 export const rows = allRows(loadDomainFiles())
 export const text = (path: string): string => readFileSync(join(REPO_ROOT, path), "utf8")
 export const original = text(ORIGINAL_PATH)
+// The committed goldens are stored masked (#15464); a control that needs a live outcome puts this tree's versions back.
+export const liveGolden = (id: string, versions: DeclaredVersions): Outcome => {
+  const committed = JSON.parse(text("script/sdk-parity/goldens.json")) as Record<string, Outcome>
+  const golden = JSON.stringify(committed[id] ?? {})
+  return JSON.parse(
+    golden.split("<OMO_VERSION>").join(versions.omo).split("<ENGINE_VERSION>").join(versions.engine),
+  ) as Outcome
+}
 export const unresolved = JSON.parse(text(UNRESOLVED_PATH)) as Baseline
 export const HEAD = "a".repeat(40)
 export const PRODUCERS = outcomeProducers(REPO_ROOT)
