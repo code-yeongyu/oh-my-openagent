@@ -1,23 +1,19 @@
-import { existsSync } from "../fs/resilient"
-import { mkdir, rm, writeFile } from "../fs/resilient"
-import { dirname, join } from "node:path"
-import { withGitLockRetry, withSerializedGitConfigMutation } from "./config-lock"
-import { NO_AUTO_MAINTENANCE } from "./no-auto-maintenance"
-import { withStrandedGitLockRecovery } from "./repo-lock-sweep"
-import { DirtyRepoError, NoEffectiveChangesError } from "./errors"
-import { commitJudgedByOutcome } from "./commit-outcome"
-import { createNodeGitExec, type GitExec, type GitExecResult } from "./exec"
+import { withSerializedGitConfigMutation } from "./config-lock"
+import { DirtyRepoError } from "./errors"
+import { createNodeGitExec } from "./exec"
 import { describeDirtyMarkdownEncodingIssues } from "./porcelain"
 import { GitPathStateStore } from "./path-state"
-import { authorFlags, commandError, normalizePathspecs, normalizeSeedPath } from "./repo-arguments"
+import { commandError, normalizePathspecs } from "./repo-arguments"
+import { GitCommitWrites } from "./repo-commit-writes"
 import { runMemoryRepoMaintenance } from "./repo-maintenance"
 import { ensureRepoConfigDefaults } from "./repo-config-defaults"
 import { PathCommitTimes } from "./repo-commit-times"
+import { GitCommand } from "./repo-git-command"
+import { initializeMemoryRepo } from "./repo-init"
+import { restorePathsToHead, unstagePaths } from "./repo-path-restore"
 import { GitRevisionReads } from "./repo-revision-reads"
-import { assertNoUnrelatedChanges } from "./repo-status"
+import { addWorktree, mergeRef, removeWorktree } from "./repo-worktrees"
 import { settlePendingRollback } from "./pending-rollback"
-import { assertNoSecretLikeStaging } from "./repo-secret-staging"
-import { withSerializedGitWorktreeMutation } from "./worktree-mutation-queue"
 import type {
   GitCommitAuthor,
   GitCommitResult,
@@ -47,14 +43,11 @@ export type {
   MemoryCommit,
 } from "./repo-types"
 
-const GIT_TIMEOUT_MS = 30_000
 // `git commit` runs the memory hooks (secret screening, frontmatter checks, the mirror push) on
 // top of the write itself, and on a loaded host that took longer than GIT_TIMEOUT_MS: the commit
 // was killed after updating HEAD and stranded HEAD.lock (omo #10199 field incident). A commit
 // therefore gets a larger budget, and a timed-out commit is still judged by what landed.
 const COMMIT_TIMEOUT_MS = 120_000
-const INITIAL_COMMIT = "chore: initialize local memory"
-const EMPTY_INITIAL_COMMIT = "chore: initialize empty local memory"
 // git commit/merge end with `git maintenance run --auto --detach`, which can start a background
 // gc (cruft pack + prune of loose objects) that races the next writer and readers outside every
 // memory lock (omo #10177). Packing belongs to `maintain()` under the maintenance lock only.
@@ -64,67 +57,42 @@ export class GitMemoryRepo {
   readonly dir: string
   readonly agentId: string
   readonly pathState: GitPathStateStore
-  private readonly exec: GitExec
+  private readonly git: GitCommand
   private readonly hookInstaller: (dir: string) => void | Promise<void>
   private readonly reads: GitRevisionReads
   private readonly commitTimes: PathCommitTimes
-  private readonly commitTimeoutMs: number
+  private readonly writes: GitCommitWrites
 
   constructor(options: GitMemoryRepoOptions) {
     this.dir = options.dir
     this.agentId = options.agentId
-    this.exec = options.exec ?? createNodeGitExec()
-    this.pathState = new GitPathStateStore(this.dir, this.exec)
+    const exec = options.exec ?? createNodeGitExec()
+    this.git = new GitCommand(this.dir, exec)
+    this.pathState = new GitPathStateStore(this.dir, exec)
     this.hookInstaller = options.installHooks ?? (() => undefined)
-    this.commitTimeoutMs = options.commitTimeoutMs ?? COMMIT_TIMEOUT_MS
-    this.reads = new GitRevisionReads({
-      dir: this.dir,
-      run: (argv, timeoutMs) => this.git(argv, timeoutMs),
-      result: (argv, stdin) => this.gitResult(argv, stdin),
+    this.reads = new GitRevisionReads(this.git)
+    this.commitTimes = new PathCommitTimes(this.dir, this.git, (revision) => this.reads.lsTree(revision))
+    this.writes = new GitCommitWrites({
+      git: this.git,
+      repo: this,
+      installHooks: () => this.hookInstaller(this.dir),
+      commitTimeoutMs: options.commitTimeoutMs ?? COMMIT_TIMEOUT_MS,
     })
-    this.commitTimes = new PathCommitTimes(
-      this.dir,
-      { run: (argv, timeoutMs) => this.git(argv, timeoutMs), result: (argv, stdin) => this.gitResult(argv, stdin) },
-      (revision) => this.reads.lsTree(revision),
-    )
   }
 
-  async init(options: InitializeGitRepoOptions = {}): Promise<string> {
-    await mkdir(this.dir, { recursive: true })
-    if (!existsSync(join(this.dir, ".git"))) {
-      await withGitLockRetry(() => this.git(["init", "--template="]))
-      await withGitLockRetry(() => this.git(["symbolic-ref", "HEAD", "refs/heads/main"]))
-    }
-
-    await (options.installHooks ?? this.hookInstaller)(this.dir)
-    await this.ensureIdentity(options.authorName?.trim() || "OmO Agent")
-    const currentHead = await this.head()
-    if (currentHead) return currentHead
-
-    const paths: string[] = []
-    for (const seed of options.seedFiles ?? []) {
-      const relativePath = normalizeSeedPath(seed.relativePath)
-      const fullPath = join(this.dir, relativePath)
-      await mkdir(dirname(fullPath), { recursive: true })
-      await writeFile(fullPath, seed.content, "utf8")
-      paths.push(relativePath)
-    }
-
-    const author: GitCommitAuthor = {
-      agentId: this.agentId,
-      authorName: options.authorName?.trim() || "OmO Agent",
-    }
-    if (paths.length > 0) {
-      await this.stage(paths)
-      if (await this.hasPathChanges(paths)) {
-        return (await this.commitStaged(INITIAL_COMMIT, author)).sha
-      }
-    }
-
-    await withStrandedGitLockRecovery(this.dir, () =>
-      this.git([...NO_AUTO_MAINTENANCE, ...authorFlags(author), "commit", "--allow-empty", "-m", EMPTY_INITIAL_COMMIT]),
+  init(options: InitializeGitRepoOptions = {}): Promise<string> {
+    return initializeMemoryRepo(
+      {
+        dir: this.dir,
+        agentId: this.agentId,
+        git: this.git,
+        writes: this.writes,
+        installHooks: this.hookInstaller,
+        ensureIdentity: (authorName) => this.ensureIdentity(authorName),
+        head: () => this.head(),
+      },
+      options,
     )
-    return this.requireHead()
   }
 
   async cleanCheck(): Promise<void> {
@@ -136,32 +104,20 @@ export class GitMemoryRepo {
   }
 
   async commitWrite(paths: readonly string[], reason: string, author: GitCommitAuthor): Promise<GitCommitResult> {
-    await this.hookInstaller(this.dir)
-    const normalized = normalizePathspecs(paths)
-    if (normalized.length === 0) throw new NoEffectiveChangesError(normalized)
-
-    await settlePendingRollback(this)
-    await assertNoUnrelatedChanges(this.dir, normalized, () => this.status())
-    await this.stage(normalized)
+    const normalized = await this.writes.stageWrite(paths)
     return this.commitPrepared(normalized, reason, author)
   }
 
-  async commitPrepared(paths: readonly string[], reason: string, author: GitCommitAuthor): Promise<GitCommitResult> {
-    await this.hookInstaller(this.dir)
-    const normalized = normalizePathspecs(paths)
-    if (normalized.length === 0) throw new NoEffectiveChangesError(normalized)
-    await settlePendingRollback(this)
-    await assertNoUnrelatedChanges(this.dir, normalized, () => this.status())
-    if (!(await this.hasPathChanges(normalized))) throw new NoEffectiveChangesError(normalized)
-    await assertNoSecretLikeStaging(normalized, (argv) => this.gitResult(argv))
-    return this.commitStaged(reason, author)
+  commitPrepared(paths: readonly string[], reason: string, author: GitCommitAuthor): Promise<GitCommitResult> {
+    return this.writes.commitPrepared(paths, reason, author)
   }
 
   async status(paths: readonly string[] = []): Promise<string> {
     const normalized = normalizePathspecs(paths)
     const suffix = normalized.length > 0 ? ["--", ...normalized] : []
-    return (await this.git(["-c", "core.quotePath=false", "status", "--porcelain", "--untracked-files=all", ...suffix]))
-      .stdout
+    return (
+      await this.git.run(["-c", "core.quotePath=false", "status", "--porcelain", "--untracked-files=all", ...suffix])
+    ).stdout
   }
 
   head(): Promise<string | null> {
@@ -202,63 +158,41 @@ export class GitMemoryRepo {
     const normalized = normalizePathspecs(paths)
     if (normalized.length === 0) return
     const atHead = new Set(await this.lsTree("HEAD"))
-    const tracked = normalized.filter((path) => atHead.has(path))
-    const untracked = normalized.filter((path) => !atHead.has(path))
-    if (tracked.length > 0) {
-      await withStrandedGitLockRecovery(this.dir, () =>
-        this.git(["restore", "--source=HEAD", "--staged", "--worktree", "--", ...tracked]),
-      )
-    }
-    for (const path of untracked) {
-      await withStrandedGitLockRecovery(this.dir, () =>
-        this.git(["rm", "-q", "--cached", "--ignore-unmatch", "--", path]),
-      )
-      await rm(join(this.dir, path), { force: true })
-    }
+    await restorePathsToHead(
+      this.git,
+      normalized.filter((path) => atHead.has(path)),
+      normalized.filter((path) => !atHead.has(path)),
+    )
   }
 
   /** Undo staged entries only; the working tree is left exactly as it is. */
-  async unstage(tracked: readonly string[], untracked: readonly string[]): Promise<void> {
-    if (tracked.length > 0) {
-      await withStrandedGitLockRecovery(this.dir, () =>
-        this.git(["restore", "--source=HEAD", "--staged", "--", ...tracked]),
-      )
-    }
-    if (untracked.length > 0) {
-      await withStrandedGitLockRecovery(this.dir, () =>
-        this.git(["rm", "-q", "--cached", "-f", "--ignore-unmatch", "--", ...untracked]),
-      )
-    }
+  unstage(tracked: readonly string[], untracked: readonly string[]): Promise<void> {
+    return unstagePaths(this.git, tracked, untracked)
   }
 
   /** Packs loose objects off the hot path; see `runMemoryRepoMaintenance`. */
   maintain(options: GitMaintenanceOptions): Promise<GitMaintenanceResult> {
-    return runMemoryRepoMaintenance((argv, timeoutMs, signal) => this.git(argv, timeoutMs, signal), options)
-  }
-
-  async worktreeAdd(path: string, branch: string, startPoint = "HEAD"): Promise<void> {
-    await withSerializedGitWorktreeMutation(this.dir, () =>
-      withGitLockRetry(() => this.git(["worktree", "add", "-b", branch, path, startPoint])),
+    return runMemoryRepoMaintenance(
+      (argv, timeoutMs, signal) => this.git.run(argv, timeoutMs, signal, { processGroup: true }),
+      options,
     )
   }
 
-  async worktreeRemove(path: string, force = true): Promise<void> {
-    await withSerializedGitWorktreeMutation(this.dir, () =>
-      withGitLockRetry(() => this.git(["worktree", "remove", ...(force ? ["--force"] : []), path])),
-    )
+  worktreeAdd(path: string, branch: string, startPoint = "HEAD"): Promise<void> {
+    return addWorktree(this.git, path, branch, startPoint)
+  }
+
+  worktreeRemove(path: string, force = true): Promise<void> {
+    return removeWorktree(this.git, path, force)
   }
 
   async merge(ref: string, options: GitMergeOptions = {}): Promise<string> {
-    const argv: string[] = [...NO_AUTO_MAINTENANCE, "merge"]
-    if (options.noFF ?? true) argv.push("--no-ff")
-    if (options.message) argv.push("-m", options.message)
-    argv.push(ref)
-    await withStrandedGitLockRecovery(this.dir, () => this.git(argv))
-    return this.requireHead()
+    await mergeRef(this.git, ref, options)
+    return this.writes.requireHead()
   }
 
   async configGet(key: string): Promise<string | null> {
-    const result = await this.gitResult(["config", "--local", "--get", key])
+    const result = await this.git.result(["config", "--local", "--get", key])
     if (result.code === 1) return null
     if (result.code !== 0) throw commandError(["config", "--local", "--get", key], result)
     return result.stdout.trim() || null
@@ -266,60 +200,11 @@ export class GitMemoryRepo {
 
   async configSet(key: string, value: string): Promise<void> {
     await withSerializedGitConfigMutation(this.dir, async () => {
-      await this.git(["config", "--local", key, value])
+      await this.git.run(["config", "--local", key, value])
     })
   }
 
   private ensureIdentity(authorName: string): Promise<void> {
-    return ensureRepoConfigDefaults(this, { result: (argv, stdin) => this.gitResult(argv, stdin) }, authorName)
-  }
-
-  private async stage(paths: readonly string[]): Promise<void> {
-    await withStrandedGitLockRecovery(this.dir, () => this.git(["add", "-A", "--", ...paths]))
-  }
-
-  private async hasPathChanges(paths: readonly string[]): Promise<boolean> {
-    return (await this.status(paths)).trim().length > 0
-  }
-
-  private async commitStaged(reason: string, author: GitCommitAuthor): Promise<GitCommitResult> {
-    // Every index/ref mutation on the commit path runs through transient-lock retry plus stranded
-    // lock recovery, so a SIGKILLed writer's debris never wedges or corrupts the repo (omo #10177).
-    const landedAfterTimeout = await commitJudgedByOutcome(
-      () =>
-        withStrandedGitLockRecovery(this.dir, () =>
-          this.git([...NO_AUTO_MAINTENANCE, ...authorFlags(author), "commit", "-m", reason], this.commitTimeoutMs),
-        ),
-      { head: () => this.head(), result: (argv) => this.gitResult(argv) },
-      reason,
-    )
-    return { committed: true, sha: landedAfterTimeout ?? (await this.requireHead()) }
-  }
-
-  private async requireHead(): Promise<string> {
-    const head = await this.head()
-    if (!head) throw new Error("Memory repository has no HEAD commit")
-    return head
-  }
-
-  private async git(argv: readonly string[], timeoutMs?: number, signal?: AbortSignal): Promise<GitExecResult> {
-    const result = await this.gitResult(argv, undefined, timeoutMs, signal)
-    if (result.code !== 0) throw commandError(argv, result)
-    return result
-  }
-
-  private gitResult(
-    argv: readonly string[],
-    stdin?: string,
-    timeoutMs = GIT_TIMEOUT_MS,
-    signal?: AbortSignal,
-  ): Promise<GitExecResult> {
-    return this.exec.run(argv, {
-      cwd: this.dir,
-      timeoutMs,
-      ...(signal === undefined ? {} : { signal }),
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-      ...(stdin === undefined ? {} : { stdin }),
-    })
+    return ensureRepoConfigDefaults(this, this.git, authorName)
   }
 }
