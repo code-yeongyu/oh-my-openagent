@@ -15,6 +15,7 @@ import { HostSessionDetachedError, toOpenFailure } from "./session-wire"
 
 interface SessionOpeningPorts {
   readonly socketPath: string
+  readonly keyRoot: string
   readonly createClient: HostRpcClientFactory
   readonly probeProtocolInfo: HostProtocolProbe
   readonly socketAccepts: (socketPath: string) => Promise<boolean>
@@ -33,8 +34,12 @@ export async function openHostSessionConnection(input: HostSessionOpenInput, por
       detail: "the daemon accepts connections but did not answer get_protocol_info",
     })
   }
-  const identity = assertHostUsable(probed, input.retryFallback)
-  const client = await ports.createClient({ socketPath: ports.socketPath, onDisconnect: ports.onDisconnect })
+  const identity = assertHostUsable(probed, input.retryFallback, input.persona)
+  const client = await ports.createClient({
+    socketPath: ports.socketPath,
+    onDisconnect: ports.onDisconnect,
+    keyRoot: ports.keyRoot,
+  })
   client.onEvent(ports.onEvent)
   await client.start()
   // A release during the probe or the dial found no client to stop; this connection is the one it meant to end.
