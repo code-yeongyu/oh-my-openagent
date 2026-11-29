@@ -229,9 +229,9 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/sdk.js",
     specifier: "#omo-sdk",
     lazy: false,
-    ceiling: 795388,
+    ceiling: 747818,
     staticSet: "omo-sdk-static-modules.json",
-    packages: ["jsonc-parser", "typebox", "zod"]
+    packages: ["typebox", "zod"]
   },
   {
     name: "threads",
@@ -242,6 +242,16 @@ var SDK_RUNTIME_FILES = [
     ceiling: 277474,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"]
+  },
+  {
+    name: "config",
+    entry: "src/components/omo-sdk/config/runtime-entry.ts",
+    output: "runtime/omo-sdk/config.js",
+    specifier: "#omo-sdk-config-runtime",
+    lazy: true,
+    ceiling: 265333,
+    staticSet: "omo-sdk-config-static-modules.json",
+    packages: ["jsonc-parser", "zod"]
   }
 ];
 var runtimeArtifactPaths = (table = SDK_RUNTIME_FILES) => table.map((row) => join3(...row.output.split("/")));
