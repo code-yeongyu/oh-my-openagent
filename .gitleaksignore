@@ -1,0 +1,7 @@
+# generic-api-key (#15576): `git diff origin/dev...HEAD | gitleaks stdin` flags the minified
+# `keyed=<redacted>===void 0` on the regenerated remote-sdk.generated.js and service-auth.generated.js lines
+# (removed and added line of each); a bundler-local name, not a credential. Fingerprints are diff line numbers.
+:generic-api-key:53
+:generic-api-key:54
+:generic-api-key:78
+:generic-api-key:79
