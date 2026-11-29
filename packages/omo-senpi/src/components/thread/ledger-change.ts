@@ -30,7 +30,7 @@ type LedgerStore = Pick<
 
 const text = (value: unknown): string | undefined => (typeof value === "string" && value.length > 0 ? value : undefined)
 
-export function ledgerChangeOf(data: unknown): LedgerChange | undefined {
+function ledgerChangeOf(data: unknown): LedgerChange | undefined {
   if (typeof data !== "object" || data === null) return undefined
   const record = data as Readonly<Record<string, unknown>>
   const toDevice = text(record["to_device"])
