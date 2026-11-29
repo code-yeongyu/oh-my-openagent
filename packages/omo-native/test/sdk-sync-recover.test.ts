@@ -1,7 +1,7 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 
 import { AccountHttpError } from "../../memory-core/src/sync/account/index.ts"
-import { verified } from "../../memory-core/src/sync/recovery/testing/world.test-support"
+import { removeWorldStateDirs, verified } from "../../memory-core/src/sync/recovery/testing/world.test-support"
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
 import { classifyTerminal } from "../../omo-senpi/src/components/omo-sdk/terminal-check/check"
@@ -17,6 +17,8 @@ import { TERMINAL_HOSTS } from "../../omo-senpi/src/components/omo-sdk/terminal-
 import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
 import { deviceRecovery } from "../sdk-sync-recover"
 import { ENROLLED, recoverWorld, typing, words } from "./sync-cli-recover.test-support"
+
+afterAll(removeWorldStateDirs)
 
 const unused = (): never => {
   throw new Error("not used by this case")
