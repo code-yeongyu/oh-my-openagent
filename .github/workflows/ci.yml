@@ -63,7 +63,9 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   ci-mode:
-    runs-on: ubuntu-26.04
+    # Same routing as its linux_runner output below (a job cannot read its own output): every heavy job waits on this
+    # one, so it must not wait for a GitHub-hosted slot either.
+    runs-on: ${{ ((github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","instabox"]') || 'ubuntu-26.04' }}
     timeout-minutes: 3
     # actions: read lets base-platform-green.sh read the base's dev push run.
     permissions:
