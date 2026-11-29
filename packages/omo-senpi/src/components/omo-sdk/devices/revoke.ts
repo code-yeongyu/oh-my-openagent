@@ -1,6 +1,6 @@
-import { listLiveDevices, revokeDevice } from "@oh-my-opencode/omo-opencode/service-auth"
-import { resolveDevice } from "@oh-my-opencode/thread-address-core"
+import { type AddressRefusal, resolveDevice } from "@oh-my-opencode/thread-address-core"
 import type { AccountAccess } from "../access"
+import { revokeListed } from "../account"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type { MemberOf } from "../root/members"
 
@@ -18,17 +18,21 @@ const refuse = (code: Refused, reason: string, details: Readonly<Record<string, 
 
 export function devicesRevoke(access: AccountAccess): MemberOf<"devices.revoke"> {
   return async ({ device, confirm_name: confirmName }) => {
-    const answer = await access.signedIn(async ({ device: here, session }) => {
-      const listed = await listLiveDevices(session)
-      const rows = listed.map((row) => ({ id: row.id, name: row.name, online: true }))
-      const resolved = resolveDevice({ here: here.id, devices: rows }, device, { online: false })
-      if (resolved.kind === "refusal") return resolved.refusal
-      return revokeDevice(session, { id: resolved.device.id, thisDeviceId: here.id, confirmName, listed })
-    })
+    const answer = await revokeListed<AddressRefusal>(
+      access,
+      (listed, here) => {
+        const rows = listed.map((row) => ({ id: row.id, name: row.name, online: true }))
+        const resolved = resolveDevice({ here, devices: rows }, device, { online: false })
+        return resolved.kind === "refusal" ? { refusal: resolved.refusal } : { id: resolved.device.id }
+      },
+      confirmName,
+    )
     if (answer.kind === "error") return answer
-    const outcome = answer.value
-    if ("code" in outcome)
-      return refuse(outcome.code === "ambiguous_target" ? outcome.code : "not_found", outcome.reason, outcome.details)
+    if ("refusal" in answer.value) {
+      const { refusal } = answer.value
+      return refuse(refusal.code === "ambiguous_target" ? refusal.code : "not_found", refusal.reason, refusal.details)
+    }
+    const { outcome } = answer.value
     switch (outcome.kind) {
       case "revoked":
         return { kind: "ok", value: { revoked: true, device: { id: outcome.device.id, name: outcome.device.name } } }

@@ -1,13 +1,24 @@
 import { z } from "zod"
-import { loginDevice } from "../omo-opencode/src/cli/service-auth/device-flow"
+import { DeviceSignInRefused, loginDevice } from "../omo-opencode/src/cli/service-auth/device-flow"
 import { DEVICE_INVITE } from "../omo-opencode/src/cli/service-auth/device-invite"
+import { pendingInviteKeysFile } from "../omo-opencode/src/cli/service-auth/device-invite-redeem"
+import {
+  type InviteRedeemRefusal,
+  type InviteSteps,
+  inviteKeysStep,
+  redeemInviteStep,
+} from "../omo-opencode/src/cli/service-auth/device-invite-sign-in"
 import { deviceName, devicePlatform } from "../omo-opencode/src/cli/service-auth/device-name"
-import { beginLogin } from "../omo-opencode/src/cli/service-auth/login-prelude"
+import { CredentialStoreError, KeychainLockedError } from "../omo-opencode/src/cli/service-auth/keystore"
+import { AccountsUnreachable, beginLogin } from "../omo-opencode/src/cli/service-auth/login-prelude"
+import {
+  MachineAlreadySignedIn,
+  MachineCredentialUnreadable,
+} from "../omo-opencode/src/cli/service-auth/machine-device"
 import { advertisesMachineIdentity, readMachineDigest } from "../omo-opencode/src/cli/service-auth/machine-digest"
-import type { ListedDevice } from "../omo-opencode/src/cli/service-auth/protocol"
-import { refusalOf, SIGN_IN_ROUTES, type SignInEvent } from "./account-sign-in-events"
-import { finishSignIn, type SignInVerbDependencies } from "./account-sign-in-finish"
-import { inviteKeys, redeemInvite } from "./account-sign-in-invite"
+import { ApiRefusal, type ListedDevice, RequestFailure } from "../omo-opencode/src/cli/service-auth/protocol"
+import { type Refusal, refusal, SIGN_IN_ROUTES, type SignInEvent } from "./account-sign-in-events"
+import { finishSignIn as finish, type SignInVerbDependencies } from "./account-sign-in-finish"
 import { ACCOUNT_EXIT } from "./account-show"
 
 export type { DeviceServiceOutcome, SignInEvent, SignInRefusalCode } from "./account-sign-in-events"
@@ -51,6 +62,147 @@ async function readOptions(flags: readonly string[], readStdin: () => Promise<st
   }
   const parsed = optionsSchema.safeParse(raw)
   return parsed.success ? parsed.data : undefined
+}
+
+const finishSignIn = async (dependencies: SignInVerbDependencies, replacedDeviceId?: string): Promise<number> =>
+  (await finish(dependencies, replacedDeviceId)) ? ACCOUNT_EXIT.ok : ACCOUNT_EXIT.failed
+
+const view = (devices: readonly ListedDevice[]) => devices.map((device) => ({ id: device.id, name: device.name }))
+
+/** The refusals every route shares: this machine's state, its credential store and the service being reachable. */
+function preconditionRefusal(error: unknown): Refusal | undefined {
+  if (error instanceof MachineAlreadySignedIn)
+    return refusal("already_signed_in", "this machine already has an OmO sign-in", "use the existing sign-in")
+  if (error instanceof KeychainLockedError)
+    return refusal("credential_store_locked", "the credential store is locked", "unlock it, then sign in again")
+  if (error instanceof MachineCredentialUnreadable || error instanceof CredentialStoreError)
+    return refusal(
+      "credential_store_unavailable",
+      "the credential store could not be read or written",
+      "make the system keychain available, then sign in again",
+    )
+  if (error instanceof AccountsUnreachable || error instanceof RequestFailure)
+    return refusal("accounts_unreachable", "OmO accounts could not be reached", "check the connection, then retry")
+  if (error instanceof ApiRefusal && (error.status === 429 || error.status >= 500))
+    return refusal("accounts_unreachable", "OmO accounts are not answering", "retry in a few minutes", {
+      status: error.status,
+    })
+  return undefined
+}
+
+const internalRefusal = (error: unknown): Refusal =>
+  refusal("internal_error", "the sign-in failed", "retry; report it if it repeats", {
+    name: error instanceof Error ? error.name : typeof error,
+  })
+
+function refusalOf(error: unknown, limitDevices: readonly ListedDevice[] | undefined): Refusal {
+  const shared = preconditionRefusal(error)
+  if (shared !== undefined) return shared
+  if (error instanceof DeviceSignInRefused) {
+    switch (error.code) {
+      case "approval_denied":
+        return refusal("approval_denied", "the sign-in was denied", "start a new sign-in if that was a mistake")
+      case "approval_expired":
+        return refusal("approval_expired", "the code expired before it was approved", "start a new sign-in")
+      case "device_limit":
+        return refusal(
+          "device_limit",
+          "the account has reached its device limit",
+          "remove a device the account no longer uses, then sign in again",
+          { devices: view(limitDevices ?? []) },
+        )
+      case "replace_unsupported":
+      case "replace_mismatch":
+        return refusal(
+          "machine_exists",
+          "this machine's earlier device was not replaced",
+          "start a new sign-in and approve replacing this machine's earlier device",
+          { reason: error.code },
+        )
+    }
+  }
+  if (error instanceof ApiRefusal && error.code === "machine_exists")
+    return refusal(
+      "machine_exists",
+      "this machine already has a device on the account",
+      "sign in again with replace, or remove that device first",
+      {
+        ...(error.machineDevice.deviceId === undefined ? {} : { deviceId: error.machineDevice.deviceId }),
+        ...(error.machineDevice.deviceName === undefined ? {} : { deviceName: error.machineDevice.deviceName }),
+      },
+    )
+  return internalRefusal(error)
+}
+
+// The invite route's redeem answers (#14368) in this verb's words; the invite is in none of them.
+function redeemRefusal(refused: InviteRedeemRefusal): Refusal {
+  switch (refused.reason) {
+    case "keys_missing":
+      return refusal("invite_keys_missing", "this machine holds no keys for an invite", "enroll again from the start")
+    case "invites_unavailable":
+      return refusal("invites_unavailable", "this OmO service takes no device invites", "enroll with a code instead")
+    case "clock_skew":
+      return refusal("clock_skew", "this machine's clock is off", "set the machine's clock, then enroll again")
+    case "invite_refused":
+      return refusal("invite_refused", "the device invite was refused", "enroll again for a new invite")
+    case "device_limit": {
+      const { reason: _reason, ...counts } = refused
+      const remove = "remove a device the account no longer uses, then enroll again"
+      return refusal("device_limit", "the account has reached its device limit", remove, counts)
+    }
+    case "machine_exists": {
+      const { reason: _reason, ...device } = refused
+      const remove = "remove that device from the account, then enroll again"
+      return refusal("machine_exists", "this machine already has a device on the account", remove, device)
+    }
+  }
+}
+
+function refuse(dependencies: SignInVerbDependencies, refused: Refusal, error?: unknown): number {
+  // Only the error's class name: its message is never this module's own text, and on the invite route it could follow the
+  // invite through a stack.
+  if (refused.code === "internal_error" && error !== undefined)
+    dependencies.error(`the sign-in failed (${error instanceof Error ? error.name : typeof error})`)
+  dependencies.output(JSON.stringify(refused satisfies SignInEvent))
+  return refused.code === "already_signed_in" || refused.code === "machine_exists"
+    ? ACCOUNT_EXIT.conflict
+    : ACCOUNT_EXIT.failed
+}
+
+const inviteSteps = (dependencies: SignInVerbDependencies): InviteSteps => ({
+  session: dependencies.session,
+  deviceService: dependencies.deviceService,
+  api: dependencies.api,
+  pending: dependencies.pendingInviteKeys ?? pendingInviteKeysFile(dependencies.api, dependencies.home),
+})
+
+// The invite route's keys step: this machine's device keys, the private halves pending, the public key reported.
+async function inviteKeys(dependencies: SignInVerbDependencies, name: string | undefined): Promise<number> {
+  try {
+    const keys = await inviteKeysStep(inviteSteps(dependencies), name)
+    dependencies.output(JSON.stringify({ event: "invite_keys", ...keys } satisfies SignInEvent))
+    return ACCOUNT_EXIT.ok
+  } catch (error) {
+    return refuse(dependencies, preconditionRefusal(error) ?? internalRefusal(error), error)
+  }
+}
+
+// The invite route's redeem step: the invite from stdin goes into the redeem request and nowhere else.
+async function redeemInvite(
+  dependencies: SignInVerbDependencies,
+  redeem: { readonly invite: string; readonly issuer: string },
+): Promise<number> {
+  let refused: InviteRedeemRefusal | undefined
+  try {
+    refused = await redeemInviteStep(inviteSteps(dependencies), {
+      ...redeem,
+      machineDigest: dependencies.machineDigest,
+      now: (dependencies.now ?? Date.now)(),
+    })
+  } catch (error) {
+    return refuse(dependencies, preconditionRefusal(error) ?? internalRefusal(error), error)
+  }
+  return refused === undefined ? finishSignIn(dependencies) : refuse(dependencies, redeemRefusal(refused))
 }
 
 async function signInWithCode(

@@ -2,7 +2,6 @@ import type { PendingInviteKeys } from "../omo-opencode/src/cli/service-auth/dev
 import type { CredentialStore } from "../omo-opencode/src/cli/service-auth/keystore"
 import type { DeviceServiceHandoff, Session } from "../omo-opencode/src/cli/service-auth/session"
 import { type DeviceServiceOutcome, refusal, type SignInEvent } from "./account-sign-in-events"
-import { ACCOUNT_EXIT } from "./account-show"
 
 export interface SignInVerbDependencies {
   readonly api: string
@@ -22,13 +21,16 @@ export interface SignInVerbDependencies {
   readonly home?: string
 }
 
-/** After the credential is stored: the device-service setup, then `signed_in` naming the stored device. */
-export async function finishSignIn(dependencies: SignInVerbDependencies, replacedDeviceId?: string): Promise<number> {
+/**
+ * After the credential is stored: the device-service setup, then `signed_in` naming the stored device. False when no
+ * credential was stored (it printed the refusal); the caller turns the answer into its exit code.
+ */
+export async function finishSignIn(dependencies: SignInVerbDependencies, replacedDeviceId?: string): Promise<boolean> {
   const emit = (event: SignInEvent): void => dependencies.output(JSON.stringify(event))
   const stored = await dependencies.store.read()
   if (stored === null) {
     emit(refusal("internal_error", "the approved sign-in was not stored", "sign in again"))
-    return ACCOUNT_EXIT.failed
+    return false
   }
   const deviceService = await dependencies.setUpDeviceService().catch((error: unknown) => {
     dependencies.error(`the device service setup failed (${error instanceof Error ? error.message : String(error)})`)
@@ -41,5 +43,5 @@ export async function finishSignIn(dependencies: SignInVerbDependencies, replace
     ...(replacedDeviceId === undefined ? {} : { replacedDeviceId }),
     deviceService,
   })
-  return ACCOUNT_EXIT.ok
+  return true
 }
