@@ -60,7 +60,11 @@ export const SDK_RUNTIME_FILES = [
     // in runtime/omo-sdk/enroll.js; no new package.
     // 639,532 at omo train 2026-11-29 train 14, measured at the train head: #15529 (shared home resolver) -145 B;
     // #14937, #15649, #15656 and #15652 add 0 B to the root.
-    ceiling: 639_532,
+    // 639,708 with C1b (#14984) merged onto train 14 77e686892a (639,532 B): +176 B, all C1b's own eager root code (approved by
+    // LEAD 01a21203), per input (metafile bytesInOutput): omo-sdk/assembly.ts +62, root/shipped.ts +66, config/index.ts +66
+    // (config.status's injected file-system port), contract/codes.ts +14 (internal_error names the diagnostics namespace);
+    // threads.js and enroll.js unchanged.
+    ceiling: 639_708,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
