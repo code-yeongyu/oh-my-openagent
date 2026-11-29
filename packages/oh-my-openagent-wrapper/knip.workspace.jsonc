@@ -1,0 +1,12 @@
+// knip config owned by this directory, composed by the root knip.ts (script/knip-config.ts).
+{
+  "workspaces": {
+    ".": {
+      "ignoreFiles": [
+        // the published oh-my-openagent package: its bins and exports are reached only through its own package.json
+        // by the package manager and OpenCode, never imported from this repository
+        "packages/oh-my-openagent-wrapper/**",
+      ],
+    },
+  },
+}
