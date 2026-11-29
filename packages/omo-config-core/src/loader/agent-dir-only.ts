@@ -1,5 +1,5 @@
 import { join, resolve } from "node:path"
-import { parse } from "jsonc-parser"
+import { parse } from "jsonc-parser/lib/esm/main.js"
 import { DEFAULT_READ_FILE_SYSTEM, type OmoConfigEnv, type OmoConfigReadFileSystem } from "./types"
 
 /** The engine's agent-dir names, most specific first (senpi `config.ts`). */
