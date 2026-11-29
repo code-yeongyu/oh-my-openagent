@@ -250,6 +250,8 @@ describe("thread error taxonomy", () => {
       "alias_taken",
       "gateway_schema_too_new",
       "cancelled",
+      "not_creator",
+      "metadata_too_large",
     ])
     expect(new Set(THREAD_ERROR_CODES).size).toBe(THREAD_ERROR_CODES.length)
   })

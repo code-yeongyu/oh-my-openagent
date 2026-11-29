@@ -20,6 +20,10 @@ export type SessionOpenRequest = {
   readonly initialSkills?: readonly string[]
   /** Nobody answers the session's prompts: the open carries the engine's refusal label (`open-context.ts`, #14649). */
   readonly refuseApprovals?: boolean
+  /** The session that opened a new thread and its device (#15221 row 25), carried on the context like `initialSkills`. */
+  readonly openedBy?: { readonly thread: string; readonly device: string }
+  /** The new thread's metadata value (#15221 row 25), carried on the context so its hosting device stores it too. */
+  readonly metadata?: unknown
   readonly permissionPreset?: string
   readonly provider?: string
   readonly modelId?: string

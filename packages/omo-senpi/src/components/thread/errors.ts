@@ -45,6 +45,8 @@ export const THREAD_ERROR_CODES = [
   "alias_taken",
   "gateway_schema_too_new",
   "cancelled",
+  "not_creator",
+  "metadata_too_large",
 ] as const
 
 export type ThreadErrorCode = (typeof THREAD_ERROR_CODES)[number]
