@@ -43,7 +43,13 @@ function isMapping(value) {
  */
 export function workflowDefinitionSha256(workflow) {
   const definition = JSON.stringify(workflow, (_, value) =>
-    isMapping(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]])) : value,
+    isMapping(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((key) => [key, value[key]]),
+        )
+      : value,
   )
   return createHash("sha256").update(definition).digest("hex")
 }
