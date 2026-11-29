@@ -91,7 +91,11 @@ function applyOmoEdits(context: ConfigContext, edits: readonly ParsedEdit[]) {
   const config =
     overlay.size === 0
       ? base.config
-      : loadSenpiOmoConfig({ cwd: context.cwd, env: context.env, fileSystem: overlayFileSystem(overlay, context.files) }).config
+      : loadSenpiOmoConfig({
+          cwd: context.cwd,
+          env: context.env,
+          fileSystem: overlayFileSystem(overlay, context.files),
+        }).config
   const routingChanges = [...docs.values()].flatMap(({ before, after, edited }) =>
     [...edited.values()].filter((change) => {
       const segments = change.path.split(".")
