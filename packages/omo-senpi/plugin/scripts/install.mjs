@@ -14,7 +14,7 @@ import { dirname as dirname4, join as join6, resolve as resolve4 } from "node:pa
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-// packages/senpi-task/src/agent-home.ts
+// ../repo/packages/senpi-task/src/agent-home.ts
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -206,7 +206,7 @@ import { constants as constants2 } from "node:fs";
 import { access as access2, readFile as readFile2, stat } from "node:fs/promises";
 import { dirname as dirname3, join as join5 } from "node:path";
 
-// packages/memory-core/src/personas/manifest.ts
+// ../repo/packages/memory-core/src/personas/manifest.ts
 var PERSONA_ASSET_FILENAMES = {
   reflection: "reflection-persona.md",
   dream: "dream-persona.md",
@@ -229,7 +229,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/sdk.js",
     specifier: "#omo-sdk",
     lazy: false,
-    ceiling: 795843,
+    ceiling: 797248,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"]
   },
@@ -239,7 +239,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/threads.js",
     specifier: "#omo-sdk-threads-runtime",
     lazy: true,
-    ceiling: 278004,
+    ceiling: 281894,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"]
   }
