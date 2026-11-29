@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test"
 
+import {
+  rootPrincipalKind,
+  smuggledOptions,
+} from "../../omo-senpi/src/components/omo-sdk/smuggled-options.test-support"
 import { createOmoSdk } from "../sdk.ts"
 
 const env = { OMO_SERVICE_API_URL: "https://accounts.example.test" }
@@ -41,6 +45,13 @@ describe("omo-ai/sdk", () => {
     "#given a caller that passes %s to the entry #when the root is built #then construction refuses it",
     (_name, given, message) => {
       expect(() => createOmoSdk({ env, cwd: "/work", ...given } as never)).toThrow(new TypeError(message))
+    },
+  )
+
+  test.each(smuggledOptions({ env, cwd: "/work" }))(
+    "#given options whose ports and principal are %s #when the entry builds a root #then neither reaches it and the root acts as the script",
+    async (_shape, options) => {
+      expect(await rootPrincipalKind(createOmoSdk(options as never))).toBe("script")
     },
   )
 })

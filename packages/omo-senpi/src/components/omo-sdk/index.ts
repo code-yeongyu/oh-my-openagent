@@ -1,4 +1,5 @@
-import { assembleOmoSdk, refuseCallerOptions } from "./assembly"
+import { assembleOmoSdk } from "./assembly"
+import { publicOptions } from "./public-options"
 import type { OmoSdk, PublicOmoSdkOptions } from "./options"
 
 export type { CredentialStorePort, SessionPort } from "./access"
@@ -13,6 +14,5 @@ export type { CoreContext, CoreLoader, CoreLoaders, LauncherNamespace, Namespace
 
 /** The omo SDK: one root over every core (first-party design 4.1). Building it opens nothing. */
 export function createOmoSdk(options: PublicOmoSdkOptions = {}): OmoSdk {
-  refuseCallerOptions(options)
-  return assembleOmoSdk(options, {})
+  return assembleOmoSdk(publicOptions(options), {})
 }

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os"
 
 import { type CoreContext } from ".."
 import { createOmoSdk } from ".."
+import { rootPrincipalKind, smuggledOptions } from "../smuggled-options.test-support"
 import { assembleOmoSdk } from "../assembly"
 
 const env = { OMO_SERVICE_API_URL: "https://accounts.example.test" }
@@ -152,6 +153,13 @@ describe("the public SDK entry", () => {
     "#given a caller that passes %s to createOmoSdk #when the root is built #then construction refuses it",
     (_name, given, message) => {
       expect(() => createOmoSdk({ env, cwd: tmpdir(), ...given } as never)).toThrow(new TypeError(message))
+    },
+  )
+
+  test.each(smuggledOptions({ env, cwd: tmpdir() }))(
+    "#given options whose ports and principal are %s #when the entry builds a root #then neither reaches it and the root acts as the script",
+    async (_shape, options) => {
+      expect(await rootPrincipalKind(createOmoSdk(options as never))).toBe("script")
     },
   )
 })

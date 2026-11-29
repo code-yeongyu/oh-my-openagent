@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { rootPrincipalKind, smuggledOptions } from "../components/omo-sdk/smuggled-options.test-support"
 import { createOmoSdk, SDK_VERSION } from "./omo-sdk"
 
 // The source entry the runtime bundle is built from: its exported names are the eval cells' API.
@@ -41,3 +42,9 @@ test("#given the entry as a session's eval cell builds it #when it reads the con
   await sdk.dispose()
   rmSync(home, { recursive: true, force: true })
 })
+test.each(smuggledOptions({ env: { OMO_SERVICE_API_URL: "https://accounts.invalid" }, cwd: tmpdir() }))(
+  "#given options whose ports and principal are %s #when the entry builds a root #then neither reaches it and the root acts as the script",
+  async (_shape, options) => {
+    expect(await rootPrincipalKind(createOmoSdk(options as never))).toBe("script")
+  },
+)
