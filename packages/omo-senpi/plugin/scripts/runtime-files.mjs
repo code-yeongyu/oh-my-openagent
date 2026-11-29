@@ -32,7 +32,11 @@ export const SDK_RUNTIME_FILES = [
     // 795,843 at #15242's freeze on dev 3ad0cc3b03 (P1c merged): +518 B, a NAMED exception (STATIC_SINCE_TRAIN_14):
     // decode bytes on the static devices.list -> remote send edge (STATIC_SINCE_TRAIN_14, #15190/#15576); removed by the #15576 PR
     // (per input: thread/gateway/adapter.ts +302, thread/remote/relay-transport.ts +293, remote/sessions.ts +39).
-    ceiling: 795_843,
+    // 797,248 at omo train 2026-11-29 train 10 (dev 9b4e570ea4 + #15242 #15559 #15216), measured at the train head:
+    // +14 B #15559 (sync.status / sync.disable: contract/codes.ts +7, root/members.ts +7; ruled by the SDK owner) and
+    // +1,418 B #15216 (retired sessions: code table 716 B + relay transport 966 B, per its PR's table; ruled (a));
+    // combined 27 B under the sum of the two because shared minified identifiers fold.
+    ceiling: 797_248,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -53,7 +57,9 @@ export const SDK_RUNTIME_FILES = [
     // RPC session attach), reached only through threads.*, so behind the lazy boundary; ruling (a).
     // 278,004 at #15242's freeze on dev 3ad0cc3b03 (P1c merged): +530 B core, the engine-turn cap a held delivery names
     // (per input: thread/control/create.ts +515, thread/gateway/result.ts +131), behind the lazy boundary.
-    ceiling: 278_004,
+    // 281,894 at omo train 2026-11-29 train 10, measured at the train head: +3,890 B #15216 (retired-session close,
+    // holder port and retirement-here.ts; thread code behind the lazy boundary).
+    ceiling: 281_894,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
