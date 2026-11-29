@@ -101,8 +101,6 @@ step "typecheck: @types/node" types_node_resolves
 step "typecheck" bun run typecheck
 # mirrors: typecheck / Lint
 step "lint" bun run lint
-# mirrors: typecheck / Raw TLS client guard
-step "tls client guard" bun run check:tls-client
 # mirrors: typecheck / Dead-code check (knip)
 step "knip" bun run knip:check
 
@@ -121,6 +119,8 @@ build_output_present() { test -f dist/index.js && test -f dist/index.d.ts; }
 step "build" bun run build
 # mirrors: build / Verify build output
 step "build output" build_output_present
+# mirrors: build / Raw TLS client guard
+step "tls client guard" bun run check:tls-client
 # mirrors: build / Verify generated schema artifacts are committed
 step "schema committed" git diff --exit-code -- assets/oh-my-opencode.schema.json assets/omo.schema.json
 # mirrors: build / Verify dist bundle tests

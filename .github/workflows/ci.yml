@@ -71,7 +71,9 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   ci-mode:
-    runs-on: ubuntu-26.04
+    # Same routing as its linux_runner output below (a job cannot read its own output): every heavy job waits on this
+    # one, so it must not wait for a GitHub-hosted slot either.
+    runs-on: ${{ ((github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","instabox"]') || 'ubuntu-26.04' }}
     timeout-minutes: 3
     # actions: read lets base-platform-green.sh read the base's dev push run.
     permissions:
@@ -87,6 +89,10 @@ jobs:
       runtime_touching: ${{ steps.classify.outputs.runtime_touching }}
       label_refused: ${{ steps.classify.outputs.label_refused }}
       shard_timings_key: ${{ steps.shard-timings.outputs.cache-matched-key }}
+      # Runner of the heavy Linux jobs. Pushes to dev/master, workflow_dispatch and PRs whose head branch lives in this
+      # repository run on this repository's own ephemeral InstaBox runners (one job per box, wiped after it); fork PRs,
+      # merge_group and every other event stay on GitHub-hosted runners, so fork code never reaches a self-hosted box.
+      linux_runner: ${{ ((github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","instabox"]' || '"ubuntu-26.04"' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -472,7 +478,7 @@ jobs:
     name: test-linux (${{ matrix.part }})
     needs: [ci-mode]
     if: needs.ci-mode.outputs.linux_heavy == 'true'
-    runs-on: ubuntu-26.04
+    runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -1111,7 +1117,7 @@ jobs:
 
   typecheck:
     needs: [ci-mode]
-    runs-on: ubuntu-26.04
+    runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v7
@@ -1163,11 +1169,6 @@ jobs:
         if: needs.ci-mode.outputs.linux_heavy == 'true'
         run: bun run lint
 
-      # Raw TLS client guard over the whole shipped tree, as its own step with an exit code (#15162).
-      - name: Raw TLS client guard
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
-        run: bun run check:tls-client
-
       # Unused files, exports and dependencies; pre-existing findings are scoped ignores in each directory's knip.workspace.jsonc.
       - name: Dead-code check (knip)
         if: needs.ci-mode.outputs.linux_heavy == 'true'
@@ -1191,7 +1192,7 @@ jobs:
     # Preserve required matrix check names during the Ubuntu image migration.
     # Outside the full matrix a macOS/Windows leg still reports its required context, from an ubuntu
     # runner with every heavy step skipped, so it never waits for a hosted macOS/Windows slot (#10856).
-    runs-on: ${{ (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.full_matrix != 'true') && 'ubuntu-26.04' || matrix.os }}
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.full_matrix != 'true') && fromJSON(needs.ci-mode.outputs.linux_runner) || matrix.os }}
     strategy:
       fail-fast: false
       # merge_group retains all three required compatibility contexts.
@@ -1476,7 +1477,7 @@ jobs:
   senpi-bundle-check:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.linux_heavy == 'true'
-    runs-on: ubuntu-26.04
+    runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 4
     steps:
       - uses: actions/checkout@v7
@@ -1528,7 +1529,7 @@ jobs:
   senpi-eq:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.linux_heavy == 'true'
-    runs-on: ubuntu-26.04
+    runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 11
     steps:
       - uses: actions/checkout@v7
@@ -1588,7 +1589,7 @@ jobs:
     name: senpi-tests-linux (${{ matrix.part }})
     needs: [ci-mode]
     if: needs.ci-mode.outputs.linux_heavy == 'true'
-    runs-on: ubuntu-26.04
+    runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 18
     strategy:
       fail-fast: false
@@ -1825,7 +1826,7 @@ jobs:
 
   build:
     needs: [ci-mode]
-    runs-on: ubuntu-26.04
+    runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 4
     permissions:
       contents: read
@@ -1858,6 +1859,13 @@ jobs:
         run: |
           test -f dist/index.js || (echo "ERROR: dist/index.js not found!" && exit 1)
           test -f dist/index.d.ts || (echo "ERROR: dist/index.d.ts not found!" && exit 1)
+
+      # Raw TLS client guard over the whole shipped tree, as its own step with an exit code (#15162). It runs here,
+      # after `bun run build`, because under CI it also scans the gitignored omowright runtimes that the build stages
+      # into both plugins (KNOWN_BUILT_RUNTIMES) and fails when one is missing; a job without a build cannot pass it.
+      - name: Raw TLS client guard
+        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        run: bun run check:tls-client
 
       # `bun run build` regenerates both JSON Schema artifacts, and every job
       # builds before it tests, so tests/omo-schema-freshness.test.ts compares
@@ -1892,7 +1900,7 @@ jobs:
   omo-ai-payload-check:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.linux_legs != 'false'
-    runs-on: ubuntu-26.04
+    runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v7
