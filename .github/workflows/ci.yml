@@ -1447,8 +1447,11 @@ jobs:
           JOB_SUMMARY_NEXT: Inspect the coverage diff or cache step; future runs can still use the previous snapshot or committed fallback.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
+  # Smoke-tests what npm already serves (@latest/@beta), not this commit, and never blocks; a pull request or merge group
+  # cannot change its result, so only dev/master pushes run it as the registry-drift signal.
   lazycodex-published-smoke:
     needs: [ci-mode]
+    if: github.event_name == 'push'
     runs-on: ubuntu-26.04
     timeout-minutes: 3
     continue-on-error: true
