@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "36ff51ca30844c3de1c338cdc7747d9828c2da790923d79134eb0c77555d61ad",
+  "workflowSha256": "72e22b75e934fd7ec99d95b6302207993039621490ba45bb844cd36ba508b23a",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -218,7 +218,6 @@
       "Verify @types/node resolves from omo-senpi",
       "Type check",
       "Lint",
-      "Lint ratchet",
       "Dead-code check (knip)",
       "Write job summary"
     ],
