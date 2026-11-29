@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 
-import type { Retirement } from "./retired-failure"
+import { engineRetirementOf, type Retirement } from "./retired-failure"
 
 /**
  * A retired thread (2026-11-27): thread_close retires the thread it names, live or not, and a seat takeover closes the old
@@ -69,16 +69,6 @@ export function recordReopen(sessionsDirectory: string, durableId: string, at: n
 }
 
 
-/**
- * A retirement as senpi records it (`{ retiredAt, reason }`, senpi#7581): its `find_session.found.retirement` and the
- * marker its store keeps. Anything else is no retirement.
- */
-export function engineRetirementOf(value: unknown): Retirement | undefined {
-  if (typeof value !== "object" || value === null) return undefined
-  const retiredAt = Reflect.get(value, "retiredAt")
-  const at = typeof retiredAt === "string" ? Date.parse(retiredAt) : Number.NaN
-  return Number.isFinite(at) ? { retired_at: at } : undefined
-}
 
 /**
  * The engine's own retirement of the session (omo#15268): a retirement another device asked this device's engine for
