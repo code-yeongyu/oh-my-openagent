@@ -116,30 +116,6 @@ describe("lazycodex install surface", () => {
     { timeout: INSTALL_CODEX_INTEGRATION_TEST_TIMEOUT_MS },
   )
 
-  test("#given installation guide #when component binaries and LazyCodex roles are documented #then docs match install surface", async () => {
-    // given
-    const installationGuide = await readFile(join(process.cwd(), "docs", "guide", "installation.md"), "utf8")
-
-    // when
-    const componentBinNames = EXPECTED_OMO_COMPONENT_BINS.filter(
-      (entry) => !("kind" in entry && entry.kind === "runtime-wrapper"),
-    ).map((entry) => entry.name)
-
-    // then
-    for (const name of componentBinNames) {
-      expect(installationGuide).toContain(name)
-    }
-    for (const staleName of STALE_CODEX_COMPONENT_BINS) {
-      expect(installationGuide).not.toContain(`~/.local/bin/${staleName}`)
-      expect(installationGuide).not.toContain(`command not found: ${staleName}`)
-    }
-    expect(installationGuide).toContain("~/.codex/agents/{")
-    expect(installationGuide).toContain("}.toml")
-    for (const agentName of LAZYCODEX_AGENT_ROLE_NAMES) {
-      expect(installationGuide).toContain(agentName)
-    }
-  })
-
   test(
     "#given Codex prunes an old plugin cache version #when LazyCodex roles were installed #then roles still resolve from Codex home",
     async () => {

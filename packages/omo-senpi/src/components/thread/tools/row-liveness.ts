@@ -34,7 +34,7 @@ export function holdFamily(value: unknown): { kind: HoldKind; key: HoldKey } | u
   return { kind, key: PUBLIC_KEYS[kind].find((v) => v === family) ?? "other" }
 }
 
-export function publicHold(value: unknown, depthField: "queueDepth" | "queue_depth"): RowHold | undefined {
+function publicHold(value: unknown, depthField: "queueDepth" | "queue_depth"): RowHold | undefined {
   if (!record(value)) return undefined
   const { since } = value
   const depth = value[depthField]
