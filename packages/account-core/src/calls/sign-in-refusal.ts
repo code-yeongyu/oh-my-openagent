@@ -35,6 +35,13 @@ const refusal = (
   details?: Readonly<Record<string, unknown>>,
 ): SignInRefusal => ({ code, message, next_action, ...(details === undefined ? {} : { details }), cause })
 
+/** The caller's own onUserCode failed (#14523): named as that, with the error's name only, never its text. */
+export const callbackRefusal = (error: unknown): SignInRefusal =>
+  refusal("internal_error", "the onUserCode callback failed", "fix the callback, then sign in again", error, {
+    reason: "on_user_code_failed",
+    name: error instanceof Error ? error.name : typeof error,
+  })
+
 const view = (devices: readonly ListedDevice[]) => devices.map((device) => ({ id: device.id, name: device.name }))
 
 export function signInRefusal(error: unknown, limitDevices: readonly ListedDevice[] | undefined): SignInRefusal {
