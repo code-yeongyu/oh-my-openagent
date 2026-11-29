@@ -1,14 +1,14 @@
 import { existsSync, readFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { isAbsolute, join, resolve } from "node:path"
 import { isWithinProject } from "../../shared/contains-path"
 import { log } from "../../shared/logger"
 
 const ALLOWED_HOME_SUBDIRS = [
-  join(homedir(), ".config", "opencode"),
-  join(homedir(), ".config", "oh-my-openagent"),
-  join(homedir(), ".omo"),
-  join(homedir(), ".opencode"),
+  join(userHomeDir(), ".config", "opencode"),
+  join(userHomeDir(), ".config", "oh-my-openagent"),
+  join(userHomeDir(), ".omo"),
+  join(userHomeDir(), ".opencode"),
 ] as const
 
 function isWithinAllowedPaths(filePath: string, projectRoot: string): boolean {
@@ -27,7 +27,7 @@ export function resolvePromptAppend(promptAppend: string, configDir?: string): s
   let filePath: string
   try {
     const decoded = decodeURIComponent(encoded)
-    const expanded = decoded.startsWith("~/") ? decoded.replace(/^~\//, `${homedir()}/`) : decoded
+    const expanded = decoded.startsWith("~/") ? decoded.replace(/^~\//, `${userHomeDir()}/`) : decoded
     filePath = isAbsolute(expanded) ? expanded : resolve(configDir ?? process.cwd(), expanded)
   } catch (error) {
     if (!(error instanceof Error)) {

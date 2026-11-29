@@ -5,10 +5,9 @@
  * summary and exits.
  */
 
-import { homedir } from "node:os"
 import { dirname, relative } from "node:path"
 import { createInterface } from "node:readline/promises"
-import { canonicalAgentDir } from "./agent-dir.js"
+import { canonicalAgentDir, userHomeDir } from "./agent-dir.js"
 import { setupCoverage } from "./category-coverage.js"
 import { applySetupStages, collectSetupPlans, scanSetup, setupStages } from "./setup-stream.js"
 import { displayPath, formatSetupSummary, TELEMETRY_NOTICE } from "./setup-summary.js"
@@ -44,7 +43,7 @@ function targetRoots(plans, agentDir, home) {
 }
 
 export async function runSetup(args = process.argv.slice(2), options = {}) {
-  const home = options.home ?? homedir()
+  const home = options.home ?? userHomeDir()
   const env = options.env ?? process.env
   const agentDir = canonicalAgentDir(env, home)
   const runtime = { stdin: process.stdin, stdout: process.stdout, ...options, home, env }
