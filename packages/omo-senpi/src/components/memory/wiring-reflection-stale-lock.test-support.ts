@@ -58,7 +58,7 @@ function createEventCtx() {
   const notices: Array<{ message: string; level: string }> = []
   return {
     notices,
-    sessionManager: { getSessionId: () => SESSION_ID, getEntries: () => [] },
+    sessionManager: { getSessionId: () => SESSION_ID, getEntryCount: () => [].length, getEntries: async () => [] },
     ui: { setStatus: () => {}, notify: (message: string, level: string) => notices.push({ message, level }) },
   }
 }
