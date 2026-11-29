@@ -222,6 +222,8 @@ export type ThreadCreateResult =
       readonly worktree?: ThreadWorktree
       /** Steps after the session was created that failed; the thread exists anyway. */
       readonly warnings?: readonly ThreadToolFailure[]
+      /** The session that opened the new thread (#15221 row 25); null when no session made the call (a script, the CLI). */
+      readonly created_by?: { readonly thread: string } | null
     } & ThreadLocalAliasNote &
       ThreadWorkspaceNote)
   | ThreadDataError
@@ -448,7 +450,27 @@ export type ThreadSetReasoningResult =
     }
   | ThreadDataError
 
+/** Where a hand-over or a metadata change was recorded (#15221 row 25); a device it did not reach is named, never dropped. */
+export type ThreadLedgerSpread = {
+  readonly recorded_on: readonly string[]
+  readonly not_recorded: readonly { readonly device: string; readonly code: string; readonly message: string }[]
+}
+
+export type ThreadHandOverResult =
+  | (ThreadLedgerSpread & {
+      readonly kind: "ok"
+      readonly thread: string
+      readonly created_by: { readonly thread: string; readonly device?: string }
+      readonly handed_over_from: string
+    })
+  | ThreadDataError
+
+export type ThreadSetMetadataResult =
+  (ThreadLedgerSpread & { readonly kind: "ok"; readonly thread: string }) | ThreadDataError
+
 export type ThreadToolResult =
+  | ThreadHandOverResult
+  | ThreadSetMetadataResult
   | ThreadCreateResult
   | ThreadListResult
   | ThreadReadResult

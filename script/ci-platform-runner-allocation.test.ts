@@ -130,7 +130,7 @@ describe("#given every workflow a pull request triggers", () => {
       .filter((file) => /\.ya?ml$/.test(file))
       .filter((file) => /pull_request\.labels|'ci:full-matrix'/.test(readFileSync(new URL(file, workflowsDir), "utf8")))
     // ci.yml and pr-platform-decision.yml feed the labels to the classifier; changelog-gate.yml reads changelog labels;
-    // the label workflow's trigger tests the labeled event's own label name.
+    // the label workflow's job gate reads the label from the pull request itself (edited/synchronize included, #15329).
     expect(readers.sort()).toEqual([
       "changelog-gate.yml",
       "ci-full-matrix-label.yml",
@@ -182,7 +182,7 @@ describe("#given the dev push runs that now carry macOS/Windows coverage", () =>
 })
 
 describe("#given the OS matrix jobs that report required contexts", () => {
-  test.each(["test", "codex-compatibility", "senpi-compatibility"])(
+  test.each(["codex-compatibility"])(
     "#then %s allocates a macOS or Windows runner only for the full matrix",
     (name) => {
       const runsOn = String(job("ci.yml", name)["runs-on"])
@@ -204,11 +204,14 @@ describe("#given the OS matrix jobs that report required contexts", () => {
   )
 })
 
-describe("#given native binary parity, which has no ubuntu leg", () => {
-  test("#then the whole job is skipped outside the full matrix and heavy validation", () => {
-    const condition = String(job("ci.yml", "native-binary-parity")["if"])
-    expect(condition).toBe("needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'")
-  })
+describe("#given the platform jobs that have no ubuntu leg (native binary parity, the split Windows jobs)", () => {
+  test.each(["native-binary-parity", "test-windows-1", "test-windows-2", "senpi-tests-windows"])(
+    "#then %s is skipped outside the full matrix and heavy validation",
+    (name) => {
+      const condition = String(job("ci.yml", name)["if"])
+      expect(condition).toBe("needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'")
+    },
+  )
 })
 
 describe("#given the path-filtered workflows that also run macOS/Windows on dev pushes", () => {
@@ -240,11 +243,15 @@ describe("#given the path-filtered workflows that also run macOS/Windows on dev 
 
 describe("#given the label-triggered full-matrix run", () => {
   test.each([
-    [OPT_IN_LABEL, true],
-    ["run-full-ci", false],
-    ["bug", false],
-  ])("#then the %s label starts it: %p", (label, starts) => {
-    const condition = job("ci-full-matrix-label.yml", "full-matrix")["if"]
-    expect(evaluate(condition, { github: { event: { label: { name: label } } } })).toBe(starts)
+    ["labeled", OPT_IN_LABEL, [OPT_IN_LABEL], true],
+    ["labeled", "bug", [OPT_IN_LABEL, "bug"], false],
+    ["edited", undefined, [OPT_IN_LABEL], true],
+    ["synchronize", undefined, [OPT_IN_LABEL], true],
+    ["opened", undefined, [OPT_IN_LABEL], true],
+    ["reopened", undefined, [OPT_IN_LABEL], true],
+    ["edited", undefined, ["bug"], false],
+  ] as const)("#then %s with new label %s and PR labels %p starts the matrix: %p", (action, added, names, starts) => {
+    const event = { action, label: added && { name: added }, pull_request: { labels: names.map((name) => ({ name })) } }
+    expect(evaluate(job("ci-full-matrix-label.yml", "gate")["if"], { github: { event } })).toBe(starts)
   })
 })

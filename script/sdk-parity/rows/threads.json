@@ -333,6 +333,9 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
+          },
+          "mine": {
+            "type": "boolean"
           }
         },
         "required": []
@@ -407,7 +410,8 @@
             "graceful",
             "wait_ms",
             "role",
-            "successor"
+            "successor",
+            "mine"
           ]
         }
       ],
@@ -676,7 +680,8 @@
           "launch_spec": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "metadata": {}
         },
         "required": []
       },
@@ -747,7 +752,8 @@
             "permission_preset",
             "prompt",
             "delivery",
-            "idempotency_key"
+            "idempotency_key",
+            "metadata"
           ]
         }
       ],
@@ -1445,6 +1451,10 @@
           },
           "archived": {
             "type": "boolean"
+          },
+          "children_of": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": []
@@ -1505,7 +1515,8 @@
           "reads": [
             "all_scope",
             "state",
-            "idempotency_key"
+            "idempotency_key",
+            "children_of"
           ]
         }
       ],

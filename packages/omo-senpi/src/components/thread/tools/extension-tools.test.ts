@@ -6,9 +6,10 @@ import { join } from "node:path"
 
 import { DISPLAY_UNSAFE, ORDINARY, unsafeCodeUnits } from "@oh-my-opencode/utils/testing/display-unsafe"
 import { gatewayDatabasePath } from "../gateway/paths"
+import { LEDGER_COLUMNS } from "../gateway/schema"
 import { createGatewayStore, type GatewayStore } from "../gateway/store"
 import type { SessionCallableOp, StoreExtensionRegistration } from "../gateway/store-extensions"
-import { createThreadTools, type ThreadHost, type ThreadHostSession } from "../tools"
+import { createThreadTools, registerThreadTools, type ThreadHost, type ThreadHostSession } from "../tools"
 import { buildExtensionTools, registerExtensionTools } from "./extension-tools"
 import type { AnyTool } from "./internals"
 import { UNKNOWN_CALLER } from "./ports"
@@ -454,12 +455,87 @@ test("#given the caller creates a child with thread_create #when it opens a thre
   expect(Object.hasOwn(other.value?.received ?? {}, "caller_created_target")).toBe(false)
 })
 
+// #15221 row 25 (slice C), at the session boundary: an op declared outbound that commits a send tells the caller's opener,
+// once per delivery id, queued behind the opener's turn with `notice=` in the header; an undeclared op tells nobody, and
+// neither does an outbound op whose send failed.
+test("#given a child opened by root #when the child runs an outbound op, repeats it, runs an undeclared op and a failing outbound op #then root gets exactly one follow-up notice, for the committed send", async () => {
+  const root = { ...caller, sessionId: "route-root", durableSessionId: "dur-root", name: "root" }
+  const child = { ...caller, sessionId: "route-child", durableSessionId: "dur-child", name: "child" }
+  const agentDir = tempDir("extension-tools-notice-")
+  const store = storeAt(agentDir)
+  const parameters = {
+    type: "object",
+    additionalProperties: false,
+    required: ["delivery_id", "channel"],
+    properties: { delivery_id: { type: "string" }, channel: { type: "string" } },
+  }
+  expect(
+    await store.registerStoreExtension({
+      name: "ob",
+      moduleUrl: new URL("../gateway/testing/outbound-extension.mjs", import.meta.url).href,
+      migrations: [
+        ["CREATE TABLE ob_posts (id INTEGER PRIMARY KEY, delivery_id TEXT NOT NULL, channel TEXT NOT NULL)"],
+      ],
+      sessionCallable: [
+        { op: "postMessage", toolName: "post", description: "Post to a chat.", parameters, outbound: true },
+        { op: "logOnly", toolName: "log", description: "Post and report it yourself.", parameters },
+        { op: "failedPost", toolName: "fail", description: "A post the chat refuses.", parameters, outbound: true },
+      ],
+    }),
+  ).toMatchObject({ kind: "ok" })
+  await store.recordThreadCreation({ creator_durable_id: "dur-root", created_durable_id: "dur-child" })
+  const host = sessionStartHost({})
+  const logs: string[] = []
+  registerThreadTools(
+    host,
+    {
+      host: hostWith([root, child]),
+      store,
+      stateDirectory: tempDir("extension-tools-notice-state-"),
+      callerSessionId: () => UNKNOWN_CALLER,
+      callerWorkspaceRoot: () => process.cwd(),
+    },
+    (line) => logs.push(line),
+  )
+  await host.start("ext_ob_fail")
+  const run = async (name: string, deliveryId: string) => {
+    const tool = host.tools.get(name) as unknown as AnyTool | undefined
+    if (tool === undefined) throw new Error(`${name} was not registered at session_start`)
+    return resultOf(
+      await tool.execute(
+        "call",
+        { delivery_id: deliveryId, channel: "C1" },
+        undefined,
+        undefined,
+        ectxFor("dur-child") as never,
+      ),
+    )
+  }
+  expect(await run("ext_ob_post", "dlv-1")).toMatchObject({ kind: "ok" })
+  expect(await run("ext_ob_post", "dlv-1")).toMatchObject({ kind: "ok" })
+  expect(await run("ext_ob_log", "dlv-2")).toMatchObject({ kind: "ok" })
+  expect((await run("ext_ob_fail", "dlv-3")).kind).not.toBe("ok")
+  expect(logs).toEqual([])
+  const db = new Database(gatewayDatabasePath(agentDir), { readonly: true })
+  try {
+    const rows = db
+      .query("SELECT target_durable_id, sender, envelope, mode_requested, body FROM deliveries ORDER BY seq")
+      .all() as { target_durable_id: string; sender: string; envelope: string; mode_requested: string; body: string }[]
+    expect(
+      rows.map((row) => [row.target_durable_id, row.sender, JSON.parse(row.envelope).notice, row.mode_requested]),
+    ).toEqual([["dur-root", "session:dur-child", "dlv-1", "follow_up"]])
+    for (const fact of ["dur-child", "dlv-1", "chat:C1"]) expect(rows[0]?.body).toContain(fact)
+  } finally {
+    db.close()
+  }
+})
+
 test("#given a store at the previous schema version with data #when it opens #then it migrates to the new tables and keeps every existing row", async () => {
   const agentDir = tempDir("extension-tools-migrate-")
   const path = gatewayDatabasePath(agentDir)
   // Back to the store before v10 (toolkit_replay_receipts), v11 (deliveries.wait_kind), v12 (the intake columns), v13
   // (woken_sessions), v14 (the wake state tables; v13 and v14 are idempotent so their tables can stay), v15 (the
-  // deliveries rebuild) and v16 (deliveries.collapse_key): all re-run. Pinned, not counted from the end, because later
+  // deliveries rebuild), v16 (deliveries.collapse_key) and v17 (the ledger columns on thread_creations): all re-run. Pinned, not counted from the end, because later
   // migrations append.
   const previous = 9
   {
@@ -478,6 +554,7 @@ test("#given a store at the previous schema version with data #when it opens #th
     db.exec("ALTER TABLE deliveries DROP COLUMN ledger_id")
     db.exec("ALTER TABLE deliveries DROP COLUMN verbatim_text")
     db.exec("ALTER TABLE deliveries DROP COLUMN verbatim_display_text")
+    for (const column of LEDGER_COLUMNS) db.exec(`ALTER TABLE thread_creations DROP COLUMN ${column}`)
     db.exec(`PRAGMA user_version = ${previous}`)
     db.query("INSERT INTO gateway_meta (key, value) VALUES ('fixture-keep', 'kept')").run()
   } finally {

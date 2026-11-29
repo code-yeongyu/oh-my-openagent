@@ -1,7 +1,1 @@
-export {
-  detectConfigFile,
-  parseJsonc,
-  parseJsoncSafe,
-  readJsoncFile,
-  type JsoncParseResult,
-} from "@oh-my-opencode/utils"
+export { parseJsonc, parseJsoncSafe, type JsoncParseResult } from "@oh-my-opencode/utils"

@@ -126,13 +126,13 @@ export function isServerPluginEntry(entry: unknown): entry is string {
   return false
 }
 
-export function isTuiPluginEntry(entry: unknown): boolean {
+function isTuiPluginEntry(entry: unknown): boolean {
   const name = tuiPluginSpecName(entry)
   if (name === null) return false
   return isPackagePluginEntry(name) || (name.startsWith("file:") && isOurFilePluginEntry(name))
 }
 
-export function isNamedTuiPluginEntry(entry: unknown): boolean {
+function isNamedTuiPluginEntry(entry: unknown): boolean {
   const name = tuiPluginSpecName(entry)
   if (name === null) return false
   const canonicalPrefix = `${PLUGIN_NAME}/${TUI_SUBPATH}`
@@ -166,7 +166,7 @@ function isCanonicalNamedTuiPluginEntry(entry: unknown): boolean {
   return name === canonicalPrefix || name.startsWith(`${canonicalPrefix}@`)
 }
 
-export function detectServerPluginRegistration(): ServerPluginInfo {
+function detectServerPluginRegistration(): ServerPluginInfo {
   const paths = getOpenCodeConfigPaths({ binary: "opencode", version: null })
   const configPath = existsSync(paths.configJsonc)
     ? paths.configJsonc
@@ -204,7 +204,7 @@ export function detectServerPluginRegistration(): ServerPluginInfo {
   }
 }
 
-export function detectTuiPluginRegistration(): TuiPluginInfo {
+function detectTuiPluginRegistration(): TuiPluginInfo {
   const tuiJsonPath = join(getOpenCodeConfigDir({ binary: "opencode" }), "tui.json")
   if (!existsSync(tuiJsonPath)) {
     return {
