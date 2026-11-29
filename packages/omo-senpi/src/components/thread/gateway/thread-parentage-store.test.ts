@@ -41,7 +41,12 @@ test("#given a creation recorded with both devices #when reading it back #then t
 test("#given the opener's device and the hosting device both record one creation #when listing #then it is one child, not two", async () => {
   const h = (harness = createGatewayHarness())
   const store = h.store()
-  const record = { creator_durable_id: "lead", created_durable_id: "child", creator_device: "dev-a", created_device: "dev-b" }
+  const record = {
+    creator_durable_id: "lead",
+    created_durable_id: "child",
+    creator_device: "dev-a",
+    created_device: "dev-b",
+  }
   await store.recordThreadCreation(record)
   await store.recordThreadCreation(record)
   expect((await store.threadChildren("lead")).map((row) => row.created_durable_id)).toEqual(["child"])
@@ -67,13 +72,17 @@ test("#given a store at the previous schema holding a creation #when the new bui
     db.exec("PRAGMA journal_mode = WAL")
     for (const step of GATEWAY_MIGRATIONS.slice(0, previous)) for (const statement of step) db.exec(statement)
     db.exec(`PRAGMA user_version = ${previous}`)
-    db.exec("INSERT INTO thread_creations (creator_durable_id, created_durable_id, created_at) VALUES ('lead', 'child', 7)")
+    db.exec(
+      "INSERT INTO thread_creations (creator_durable_id, created_durable_id, created_at) VALUES ('lead', 'child', 7)",
+    )
   } finally {
     db.close()
   }
   const store = h.store()
   expect(await store.threadOpener("child")).toEqual({ creator_durable_id: "lead", creator_device: null, created_at: 7 })
-  expect(await store.threadChildren("lead")).toEqual([{ created_durable_id: "child", created_device: null, created_at: 7 }])
+  expect(await store.threadChildren("lead")).toEqual([
+    { created_durable_id: "child", created_device: null, created_at: 7 },
+  ])
   const check = new Database(path, { readonly: true })
   try {
     const floor = check.query("SELECT value FROM gateway_meta WHERE key = ?").get(GATEWAY_READER_FLOOR_KEY) as {
@@ -90,7 +99,12 @@ test("#given a child #when its opener hands it to another thread #then the new o
   const store = h.store()
   await store.recordThreadCreation({ creator_durable_id: "lead", created_durable_id: "child", creator_device: "dev-a" })
   expect(
-    await store.handOverThread({ created_durable_id: "child", from_durable_id: "lead", to_durable_id: "heir", to_device: "dev-c" }),
+    await store.handOverThread({
+      created_durable_id: "child",
+      from_durable_id: "lead",
+      to_durable_id: "heir",
+      to_device: "dev-c",
+    }),
   ).toEqual({ kind: "ok" })
   expect(await store.threadOpener("child")).toMatchObject({ creator_durable_id: "heir", creator_device: "dev-c" })
   expect(await store.threadChildren("lead")).toEqual([])

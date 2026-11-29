@@ -10,12 +10,14 @@ import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 
 import type { ThreadToolResult } from "../contracts"
 import type { DeclaredSessionOp, StoreExtensionResult } from "../gateway/store"
-import { originateSubsessionNotice, type OutsideSend, type SubsessionNoticeDeps } from "../subsession-notice"
+import type { OutsideSend } from "../subsession-notice"
 import { addressBook, hostView, type AnyTool } from "./internals"
 import { UNKNOWN_CALLER, type ThreadHostView, type ThreadToolSurfaceOptions } from "./ports"
 
 type ExtensionCallResult = StoreExtensionResult<unknown>
 type ExtensionToolOutput = AgentToolResult<{ readonly result: ExtensionCallResult }>
+/** Tells an outbound op's committed send up the caller's openers; injected so this adapter does not reach the gateway. */
+type OriginateNotice = (outside: OutsideSend) => Promise<void>
 
 /**
  * The durable id of the engine's caller, the lookup `self` uses: the engine's `getSessionId()` IS the
@@ -86,7 +88,7 @@ function outsideSendOf(result: ExtensionCallResult, child: string): OutsideSend 
 function extensionTool(
   options: ThreadToolSurfaceOptions,
   op: DeclaredSessionOp,
-  notices: SubsessionNoticeDeps | undefined,
+  originate: OriginateNotice | undefined,
   log: (line: string) => void,
 ): AnyTool {
   return {
@@ -110,8 +112,8 @@ function extensionTool(
       // #15221 row 25: an outbound op's committed send is told up the caller's openers. A notice that cannot go is
       // logged and never turns the committed op into a failure.
       const outside = op.outbound === true ? outsideSendOf(result, caller) : undefined
-      if (outside !== undefined && notices !== undefined)
-        await originateSubsessionNotice(notices, outside).catch((error: unknown) =>
+      if (outside !== undefined && originate !== undefined)
+        await originate(outside).catch((error: unknown) =>
           log(
             `thread gateway: the sub-session notice of delivery ${escapeForDisplay(outside.delivery_id)} stopped: ${error instanceof Error ? error.message : String(error)}`,
           ),
@@ -124,11 +126,11 @@ function extensionTool(
 /** One tool per declared session op; reads the store's declarations and imports no extension module. */
 export async function buildExtensionTools(
   options: ThreadToolSurfaceOptions,
-  notices?: SubsessionNoticeDeps,
+  originate?: OriginateNotice,
   log: (line: string) => void = () => undefined,
 ): Promise<AnyTool[]> {
   const ops = await options.store.sessionCallableOps()
-  return ops.map((op) => extensionTool(options, op, notices, log))
+  return ops.map((op) => extensionTool(options, op, originate, log))
 }
 
 export type ExtensionToolHost = {
@@ -150,7 +152,7 @@ export function registerExtensionTools(
   pi: ExtensionToolHost & Required<Pick<ExtensionToolHost, "on">>,
   options: ThreadToolSurfaceOptions,
   log: (line: string) => void,
-  notices?: SubsessionNoticeDeps,
+  originate?: OriginateNotice,
 ): void {
   options.store.onEvent((event) => {
     if (event.kind === "extension_error" && event.phase === "after_commit")
@@ -166,7 +168,7 @@ export function registerExtensionTools(
     log(`thread gateway: extension session tool ${escapeForDisplay(name)} was not registered: ${why}`)
   }
   pi.on("session_start", () => {
-    void buildExtensionTools(options, notices, log).then(
+    void buildExtensionTools(options, originate, log).then(
       (tools) => {
         const present = new Set((pi.getAllTools?.() ?? []).map((tool) => tool.name))
         const counts = new Map<string, number>()

@@ -15,7 +15,17 @@ afterEach(async () => {
 })
 
 const row = (thread: string, device?: string) =>
-  ({ thread, name: thread, status: "live", state: "idle", cwd: "/w", created_at: "t", updated_at: "t", link: "l", ...(device === undefined ? {} : { device }) }) as const
+  ({
+    thread,
+    name: thread,
+    status: "live",
+    state: "idle",
+    cwd: "/w",
+    created_at: "t",
+    updated_at: "t",
+    link: "l",
+    ...(device === undefined ? {} : { device }),
+  }) as const
 
 const listing = (...threads: ReturnType<typeof row>[]): ThreadToolResult =>
   ({ kind: "ok", threads, scope: "workspace" }) as unknown as ThreadToolResult
@@ -25,7 +35,11 @@ const threadsOf = (result: ThreadToolResult) => (result as unknown as { threads:
 async function store() {
   const h = (harness = createGatewayHarness())
   const s = h.store()
-  await s.recordThreadCreation({ creator_durable_id: "lead", created_durable_id: "child-here", creator_device: "dev-a" })
+  await s.recordThreadCreation({
+    creator_durable_id: "lead",
+    created_durable_id: "child-here",
+    creator_device: "dev-a",
+  })
   await s.recordThreadCreation({
     creator_durable_id: "lead",
     created_durable_id: "child-there",
@@ -47,14 +61,19 @@ test("#given rows with and without a recorded opener #when the listing is annota
 
 test("#given children_of #when the listing is filtered #then only the threads that one opened remain, here and on another device", async () => {
   const s = await store()
-  const result = await withParentage(s, listing(row("lead"), row("child-here"), row("child-there", "dev-b"), row("other")), "lead")
+  const result = await withParentage(
+    s,
+    listing(row("lead"), row("child-here"), row("child-there", "dev-b"), row("other")),
+    "lead",
+  )
   expect(threadsOf(result).map((thread) => thread["thread"])).toEqual(["child-here", "child-there"])
 })
 
 test("#given a read of a child with metadata #when annotated #then it names its opener and carries the metadata; a read of a thread with neither gets neither", async () => {
   const s = await store()
   await s.setThreadMetadata({ durable_id: "child-here", value: { role: "reviewer" }, updated_by: "lead" })
-  const read = (thread: string) => ({ kind: "ok", thread, link: "l", items: [], truncated: false, source: "live_host" }) as unknown as ThreadToolResult
+  const read = (thread: string) =>
+    ({ kind: "ok", thread, link: "l", items: [], truncated: false, source: "live_host" }) as unknown as ThreadToolResult
   expect(await withReadParentage(s, read("child-here"))).toMatchObject({
     created_by: { thread: "lead", device: "dev-a" },
     metadata: { role: "reviewer" },

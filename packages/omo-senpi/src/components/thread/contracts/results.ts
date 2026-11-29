@@ -464,7 +464,8 @@ export type ThreadHandOverResult =
     })
   | ThreadDataError
 
-export type ThreadSetMetadataResult = (ThreadLedgerSpread & { readonly kind: "ok"; readonly thread: string }) | ThreadDataError
+export type ThreadSetMetadataResult =
+  (ThreadLedgerSpread & { readonly kind: "ok"; readonly thread: string }) | ThreadDataError
 
 export type ThreadToolResult =
   | ThreadHandOverResult

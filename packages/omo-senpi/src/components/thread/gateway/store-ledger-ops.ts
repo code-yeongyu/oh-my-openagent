@@ -36,8 +36,7 @@ export type HandOverRequest = {
 }
 
 export type HandOverResult =
-  | { readonly kind: "ok" }
-  | { readonly kind: "refused"; readonly code: "not_creator"; readonly message: string }
+  { readonly kind: "ok" } | { readonly kind: "refused"; readonly code: "not_creator"; readonly message: string }
 
 export type SetMetadataRequest = {
   readonly now: number
@@ -51,7 +50,11 @@ export type SetMetadataResult =
   | { readonly kind: "refused"; readonly code: "metadata_too_large"; readonly bytes: number; readonly limit: number }
   | { readonly kind: "refused"; readonly code: "invalid_arguments"; readonly message: string }
 
-export type ThreadMetadata = { readonly value: unknown; readonly updated_by: string | null; readonly updated_at: number }
+export type ThreadMetadata = {
+  readonly value: unknown
+  readonly updated_by: string | null
+  readonly updated_at: number
+}
 
 const OPENER_SQL =
   "SELECT creator_durable_id, creator_device, created_at FROM thread_creations WHERE created_durable_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1"
@@ -109,20 +112,18 @@ export function threadOpeners(ctx: StoreContext, created: readonly string[]): Re
 }
 
 export function threadChildren(ctx: StoreContext, creator: string): readonly ThreadChild[] {
-  return (
-    ctx.sql
-      .all(
-        ["created_durable_id", "created_device", "created_at"],
-        "SELECT created_durable_id, created_device, created_at FROM thread_creations WHERE creator_durable_id = ? ORDER BY created_at, created_durable_id",
-        [creator],
-      )
-      .filter((row) => openerOf(ctx, String(row["created_durable_id"]))?.creator_durable_id === creator)
-      .map((row) => ({
-        created_durable_id: String(row["created_durable_id"]),
-        created_device: row["created_device"] === null ? null : String(row["created_device"]),
-        created_at: Number(row["created_at"]),
-      }))
-  )
+  return ctx.sql
+    .all(
+      ["created_durable_id", "created_device", "created_at"],
+      "SELECT created_durable_id, created_device, created_at FROM thread_creations WHERE creator_durable_id = ? ORDER BY created_at, created_durable_id",
+      [creator],
+    )
+    .filter((row) => openerOf(ctx, String(row["created_durable_id"]))?.creator_durable_id === creator)
+    .map((row) => ({
+      created_durable_id: String(row["created_durable_id"]),
+      created_device: row["created_device"] === null ? null : String(row["created_device"]),
+      created_at: Number(row["created_at"]),
+    }))
 }
 
 /** Moves a child to another opener; only its current opener may. The row keeps who handed it over. */

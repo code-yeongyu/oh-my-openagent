@@ -42,10 +42,23 @@ function withFarLedger(remote: RemoteThreadSurface, answers = true) {
 test("#given a child on device b opened by lead here #when it is handed to a thread here #then here and b both name the new opener", async () => {
   const { remote, requests, farStore } = withFarLedger(account().remote)
   const { options } = surface(remote)
-  await options.store.recordThreadCreation({ creator_durable_id: "lead", created_durable_id: "dur-on-b", creator_device: "here" })
-  await farStore.recordThreadCreation({ creator_durable_id: "lead", created_durable_id: "dur-on-b", creator_device: "here" })
+  await options.store.recordThreadCreation({
+    creator_durable_id: "lead",
+    created_durable_id: "dur-on-b",
+    creator_device: "here",
+  })
+  await farStore.recordThreadCreation({
+    creator_durable_id: "lead",
+    created_durable_id: "dur-on-b",
+    creator_device: "here",
+  })
 
-  const result = await handOverThreadOp(options, await hostView(options), { thread: "dur-on-b", to: "dur-local" }, "cli")
+  const result = await handOverThreadOp(
+    options,
+    await hostView(options),
+    { thread: "dur-on-b", to: "dur-local" },
+    "cli",
+  )
 
   expect(result).toMatchObject({
     kind: "ok",
@@ -56,7 +69,10 @@ test("#given a child on device b opened by lead here #when it is handed to a thr
     not_recorded: [],
   })
   expect(requests).toEqual([
-    expect.objectContaining({ name: "omo.thread.ledger", data: expect.objectContaining({ op: "hand_over", to: "dur-local" }) }),
+    expect.objectContaining({
+      name: "omo.thread.ledger",
+      data: expect.objectContaining({ op: "hand_over", to: "dur-local" }),
+    }),
   ])
   expect(await options.store.threadOpener("dur-on-b")).toMatchObject({ creator_durable_id: "dur-local" })
   expect(await farStore.threadOpener("dur-on-b")).toMatchObject({ creator_durable_id: "dur-local" })
@@ -67,7 +83,12 @@ test("#given device b's omo predates ledger requests #when a hand-over reaches i
   const { options } = surface(remote)
   await options.store.recordThreadCreation({ creator_durable_id: "lead", created_durable_id: "dur-on-b" })
 
-  const result = await handOverThreadOp(options, await hostView(options), { thread: "dur-on-b", to: "dur-local" }, "cli")
+  const result = await handOverThreadOp(
+    options,
+    await hostView(options),
+    { thread: "dur-on-b", to: "dur-local" },
+    "cli",
+  )
 
   expect(result).toMatchObject({ kind: "ok", not_recorded: [{ device: "b", code: "unsupported" }] })
   expect(await options.store.threadOpener("dur-on-b")).toMatchObject({ creator_durable_id: "dur-local" })
@@ -76,7 +97,12 @@ test("#given device b's omo predates ledger requests #when a hand-over reaches i
 test("#given a thread with no recorded opener here #when it is handed over #then not_found and nothing is sent", async () => {
   const { remote, requests } = withFarLedger(account().remote)
   const { options } = surface(remote)
-  const result = await handOverThreadOp(options, await hostView(options), { thread: "dur-on-b", to: "dur-local" }, "cli")
+  const result = await handOverThreadOp(
+    options,
+    await hostView(options),
+    { thread: "dur-on-b", to: "dur-local" },
+    "cli",
+  )
   expect(result).toMatchObject({ kind: "error", error: { code: "not_found" } })
   expect(requests).toEqual([])
 })
@@ -86,7 +112,9 @@ test("#given a thread on device b #when its metadata is set #then here and b sto
   const { options } = surface(remote)
   const view = await hostView(options)
 
-  expect(await setThreadMetadataOp(options, view, { thread: "dur-on-b", value: { role: "worker" } }, "cli")).toMatchObject({
+  expect(
+    await setThreadMetadataOp(options, view, { thread: "dur-on-b", value: { role: "worker" } }, "cli"),
+  ).toMatchObject({
     kind: "ok",
     not_recorded: [],
   })
