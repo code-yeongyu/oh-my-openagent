@@ -40,8 +40,9 @@ export const SDK_RUNTIME_FILES = [
     // config path), measured at dev 83940424ec: +128 B; ruled by the r3 LEAD while the SDK owner was unavailable.
     // 798,882 at omo train 2026-11-29 train 12 (dev 06f2aaea17 + #15610 #15570 #15596), each input ruled by the SDK owner:
     // #15610 +63 B (generic runtime-file loader), #15570 +662 B (sync.ownership.list/setAside: call table +345, codes
-    // +149, matrix +168), #15596 +781 B (sync.ownership.use: call table +207, codes +149, matrix +427).
-    ceiling: 798_882,
+    // +149, matrix +168), #15596 +781 B (sync.ownership.use: call table +207, codes +149, matrix +427); measured at the
+    // train head 798,886 (+4 B over the sum: minifier identifier folding across the three inputs).
+    ceiling: 798_886,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
