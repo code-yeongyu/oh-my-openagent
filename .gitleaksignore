@@ -22,9 +22,11 @@ eb9dbcd93d533f57a14f2560814fa54ce63dafb3:packages/omo-native/bin/lib/remote-sdk.
 b4904ca00ac80568910c87f4db8775f16332dfeb:packages/omo-senpi/plugin/extensions/omo-feedback.js:generic-api-key:2
 b4904ca00ac80568910c87f4db8775f16332dfeb:packages/omo-senpi/plugin/extensions/omo.js:generic-api-key:2
 # generic-api-key on the bundles #14984 regenerated on rebuilt train 14 (ce309ad339 was not regenerated, so these generated
-# lines first appear in #14984's regen commit): keyed=byDurable===void 0 and isAttributeKey=...=void 0 are minified variable
-# names compared with void 0 (code, not credentials); defaultApiKey:"phc_..." is PostHog's public ingestion key that dev's
-# bundles already ship. None is a secret.
+# lines first appear in #14984's regen commit): two are minified local variable names compared with the undefined value
+# (service-auth.generated.js line 134, omo-telemetry-otlp.js line 2; code, not credentials) and two are telemetry-core's
+# default PostHog key, the public ingestion key that dev's bundles already ship (omo.js, omo-feedback.js). None is a secret.
+# The first version of this comment quoted one of those minified expressions and matched the same rule:
+15c1e975de85836be2376c016199538474d748a9:.gitleaksignore:generic-api-key:25
 6b14e5977ed09703b33fff19e6635004d29a5dd8:packages/omo-native/bin/lib/service-auth.generated.js:generic-api-key:134
 6b14e5977ed09703b33fff19e6635004d29a5dd8:packages/omo-senpi/plugin/extensions/omo-feedback.js:generic-api-key:2
 6b14e5977ed09703b33fff19e6635004d29a5dd8:packages/omo-senpi/plugin/extensions/omo-telemetry-otlp.js:generic-api-key:2
