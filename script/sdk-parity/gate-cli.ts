@@ -14,6 +14,7 @@ import { loadPresentation, parsePresentation } from "./presentation"
 import { readDeclaredVersions } from "./version-mask"
 import { allRows, loadDomainFiles, REPO_ROOT, ROWS_DIR } from "./registry"
 import type { Outcome } from "./scenario-run"
+import { repoGitReader } from "../remote-import-guard-git-trees"
 import { ACCOUNT_CORE_MOVES, moveListProblems, moveTrees, offenderBaseGrowth } from "../remote-import-guard-moves"
 import { ADAPTER_OFFENDERS } from "../remote-import-guard-rules"
 import { conformanceProblems } from "./conformance"
@@ -35,18 +36,7 @@ const arg = (flag: string): string | undefined => {
 }
 const git = (...args: string[]): string =>
   execFileSync("git", args, { cwd: REPO_ROOT, encoding: "utf8", maxBuffer: 256 << 20 })
-const gitReader = (args: readonly string[]): string | undefined => {
-  try {
-    return execFileSync("git", args, {
-      cwd: REPO_ROOT,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      maxBuffer: 256 << 20,
-    })
-  } catch {
-    return undefined
-  }
-}
+const gitReader = repoGitReader(REPO_ROOT)
 const show = (ref: string, path: string): string | undefined => showAtRef(REPO_ROOT, ref, path)
 const LOOP_CLI = "packages/omo-codex/plugin/components/ulw-loop/src/cli.ts"
 const OPENCODE_CLI = "packages/omo-opencode/src/cli/index.ts"

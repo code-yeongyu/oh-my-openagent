@@ -13,6 +13,22 @@ import { type FileFacts, scanSource } from "./remote-import-guard-scan"
 
 /** Runs git in the repository; undefined when git fails (an object this checkout does not have). */
 export type GitReader = (args: readonly string[]) => string | undefined
+
+/** The repository's own GitReader: git's output, or undefined when git exits non-zero. */
+export const repoGitReader =
+  (repoRoot: string): GitReader =>
+  (args) => {
+    try {
+      return execFileSync("git", args, {
+        cwd: repoRoot,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        maxBuffer: 256 << 20,
+      })
+    } catch {
+      return undefined
+    }
+  }
 /** Reads objects by `<rev>:<path>` name in one process; a name absent from the answer could not be read. */
 export type BlobBatch = (names: readonly string[]) => ReadonlyMap<string, string>
 /** The paths at HEAD containing any of the needles; [] when none does, undefined when the search itself failed. */
