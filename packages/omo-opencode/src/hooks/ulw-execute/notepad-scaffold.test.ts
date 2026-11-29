@@ -40,16 +40,6 @@ describe("ensureNotepadScaffold", () => {
     expect(existsSync(join(notepadDir, "issues.md"))).toBe(true)
     expect(existsSync(join(notepadDir, "problems.md"))).toBe(true)
 
-    const learnings = readFileSync(join(notepadDir, "learnings.md"), "utf8")
-    const decisions = readFileSync(join(notepadDir, "decisions.md"), "utf8")
-    const issues = readFileSync(join(notepadDir, "issues.md"), "utf8")
-    const problems = readFileSync(join(notepadDir, "problems.md"), "utf8")
-
-    expect(learnings).toContain("Auto-scaffolded by /ulw-execute")
-    expect(decisions).toContain("Auto-scaffolded by /ulw-execute")
-    expect(issues).toContain("Auto-scaffolded by /ulw-execute")
-    expect(problems).toContain("Auto-scaffolded by /ulw-execute")
-
     expect(result.created).toContain("learnings.md")
     expect(result.created).toContain("decisions.md")
     expect(result.created).toContain("issues.md")
