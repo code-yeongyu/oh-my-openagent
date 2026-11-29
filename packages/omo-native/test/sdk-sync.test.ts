@@ -63,7 +63,7 @@ async function context(
 }
 
 function rootOver(given: Pick<SyncCorePorts, "context" | "engineStatus">, principal?: OmoPrincipal) {
-  const ports: SyncCorePorts = { ...given, terminal: unused, recovery: unused }
+  const ports: SyncCorePorts = { ...given, terminal: unused, recovery: unused, enabling: unused }
   return assembleOmoSdk(
     {
       env: { OMO_SERVICE_API_URL: "https://accounts.example.test" },

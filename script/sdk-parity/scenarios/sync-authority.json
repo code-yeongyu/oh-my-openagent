@@ -10,8 +10,10 @@
       "row": "sync.enable",
       "kind": "effect",
       "input": {
-        "onCode": "$callback",
-        "confirm": "$callback"
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
       },
       "expect": [
         {
@@ -75,8 +77,10 @@
       "id": "sync.enable/phrase-refuses-connector",
       "row": "sync.enable",
       "input": {
-        "onCode": "$callback",
-        "confirm": "$callback"
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
       },
       "principal": {
         "kind": "connector",
@@ -96,8 +100,10 @@
       "id": "sync.enable/phrase-refuses-session",
       "row": "sync.enable",
       "input": {
-        "onCode": "$callback",
-        "confirm": "$callback"
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
       },
       "principal": {
         "kind": "session",
@@ -117,8 +123,10 @@
       "id": "sync.enable/phrase-refuses-service",
       "row": "sync.enable",
       "input": {
-        "onCode": "$callback",
-        "confirm": "$callback"
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
       },
       "principal": {
         "kind": "service"
