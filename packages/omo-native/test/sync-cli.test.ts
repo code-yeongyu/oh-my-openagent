@@ -26,7 +26,10 @@ import {
 import { withGenesisLock } from "../../memory-core/src/sync/genesis/intent-store"
 import { configureSyncCommands, EXIT_UNSUPPORTED_HERE, type SyncCommandDependencies } from "../sync-cli"
 import { signedInSyncContext, type SyncContext } from "../sync-context"
-import { terminalPorts, virtualConsoleWorld } from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
+import {
+  terminalPorts,
+  virtualConsoleWorld,
+} from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
 
 const initialExitCode = process.exitCode
 afterEach(() => {

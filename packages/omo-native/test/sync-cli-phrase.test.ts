@@ -11,7 +11,10 @@ import { failAnchorListingAfterPin } from "../../memory-core/src/sync/crypto/tes
 import { configureSyncCommands, EXIT_UNSUPPORTED_HERE, type SyncCommandDependencies } from "../sync-cli"
 import type { SyncContext } from "../sync-context"
 import type { PhraseTerminal } from "../sync-phrase-tty"
-import { terminalPorts, virtualConsoleWorld } from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
+import {
+  terminalPorts,
+  virtualConsoleWorld,
+} from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
 
 const WORDS = new Set(BIP39_ENGLISH_ROWS.join(" ").split(" "))
 const initialExitCode = process.exitCode
@@ -258,7 +261,10 @@ test("#given an undelivered void notice and an agent marker #when enable runs #t
   const terminal = scriptedTerminal()
   const r = await runEnable({ env: { CI: "" }, terminal: terminal.open }, writeVoidMarker)
   expect(r.exit).toBe(EXIT_UNSUPPORTED_HERE)
-  expect(r.err).toEqual(["Run `omo sync enable` yourself in a terminal.", "Or turn memory sync on in the OmO desktop app."])
+  expect(r.err).toEqual([
+    "Run `omo sync enable` yourself in a terminal.",
+    "Or turn memory sync on in the OmO desktop app.",
+  ])
   expect(terminal.opened()).toBe(0)
   expect(await phraseMarkerExists(r.f.input.pinDir, r.f.keyring.principal().id)).toBe(true)
 })
@@ -279,7 +285,9 @@ test("#given a device already in the chain whose earlier shown phrase was never 
   })
   expect(r.exit).toBe(0)
   expect(r.out).toContain("Memory sync is on for this device.")
-  expect(terminal.written.join("")).toContain("The recovery phrase you saw was not saved to your account. Do not keep it.")
+  expect(terminal.written.join("")).toContain(
+    "The recovery phrase you saw was not saved to your account. Do not keep it.",
+  )
   expect(r.err).not.toContain("The recovery phrase you saw was not saved to your account. Do not keep it.")
   expect(await phraseMarkerExists(r.f.input.pinDir, r.f.keyring.principal().id)).toBe(false)
 })

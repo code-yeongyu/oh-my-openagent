@@ -35,7 +35,7 @@ export const OmoDisabledSkillsSchema = z.array(z.string())
  * The only skills a run lists, whatever omo or another extension contributes (#15613). Every layer that sets it
  * narrows the list (their intersection); `disabled_skills` still removes names from it.
  */
-export const OmoEnabledSkillsSchema = z.array(z.string())
+const OmoEnabledSkillsSchema = z.array(z.string())
 
 /**
  * Models no category, agent, model profile or task pin may run. An entry is `provider/model` or a

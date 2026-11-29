@@ -62,8 +62,15 @@ async function context(
   }
 }
 
+const noOwnership: Pick<SyncCorePorts, "ownership" | "cwd" | "terminal" | "recovery"> = {
+  ownership: { waiting: unused, waitingAt: unused, repoAt: unused, decide: unused },
+  cwd: "/work",
+  terminal: unused,
+  recovery: unused,
+}
+
 function rootOver(given: Pick<SyncCorePorts, "context" | "engineStatus">, principal?: OmoPrincipal) {
-  const ports: SyncCorePorts = { ...given, terminal: unused, recovery: unused, enabling: unused }
+  const ports: SyncCorePorts = { ...noOwnership, ...given, enabling: unused }
   return assembleOmoSdk(
     {
       env: { OMO_SERVICE_API_URL: "https://accounts.example.test" },

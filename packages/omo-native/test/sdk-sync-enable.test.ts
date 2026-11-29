@@ -47,6 +47,8 @@ async function enableWith(options: Options = {}) {
       return context
     },
     engineStatus: unused,
+    ownership: { waiting: unused, waitingAt: unused, repoAt: unused, decide: unused },
+    cwd: "/work",
     terminal: async () =>
       terminal === "throws" ? unused() : classifyTerminal(terminalPorts(terminal), TERMINAL_HOSTS),
     recovery: unused,
@@ -90,8 +92,16 @@ describe("sync.enable", () => {
   })
 
   for (const [given, run, history] of [
-    ["a new history replacing the one this device held", { stage: "joined", via: "genesis", notice: { rootChanged: true } }, "created"],
-    ["a joined history different from the one this device held", { stage: "joined", via: "join", notice: { rootChanged: true } }, "changed"],
+    [
+      "a new history replacing the one this device held",
+      { stage: "joined", via: "genesis", notice: { rootChanged: true } },
+      "created",
+    ],
+    [
+      "a joined history different from the one this device held",
+      { stage: "joined", via: "join", notice: { rootChanged: true } },
+      "changed",
+    ],
   ] as const)
     test(`#given ${given} #when enable runs #then the history is ${history}`, async () => {
       expect((await enableWith({ run })).answer).toEqual({ kind: "ok", value: { enabled: true, history } })
@@ -133,7 +143,10 @@ describe("sync.enable", () => {
 
   test("#given a join refused for a reason the core does not know #when enable runs #then it answers approval_denied without echoing that reason", async () => {
     const r = await enableWith({ run: { stage: "join", outcome: { kind: "refused", reason: "engine text 42" } } })
-    expect(r.answer).toMatchObject({ kind: "error", error: { code: "approval_denied", details: { reason: "refused" } } })
+    expect(r.answer).toMatchObject({
+      kind: "error",
+      error: { code: "approval_denied", details: { reason: "refused" } },
+    })
     expect(JSON.stringify(r.answer)).not.toContain("engine text 42")
   })
 
@@ -150,11 +163,19 @@ describe("sync.enable", () => {
     ["no controlling terminal", { ...virtualConsoleWorld(), terminal: null }, 1, "no_controlling_terminal"],
     ["a terminal whose foreground group is another", { ...virtualConsoleWorld(), callerPgid: 1 }, 1, "not_foreground"],
     ["an agent session marker", { ...virtualConsoleWorld(), env: { PI_CODING_AGENT: "1" } }, 2, "agent_marker"],
-    ["a platform with no executable identity", { ...virtualConsoleWorld(), identityPlatform: null }, 3, "platform_unsupported"],
+    [
+      "a platform with no executable identity",
+      { ...virtualConsoleWorld(), identityPlatform: null },
+      3,
+      "platform_unsupported",
+    ],
   ] as const)
     test(`#given ${given} #when enable runs #then it is refused (${reason}) before anything is read, asked or requested`, async () => {
       const r = await enableWith({ terminal: world })
-      expect(r.answer).toMatchObject({ kind: "error", error: { code: "sender_not_allowed", details: { step, reason } } })
+      expect(r.answer).toMatchObject({
+        kind: "error",
+        error: { code: "sender_not_allowed", details: { step, reason } },
+      })
       expect([r.calls.contexts, r.calls.confirms.length, r.calls.enabling]).toEqual([0, 0, 0])
     })
 
@@ -172,8 +193,14 @@ describe("sync.enable", () => {
   })
 
   test("#given a script root with no admitted terminal #when enable runs #then it is refused before confirm, the context or any join", async () => {
-    const r = await enableWith({ principal: { kind: "script", uid: 501 }, terminal: { ...virtualConsoleWorld(), terminal: null } })
-    expect(r.answer).toMatchObject({ kind: "error", error: { code: "sender_not_allowed", details: { step: 1, reason: "no_controlling_terminal" } } })
+    const r = await enableWith({
+      principal: { kind: "script", uid: 501 },
+      terminal: { ...virtualConsoleWorld(), terminal: null },
+    })
+    expect(r.answer).toMatchObject({
+      kind: "error",
+      error: { code: "sender_not_allowed", details: { step: 1, reason: "no_controlling_terminal" } },
+    })
     expect([r.calls.contexts, r.calls.confirms.length, r.calls.enabling, r.calls.codes.length]).toEqual([0, 0, 0, 0])
   })
 

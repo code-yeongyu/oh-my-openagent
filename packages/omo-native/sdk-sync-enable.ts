@@ -76,5 +76,7 @@ export const deviceEnable =
     if (outcome.kind === "joined") return { stage: "joined", via: "genesis", notice: outcome }
     if (outcome.kind !== "join_required") return { stage: "enable", outcome }
     const joined = await joinAccount({ ...context, clock, showCode: onCode })
-    return joined.kind === "joined" ? { stage: "joined", via: "join", notice: joined } : { stage: "join", outcome: joined }
+    return joined.kind === "joined"
+      ? { stage: "joined", via: "join", notice: joined }
+      : { stage: "join", outcome: joined }
   }

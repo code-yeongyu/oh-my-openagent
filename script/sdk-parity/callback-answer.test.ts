@@ -15,7 +15,8 @@ const recoveryCalls = (observed: readonly { readonly port: string; readonly op: 
 
 describe("a scripted callback answer in the effect runner", () => {
   test("#given confirm's true and false scenarios #then each records its answer in the evidence input", async () => {
-    if (recovers === undefined || declines === undefined) throw new Error("the sync.recover confirm scenarios are missing")
+    if (recovers === undefined || declines === undefined)
+      throw new Error("the sync.recover confirm scenarios are missing")
     const [yes, no] = await runEffectScenarios(rows, [recovers, declines])
     expect(yes?.input["confirm"]).toEqual({ $callback: true })
     expect(no?.input["confirm"]).toEqual({ $callback: false })

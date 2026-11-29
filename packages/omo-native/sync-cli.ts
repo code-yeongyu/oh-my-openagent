@@ -24,11 +24,19 @@ import {
 import { readEngineSyncStatus, type EngineSyncRead } from "./sync-engine-status"
 import { recover, recoverRefused } from "./sync-recover-cli"
 import { syncStatusLines } from "./sync-status-cli"
+import { listOwnership, setAsideOwnership, useOwnership } from "./sync-ownership-cli"
+import { resolveMemoryRoot } from "../memory-core/src/identity/layout.ts"
 import { classifyTerminal } from "../omo-senpi/src/components/omo-sdk/terminal-check/check"
 import { TERMINAL_HOSTS } from "../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
 import { realTerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/os/index"
 import type { TerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/ports"
-import { createSyncCore, type SyncCorePorts, type TerminalAdmission } from "./sdk-sync-core"
+import {
+  createSyncCore,
+  deviceOwnership,
+  type OwnershipPort,
+  type SyncCorePorts,
+  type TerminalAdmission,
+} from "./sdk-sync-core"
 import { deviceEnable, systemClock } from "./sdk-sync-enable"
 import { deviceRecovery } from "./sdk-sync-recover"
 import { heldForShippedVerb } from "./terminal-hold"
@@ -56,6 +64,8 @@ export interface SyncCommandDependencies {
   readonly phraseFloor?: PhraseGate["serviceFloor"]
   /** Reads the running engine's sync state for `omo sync status`; this machine's operator socket by default. */
   readonly engineStatus?: () => Promise<EngineSyncRead>
+  /** The memories waiting for an account choice; this device's memory root by default. */
+  readonly ownership?: OwnershipPort
 }
 
 const CANCELLED = "Turning on memory sync was cancelled. Nothing was saved."
@@ -122,11 +132,14 @@ async function enable(dependencies: SyncCommandDependencies): Promise<number> {
     },
   })
   if (answer.kind === "ok") {
-    dependencies.output(joining ? "This device joined your memory. Memory sync is on." : "Memory sync is on for this device.")
+    dependencies.output(
+      joining ? "This device joined your memory. Memory sync is on." : "Memory sync is on for this device.",
+    )
     const { history, check_reason } = answer.value
     if (history === "created") dependencies.error(ROOT_CHANGED_CREATED)
     if (history === "changed") dependencies.error(ROOT_CHANGED_JOINED)
-    if (history === "unchecked") dependencies.error(rootCheckSkipped(ROOT_UNCHECKED_REASON[check_reason ?? "read_failed"]))
+    if (history === "unchecked")
+      dependencies.error(rootCheckSkipped(ROOT_UNCHECKED_REASON[check_reason ?? "read_failed"]))
     return 0
   }
   const { code, message, details } = answer.error
@@ -152,7 +165,8 @@ async function enable(dependencies: SyncCommandDependencies): Promise<number> {
         const devices = details?.["devices"]
         if (Array.isArray(devices) && devices.length > 0)
           for (const label of devices) dependencies.error(updateDeviceFirst(String(label)))
-        else dependencies.error(phraseCreationGuidance[details?.["phrase_reason"] as keyof typeof phraseCreationGuidance])
+        else
+          dependencies.error(phraseCreationGuidance[details?.["phrase_reason"] as keyof typeof phraseCreationGuidance])
         return EXIT_UNSUPPORTED_HERE
       }
       dependencies.error(CREATION_UNAVAILABLE)
@@ -196,6 +210,8 @@ const syncCore = (dependencies: SyncCommandDependencies) => {
   const ports: SyncCorePorts = {
     context: dependencies.context,
     engineStatus: dependencies.engineStatus ?? (() => readEngineSyncStatus(dependencies.env)),
+    ownership: dependencies.ownership ?? deviceOwnership(resolveMemoryRoot({ ...env }, process.cwd())),
+    cwd: process.cwd(),
     terminal: heldTerminal(dependencies.terminalPorts ?? (() => realTerminalPorts(env)), env, dependencies.error),
     recovery: deviceRecovery(dependencies.terminal ?? openControllingTerminal),
     enabling: deviceEnable({
@@ -279,6 +295,31 @@ export function configureSyncCommands(
     .command("approve [id]")
     .description("Approve a device that is waiting to join, after comparing the code on both screens")
     .action((id: string | undefined) => run(dependencies, (context) => approve(dependencies, context, id)))
+  const ownership = sync
+    .command("ownership")
+    .description("Choose what happens to memory sync cannot place in an account")
+    .action(async () => {
+      process.exitCode = await listOwnership(dependencies, syncCore(dependencies))
+    })
+  ownership
+    .command("use")
+    .description("Upload that memory to the signed-in account (asks first)")
+    .option("--repo <path>", "the memory repository, when more than one waits")
+    .action(async (options: { readonly repo?: string }) => {
+      if (!dependencies.interactive) {
+        dependencies.error("Using this memory with your account needs an interactive terminal, so you can confirm it.")
+        process.exitCode = EXIT_UNSUPPORTED_HERE
+        return
+      }
+      process.exitCode = await useOwnership(dependencies, syncCore(dependencies), options.repo)
+    })
+  ownership
+    .command("set-aside")
+    .description("Set that memory aside on this device; nothing is uploaded")
+    .option("--repo <path>", "the memory repository, when more than one waits")
+    .action(async (options: { readonly repo?: string }) => {
+      process.exitCode = await setAsideOwnership(dependencies, syncCore(dependencies), options.repo)
+    })
   sync
     .command("recover")
     .description("Recover memory after losing every device")
