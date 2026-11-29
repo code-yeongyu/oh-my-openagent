@@ -132,7 +132,10 @@ test("human resume output reports the hold release, never delivery, and prints e
       stdout: capture,
       stderr: capture,
       importThreadClient: async () => ({}),
-      importSdk: async () => ({ createThreadSdk: () => ({ resume: async () => result, dispose: async () => {} }) }),
+      importSdk: async () => ({
+        createThreadSdk: () => ({ resume: async () => result, dispose: async () => {} }),
+        processAccountId: () => 1,
+      }),
     })
     expect(exit).toBe(reason ? 1 : 0)
     expect(output).toContain(reason ?? "Held peer deliveries before resume: 3")
@@ -398,7 +401,10 @@ test("one host missing the listing deadline cannot turn its claimed session inac
           },
           stderr: { write: () => {} },
           importThreadClient: async () => ({}),
-          importSdk: async () => ({ createThreadSdk: () => ({ ...sdk, dispose: async () => {} }) }),
+          importSdk: async () => ({
+            createThreadSdk: () => ({ ...sdk, dispose: async () => {} }),
+            processAccountId: () => 1,
+          }),
         })
         return JSON.parse(out)
       },

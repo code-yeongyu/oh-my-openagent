@@ -212,7 +212,9 @@ export function threadsNamespace(options: {
       return answered(
         await use(async (core) => {
           const answer = await core.resume(input, stop)
-          return answer.kind === "stopped" ? stoppedBy(stop as AbortSignal) : onRoot(answer as result.ThreadResumeResult)
+          return answer.kind === "stopped"
+            ? stoppedBy(stop as AbortSignal)
+            : onRoot(answer as result.ThreadResumeResult)
         }),
       )
     },
