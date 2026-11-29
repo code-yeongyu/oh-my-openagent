@@ -845,6 +845,7 @@
     "packages/memory-core/src/reflection/stale-holder.ts",
     "packages/memory-core/src/reflection/stale-lock-reaper.ts",
     "packages/memory-core/src/reflection/terminal-claim.ts",
+    "packages/memory-core/src/reflection/worktree-integration-heal.ts",
     "packages/memory-core/src/reflection/worktree-integration.ts",
     "packages/memory-core/src/reflection/worktree.ts",
     "packages/memory-core/src/retention/cap.ts",
