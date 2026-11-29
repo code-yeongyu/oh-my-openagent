@@ -133,18 +133,29 @@ export type ThreadDelivery =
   /**
    * `waiting_on`: what the message waits on, on that device (`device`, absent when this install has no device identity):
    * an `approval` a human must answer, a `hold` on the session (a Stop, a pause), the `wake` of a session no engine runs
-   * (omo#13037), or `host_identity_unproven`: a live host holds the session but this caller could not prove that host, so
-   * the message is stored for that host's own drain to take (omo#15197); the message runs after it.
+   * (omo#13037), `host_identity_unproven`: a live host holds the session but this caller could not prove that host, so
+   * the message is stored for that host's own drain to take (omo#15197), or the `engine_turn_cap` that stopped the turn it
+   * would start (senpi#7138: `reason`, e.g. `cap-per-resume-window`, and the `count` it stopped at; a person's message or a
+   * Resume lifts it, a resend does not); the message runs after it.
    */
   | {
       readonly kind: "queued"
       readonly queue_position: number
-      readonly waiting_on?: {
-        readonly kind: "approval" | "hold" | "wake" | "host_identity_unproven"
-        readonly device?: string
-        /** On a `hold`: the guarded resume that lifts an interrupted run's hold (contract row 30). */
-        readonly next_action?: string
-      }
+      readonly waiting_on?:
+        | {
+            readonly kind: "approval" | "hold" | "wake" | "host_identity_unproven"
+            readonly device?: string
+            /** On a `hold`: the guarded resume that lifts an interrupted run's hold (contract row 30). */
+            readonly next_action?: string
+          }
+        | {
+            readonly kind: "engine_turn_cap"
+            readonly reason: string
+            readonly count: number
+            readonly device?: string
+            /** Who lifts the cap: a person's message or Resume, never a resend or a peer's resume. */
+            readonly next_action?: string
+          }
     }
   /** Gateway only: the target has no answering endpoint; the message is durable and its drain takes it on the next start. */
   | { readonly kind: "queued_offline"; readonly queue_position: number; readonly reason?: "wake_unavailable" }
