@@ -233,11 +233,11 @@ describe("the carrier lifts, reads finished, and hands back", () => {
   // #15211: whether a retired session revives is decided by the process that WAKES it. A row written without regard to
   // the mark (an older omo's sender, or the intake path) is refused by this waker and opens nothing.
   test("#given a session retired in the store and a row written without regard to the mark #when it is woken #then nothing opens and the row is refused target_closed", async () => {
-    const { fake, h, store, carrier, path, intakeRow } = await setup({
+    const { fake, h, store, carrier, file, intakeRow } = await setup({
       remoteWake: () => true,
       admitIntake: async () => "admitted",
     })
-    path("s1")
+    file("s1")
     await intakeRow("s1", "d-old-writer")
     h.clock.now += 60_000
     await store.retire({ durable_id: "s1", now: h.clock.now, reason: "takeover", successor: "s2" })
