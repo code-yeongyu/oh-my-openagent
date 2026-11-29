@@ -1,3 +1,4 @@
+import { processUid } from "../../process-uid"
 import { remoteClient, remoteSessionsPort } from "../../remote/index"
 import { createLazyRemoteSurface } from "../../remote/lazy"
 import { createServiceAliasRegistry, type ServiceAccess } from "./alias-registry"
@@ -15,7 +16,7 @@ export function createCliRemoteSurface(options: {
   return createLazyRemoteSurface({
     version: options.version,
     // The `omo thread` CLI's principal is `cli:<uid>` (sdk.ts), the uid omo-native's thread.js names.
-    sender: { kind: "cli", uid: String(process.getuid?.() ?? 0) },
+    sender: { kind: "cli", uid: String(processUid()) },
     loadRuntime: async () => ({ remoteSessionsPort, remoteClient }),
     loadAliasRegistry: async () => createServiceAliasRegistry(await options.loadAccess()),
   })

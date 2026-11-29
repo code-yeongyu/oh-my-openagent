@@ -1,8 +1,5 @@
-import { userInfo } from "node:os"
-
+import { processUid } from "../process-uid"
 import { type OmoPrincipal, PRINCIPAL_ID, type PrincipalKind } from "./contract/principal"
-
-export const processUid = (): number => process.getuid?.() ?? userInfo().uid
 
 const isKind = (kind: unknown): kind is PrincipalKind => typeof kind === "string" && Object.hasOwn(PRINCIPAL_ID, kind)
 

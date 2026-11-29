@@ -6,7 +6,21 @@ import { join } from "node:path"
 import type { OmoPrincipal } from "../contract"
 import { createOmoSdk } from ".."
 import { isPrincipal } from "../contract/validate"
+import { rootPrincipal } from "../root-principal"
 import { assembleThreadFacade } from "../thread-assembly"
+
+describe("the default principal on a platform without uids", () => {
+  test("#given a process without getuid, as on Windows #when a root takes the default principal #then it is the script at uid 0", () => {
+    const getuid = Object.getOwnPropertyDescriptor(process, "getuid")
+    Object.defineProperty(process, "getuid", { configurable: true, writable: true, value: undefined })
+    try {
+      expect(rootPrincipal({})).toEqual({ kind: "script", uid: 0 })
+    } finally {
+      if (getuid === undefined) Reflect.deleteProperty(process, "getuid")
+      else Object.defineProperty(process, "getuid", getuid)
+    }
+  })
+})
 
 // Design lane ruling (P1b, point 4): a root built for a session or a connector serves no thread cell the matrix
 // allows it until the slice that moves that authority under the root (T2, X1b); those cells answer not_implemented,
