@@ -384,9 +384,19 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
               options,
               prompted,
               target,
-              await sendToTarget(options, pipeline, prompted, target, send, key, { kind: "session", id: callerId }, send, {
-                authority: "creator",
-              }),
+              await sendToTarget(
+                options,
+                pipeline,
+                prompted,
+                target,
+                send,
+                key,
+                { kind: "session", id: callerId },
+                send,
+                {
+                  authority: "creator",
+                },
+              ),
             ),
           awaitPromptStart: (deliveryId) =>
             awaitPromptStart(
