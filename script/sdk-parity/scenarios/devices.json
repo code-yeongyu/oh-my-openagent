@@ -256,6 +256,42 @@
       ]
     },
     {
+      "id": "devices.rename/name-over-128",
+      "row": "devices.rename",
+      "kind": "refusal",
+      "invalid": true,
+      "refusal": "invalid_arguments",
+      "input": {
+        "id": "dev-2",
+        "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+      },
+      "expect": [
+        {
+          "port": "session",
+          "op": "devices.rename",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.rename/whitespace-only-name",
+      "row": "devices.rename",
+      "kind": "refusal",
+      "invalid": true,
+      "refusal": "invalid_arguments",
+      "input": {
+        "id": "dev-2",
+        "name": "   "
+      },
+      "expect": [
+        {
+          "port": "session",
+          "op": "devices.rename",
+          "count": 0
+        }
+      ]
+    },
+    {
       "id": "devices.resolve/by-name",
       "row": "devices.resolve",
       "kind": "effect",

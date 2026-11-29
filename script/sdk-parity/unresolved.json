@@ -171,7 +171,7 @@
     },
     {
       "id": "devices.rename",
-      "gap": "no conformance scenario of its inputs yet",
+      "gap": "its core ignores signal and deadline_ms (H4); no cancellation or deadline scenario yet",
       "slice": "A1c",
       "issue": "#14523"
     },
