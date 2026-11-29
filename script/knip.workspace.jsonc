@@ -248,8 +248,8 @@
     "script/changelog-shipping-policy.mjs": ["isTestOrGeneratedPath"],
     // pre-existing at origin dev 4686e425b5: unused export(s) REPORT_ONLY_LIST_PATH
     "script/check-temp-leak-report-only.mjs": ["REPORT_ONLY_LIST_PATH"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) isRuntimePath, classifyCiMode
-    "script/ci-fast-path.mjs": ["isRuntimePath", "classifyCiMode"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) isRuntimePath
+    "script/ci-fast-path.mjs": ["isRuntimePath"],
     // pre-existing at origin dev 4686e425b5: unused export(s) judgeLeg
     "script/ci-leg-tests-guard.mjs": ["judgeLeg"],
     // pre-existing at origin dev 4686e425b5: unused export(s) claudeCodePackageFor, lockfileIntegrity

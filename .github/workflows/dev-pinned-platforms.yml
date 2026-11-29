@@ -29,7 +29,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: script/dev-pinned-platforms.mjs
+          sparse-checkout: |
+            script/dev-pinned-platforms.mjs
+            .github/scripts/write-job-summary.sh
           sparse-checkout-cone-mode: false
 
       - name: Dispatch ci.yml macOS/Windows on the pinned dev head
@@ -60,3 +62,15 @@ jobs:
           jq -r '.stale[]' <<< "$decision" | while IFS= read -r stale; do
             gh api --method DELETE "repos/$GH_REPO/git/${stale}" --silent || echo "::warning::could not delete ${stale}"
           done
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Dev pinned platforms
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Dispatches ci.yml with platforms=non-linux on dev-platforms/<dev sha> when dev moved and no pinned or executing dev push run covers macOS/Windows.
+            - The Linux legs of every landed dev head are the dev-postmerge/linux commit status (#15542).
+          JOB_SUMMARY_NEXT: Read the decision JSON in the dispatch step; a dispatched run is linked above.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
