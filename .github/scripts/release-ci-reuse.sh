@@ -10,6 +10,7 @@ release_ci_parent_ok() {
   [[ "$branch" =~ ^release-ci/[0-9a-f]{40}-([0-9]+)-([0-9]+)$ ]] || return 1
   local parent_id="${BASH_REMATCH[1]}" attempt="${BASH_REMATCH[2]}"
   parent="$(gh api "repos/${repo}/actions/runs/${parent_id}" --jq '[.workflow_id, .event, .run_attempt, .created_at] | @tsv')" || return 1
+  parent="${parent//$'\r'/}"
   IFS=$'\t' read -r parent_workflow parent_event parent_attempt parent_created <<< "$parent"
   [[ "$publish_workflow" =~ ^[0-9]+$ ]] && [ "$parent_workflow" = "$publish_workflow" ] && [ "$parent_event" = workflow_dispatch ] &&
     [[ "$parent_attempt" =~ ^[0-9]+$ ]] && [ "$parent_attempt" -ge "$attempt" ] && ! [[ "$parent_created" > "$created" ]]
@@ -33,6 +34,8 @@ reusable_release_ci() {
             and .triggering_actor.login == \"github-actions[bot]\"
             and ((.head_branch // \"\") | test(\"^release-ci/${sha}-[0-9]+-[0-9]+$\")))]
       | sort_by(.created_at) | reverse | .[] | [.id, .head_branch, .created_at, (.conclusion // \"none\")] | @tsv")" || return 1
+  # jq on a Windows runner ends every line with CRLF; a kept CR would make the newest verdict read "success<CR>".
+  runs="${runs//$'\r'/}"
   while IFS=$'\t' read -r id branch created conclusion; do
     [ -n "$id" ] || continue
     if release_ci_parent_ok "$repo" "$branch" "$created" "$publish_workflow"; then
