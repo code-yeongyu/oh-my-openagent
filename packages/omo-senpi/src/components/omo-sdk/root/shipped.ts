@@ -8,6 +8,11 @@ import type { CallOptions } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import { createDeviceServiceApi, type DeviceServiceApi, type DeviceServiceStatusPort } from "../device-service"
 import { createDevicesApi, type DeviceListing } from "../devices"
+import type { EnrollPorts } from "../enroll"
+import type { UnexpectedPort } from "../unexpected-port"
+import { type EnrollRuntime, enrollRuntime } from "./enroll-runtime-file"
+import type { RuntimeFileLoaders } from "./runtime-file"
+import type { MemberOf } from "./members"
 import { accountSignIn } from "./account-sign-in"
 import type { NamespaceServing } from "./members"
 
@@ -64,6 +69,42 @@ function answeredInTime<T>(read: () => Promise<T>): (input?: unknown, options?: 
   }
 }
 
+// devices.enroll answers the root's shape: the enrolled device, or a refusal whose code is enroll's own, with the step it
+// stopped at and every step's receipt in details. The codes go to the caller's callback in the root's field names. The
+// enroll body is its own runtime file: a file that cannot load answers the loader's refusal before anything is reached.
+function devicesEnroll(
+  load: ReturnType<typeof enrollRuntime>,
+  ports: (defaults: Pick<EnrollRuntime, "defaultEnrollPorts">) => EnrollPorts,
+): MemberOf<"devices.enroll"> {
+  return async (input, options = {}) => {
+    const loaded = await load()
+    if ("kind" in loaded) return loaded
+    const signal = waitSignal(options)
+    const outcome = await loaded.enrollDevice(
+      {
+        target: input.target,
+        onUserCode: (code) =>
+          input.onUserCode({
+            verification_uri: code.verificationUri,
+            user_code: code.userCode,
+            matching_code: code.matchingCode,
+            expires_at: code.expiresAt,
+          }),
+        ...(input.deviceName === undefined ? {} : { deviceName: input.deviceName }),
+        ...(input.replace === undefined ? {} : { replace: input.replace }),
+        ...(signal === undefined ? {} : { signal }),
+      },
+      ports(loaded),
+    )
+    if (outcome.kind === "enrolled") {
+      const { device, already, api, steps } = outcome
+      return { kind: "ok", value: { device, already, api, steps } }
+    }
+    const { code, message, next_action, step, steps, details } = outcome
+    return { kind: "error", error: { code, message, next_action, details: { ...details, step, steps } } }
+  }
+}
+
 // The four namespaces the omo SDK shipped (OMO_SDK_ROOT), served by the root as they are: the shipped surface is the
 // root itself, extended, so these members keep their signatures, results and close().
 export function shippedNamespaces(options: {
@@ -76,6 +117,9 @@ export function shippedNamespaces(options: {
   readonly signInProcess?: SignInProcess
   readonly deviceServiceStatus?: DeviceServiceStatusPort
   readonly remoteTimers?: DeviceListing["timers"]
+  readonly enrollPorts?: Partial<Omit<EnrollPorts, "origin">>
+  readonly loadEnrollRuntime?: RuntimeFileLoaders["loadEnrollRuntime"]
+  readonly onUnexpected?: UnexpectedPort
 }): NamespaceServing {
   const account = createAccountApi(options.access, {
     process: options.signInProcess ?? launcherSignInProcess(options.env["OMO_BIN"]),
@@ -96,6 +140,19 @@ export function shippedNamespaces(options: {
     stateDir,
     ...(options.deviceServiceStatus === undefined ? {} : { status: options.deviceServiceStatus }),
   })
+  let enrollPorts: EnrollPorts | undefined
+  const enroll = devicesEnroll(
+    enrollRuntime(options.loadEnrollRuntime, options.onUnexpected),
+    (loaded) =>
+      (enrollPorts ??= {
+        ...loaded.defaultEnrollPorts({
+          access: options.access,
+          env: options.env,
+          ...(options.home === undefined ? {} : { home: options.home }),
+        }),
+        ...options.enrollPorts,
+      }),
+  )
   const config = createConfigApi({ cwd: options.cwd, env: options.env })
   return {
     members: {
@@ -103,6 +160,7 @@ export function shippedNamespaces(options: {
       "account.devices": answeredInTime(account.devices),
       "account.signIn": accountSignIn(account, options.access.origin),
       "devices.list": devices.list,
+      "devices.enroll": enroll,
       "devices.rename": devices.rename,
       "deviceService.status": serviceStatus(deviceService),
       "config.status": config.status,

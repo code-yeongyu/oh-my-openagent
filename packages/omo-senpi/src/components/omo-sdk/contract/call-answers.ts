@@ -46,6 +46,7 @@ export const ROOT_CALL_ANSWERS: { readonly [K in RootCallKey]: (typeof ROOT_CALL
   "account.store.enable": "value",
   "account.store.disable": "value",
   "devices.list": "value",
+  "devices.enroll": "value",
   "devices.rename": "value",
   "devices.resolve": "value",
   "devices.revoke": "value",

@@ -60,6 +60,108 @@
       "modules": []
     },
     {
+      "id": "devices.enroll",
+      "kind": "capability",
+      "sdk": "devices.enroll",
+      "today": "yes",
+      "slices": [
+        "A1c"
+      ],
+      "input": {
+        "properties": {
+          "target": {},
+          "deviceName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "replace": {
+            "type": "boolean"
+          },
+          "onUserCode": {
+            "x-callback": {
+              "args": [
+                {
+                  "type": "object",
+                  "required": [
+                    "verification_uri",
+                    "user_code",
+                    "matching_code",
+                    "expires_at"
+                  ],
+                  "properties": {
+                    "verification_uri": {
+                      "type": "string"
+                    },
+                    "user_code": {
+                      "type": "string"
+                    },
+                    "matching_code": {
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ],
+              "answer": {
+                "x-nothing": true
+              }
+            }
+          }
+        },
+        "required": [
+          "onUserCode",
+          "target"
+        ]
+      },
+      "cli": [],
+      "tool": [],
+      "planned": {},
+      "omitted": {
+        "cli": "CLI omitted: the target is a live object only a script holds",
+        "tool": "Tool omitted: it signs another machine into the account and is the person's decision"
+      },
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "devices.enroll/enrolls-signed-out-machine",
+          "devices.enroll/names-the-new-device",
+          "devices.enroll/replaces-the-machine-device",
+          "devices.enroll/already-enrolled"
+        ],
+        "refusal": [
+          "devices.enroll/machine-exists",
+          "devices.enroll/target-unreachable",
+          "devices.enroll/target-auth-failed",
+          "devices.enroll/target-host-unverified",
+          "devices.enroll/unsupported-platform",
+          "devices.enroll/install-failed",
+          "devices.enroll/credential-store-locked",
+          "devices.enroll/credential-store-unavailable",
+          "devices.enroll/signed-in-elsewhere",
+          "devices.enroll/device-revoked-here",
+          "devices.enroll/approval-expired",
+          "devices.enroll/approval-denied",
+          "devices.enroll/device-limit",
+          "devices.enroll/accounts-unreachable",
+          "devices.enroll/unknown-sign-in-refusal",
+          "devices.enroll/device-service-off",
+          "devices.enroll/not-online-before-deadline",
+          "devices.enroll/caller-device-service-absent",
+          "devices.enroll/caller-signed-out",
+          "devices.enroll/cancelled-while-waiting-for-approval",
+          "devices.enroll/blank-device-name",
+          "devices.enroll/not-a-machine",
+          "devices.enroll/enroll-refuses-connector",
+          "devices.enroll/enroll-refuses-session",
+          "devices.enroll/enroll-refuses-service"
+        ]
+      },
+      "modules": []
+    },
+    {
       "id": "devices.rename",
       "kind": "capability",
       "sdk": "devices.rename",
@@ -242,6 +344,21 @@
         "none",
         "**no** (#14364 keeps it as its last step)",
         "Tool omitted: it destroys a sign-in and is the person's decision",
+        "A1c"
+      ]
+    },
+    {
+      "table": "6.3",
+      "position": 5,
+      "ids": [
+        "devices.enroll"
+      ],
+      "cells": [
+        "`devices.enroll({ target, deviceName?, replace?, onUserCode })`: signs the target (a unibox box, a Doriterm machine, `sshTarget(...)`) into this account through its own device-code sign-in, installing omo there when it is missing; the codes go to `onUserCode`; the answer is the device, `already`, the API origin and every step's receipt, or a typed refusal naming the step it stopped at",
+        "none",
+        "none",
+        "yes",
+        "CLI omitted: the target is a live object only a script holds. Tool omitted: it signs another machine into the account and is the person's decision",
         "A1c"
       ]
     }
