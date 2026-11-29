@@ -121,7 +121,7 @@ const env = (options: {
 export function threadsNamespace(options: {
   readonly agentDir: string
   readonly cwd: string
-  readonly uid: number
+  readonly uid: number | string
   readonly user: string
   readonly env: Readonly<Record<string, string | undefined>>
   readonly principal: OmoPrincipal

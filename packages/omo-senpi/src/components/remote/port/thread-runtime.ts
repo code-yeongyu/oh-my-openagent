@@ -1,4 +1,4 @@
-import { processUid } from "../../process-uid"
+import { processAccountId } from "../../process-account"
 import type { RemoteClient } from "../client"
 import {
   remoteClientForCli,
@@ -25,7 +25,8 @@ export function remoteClient(version: string, sender: RemoteSender): RemoteClien
       return remoteClientForCli(sender.uid, { version })
     case "person":
       // A person client acts as the OS user running this process; any other uid is refused, never silently replaced.
-      if (sender.uid !== String(processUid())) throw new Error("A person client is built for the user running omo.")
+      if (sender.uid !== String(processAccountId()))
+        throw new Error("A person client is built for the user running omo.")
       return remoteClientForPerson({ version })
     case "connector":
       return remoteClientForConnector(sender.binding, { version })

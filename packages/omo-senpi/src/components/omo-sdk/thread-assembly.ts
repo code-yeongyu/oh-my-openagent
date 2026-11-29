@@ -6,7 +6,7 @@ import type { OmoSdkOptions } from "./options"
 import { assembleRoot } from "./root/assemble"
 import { boundaryRefusals } from "./root/authority"
 import { threadsNamespace } from "./root/threads"
-import { processUid } from "../process-uid"
+import { processAccountId } from "../process-account"
 import { rootPrincipal } from "./root-principal"
 
 // The thread half of the root, on its own: what the standalone thread SDK runtime (plugin/runtime/thread-sdk) reaches.
@@ -23,7 +23,7 @@ export function threadsServing(
   return threadsNamespace({
     agentDir: options.agentDir ?? resolveAgentHome({ env }),
     cwd,
-    uid: options.uid ?? processUid(),
+    uid: options.uid ?? processAccountId(),
     user: options.user ?? userInfo().username,
     env,
     principal,

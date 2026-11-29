@@ -1493,7 +1493,7 @@
     "packages/omo-senpi/src/components/onboarding/understand-start.ts",
     "packages/omo-senpi/src/components/onboarding/understand-step.ts",
     "packages/omo-senpi/src/components/post-mutation/post-mutation.ts",
-    "packages/omo-senpi/src/components/process-uid.ts",
+    "packages/omo-senpi/src/components/process-account.ts",
     "packages/omo-senpi/src/components/question-gates/gate-rule.ts",
     "packages/omo-senpi/src/components/question-gates/index.ts",
     "packages/omo-senpi/src/components/reinstall/reinstall-step.ts",
