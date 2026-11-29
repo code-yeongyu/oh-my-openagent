@@ -67,6 +67,15 @@ describe("mintDeviceInvite", () => {
     expect(sent).toEqual([])
   })
 
+  test("#given an access token whose issuer is http and not the loopback test origin #when it mints #then nothing is signed or sent", async () => {
+    const { result, sent } = await mint(
+      () => Response.json({}),
+      token({ iss: "http://auth.example.test", acc: "acc-1", dev: "dev-1" }),
+    )
+    expect(result).toEqual({ kind: "refused", code: "invalid_response", details: { code: "token_claims" } })
+    expect(sent).toEqual([])
+  })
+
   const withRetryAfter = () => {
     const limited = refusal("rate_limited", undefined, 429)
     limited.headers.set("retry-after", "120")

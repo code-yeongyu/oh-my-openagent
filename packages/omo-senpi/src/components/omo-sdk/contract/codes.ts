@@ -360,6 +360,11 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["devices"],
     next_action: "The service refused the device invite; call devices.enroll again for a new one.",
   },
+  issuer_mismatch: {
+    namespaces: ["devices"],
+    next_action:
+      "The target's OmO service is not the one this account's invite was minted for; point the target at this account's service, then call devices.enroll again.",
+  },
   invites_off: {
     namespaces: ["devices"],
     next_action: "Device invites are turned off for this account; turn them on, or call devices.enroll with via code.",

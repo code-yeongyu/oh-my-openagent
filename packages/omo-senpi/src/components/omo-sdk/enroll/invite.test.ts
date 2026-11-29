@@ -146,6 +146,7 @@ describe("enrollDevice via invite", () => {
     ["machine_exists", "machine_exists", { deviceId: "dev-old" }],
     ["invite_refused", "invite_refused", null],
     ["clock_skew", "clock_skew", null],
+    ["issuer_mismatch", "issuer_mismatch", null],
     ["invites_unavailable", "invites_unavailable", null],
     ["accounts_unreachable", "accounts_unreachable", null],
     ["already_signed_in", "signed_in_elsewhere", null],

@@ -41,6 +41,7 @@ export type EnrollCode =
   | "access_not_open"
   | "clock_skew"
   | "invite_refused"
+  | "issuer_mismatch"
   | "internal_error"
 
 export type StepReceipt = {

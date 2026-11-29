@@ -11,6 +11,13 @@ const REDEEM_DOMAIN = "omo-device-invite-redeem/v1"
 /** `dit1.<account segment>.<32 random bytes, base64url>`: the only shape an invite is ever passed on in. */
 export const DEVICE_INVITE = /^dit1\.[A-Za-z0-9_-]{1,172}\.[A-Za-z0-9_-]{43}$/
 
+/**
+ * The session issuer a transcript names: an https URL, or http://127.0.0.1:<port> for a local test service. The service
+ * sets it to its API base URL, the same value its discovery document publishes as `apiBaseUrl`.
+ */
+export const INVITE_ISSUER =
+  /^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[\x21-\x7e]*)?$|^http:\/\/127\.0\.0\.1:\d{1,5}(\/[\x21-\x7e]*)?$/
+
 export type InviteMintBody = { readonly signingKey: string; readonly platform: Platform; readonly name: string }
 
 export const sha256Hex = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex")

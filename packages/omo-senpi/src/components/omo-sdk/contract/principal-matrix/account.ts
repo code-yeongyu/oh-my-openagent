@@ -87,14 +87,24 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
       "`devices.revoke` (never this device; an ambiguous name or prefix revokes nothing; the name as confirmation)",
     slug: "revoke",
     rows: ["devices.revoke"],
-    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+    cells: columns({
+      people: allow("refused under an agent-session marker (5.1), before anything is read"),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
   },
   {
     section: "4.2",
     capability: "`devices.enroll` (signs another machine into this account; its codes reach a callback a person reads)",
     slug: "enroll",
     rows: ["devices.enroll"],
-    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+    cells: columns({
+      people: allow("refused under an agent-session marker (5.1), before anything is read"),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
   },
   {
     section: "4.2",

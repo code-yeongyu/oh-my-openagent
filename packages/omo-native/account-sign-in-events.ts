@@ -16,6 +16,7 @@ export type SignInRefusalCode =
   | "invite_refused"
   | "invite_keys_missing"
   | "invites_unavailable"
+  | "issuer_mismatch"
   | "clock_skew"
   | "internal_error"
 

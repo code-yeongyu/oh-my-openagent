@@ -89,6 +89,11 @@ const REDEEM_REFUSALS: RefusalTable = {
     'enroll with a code (via: "code") instead',
   ],
   clock_skew: ["clock_skew", "the target's clock is off", "set the target's clock, then enroll again"],
+  issuer_mismatch: [
+    "issuer_mismatch",
+    "the target refused an invite whose issuer is not its own OmO service",
+    "enroll the target against this account's OmO service",
+  ],
 }
 
 /** Runs one invite step on the target and answers its one event; a refusal is thrown in enroll's words. */

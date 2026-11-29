@@ -3,6 +3,7 @@ import {
   accessTokenClaims,
   DEVICE_INVITE,
   epochSeconds,
+  INVITE_ISSUER,
   type InviteMintBody,
   inviteMintTranscript,
   newJti,
@@ -104,7 +105,8 @@ export async function mintDeviceInvite(
   }
   const { iss, acc, dev } = accessTokenClaims(access)
   if (dev === undefined) return refused("not_a_machine_device")
-  if (iss === undefined || acc === undefined) return refused("invalid_response", { code: "token_claims" })
+  if (iss === undefined || acc === undefined || !INVITE_ISSUER.test(iss))
+    return refused("invalid_response", { code: "token_claims" })
   const iat = epochSeconds((options.now ?? Date.now)())
   const jti = newJti()
   const signature = options.sign(inviteMintTranscript(iss, { acc, dev, iat, jti }, body))

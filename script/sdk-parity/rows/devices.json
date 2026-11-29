@@ -180,7 +180,9 @@
           "devices.enroll/access-not-open",
           "devices.enroll/mint-clock-skew",
           "devices.enroll/invite-refused",
-          "devices.enroll/target-omo-outdated"
+          "devices.enroll/target-omo-outdated",
+          "devices.enroll/issuer-mismatch",
+          "devices.enroll/invite-refused-in-agent-session"
         ]
       },
       "modules": []

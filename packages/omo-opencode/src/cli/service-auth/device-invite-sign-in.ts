@@ -1,3 +1,4 @@
+import { INVITE_ISSUER } from "./device-invite"
 import { type PendingInviteKeys, redeemDeviceInvite } from "./device-invite-redeem"
 import { generateDeviceKeys } from "./device-keys"
 import { deviceName, devicePlatform } from "./device-name"
@@ -27,7 +28,7 @@ export async function inviteKeysStep(steps: InviteSteps, name: string | undefine
 }
 
 export type InviteRedeemRefusal =
-  | { readonly reason: "keys_missing" | "invites_unavailable" | "clock_skew" | "invite_refused" }
+  | { readonly reason: "keys_missing" | "invites_unavailable" | "clock_skew" | "invite_refused" | "issuer_mismatch" }
   | { readonly reason: "device_limit"; readonly used?: number; readonly limit?: number }
   | { readonly reason: "machine_exists"; readonly deviceId?: string }
 
@@ -51,6 +52,19 @@ function redeemRefusal(error: unknown): InviteRedeemRefusal | undefined {
   return error.status === 404 ? { reason: "invites_unavailable" } : undefined
 }
 
+/**
+ * Whether `issuer` is the session issuer of the service this machine is configured for. The service names its API base
+ * URL as every token's issuer (its auth worker's SESSION_ISSUER) and publishes the same value as the discovery document's
+ * `apiBaseUrl`, so this machine checks the issuer it was handed against its own origin's discovery, never the caller's word.
+ * (The document's `issuer` field is the sign-in provider's, not the session issuer.)
+ */
+async function issuerOfThisService(steps: InviteSteps, issuer: string): Promise<boolean> {
+  const discovery = await steps.session.request("/.well-known/omo-service", { method: "GET" })
+  const apiBaseUrl =
+    typeof discovery === "object" && discovery !== null ? Reflect.get(discovery, "apiBaseUrl") : undefined
+  return typeof apiBaseUrl === "string" && apiBaseUrl === issuer
+}
+
 /** Redeems the invite with a proof under the pending key and stores the credential; undefined once it is stored. */
 export async function redeemInviteStep(
   steps: InviteSteps,
@@ -61,7 +75,10 @@ export async function redeemInviteStep(
     readonly now: number
   },
 ): Promise<InviteRedeemRefusal | undefined> {
+  // An issuer of the wrong shape is refused before anything is sent; one of the right shape must be this service's own.
+  if (!INVITE_ISSUER.test(redeem.issuer)) return { reason: "issuer_mismatch" }
   const health = await beginLogin(steps.session, steps.deviceService, steps.api)
+  if (!(await issuerOfThisService(steps, redeem.issuer))) return { reason: "issuer_mismatch" }
   const keys = await steps.pending.read()
   if (keys === null) return { reason: "keys_missing" }
   const digest = advertisesMachineIdentity(health) ? await (redeem.machineDigest ?? readMachineDigest)() : undefined

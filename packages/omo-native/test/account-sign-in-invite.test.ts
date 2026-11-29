@@ -24,7 +24,7 @@ const NOW = Date.parse("2030-01-01T00:00:00Z")
 
 type Admission = "enroll" | "device_limit" | "machine_exists" | "ticket_refused" | "clock_skew" | "closed" | "garbled"
 
-function account(options: { readonly machineIdentity?: boolean } = {}) {
+function account(options: { readonly machineIdentity?: boolean; readonly apiBaseUrl?: string } = {}) {
   const state = { admission: "enroll" as Admission, spent: false, proofs: [] as boolean[] }
   const bodies: { path: string; text: string }[] = []
   const api = fakeApi(async (request) => {
@@ -35,6 +35,9 @@ function account(options: { readonly machineIdentity?: boolean } = {}) {
       return Response.json(
         options.machineIdentity === true ? { capabilities: { machineIdentity: "hardware-digest-v1" } } : { ok: true },
       )
+    // The service's discovery document names its API base URL, which is every token's issuer.
+    if (path === "/.well-known/omo-service")
+      return Response.json({ issuer: "https://clerk.example.test", apiBaseUrl: options.apiBaseUrl ?? ISSUER })
     if (path !== "/v1/device-invites/redeem") return refusal("not_found", undefined, 404)
     if (state.admission === "closed") return refusal("not_found", undefined, 404)
     const asked = JSON.parse(text) as Record<string, string | number>
@@ -178,6 +181,27 @@ describe("omo account sign-in via invite", () => {
       expect(await box.store.read()).toBeNull()
     },
   )
+
+  test("#given an issuer that is not this service's own #when it redeems #then issuer_mismatch, no redeem is sent and nothing is stored", async () => {
+    const service = account({ apiBaseUrl: "https://api.other.example.test/v1" })
+    const box = await machine(service.api)
+    await box.run(keysStep)
+    const refused = await box.run(redeemStep)
+    expect(refused.events).toMatchObject([{ event: "refused", code: "issuer_mismatch" }])
+    expect(service.bodies.some((body) => body.path === "/v1/device-invites/redeem")).toBe(false)
+    expect(service.bodies.some((body) => body.text.includes(INVITE))).toBe(false)
+    expect(await box.store.read()).toBeNull()
+  })
+
+  test("#given an http issuer that is not the loopback test origin #when it redeems #then issuer_mismatch and no request at all", async () => {
+    const service = account()
+    const box = await machine(service.api)
+    await box.run(keysStep)
+    const before = service.bodies.length
+    const refused = await box.run({ via: "invite", invite: INVITE, issuer: "http://auth.example.test" })
+    expect(refused.events).toMatchObject([{ event: "refused", code: "issuer_mismatch" }])
+    expect(service.bodies.length).toBe(before)
+  })
 
   test("#given no keys step first #when it redeems #then invite_keys_missing and no request names the invite", async () => {
     const service = account()

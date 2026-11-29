@@ -146,6 +146,11 @@ describe("devices.enroll on the root", () => {
     })
     expect(reads).toBe(0)
   })
+  test("#given no agent-session marker #when enrolled via invite #then the box is driven", async () => {
+    const box = new Box("Linux")
+    await sdk().devices.enroll({ target: box, via: "invite" })
+    expect(box.drivenAs.length).toBeGreaterThan(0)
+  })
 
   test("#given an ssh destination #when the package's sshTarget builds it #then the enroll runtime file answers a target named by its host", async () => {
     const answer = await sshTarget({ host: "target.example.test", user: "enroller" })

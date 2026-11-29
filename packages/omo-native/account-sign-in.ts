@@ -41,7 +41,8 @@ const optionsSchema = z.union([
     .object({
       via: z.literal("invite"),
       invite: z.string().regex(DEVICE_INVITE),
-      issuer: z.string().regex(/^https?:\/\/[\x21-\x7e]+$/),
+      // The issuer's shape and its binding to this machine's service are the redeem step's checks, answered as a refusal.
+      issuer: z.string().min(1).max(512),
     })
     .strict(),
 ])
@@ -145,6 +146,12 @@ function redeemRefusal(refused: InviteRedeemRefusal): Refusal {
       return refusal("clock_skew", "this machine's clock is off", "set the machine's clock, then enroll again")
     case "invite_refused":
       return refusal("invite_refused", "the device invite was refused", "enroll again for a new invite")
+    case "issuer_mismatch":
+      return refusal(
+        "issuer_mismatch",
+        "the invite names an issuer that is not this machine's OmO service",
+        "enroll the machine against the account's own OmO service",
+      )
     case "device_limit": {
       const { reason: _reason, ...counts } = refused
       const remove = "remove a device the account no longer uses, then enroll again"

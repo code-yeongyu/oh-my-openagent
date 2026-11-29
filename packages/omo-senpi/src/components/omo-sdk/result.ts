@@ -37,6 +37,7 @@ export type OmoErrorCode =
   | "clock_skew"
   | "invite_refused"
   | "target_omo_outdated"
+  | "issuer_mismatch"
 
 export type OmoError = {
   readonly code: OmoErrorCode

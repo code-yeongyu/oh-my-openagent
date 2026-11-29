@@ -923,6 +923,41 @@
       ]
     },
     {
+      "id": "devices.revoke/refused-in-agent-session",
+      "row": "devices.revoke",
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": {
+        "device": "dev-2",
+        "confirm_name": "desktop"
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "terminal": "agent_marker"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.revoke",
+          "count": 0
+        }
+      ]
+    },
+    {
       "id": "devices.list/after-close",
       "row": "devices.list",
       "kind": "refusal",
@@ -3800,6 +3835,80 @@
       ]
     },
     {
+      "id": "devices.enroll/issuer-mismatch",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "issuer_mismatch",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "invite": {
+              "refused": "issuer_mismatch"
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "target-host"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 1
+        }
+      ]
+    },
+    {
       "id": "devices.enroll/target-omo-outdated",
       "row": "devices.enroll",
       "kind": "refusal",
@@ -3855,6 +3964,46 @@
         {
           "port": "session",
           "op": "devices.invite",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/invite-refused-in-agent-session",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "terminal": "agent_marker"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "count": 0
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "count": 0
+        },
+        {
+          "port": "credentialStore",
+          "op": "read",
           "count": 0
         }
       ]
