@@ -83,11 +83,28 @@ async function settledExtension<T>(run: () => Promise<T>): Promise<T | undefined
   }
 }
 
-const LIST = ["all_scope", "state"]
+const LIST = ["all_scope", "state", "children_of"]
 const READ = ["thread", "max_bytes", "cursor", "all_scope"]
 const SEND = ["thread", "message", "delivery", "expected_turn_id", "all_scope", "idempotency_key", "collapse_key"]
 // The thread core and its contracts are imported on the first thread call, not when the entry loads (design lane ruling on
 // the runtime's cold import): a script that only signs in never evaluates them.
+/** The members only the compatibility facades reach: the thread facade's release and ledger controls. */
+export type FacadeControls = {
+  readonly releaseLocated: ThreadCore["releaseRow"]
+  readonly handOver: ThreadCore["handOver"]
+  readonly setMetadata: ThreadCore["setMetadata"]
+}
+
+// A principal the thread core does not serve has no session controls; the facade, always the script, never sees this.
+const NO_SESSION_CONTROL = {
+  kind: "error",
+  error: {
+    code: "caller_context_missing",
+    message: "Only a script or a person controls threads through the omo SDK.",
+    next_action: "Call this from a script or the person's own session.",
+  },
+} as const
+
 const createFields = async (): Promise<readonly string[]> =>
   Object.keys((await import("../../thread/contracts")).threadToolParamSchemas.thread_create.properties)
 
@@ -113,11 +130,16 @@ export function threadsNamespace(options: {
   readonly ports?: ThreadPorts
   /** The public root refuses a module URL that is not an absolute file URL before any effect; the shipped facade does not. */
   readonly checkModuleUrl?: boolean
-}): NamespaceServing & { readonly releaseLocated: ThreadCore["releaseRow"] } {
+}): NamespaceServing & FacadeControls {
   // Only a script or a person reaches the thread core through the root; every allowed cell of another principal is
   // slice T2's or X1b's (design lane ruling), and the refused cells are answered before this at the root's boundary.
   if (options.principal.kind !== "script" && options.principal.kind !== "person")
-    return { members: {}, releaseLocated: async () => ({ success: false, error: "sender_not_allowed" }) }
+    return {
+      members: {},
+      releaseLocated: async () => ({ success: false, error: "sender_not_allowed" }),
+      handOver: async () => NO_SESSION_CONTROL,
+      setMetadata: async () => NO_SESSION_CONTROL,
+    }
   // The core is created only while the namespace is open: the pending creation is assigned before any await, so a
   // dispose() that begins later awaits it and disposes what it built, and a call that arrives after dispose() builds
   // nothing (review comment 7202063494).
@@ -259,6 +281,10 @@ export function threadsNamespace(options: {
     // The thread facade's release (design lane ruling on threads.release): the row its caller located, released where
     // that row is served, with no second lookup. Reachable only through the internal assembly, never the public root.
     releaseLocated: async (located, request) => (await thread()).releaseRow(located, request),
+    // The thread facade's ledger controls (#15221 row 25): a hand-over and a metadata write the script SDK keeps, reached
+    // through the internal assembly like the release above and not a public root call.
+    handOver: async (request) => (await thread()).handOver(request),
+    setMetadata: async (request) => (await thread()).setMetadata(request),
     dispose: async () => {
       disposed = true
       // A core that never built owns nothing: the caller's ports are released here (review of 699c480398, LOW 3).

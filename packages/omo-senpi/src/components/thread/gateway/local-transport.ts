@@ -43,6 +43,7 @@ export function createLocalTransport(engine: GatewayEngine, sameDeviceWake?: Sam
         ...(delivery.collapse_key === undefined ? {} : { collapse_key: delivery.collapse_key }),
         ...(delivery.inbound_hop === undefined ? {} : { inbound_hop: delivery.inbound_hop }),
         ...(delivery.authority === undefined ? {} : { authority: delivery.authority }),
+        ...(delivery.notice === undefined ? {} : { notice: delivery.notice }),
       })
       return sameDeviceWake === undefined ? result : await sameDeviceWake.afterSend(result)
     },

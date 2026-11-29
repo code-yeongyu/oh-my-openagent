@@ -206,7 +206,12 @@ describe("shipped SDK runtimes inline a pinned set of packages", () => {
 // thread/remote/listing-liveness.ts, senpi-task rpc-host/socket-auth.ts, memory-core locks/process-identity.ts,
 // device-service-core state-dir.ts and engine-endpoint.ts, the rest each under 700 B (per-input table in the PR body); plus
 // #15215's state-dir rule in root/shipped.ts and assembly.ts and dev's send key order (#15233) in sdk-core/send.ts. Ruling (a).
-const OMO_SDK_RUNTIME_BYTES = 902_248
+// 914,696 at the merge of train 1 of 2026-11-29 (origin/train/20261129/t1, 3936495ddc), measured: +12,448 B base-brought.
+// The train's thread cars (#15377, #15378: #15221 row 25) add the ledger hand-over and metadata operations
+// (thread/control/ledger-ops.ts, ledger-change.ts, remote/far-request.ts, opened-by.ts), the opener parentage of
+// list/read (thread/tools/parentage.ts) and the Windows pipe-record liveness in live-surface.ts, which the merge carries
+// into sdk-core (reads.ts children_of, controls.ts handOver/setMetadata/mine) and the facade. Ruling (a).
+const OMO_SDK_RUNTIME_BYTES = 914_696
 const DEFERRED = ["omo-sdk/contract/calls.ts", "components/thread/contracts/", "components/thread/sdk-core/index.ts"]
 
 // What ships and runs at import (design lane ruling of record): the built runtime's inputs that keep bytes in its output,
