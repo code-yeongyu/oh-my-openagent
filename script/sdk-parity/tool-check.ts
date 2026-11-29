@@ -116,7 +116,9 @@ export function schemaDifferences(tool: unknown, sdk: unknown, path: string): st
     .filter((key) => !STRUCTURAL.has(key))
     .toSorted()
   for (const key of unmodeled)
-    out.push(`${path}: keyword ${key} is not modeled by the parity gate (${JSON.stringify(a[key])} vs ${JSON.stringify(b[key])}); model it or remove it`)
+    out.push(
+      `${path}: keyword ${key} is not modeled by the parity gate (${JSON.stringify(a[key])} vs ${JSON.stringify(b[key])}); model it or remove it`,
+    )
   return out
 }
 
