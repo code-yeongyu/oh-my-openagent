@@ -174,37 +174,6 @@ export async function staticModuleSet(entry, options = {}) {
   }
 }
 
-// Deferred by P1b's design, static on dev since train 14: its devices.list imports the remote client, whose session control
-// reaches the thread contracts (measured on train 14's tip alone too). Owner: omo#15190, which empties and deletes this list.
-// send-result-order joined on the same chain at P1b's merge of train 15's dev: the session control's tool internals import
-// it for a send's key order (#15233), base-brought like the others.
-export const TRAIN_14_LISTING = "packages/omo-senpi/src/components/omo-sdk/devices/index.ts"
-export const STATIC_SINCE_TRAIN_14 = [
-  "create-params",
-  "fields",
-  "index",
-  "params",
-  "parse",
-  "permission-presets",
-  "results",
-  "send-result-order",
-  "state",
-].map((module) => `packages/omo-senpi/src/components/thread/contracts/${module}.ts`)
-export const STATIC_SINCE_TRAIN_14_CHAIN = [
-  "packages/omo-senpi/src/extension/omo-sdk.ts",
-  "packages/omo-senpi/src/components/omo-sdk/index.ts",
-  "packages/omo-senpi/src/components/omo-sdk/assembly.ts",
-  "packages/omo-senpi/src/components/omo-sdk/root/shipped.ts",
-  TRAIN_14_LISTING,
-  "packages/omo-senpi/src/components/remote/index.ts",
-  "packages/omo-senpi/src/components/remote/factories.ts",
-  "packages/omo-senpi/src/components/remote/client.ts",
-  "packages/omo-senpi/src/components/remote/sessions.ts",
-  "packages/omo-senpi/src/components/thread/control/port.ts",
-  "packages/omo-senpi/src/components/thread/tools/thread-state.ts",
-  "packages/omo-senpi/src/components/thread/contracts/index.ts",
-]
-
 export const staticSetDefinition = (row) =>
   `modules of ${row.output} that keep bytes in its output and are reached from the entry by static edges only, plus the node builtins a kept module imports; named by real path, layout-independent`
 

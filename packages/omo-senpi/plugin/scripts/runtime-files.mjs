@@ -42,13 +42,16 @@ export const SDK_RUNTIME_FILES = [
     // #15610 +63 B (generic runtime-file loader), #15570 +662 B (sync.ownership.list/setAside: call table +345, codes
     // +149, matrix +168), #15596 +781 B (sync.ownership.use: call table +207, codes +149, matrix +427); measured at the
     // train head 798,886 (+4 B over the sum: minifier identifier folding across the three inputs).
-    // 751,184 with #15298's config reads as the lazy "config" row (runtime/omo-sdk/config.js) on #15610's loader, measured
-    // with bun 1.4.4 and node 24.22.0 against 798,886 at dev 3b4d876693: -47,702 B. The root keeps a config namespace
+    // 636,011 at omo train 2026-11-29 train 13, measured at the train head: #15609 (devices.list reaches only device
+    // listing, not the remote send path; Fixes #15576) takes the remote send path out of the root (-162,875 B incl. the
+    // #15242 STATIC_SINCE_TRAIN_14 exception bytes); #15170 adds 0 B to the root; ratcheted down to the measurement.
+    // 588,313 with #15298's config reads as the lazy "config" row (runtime/omo-sdk/config.js) on #15610's loader, measured
+    // with bun 1.4.4 and node 24.22.0 against 636,011 at dev df2304a98f: -47,698 B. The root keeps a config namespace
     // shell (root/config.ts, root/config-runtime-file.ts, assembly.ts, root/shipped.ts, config/files.ts) and #15298's
     // call-table entries, input checks and codes; the config core leaves with the omo-config-core loader and schema,
     // jsonc-parser and zod's schema use (per input at #15610 31080e9837: shell +2,784 B, contract +1,015 B, config core
-    // -82,614 B; ruled by the SDK owner, 2026-11-29). threads.js unchanged at 282,854.
-    ceiling: 751_184,
+    // -82,614 B; ruled by the SDK owner, 2026-11-29). threads.js and config.js are their own rows.
+    ceiling: 588_313,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -73,7 +76,9 @@ export const SDK_RUNTIME_FILES = [
     // holder port and retirement-here.ts; thread code behind the lazy boundary).
     // 282,854 at omo train 2026-11-29 train 11, measured at the train head: +960 B #15076 (thread/contracts/parse.ts
     // unknown-field refusal text for the 11 thread_* declarations; ruled by the SDK owner), behind the lazy boundary.
-    ceiling: 282_854,
+    // 283,276 at #15170 on #15609 b65f97dfdf, measured: +422 B, thread/remote/outcome.ts (the lost-answer class and
+    // its refusal text, #15093); relay-transport.ts is in neither SDK file and the root is unchanged. Ruled by the SDK owner.
+    ceiling: 283_276,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
