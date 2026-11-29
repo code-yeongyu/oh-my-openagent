@@ -44,11 +44,13 @@ describe("facts path-state recovery ownership", () => {
     await repo.commitWrite(["notes/unrelated.md"], "unrelated write", AUTHOR)
     expect(await isUnappliedStaleFactsRecovery(repo, recovery)).toBe(true)
 
-    const path = recovery.paths[0]!.path
+    const [first] = recovery.paths
+    if (first === undefined) throw new Error("the planned batch has no paths")
+    const path = first.path
     await mkdir(dirname(join(dir, path)), { recursive: true })
     await writeFile(join(dir, path), "partial bytes\n")
     expect(await isUnappliedStaleFactsRecovery(repo, recovery)).toBe(false)
-  }, 30_000)
+  })
 
   test("rejects a foreign edit injected immediately before initial pre-state capture", async () => {
     const { dir, repo } = await fixture()
