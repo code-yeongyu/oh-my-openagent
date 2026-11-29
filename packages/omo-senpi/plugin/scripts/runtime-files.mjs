@@ -42,10 +42,10 @@ export const SDK_RUNTIME_FILES = [
     // #15610 +63 B (generic runtime-file loader), #15570 +662 B (sync.ownership.list/setAside: call table +345, codes
     // +149, matrix +168), #15596 +781 B (sync.ownership.use: call table +207, codes +149, matrix +427); measured at the
     // train head 798,886 (+4 B over the sum: minifier identifier folding across the three inputs).
-    // 799,632 with #15280 (threads.resume, contract row 30): +746 B over dev 3b4d876693, contract only (the call spec,
-    // its principal-matrix line, answer kind and cancellation entry, the member, root/wait-signal.ts); SDK owner's
-    // approval.
-    ceiling: 799_632,
+    // 636,011 at omo train 2026-11-29 train 13, measured at the train head: #15609 (devices.list reaches only device
+    // listing, not the remote send path; Fixes #15576) takes the remote send path out of the root (-162,875 B incl. the
+    // #15242 STATIC_SINCE_TRAIN_14 exception bytes); #15170 adds 0 B to the root; ratcheted down to the measurement.
+    ceiling: 636_011,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -70,9 +70,9 @@ export const SDK_RUNTIME_FILES = [
     // holder port and retirement-here.ts; thread code behind the lazy boundary).
     // 282,854 at omo train 2026-11-29 train 11, measured at the train head: +960 B #15076 (thread/contracts/parse.ts
     // unknown-field refusal text for the 11 thread_* declarations; ruled by the SDK owner), behind the lazy boundary.
-    // 287,054 with #15280: +4,200 B, the resume core in the lazy file (thread/control/resume.ts and the engine-turn-cap
-    // next_action beside the hold's); SDK owner's approval.
-    ceiling: 287_054,
+    // 283,276 at #15170 on #15609 b65f97dfdf, measured: +422 B, thread/remote/outcome.ts (the lost-answer class and
+    // its refusal text, #15093); relay-transport.ts is in neither SDK file and the root is unchanged. Ruled by the SDK owner.
+    ceiling: 283_276,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },

@@ -97,10 +97,12 @@ const SDK_REMOTE_VALUE_REACHES = [
     target: "packages/omo-senpi/src/components/remote/codes.ts",
     values: ["REMOTE_CODES"],
   },
+  // The listing opens the device connection alone (#15576): never the barrel's session client, whose members carry the
+  // cross-device send path that only threads.js needs.
   {
     file: "packages/omo-senpi/src/components/omo-sdk/devices/index.ts",
-    target: "packages/omo-senpi/src/components/remote/index.ts",
-    values: ["remoteClientForSession"],
+    target: "packages/omo-senpi/src/components/remote/device-connection.ts",
+    values: ["createDeviceConnection"],
   },
 ]
 
@@ -124,7 +126,7 @@ describe("the omo SDK's one device listing", () => {
     ])
   })
 
-  test("#given the omo SDK's sources #then devices.list reaches the remote module only through its barrel's session factory", () => {
+  test("#given the omo SDK's sources #then devices.list reaches the remote module only through its device connection", () => {
     expect(sdkRemoteValueReaches(repoFacts, repoResolve)).toEqual(SDK_REMOTE_VALUE_REACHES)
   })
 
@@ -139,10 +141,11 @@ describe("the omo SDK's one device listing", () => {
       }
       put("packages/omo-senpi/package.json", '{"name":"@oh-my-opencode/omo-senpi"}')
       put(`${remote}/index.ts`, "export const remoteClientForSession = () => 1\n")
+      put(`${remote}/device-connection.ts`, "export const createDeviceConnection = () => 1\n")
       put(`${remote}/codes.ts`, "export const REMOTE_CODES = []\n")
       put(`${remote}/types.ts`, "export type RemoteRow = { id: string }\n")
       put(`${remote}/sessions.ts`, "export const openSessions = () => 1\n")
-      put(`${sdk}/devices/index.ts`, 'import { remoteClientForSession } from "../../remote/index.ts"\n')
+      put(`${sdk}/devices/index.ts`, 'import { createDeviceConnection } from "../../remote/device-connection.ts"\n')
       put(`${sdk}/contract/code-sources.ts`, 'import { REMOTE_CODES } from "../../remote/codes.ts"\n')
       put(`${sdk}/contract/results/rows.ts`, 'import type { RemoteRow } from "../../../remote/types.ts"\n')
       const scan = (): ReturnType<typeof sdkRemoteValueReaches> => {
@@ -155,7 +158,7 @@ describe("the omo SDK's one device listing", () => {
 
       put(
         `${sdk}/devices/index.ts`,
-        'import { remoteClientForSession } from "../../remote/index.ts"\nimport { openSessions } from "../../remote/sessions.ts"\n',
+        'import { createDeviceConnection } from "../../remote/device-connection.ts"\nimport { remoteClientForSession } from "../../remote/index.ts"\nimport { openSessions } from "../../remote/sessions.ts"\n',
       )
       put(`${sdk}/contract/other-codes.ts`, 'import { REMOTE_CODES } from "../../remote/codes.ts"\n')
       put(`${sdk}/contract/everything.ts`, 'export * from "../../remote/sessions.ts"\n')
@@ -185,6 +188,12 @@ describe("the omo SDK's one device listing", () => {
         file: `${sdk}/devices/index.ts`,
         target: `${remote}/sessions.ts`,
         values: ["openSessions"],
+      })
+      // Going back to the barrel's session client is a reach again: it carries the send path #15576 cut.
+      expect(grown).toContainEqual({
+        file: `${sdk}/devices/index.ts`,
+        target: `${remote}/index.ts`,
+        values: ["remoteClientForSession"],
       })
       expect(grown).toContainEqual({
         file: `${sdk}/contract/other-codes.ts`,
