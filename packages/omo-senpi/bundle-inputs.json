@@ -717,6 +717,7 @@
     "packages/omo-config-core/src/internal/jsonc-parse.ts",
     "packages/omo-config-core/src/internal/plain-object.ts",
     "packages/omo-config-core/src/internal/posix-path.ts",
+    "packages/omo-config-core/src/loader/agent-dir-only.ts",
     "packages/omo-config-core/src/loader/diagnostic-lines.ts",
     "packages/omo-config-core/src/loader/disabled-skills.ts",
     "packages/omo-config-core/src/loader/index.ts",
