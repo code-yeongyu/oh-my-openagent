@@ -45,6 +45,8 @@ describe("omo#15455: agentDirOnly for the omo config", () => {
 
   test("#given the switch but no explicit agent dir #when the user config directory resolves #then it stays ~/.omo", () => {
     const { home } = fixture()
-    expect(resolveUserOmoConfigDirectory({ HOME: home, OMO_CONTEXT_FILES_AGENT_DIR_ONLY: "1" })).toBe(join(home, ".omo"))
+    expect(resolveUserOmoConfigDirectory({ HOME: home, OMO_CONTEXT_FILES_AGENT_DIR_ONLY: "1" })).toBe(
+      join(home, ".omo"),
+    )
   })
 })
