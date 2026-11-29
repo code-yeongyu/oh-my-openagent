@@ -7,7 +7,6 @@ import { tmpdir } from "node:os"
 import { dirname, join, relative, sep } from "node:path"
 import { pathToFileURL } from "node:url"
 
-
 const repoRoot = join(import.meta.dir, "..")
 const buildCore: unknown = await import(
   pathToFileURL(join(repoRoot, "packages/omo-senpi/plugin/scripts/build-extension-core.mjs")).href

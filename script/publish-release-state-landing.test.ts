@@ -104,7 +104,11 @@ function createFixture(): Fixture {
   git(seed, "checkout", "-q", "--orphan", "dispatch")
   git(seed, "rm", "-rfq", ".")
   put(seed, ".github/scripts/release-state-stamp.sh", FIXTURE_STAMP_SH)
-  put(seed, "script/release-state-paths.mjs", readFileSync(new URL("./release-state-paths.mjs", import.meta.url), "utf8"))
+  put(
+    seed,
+    "script/release-state-paths.mjs",
+    readFileSync(new URL("./release-state-paths.mjs", import.meta.url), "utf8"),
+  )
   const dispatch = commitAll(seed, "dispatch")
   git(seed, "push", "-q", "origin", "dispatch")
   git(seed, "checkout", "-q", "-f", "dev")
