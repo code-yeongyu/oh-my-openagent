@@ -26,7 +26,14 @@ export const SDK_RUNTIME_FILES = [
     // 794,292 at the merge of dev 87a2bb899b: +14 B base-brought, all of it one input, omo-config-core schema/task.ts
     // (#15558's "intent" prewarm value; the same +14 B moved dev's single-file pin 918,528 -> 918,542); P1c's own inputs
     // are unchanged (per-input metafile diff); threads.js unchanged at 277,474. Ruling (a).
-    ceiling: 794_292,
+    // 795,710 with the retired state (#15211, #15216) on P1c afbbebc8b3: +1,418 B, the SDK gate owner's ruling (a) for the
+    // registered code and the relay refusal the root holds eagerly; the close body and the mark store load with threads.js.
+    // Per input, before the final minify pass (+1,682 B): relay transport 966 B (retired-failure.ts 811, the target_retired
+    // refusal it answers; remote/relay-transport.ts 155); code table and contract 716 B (contracts/params.ts 342,
+    // thread_close's role and successor; omo-sdk/contract/codes.ts 188; gateway/result.ts 148; remote/receipt.ts 21;
+    // errors.ts 17). Cold import (bun, one core, min of 15): 104.8 ms against the base's 104.5 ms. omo#15576 asks whether
+    // the relay transport's static reach belongs here at all.
+    ceiling: 795_710,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -45,7 +52,10 @@ export const SDK_RUNTIME_FILES = [
     // their sdk-core members (reads.ts children_of, controls.ts handOver/setMetadata); ruling (a).
     // 277,474 at the merge of dev fa4727c923: +25 B dev-brought, senpi-task runners/rpc-host/socket-transport.ts (dev's
     // RPC session attach), reached only through threads.*, so behind the lazy boundary; ruling (a).
-    ceiling: 277_474,
+    // 281,984 with the retired state (#15211, #15216): +4,510 B, all its own: retired.ts (the mark store, 2,054 B before
+    // the final minify), control/close-located.ts 960, retired-failure.ts 849, wake/session-target.ts 304, tools/read-ops.ts
+    // 288, control/create.ts 179 and the rest each under 180 B; ruling (a).
+    ceiling: 281_984,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
