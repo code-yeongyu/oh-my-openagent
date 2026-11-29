@@ -656,7 +656,6 @@
     "packages/omo-opencode/src/cli/service-auth/protocol-request.ts",
     "packages/omo-opencode/src/cli/service-auth/protocol.ts",
     "packages/omo-opencode/src/cli/service-auth/refresh-attempt.ts",
-    "packages/omo-opencode/src/cli/service-auth/refusal-guidance.ts",
     "packages/omo-opencode/src/cli/service-auth/secret-service-lock.ts",
     "packages/omo-opencode/src/cli/service-auth/session.ts",
     "packages/omo-opencode/src/cli/service-auth/signed-out-marker.ts",
