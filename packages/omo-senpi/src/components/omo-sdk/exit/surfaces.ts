@@ -1,3 +1,4 @@
+import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type { SurfaceExits } from "."
 import { DOCTOR } from "./diagnostics"
 
@@ -57,6 +58,7 @@ const THREAD: SurfaceExits = {
       "service_unreachable",
       "session_ended",
       "signed_out",
+      "target_retired",
       "thinking_level_unsupported",
       "timeout",
       "transport_expired",
@@ -124,6 +126,7 @@ const REMOTE: SurfaceExits = {
       "service_refused",
       "service_unreachable",
       "signed_out",
+      "target_retired",
       "thinking_level_unsupported",
       "transport_expired",
       "turn_active",
@@ -146,6 +149,13 @@ const REMOTE: SurfaceExits = {
 }
 
 /** Each surface under the CLI entry strings of the rows whose verbs print through it (rows' cli route, space-joined). */
+/** `omo sync status|disable` (omo-native sync-cli.ts): a success exits 0 and every failure 1, with its message. */
+const SYNC: SurfaceExits = {
+  ok: 0,
+  refused: { exit: 1, codes: Object.keys(OMO_CODE_REGISTRY) },
+  rules: [],
+}
+
 export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   doctor: DOCTOR,
   "thread list": THREAD,
@@ -162,4 +172,6 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "remote sessions": REMOTE,
   "remote disable": REMOTE,
   "remote wake": REMOTE,
+  "sync status": SYNC,
+  "sync disable": SYNC,
 }

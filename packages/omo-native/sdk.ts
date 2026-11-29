@@ -13,6 +13,7 @@ export function createOmoSdk(options: OmoSdkOptions = {}): OmoSdk {
     cores: {
       install: async () => installCore(),
       diagnostics: diagnosticsLoader,
+      sync: async (context) => (await import("./sdk-sync-core")).deviceSyncCore(context),
     },
   })
 }

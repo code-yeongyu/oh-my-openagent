@@ -3,6 +3,8 @@ export type CiMode = {
   readonly releaseStateOnGreenBase: boolean
   readonly webOnly: boolean
   readonly runHeavy: boolean
+  readonly linuxLegs: boolean
+  readonly linuxHeavy: boolean
   readonly fullMatrix: boolean
   readonly runtimeTouching: boolean
   readonly labelRefused: boolean
@@ -21,4 +23,6 @@ export function classifyCiMode(input: {
   readonly body?: string
   readonly changedFiles?: number
   readonly basePlatformGreen?: boolean
+  readonly ref?: string
+  readonly platforms?: "all" | "non-linux"
 }): CiMode

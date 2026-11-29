@@ -1,9 +1,11 @@
 import type { TerminalPorts } from "../ports"
+import { darwinTerminalPorts } from "./darwin"
+import { darwinNative } from "./darwin-native"
 import { linuxTerminalPorts } from "./linux"
 
-// The real ports for this process. Linux reads /proc. macOS has no reader for code-signing identity or for the holders
-// of a terminal's master side at this revision, and Windows has no definition of executable identity, so on both the
-// check refuses with `platform_unsupported` before anything else is read.
+// The real ports for this process. Linux reads /proc and macOS reads libproc and the code signature. Windows has no
+// definition of executable identity (security design, section 11), so there the check refuses with
+// `platform_unsupported` before anything else is read.
 
 const refuseEverywhere = (env: Readonly<Record<string, string | undefined>>): TerminalPorts => ({
   identityPlatform: null,
@@ -17,6 +19,10 @@ const refuseEverywhere = (env: Readonly<Record<string, string | undefined>>): Te
   userManagerPid: async () => null,
 })
 
-export function realTerminalPorts(env: Readonly<Record<string, string | undefined>> = process.env): TerminalPorts {
-  return process.platform === "linux" ? linuxTerminalPorts(env) : refuseEverywhere(env)
+export async function realTerminalPorts(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<TerminalPorts> {
+  if (process.platform === "linux") return linuxTerminalPorts(env)
+  if (process.platform === "darwin") return darwinTerminalPorts(await darwinNative(), env, process.getuid?.() ?? -1)
+  return refuseEverywhere(env)
 }

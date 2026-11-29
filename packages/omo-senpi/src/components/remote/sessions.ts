@@ -555,23 +555,23 @@ export function sessionMembers(core: ClientCore): SessionMembers {
         case "started":
         case "steered":
           return ok({ ...base, lane: delivery.kind, ...(delivery.turn_id === "" ? {} : { turn_id: delivery.turn_id }) })
-        case "queued":
-          // A delivery that waits on a wake is offline there; one behind an approval names it; a hold is plain queued.
-          if (delivery.waiting_on?.kind === "wake")
+        case "queued": {
+          // A delivery that waits on a wake is offline there; one behind an approval, a hold or the engine-turn cap names it;
+          // any other wait is plain queued.
+          const wait = delivery.waiting_on
+          if (wait?.kind === "wake")
             return ok({ ...base, lane: "queued_offline", queue_position: delivery.queue_position, wake: "started" })
           return ok({
             ...base,
             lane: "queued",
             queue_position: delivery.queue_position,
-            ...(delivery.waiting_on?.kind === "approval"
-              ? {
-                  waiting_on: {
-                    kind: "approval",
-                    ...(delivery.waiting_on.device === undefined ? {} : { device: delivery.waiting_on.device }),
-                  },
-                }
-              : {}),
+            ...(wait?.kind === "engine_turn_cap"
+              ? { waiting_on: wait }
+              : wait?.kind === "approval" || wait?.kind === "hold"
+                ? { waiting_on: { kind: wait.kind, ...(wait.device === undefined ? {} : { device: wait.device }) } }
+                : {}),
           })
+        }
         case "queued_offline":
           return ok({ ...base, lane: "queued_offline", queue_position: delivery.queue_position, wake: "none" })
       }
