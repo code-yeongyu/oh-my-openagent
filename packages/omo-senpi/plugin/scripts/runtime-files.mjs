@@ -34,9 +34,18 @@ export const SDK_RUNTIME_FILES = [
     // 24.22.0 against 795,325 at dev 3ad0cc3b03. The cost is the boundary made generic once: the call site's two row strings
     // ("threads", "thread") and the parameters the move turns from literals into arguments; each lazy row that follows uses
     // it instead of copying the boundary.
-    ceiling: 795_388,
+    // 747,818 with #15298's config reads as the lazy "config" row (runtime/omo-sdk/config.js) on that loader, measured
+    // with bun 1.4.4 and node 24.22.0 against 795,388 at #15610 31080e9837: -47,570 B. Per input, in bytes of the built
+    // output: the root keeps a config namespace shell, +2,784 B (root/config.ts +1,256, root/config-runtime-file.ts +572,
+    // assembly.ts +381, root/shipped.ts +320, config/files.ts +253, root/thread-runtime-file.ts +2), and #15298's call-table
+    // entries, input checks and codes, +1,015 B (contract/inputs/host.ts +460, contract/codes.ts +232, contract/calls/
+    // host.ts +140, contract/principal-matrix/host.ts +107, contract/call-answers.ts +76). The config core leaves with the
+    // omo-config-core loader and schema (-63,813 B), jsonc-parser (-18,034 B), zod's schema use (-294 B) and
+    // config/index.ts (-473 B), so the root no longer inlines jsonc-parser; the per-input sum is not the file's, the
+    // bundle's shared code making up the rest. threads.js unchanged at 277,474.
+    ceiling: 747_818,
     staticSet: "omo-sdk-static-modules.json",
-    packages: ["jsonc-parser", "typebox", "zod"],
+    packages: ["typebox", "zod"],
   },
   {
     name: "threads",
@@ -56,6 +65,19 @@ export const SDK_RUNTIME_FILES = [
     ceiling: 277_474,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
+  },
+  {
+    name: "config",
+    entry: "src/components/omo-sdk/config/runtime-entry.ts",
+    output: "runtime/omo-sdk/config.js",
+    specifier: "#omo-sdk-config-runtime",
+    lazy: true,
+    // 265,333 at its first build (#15298 on #15610 31080e9837), measured with bun 1.4.4 and node 24.22.0: the config core
+    // (config.status, explain, check and modelSwaps) with the omo-config-core loader and schema, model-core's routing and
+    // catalog reads, senpi-task's category and agent model chains, jsonc-parser and zod.
+    ceiling: 265_333,
+    staticSet: "omo-sdk-config-static-modules.json",
+    packages: ["jsonc-parser", "zod"],
   },
 ]
 

@@ -1,15 +1,18 @@
 import type { AccountAccess } from "../access"
 import { createAccountApi, type SignInProcess } from "../account"
 import { launcherSignInProcess } from "../account/sign-in-process"
-import { type ConfigPorts, createConfigApi } from "../config"
+import type { ConfigPorts } from "../config"
 import { homedir } from "node:os"
 import { deviceServiceStateDir, deviceServiceStateDirIn } from "@oh-my-opencode/device-service-core/state-dir"
 import type { CallOptions } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import { createDeviceServiceApi, type DeviceServiceApi, type DeviceServiceStatusPort } from "../device-service"
 import { createDevicesApi, type DeviceListing } from "../devices"
+import type { UnexpectedPort } from "../unexpected-port"
 import { accountSignIn } from "./account-sign-in"
+import { configNamespace } from "./config"
 import type { NamespaceServing } from "./members"
+import type { RuntimeFileLoaders } from "./runtime-file"
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -77,6 +80,8 @@ export function shippedNamespaces(options: {
   readonly deviceServiceStatus?: DeviceServiceStatusPort
   readonly remoteTimers?: DeviceListing["timers"]
   readonly configPorts?: ConfigPorts
+  readonly onUnexpected?: UnexpectedPort
+  readonly loadConfigRuntime?: RuntimeFileLoaders["loadConfigRuntime"]
 }): NamespaceServing {
   const account = createAccountApi(options.access, {
     process: options.signInProcess ?? launcherSignInProcess(options.env["OMO_BIN"]),
@@ -97,10 +102,12 @@ export function shippedNamespaces(options: {
     stateDir,
     ...(options.deviceServiceStatus === undefined ? {} : { status: options.deviceServiceStatus }),
   })
-  const config = createConfigApi({
+  const config = configNamespace({
     cwd: options.cwd,
     env: options.env,
     ...(options.configPorts === undefined ? {} : { ports: options.configPorts }),
+    ...(options.onUnexpected === undefined ? {} : { onUnexpected: options.onUnexpected }),
+    ...(options.loadConfigRuntime === undefined ? {} : { loadConfigRuntime: options.loadConfigRuntime }),
   })
   return {
     members: {

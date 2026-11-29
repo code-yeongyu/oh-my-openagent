@@ -58,6 +58,8 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
     ...(ports.signInProcess === undefined ? {} : { signInProcess: ports.signInProcess }),
     ...(ports.deviceServiceStatus === undefined ? {} : { deviceServiceStatus: ports.deviceServiceStatus }),
     ...(ports.remoteTimers === undefined ? {} : { remoteTimers: ports.remoteTimers }),
+    ...(ports.onUnexpected === undefined ? {} : { onUnexpected: ports.onUnexpected }),
+    ...(assembly.loadConfigRuntime === undefined ? {} : { loadConfigRuntime: assembly.loadConfigRuntime }),
     configPorts: {
       ...(ports.engineVersion === undefined ? {} : { engineVersion: ports.engineVersion }),
       ...(ports.currentSession === undefined ? {} : { currentSession: ports.currentSession }),

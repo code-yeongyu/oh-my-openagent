@@ -1,11 +1,10 @@
-import { failure } from "../access"
-import { ok, type OmoResult, refused } from "../result"
-import { type EngineLocation, installedEngineVersion } from "./engine"
-import { type ConfigFiles, NODE_CONFIG_FILES } from "./files"
-import { type ConfigExplanation, explainConfig } from "./explain"
-import { type ModelSwaps, readModelSwaps, sessionFileFor } from "./model-swaps"
-import { type CheckOptions, checkPolicy, type PolicyCheck } from "./policy"
-import { type ConfigStatus, configStatus } from "./status"
+import type { OmoResult } from "../result"
+import type { EngineLocation } from "./engine"
+import type { ConfigExplanation } from "./explain"
+import type { ConfigFiles } from "./files"
+import type { ModelSwaps } from "./model-swaps"
+import type { CheckOptions, PolicyCheck } from "./policy"
+import type { ConfigStatus } from "./status"
 
 export type { ConfigExplanation, ConfigScope, ExplainedLayer, ExplainedValue } from "./explain"
 export type { ConfigFiles } from "./files"
@@ -41,45 +40,4 @@ export type ConfigApi = {
   readonly check: (options?: CheckOptions) => Promise<OmoResult<PolicyCheck>>
   /** The model swaps a session record shows; the calling session's when `session` (a path or id) is omitted. */
   readonly modelSwaps: (options?: { readonly session?: string }) => Promise<OmoResult<ModelSwaps>>
-}
-
-async function guarded<T>(run: () => OmoResult<T>): Promise<OmoResult<T>> {
-  try {
-    return run()
-  } catch (error) {
-    return failure(error)
-  }
-}
-
-export function createConfigApi(options: {
-  readonly cwd: string
-  readonly env: Readonly<Record<string, string | undefined>>
-  readonly ports?: ConfigPorts
-}): ConfigApi {
-  const { env } = options
-  const context: ConfigContext = {
-    cwd: options.cwd,
-    env,
-    files: options.ports?.configFiles ?? NODE_CONFIG_FILES,
-    engineVersion: options.ports?.engineVersion ?? installedEngineVersion,
-    currentSession:
-      options.ports?.currentSession ??
-      (() => env["PI_SESSION_FILE"]?.trim() || env["PI_SESSION_ID"]?.trim() || undefined),
-  }
-  return {
-    status: () => guarded(() => ok(configStatus(context))),
-    explain: (explainOptions) => guarded(() => explainConfig(context, explainOptions.path)),
-    check: (checkOptions) => guarded(() => checkPolicy(context, checkOptions)),
-    modelSwaps: (swapOptions = {}) =>
-      guarded(() => {
-        const file = sessionFileFor(swapOptions.session, context)
-        return file === undefined
-          ? refused(
-              "session_not_found",
-              "no session record was found",
-              "pass { session } as a session file path or id, or run inside a session",
-            )
-          : ok(readModelSwaps(file, context.files))
-      }),
-  }
 }
