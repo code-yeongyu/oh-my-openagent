@@ -1,0 +1,82 @@
+{
+  "count": 1,
+  "results": [
+    {
+      "session": {
+        "platform": "codex",
+        "id": "thread-7",
+        "path": "<ROOT>/home/.codex/sessions/2026/06/02/rollout-2026-06-02T00-00-00-thread-7.jsonl",
+        "cwd": "/tmp/codex",
+        "created_at": "2026-06-02T11:33:20+00:00",
+        "updated_at": "2026-06-02T11:36:40+00:00",
+        "provider": "openai",
+        "model": "gpt-synthetic",
+        "first_user_message": "alpha-edge",
+        "last_user_message": "omega-edge",
+        "usage": {
+          "total_tokens": 9
+        },
+        "parent_id": null,
+        "agent": null,
+        "subagent_count": 0,
+        "detail_hint": "python3 -B scripts/find-agent-sessions.py read thread-7 --platform codex"
+      },
+      "prompts": {
+        "first_user_message": "alpha-edge",
+        "last_user_message": "omega-edge"
+      },
+      "events": [
+        {
+          "type": "session_meta",
+          "payload": {
+            "id": "thread-7",
+            "cwd": "/tmp/codex",
+            "model_provider": "openai",
+            "source": "cli"
+          }
+        },
+        {
+          "type": "response_item",
+          "payload": {
+            "type": "message",
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "alpha-edge"
+              }
+            ]
+          }
+        },
+        {
+          "type": "response_item",
+          "payload": {
+            "type": "message",
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "needle-middle-only"
+              }
+            ]
+          }
+        },
+        {
+          "type": "response_item",
+          "payload": {
+            "type": "message",
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "omega-edge"
+              }
+            ]
+          }
+        }
+      ],
+      "subagents": [],
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read thread-7 --platform codex"
+    }
+  ]
+}
