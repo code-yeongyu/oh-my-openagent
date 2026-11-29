@@ -27,7 +27,7 @@ function setup(env: Record<string, string> = {}, nudge = true, options: ClaimRec
   } as ComponentContext
   createClaimReceiptComponent(env, options).register(pi, ctx)
   let branch: FixtureEntry[] = []
-  const eventCtx = { sessionManager: { getSessionId: () => "s1", getBranch: () => branch } }
+  const eventCtx = { sessionManager: { getSessionId: () => "s1", getBranch: async () => branch } }
   const finish = async (entries: FixtureEntry[], agentEnd: Record<string, unknown> = {}) => {
     branch = entries
     await pi.dispatch(
