@@ -247,7 +247,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Wait for the target to read its queue (threads.wait), then send again.",
   },
   relay_requires_paid_plan: {
-    namespaces: ["threads"],
+    namespaces: ["devices", "threads"],
     next_action: "The account's plan has no relay; upgrade it, then call deviceService.status.",
   },
   scope_denied: {

@@ -2740,6 +2740,106 @@
       ]
     },
     {
+      "id": "devices.enroll/caller-relay-plan-required",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "deviceService",
+          "state": {
+            "status": "plan_required"
+          }
+        }
+      ],
+      "refusal": "relay_requires_paid_plan",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {}
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 1,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "devices.enroll/caller-signed-out",
       "row": "devices.enroll",
       "kind": "refusal",

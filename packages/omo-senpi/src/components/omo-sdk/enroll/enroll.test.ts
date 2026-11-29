@@ -364,6 +364,24 @@ describe("enrollDevice", () => {
     expect(w.sleepsOf(5000)).toEqual([])
   })
 
+  test.each([
+    ["plan_required", "relay_requires_paid_plan"],
+    ["signed_out", "signed_out"],
+    ["keychain_locked", "credential_store_locked"],
+    ["update_required", "device_service_unavailable"],
+  ])(
+    "#given the caller's own device service reports %s #when read back #then %s at once, with no wait",
+    async (state, code) => {
+      const w = world(
+        { preflight: preflightLinux, sign_in_check: ready, account_show: signedOut, sign_in: signedIn() },
+        { machines: async () => ({ stopped: state }) },
+      )
+      const outcome = await enrollDevice(request(w), w.ports)
+      expect(outcome).toMatchObject({ kind: "refused", step: "read_back", code, details: { state } })
+      expect(w.sleepsOf(5000)).toEqual([])
+    },
+  )
+
   test("#given the target refuses with a code named like an object member #when signed in #then internal_error", async () => {
     const refused: SignInScript = [
       [json({ event: "code", ...code }), json({ event: "refused", code: "constructor", message: "x" })],

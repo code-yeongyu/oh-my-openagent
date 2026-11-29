@@ -182,7 +182,8 @@
           "devices.enroll/invite-refused",
           "devices.enroll/target-omo-outdated",
           "devices.enroll/issuer-mismatch",
-          "devices.enroll/invite-refused-in-agent-session"
+          "devices.enroll/invite-refused-in-agent-session",
+          "devices.enroll/caller-relay-plan-required"
         ]
       },
       "modules": []

@@ -26,6 +26,8 @@ export type EnrollClock = {
 }
 
 export type MachineSighting = { readonly id: string; readonly state: "online" | "offline" }
+/** The caller's device service's view: its sightings, "unavailable" when not running, or a stopped state it reports. */
+export type MachineSightings = readonly MachineSighting[] | "unavailable" | { readonly stopped: string }
 
 export type EnrollPorts = {
   /** The account service origin this device signs in to; the target signs in to the same one. */
@@ -34,7 +36,7 @@ export type EnrollPorts = {
   readonly liveDeviceIds: () => Promise<readonly string[]>
   readonly isDeviceRevoked: (id: string) => Promise<boolean>
   /** This device's own device service's view of the account's machines; "unavailable" when that service is not running. */
-  readonly machines: () => Promise<readonly MachineSighting[] | "unavailable">
+  readonly machines: () => Promise<MachineSightings>
   /**
    * Mints a device invite for exactly the key the target reported, signed with this device's registered key (#14368).
    * The invite it answers goes to the target's redeem and nowhere else.
@@ -46,6 +48,39 @@ export type EnrollPorts = {
 // The read-back's deadline only: the device service's first install on a new machine can take minutes
 // (omo-native/remote-bootstrap.ts), so a shorter wait would report a machine that is about to come online as failed.
 export const READ_BACK_DEADLINE_MS = 300_000
+
+// A stopped state of the caller's own device service in enroll's codes: read_back refuses at once instead of waiting out
+// its deadline, because that service cannot see the new machine come online until the person acts on it.
+function stoppedRefusal(state: string, deviceId: string): StepRefusal {
+  const details = { deviceId, state }
+  if (state === "plan_required")
+    return new StepRefusal(
+      "relay_requires_paid_plan",
+      "this account's plan has no relay, so this device cannot see the new machine come online",
+      "upgrade the account's plan, then check the new device with devices.list",
+      details,
+    )
+  if (state === "signed_out" || state === "sign_in_required")
+    return new StepRefusal(
+      "signed_out",
+      "this device's device service is not signed in",
+      "sign this device in to OmO, then enroll again",
+      details,
+    )
+  if (state === "keychain_locked")
+    return new StepRefusal(
+      "credential_store_locked",
+      "this device's device service cannot read its keychain",
+      "unlock this device's keychain, then enroll again",
+      details,
+    )
+  return new StepRefusal(
+    "device_service_unavailable",
+    "this device's device service is not running its connection",
+    "check this device's device service (deviceService.status), then enroll again",
+    details,
+  )
+}
 const READ_BACK_INTERVAL_MS = 5_000
 const INSTALL_TIMEOUT_SECONDS = 900
 
@@ -224,6 +259,7 @@ export async function enrollDevice(request: EnrollRequest, ports: EnrollPorts): 
           "start this device's device service, then enroll again",
           { deviceId: device.id, listed: ids.includes(device.id) },
         )
+      if ("stopped" in machines) throw stoppedRefusal(machines.stopped, device.id)
       const machine = machines.find((row) => row.id === device.id)
       seen = { listed: ids.includes(device.id), machine: machine?.state ?? "absent" }
       if (seen.listed && seen.machine === "online") break
