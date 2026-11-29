@@ -164,14 +164,27 @@ describe("sync.enable", () => {
     expect([r.calls.contexts, r.calls.enabling]).toEqual([0, 0])
   })
 
+  // The phrase line admits a script only where 5.2 admits the terminal (the LEAD's ruling on #15643).
+  test("#given a script root on an admitted terminal #when enable runs #then the 5.2 check passes and the person confirms before the ceremony", async () => {
+    const r = await enableWith({ principal: { kind: "script", uid: 501 } })
+    expect(r.answer).toEqual({ kind: "ok", value: { enabled: true, history: "unchanged" } })
+    expect([r.calls.confirms.length, r.calls.enabling]).toEqual([1, 1])
+  })
+
+  test("#given a script root with no admitted terminal #when enable runs #then it is refused before confirm, the context or any join", async () => {
+    const r = await enableWith({ principal: { kind: "script", uid: 501 }, terminal: { ...virtualConsoleWorld(), terminal: null } })
+    expect(r.answer).toMatchObject({ kind: "error", error: { code: "sender_not_allowed", details: { step: 1, reason: "no_controlling_terminal" } } })
+    expect([r.calls.contexts, r.calls.confirms.length, r.calls.enabling, r.calls.codes.length]).toEqual([0, 0, 0, 0])
+  })
+
   for (const principal of [
     { kind: "session", session_id: "s-1" },
     { kind: "connector", binding: "b-1" },
     { kind: "service" },
   ] as const)
-    test(`#given a ${principal.kind} root #when enable runs #then the boundary refuses it before anything is read`, async () => {
+    test(`#given a ${principal.kind} root #when enable runs #then it is refused before confirm, the context or any join, with no service call or store write`, async () => {
       const r = await enableWith({ principal })
       expect(r.answer).toMatchObject({ kind: "error", error: { code: "sender_not_allowed" } })
-      expect([r.calls.contexts, r.calls.enabling]).toEqual([0, 0])
+      expect([r.calls.contexts, r.calls.confirms.length, r.calls.enabling, r.calls.codes.length]).toEqual([0, 0, 0, 0])
     })
 })
