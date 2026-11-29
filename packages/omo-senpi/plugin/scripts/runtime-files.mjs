@@ -36,11 +36,11 @@ export const SDK_RUNTIME_FILES = [
     // thread_close's role and successor; omo-sdk/contract/codes.ts 188; gateway/result.ts 148; remote/receipt.ts 21;
     // errors.ts 17). Cold import (bun, one core, min of 15): 104.8 ms against the base's 104.5 ms. omo#15576 asks whether
     // the relay transport's static reach belongs here at all.
-    // 796,589 with the holder's retirement (#15268, #15519) on top: +879 B, all the relay transport's cross-device path,
+    // 797,622 with the holder's retirement (#15268, #15519) on top of #15216's 796,743: +879 B, all the relay transport's cross-device path,
     // under the same ruling (a): per input, before the final minify pass (+1,272 B), remote/relay-transport.ts 635 (a send
     // whose host no longer holds the session asks its holder), retired-failure.ts 242 (engineRetirementOf, the engine's
     // record as a retirement), remote/find-session.ts 212 (holderLookup), remote/reopen-parked.ts 183. The holder port and
-    // the close body load with the thread client sidecar. Cold import (min of 15, one core): 96.7 ms.
+    // the close body load with the thread client sidecar. Cold import (min of 15, one core): 95.1 ms on P1c 890b7e61a8.
     ceiling: 797_622,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
