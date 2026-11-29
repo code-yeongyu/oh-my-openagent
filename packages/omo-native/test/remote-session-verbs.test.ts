@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { startFakeOwner } from "../../device-service-core/test/local-api/conformance/fake-owner.ts"
 import { defaultWorld, type World } from "../../device-service-core/test/local-api/conformance/world.ts"
 import { connectDeviceService } from "../../device-service-core/src/index.ts"
-import { type RemoteClient, remoteClientForPerson } from "../../omo-senpi/src/components/remote/index"
+import { createRelayTransport, type RemoteClient, remoteClientForPerson } from "../../omo-senpi/src/components/remote/index"
 import { REMOTE_EXIT } from "../remote-exit"
 import { owners, privateDir, run, SIGNED_IN, testBootstrap, useRemoteCliCleanup } from "./remote-cli-harness"
 import { commandTargets, liveKey, PEER, personWorld } from "./remote-person-world"
@@ -124,6 +124,7 @@ describe("omo remote close and send stdin (#13905)", () => {
         version: "5.1.52",
         stateDir: owner.stateDir,
         connect: () => connectDeviceService({ version: "5.1.52", stateDir: owner.stateDir }),
+        relayTransport: createRelayTransport,
       })
       // The same client object: the remote module lends its connection keyed on it, so the members are replaced in place.
       Object.assign(real.sessions, overrides({ ...real.sessions }))

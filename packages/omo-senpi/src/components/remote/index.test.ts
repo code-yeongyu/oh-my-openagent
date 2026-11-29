@@ -7,6 +7,7 @@ import * as remote from "./index"
 // omo-native/test/remote-cli-imports.test.ts), so the one device resolver its session verbs use is public here.
 // resolveTypedAddress is seam 4 (#14305): the same rule for the one thread-address resolver. personSurface and
 // relayUnavailable are seam 5 (#13414 4c-2): the person client's surface that resolver reads, and the relay check.
+// createRelayTransport is the relay transport a client that sends injects (RemoteClientDeps.relayTransport).
 
 describe("remote module barrel", () => {
   test("#given the barrel #when its runtime exports are listed #then they are exactly the public values", () => {
@@ -18,6 +19,7 @@ describe("remote module barrel", () => {
       "canonicalizeThreadHandle",
       "classifyAccountShow",
       "connectLocalService",
+      "createRelayTransport",
       "describeThread",
       "deviceServiceEndpointPath",
       "deviceServiceStateDir",

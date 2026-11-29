@@ -6,7 +6,7 @@ import type { JsonObject } from "../../device-service-core/src/local-api/protoco
 import { startFakeOwner } from "../../device-service-core/test/local-api/conformance/fake-owner.ts"
 import type { World } from "../../device-service-core/test/local-api/conformance/world.ts"
 import { pushRecords } from "../../omo-senpi/src/components/remote/attach.test-support"
-import { type RemoteClient, remoteClientForPerson } from "../../omo-senpi/src/components/remote/index"
+import { createRelayTransport, type RemoteClient, remoteClientForPerson } from "../../omo-senpi/src/components/remote/index"
 import { REMOTE_EXIT } from "../remote-exit"
 import { owners, privateDir, run, SIGNED_IN, testBootstrap, useRemoteCliCleanup } from "./remote-cli-harness"
 import { liveKey, PEER, personWorld } from "./remote-person-world"
@@ -197,7 +197,12 @@ async function send(script: Script) {
   }
   let afterReply: Promise<void> = Promise.resolve()
   const client = (): RemoteClient => {
-    const real = remoteClientForPerson({ version: "5.1.52", stateDir: owner.stateDir, connect })
+    const real = remoteClientForPerson({
+      version: "5.1.52",
+      stateDir: owner.stateDir,
+      connect,
+      relayTransport: createRelayTransport,
+    })
     const original = { ...real.sessions }
     // The same client object: the remote module lends its connection keyed on it, so the member is replaced in place.
     Object.assign(real.sessions, {

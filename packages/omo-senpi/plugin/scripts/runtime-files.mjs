@@ -23,11 +23,11 @@ export const SDK_RUNTIME_FILES = [
     // controls (handOver, setMetadata) on the root's one core path; ruling (a).
     // 794,278 at the merge of dev fa4727c923 (P1b and car 2 merged; dev's single-file pin 918,528): +4 B dev-brought. The
     // split keeps the root 124,250 B under dev's pin for its cold import (omo#15190); thread code stays in threads.js.
-    // 765,970 with #14937 on P1c 92b40cde44, measured: -28,308 B. The remote client's session send (remote/sessions.ts)
-    // takes the relay transport from thread/remote/lazy-ops.ts, so relay-transport.ts, find-session.ts, reopen-parked.ts,
-    // receipt.ts and the gateway envelope helpers load from the thread client sidecar on the first delivery; the root reaches
-    // that client for devices.* only. #14937's own send code (thread/sdk-send.ts) is in threads.js.
-    ceiling: 765_970,
+    // 766,053 with #14937 on P1c 92b40cde44, measured: -28,225 B. The remote client takes its relay transport as a dep
+    // (RemoteClientDeps.relayTransport) that every client that sends injects; the root's devices.* client injects none, so
+    // relay-transport.ts with #14937's holder lookup (find-session.ts, reopen-parked.ts), receipt.ts and the gateway
+    // envelope helpers leave the root. #14937's own send code (thread/sdk-send.ts) is in threads.js.
+    ceiling: 766_053,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },

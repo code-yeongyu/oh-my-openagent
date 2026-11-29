@@ -318,6 +318,16 @@ describe("sessions.send and sessions.read", () => {
     )
   })
 
+  test("#given a client built without the relay transport #when a person sends to another device #then it answers unsupported{relay_transport} and sends no prompt", async () => {
+    const { owner, sent } = await onWorld()
+    const client = clientOn(owner.stateDir, fakeClock(), undefined, { relayTransport: undefined })
+    expect(failureOf(await client.sessions.send(LIVE, { text: "hello" }))).toMatchObject({
+      code: "unsupported",
+      details: { feature: "relay_transport", device: PEER },
+    })
+    expect(sent("prompt")).toEqual([])
+  })
+
   test("#given a steer whose state read ends uncertain #when the same key is retried #then it reads the device again instead of replaying the failure, and sends no prompt (#12925)", async () => {
     const base = world()
     const owner = await startOwner({
