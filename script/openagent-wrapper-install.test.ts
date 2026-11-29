@@ -71,7 +71,7 @@ describe.each(["hoisted", "nested"] as const)("oh-my-openagent wrapper installed
         distribution: "oh-my-openagent",
         // Node resolves the payload through real paths, so on macOS (tmpdir under the /var -> /private/var symlink)
         // the root it reports is the resolved one (#15469).
-        packageRoot: `${realpathSync(payloadRoot)}/`,
+        packageRoot: realpathSync(payloadRoot),
         args: ["--version"],
       })
     },
