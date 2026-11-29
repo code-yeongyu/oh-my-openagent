@@ -4,17 +4,30 @@ import {
   type PairingHttp,
   type PendingApproval,
 } from "../../../packages/memory-core/src/sync/account/index.ts"
+import { mkdirSync, writeFileSync } from "node:fs"
+import { join, relative } from "node:path"
+
 import type { SyncPinFiles } from "../../../packages/memory-core/src/sync/account/device-switch.ts"
+import {
+  decideOwnership,
+  listUndecided,
+  readUndecided,
+  UNDECIDED_FILE,
+  DECISION_FILE,
+} from "../../../packages/memory-core/src/sync/engine/ownership-decision.ts"
 import { createInMemoryDeviceKeyring } from "../../../packages/memory-core/src/sync/keyring-port"
 import type { LiveDevice } from "../../../packages/omo-opencode/src/cli/service-auth/devices"
 import { SignInError } from "../../../packages/omo-opencode/src/cli/service-auth/protocol"
-import type { SyncCorePorts } from "../../../packages/omo-native/sdk-sync-core"
+import type { OwnershipPort, SyncCorePorts } from "../../../packages/omo-native/sdk-sync-core"
 import type { Recorder } from "./recorder"
 
 // The launcher-side sync core's ports over one recorder. The signed-in context reads the credential store once (a
 // `null` stimulus is a device that is not signed in); the pairing reads and switches are the account session's
 // `sync.status` and `sync.disable`; the account's devices are `devices.list`; the pin files under the memory root are
-// fs reads and writes named by the account's pin key; the engine read is the host's `status`.
+// fs reads and writes named by the account's pin key; the engine read is the host's `status`. The ownership notices are
+// the `fs` given's `notices` ({ <identity>: { account?, files } }), written into a real memory root under the scenario's
+// home, read and decided by memory-core's own listUndecided and decideOwnership; the trace is the listing of the
+// identities, the read of the named notice, and the decision written when one was recorded.
 
 const ACCOUNT = "acct-1"
 const DEVICE = { id: "dev-1", name: "laptop" } as const
@@ -65,7 +78,42 @@ function pairing(recorder: Recorder): PairingHttp {
   }
 }
 
-export function syncPorts(recorder: Recorder): SyncCorePorts {
+function ownership(recorder: Recorder, memoryRoot: string): OwnershipPort {
+  const named = (path: string) => `<memory-root>/${relative(memoryRoot, path)}`
+  let seeded = false
+  const seed = () => {
+    if (seeded) return
+    seeded = true
+    const notices = (recorder.given("fs")["notices"] ?? {}) as Record<string, { account?: string; files: number }>
+    for (const [id, notice] of Object.entries(notices)) {
+      const gitDir = join(memoryRoot, "agents", id, "repo", ".git")
+      mkdirSync(gitDir, { recursive: true })
+      writeFileSync(join(gitDir, UNDECIDED_FILE), JSON.stringify({ account: notice.account ?? ACCOUNT, files: notice.files, at: 1 }))
+    }
+  }
+  return {
+    waiting: async (account) => {
+      seed()
+      recorder.record("fs", "list", { path: named(join(memoryRoot, "agents")) })
+      return listUndecided(memoryRoot, account)
+    },
+    waitingAt: async (repo, account) => {
+      seed()
+      recorder.record("fs", "read", { path: named(join(repo, ".git", UNDECIDED_FILE)) })
+      const notice = await readUndecided(join(repo, ".git"))
+      return notice?.account === account ? { repo, notice } : null
+    },
+    decide: async (repo, account, choice, files) => {
+      seed()
+      recorder.record("fs", "read", { path: named(join(repo, ".git", UNDECIDED_FILE)) })
+      const result = await decideOwnership(join(repo, ".git"), account, choice, files)
+      if (result.kind === "recorded") recorder.record("fs", "write", { path: named(join(repo, ".git", DECISION_FILE)) })
+      return result
+    },
+  }
+}
+
+export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
   return {
     context: async () => {
       const { result } = recorder.record("credentialStore", "read")
@@ -89,5 +137,8 @@ export function syncPorts(recorder: Recorder): SyncCorePorts {
       recorder.record("host", "status")
       return { kind: "no_engine" }
     },
+    ownership: ownership(recorder, join(home, ".omo", "memory")),
+    env: (recorder.given("process")["env"] ?? {}) as Record<string, string>,
+    cwd: home,
   }
 }

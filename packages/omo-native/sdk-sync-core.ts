@@ -5,18 +5,52 @@ import { OMO_CODE_REGISTRY } from "../omo-senpi/src/components/omo-sdk/contract/
 import type { OmoFailure } from "../omo-senpi/src/components/omo-sdk/contract/failure.ts"
 import type { CallOptions } from "../omo-senpi/src/components/omo-sdk/contract/root.ts"
 import { ApiRefusal, RequestFailure, SignInError } from "../omo-opencode/src/cli/service-auth/protocol"
+import { join, resolve } from "node:path"
+
+import { resolveMemoryRoot } from "../memory-core/src/identity/layout.ts"
+import {
+  type DecideResult,
+  decideOwnership,
+  listUndecided,
+  type OwnershipChoice,
+  readUndecided,
+  type Undecided,
+} from "../memory-core/src/sync/engine/ownership-decision.ts"
 import { type SyncContext, signedInSyncContext } from "./sync-context"
+import { agentMarkerSet } from "./sync-phrase-tty"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
 
 // The sync namespace of the omo SDK root (first-party design 6.6, slice A2b): one body per call, which `omo sync`
 // renders. Every failure message is this core's, the sign-in's or the account service's own product text; a lower
 // layer's exception text never reaches the answer (design 4.5).
 
+/** The memory repositories that wait for an account's choice, and the record of one (memory-core ownership-decision.ts). */
+export interface OwnershipPort {
+  readonly waiting: (account: string) => Promise<readonly Undecided[]>
+  /** The named repository when its engine waits for `account`'s choice, else null. */
+  readonly waitingAt: (repo: string, account: string) => Promise<Undecided | null>
+  readonly decide: (repo: string, account: string, choice: OwnershipChoice, files: number) => Promise<DecideResult>
+}
+
 export interface SyncCorePorts {
   /** This device's signed-in sync context; throws the sign-in's typed error when it cannot be built. */
   readonly context: () => Promise<SyncContext>
   readonly engineStatus: () => Promise<EngineSyncRead>
+  readonly ownership: OwnershipPort
+  /** The root's environment, read for the agent-session markers before a "use" reads anything. */
+  readonly env: Readonly<Record<string, string | undefined>>
+  /** The root's working directory, against which a relative repo resolves. */
+  readonly cwd: string
 }
+
+export const deviceOwnership = (memoryRoot: string): OwnershipPort => ({
+  waiting: (account) => listUndecided(memoryRoot, account),
+  waitingAt: async (repo, account) => {
+    const notice = await readUndecided(join(repo, ".git"))
+    return notice?.account === account ? { repo, notice } : null
+  },
+  decide: (repo, account, choice, files) => decideOwnership(join(repo, ".git"), account, choice, files),
+})
 
 // sync.status (#14435): a read-only report of this device's memory sync. It reads the signed-in context, the local pin and
 // switch, the account's devices and pending joins, and whether an engine runs. It writes no sync state (the shared
@@ -157,7 +191,65 @@ async function answered<T>(
   ])
 }
 
-export type SyncCore = Required<Pick<NamespaceCore<"sync">, "status" | "disable">>
+const candidatesOf = (waiting: readonly Undecided[]) =>
+  waiting.map(({ repo, notice }) => ({ repo, files: notice.files }))
+
+/** The one repository a choice is for: the named one, else the only one waiting for the account. */
+async function target(
+  ports: SyncCorePorts,
+  account: string,
+  repo: string | undefined,
+): Promise<{ readonly repo: string } | OmoFailure> {
+  if (repo !== undefined) return { repo: resolve(ports.cwd, repo) }
+  const waiting = await ports.ownership.waiting(account)
+  const [only, ...more] = waiting
+  if (only === undefined) return fail("not_found", "No memory on this device is waiting for this choice.")
+  if (more.length > 0)
+    return fail("ambiguous_target", "More than one memory is waiting for this choice; name one with repo.", {
+      candidates: candidatesOf(waiting),
+    })
+  return { repo: only.repo }
+}
+
+function recorded(result: DecideResult, choice: OwnershipChoice, repo: string): Answer<{ readonly recorded: OwnershipChoice; readonly repo: string }> {
+  switch (result.kind) {
+    case "recorded":
+      return ok({ recorded: choice, repo })
+    case "not_undecided":
+      return fail("not_found", "This memory is not waiting for this choice. Nothing was recorded.")
+    case "other_account":
+      return fail("account_mismatch", "This memory is waiting for another account, not the one signed in. Nothing was recorded.", {
+        account: result.account,
+      })
+    case "changed":
+      return fail("count_changed", `The memory changed since it was counted (now ${result.files} files). Nothing was recorded.`, {
+        files: result.files,
+      })
+  }
+}
+
+async function decided(
+  ports: SyncCorePorts,
+  signal: AbortSignal | undefined,
+  repo: string | undefined,
+  choice: OwnershipChoice,
+  files: number,
+): Promise<Answer<{ readonly recorded: OwnershipChoice; readonly repo: string }>> {
+  const context = await answered(signal, async () => ok(await ports.context()))
+  if (context.kind === "error") return context
+  if (signal?.aborted === true) return stopped(signal)
+  try {
+    const chosen = await target(ports, context.value.account, repo)
+    if ("kind" in chosen) return chosen
+    return recorded(await ports.ownership.decide(chosen.repo, context.value.account, choice, files), choice, chosen.repo)
+  } catch (error) {
+    return failure(error, undefined)
+  }
+}
+
+export type SyncCore = Required<
+  Pick<NamespaceCore<"sync">, "status" | "disable" | "ownership.list" | "ownership.setAside" | "ownership.use">
+>
 
 export function createSyncCore(ports: SyncCorePorts): SyncCore {
   return {
@@ -187,6 +279,26 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
         return failure(error, undefined)
       }
     },
+    "ownership.list": (input, options) => {
+      const repo = input?.repo
+      const signal = waitSignal(options)
+      return answered(signal, async () => {
+        const { account } = await ports.context()
+        if (repo === undefined) return ok({ waiting: candidatesOf(await ports.ownership.waiting(account)) })
+        const named = await ports.ownership.waitingAt(resolve(ports.cwd, repo), account)
+        return ok({ waiting: named === null ? [] : candidatesOf([named]) })
+      })
+    },
+    "ownership.setAside": (input, options) => decided(ports, waitSignal(options), input?.repo, "set_aside", 0),
+    "ownership.use": async ({ repo, files }, options) => {
+      // Using this memory uploads it across an account boundary: only a person chooses it, so an agent session is refused
+      // before anything is read (security design 4.2, the person-only line of sync.ownership.use).
+      if (agentMarkerSet(ports.env))
+        return fail("sender_not_allowed", "Using this memory with your account uploads it there, so only you can choose it.", {
+          reason: "agent_session",
+        })
+      return decided(ports, waitSignal(options), repo, "use", files)
+    },
   }
 }
 
@@ -194,4 +306,7 @@ export const deviceSyncCore = (root: CoreContext): SyncCore =>
   createSyncCore({
     context: () => signedInSyncContext({ env: { ...root.env }, cwd: root.cwd }),
     engineStatus: () => readEngineSyncStatus(root.env),
+    ownership: deviceOwnership(resolveMemoryRoot({ ...root.env }, root.cwd)),
+    env: root.env,
+    cwd: root.cwd,
   })
