@@ -15,10 +15,17 @@ import { threadsServing } from "./thread-assembly"
  */
 export type OmoSdkAssembly = { readonly cores?: CoreLoaders } & RuntimeFileLoaders
 
-/** Launcher-side cores are the shipping entry's to set; a caller's own value is not taken by any public entry. */
-export function refuseCallerCores(options: object): void {
+/**
+ * What a public entry never takes from its caller (security design 3, 4.2): the launcher-side cores, the ports a call reads
+ * its session and stores through, and the principal, which a public root always takes as its default. A root with other
+ * ports or another principal is built only through `assembleOmoSdk`, which no public entry exposes.
+ */
+export function refuseCallerOptions(options: object): void {
   if (Object.hasOwn(options, "cores"))
     throw new TypeError("createOmoSdk: cores is set by the entry that ships the launcher library, not by a caller")
+  if (Object.hasOwn(options, "ports")) throw new TypeError("createOmoSdk: ports are this package's own, not a caller's")
+  if (Object.hasOwn(options, "principal"))
+    throw new TypeError("createOmoSdk: the principal is the root's default, not a caller's")
 }
 
 // Architecture, not a guard (security design 2.4): a loader adds a namespace whose core this package cannot import, and a

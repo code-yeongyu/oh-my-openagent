@@ -45,7 +45,9 @@ export const SDK_RUNTIME_FILES = [
     // 636,011 at omo train 2026-11-29 train 13, measured at the train head: #15609 (devices.list reaches only device
     // listing, not the remote send path; Fixes #15576) takes the remote send path out of the root (-162,875 B incl. the
     // #15242 STATIC_SINCE_TRAIN_14 exception bytes); #15170 adds 0 B to the root; ratcheted down to the measurement.
-    ceiling: 636_011,
+    // 636,234: the public entries refuse a caller's ports and principal as they refused its cores (+223 B, measured at
+    // dev 2aefcca037), submitted to the r3 LEAD as a security fix.
+    ceiling: 636_234,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
