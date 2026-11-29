@@ -10,6 +10,7 @@ const ROWS = [
   "sync.ownership.setAside",
   "sync.ownership.use",
   "sync.recover",
+  "sync.enable",
 ]
 
 const withSyncCore: SetupOptions = {

@@ -506,12 +506,6 @@
       "issue": "new"
     },
     {
-      "id": "sync.enable",
-      "gap": "no SDK call",
-      "slice": "A2b",
-      "issue": "new"
-    },
-    {
       "id": "sync.retirePin",
       "gap": "no SDK call",
       "slice": "A2b",

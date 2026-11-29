@@ -34,6 +34,8 @@ type Fault =
   | "recovery"
   | "switch-server"
   | "switch-error"
+  | "enabling"
+  | "join-refused"
   | "held-refusal"
 const FAULTS: readonly Fault[] = [
   "none",
@@ -48,6 +50,8 @@ const FAULTS: readonly Fault[] = [
   "recovery",
   "switch-server",
   "switch-error",
+  "enabling",
+  "join-refused",
   "held-refusal",
 ]
 const PRINCIPALS: readonly OmoPrincipal[] = [
@@ -159,6 +163,12 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
           },
           terminal: async () => (fault === "terminal" ? thrown() : ({ admitted: true } as Admitted)),
           cwd: "/work",
+          enabling: async () => {
+            if (fault === "enabling") thrown()
+            // A join refusal whose engine reason carries the canary.
+            if (fault === "join-refused") return { stage: "join", outcome: { kind: "refused", reason: CANARY } }
+            return { stage: "notice_declined" }
+          },
           recovery: async () => {
             if (fault === "recovery") thrown()
             // A recovery whose sync switches failed: the server's refusal code, then a plain error, carry the canary.
@@ -191,6 +201,8 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
           await root.sync.ownership.list({ repo: "/memory/agents/a/repo" }),
           await root.sync.ownership.setAside({}),
           await root.sync.ownership.use({ files: 2 }),
+          await root.sync.enable({ confirm: async () => true, onCode: async () => undefined }),
+          await root.sync.enable({ confirm: async () => false, onCode: async () => undefined }),
         ]
         const surfaces = [...answers, ...written, ...(await filesUnder(context.pinDir))]
         expect(surfaces.filter((surface) => JSON.stringify(surface).includes(CANARY))).toEqual([])

@@ -85,7 +85,7 @@ export const CUSTODY_FIELDS: Readonly<Record<string, readonly string[]>> = {
   "account.signIn": ["api", ...DEVICE, "replaced_device", "device_service"],
   "account.keys.init": KEYRING,
   "account.keys.status": KEYRING,
-  "sync.enable": ["enabled"],
+  "sync.enable": ["enabled", "history", "check_reason"],
   "sync.recover": ["recovered", "sync", "writable", "sync_reason"],
   "engine.auth.check": [
     "status",

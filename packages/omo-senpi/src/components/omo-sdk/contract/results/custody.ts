@@ -63,7 +63,23 @@ const SignedIn = Type.Object(
 
 const Keyring = Type.Object({ device_id: Text, signing_public_key: Text, sealing_public_key: Text }, closed)
 
-const SyncEnabled = Type.Object({ enabled: Type.Literal(true) }, closed)
+const SyncEnabled = Type.Object(
+  {
+    enabled: Type.Literal(true),
+    // "unchanged": the history this device joined is the one it held, or it held none; "created": it started a new
+    // history while it held another (#12280); "changed": the history it joined differs from the one it held;
+    // "unchecked": sync is on, but whether the history changed could not be read (#12382).
+    history: Type.Union([
+      Type.Literal("unchanged"),
+      Type.Literal("created"),
+      Type.Literal("changed"),
+      Type.Literal("unchecked"),
+    ]),
+    // Present only when history is "unchecked": why, as a closed class, never an error's text.
+    check_reason: Type.Optional(Type.Union([Type.Literal("permission_denied"), Type.Literal("read_failed")])),
+  },
+  closed,
+)
 const SyncRecovered = Type.Object(
   {
     recovered: Type.Literal(true),

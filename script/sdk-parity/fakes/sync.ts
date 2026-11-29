@@ -19,6 +19,7 @@ import { createInMemoryDeviceKeyring } from "../../../packages/memory-core/src/s
 import type { LiveDevice } from "../../../packages/omo-opencode/src/cli/service-auth/devices"
 import { SignInError } from "../../../packages/omo-opencode/src/cli/service-auth/protocol"
 import { memoryRepoAt, type OwnershipPort, type SyncCorePorts } from "../../../packages/omo-native/sdk-sync-core"
+import type { EnableRun } from "../../../packages/omo-native/sdk-sync-enable"
 import type { RecoveryResult } from "../../../packages/omo-native/sdk-sync-recover"
 import type { Admitted, Refused } from "../../../packages/omo-senpi/src/components/omo-sdk/terminal-check/check"
 import type { Recorder } from "./recorder"
@@ -182,6 +183,12 @@ export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
     },
     // The recovery engine is memory-core's (#14464, with its own world tests): a scenario states its outcome through the
     // result of session/sync.recover; the default is a full recovery with sync on.
+    // The enable ceremony is memory-core's (with its own world tests): a scenario states the ceremony's result through
+    // the result of session/sync.enable; the default pins this device.
+    enabling: async () => {
+      const { result } = recorder.record("session", "sync.enable")
+      return (result ?? { stage: "joined", via: "genesis", notice: {} }) as EnableRun
+    },
     recovery: async () => {
       const { result } = recorder.record("session", "sync.recover")
       return { outcome: (result ?? { ok: true, state: "recovered", sync: "on" }) as RecoveryResult["outcome"] }
