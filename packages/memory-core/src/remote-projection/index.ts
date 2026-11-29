@@ -9,5 +9,5 @@ export {
   type Removed,
   type RemoveOptions,
 } from "./project"
-export { DEFAULT_MEMORY_SCOPE, PERSONAL_RECORD_PATHS, type MemoryScope } from "./scope"
+export { DEFAULT_MEMORY_SCOPE, type MemoryScope } from "./scope"
 export type { ProjectionRefusalCode, ProjectionRefused, ProjectionTarget } from "./target"

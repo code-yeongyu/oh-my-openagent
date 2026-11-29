@@ -10,7 +10,7 @@ export interface MemoryScope {
 export const DEFAULT_MEMORY_SCOPE: MemoryScope = { name: "work", paths: ["system/"] }
 
 /** Records about people. A prefix entry never reaches them; only an entry that names one does. */
-export const PERSONAL_RECORD_PATHS: readonly string[] = ["people/", "system/human.md"]
+const PERSONAL_RECORD_PATHS: readonly string[] = ["people/", "system/human.md"]
 
 const SCOPE_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/
 const SEGMENT = /^[A-Za-z0-9._@+-][A-Za-z0-9._@+ -]*$/
@@ -35,7 +35,7 @@ function entryMatches(entry: string, path: string): boolean {
   return entry.endsWith("/") ? path.startsWith(entry) : path === entry
 }
 
-export function isPersonalRecord(path: string): boolean {
+function isPersonalRecord(path: string): boolean {
   return PERSONAL_RECORD_PATHS.some((personal) => entryMatches(personal, path))
 }
 

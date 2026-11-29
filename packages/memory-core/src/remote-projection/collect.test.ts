@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it } from "bun:test"
 
-import { collect } from "./collect"
+import { collect, project } from "./index"
 import { FakeTarget } from "./fake-target.test-support"
 import { createHubHarness, note } from "./hub.test-support"
-import { project } from "./project"
 
 const { hub, commit, cleanup } = createHubHarness()
 afterEach(cleanup)

@@ -5,13 +5,13 @@ import { dirname, join } from "node:path"
 import { GitMemoryRepo } from "../git"
 import type { ProjectionHub } from "./project"
 
-export const author = { agentId: "hub-agent", authorName: "Hub Agent", authorEmail: "hub@example.test" }
+const author = { agentId: "hub-agent", authorName: "Hub Agent", authorEmail: "hub@example.test" }
 
 export const note = (description: string, body: string): string => `---\ndescription: ${description}\n---\n${body}\n`
 
 export const SECRET_BODY = "people-card-body-that-must-never-leave-the-hub"
 
-export const SEED: Readonly<Record<string, string>> = {
+const SEED: Readonly<Record<string, string>> = {
   "system/persona.md": note("Persona", "I am the hub agent."),
   "system/project/conventions.md": note("Conventions", "Use merge commits."),
   "system/human.md": note("Human", SECRET_BODY),

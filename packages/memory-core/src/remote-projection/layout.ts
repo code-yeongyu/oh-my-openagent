@@ -8,7 +8,7 @@ import { ProjectionRefusal, readIfPresent, run, type ProjectionTarget } from "./
 
 export const MANIFEST_FILE = "projection.json"
 export const BASE_DIR = "base"
-export const OUTBOX_DIR = "outbox"
+const OUTBOX_DIR = "outbox"
 export const OUTBOX_KEEP = ".keep"
 export const README_FILE = "README.md"
 

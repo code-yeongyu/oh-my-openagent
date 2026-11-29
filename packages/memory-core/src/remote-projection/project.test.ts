@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test"
 
 import { FakeTarget } from "./fake-target.test-support"
 import { createHubHarness, SECRET_BODY } from "./hub.test-support"
-import { project, remove } from "./project"
+import { DEFAULT_MEMORY_SCOPE, project, remove } from "./index"
 
 const { hub, commit, cleanup } = createHubHarness()
 afterEach(cleanup)
@@ -14,7 +14,7 @@ describe("project", () => {
     const target = new FakeTarget()
     const result = await project(target, { hub: await hub() })
 
-    expect(result).toMatchObject({ kind: "projected", changed: true })
+    expect(result).toMatchObject({ kind: "projected", changed: true, state: { scope: DEFAULT_MEMORY_SCOPE } })
     expect(target.pathsUnder(ROOT)).toEqual([
       `${ROOT}/README.md`,
       `${ROOT}/base/system/persona.md`,
