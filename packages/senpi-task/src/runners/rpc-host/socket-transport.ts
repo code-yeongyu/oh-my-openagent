@@ -6,8 +6,8 @@ const WINDOWS_PIPE_PREFIX = "\\\\.\\pipe\\senpi-rpc-"
 const WINDOWS_SECRET_BYTES = 32
 
 /**
- * Where a host endpoint is dialed: the socket path itself on POSIX; on Windows the named pipe derived from the endpoint
- * and its secret file, plus the secret the client writes first. Undefined when no usable secret file is there.
+ * How a client reaches an engine endpoint: the socket path itself, or on win32 the pipe named from `<endpoint>.secret`.
+ * Undefined when that record is missing or cannot be read whole.
  */
 export async function resolveRpcSocketTransport(
   endpoint: string,
