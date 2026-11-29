@@ -173,6 +173,15 @@ describe("devices.rename", () => {
     ])
   })
 
+  test.each([
+    ["an empty name", ""],
+    ["a 129-character name", "n".repeat(129)],
+  ])("#given %s #when renamed #then invalid_arguments and no request was sent (#14523)", async (_label, name) => {
+    const { ports, requests } = account({ "dev-a": "device-a" })
+    const result = await sdkWith(ports).devices.rename({ id: "dev-a", name })
+    expect({ code: errorOf(result).code, requests }).toEqual({ code: "invalid_arguments", requests: [] })
+  })
+
   test("#given an id the account does not have #when renamed #then not_found and every name is unchanged", async () => {
     const { ports, names } = account({ "dev-a": "device-a" })
     const result = await sdkWith(ports).devices.rename({ id: "dev-missing", name: "anything" })
