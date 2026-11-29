@@ -10,11 +10,14 @@ import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 
 import type { ThreadToolResult } from "../contracts"
 import type { DeclaredSessionOp, StoreExtensionResult } from "../gateway/store"
+import type { OutsideSend } from "../subsession-notice"
 import { addressBook, hostView, type AnyTool } from "./internals"
 import { UNKNOWN_CALLER, type ThreadHostView, type ThreadToolSurfaceOptions } from "./ports"
 
 type ExtensionCallResult = StoreExtensionResult<unknown>
 type ExtensionToolOutput = AgentToolResult<{ readonly result: ExtensionCallResult }>
+/** Tells an outbound op's committed send up the caller's openers; injected so this adapter does not reach the gateway. */
+type OriginateNotice = (outside: OutsideSend) => Promise<void>
 
 /**
  * The durable id of the engine's caller, the lookup `self` uses: the engine's `getSessionId()` IS the
@@ -38,19 +41,31 @@ function runtimeIdOf(options: ThreadToolSurfaceOptions, ectx: unknown): string {
   )
 }
 
-/** thread_create records its creator (the engine-resolved caller) once the host opened the session; a session op's `caller_created_target` reads it. */
+/**
+ * thread_create records its creator (the engine-resolved caller) once the host opened the session; a session op's
+ * `caller_created_target` reads it. The answer says who opened the thread, `created_by: null` when no session made the
+ * call (a script or the CLI), never leaving it out (#15221 row 25).
+ */
 export async function recordThreadCreator(
   options: ThreadToolSurfaceOptions,
   view: ThreadHostView,
   runtimeId: string,
   created: ThreadToolResult,
+  metadata?: unknown,
 ): Promise<ThreadToolResult> {
-  const createdId = created.kind === "ok" ? (created as { readonly thread?: unknown }).thread : undefined
-  if (typeof createdId !== "string") return created
+  if (created.kind !== "ok" || !("thread" in created) || typeof created.thread !== "string") return created
+  const createdId = created.thread
   const creator = resolveCallerDurableId(options, view, runtimeId)
-  if (creator !== undefined && creator !== createdId)
-    await options.store.recordThreadCreation({ creator_durable_id: creator, created_durable_id: createdId })
-  return created
+  // The size was checked before the open; the hosting device stores the same value from the open's context.
+  if (metadata !== undefined)
+    await options.store.setThreadMetadata({
+      durable_id: createdId,
+      value: metadata,
+      ...(creator === undefined ? {} : { updated_by: creator }),
+    })
+  if (creator === undefined || creator === createdId) return { ...created, created_by: null }
+  await options.store.recordThreadCreation({ creator_durable_id: creator, created_durable_id: createdId })
+  return { ...created, created_by: { thread: creator } }
 }
 
 function output(result: ExtensionCallResult): ExtensionToolOutput {
@@ -61,7 +76,21 @@ function output(result: ExtensionCallResult): ExtensionToolOutput {
   }
 }
 
-function extensionTool(options: ThreadToolSurfaceOptions, op: DeclaredSessionOp): AnyTool {
+/** The outside send an outbound op answered with (`{ delivery_id, destination }`), or none when it answered otherwise. */
+function outsideSendOf(result: ExtensionCallResult, child: string): OutsideSend | undefined {
+  if (result.kind !== "ok") return undefined
+  const value = result.value as { readonly delivery_id?: unknown; readonly destination?: unknown } | null
+  if (typeof value?.delivery_id !== "string" || value.delivery_id === "") return undefined
+  if (typeof value.destination !== "string") return undefined
+  return { delivery_id: value.delivery_id, child, destination: value.destination }
+}
+
+function extensionTool(
+  options: ThreadToolSurfaceOptions,
+  op: DeclaredSessionOp,
+  originate: OriginateNotice | undefined,
+  log: (line: string) => void,
+): AnyTool {
   return {
     name: op.registeredName,
     label: op.registeredName,
@@ -79,15 +108,29 @@ function extensionTool(options: ThreadToolSurfaceOptions, op: DeclaredSessionOp)
           message: "The calling session's durable id is not in the thread address book; the op was not run.",
         })
       }
-      return output(await options.store.extensionSessionAwait(op.extension, op.op, args, { callerDurableId: caller }))
+      const result = await options.store.extensionSessionAwait(op.extension, op.op, args, { callerDurableId: caller })
+      // #15221 row 25: an outbound op's committed send is told up the caller's openers. A notice that cannot go is
+      // logged and never turns the committed op into a failure.
+      const outside = op.outbound === true ? outsideSendOf(result, caller) : undefined
+      if (outside !== undefined && originate !== undefined)
+        await originate(outside).catch((error: unknown) =>
+          log(
+            `thread gateway: the sub-session notice of delivery ${escapeForDisplay(outside.delivery_id)} stopped: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        )
+      return output(result)
     },
   }
 }
 
 /** One tool per declared session op; reads the store's declarations and imports no extension module. */
-export async function buildExtensionTools(options: ThreadToolSurfaceOptions): Promise<AnyTool[]> {
+export async function buildExtensionTools(
+  options: ThreadToolSurfaceOptions,
+  originate?: OriginateNotice,
+  log: (line: string) => void = () => undefined,
+): Promise<AnyTool[]> {
   const ops = await options.store.sessionCallableOps()
-  return ops.map((op) => extensionTool(options, op))
+  return ops.map((op) => extensionTool(options, op, originate, log))
 }
 
 export type ExtensionToolHost = {
@@ -109,6 +152,7 @@ export function registerExtensionTools(
   pi: ExtensionToolHost & Required<Pick<ExtensionToolHost, "on">>,
   options: ThreadToolSurfaceOptions,
   log: (line: string) => void,
+  originate?: OriginateNotice,
 ): void {
   options.store.onEvent((event) => {
     if (event.kind === "extension_error" && event.phase === "after_commit")
@@ -124,7 +168,7 @@ export function registerExtensionTools(
     log(`thread gateway: extension session tool ${escapeForDisplay(name)} was not registered: ${why}`)
   }
   pi.on("session_start", () => {
-    void buildExtensionTools(options).then(
+    void buildExtensionTools(options, originate, log).then(
       (tools) => {
         const present = new Set((pi.getAllTools?.() ?? []).map((tool) => tool.name))
         const counts = new Map<string, number>()
