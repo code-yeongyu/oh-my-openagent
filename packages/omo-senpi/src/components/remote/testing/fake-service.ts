@@ -3,7 +3,6 @@ import { cleanup, startModeOwner, startOwner } from "../../../../../device-servi
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createLiveThreadSurface } from "../../thread/live-surface"
-import { createRelayTransport } from "../../thread/remote/relay-transport"
 import { createRemoteClient, type RemoteClient, type RemoteClientDeps } from "../client"
 import { createLocalSessions } from "../local-sessions"
 import type { RemoteFailure, RemoteSender } from "../types"
@@ -45,7 +44,6 @@ export const clientOn = (
     stateDir,
     timers: clock,
     localSessions: noLocalHost,
-    relayTransport: createRelayTransport,
     ...extra,
   })
   clients.push(client)

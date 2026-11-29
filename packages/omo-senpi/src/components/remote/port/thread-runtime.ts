@@ -1,5 +1,4 @@
 import { processAccountId } from "../../process-account"
-import { createRelayTransport } from "../../thread/remote/relay-transport"
 import type { RemoteClient } from "../client"
 import {
   remoteClientForCli,
@@ -21,17 +20,17 @@ export { remoteSessionsPort }
 export function remoteClient(version: string, sender: RemoteSender): RemoteClient {
   switch (sender.kind) {
     case "session":
-      return remoteClientForSession(sender.id, { version, relayTransport: createRelayTransport })
+      return remoteClientForSession(sender.id, { version })
     case "cli":
-      return remoteClientForCli(sender.uid, { version, relayTransport: createRelayTransport })
+      return remoteClientForCli(sender.uid, { version })
     case "person":
       // A person client acts as the OS user running this process; any other uid is refused, never silently replaced.
       if (sender.uid !== String(processAccountId()))
         throw new Error("A person client is built for the user running omo.")
-      return remoteClientForPerson({ version, relayTransport: createRelayTransport })
+      return remoteClientForPerson({ version })
     case "connector":
-      return remoteClientForConnector(sender.binding, { version, relayTransport: createRelayTransport })
+      return remoteClientForConnector(sender.binding, { version })
     case "service":
-      return remoteClientForService({ version, relayTransport: createRelayTransport })
+      return remoteClientForService({ version })
   }
 }

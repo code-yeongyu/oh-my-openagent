@@ -19,8 +19,6 @@ export { resolveTypedAddress } from "./device-address"
 // Seam 5 (#13414 4c-2): the person client's thread surface that resolver reads, and the relay check every verb answers first.
 export { personSurface } from "./person-surface"
 export { relayUnavailable } from "./relay-availability"
-// The relay transport a client that sends injects (RemoteClientDeps.relayTransport); a client that never sends omits it.
-export { createRelayTransport } from "../thread/remote/relay-transport"
 export type * from "./types"
 // What `omo remote`'s local-only path reads beside the client: the account state, this device's state dir and endpoint,
 // the session-row states, and the local API's connection and errors. All local-only (remote-local-reachability.test.ts).
