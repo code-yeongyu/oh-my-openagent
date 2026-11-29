@@ -314,6 +314,11 @@ async function target(
 
 // A use the terminal check refused: the person learns why, and on a platform where the check admits no terminal yet
 // (Windows; macOS until its identity reader lands) that use is unavailable there, not that they did something wrong.
+// A holder the list does not admit (an unlisted emulator, a multiplexer, a remote login) learns which terminals do (the
+// security owner's ruling on #15644): the admitted emulators of each platform, or the desktop app.
+const ADMITTED_TERMINALS =
+  "Run omo sync ownership use yourself in Alacritty, kitty, GNOME Terminal or xterm on this machine (on macOS: Terminal or Ghostty), not over ssh or inside tmux or screen, or use the desktop app."
+
 function terminalRefused(terminal: Refused): OmoFailure {
   const unsupported = terminal.reason === "platform_unsupported"
   return {
@@ -325,7 +330,9 @@ function terminalRefused(terminal: Refused): OmoFailure {
         : "Using this memory with your account needs you at a terminal this device admits.",
       next_action: unsupported
         ? "Leave this memory waiting until a later OmO version supports this platform, or set it aside with sync.ownership.setAside."
-        : "Run omo sync ownership use yourself, in a terminal on this device and outside any agent session.",
+        : terminal.reason === "holder_unlisted"
+          ? ADMITTED_TERMINALS
+          : "Run omo sync ownership use yourself, in a terminal on this device and outside any agent session.",
       details: {
         reason: terminal.reason,
         step: terminal.step,

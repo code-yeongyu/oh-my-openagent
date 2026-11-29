@@ -11,8 +11,11 @@ const HELD_CLASSES = new Set(["multiplexer", "remote_login", "editor_terminal", 
 export function heldForShippedVerb(
   refusal: Refused,
   env: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform = process.platform,
 ): "today" | "refuse" {
   if (agentMarkerSet(env)) return "refuse"
+  // Retired on Linux by the change that admitted its first terminal hosts (the security owner's ruling on #15644).
+  if (platform === "linux") return "refuse"
   if (refusal.reason === "platform_unsupported") return "today"
   if (refusal.reason !== "holder_unlisted" || refusal.holder_class === undefined) return "refuse"
   return HELD_CLASSES.has(refusal.holder_class) ? "today" : "refuse"
