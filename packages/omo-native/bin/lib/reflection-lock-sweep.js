@@ -1,7 +1,7 @@
 // `omo doctor --fix`'s host sweep over every memory identity (memory-core reflection/host-sweep.ts), run from the
 // committed memory-core bundle so the doctor and the session decide alike.
 import { createRequire } from "node:module"
-import { homedir } from "node:os"
+import { userHomeDir } from "./agent-dir.js"
 import { join, resolve } from "node:path"
 import {
   createRetentionHostSweepStep,
@@ -19,7 +19,7 @@ const requireRuntime = createRequire(import.meta.url)
 const MEMORY_ROOT_ENV_VAR = "OMO_MEMORY_HOME"
 
 /** @param {Readonly<Record<string, string | undefined>>} env */
-export function memoryRoot(env, home = homedir(), cwd = process.cwd()) {
+export function memoryRoot(env, home = userHomeDir(), cwd = process.cwd()) {
   const override = env[MEMORY_ROOT_ENV_VAR]
   if (override === undefined || override.trim() === "") return join(home, ".omo", "memory")
   return resolve(cwd, override)
@@ -42,7 +42,7 @@ function loadTaskConfigRuntime() {
 // are resolved by the session's own loader (`[senpi]`, `[native]`, the active profile, merged per agent
 // and per runtime key) through the staged task-config runtime (task-config-entry.ts). Unreadable config
 // or a runtime that cannot load means no settings, which keeps unreflected journal input.
-export function readGlobalMemorySettings(home = homedir(), options = {}) {
+export function readGlobalMemorySettings(home = userHomeDir(), options = {}) {
   try {
     const runtime = (options.loadTaskConfig ?? loadTaskConfigRuntime)()
     return runtime.resolveGlobalMemorySettings({
@@ -92,7 +92,7 @@ export async function reflectionLockSweep(options = {}) {
   }
   const settings =
     options.memorySettings ??
-    readGlobalMemorySettings(options.home ?? homedir(), {
+    readGlobalMemorySettings(options.home ?? userHomeDir(), {
       env: options.env ?? process.env,
       ...(options.loadTaskConfig === undefined ? {} : { loadTaskConfig: options.loadTaskConfig }),
     })
