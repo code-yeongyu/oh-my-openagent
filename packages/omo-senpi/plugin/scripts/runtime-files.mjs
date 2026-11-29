@@ -45,7 +45,9 @@ export const SDK_RUNTIME_FILES = [
     // 1.4.4 and node 24.22.0: +781 B own (783 with every input put back at once); by group, the call table +207, the codes
     // (count_changed) +149, the principal matrix (the ownership-use line and its admitted-terminal note) +427;
     // cancellation.ts, exit/surfaces.ts and #15556's terminal check 0 B. Within the SDK gate owner's yes for +785 B.
-    ceiling: 798_691,
+    // 798,754 at omo train 2026-11-29 train 12: +63 B #15610 (generic runtime-file loader: the boundary's row strings and
+    // parameters; ruled by the SDK owner) on top of #15570 (+662) and #15596 (+781) rows.
+    ceiling: 798_754,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
