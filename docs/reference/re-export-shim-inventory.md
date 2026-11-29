@@ -10,7 +10,7 @@ Generated command:
 git ls-files packages/omo-opencode/src packages/omo-codex/src | grep '\.ts$' | sort | xargs awk 'FNR==1 && /^export (\*|\{).*from ["'"'"']@oh-my-opencode\// { print FILENAME }'
 ```
 
-Snapshot date: 2026-08-31. Total shim exports found: 229.
+Snapshot date: 2026-08-31. Total shim exports found: 228.
 
 ## Aggregate By Target Package
 
@@ -26,7 +26,7 @@ Snapshot date: 2026-08-31. Total shim exports found: 229.
 | `@oh-my-opencode/omo-codex` | 41 |
 | `@oh-my-opencode/openclaw-core` | 22 |
 | `@oh-my-opencode/rules-engine` | 3 |
-| `@oh-my-opencode/skills-loader-core` | 31 |
+| `@oh-my-opencode/skills-loader-core` | 30 |
 | `@oh-my-opencode/team-core` | 37 |
 | `@oh-my-opencode/tmux-core` | 3 |
 | `@oh-my-opencode/utils` | 37 |
@@ -115,7 +115,6 @@ Snapshot date: 2026-08-31. Total shim exports found: 229.
 | `packages/omo-opencode/src/features/opencode-skill-loader/index.ts` | `@oh-my-opencode/skills-loader-core` |
 | `packages/omo-opencode/src/features/opencode-skill-loader/loaded-skill-from-path.ts` | `@oh-my-opencode/skills-loader-core` |
 | `packages/omo-opencode/src/features/opencode-skill-loader/loaded-skill-template-extractor.ts` | `@oh-my-opencode/skills-loader-core` |
-| `packages/omo-opencode/src/features/opencode-skill-loader/loader.ts` | `@oh-my-opencode/skills-loader-core` |
 | `packages/omo-opencode/src/features/opencode-skill-loader/merger.ts` | `@oh-my-opencode/skills-loader-core` |
 | `packages/omo-opencode/src/features/opencode-skill-loader/merger/builtin-skill-converter.ts` | `@oh-my-opencode/skills-loader-core` |
 | `packages/omo-opencode/src/features/opencode-skill-loader/merger/scope-priority.ts` | `@oh-my-opencode/skills-loader-core` |
