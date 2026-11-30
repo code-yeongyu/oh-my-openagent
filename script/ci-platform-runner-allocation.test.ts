@@ -109,9 +109,7 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
   return runners
 }
 
-// InstaBox CI machines are Linux; their runs-on label is a size alone (instabox-small, -medium, -large).
-const nonLinux = (runners: string[]) =>
-  runners.filter((runner) => !/: (ubuntu-|instabox-(small|medium|large)$)/.test(runner))
+const nonLinux = (runners: string[]) => runners.filter((runner) => !/: ubuntu-/.test(runner))
 
 function pullRequestWorkflows(): string[] {
   return readdirSync(workflowsDir)
@@ -290,8 +288,8 @@ describe("#given the label-triggered full-matrix run", () => {
   })
 })
 
-// Self-hosted routing: only this repository's own code may reach its InstaBox runners. A fork PR (or a merge group)
-// must stay on GitHub-hosted runners, since a self-hosted box would run the fork's code. Security contract.
+// This repository is public: its Actions jobs run on GitHub-hosted runners only, never on self-hosted or InstaBox
+// runners, whatever the event or the head repository (#15898). Security and cost contract.
 describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
   const testLinux = (github: Record<string, unknown>) =>
     scheduledRunners("ci.yml", github, "false").filter((runner) => runner.startsWith("test-linux:"))
@@ -302,25 +300,23 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
     event: {},
   }
 
-  test("#then a pull request from a branch of this repository runs them on the InstaBox runners", () => {
-    expect(new Set(testLinux(pullRequest(["bug"])))).toEqual(new Set(["test-linux: instabox-large"]))
+  test.each([
+    ["a pull request from a branch of this repository", pullRequest(["bug"])],
+    ["a master push", { ...push, ref: "refs/heads/master" }],
+    ["a fork pull request", pullRequest(["bug"], "someone/oh-my-openagent")],
+    ["a merge group", mergeGroup],
+  ])("#then %s runs them on GitHub-hosted runners", (_name, github) => {
+    expect(new Set(testLinux(github))).toEqual(new Set(["test-linux: ubuntu-26.04"]))
   })
 
-  test("#then a master push runs them on the InstaBox runners", () => {
-    expect(new Set(testLinux({ ...push, ref: "refs/heads/master" }))).toEqual(new Set(["test-linux: instabox-large"]))
-  })
-
-  test("#then a dev push schedules none: dev-postmerge/linux runs them on InstaBox after the merge (#15542)", () => {
+  test("#then a dev push schedules none: dev-postmerge/linux runs them after the merge (#15542)", () => {
     expect(testLinux(push)).toEqual([])
   })
 
-  test("#then a fork pull request keeps them on GitHub-hosted runners", () => {
-    expect(new Set(testLinux(pullRequest(["bug"], "someone/oh-my-openagent")))).toEqual(
-      new Set(["test-linux: ubuntu-26.04"]),
-    )
-  })
-
-  test("#then a merge group keeps them on GitHub-hosted runners", () => {
-    expect(new Set(testLinux(mergeGroup))).toEqual(new Set(["test-linux: ubuntu-26.04"]))
+  test("#then no workflow asks for a self-hosted or InstaBox runner", () => {
+    const offenders = readdirSync(workflowsDir)
+      .filter((file) => /\.ya?ml$/.test(file))
+      .filter((file) => /runs-on:[^\n]*(self-hosted|instabox)/.test(readFileSync(new URL(file, workflowsDir), "utf8")))
+    expect(offenders).toEqual([])
   })
 })
