@@ -180,6 +180,17 @@ type CompiledLauncherSeams = {
 const observeCompiledHost = async (socket: string, timeout: number, options: { keyRoot: string }) =>
   (await import("@code-yeongyu/senpi/host-probe")).observeProtocolInfo(socket, timeout, options)
 
+/**
+ * A child of this launch adopts the trust generation this process adopted instead of importing it again. An import
+ * re-execs, and a launch carrying a private-fd table re-execs as a child, which loses the raw host-launch marker (#15696).
+ */
+function withAdoptedTrust(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const marker = adoptedEngineTrust()
+  return marker === undefined
+    ? env
+    : buildTrustLaunchEnvironment(env, { marker, hop: false, platform: process.platform })
+}
+
 /** RULING-74: the runtime's keychain helper sits directly beside the binary (the desktop layout); every command uses it first. */
 export function compiledKeychainHelper(execDir: string): string {
   return join(execDir, "omo-keychain")
@@ -243,7 +254,7 @@ export async function runCompiledLauncher(
   if (operatorHostLaunch(args, canonicalAgentDir())) {
     if (takeRawHostLaunch(process.env, process.ppid)) return false
     const pluginRoot = join(execDir, "plugin")
-    const launchEnv = { ...process.env, [RAW_HOST_LAUNCH_ENV]: String(process.pid) }
+    const launchEnv = { ...withAdoptedTrust(process.env), [RAW_HOST_LAUNCH_ENV]: String(process.pid) }
     const launchArgs = withProductLaunchSpec(args, pluginRoot)
     const child = await runChild(
       process.execPath,
@@ -271,11 +282,7 @@ export async function runCompiledLauncher(
   // node path here would re-enter omo itself and leave a phantom session behind.
   const engine = {
     run(engineArgs: string[], options: { env: Record<string, string | undefined> }) {
-      const marker = adoptedEngineTrust()
-      const trusted =
-        marker === undefined
-          ? options.env
-          : buildTrustLaunchEnvironment(options.env, { marker, hop: false, platform: process.platform })
+      const trusted = withAdoptedTrust(options.env)
       // The caller (omo daemon) observes the host itself, as on npm, so its engine call goes straight to the engine.
       const env = operatorHostLaunch(engineArgs, canonicalAgentDir(), trusted)
         ? { ...trusted, [RAW_HOST_LAUNCH_ENV]: String(process.pid) }
