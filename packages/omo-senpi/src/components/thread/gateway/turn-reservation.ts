@@ -65,7 +65,7 @@ export async function holdQueued(
     () =>
       write(
         ctx,
-        "UPDATE deliveries SET expires_at = ?, wait_kind = ? WHERE delivery_id = ? AND state = 'queued' AND (wait_kind IS NOT ? OR expires_at <= ?)",
+        "UPDATE deliveries SET expires_at = ?, wait_kind = ?, mode_effective = 'follow_up' WHERE delivery_id = ? AND state = 'queued' AND (wait_kind IS NOT ? OR expires_at <= ? OR mode_effective IS NOT 'follow_up')",
         [
           request.now + QUEUED_TTL_MS,
           request.wait_kind,

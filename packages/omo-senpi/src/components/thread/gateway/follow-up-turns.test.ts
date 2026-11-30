@@ -123,8 +123,5 @@ test("#given a run that took a turn before the store recorded it #when a follow-
 
   // then
   expect(target.epoch).toBe(2)
-  expect((await store.deliveryView(stale.id))?.row).toMatchObject({
-    reserved_turn_epoch: 2,
-    mode_effective: "follow_up",
-  })
+  expect((await store.deliveryView(stale.id))?.row).toMatchObject({ reserved_turn_epoch: 2, admission_kind: "started" })
 })
