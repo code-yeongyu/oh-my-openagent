@@ -23,27 +23,40 @@ const TOOLING_PATHS = [
 const REGENERATED_ON_STAMP = [/^bun\.lock$/, /^packages\/omo-codex\/plugin\/package-lock\.json$/]
 
 /** Release tooling the hotfix takes from the dispatch commit: the publish workflows and every release script, no tests. */
-export const isToolingPath = (path) => TOOLING_PATHS.some((re) => re.test(path)) && !/\.test\.[cm]?[jt]s$/.test(path)
+const isToolingPath = (path) => TOOLING_PATHS.some((re) => re.test(path)) && !/\.test\.[cm]?[jt]s$/.test(path)
 const isRegeneratedOnStamp = (path) => isGeneratedReleasePath(path) || REGENERATED_ON_STAMP.some((re) => re.test(path))
 
 /** `"15700, #15701 15700"` -> `[15700, 15701]`; throws on anything that is not a list of PR numbers. */
 export function parsePrs(text) {
-  const tokens = String(text ?? "").split(/[\s,]+/).map((token) => token.replace(/^#/, "")).filter(Boolean)
-  if (tokens.length === 0) throw new Error("emergency_prs is empty: name the merged pull requests to ship, e.g. 15700 or 15700,15701")
+  const tokens = String(text ?? "")
+    .split(/[\s,]+/)
+    .map((token) => token.replace(/^#/, ""))
+    .filter(Boolean)
+  if (tokens.length === 0)
+    throw new Error("emergency_prs is empty: name the merged pull requests to ship, e.g. 15700 or 15700,15701")
   const bad = tokens.filter((token) => !/^[1-9]\d*$/.test(token))
-  if (bad.length > 0) throw new Error(`emergency_prs must be pull request numbers separated by commas or spaces; not a number: ${bad.join(", ")}`)
+  if (bad.length > 0)
+    throw new Error(
+      `emergency_prs must be pull request numbers separated by commas or spaces; not a number: ${bad.join(", ")}`,
+    )
   const numbers = [...new Set(tokens.map(Number))]
-  if (numbers.length > MAX_PRS) throw new Error(`emergency_prs names ${numbers.length} pull requests; an emergency release ships at most ${MAX_PRS}`)
+  if (numbers.length > MAX_PRS)
+    throw new Error(
+      `emergency_prs names ${numbers.length} pull requests; an emergency release ships at most ${MAX_PRS}`,
+    )
   return numbers
 }
 
-export const formatPicks = (picks) => picks.map(({ number, sha }) => `${number}=${sha}`).join(",")
-export function parsePicks(text) {
-  const picks = String(text ?? "").split(",").filter(Boolean).map((entry) => {
-    const match = /^([1-9]\d*)=([0-9a-f]{40})$/.exec(entry)
-    if (!match) throw new Error(`pick ${JSON.stringify(entry)} is not <pr>=<40-hex sha>`)
-    return { number: Number(match[1]), sha: match[2] }
-  })
+const formatPicks = (picks) => picks.map(({ number, sha }) => `${number}=${sha}`).join(",")
+function parsePicks(text) {
+  const picks = String(text ?? "")
+    .split(",")
+    .filter(Boolean)
+    .map((entry) => {
+      const match = /^([1-9]\d*)=([0-9a-f]{40})$/.exec(entry)
+      if (!match) throw new Error(`pick ${JSON.stringify(entry)} is not <pr>=<40-hex sha>`)
+      return { number: Number(match[1]), sha: match[2] }
+    })
   if (picks.length === 0) throw new Error("no picks")
   return picks
 }
@@ -62,11 +75,16 @@ export async function admitEmergency(deps) {
   try {
     if (base === "") {
       const latest = await deps.latestPublished()
-      if (!latest) throw new Error("could not read the npm latest version of omo-ai; pass emergency_base_tag explicitly")
+      if (!latest)
+        throw new Error("could not read the npm latest version of omo-ai; pass emergency_base_tag explicitly")
       base = `v${latest}`
     }
-    if (!TAG_RE.test(base)) throw new Error(`emergency_base_tag ${JSON.stringify(base)} is not a release tag like v5.1.89`)
-    if (!(await deps.published(base.slice(1)))) throw new Error(`emergency_base_tag ${base} is not published on npm; an emergency release starts from a release users already run`)
+    if (!TAG_RE.test(base))
+      throw new Error(`emergency_base_tag ${JSON.stringify(base)} is not a release tag like v5.1.89`)
+    if (!(await deps.published(base.slice(1))))
+      throw new Error(
+        `emergency_base_tag ${base} is not published on npm; an emergency release starts from a release users already run`,
+      )
     baseSha = deps.tagCommit(base) ?? ""
     if (!FULL_SHA.test(baseSha)) throw new Error(`tag ${base} does not exist`)
   } catch (error) {
@@ -81,9 +99,13 @@ export async function admitEmergency(deps) {
   const picks = []
   for (const number of numbers) {
     const pr = deps.pullRequest(number)
-    if (!pr.merged) refusals.push(`#${number} is ${pr.state}, not merged; an emergency release ships only pull requests dev already has`)
+    if (!pr.merged)
+      refusals.push(
+        `#${number} is ${pr.state}, not merged; an emergency release ships only pull requests dev already has`,
+      )
     else if (pr.base !== "dev") refusals.push(`#${number} was merged into ${pr.base}, not dev`)
-    else if (!FULL_SHA.test(pr.mergeSha ?? "") || !deps.onDev(pr.mergeSha)) refusals.push(`#${number}'s merge commit ${String(pr.mergeSha).slice(0, 12)} is not on origin/dev`)
+    else if (!FULL_SHA.test(pr.mergeSha ?? "") || !deps.onDev(pr.mergeSha))
+      refusals.push(`#${number}'s merge commit ${String(pr.mergeSha).slice(0, 12)} is not on origin/dev`)
     else picks.push({ number, sha: pr.mergeSha, mergedAt: pr.mergedAt ?? "" })
   }
   picks.sort((left, right) => left.mergedAt.localeCompare(right.mergedAt))
@@ -117,10 +139,13 @@ export function buildEmergencySource({ baseSha, picks, dispatchSha, branch, git,
     log(`  picked #${number} (${sha.slice(0, 12)})`)
   }
   const tooling = git(["ls-tree", "-r", "--name-only", dispatchSha]).split("\n").filter(isToolingPath)
-  const stale = git(["ls-tree", "-r", "--name-only", "HEAD"]).split("\n").filter((path) => isToolingPath(path) && !tooling.includes(path))
+  const stale = git(["ls-tree", "-r", "--name-only", "HEAD"])
+    .split("\n")
+    .filter((path) => isToolingPath(path) && !tooling.includes(path))
   git(["checkout", dispatchSha, "--", ...tooling])
   if (stale.length > 0) git(["rm", "-q", "--", ...stale])
-  if (git(["diff", "--cached", "--name-only"]).trim() !== "") git(["commit", "-q", "-m", `emergency: release tooling from ${dispatchSha.slice(0, 12)}`])
+  if (git(["diff", "--cached", "--name-only"]).trim() !== "")
+    git(["commit", "-q", "-m", `emergency: release tooling from ${dispatchSha.slice(0, 12)}`])
   return git(["rev-parse", "HEAD"]).trim()
 }
 
@@ -128,7 +153,11 @@ export function buildEmergencySource({ baseSha, picks, dispatchSha, branch, git,
 export function deltaRefusals({ changed, pickPaths }) {
   const allowed = new Set(pickPaths)
   const outside = changed.filter((path) => !allowed.has(path) && !isToolingPath(path) && !isReleaseStatePath(path))
-  return outside.length === 0 ? [] : [`the emergency source changes files that no picked PR, release tooling or release stamp explains: ${outside.join(", ")}`]
+  return outside.length === 0
+    ? []
+    : [
+        `the emergency source changes files that no picked PR, release tooling or release stamp explains: ${outside.join(", ")}`,
+      ]
 }
 
 function cli() {
@@ -158,7 +187,13 @@ function cli() {
       },
       pullRequest: (number) => {
         const pr = JSON.parse(gh(["api", `repos/${env.REPOSITORY}/pulls/${number}`]))
-        return { merged: pr.merged === true, state: pr.state, base: pr.base.ref, mergeSha: pr.merge_commit_sha, mergedAt: pr.merged_at }
+        return {
+          merged: pr.merged === true,
+          state: pr.state,
+          base: pr.base.ref,
+          mergeSha: pr.merge_commit_sha,
+          mergedAt: pr.merged_at,
+        }
       },
       onDev: (sha) => {
         try {
@@ -171,11 +206,20 @@ function cli() {
     }).then((result) => {
       if (result.refusals.length > 0) fail(result.refusals)
       output([`base_tag=${result.base}`, `base_sha=${result.baseSha}`, `picks=${formatPicks(result.picks)}`])
-      log(`Emergency release admitted: ${result.base} plus ${result.picks.map(({ number }) => `#${number}`).join(", ")}`)
+      log(
+        `Emergency release admitted: ${result.base} plus ${result.picks.map(({ number }) => `#${number}`).join(", ")}`,
+      )
     })
   }
   if (command === "build") {
-    const source = buildEmergencySource({ baseSha: env.BASE_SHA, picks: parsePicks(env.PICKS), dispatchSha: env.GITHUB_SHA, branch: env.BRANCH, git, log })
+    const source = buildEmergencySource({
+      baseSha: env.BASE_SHA,
+      picks: parsePicks(env.PICKS),
+      dispatchSha: env.GITHUB_SHA,
+      branch: env.BRANCH,
+      git,
+      log,
+    })
     output([`source_sha=${source}`])
     return log(`Emergency source ${source} on ${env.BRANCH}`)
   }
@@ -190,7 +234,9 @@ function cli() {
     const pickPaths = picks.flatMap(({ sha }) => names(`${sha}^1`, sha))
     const refusals = deltaRefusals({ changed: names(env.BASE_SHA, env.HEAD_SHA), pickPaths })
     if (refusals.length > 0) fail(refusals)
-    return log(`${env.BASE_SHA.slice(0, 12)}..${env.HEAD_SHA.slice(0, 12)} is the picks, release tooling and a release stamp.`)
+    return log(
+      `${env.BASE_SHA.slice(0, 12)}..${env.HEAD_SHA.slice(0, 12)} is the picks, release tooling and a release stamp.`,
+    )
   }
   fail(["usage: release-emergency.mjs admit | build | check-delta (inputs through env)"])
 }

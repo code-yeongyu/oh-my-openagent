@@ -5,7 +5,13 @@ import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { admitEmergency, buildEmergencySource, deltaRefusals, type EmergencyPullRequest, parsePrs } from "./release-emergency.mjs"
+import {
+  admitEmergency,
+  buildEmergencySource,
+  deltaRefusals,
+  type EmergencyPullRequest,
+  parsePrs,
+} from "./release-emergency.mjs"
 
 // Release contract (#15779): an emergency release ships only a published tag plus PRs dev already merged, built as base
 // tag + picks + the dispatch commit's release tooling, and the tagged child refuses any tree that is more than that plus a
@@ -13,7 +19,13 @@ import { admitEmergency, buildEmergencySource, deltaRefusals, type EmergencyPull
 
 const SHA_A = "a".repeat(40)
 const SHA_B = "b".repeat(40)
-const merged = (mergeSha: string, mergedAt: string, base = "dev"): EmergencyPullRequest => ({ merged: true, state: "closed", base, mergeSha, mergedAt })
+const merged = (mergeSha: string, mergedAt: string, base = "dev"): EmergencyPullRequest => ({
+  merged: true,
+  state: "closed",
+  base,
+  mergeSha,
+  mergedAt,
+})
 
 const admissible = (overrides: Partial<Parameters<typeof admitEmergency>[0]> = {}) => ({
   base: "v5.1.89",
@@ -28,9 +40,22 @@ const admissible = (overrides: Partial<Parameters<typeof admitEmergency>[0]> = {
 
 describe("admitEmergency", () => {
   test("defaults the base to npm latest and resolves each PR to its merge commit in merge order", async () => {
-    const prs: Record<number, EmergencyPullRequest> = { 1: merged(SHA_A, "2026-11-30T10:00:00Z"), 2: merged(SHA_B, "2026-11-30T09:00:00Z") }
-    const result = await admitEmergency(admissible({ base: "", prs: "1,2", pullRequest: (n) => prs[n] ?? merged(SHA_A, "") }))
-    expect(result).toEqual({ base: "v5.1.89", baseSha: SHA_A, picks: [{ number: 2, sha: SHA_B }, { number: 1, sha: SHA_A }], refusals: [] })
+    const prs: Record<number, EmergencyPullRequest> = {
+      1: merged(SHA_A, "2026-11-30T10:00:00Z"),
+      2: merged(SHA_B, "2026-11-30T09:00:00Z"),
+    }
+    const result = await admitEmergency(
+      admissible({ base: "", prs: "1,2", pullRequest: (n) => prs[n] ?? merged(SHA_A, "") }),
+    )
+    expect(result).toEqual({
+      base: "v5.1.89",
+      baseSha: SHA_A,
+      picks: [
+        { number: 2, sha: SHA_B },
+        { number: 1, sha: SHA_A },
+      ],
+      refusals: [],
+    })
   })
 
   test("refuses an unpublished base and every PR dev does not have, all at once", async () => {
@@ -39,7 +64,14 @@ describe("admitEmergency", () => {
       2: merged(SHA_B, "", "master"),
       3: merged(SHA_A, ""),
     }
-    const result = await admitEmergency(admissible({ prs: "1,2,3", published: async () => false, pullRequest: (n) => answers[n] ?? merged(SHA_A, ""), onDev: () => false }))
+    const result = await admitEmergency(
+      admissible({
+        prs: "1,2,3",
+        published: async () => false,
+        pullRequest: (n) => answers[n] ?? merged(SHA_A, ""),
+        onDev: () => false,
+      }),
+    )
     expect(result.refusals).toEqual([
       "emergency_base_tag v5.1.89 is not published on npm; an emergency release starts from a release users already run",
       "#1 is open, not merged; an emergency release ships only pull requests dev already has",
@@ -57,9 +89,19 @@ describe("admitEmergency", () => {
 describe("deltaRefusals: what the tagged child publishes", () => {
   test("admits the picks' own paths, release tooling and release stamp paths, and names anything else", () => {
     const pickPaths = ["packages/omo-native/src/fix.ts"]
-    const stampAndTooling = ["package.json", "CHANGELOG.md", ".github/workflows/publish.yml", "script/release-emergency.mjs"]
+    const stampAndTooling = [
+      "package.json",
+      "CHANGELOG.md",
+      ".github/workflows/publish.yml",
+      "script/release-emergency.mjs",
+    ]
     expect(deltaRefusals({ changed: [...pickPaths, ...stampAndTooling], pickPaths })).toEqual([])
-    expect(deltaRefusals({ changed: [...pickPaths, "packages/omo-native/src/unreleased.ts", "script/release-x.test.ts"], pickPaths })).toEqual([
+    expect(
+      deltaRefusals({
+        changed: [...pickPaths, "packages/omo-native/src/unreleased.ts", "script/release-x.test.ts"],
+        pickPaths,
+      }),
+    ).toEqual([
       "the emergency source changes files that no picked PR, release tooling or release stamp explains: packages/omo-native/src/unreleased.ts, script/release-x.test.ts",
     ])
   })
@@ -67,7 +109,8 @@ describe("deltaRefusals: what the tagged child publishes", () => {
 
 describe("buildEmergencySource on a real repository", () => {
   let repo = ""
-  const git = (args: string[]) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+  const git = (args: string[]) =>
+    execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
   const write = (path: string, text: string) => {
     mkdirSync(dirname(join(repo, path)), { recursive: true })
     writeFileSync(join(repo, path), text)
@@ -123,20 +166,42 @@ describe("buildEmergencySource on a real repository", () => {
   afterAll(() => rmSync(repo, { recursive: true, force: true }))
 
   test("ships the base, the picks and today's release tooling, and resolves a regenerated-file conflict to the pick", () => {
-    const picks = [{ number: 1, sha: fix }, { number: 2, sha: regenerated }]
-    const source = buildEmergencySource({ baseSha: base, picks, dispatchSha: dispatch, branch: "hotfix/v5.1.90", git, log: () => {} })
+    const picks = [
+      { number: 1, sha: fix },
+      { number: 2, sha: regenerated },
+    ]
+    const source = buildEmergencySource({
+      baseSha: base,
+      picks,
+      dispatchSha: dispatch,
+      branch: "hotfix/v5.1.90",
+      git,
+      log: () => {},
+    })
     expect(git(["rev-parse", "HEAD"]).trim()).toBe(source)
     const read = (path: string) => readFileSync(join(repo, path), "utf8")
-    expect([read("src/fix.ts"), read("src/pin.ts"), read("src/app.ts"), read(bundle), read(".github/workflows/publish.yml")]).toEqual([
-      "fixed\n", "pinned\n", "v1\n", "bundle dev pinned\n", "new\n",
-    ])
-    for (const absent of ["src/unrelated.ts", "script/release-old.ts", "script/release-emergency.test.ts"]) expect(existsSync(join(repo, absent))).toBe(false)
+    expect([
+      read("src/fix.ts"),
+      read("src/pin.ts"),
+      read("src/app.ts"),
+      read(bundle),
+      read(".github/workflows/publish.yml"),
+    ]).toEqual(["fixed\n", "pinned\n", "v1\n", "bundle dev pinned\n", "new\n"])
+    for (const absent of ["src/unrelated.ts", "script/release-old.ts", "script/release-emergency.test.ts"])
+      expect(existsSync(join(repo, absent))).toBe(false)
     expect(git(["status", "--porcelain"]).trim()).toBe("")
   })
 
   test("aborts on a conflict outside regenerated files, names the fallback and leaves no cherry-pick behind", () => {
     expect(() =>
-      buildEmergencySource({ baseSha: base, picks: [{ number: 3, sha: clash }], dispatchSha: dispatch, branch: "hotfix/v5.1.91", git, log: () => {} }),
+      buildEmergencySource({
+        baseSha: base,
+        picks: [{ number: 3, sha: clash }],
+        dispatchSha: dispatch,
+        branch: "hotfix/v5.1.91",
+        git,
+        log: () => {},
+      }),
     ).toThrow(/#3 .* does not apply to the base \(conflicts: src\/app\.ts\)\. Add the merged PRs it builds on/)
     expect(existsSync(join(repo, ".git", "CHERRY_PICK_HEAD"))).toBe(false)
     expect(git(["status", "--porcelain"]).trim()).toBe("")

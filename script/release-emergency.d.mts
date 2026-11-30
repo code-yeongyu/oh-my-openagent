@@ -15,10 +15,7 @@ export type EmergencyAdmission = {
   readonly refusals: string[]
 }
 
-export declare function isToolingPath(path: string): boolean
 export declare function parsePrs(text: string | undefined): number[]
-export declare function formatPicks(picks: readonly EmergencyPick[]): string
-export declare function parsePicks(text: string | undefined): EmergencyPick[]
 export declare function admitEmergency(deps: {
   readonly base: string | undefined
   readonly prs: string | undefined
@@ -36,4 +33,7 @@ export declare function buildEmergencySource(deps: {
   readonly git: (args: string[]) => string
   readonly log: (line: string) => void
 }): string
-export declare function deltaRefusals(input: { readonly changed: readonly string[]; readonly pickPaths: readonly string[] }): string[]
+export declare function deltaRefusals(input: {
+  readonly changed: readonly string[]
+  readonly pickPaths: readonly string[]
+}): string[]

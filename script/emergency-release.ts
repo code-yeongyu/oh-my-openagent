@@ -40,7 +40,8 @@ export function planEmergencyDispatch(input: EmergencyPlanInput): { refusals: st
     if (!pr.merged) refusals.push(`#${number} is ${pr.state}; merge it to dev first`)
     else if (pr.base !== "dev") refusals.push(`#${number} was merged into ${pr.base}, not dev`)
   }
-  if (!input.reason?.trim()) refusals.push("--reason is required: one line on why this cannot wait for a normal release")
+  if (!input.reason?.trim())
+    refusals.push("--reason is required: one line on why this cannot wait for a normal release")
   if (!INCIDENT_RE.test(input.incident ?? "")) {
     refusals.push("--incident must be an issue URL like https://github.com/code-yeongyu/oh-my-openagent/issues/123")
   }
@@ -99,7 +100,20 @@ function main(): void {
   const since = new Date(Date.now() - 5_000).toISOString()
   gh(args)
   const runs: Array<{ databaseId: number; url: string; createdAt: string; displayTitle: string }> = JSON.parse(
-    gh(["run", "list", "--repo", repo, "--workflow", "publish.yml", "--event", "workflow_dispatch", "--limit", "10", "--json", "databaseId,url,createdAt,displayTitle"]),
+    gh([
+      "run",
+      "list",
+      "--repo",
+      repo,
+      "--workflow",
+      "publish.yml",
+      "--event",
+      "workflow_dispatch",
+      "--limit",
+      "10",
+      "--json",
+      "databaseId,url,createdAt,displayTitle",
+    ]),
   )
   // Newest first: the first emergency run created since the dispatch is this one.
   const run = runs.find((entry) => entry.createdAt >= since && entry.displayTitle.endsWith(" emergency"))

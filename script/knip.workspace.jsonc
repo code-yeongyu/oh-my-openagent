@@ -211,6 +211,8 @@
         "script/qa/web-terminal-redaction.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/qa/xterm-live-terminal.d.mts",
+        // type declarations for script/release-emergency.mjs, which publish.yml runs by path and only tests and script/emergency-release.ts import
+        "script/release-emergency.d.mts",
         // type declarations for script/release-state-paths.mjs, which publish.yml runs by path and only a test imports
         "script/release-state-paths.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs

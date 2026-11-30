@@ -80,7 +80,10 @@ describe("emergency admission (publish.yml gate-reuse)", () => {
     [{ SOURCE_SHA: "a".repeat(40) }, "cannot be combined with source_sha"],
     [{ CI_BASIS_RECEIPT: "r" }, "cannot be combined with ci_basis_receipt"],
     [{ LAZYCODEX_ONLY: "true" }, "cannot be combined with lazycodex_only"],
-    [{ OPERATOR_DARWIN_ARTIFACTS: "operator-darwin-111111111111" }, "cannot be combined with operator_darwin_artifacts"],
+    [
+      { OPERATOR_DARWIN_ARTIFACTS: "operator-darwin-111111111111" },
+      "cannot be combined with operator_darwin_artifacts",
+    ],
     [{ TRIGGERING_ACTOR: "writer" }, "writer has repository role 'write'"],
   ])("refuses %o with its own error before any git or registry work", (overrides, expected) => {
     const outcome = admit(overrides)
@@ -94,21 +97,29 @@ describe("emergency wiring", () => {
   test("skips the pin's own CI run, the dev platform-red refusal and the CI wait, and nothing else in gate-reuse", () => {
     expect(job("pin-ci").if).toContain("inputs.emergency_prs == ''")
     expect(step("gate-reuse", "Refuse while a dev macOS/Windows job is red").if).toBe("inputs.emergency_prs == ''")
-    expect(step("gate-reuse", "Require successful CI for prepared release source").if).toBe("inputs.emergency_prs == ''")
+    expect(step("gate-reuse", "Require successful CI for prepared release source").if).toBe(
+      "inputs.emergency_prs == ''",
+    )
   })
 
   test("publishes the emergency stamp from hotfix/v<version> without the release-state PR, and passes the admission to the child", () => {
     expect(step("prepare-release-state", "Publish prepared release state").if).toContain("inputs.emergency_prs == ''")
-    expect(step("prepare-release-state", "Publish the emergency source").if).toContain("steps.emergency.outputs.source_sha != ''")
-    const dispatch = step("dispatch-provenance-safe-publish", "Tag prepared source and dispatch provenance-safe publish").run ?? ""
-    for (const input of ["emergency_prs", "emergency_base_tag", "emergency_reason", "emergency_incident"]) expect(dispatch).toContain(`${input}=`)
+    expect(step("prepare-release-state", "Publish the emergency source").if).toContain(
+      "steps.emergency.outputs.source_sha != ''",
+    )
+    const dispatch =
+      step("dispatch-provenance-safe-publish", "Tag prepared source and dispatch provenance-safe publish").run ?? ""
+    for (const input of ["emergency_prs", "emergency_base_tag", "emergency_reason", "emergency_incident"])
+      expect(dispatch).toContain(`${input}=`)
   })
 
   test("runs the merge-back and the full matrix only after the release, and no publisher waits on them", () => {
     for (const name of ["emergency-land", "emergency-verify"]) {
       expect(job(name).needs).toContain("release")
       expect(job(name).if).toContain("needs.release.result == 'success'")
-      const dependents = Object.entries(publish.jobs).filter(([, definition]) => (definition.needs ?? []).includes(name))
+      const dependents = Object.entries(publish.jobs).filter(([, definition]) =>
+        (definition.needs ?? []).includes(name),
+      )
       expect(dependents.map(([other]) => other)).toEqual([])
     }
   })
@@ -130,15 +141,35 @@ describe("planEmergencyDispatch (script/emergency-release.ts)", () => {
     expect(plan({ base: "v5.1.89" })).toEqual({
       refusals: [],
       args: [
-        "workflow", "run", "publish.yml", "--repo", "code-yeongyu/oh-my-openagent", "--ref", "dev", "-f", "bump=patch",
-        "-f", "emergency_prs=15700", "-f", "emergency_reason=crash at start", "-f", `emergency_incident=${INCIDENT}`,
-        "-f", "emergency_base_tag=v5.1.89",
+        "workflow",
+        "run",
+        "publish.yml",
+        "--repo",
+        "code-yeongyu/oh-my-openagent",
+        "--ref",
+        "dev",
+        "-f",
+        "bump=patch",
+        "-f",
+        "emergency_prs=15700",
+        "-f",
+        "emergency_reason=crash at start",
+        "-f",
+        `emergency_incident=${INCIDENT}`,
+        "-f",
+        "emergency_base_tag=v5.1.89",
       ],
     })
   })
 
   test("refuses locally what the workflow would refuse", () => {
-    const { refusals } = plan({ reason: "", incident: "x", base: "v9.9.9", tagExists: () => false, pullRequest: () => ({ merged: false, state: "open", base: "dev" }) })
+    const { refusals } = plan({
+      reason: "",
+      incident: "x",
+      base: "v9.9.9",
+      tagExists: () => false,
+      pullRequest: () => ({ merged: false, state: "open", base: "dev" }),
+    })
     expect(refusals).toEqual([
       "#15700 is open; merge it to dev first",
       "--reason is required: one line on why this cannot wait for a normal release",
