@@ -8,6 +8,7 @@ import { setMcpClientLoggerForTesting } from "../logger"
 
 const version = "2026-07-28"
 const identity = { name: "skill-mcp-test", version: "1.0.0" }
+const discoveryBudgetMs = 2_000
 
 async function fixture(
   mode:
@@ -302,7 +303,7 @@ describe("skill MCP protocol eras", () => {
       try {
         const connected = client.connect(createProtocolTransport(transport, client))
         const discoveryID = await probed.promise
-        const budget = DEFAULT_REQUEST_TIMEOUT_MSEC / 2
+        const budget = discoveryBudgetMs
         jest.advanceTimersByTime(budget - 1)
         expect(methods).toEqual(["server/discover"])
         if (mode === "silent-legacy") {
@@ -380,7 +381,7 @@ describe("skill MCP protocol eras", () => {
       const client = new Client(identity, { capabilities: {} })
       const connected = client.connect(createProtocolTransport(server.transport, client, key))
       await server.probed
-      jest.advanceTimersByTime(DEFAULT_REQUEST_TIMEOUT_MSEC / 2)
+      jest.advanceTimersByTime(discoveryBudgetMs)
       await connected
       await client.close()
       return server.methods
@@ -408,7 +409,7 @@ describe("skill MCP protocol eras", () => {
         const otherConnected = otherClient.connect(createProtocolTransport(other.transport, otherClient, "server-b"))
         await other.probed
         expect(other.methods).toEqual(["server/discover"])
-        jest.advanceTimersByTime(DEFAULT_REQUEST_TIMEOUT_MSEC / 2)
+        jest.advanceTimersByTime(discoveryBudgetMs)
         await otherConnected
         await otherClient.close()
       } finally {
@@ -459,7 +460,7 @@ describe("skill MCP protocol eras", () => {
           const nextClient = new Client(identity, { capabilities: {} })
           const nextConnected = nextClient.connect(createProtocolTransport(next.transport, nextClient, "server-d"))
           expect(await next.first).toBe("server/discover")
-          jest.advanceTimersByTime(DEFAULT_REQUEST_TIMEOUT_MSEC / 2)
+          jest.advanceTimersByTime(discoveryBudgetMs)
           await nextConnected
           await nextClient.close()
         } finally {
@@ -507,7 +508,7 @@ describe("skill MCP protocol eras", () => {
       const client = new Client(identity, { capabilities: {} })
       const connected = client.connect(createProtocolTransport(transport, client))
       await probed.promise
-      jest.advanceTimersByTime(DEFAULT_REQUEST_TIMEOUT_MSEC / 2)
+      jest.advanceTimersByTime(discoveryBudgetMs)
       await connected
       discovery.reject(new Error("fetch failed late"))
       await Promise.resolve()
