@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import net from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { Credentials } from "@oh-my-opencode/omo-opencode/service-auth"
+import type { Credentials } from "@oh-my-opencode/account-core"
 import { deviceServiceStateDir } from "@oh-my-opencode/device-service-core/state-dir"
 import { SOCKET_FILE } from "../../../../device-service-core/src/local-api/access.ts"
 import {
