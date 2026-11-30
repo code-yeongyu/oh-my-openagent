@@ -125,7 +125,10 @@ describe("account core family A (#14364)", () => {
         writeFileSync(join(root, path), text)
       }
       put("packages/omo-opencode/src/shared/bun-spawn-shim.ts", "export const spawn = () => undefined\n")
-      put("packages/account-core/src/calls/added.ts", 'import { spawn } from "../../../omo-opencode/src/shared/bun-spawn-shim"\nexport const a = spawn\n')
+      put(
+        "packages/account-core/src/calls/added.ts",
+        'import { spawn } from "../../../omo-opencode/src/shared/bun-spawn-shim"\nexport const a = spawn\n',
+      )
       execFileSync("git", ["init", "-q"], { cwd: root })
       execFileSync("git", ["add", "packages"], { cwd: root })
       expect(coreReach(root, scanRepository(root))).toEqual({
