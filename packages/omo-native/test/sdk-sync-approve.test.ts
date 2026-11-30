@@ -44,6 +44,7 @@ const portsOver = (
   terminal,
   recovery: unused,
   enabling: unused,
+  retiring: unused,
   approving,
 })
 
