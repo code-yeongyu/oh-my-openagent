@@ -113,7 +113,7 @@ describe("sync.status on the omo SDK root", () => {
     "#given the service reports this device as syncing #when it %s #then its row is not syncing, and a member device's row still is (#15647)",
     async (_name, local, device) => {
       const ctx = await context({ disabled: [] }, { joined: local.joined })
-      if (local.off) await syncPinFiles(ctx.pinDir).markOff("acct")
+      if (local.off) await syncPinFiles(ctx.pinDir).markOff("acct", "dev_svc")
       const other: LiveDevice = { id: "dev_other", name: "desk", syncing: true, syncPrincipal: "p_other", current: false }
       const answer = await rootOver({
         context: async () => ({ ...ctx, listDevices: async () => [...DEVICES, other] }),
