@@ -5,8 +5,7 @@ import { join } from "node:path"
 import { type Credentials, KeychainLockedError } from "@oh-my-opencode/omo-opencode/service-auth"
 import { closeClients, type FakeClock, fakeClock, startModeOwner, startOwner } from "../remote/testing/fake-service"
 import { deviceServiceStateDir } from "@oh-my-opencode/device-service-core/state-dir"
-import { type OmoErrorCode, type OmoResult, type OmoSdk } from "."
-import { testOmoSdk } from "./sdk-root.test-support"
+import { createOmoSdk, type OmoErrorCode, type OmoResult, type OmoSdk } from "."
 
 // devices.list is the remote module's devices.list (omo#13413, one listing path): the omo SDK builds a session client
 // through the remote barrel against this machine's device service and answers the rows in its own LiveDevice shape.
@@ -35,7 +34,7 @@ const SIGNED_IN_ACCOUNT: Account = { read: async () => SIGNED_IN, desktopLaunch:
 // By default a signed-in device: devices.list keeps the account precondition it always had (closed, desktop launch,
 // signed out, credential store) before it opens any device-service connection.
 const sdkOn = (stateDir: string, clock: FakeClock = fakeClock(), account: Account = SIGNED_IN_ACCOUNT): OmoSdk => {
-  const sdk = testOmoSdk({
+  const sdk = createOmoSdk({
     env: { OMO_DEVICE_SERVICE_STATE_DIR: stateDir },
     cwd: tmpdir(),
     ports: {
@@ -156,7 +155,7 @@ describe("omo SDK devices.list through the remote module", () => {
     dirs.push(home)
     const env = { HOME: home, USERPROFILE: home }
     const owner = await startOwner(undefined, serviceDirUnder(env, home))
-    const sdk = testOmoSdk({
+    const sdk = createOmoSdk({
       env,
       cwd: tmpdir(),
       ports: {
@@ -183,7 +182,7 @@ describe("omo SDK devices.list through the remote module", () => {
     const before = process.env["OMO_DEVICE_SERVICE_STATE_DIR"]
     process.env["OMO_DEVICE_SERVICE_STATE_DIR"] = leaked
     try {
-      const sdk = testOmoSdk({
+      const sdk = createOmoSdk({
         env,
         cwd: tmpdir(),
         ports: {
@@ -204,7 +203,7 @@ describe("omo SDK devices.list through the remote module", () => {
   })
 
   test("#given an env that names no home and no state dir #when devices.list runs #then it refuses instead of reaching the process's own home", async () => {
-    const sdk = testOmoSdk({
+    const sdk = createOmoSdk({
       env: { PATH: "/usr/bin" },
       cwd: tmpdir(),
       ports: {

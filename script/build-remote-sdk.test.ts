@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, posix, relative, sep, win32 } from "node:path"
+import { join, posix, relative, win32 } from "node:path"
 import { fileURLToPath } from "node:url"
-import { buildRemoteSdk, emitDeclarations, indexedFiles, staleArtifacts } from "./build-remote-sdk"
+import { buildRemoteSdk, indexedFiles, staleArtifacts } from "./build-remote-sdk"
 
 const root = fileURLToPath(new URL("..", import.meta.url))
 const lib = join(root, "packages/omo-native/bin/lib")
@@ -68,24 +68,6 @@ const consumerTypecheck = (moduleResolution: "nodenext" | "bundler") => {
     rmSync(dir, { recursive: true, force: true })
   }
 }
-
-// Published-types contract (#15641): the omo SDK's namespace types are read from leaf files, so the declarations omo-ai
-// will publish for them reach no npm dependency and not the engine. The rest of the SDK (contract, threads) joins later.
-const SDK_CONTRACT_LEAVES = [
-  "omo-senpi/src/components/omo-sdk/access-types.ts",
-  "omo-senpi/src/components/omo-sdk/account/types.ts",
-  "omo-senpi/src/components/omo-sdk/config/types.ts",
-  "omo-senpi/src/components/omo-sdk/device-service/types.ts",
-  "omo-senpi/src/components/omo-sdk/devices/types.ts",
-]
-
-describe("the omo SDK's published namespace types", () => {
-  test("#given the access, account, config, device-service and devices leaf types #when their declarations are emitted #then every one resolves from omo-ai alone", async () => {
-    const emitted = await emitDeclarations(SDK_CONTRACT_LEAVES.map((leaf) => join(root, "packages", leaf)))
-    for (const leaf of SDK_CONTRACT_LEAVES)
-      expect(emitted.has(leaf.replace(/\.ts$/, ".d.ts").split("/").join(sep))).toBe(true)
-  })
-})
 
 describe("omo-ai/remote build", () => {
   test("the bundle and its declarations match their source", async () => {

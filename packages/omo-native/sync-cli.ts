@@ -15,6 +15,7 @@ import type { Command } from "commander"
 import { SignInError } from "../omo-opencode/src/cli/service-auth/protocol"
 import { type SyncContext, signedInSyncContext } from "./sync-context"
 import { approve, spacedCode } from "./sync-approve-cli"
+import { deliverVoidNotice } from "./sync-void-notice"
 import {
   CREATION_UNAVAILABLE,
   phraseCreationGuidance,
@@ -39,8 +40,6 @@ import {
   type SyncCorePorts,
   type TerminalAdmission,
 } from "./sdk-sync-core"
-import { deviceEnable, systemClock } from "./sdk-sync-enable"
-import { deviceRecovery } from "./sdk-sync-recover"
 
 export const EXIT_UNSUPPORTED_HERE = 2
 
@@ -101,89 +100,104 @@ const ROOT_CHANGED_CREATED = "This device started a new memory history for this 
 const rootCheckSkipped = (reason: string): string =>
   `This device could not check whether this account's memory history changed (${reason}). If you did not reset memory sync, check your devices.`
 
-const ROOT_UNCHECKED_REASON = {
-  permission_denied: "its records could not be read: permission denied",
-  read_failed: "its records could not be read",
-} as const
+type PhraseSetup = { readonly refused: boolean; readonly gate: PhraseGate }
 
-// `omo sync enable` renders sync.enable (#14957). It asks the person nothing on this device (the code is compared on
-// the approving one); under an agent marker or with no admitted terminal it refuses before the join request (the
-// security owner's ruling on #15559's stack).
-const ENABLE_ELSEWHERE = "Or turn memory sync on in the OmO desktop app."
+const phraseSetup = (
+  dependencies: SyncCommandDependencies,
+  env: Readonly<Record<string, string | undefined>>,
+): PhraseSetup => ({
+  // Checked before any secret exists: an agent harness, CI, or no controlling terminal never sees words (sec 7).
+  refused: agentMarkerSet(env) || !(dependencies.terminalAvailable ?? controllingTerminalAvailable)(),
+  gate: {
+    // Creation follows the service's own accepts_phrase_keys answer alone; there is no client flag (#14432).
+    enabled: true,
+    serviceFloor: dependencies.phraseFloor ?? readServiceFloor,
+    refused: (reason, account) =>
+      dependencies.error(`memory sync refused to create a recovery phrase (${reason}) for account ${account}.`),
+  },
+})
 
-// B11 (security owner's ruling): under an agent session marker or with no controlling terminal the verb refuses before
-// the signed-in context is read, so no join request is opened and nothing is written.
-const enableRefused = (dependencies: SyncCommandDependencies): boolean => {
+async function enable(dependencies: SyncCommandDependencies, context: SyncContext): Promise<number> {
   const env = dependencies.env ?? process.env
-  if (!agentMarkerSet(env) && (dependencies.terminalAvailable ?? controllingTerminalAvailable)()) return false
-  dependencies.error(RUN_IT_YOURSELF)
-  dependencies.error(ENABLE_ELSEWHERE)
-  return true
-}
-
-async function enable(dependencies: SyncCommandDependencies): Promise<number> {
-  if (enableRefused(dependencies)) return EXIT_UNSUPPORTED_HERE
-  let joining = false
-  const answer = await syncCore(dependencies).enable({
-    confirm: async () => true,
-    onCode: async (code) => {
-      if (!joining) {
-        joining = true
-        dependencies.output(
-          "Approve this device from a device that already syncs: run `omo sync approve` there, or use the desktop app. Waiting...",
-        )
-      }
-      dependencies.output(`Check that both screens show ${spacedCode(code)}.`)
-    },
-  })
-  if (answer.kind === "ok") {
-    dependencies.output(
-      joining ? "This device joined your memory. Memory sync is on." : "Memory sync is on for this device.",
-    )
-    const { history, check_reason } = answer.value
-    if (history === "created") dependencies.error(ROOT_CHANGED_CREATED)
-    if (history === "changed") dependencies.error(ROOT_CHANGED_JOINED)
-    if (history === "unchecked")
-      dependencies.error(rootCheckSkipped(ROOT_UNCHECKED_REASON[check_reason ?? "read_failed"]))
-    return 0
-  }
-  const { code, message, details } = answer.error
-  const reason = details?.["reason"]
-  switch (code) {
-    case "sender_not_allowed":
-      dependencies.error(RUN_IT_YOURSELF)
-      dependencies.error(ENABLE_ELSEWHERE)
-      return EXIT_UNSUPPORTED_HERE
-    case "cancelled":
-      if (reason === "notice_not_confirmed") {
-        dependencies.error("The notice was not confirmed, so nothing changed. Run the command again to read it.")
+  const setup = phraseSetup(dependencies, env)
+  const surface = setup.refused
+    ? null
+    : lazyTerminalSurface(dependencies.terminal ?? openControllingTerminal, context.account)
+  const run = () =>
+    enableSync({
+      ...context,
+      method: "phrase",
+      phraseGate: setup.gate,
+      ...(surface === null
+        ? {}
+        : {
+            genesis: {
+              prfSupported: false,
+              phraseSupported: true,
+              createGenesis: async () => ({ ok: false as const, reason: "unavailable" as const }),
+              createPhraseGenesis: createPhraseGenesisBridge(surface),
+            },
+          }),
+    })
+  let outcome: Awaited<ReturnType<typeof enableSync>>
+  try {
+    outcome = await run()
+    if (outcome.kind === "acknowledge_required") {
+      if (!(await deliverVoidNotice(dependencies, context, outcome.phraseVoid, setup.refused))) {
+        if (setup.refused) dependencies.error(RUN_IT_YOURSELF)
         return EXIT_UNSUPPORTED_HERE
       }
+      outcome = await run()
+    }
+  } finally {
+    surface?.done()
+  }
+  if ("phraseVoid" in outcome && outcome.phraseVoid !== undefined && outcome.kind !== "acknowledge_required")
+    await deliverVoidNotice(dependencies, context, outcome.phraseVoid, setup.refused)
+  switch (outcome.kind) {
+    case "joined":
+      dependencies.output("Memory sync is on for this device.")
+      if (outcome.rootChanged === true) dependencies.error(ROOT_CHANGED_CREATED)
+      if (outcome.rootCheck !== undefined) dependencies.error(rootCheckSkipped(outcome.rootCheck.reason))
+      return 0
+    case "in_progress":
+      dependencies.error(RECOVERY_CEREMONY_RUNNING)
+      return 1
+    case "cancelled":
       dependencies.error(CANCELLED)
       return 1
-    case "conflict":
-      if (reason === "ceremony_in_progress") {
-        dependencies.error(RECOVERY_CEREMONY_RUNNING)
-        return 1
-      }
-      if (reason === "phrase_unavailable") {
-        const devices = details?.["devices"]
-        if (Array.isArray(devices) && devices.length > 0)
-          for (const label of devices) dependencies.error(updateDeviceFirst(String(label)))
-        else
-          dependencies.error(phraseCreationGuidance[details?.["phrase_reason"] as keyof typeof phraseCreationGuidance])
-        return EXIT_UNSUPPORTED_HERE
-      }
+    case "phrase_unavailable":
+      if (outcome.devices !== undefined && outcome.devices.length > 0)
+        for (const device of outcome.devices) dependencies.error(updateDeviceFirst(device.label))
+      else dependencies.error(phraseCreationGuidance[outcome.reason])
+      return EXIT_UNSUPPORTED_HERE
+    case "acknowledge_required":
+    case "method_required":
+    case "passkey_unavailable":
       dependencies.error(CREATION_UNAVAILABLE)
       return EXIT_UNSUPPORTED_HERE
-    case "approval_expired":
+    case "join_required":
+      break
+  }
+  dependencies.output(
+    "Approve this device from a device that already syncs: run `omo sync approve` there, or use the desktop app. Waiting...",
+  )
+  const joined = await joinAccount({
+    ...context,
+    clock: dependencies.clock,
+    showCode: (code) => dependencies.output(`Check that both screens show ${spacedCode(code)}.`),
+  })
+  switch (joined.kind) {
+    case "joined":
+      dependencies.output("This device joined your memory. Memory sync is on.")
+      if (joined.rootChanged === true) dependencies.error(ROOT_CHANGED_JOINED)
+      if (joined.rootCheck !== undefined) dependencies.error(rootCheckSkipped(joined.rootCheck.reason))
+      return 0
+    case "expired":
       dependencies.error("The request expired before another device approved it. Run `omo sync enable` again.")
       return 1
-    case "approval_denied":
-      dependencies.error(`${message} Run \`omo sync enable\` again.`)
-      return 1
-    default:
-      dependencies.error(message)
+    case "refused":
+      dependencies.error(`This device did not join: ${joined.reason}. Run \`omo sync enable\` again.`)
       return 1
   }
 }
@@ -222,14 +236,7 @@ const syncCore = (dependencies: SyncCommandDependencies) => {
       dependencies.error,
       dependencies.platform ?? process.platform,
     ),
-    recovery: deviceRecovery(dependencies.terminal ?? openControllingTerminal),
     ...(dependencies.members === undefined ? {} : { members: dependencies.members }),
-    enabling: deviceEnable({
-      clock: dependencies.clock,
-      open: dependencies.terminal ?? openControllingTerminal,
-      notice: dependencies.error,
-      ...(dependencies.phraseFloor === undefined ? {} : { phraseFloor: dependencies.phraseFloor }),
-    }),
   }
   return createSyncCore(ports)
 }
@@ -255,7 +262,10 @@ async function rendered<T>(
 
 const defaultDependencies = (): SyncCommandDependencies => ({
   context: () => signedInSyncContext({ env: process.env, cwd: process.cwd() }),
-  clock: systemClock,
+  clock: {
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  },
   output: (line) => console.log(line),
   error: (line) => console.error(line),
   confirm: async (question) => {
@@ -277,9 +287,7 @@ export function configureSyncCommands(
   sync
     .command("enable")
     .description("Turn memory sync on for this device, joining your memory if needed")
-    .action(async () => {
-      process.exitCode = await enable(dependencies)
-    })
+    .action(() => run(dependencies, (context) => enable(dependencies, context)))
   sync
     .command("disable")
     .description("Turn memory sync off for this device only; memory on this device stays")
@@ -338,7 +346,7 @@ export function configureSyncCommands(
         process.exitCode = EXIT_UNSUPPORTED_HERE
         return
       }
-      process.exitCode = await recover(dependencies, syncCore(dependencies))
+      await run(dependencies, (context) => recover(dependencies, context))
     })
 }
 
