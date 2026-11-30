@@ -208,6 +208,7 @@ const PORT_NAMES = {
   accountAdopt: true,
   accountStore: true,
   custody: true,
+  engine: true,
 } as const satisfies Record<keyof OmoSdkPorts, true>
 
 function notFake(ports: OmoSdkPorts): string[] {
@@ -339,6 +340,8 @@ const LIVE_INPUTS: Partial<Record<RootCallKey, Readonly<Record<string, unknown>>
     },
   },
   "account.credentials.handOver": { what: "stored_credential", destination: { kind: "terminal" } },
+  // The one harness it lists, so the listing reaches the engine port instead of the unknown-harness refusal.
+  "threads.models": { harness: "omo" },
 }
 const EXTRA_INPUTS: Partial<Record<RootCallKey, readonly Readonly<Record<string, unknown>>[]>> = {
   "devices.enroll": [{ target: canaryTarget }, { target: canaryTarget, onUserCode: () => undefined }],
@@ -456,6 +459,17 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
         : async () => ({ kind: "minted", invite: ENROLL_INVITE, issuer: "https://api.example.test/v1" }),
       grantNamePrefix: fault ? failing(CANARIES.providerKey) : async () => "agent-",
       clock: { now: () => 1_764_000_000_000, sleep: async () => undefined },
+    },
+    // threads.models's engine: faulting, the listing throws a canary; healthy, it lists one model.
+    engine: {
+      models: {
+        list: fault
+          ? failing(CANARIES.providerKey)
+          : async () => ({
+              kind: "ok" as const,
+              value: { models: [{ provider: "openai", id: "gpt-x", name: "GPT X" }] },
+            }),
+      },
     },
     // devices.list's clock: real deadlines, so a device service that never answers still settles.
     remoteTimers: {
@@ -739,6 +753,11 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     scanned: true,
   },
   "devices.list": { kinds: { script: ["ok"], person: ["ok"], session: ["ok"] }, port: "deviceService", scanned: true },
+  "threads.models": {
+    kinds: { script: ["ok"], person: ["ok"], session: ["ok"], service: ["ok"] },
+    port: "ports.engine",
+    scanned: true,
+  },
   "devices.rename": {
     kinds: { script: ["ok"], person: ["ok"], session: ["ok"] },
     port: "ports.session",

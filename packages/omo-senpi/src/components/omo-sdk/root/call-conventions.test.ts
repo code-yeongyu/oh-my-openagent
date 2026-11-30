@@ -70,6 +70,10 @@ const RACED: Readonly<
   Record<RacedCall, { readonly call: (sdk: OmoSdk, options?: CallOptions) => Promise<unknown>; readonly late: unknown }>
 > = {
   "account.devices": { call: (sdk, options) => sdk.account.devices({}, options), late: { devices: [] } },
+  "threads.models": {
+    call: (sdk, options) => sdk.threads.models({ harness: "omo" }, options),
+    late: { kind: "ok", value: { models: [] } },
+  },
 }
 const heldRead = () => {
   let settle: ((outcome: { ok: unknown } | { fail: unknown }) => void) | undefined
@@ -78,21 +82,23 @@ const heldRead = () => {
     entered = resolve
   })
   const uses: string[] = []
+  const held = (path: string) => {
+    uses.push(path)
+    entered?.()
+    return new Promise((resolve, reject) => {
+      settle = (outcome) => ("ok" in outcome ? resolve(outcome.ok) : reject(outcome.fail))
+    })
+  }
   const sdk = testOmoSdk({
     env,
     cwd: tmpdir(),
     ports: {
+      engine: { models: { list: (() => held("models.list")) as never } },
       desktopLaunch: () => false,
       credentialStore: { read: async () => signedIn as never },
       session: {
         accessToken: async () => "t",
-        request: (async (path: string) => {
-          uses.push(path)
-          entered?.()
-          return new Promise((resolve, reject) => {
-            settle = (outcome) => ("ok" in outcome ? resolve(outcome.ok) : reject(outcome.fail))
-          })
-        }) as never,
+        request: (async (path: string) => held(path)) as never,
       },
     },
   })

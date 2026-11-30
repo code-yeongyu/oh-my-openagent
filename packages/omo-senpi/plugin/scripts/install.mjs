@@ -235,7 +235,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/sdk.js",
     specifier: "#omo-sdk",
     lazy: false,
-    ceiling: 621889,
+    ceiling: 624311,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"]
   },
@@ -245,7 +245,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/threads.js",
     specifier: "#omo-sdk-threads-runtime",
     lazy: true,
-    ceiling: 333579,
+    ceiling: 333820,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"]
   },
@@ -295,9 +295,20 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/sign-in.js",
     specifier: "#omo-sdk-sign-in-runtime",
     lazy: true,
-    ceiling: 454060,
+    ceiling: 454225,
     staticSet: "omo-sdk-sign-in-static-modules.json",
     packages: ["typebox", "zod"]
+  },
+  {
+    name: "engine",
+    entry: "src/components/omo-sdk/engine/runtime-entry.ts",
+    output: "runtime/omo-sdk/engine.js",
+    specifier: "#omo-sdk-engine-runtime",
+    lazy: true,
+    externals: ["@code-yeongyu/senpi/engine"],
+    ceiling: 1238,
+    staticSet: "omo-sdk-engine-static-modules.json",
+    packages: []
   }
 ];
 var runtimeArtifactPaths = (table = SDK_RUNTIME_FILES) => table.map((row) => join3(...row.output.split("/")));

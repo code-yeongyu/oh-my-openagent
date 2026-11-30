@@ -1,4 +1,5 @@
 import type {
+  ModelsResult,
   ThreadArchiveResult,
   ThreadCloseResult,
   ThreadCreateResult,
@@ -25,6 +26,7 @@ import type { FollowEvent, FollowOutcome, JsonObject, ReadPage, SessionDetail, S
 type Ok<Body> = { readonly kind: "ok"; readonly thread: string } & Body
 
 export type {
+  ModelsResult,
   ThreadArchiveResult,
   ThreadCloseResult,
   ThreadCreateResult,

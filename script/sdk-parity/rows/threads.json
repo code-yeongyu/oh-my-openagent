@@ -1698,7 +1698,7 @@
       "id": "threads.models",
       "kind": "capability",
       "sdk": "threads.models",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "T1b"
       ],
@@ -1736,8 +1736,13 @@
       "omitted": {},
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.models/listed"
+        ],
+        "refusal": [
+          "threads.models/unknown-harness",
+          "threads.models/engine-outdated"
+        ]
       },
       "modules": []
     },

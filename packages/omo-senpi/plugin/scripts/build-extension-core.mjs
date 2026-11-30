@@ -446,7 +446,15 @@ const OMO_SDK_EXTERNALS = [...sdkExternalSpecifiers, "#omo-wake-runtime", "#omo-
 export const runtimeFileExternals = (row, table = SDK_RUNTIME_FILES) => [
   ...OMO_SDK_EXTERNALS,
   ...table.filter((other) => other !== row).map((other) => other.specifier),
+  ...(row.externals ?? []),
 ]
+
+// The senpi version this package pins, written into the SDK runtime files (the engine row refuses an older engine) and
+// into their build stamp, so a pin bump rebuilds them.
+const senpiPin = async () => {
+  const manifest = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8"))
+  return manifest.peerDependencies["@code-yeongyu/senpi"]
+}
 
 export async function buildExtension(options = {}) {
   const packageManifest = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8"))
@@ -632,7 +640,8 @@ export function buildRuntimeFile(
  * stamp (--check reproduces it) and a changed source gives a new one. The root compares it with what a loaded file
  * exports before using it. A first pass collects the sources; the second writes every file with the stamp.
  */
-export async function buildSdkRuntimeFiles(outputs, buildDefines, table = SDK_RUNTIME_FILES) {
+export async function buildSdkRuntimeFiles(outputs, packageDefines, table = SDK_RUNTIME_FILES) {
+  const buildDefines = { ...packageDefines, OMO_SDK_SENPI_PIN: await senpiPin() }
   const sources = new Set()
   for (const row of table)
     for (const input of await buildRuntimeFile(

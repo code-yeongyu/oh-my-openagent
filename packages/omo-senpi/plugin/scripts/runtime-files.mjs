@@ -76,7 +76,10 @@ export const SDK_RUNTIME_FILES = [
     // namespace shell (config.edit and config.revert call-table entries, input checks, refusal codes, the config-write
     // matrix line and call answers); edit and revert run in the config runtime row, so their code adds nothing here.
     // 621,889 at omo train 2026-11-30 train 20, measured: 609,323 + A1 stack +8,443 (A1b +6,112, A1c +1,360, (C) +177, A1d +794) + #15805 -16 + #15702 +3,391 + #15709 +748 (LEAD-approved)
-    ceiling: 621_889,
+    // 624,311 with FAP threads.models (#15878), measured with bun 1.4.5 and node 24: +2,422 B, the threads.models serving
+    // (root/thread-models.ts), the engine runtime-file loader (root/engine-runtime-file.ts), the models param schema, its
+    // call-table, call-answers and host-read matrix entries, with the shared answer (thread/contracts/models.ts) behind a dynamic import; the engine body is the engine row's file. Awaiting the LEAD ruling.
+    ceiling: 624_311,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -117,7 +120,9 @@ export const SDK_RUNTIME_FILES = [
     // 332,121 at train 18b: dev's 327,291 (with #15715) + #15691 +4,830 (LEAD-ruled); measured, exact
     // 333,504 at omo train 2026-11-30 train 19, measured = ruled exactly: 332,121 + #15735 +1,173 + #14490 +1,308 + #15786 -89 + #15519 -1,009 (each LEAD-ruled)
     // 333,579 at train 20: 333,504 + #15805 +72 + 3 B (LEAD-approved)
-    ceiling: 333_579,
+    // 333,820 with FAP threads.models (#15878): +241 B, the models param schema (thread/contracts/params.ts) every
+    // threadToolParamSchemas reader inlines; awaiting the LEAD ruling.
+    ceiling: 333_820,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
@@ -216,9 +221,25 @@ export const SDK_RUNTIME_FILES = [
     // flow and loopback, the device-service handoff and the remote setup after sign-in, moved out of omo-ai/sdk; the car
     // that introduces a file sets its pin.
     // 454,060 at train 20: 450,115 (450,102 + 13 B train-19 thread inputs) + #15805 -26 + #15702 +3,223 + #15709 +748 (LEAD-approved; the credential lock and owed revokes live in this runtime)
-    ceiling: 454_060,
+    // 454,225 with FAP threads.models (#15878): +165 B, the same models param schema through threadToolParamSchemas;
+    // awaiting the LEAD ruling.
+    ceiling: 454_225,
     staticSet: "omo-sdk-sign-in-static-modules.json",
     packages: ["typebox", "zod"],
+  },
+  {
+    name: "engine",
+    entry: "src/components/omo-sdk/engine/runtime-entry.ts",
+    output: "runtime/omo-sdk/engine.js",
+    specifier: "#omo-sdk-engine-runtime",
+    lazy: true,
+    // The one row with an external beyond node builtins (LEAD ruling on #15878, condition 1): the installed engine's
+    // exports, resolved at run time from the engine this file runs in or omo-ai's pinned one, never inlined (13.37 MB).
+    externals: ["@code-yeongyu/senpi/engine"],
+    // 1,238 at its first build (#15878), measured: the version gate and the port over the external engine export.
+    ceiling: 1_238,
+    staticSet: "omo-sdk-engine-static-modules.json",
+    packages: [],
   },
 ]
 

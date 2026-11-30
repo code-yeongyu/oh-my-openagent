@@ -70,7 +70,10 @@ function tools(sessions: ThreadHostSession[]) {
     if (tool === undefined) throw new Error(`${name} is not registered`)
     const ectx = {
       sessionManager: { getSessionId: () => "dur-other" },
-      modelRegistry: { getAvailable: () => [{ provider: "openai", id: "gpt-x", name: "GPT X" }], refresh: async () => {} },
+      modelRegistry: {
+        getAvailable: () => [{ provider: "openai", id: "gpt-x", name: "GPT X" }],
+        refresh: async () => {},
+      },
     }
     const output = await tool.execute(`call-${++call}`, args, undefined, undefined, ectx as never)
     const [content] = output.content as readonly { readonly type: string; readonly text: string }[]

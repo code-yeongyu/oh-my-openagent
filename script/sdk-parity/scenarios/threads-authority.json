@@ -2254,6 +2254,26 @@
           "count": 0
         }
       ]
+    },
+    {
+      "id": "threads.models/host-read-refuses-connector",
+      "row": "threads.models",
+      "input": {
+        "harness": "omo"
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "engine",
+          "op": "models.list",
+          "count": 0
+        }
+      ]
     }
   ]
 }

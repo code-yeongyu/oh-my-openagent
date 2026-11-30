@@ -675,11 +675,12 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
     receipts.dispose()
   }
   return {
-    tools: [create, list, read, send, interrupt, close, handoff, rename, setModel, setReasoning, archive, models].map((tool) =>
-      withThreadRenderers({
-        ...tool,
-        permissionParser: tool.permissionParser ?? threadToolPermission(tool.name, options),
-      }),
+    tools: [create, list, read, send, interrupt, close, handoff, rename, setModel, setReasoning, archive, models].map(
+      (tool) =>
+        withThreadRenderers({
+          ...tool,
+          permissionParser: tool.permissionParser ?? threadToolPermission(tool.name, options),
+        }),
     ),
     sendAs,
     notices,
