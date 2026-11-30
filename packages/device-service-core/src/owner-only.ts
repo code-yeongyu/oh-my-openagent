@@ -1,6 +1,11 @@
 import { makeDir, posixSecureFile, type SecureFile, writeSecretFile } from "./local-api/access.ts"
 import { currentUserSid } from "./local-api/dacl.ts"
-import { type OwnerOnlyEntry, type OwnerOnlyVerified, windowsOwnerOnlyPass, windowsSecureFile } from "./release/windows-dacl.ts"
+import {
+  type OwnerOnlyEntry,
+  type OwnerOnlyVerified,
+  windowsOwnerOnlyPass,
+  windowsSecureFile,
+} from "./release/windows-dacl.ts"
 
 export { makeDir, type OwnerOnlyEntry, type OwnerOnlyVerified, type SecureFile, writeSecretFile }
 

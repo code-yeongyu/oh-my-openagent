@@ -71,7 +71,11 @@ export function custodyLog(options: {
   /** How long one record waits for the log's lock (custody-lock.ts); past it the record is unwritten and the call says so. */
   readonly wait?: LockWait
   /** The verified owner-only pass for the log's directory (custody-owner-only.ts); by default Windows' own, none elsewhere. */
-  readonly ownerOnly?: { readonly pass: OwnerOnlyPass; readonly account?: () => string; readonly warn?: (line: string) => void }
+  readonly ownerOnly?: {
+    readonly pass: OwnerOnlyPass
+    readonly account?: () => string
+    readonly warn?: (line: string) => void
+  }
 }): CustodyLog {
   const path = custodyLogPath(options.home)
   const dir = dirname(path)

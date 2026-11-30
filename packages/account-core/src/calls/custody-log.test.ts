@@ -203,12 +203,24 @@ describe("the custody log's owner-only pass", () => {
     return { passes, pass, failing: () => (fail = true) }
   }
   const markerOf = (home: string) => join(custodyLogPath(home), "..", OWNER_ONLY_MARKER)
-  const write = (home: string, options: { pass: ReturnType<typeof counted>["pass"]; account?: string; now?: () => number; warn?: (line: string) => void }) =>
+  const write = (
+    home: string,
+    options: {
+      pass: ReturnType<typeof counted>["pass"]
+      account?: string
+      now?: () => number
+      warn?: (line: string) => void
+    },
+  ) =>
     custodyLog({
       home,
       principal,
       ...(options.now === undefined ? {} : { now: options.now }),
-      ownerOnly: { pass: options.pass, account: () => options.account ?? ACCOUNT, ...(options.warn ? { warn: options.warn } : {}) },
+      ownerOnly: {
+        pass: options.pass,
+        account: () => options.account ?? ACCOUNT,
+        ...(options.warn ? { warn: options.warn } : {}),
+      },
     }).refused("account.signOut", "sender_not_allowed")
 
   test("#given a new account home #when two processes write records #then the pass runs once, before the log exists, and the second process starts none", async () => {

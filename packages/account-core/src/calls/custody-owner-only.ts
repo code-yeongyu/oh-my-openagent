@@ -78,7 +78,12 @@ export function custodyOwnerOnly(options: {
         const verified = await options.pass(entries)
         const id = await identityOf(dir)
         if (id === undefined) return
-        const marker: Marker = { dir: id, sid: verified.sid, account: verified.account, at: new Date(now()).toISOString() }
+        const marker: Marker = {
+          dir: id,
+          sid: verified.sid,
+          account: verified.account,
+          at: new Date(now()).toISOString(),
+        }
         await writeFile(join(dir, OWNER_ONLY_MARKER), `${JSON.stringify(marker)}\n`, { mode: 0o600 })
       } catch {
         if (warned.has(dir)) return
