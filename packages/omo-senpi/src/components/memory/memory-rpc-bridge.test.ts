@@ -870,7 +870,14 @@ describe("memory rpc bridge sync field (omo #10637)", () => {
         held: {
           since: Date.parse("2026-10-22T10:00:00.000Z"),
           attempts: 1,
-          failure: { kind: "oversized_item", keys: ["big.md"], stuck: [], limitBytes: 8388608, reason: "r", action: "a" },
+          failure: {
+            kind: "oversized_item",
+            keys: ["big.md"],
+            stuck: [],
+            limitBytes: 8388608,
+            reason: "r",
+            action: "a",
+          },
         },
       }),
       {
