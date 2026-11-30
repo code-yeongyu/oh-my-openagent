@@ -60,14 +60,7 @@ export const SDK_RUNTIME_FILES = [
     // in runtime/omo-sdk/enroll.js; no new package.
     // 639,532 at omo train 2026-11-29 train 14, measured at the train head: #15529 (shared home resolver) -145 B;
     // #14937, #15649, #15656 and #15652 add 0 B to the root.
-    // 642,053 with T1a (#14990) on train 14 77e686892a (639,532), measured: +2,521 B, the same as on #14937's 4187d8e2dd,
-    // LEAD-accepted: T1a's root boundary for threads.resolve and devices.resolve (top 3 per input: root/threads.ts +2,695,
-    // root/remote-failures.ts +871 new, contract/principal-matrix/threads.ts +804); the resolution logic ships in threads.js.
-    // 644,750 at omo train 2026-11-29 train 15, measured at the train head (each LEAD-ruled per input): #15601 +318 (custody
-    // inputs/results +154, codes/code-sources/result +164), #15643 +157 (custody results +139, inputs +18), #14990 +2,521
-    // (root/threads.ts +2,695, root/remote-failures.ts +871 new, principal-matrix/threads.ts +804), #15664 +501 (refusals
-    // +223, allowlist +278), #15669 +1,721; #15661 and #15678 add 0 B.
-    ceiling: 644_750,
+    ceiling: 639_532,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -97,10 +90,7 @@ export const SDK_RUNTIME_FILES = [
     // 288,705 at omo train 2026-11-29 train 14, measured at the train head: +5,364 B #14937 (thread host reachability;
     // top 3: thread/sdk-send.ts +7,201 new, thread/tools/reply-target.ts +889 new, thread/tools/reply-permission.ts +700
     // new, offset by sdk-core/send.ts -750; no newly bundled package; LEAD-accepted) and +65 B #15529 (ruled).
-    // 304,263 with T1a (#14990) on train 14 77e686892a (288,705), measured: +15,558 B, the same as on 4187d8e2dd,
-    // LEAD-accepted, reached only through threads.* and devices.resolve (top 3 per input, all new: thread/remote/refusal-texts.ts
-    // +7,921, thread/address/contract.ts +2,993, thread/address/refusal-texts.ts +2,361).
-    ceiling: 304_263,
+    ceiling: 288_705,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },

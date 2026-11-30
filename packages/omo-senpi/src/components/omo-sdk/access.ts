@@ -7,6 +7,7 @@ import {
   RecoveryPending,
   RequestFailure,
   SecretServiceUnavailableError,
+  type Session,
   SessionEnded,
   SignInError,
   serviceOrigin,
@@ -14,12 +15,23 @@ import {
 import { launchCarriedPrivateTable } from "../memory/desktop-sync/launchClassification"
 import { DEFAULT_SERVICE_API } from "../memory/device-session/account-source"
 import { cliCredentialStore, openCliSession } from "../memory/device-session/cli-session"
-import type { AccessPorts, CredentialStorePort, SessionPort, SignedIn } from "./access-types"
 import { ok, type OmoResult, refused } from "./result"
 
-export type { AccessPorts, CredentialStorePort, SessionPort, SignedIn }
-
+export type SessionPort = Pick<Session, "accessToken" | "request">
+export type CredentialStorePort = Pick<CredentialStore, "read">
 type Env = Readonly<Record<string, string | undefined>>
+
+export type AccessPorts = {
+  readonly session?: SessionPort
+  readonly credentialStore?: CredentialStorePort
+  /** Whether this engine was launched by the desktop app, which signs in on its own and never shares this store. */
+  readonly desktopLaunch?: () => boolean
+}
+
+export type SignedIn = {
+  readonly device: { readonly id: string; readonly name: string }
+  readonly session: SessionPort
+}
 
 export type AccountAccess = {
   readonly origin: string
