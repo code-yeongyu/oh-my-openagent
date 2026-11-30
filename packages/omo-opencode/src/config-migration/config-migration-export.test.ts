@@ -216,10 +216,6 @@ describe("config-migration public subpath", () => {
         import: "./src/cli/service-auth/index.ts",
         types: "./src/cli/service-auth/index.ts",
       },
-      "./service-auth/live-device": {
-        import: "./src/cli/service-auth/live-device.ts",
-        types: "./src/cli/service-auth/live-device.ts",
-      },
       "./account-home": {
         import: "./src/cli/service-auth/account-home.ts",
         types: "./src/cli/service-auth/account-home.ts",
