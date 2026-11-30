@@ -3,6 +3,7 @@ import { log } from "@oh-my-opencode/utils"
 
 import type { RpcChildHandle, RpcRunnerSpec } from "./types"
 import { RunnerError } from "./in-process/runner-error"
+import { withProbeRequestExtension } from "./probe-request"
 import { DesignatedChainNotHeldError, type DesignatedChainNotHeldReason } from "./designated-chain-error"
 import { designatedChainText } from "./designated-fallback-profile"
 import { childRetryFallbackProfile } from "./retry-fallback-profile"
@@ -11,7 +12,7 @@ import { createRpcModelAdmission, type RpcModelAdmission } from "./rpc/model-adm
 import { type MalformedLineHandler, RpcProtocolClient } from "./rpc/protocol-client"
 import { type RpcSpawnDescriptor, buildRpcSpawn } from "./rpc/spawn"
 import { discardUnstartedRpcHandle } from "./rpc/start-cleanup"
-import { readProcessCpuSeconds } from "../platform/native-process"
+import { readProcessTreeCpuSeconds } from "../platform/process-tree-cpu"
 import { createTaskRecordStore } from "../store"
 import { InputUncertainError } from "./input-effects"
 import type { ChildDialogForwarder } from "./child-dialogs/forwarder"
@@ -95,15 +96,16 @@ export class RpcProcessRunner {
       stallMs: options.startupStallMs ?? DEFAULT_STARTUP_STALL_MS,
       cpuCapS: options.startupCpuCapS ?? DEFAULT_STARTUP_CPU_CAP_S,
       outerBoundMs: options.startupOuterBoundMs ?? DEFAULT_STARTUP_OUTER_BOUND_MS,
-      readCpuSeconds: options.readCpuSeconds ?? readProcessCpuSeconds,
+      readCpuSeconds: options.readCpuSeconds ?? readProcessTreeCpuSeconds,
     }
   }
 
   async start(specInput: RpcRunnerSpec): Promise<RpcChildHandle> {
-    const spec =
+    const spec = withProbeRequestExtension(
       specInput.extensions === undefined && this.inheritedExtensions.length > 0
         ? { ...specInput, extensions: this.inheritedExtensions }
-        : specInput
+        : specInput,
+    )
     await this.modelAdmission(spec)
     const parent = new ChildParentLink(
       spec.task_id,

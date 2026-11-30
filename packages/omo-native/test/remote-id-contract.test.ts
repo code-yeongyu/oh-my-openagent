@@ -1,8 +1,9 @@
-import { describe, expect, test } from "bun:test"
-import { existsSync } from "node:fs"
+import { describe, expect, spyOn, test } from "bun:test"
+import { existsSync, readdirSync, statSync } from "node:fs"
+import { Server } from "node:net"
 import { dirname } from "node:path"
 import { awaitWithinTestBudget } from "../../../test-support/test-deadline"
-import { connectDeviceService, type DeviceService } from "../../device-service-core/src/index.ts"
+import { connectDeviceService } from "../../device-service-core/src/index.ts"
 import { startFakeOwner } from "../../device-service-core/test/local-api/conformance/fake-owner.ts"
 import {
   defaultWorld,
@@ -78,26 +79,50 @@ async function owner(duplicate: false | "other" | "self" = false) {
   return fake
 }
 
-// The CLI closes the attach endpoint in a continuation it chains on the service's `closed` and keeps no handle to
-// (remote-cli.ts). The service the test hands it gives `closed` a Promise subclass, so every promise chained on it
-// (its continuations, built through the subclass's species) is recorded: the test awaits the endpoint's own
-// server.close and removal instead of watching the filesystem against a clock (#14528).
-function observeClosed(service: DeviceService) {
-  const chained: Promise<unknown>[] = []
-  class Recorded<T> extends Promise<T> {
-    constructor(executor: ConstructorParameters<typeof Promise<T>>[0]) {
-      super(executor)
-      chained.push(this)
-    }
-  }
-  const closed = new Recorded<void>((resolve) => {
-    void service.closed.then(resolve)
+type CloseSeen = { fired?: number }
+
+// The servers a call starts listening, captured by identity (#15681, #15693): whatever listens during `run` is the attach
+// endpoint's server, on every platform (a socket path here, a named pipe derived from it on Windows), so nothing matches
+// on an address. Each one's 'close' event is when remote-attach removes the endpoint's directory (synchronously in the
+// server.close callback), so after `closed` the removal has happened or never will.
+async function capturingListeners<T>(
+  run: () => Promise<T>,
+): Promise<{ readonly value: T; readonly servers: readonly Server[] }> {
+  const servers: Server[] = []
+  const listen = Server.prototype.listen
+  const spy = spyOn(Server.prototype, "listen").mockImplementation(function (this: Server, ...args: unknown[]) {
+    servers.push(this)
+    return (listen as (...a: unknown[]) => Server).apply(this, args)
   })
-  return {
-    service: { ...service, closed },
-    // A snapshot: awaiting a recorded promise chains another one on it.
-    settled: () => Promise.all([...chained]),
+  try {
+    return { value: await run(), servers }
+  } finally {
+    spy.mockRestore()
   }
+}
+
+function observeClose(server: Server): { readonly seen: CloseSeen; readonly closed: Promise<void> } {
+  const seen: CloseSeen = {}
+  const closed = new Promise<void>((resolve) => {
+    server.once("close", () => {
+      seen.fired = performance.now()
+      resolve()
+    })
+  })
+  return { seen, closed }
+}
+
+// What a wait-out leaves to read: whether the endpoint still exists, and what its server did since the service closed.
+function closeDiagnostics(endpoint: string, closedAt: number, server: Server, close: CloseSeen): string {
+  const after = (at?: number) => (at === undefined ? "never" : `${(at - closedAt).toFixed(1)} ms after the close`)
+  let left: string
+  try {
+    const entries = readdirSync(endpoint).join(", ")
+    left = `still exists (${statSync(endpoint).isDirectory() ? "a directory" : "a file"} holding [${entries}])`
+  } catch (error) {
+    left = existsSync(endpoint) ? `still exists (${String(error)})` : "is gone"
+  }
+  return `the attach endpoint ${endpoint} ${left}; its server is ${server.listening ? "STILL LISTENING" : "not listening"}, its close event fired: ${after(close.fired)}`
 }
 
 describe("#13010 remote CLI session identity", () => {
@@ -108,7 +133,8 @@ describe("#13010 remote CLI session identity", () => {
     const result = await run(["open", PEER, "--model", "test/model", "--json"], fake.stateDir)
     expect({ code: result.code, json: JSON.parse(result.out.join("")) }).toMatchObject({
       code: REMOTE_EXIT.ok,
-      json: { kind: "ok", thread: DURABLE, model: MODEL },
+      // --json prints the client's OpenResult: the thread as <device>/<listing key> and the model it opened on.
+      json: { thread: `${PEER}/${SESSION_ID}`, model: MODEL },
     })
     expect(JSON.stringify(fake.state.commands)).not.toContain("set_model")
   })
@@ -118,7 +144,7 @@ describe("#13010 remote CLI session identity", () => {
     const result = await run(["interrupt", "missing-session", "--json"], fake.stateDir)
     expect({ code: result.code, json: JSON.parse(result.out.join("")), commands: fake.state.commands }).toMatchObject({
       code: REMOTE_EXIT.failed,
-      json: { kind: "error", error: { code: "not_found" } },
+      json: { kind: "error", code: "not_found" },
       commands: [],
     })
   })
@@ -139,7 +165,7 @@ describe("#13010 remote CLI session identity", () => {
       expect({ code: result.code, json: JSON.parse(result.out.join("")), commands: fake.state.commands }).toMatchObject(
         {
           code: REMOTE_EXIT.failed,
-          json: { kind: "error", error: { code: "ambiguous_target" } },
+          json: { kind: "error", code: "ambiguous_target" },
           commands: [],
         },
       )
@@ -158,8 +184,9 @@ describe("#13010 remote CLI session identity", () => {
       expect({ target, code: result.code, json: result.out.map((line) => JSON.parse(line)) }).toMatchObject({
         target,
         code: REMOTE_EXIT.ok,
-        // A listing key typed behind its device answers with that key, as before the address module (#14305 review L2).
-        json: [{ kind: "ok", thread: target === `${PEER}/${SESSION_ID}` ? SESSION_ID : DURABLE }],
+        // A listing key typed behind its device names the session by that key, as before the address module (#14305
+        // review L2); any other form names it by its durable id.
+        json: [{ thread: `${PEER}/${target === `${PEER}/${SESSION_ID}` ? SESSION_ID : DURABLE}` }],
       })
     }
   })
@@ -168,18 +195,19 @@ describe("#13010 remote CLI session identity", () => {
     const fake = await owner()
     for (const target of [DURABLE, `${PEER}/${DURABLE}`, `${PEER}/${SESSION_ID}`]) {
       const service = await connectDeviceService({ version: "5.1.72", stateDir: fake.stateDir })
-      const observed = observeClosed(service)
-      const prepared = await prepareRemoteAttach(
-        {
-          accountShow: async () => SIGNED_IN,
-          stateDir: fake.stateDir,
-          connect: async () => observed.service,
-          now: () => 0,
-          output: () => {},
-          write: () => {},
-          error: () => {},
-        },
-        [target],
+      const { value: prepared, servers } = await capturingListeners(() =>
+        prepareRemoteAttach(
+          {
+            accountShow: async () => SIGNED_IN,
+            stateDir: fake.stateDir,
+            connect: async () => service,
+            now: () => 0,
+            output: () => {},
+            write: () => {},
+            error: () => {},
+          },
+          [target],
+        ),
       )
       try {
         expect(typeof prepared).toBe("object")
@@ -190,9 +218,19 @@ describe("#13010 remote CLI session identity", () => {
         if (socket === undefined) throw new Error("attach did not name its endpoint")
         const endpoint = dirname(socket)
         expect(existsSync(endpoint)).toBe(true)
-        // Closing the service closes the endpoint: its server.close settles, then its directory is gone.
+        // Closing the service ends the attach (#13414 4c-2: the client's attach owns the endpoint), and the attach's end
+        // removes the endpoint's directory.
+        // The attach started exactly one server, its endpoint's, and it is listening.
+        expect(servers.length).toBe(1)
+        const server = servers[0] as Server
+        expect(server.listening).toBe(true)
+        const close = observeClose(server)
+        const closedAt = performance.now()
         service.close()
-        await awaitWithinTestBudget(observed.settled(), "the attach endpoint's close")
+        await awaitWithinTestBudget(close.closed, "the attach endpoint server's close").catch((error: unknown) => {
+          const reason = error instanceof Error ? error.message : String(error)
+          throw new Error(`${reason}: ${closeDiagnostics(endpoint, closedAt, server, close.seen)}`)
+        })
         expect(existsSync(endpoint)).toBe(false)
       } finally {
         service.close()

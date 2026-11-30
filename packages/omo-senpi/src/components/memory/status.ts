@@ -169,11 +169,9 @@ async function readSyncState(
     const status = await syncStatus(context.identityPaths.repo)
     // A service freeze blocks every push (#12280), like a failing cycle; a held file alone only holds (#12284).
     if (status?.kind === "frozen") return { syncBlocked: true, syncHeld: false }
-    const failure = shownSyncFailure(status)
-    if (failure === undefined) return none
-    return failure.kind === "oversized_item"
-      ? { syncBlocked: false, syncHeld: true }
-      : { syncBlocked: true, syncHeld: false }
+    const shown = shownSyncFailure(status)
+    if (shown === undefined) return none
+    return { syncBlocked: !shown.held, syncHeld: shown.held }
   } catch {
     return none
   }
@@ -247,6 +245,20 @@ export async function estimateSystemTokensCached(
   const estimate = await estimateSystemTokens(repo, head)
   cache.set(head, estimate)
   return estimate
+}
+
+/** Whether committed system/ at HEAD has reached the pressure target, the line that requests a pressure dream. */
+export async function systemPressureReached(
+  context: MemoryIdentityContext,
+  compileWarnTokens: number,
+  cache: Map<string, number>,
+): Promise<boolean> {
+  const repo = createGitRepo(context.identityPaths.repo)
+  const head = await repo.head()
+  if (head === null) return false
+  return (
+    (await estimateSystemTokensCached(repo, head, cache)) >= Math.floor(MEMORY_PRESSURE_SOFT_RATIO * compileWarnTokens)
+  )
 }
 
 export async function estimateSystemTokens(repo: GitRepoForStatus, head: string): Promise<number> {

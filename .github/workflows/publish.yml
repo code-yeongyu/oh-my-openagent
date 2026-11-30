@@ -40,6 +40,10 @@ on:
         description: "Internal: exact prepared source SHA for the provenance-bearing publish run."
         required: false
         type: string
+      source_ci_run:
+        description: "Internal: id of the ci.yml run the parent release dispatched for source_sha; revalidated here, used only with prepared_release_sha."
+        required: false
+        type: string
       ci_basis_receipt:
         description: "Maintainer-only: id of an exact-head CI basis receipt that waives the hosted ci.yml wait in gate-reuse. Requires prepared_release_sha and ci_basis_head. Leave empty to wait for hosted CI."
         required: false
@@ -69,7 +73,106 @@ permissions:
   actions: write
 
 jobs:
+  # A pinned release owns the CI run its gate waits on (#15094). ci.yml keeps only the newest pending dev push run, so
+  # a later merge could cancel the pin's push run while it waits; a run dispatched on its own ref is alone in its
+  # concurrency group. The source is admitted (read-only) before anything is written or dispatched. The ref name
+  # carries this release attempt (release-ci/<sha>-<run id>-<attempt>), so no other release shares or deletes it, and
+  # the dispatch API returns the run it created, so the run is known by id, never inferred. GITHUB_TOKEN creates the
+  # ref (which starts no push run) and dispatches. Skipped when the pin's ci.yml predates the dispatch trigger.
+  pin-ci:
+    if: inputs.source_sha != '' && inputs.prepared_release_sha == '' && inputs.lazycodex_only != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: write
+    outputs:
+      ref_owned: ${{ steps.pin.outputs.ref_owned }}
+      ci_run_id: ${{ steps.pin.outputs.ci_run_id }}
+      ci_ref: ${{ steps.pin.outputs.ci_ref }}
+      dispatch_attempted: ${{ steps.pin.outputs.dispatch_attempted }}
+      source_sha: ${{ steps.pin.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Dispatch CI on the pinned source's own ref
+        id: pin
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
+          CI_BASIS_RECEIPT: ${{ inputs.ci_basis_receipt }}
+          PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
+        run: |
+          set -euo pipefail
+          source .github/scripts/release-source-admission.sh
+          admit_release_source
+          echo "source_sha=${SOURCE_SHA}" >> "$GITHUB_OUTPUT"
+          triggers="$(gh api -H "Accept: application/vnd.github.raw+json" "repos/${GH_REPO}/contents/.github/workflows/ci.yml?ref=${SOURCE_SHA}" \
+            | yq -o=json | jq -c '.on | keys')"
+          if ! jq -e 'index("workflow_dispatch")' <<< "$triggers" > /dev/null; then
+            echo "ci.yml at ${SOURCE_SHA} has no workflow_dispatch trigger (${triggers}); gate-reuse waits for its dev push run."
+            exit 0
+          fi
+          # A release-ci run an earlier attempt dispatched for this source that already finished green is reused (#15454):
+          # this attempt then owns no ref, so unpin-ci leaves that run and its ref alone. gate-reuse judges it like its own.
+          source .github/scripts/release-ci-reuse.sh
+          if ! reuse="$(reusable_release_ci "$GH_REPO" "$SOURCE_SHA")"; then
+            echo "::warning::Could not look for a finished release-ci run for ${SOURCE_SHA}; dispatching a new one."
+            reuse=""
+          fi
+          if [ -n "$reuse" ]; then
+            IFS=$'\t' read -r run_id ref <<< "$reuse"
+            echo "ci_ref=${ref}" >> "$GITHUB_OUTPUT"
+            echo "ci_run_id=${run_id}" >> "$GITHUB_OUTPUT"
+            echo "Reusing ci.yml run ${run_id} on ${ref}: it already finished green for ${SOURCE_SHA}." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          ref="release-ci/${SOURCE_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "ci_ref=${ref}" >> "$GITHUB_OUTPUT"
+          # The name is this attempt's alone, so cleanup is registered before the create: whatever its answer, unpin-ci
+          # reconciles the ref (deletes it only while it names the source) and any run on it.
+          echo "ref_owned=true" >> "$GITHUB_OUTPUT"
+          if ! gh api --method POST "repos/${GH_REPO}/git/refs" -f ref="refs/heads/${ref}" -f sha="$SOURCE_SHA" > /dev/null; then
+            # The ref exists only if this POST created it before its answer was lost.
+            existing="$(gh api "repos/${GH_REPO}/git/ref/heads/${ref}" --jq .object.sha || true)"
+            if [ "$existing" != "$SOURCE_SHA" ]; then
+              echo "::error::Could not create refs/heads/${ref} at ${SOURCE_SHA} (it reads '${existing}')."
+              exit 1
+            fi
+          fi
+          # No retry: a repeated dispatch could start a second run nobody records. A lost answer fails the release, and
+          # unpin-ci then looks for the run it may have started.
+          echo "dispatch_attempted=true" >> "$GITHUB_OUTPUT"
+          run_id="$(gh api --method POST "repos/${GH_REPO}/actions/workflows/ci.yml/dispatches" -f ref="$ref" -F return_run_details=true --jq '.workflow_run_id // empty')"
+          if ! [[ "$run_id" =~ ^[0-9]+$ ]]; then
+            echo "::error::Dispatching ci.yml on ${ref} returned no run id ('${run_id}')."
+            exit 1
+          fi
+          echo "ci_run_id=${run_id}" >> "$GITHUB_OUTPUT"
+          echo "Dispatched ci.yml on ${ref}: run ${run_id}." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Release CI pin
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Admits the pinned source, creates this attempt's release-ci/<sha>-<run>-<attempt> ref and dispatches ci.yml there, recording the run id the dispatch returned (#15094).
+            - Skipped when the pin's ci.yml has no workflow_dispatch trigger; gate-reuse then waits for the dev push run.
+          JOB_SUMMARY_NEXT: If this failed, read the admission or dispatch error above; unpin-ci removes the ref and any run it started.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
   gate-reuse:
+    needs: [pin-ci]
+    # pin-ci is skipped for every release that is not a pinned parent run; that must not skip this gate.
+    if: ${{ !failure() && !cancelled() }}
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9932.
     runs-on: ubuntu-24.04
     outputs:
@@ -172,33 +275,16 @@ jobs:
           ACTOR: ${{ github.actor }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           REPOSITORY: ${{ github.repository }}
+          RELEASE_CI_RUN: ${{ needs.pin-ci.outputs.ci_run_id || (inputs.prepared_release_sha != '' && inputs.source_ci_run) || '' }}
+          RELEASE_CI_REF: ${{ needs.pin-ci.outputs.ci_ref }}
         run: |
           set -euo pipefail
 
           if [ -n "$SOURCE_SHA" ]; then
-            if ! [[ "$SOURCE_SHA" =~ ^[0-9a-fA-F]{40}$ ]] ||
-              [ "$LAZYCODEX_ONLY" = true ] || [ -n "$CI_BASIS_RECEIPT" ]; then
-              echo "::error::source_sha requires a full commit SHA, a version stamp, and hosted push CI."
-              exit 1
-            fi
-            SOURCE_SHA="$(git rev-parse --verify "$SOURCE_SHA")"
-            if [ "$(git cat-file -t "$SOURCE_SHA")" != commit ] || ! git merge-base --is-ancestor "$SOURCE_SHA" origin/dev; then
-              echo "::error::source_sha ${SOURCE_SHA} is not on dev."
-              exit 1
-            fi
-            if ! git merge-base --is-ancestor refs/remotes/origin/master "$SOURCE_SHA"; then
-              echo "::error::Pinned source ${SOURCE_SHA} does not contain origin/master; refusing a release that cannot fast-forward the mirror."
-              exit 1
-            fi
-            if [ -n "$PREPARED_RELEASE_SHA" ] && {
-              [ "$PREPARED_RELEASE_SHA" != "$GITHUB_SHA" ] ||
-              [ "$(git rev-parse HEAD^1)" != "$SOURCE_SHA" ] ||
-              ! git merge-base --is-ancestor "$PREPARED_RELEASE_SHA" origin/dev;
-            }; then
-              echo "::error::The prepared source must be a merged stamp whose first parent is ${SOURCE_SHA}."
-              exit 1
-            fi
+            source .github/scripts/release-source-admission.sh
+            admit_release_source
           fi
+          source .github/scripts/release-ci-reuse.sh
 
           # Explicit, logged waiver of the hosted CI wait. An empty receipt keeps the default path below.
           if [ -n "$CI_BASIS_RECEIPT" ]; then
@@ -289,12 +375,87 @@ jobs:
             return 1
           }
 
+          # The release's own run is a receipt only if it is this repository's ci.yml, dispatched by its workflow token on a
+          # release-ci ref for the source. The parent knows the exact ref (pin-ci dispatched it, or reused one that already
+          # finished green). The tagged child gets the id as an input, or finds it the same way pin-ci does (#15454), so it
+          # requires that the ref names a real publish.yml attempt of this repository created before that run, and that a
+          # publish.yml attempt recorded a receipt binding the run to this source and prepared SHA. Who started this attempt
+          # (the workflow token, a rerun, a maintainer) does not matter: the run and the receipt are what is checked.
+          # Called in an || list, so errexit is off inside: every lookup refuses explicitly when it fails.
+          verify_owned_run() {
+            local sha="$1" ci_workflow publish_workflow run receipt receipt_runs receipt_run receipt_owner receipt_workflow receipt_event bound
+            if ! [[ "$owned" =~ ^[0-9]+$ ]]; then
+              echo "::error::The release's CI run id '${owned}' is not a run id."
+              return 1
+            fi
+            ci_workflow="$(retry_gh "Read the ci.yml workflow" gh api "repos/${REPOSITORY}/actions/workflows/ci.yml" --jq .id)" || return 1
+            run="$(retry_gh "Read the release's own CI run" gh api "repos/${REPOSITORY}/actions/runs/${owned}" \
+              --jq '[.id, .workflow_id, .head_sha, .event, .head_branch, .triggering_actor.login, .created_at] | @tsv')" || return 1
+            IFS=$'\t' read -r run_id run_workflow run_sha run_event run_branch run_actor run_created <<< "$run"
+            if ! [[ "$ci_workflow" =~ ^[0-9]+$ ]] || [ "$run_id" != "$owned" ] || [ "$run_workflow" != "$ci_workflow" ] || [ "$run_sha" != "$sha" ] ||
+              [ "$run_event" != workflow_dispatch ] || [ "$run_actor" != "github-actions[bot]" ]; then
+              echo "::error::CI run ${owned} is not a run this release dispatched for ${sha} (workflow ${run_workflow:-?}, event ${run_event:-?}, branch ${run_branch:-?}, by ${run_actor:-?})."
+              return 1
+            fi
+            if [ -n "$RELEASE_CI_REF" ]; then
+              if [ "$run_branch" != "$RELEASE_CI_REF" ]; then
+                echo "::error::CI run ${owned} is not a run this release dispatched for ${sha} (branch ${run_branch}, not ${RELEASE_CI_REF})."
+                return 1
+              fi
+              return 0
+            fi
+            if ! [[ "$run_branch" =~ ^release-ci/${sha}-[0-9]+-[0-9]+$ ]]; then
+              echo "::error::CI run ${owned} is not a run this release dispatched for ${sha} (branch ${run_branch:-?})."
+              return 1
+            fi
+            publish_workflow="$(retry_gh "Read the publish.yml workflow" gh api "repos/${REPOSITORY}/actions/workflows/publish.yml" --jq .id)" || return 1
+            if ! release_ci_parent_ok "$REPOSITORY" "$run_branch" "$run_created" "$publish_workflow"; then
+              echo "::error::CI run ${owned} names release attempt ${run_branch#release-ci/${sha}-}, which is not a publish.yml release of this repository that started it."
+              return 1
+            fi
+            # The receipt may come from the attempt that dispatched the run or from a later one that reused it.
+            receipt="release-ci-receipt-${sha}-${PREPARED_RELEASE_SHA}-${owned}"
+            receipt_runs="$(retry_gh "Read the release's CI receipt" gh api --method GET "repos/${REPOSITORY}/actions/artifacts" \
+              -f name="$receipt" -f per_page=100 --jq '[.artifacts[] | select(.expired == false) | .workflow_run.id] | unique | .[]')" || return 1
+            bound=""
+            while read -r receipt_run; do
+              [[ "$receipt_run" =~ ^[0-9]+$ ]] || continue
+              receipt_owner="$(retry_gh "Read the receipt's release run" gh api "repos/${REPOSITORY}/actions/runs/${receipt_run}" \
+                --jq '[.workflow_id, .event] | @tsv')" || return 1
+              IFS=$'\t' read -r receipt_workflow receipt_event <<< "$receipt_owner"
+              if [ "$receipt_workflow" = "$publish_workflow" ] && [ "$receipt_event" = workflow_dispatch ]; then
+                bound="$receipt_run"
+                break
+              fi
+            done <<< "$receipt_runs"
+            if [ -z "$bound" ]; then
+              echo "::error::No publish.yml release attempt recorded a receipt binding CI run ${owned} to ${sha} and ${PREPARED_RELEASE_SHA} (${receipt})."
+              return 1
+            fi
+            echo "CI run ${owned} is bound to ${sha} and ${PREPARED_RELEASE_SHA} by release attempt ${bound}'s receipt."
+          }
+
           # Unpinned releases can also use the release-state PR's CI at the prepared SHA.
           # Pinned releases require a push and proof that its heavy validation actually ran.
+          # The pinned source also counts the one run pin-ci dispatched for it (#15094), by run id, never any other dispatch:
+          # the parent release's own (exact ref), or in the tagged child the parent's, carried as source_ci_run and checked
+          # again here (dispatched by this repository's workflow token, at the source, on a release-ci ref for it).
           wait_for_ci() {
-            local sha="$1" event="${2:-}" push_run
+            local sha="$1" event="${2:-}" push_run owned="" owned_status="" owned_conclusion="" unproven_push="" owned_verified=""
             if [ "$event" = "push" ]; then set -- -f "event=push"; else set --; fi
-            for attempt in $(seq 1 120); do
+            if [ "$event" = "push" ] && [ "$sha" = "$SOURCE_SHA" ]; then owned="${RELEASE_CI_RUN:-}"; fi
+            # A tagged child given no run id finds the finished green release-ci run of its source the way pin-ci does.
+            if [ "$event" = "push" ] && [ "$sha" = "$SOURCE_SHA" ] && [ -z "$owned" ] && [ -n "$PREPARED_RELEASE_SHA" ]; then
+              local reuse=""
+              if reuse="$(reusable_release_ci "$REPOSITORY" "$sha")" && [ -n "$reuse" ]; then
+                owned="${reuse%%$'\t'*}"
+                echo "Found finished release-ci run ${owned} (${reuse#*$'\t'}) for ${sha}."
+              fi
+            fi
+            # Its own run starts with the release, so it gets a full CI run's time (about 70 minutes) plus margin.
+            local attempts=120
+            if [ -n "$owned" ]; then attempts=400; fi
+            for attempt in $(seq 1 "$attempts"); do
               RUNS="$(retry_gh "Read CI workflow runs" gh api --method GET \
                 "repos/${{ github.repository }}/actions/workflows/ci.yml/runs" \
                 -f head_sha="$sha" "$@" -f per_page=100)"
@@ -302,6 +463,33 @@ jobs:
               if [ "$event" = "push" ]; then
                 push_run="$(select_green_push "$sha" <<< "$RUNS")"
                 SUCCESS_ID="${push_run%%$'\t'*}"
+                # With its own run, a green push counts only once proven; an unproven one never decides the release.
+                if [ -n "$SUCCESS_ID" ] && [ -n "$owned" ] && [ "$SUCCESS_ID" != "$unproven_push" ]; then
+                  if require_push_validation "$REPOSITORY" "$push_run"; then
+                    echo "CI workflow run ${SUCCESS_ID} ran and passed required validation for ${sha}."
+                    return 0
+                  fi
+                  echo "::warning::Green push run ${SUCCESS_ID} lacks the required validation proof; judging the release's own CI run ${owned}."
+                  unproven_push="$SUCCESS_ID"
+                fi
+                if [ -n "$owned" ] && [ "$SUCCESS_ID" = "$unproven_push" ]; then SUCCESS_ID=""; fi
+                if [ -z "$SUCCESS_ID" ] && [ -n "$owned" ]; then
+                  if [ -z "$owned_verified" ]; then
+                    verify_owned_run "$sha" || return 1
+                    owned_verified=true
+                  fi
+                  OWNED="$(retry_gh "Read the release's own CI run" gh api "repos/${REPOSITORY}/actions/runs/${owned}" \
+                    --jq '[.id, .run_attempt, .head_sha, .status, (.conclusion // "none")] | @tsv')"
+                  IFS=$'\t' read -r owned_id owned_attempt owned_sha owned_status owned_conclusion <<< "$OWNED"
+                  if [ "$owned_id" != "$owned" ] || [ "$owned_sha" != "$sha" ]; then
+                    echo "::error::CI run ${owned} changed identity while the release waited on it."
+                    return 1
+                  fi
+                  if [ "$owned_status" = completed ] && [ "$owned_conclusion" = success ]; then
+                    push_run="$(printf '%s\t%s\t%s' "$owned_id" "$owned_attempt" "$owned_sha")"
+                    SUCCESS_ID="$owned_id"
+                  fi
+                fi
               else
                 SUCCESS_ID="$(jq -r --arg sha "$sha" '
                   [.workflow_runs[] | select(.head_sha == $sha and .status == "completed" and .conclusion == "success")]
@@ -336,6 +524,25 @@ jobs:
                 return 0
               fi
 
+              # With its own run, the release judges only that run: another run's verdict (a superseded push, an older
+              # attempt) never decides it. It fails fast: a job that already concluded red decides the outcome now, not when
+              # the run ends (the 5.1.84 cut's run went red at minute 11 of 66). A cancelled job is not a verdict.
+              if [ -n "$owned" ]; then
+                if [ "$owned_status" = completed ]; then
+                  echo "::error::The release's own CI run ${owned} for ${sha} concluded ${owned_conclusion}."
+                  return 1
+                fi
+                RED="$(retry_gh "Read the release's own CI run jobs" gh api "repos/${REPOSITORY}/actions/runs/${owned}/jobs?filter=latest&per_page=100" \
+                  --jq '[.jobs[] | select(.status == "completed" and (.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")) | "\(.name)=\(.conclusion)"] | join(", ")')"
+                if [ -n "$RED" ]; then
+                  echo "::error::The release's own CI run ${owned} for ${sha} is still running but already failed: ${RED}."
+                  return 1
+                fi
+                echo "Waiting for the release's own CI run ${owned} on ${sha} (attempt ${attempt}/${attempts})."
+                sleep 15
+                continue
+              fi
+
               ACTIVE_COUNT="$(jq -r --arg sha "$sha" '
                 [.workflow_runs[] | select(.head_sha == $sha and .status != "completed")] | length
               ' <<< "$RUNS")"
@@ -350,7 +557,7 @@ jobs:
                 echo "::error::CI completed without a successful run for ${sha}."
                 return 1
               fi
-              echo "Waiting for successful CI on ${sha} (attempt ${attempt}/120)."
+              echo "Waiting for successful CI on ${sha} (attempt ${attempt}/${attempts})."
               sleep 15
             done
 
@@ -396,6 +603,113 @@ jobs:
           JOB_SUMMARY_NEXT: Rerun CI on the prepared SHA or fix its failed workflow before publishing.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
+  # The release-ci ref only names the run's commit; the run and its record stay after the ref is gone. Runs on every
+  # outcome once pin-ci owned the ref (including a failed or cancelled release), deletes the ref only while it still
+  # names the pinned source, and stops the release's own run if the gate no longer needs it.
+  unpin-ci:
+    needs: [pin-ci, gate-reuse]
+    if: always() && inputs.prepared_release_sha == '' && needs.pin-ci.outputs.ref_owned == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - name: Delete the pinned source's CI ref
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ needs.pin-ci.outputs.source_sha }}
+          CI_RUN_ID: ${{ needs.pin-ci.outputs.ci_run_id }}
+          CI_REF: ${{ needs.pin-ci.outputs.ci_ref }}
+          DISPATCH_ATTEMPTED: ${{ needs.pin-ci.outputs.dispatch_attempted }}
+        run: |
+          set -uo pipefail
+          # Cancelling the run and removing the ref are independent; each retries, and anything unresolved fails this job.
+          unresolved=""
+          with_retry() {
+            local output
+            for api_retry in 1 2 3 4 5; do
+              if output="$("$@" 2>&1)"; then printf '%s' "$output"; return 0; fi
+              if grep -q 'HTTP 404' <<< "$output"; then return 4; fi
+              echo "$1 $2 $3: retry ${api_retry}/5: ${output}" >&2
+              if [ "$api_retry" != "5" ]; then sleep 5; fi
+            done
+            return 1
+          }
+          if [ -z "$CI_RUN_ID" ] && [ "$DISPATCH_ATTEMPTED" = true ]; then
+            # The dispatch's answer was lost: a run on this attempt's own ref is the one it may have started. A new run can
+            # take a while to be listed, so an empty list is no answer until the window ends; then it stays indeterminate.
+            found=""
+            for visibility in $(seq 1 18); do
+              if ! listed="$(with_retry gh api --method GET "repos/${GH_REPO}/actions/workflows/ci.yml/runs" -f branch="$CI_REF" -f event=workflow_dispatch --jq '[.workflow_runs[] | "\(.id):\(.status)"] | join(" ")')"; then
+                found=error
+                unresolved+=" list-runs"
+                break
+              fi
+              for entry in $listed; do
+                found=yes
+                if [ "${entry#*:}" != completed ]; then
+                  with_retry gh run cancel "${entry%%:*}" > /dev/null || unresolved+=" cancel-run-${entry%%:*}"
+                fi
+              done
+              [ -z "$found" ] || break
+              sleep 10
+            done
+            [ -n "$found" ] || unresolved+=" dispatch-indeterminate"
+          fi
+          if [ -n "$CI_RUN_ID" ]; then
+            if run_status="$(with_retry gh api "repos/${GH_REPO}/actions/runs/${CI_RUN_ID}" --jq .status)"; then
+              if [ "$run_status" != completed ] && ! with_retry gh run cancel "$CI_RUN_ID" > /dev/null; then
+                unresolved+=" cancel-run-${CI_RUN_ID}"
+              fi
+            else
+              unresolved+=" read-run-${CI_RUN_ID}"
+            fi
+          fi
+          ref="heads/${CI_REF}"
+          # Actions runs bash with -e: capture the status instead of letting a failed read end the step.
+          existing="$(with_retry gh api "repos/${GH_REPO}/git/ref/${ref}" --jq .object.sha)" && ref_read=0 || ref_read=$?
+          case "$ref_read" in
+            4) echo "refs/${ref} is already gone." ;;
+            0)
+              if [ "$existing" != "$SOURCE_SHA" ]; then
+                echo "::error::refs/${ref} now names ${existing}, not ${SOURCE_SHA}; leaving it for a maintainer."
+                unresolved+=" ref-moved"
+              elif with_retry gh api --method DELETE "repos/${GH_REPO}/git/refs/${ref}" > /dev/null; then
+                echo "Deleted refs/${ref}."
+              else
+                unresolved+=" delete-ref"
+              fi
+              ;;
+            *) unresolved+=" read-ref" ;;
+          esac
+          if [ -n "$unresolved" ]; then
+            echo "::error::Cleanup of the release's CI ref refs/${ref} and run ${CI_RUN_ID:-none} is unresolved:${unresolved}; finish it by hand."
+            exit 1
+          fi
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+          CI_REF: ${{ needs.pin-ci.outputs.ci_ref }}
+          CI_RUN_ID: ${{ needs.pin-ci.outputs.ci_run_id }}
+        run: |
+          {
+            echo "## Release CI ref cleanup"
+            echo
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Result | \`$JOB_STATUS\` |"
+            echo "| Ref | \`refs/heads/$CI_REF\` |"
+            echo "| CI run | \`${CI_RUN_ID:-none}\` |"
+            echo
+            echo "Cancels the release's own CI run if it is still running and deletes its ref while it names the source; anything unresolved fails this job and is named above."
+          } >> "$GITHUB_STEP_SUMMARY"
+
   preflight-trust:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9933.
     runs-on: ubuntu-24.04
@@ -436,7 +750,6 @@ jobs:
             fi
             for plat in "${PLATFORMS[@]}"; do
               ALL_PACKAGES+=("oh-my-opencode-${plat}")
-              ALL_PACKAGES+=("oh-my-openagent-${plat}")
             done
           fi
 
@@ -594,7 +907,7 @@ jobs:
       contents: write
       pull-requests: write
     outputs:
-      release_sha: ${{ steps.publish_state.outputs.release_sha || steps.prepare.outputs.release_sha }}
+      release_sha: ${{ steps.publish_state_r2.outputs.release_sha || steps.publish_state_r1.outputs.release_sha || steps.publish_state.outputs.release_sha || steps.prepare.outputs.release_sha }}
     env:
       SOURCE_SHA: ${{ inputs.source_sha }}
       RELEASE_REF: ${{ inputs.source_sha && 'dev' || github.ref_name }}
@@ -733,21 +1046,6 @@ jobs:
             exit 0
           fi
 
-          jq --arg v "$VERSION" '.version = $v' package.json > tmp.json && mv tmp.json package.json
-          jq --arg v "$OMO_AI_VERSION" '.version = $v' packages/omo-native/package.json > tmp.json && mv tmp.json packages/omo-native/package.json
-
-          for platform in darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64; do
-            package_dir="packages/oh-my-opencode-${platform}"
-            jq --arg v "$VERSION" '.version = $v' "${package_dir}/package.json" > tmp.json
-            mv tmp.json "${package_dir}/package.json"
-          done
-
-          jq --arg v "$VERSION" '.optionalDependencies = (.optionalDependencies | to_entries | map(.value = $v) | from_entries)' package.json > tmp.json && mv tmp.json package.json
-
-          node packages/omo-codex/plugin/scripts/sync-version.mjs
-          jq --arg v "$VERSION" '.version = $v' packages/omo-senpi/package.json > tmp.json && mv tmp.json packages/omo-senpi/package.json
-          node packages/omo-senpi/plugin/scripts/sync-version.mjs
-          node packages/omo-codex/plugin/scripts/sync-hook-status-messages.mjs
           # Assemble the changes/unreleased fragments into this release's CHANGELOG section and
           # delete them (same release commit), so the released commit carries the notes the GitHub
           # release body is later extracted from.
@@ -756,32 +1054,18 @@ jobs:
           bun run script/stamp-release-changelog.ts "$VERSION" "${stamp_time%%T*}"
           # The stamp step assembled changes/unreleased/*.md into the released CHANGELOG section, wrote their
           # log blocks into changes.md and packages/*/changes.md, and deleted the fragments; stage all of it.
-          git add changes changes.md packages/*/changes.md
-          npm --prefix packages/omo-codex/plugin install --package-lock-only --ignore-scripts --no-audit --fund=false
-          bun install --lockfile-only
+          git add CHANGELOG.md changes changes.md packages/*/changes.md
 
-          # The version bump restamps OMO_SENPI_PACKAGE_VERSION inside the committed Senpi
-          # bundles; rebuild them so the release commit passes bundle-freshness CI.
-          node packages/omo-senpi/plugin/scripts/build-extension.mjs
-          # The committed Codex installer bundle embeds packages/omo-codex/package.json, and its
-          # freshness marker digests that file; rebuild it too or codex-install-bundle-freshness
-          # rejects the release commit as stale (v5.0.0-beta.83 release-state PR).
-          bun run build:codex-install
-          # The committed service-auth bundle inlines packages/omo-native/package.json's version;
-          # rebuild it too or script/build-service-auth.test.ts rejects the release commit as stale (#12046).
-          bun script/build-service-auth.ts
+          # Versions, lockfiles and every committed bundle that embeds a version: the dispatch commit's stamp procedure,
+          # which the pinned landing step below repeats on the base branch (#15513).
+          stamp_procedure="$(mktemp "$RUNNER_TEMP/release-state-stamp.XXXXXXXXXX")"
+          git show "${GITHUB_SHA}:.github/scripts/release-state-stamp.sh" > "$stamp_procedure"
+          # shellcheck source=/dev/null
+          source "$stamp_procedure"
+          apply_release_stamp
 
           git config --global user.email "code.yeon.gyu@gmail.com"
           git config --global user.name "YeonGyu-Kim"
-          git add CHANGELOG.md package.json packages/omo-native/package.json packages/oh-my-opencode-*/package.json packages/omo-senpi/package.json packages/omo-senpi/plugin/package.json packages/omo-codex/package.json packages/omo-codex/plugin/package.json packages/omo-codex/plugin/package-lock.json packages/omo-codex/plugin/.codex-plugin/plugin.json packages/omo-codex/plugin/components/*/package.json packages/omo-codex/plugin/hooks/*.json packages/omo-codex/plugin/components/*/hooks/hooks.json bun.lock
-          # build-extension.mjs also rewrites the committed bundles under plugin/runtime (the
-          # agent-toolkit SDK, the rollback migrator); commit every tracked one it touched or the
-          # freshness check rejects the release commit as stale-output (#8329, v5.1.1). `-u` stages
-          # only tracked files, so gitignored staged runtimes (lsp-daemon, ast-grep-mcp) stay out.
-          git add -f packages/omo-senpi/plugin/extensions
-          git add -u packages/omo-senpi/plugin/runtime
-          git add packages/omo-codex/scripts/install-dist/install-local.mjs
-          git add -u packages/omo-native/bin/lib
           if [ -n "$SOURCE_SHA" ]; then
             # A historical pin may predate the path checker. Use the dispatch workflow's
             # checker without staging it in the stamp or changing the published tree.
@@ -792,6 +1076,7 @@ jobs:
           git diff --cached --no-renames --name-only -z | node script/release-state-paths.mjs --check
           git diff --cached --quiet || GIT_COMMITTER_DATE="$stamp_time" git commit -m "release: v${VERSION}"
 
+          echo "stamp_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "needs_push=true" >> "$GITHUB_OUTPUT"
           echo "release_branch=${RELEASE_BRANCH}" >> "$GITHUB_OUTPUT"
           echo "Release state generated on ${RELEASE_BRANCH}; handing off to the privileged publish step."
@@ -828,6 +1113,82 @@ jobs:
             fi
           fi
 
+      # Pinned releases land their stamp on the CURRENT base (#15513, #14818). The stamp above stays the published source:
+      # the pin plus a proven release stamp (stamp^1 == pin), which the tagged child's gate-reuse admits on the pin's own CI
+      # (`--check-stamp $SOURCE_SHA $PREPARED_RELEASE_SHA`) and verify-exact-pinned-stamp reproduces byte for byte. Its PR,
+      # though, merges into a base that kept moving while the pin's CI ran, and a stamp computed on the pin's tree collides
+      # with every later base edit to a file the stamp regenerates (bundles, lockfiles, manifests): the PR conflicts, or
+      # merges bundles that are stale for the base's inputs and fails their freshness checks. So the PR is headed by a
+      # landing: a merge whose first parent is the current base and whose second parent is the stamp, the shape of the
+      # manual landing #14818 judges. Its regenerated stamp paths are rebuilt on the base by the same stamp procedure
+      # (never resolved by hand) and only the stamp's release notes are merged; a release-notes conflict refuses. The base
+      # thus gains exactly a release stamp (`--check-stamp base landing`), the stamp reaches it as the landing's second
+      # parent, and the published tree never contains base commits the pin's CI did not test: publishing the landing
+      # instead would ship the moving base under a pinned release, so it is never tagged. Generation only, no credential.
+      - name: Land pinned stamp on the current base (generation)
+        id: landing
+        if: steps.prepare.outputs.needs_push == 'true' && inputs.source_sha != ''
+        env:
+          STAMP_SHA: ${{ steps.prepare.outputs.stamp_sha }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
+        run: |
+          set -euo pipefail
+
+          BASE_REF="${RELEASE_REF:-dev}"
+          stamp="$(git rev-parse --verify "${STAMP_SHA}^{commit}")"
+          pin="$(git rev-parse "${stamp}^1")"
+          git fetch -q origin "$BASE_REF"
+          base="$(git rev-parse "origin/${BASE_REF}")"
+          work="$(mktemp -d "$RUNNER_TEMP/release-landing.XXXXXXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          # Node's canonical module path, so the checker's CLI entry point runs. Both files come from the dispatch commit.
+          work="$(cd "$work" && pwd -P)"
+          git show "${GITHUB_SHA}:script/release-state-paths.mjs" > "$work/release-state-paths.mjs"
+          git show "${GITHUB_SHA}:.github/scripts/release-state-stamp.sh" > "$work/release-state-stamp.sh"
+
+          git checkout -q --force --detach "$base"
+          # A conflicted merge exits non-zero but stays in progress; only a merge that never started is an error here.
+          git merge --no-ff --no-commit "$stamp" > "$work/merge.log" 2>&1 || true
+          if ! git rev-parse -q --verify MERGE_HEAD > /dev/null; then
+            cat "$work/merge.log"
+            echo "::error::Could not merge stamp ${stamp} into ${BASE_REF} ${base}; refusing to push a landing."
+            exit 1
+          fi
+          # Every regenerated path the stamp wrote goes back to the base's bytes, conflicted or not, and is rebuilt below.
+          git diff --no-renames --name-only -z "$pin" "$stamp" |
+            node "$work/release-state-paths.mjs" --select-regenerated > "$work/regenerated"
+          while IFS= read -r -d '' path; do
+            if git cat-file -e "${base}:${path}" 2> /dev/null; then
+              git checkout -q "$base" -- "$path"
+            else
+              git rm -q --force --ignore-unmatch -- "$path"
+            fi
+          done < "$work/regenerated"
+          unmerged="$(git diff --name-only --diff-filter=U)"
+          if [ -n "$unmerged" ]; then
+            echo "::error::Stamp ${stamp} conflicts with ${BASE_REF} ${base} in release notes it assembled: $(tr '\n' ' ' <<< "$unmerged"). They are never resolved by hand; land the stamp manually (#14818) or re-dispatch."
+            exit 1
+          fi
+
+          # shellcheck source=/dev/null
+          source "$work/release-state-stamp.sh"
+          install_release_dependencies
+          apply_release_stamp
+          git commit -q --no-verify -m "Land release v${VERSION} on ${BASE_REF}" \
+            -m "First parent: ${BASE_REF} ${base}. Second parent: the published release stamp ${stamp} (pinned source ${pin})."
+
+          landing="$(git rev-parse HEAD)"
+          if [ "$(git rev-parse "${landing}^1")" != "$base" ] || [ "$(git rev-parse "${landing}^2")" != "$stamp" ] ||
+            ! node "$work/release-state-paths.mjs" --check-stamp "$base" "$landing" ||
+            ! node "$work/release-state-paths.mjs" --check-versions "$base" "$landing" "$VERSION" "$OMO_AI_VERSION"; then
+            echo "::error::Landing ${landing} is not exactly a release stamp over ${BASE_REF} ${base}; refusing to push it."
+            exit 1
+          fi
+          echo "landing_sha=${landing}" >> "$GITHUB_OUTPUT"
+          echo "landing_base=${base}" >> "$GITHUB_OUTPUT"
+          echo "Landed stamp ${stamp} on ${BASE_REF} ${base} as ${landing}."
+
       - name: Publish prepared release state
         id: publish_state
         if: steps.prepare.outputs.needs_push == 'true'
@@ -838,6 +1199,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_PAT }}
           VERSION: ${{ needs.release-metadata.outputs.version }}
           RELEASE_BRANCH: ${{ steps.prepare.outputs.release_branch }}
+          STAMP_SHA: ${{ steps.prepare.outputs.stamp_sha }}
+          LANDING_BASE: ${{ steps.landing.outputs.landing_base }}
+          REFRESH_ALLOWED: "true"
         run: |
           set -euo pipefail
 
@@ -845,7 +1209,8 @@ jobs:
 
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           trap 'git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"' EXIT
-          git push --force-with-lease origin "HEAD:${RELEASE_BRANCH}"
+          # HEAD is the pinned landing (detached) or the unpinned stamp; a refresh round force-updates the same branch.
+          git push --force-with-lease origin "HEAD:refs/heads/${RELEASE_BRANCH}"
           git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
 
           retry_gh() {
@@ -906,25 +1271,107 @@ jobs:
             return 1
           }
 
+          # Once its PR exists, every failed exit of this step disarms it: auto-merge waits only on the required checks, so an
+          # armed stamp would land a version on the base that nothing published (#15126, 5.1.84's #15124). Best-effort; it
+          # reports one snapshot of the PR (state and auto-merge read together) and never masks the original failure.
+          # Turns auto-merge off and reads the PR back once settled; leaves snapshot, state and armed for the caller.
+          disable_release_auto_merge() {
+            snapshot="" state="" armed=""
+            for api_retry in 1 2 3 4 5; do
+              gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1 || true
+              snapshot="$(gh pr view "$PR_NUMBER" --json state,autoMergeRequest --jq '"\(.state) \(.autoMergeRequest != null)"' 2>/dev/null)" || snapshot=""
+              read -r state armed <<< "$snapshot" || true
+              if [ -n "$state" ] && { [ "$state" != OPEN ] || [ "$armed" = false ]; }; then break; fi
+              if [ "$api_retry" != "5" ]; then sleep 5; fi
+            done
+          }
+
+          disarm_release_pr() {
+            disable_release_auto_merge
+            case "$state $armed" in
+              "OPEN false") echo "Disabled auto-merge on release-state PR #${PR_NUMBER}; it stays open and unmerged for a maintainer." ;;
+              "CLOSED "*) echo "Release-state PR #${PR_NUMBER} is closed; nothing was merged." ;;
+              "MERGED "*)
+                echo "::error::Release-state PR #${PR_NUMBER} merged into ${BASE_REF} before its auto-merge was disabled: ${BASE_REF} now declares v${VERSION}, which this run did not publish."
+                if [ -n "${SOURCE_SHA:-}" ]; then
+                  echo "::error::Recover by re-dispatching publish.yml with version=${VERSION} and source_sha=${SOURCE_SHA}: it reuses the merged stamp while that stamp is on ${BASE_REF} with ${SOURCE_SHA} as its first parent."
+                else
+                  echo "::error::Recover by re-dispatching publish.yml on ${BASE_REF} with version=${VERSION}: it reuses the merged stamp only while ${BASE_REF}'s tree still equals it; otherwise publish an unused version."
+                fi
+                ;;
+              *) echo "::error::Could not confirm that auto-merge is off on release-state PR #${PR_NUMBER} (last read: '${snapshot:-none}'); disable it by hand before it merges." ;;
+            esac
+          }
+
+          # A pinned landing that went stale while waiting is regenerated, not refused (#15513): the base moved past the
+          # commit the landing was built on, so a conflict or a failing (freshness) check judges the base's new edits, not
+          # the release. The PR is disarmed first, so a stale landing can never merge, and the next round (the following
+          # landing and publish steps) rebuilds the landing on the new base head and re-arms it; the stamp, and so the
+          # published tree, never changes. The job declares a fixed number of rounds and the last one sets
+          # REFRESH_ALLOWED=false, which refuses here instead. Returns 1 when the landing is not stale (the caller
+          # refuses: an unmoved base means the failure is the release's own), 0 when the PR merged while being disarmed
+          # (the caller polls again and verifies that merge), and exits otherwise. Unpinned releases have no landing:
+          # their published tree must equal the merged tree, so they keep refusing on the first stale poll.
+          refresh_stale_landing() {
+            local reason="$1" base_head=""
+            if [ -z "${LANDING_BASE:-}" ]; then return 1; fi
+            if ! base_head="$(retry_gh "Read ${BASE_REF} head" gh api "repos/${GITHUB_REPOSITORY}/branches/${BASE_REF}" --jq '.commit.sha')"; then
+              echo "::error::Could not read the ${BASE_REF} head to judge whether release-state PR #${PR_NUMBER} went stale; refusing to publish npm packages."
+              exit 1
+            fi
+            if [ "$base_head" = "$LANDING_BASE" ]; then return 1; fi
+            if [ "${REFRESH_ALLOWED:-false}" != true ]; then
+              echo "::error::Release-state PR #${PR_NUMBER} ${reason} and went stale again: ${BASE_REF} moved from ${LANDING_BASE} to ${base_head} after the last regeneration this run allows; refusing to publish npm packages. Re-dispatch publish.yml with the same version and source_sha."
+              exit 1
+            fi
+            disable_release_auto_merge
+            case "$state $armed" in
+              "OPEN false") ;;
+              "MERGED "*) return 0 ;;
+              *)
+                echo "::error::Could not disarm release-state PR #${PR_NUMBER} before regenerating it (last read: '${snapshot:-none}'); refusing to publish npm packages."
+                exit 1
+                ;;
+            esac
+            echo "Release-state PR #${PR_NUMBER} ${reason}, and ${BASE_REF} moved from ${LANDING_BASE} to ${base_head}: disarmed it; the next round regenerates its landing on the new head."
+            release_pr_settled=true
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+
           PR_NUMBER="$(retry_gh "List release-state PR" gh pr list --head "$RELEASE_BRANCH" --base "$BASE_REF" --state open --json number --jq '.[0].number // empty')"
           if [ -z "$PR_NUMBER" ]; then
             PR_NUMBER="$(create_release_pr)"
           fi
 
+          release_pr_settled=false
+          trap 'status=$?; git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git" || true; if [ "$status" != 0 ] && [ "$release_pr_settled" != true ]; then disarm_release_pr; fi; exit "$status"' EXIT
+
           enable_release_auto_merge
 
-          for attempt in $(seq 1 120); do
+          # 120 polls x 30 s = 60 minutes. The release-state test sets a few, so its timeout case does not run all 120
+          # polls through its gh/jq stubs (over 30 s on Windows Git Bash, #15231).
+          MERGE_WAIT_ATTEMPTS="${RELEASE_STATE_MERGE_WAIT_ATTEMPTS:-120}"
+          if ! [[ "$MERGE_WAIT_ATTEMPTS" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::warning::RELEASE_STATE_MERGE_WAIT_ATTEMPTS='${MERGE_WAIT_ATTEMPTS}' is not a positive integer; waiting the default 120 polls."
+            MERGE_WAIT_ATTEMPTS=120
+          fi
+          for attempt in $(seq 1 "$MERGE_WAIT_ATTEMPTS"); do
             PR_STATE="$(retry_gh "Read release-state PR state" gh pr view "$PR_NUMBER" --json state --jq '.state')"
             if [ "$PR_STATE" = "MERGED" ]; then
+              release_pr_settled=true
               MERGE_SHA="$(retry_gh "Read release-state PR merge SHA" gh pr view "$PR_NUMBER" --json mergeCommit --jq '.mergeCommit.oid')"
               RELEASE_SHA="$(retry_gh "Read release-state PR source SHA" gh pr view "$PR_NUMBER" --json headRefOid --jq '.headRefOid')"
               git fetch origin "$MERGE_SHA" "$RELEASE_SHA"
               if [ -n "$SOURCE_SHA" ]; then
+                # The PR head is this round's landing, whose second parent is the stamp: the stamp is what publishes.
                 if [ "$RELEASE_SHA" != "$(git rev-parse HEAD)" ] ||
-                  [ "$RELEASE_SHA" != "$(git rev-parse "${MERGE_SHA}^2")" ]; then
-                  echo "::error::The release-state PR did not merge the generated stamp."
+                  [ "$RELEASE_SHA" != "$(git rev-parse "${MERGE_SHA}^2")" ] ||
+                  [ "$(git rev-parse "${RELEASE_SHA}^2")" != "$STAMP_SHA" ]; then
+                  echo "::error::The release-state PR did not merge the generated landing of stamp ${STAMP_SHA}."
                   exit 1
                 fi
+                RELEASE_SHA="$STAMP_SHA"
               elif ! git merge-base --is-ancestor "$RELEASE_SHA" "$MERGE_SHA" ||
                 [ "$(git rev-parse "${RELEASE_SHA}^{tree}")" != "$(git rev-parse "${MERGE_SHA}^{tree}")" ]; then
                 echo "::error::Merged release tree differs from its prepared source; refusing publication."
@@ -935,19 +1382,119 @@ jobs:
               exit 0
             fi
 
+            # A closed or conflicting stamp PR can never merge, and a conflict also keeps its CI from starting, so stop now
+            # instead of polling it for the whole wait (run 46118333194 polled the conflicting #15385 for 51 min, #15400).
+            # UNKNOWN is GitHub still computing mergeability: keep waiting.
+            if [ "$PR_STATE" = "CLOSED" ]; then
+              echo "::error::Release-state PR #${PR_NUMBER} was closed without merging; refusing to publish npm packages."
+              exit 1
+            fi
+            MERGEABLE="$(retry_gh "Read release-state PR mergeability" gh pr view "$PR_NUMBER" --json mergeable --jq '.mergeable')"
+            if [ "$MERGEABLE" = "CONFLICTING" ]; then
+              if refresh_stale_landing "conflicts with ${BASE_REF}"; then continue; fi
+              echo "::error::Release-state PR #${PR_NUMBER} conflicts with ${BASE_REF}, so it cannot merge and its checks cannot start; refusing to publish npm packages. Re-dispatch publish.yml so it regenerates the stamp on the current ${BASE_REF}."
+              exit 1
+            fi
+
             FAILURES="$(retry_gh "Read release-state PR checks" gh pr view "$PR_NUMBER" --json statusCheckRollup --jq '[.statusCheckRollup[] | select(.conclusion == "FAILURE" or .conclusion == "CANCELLED" or .conclusion == "TIMED_OUT")] | length')"
             if [ "$FAILURES" != "0" ]; then
-              echo "::error::Release-state PR #${PR_NUMBER} has failing required checks; refusing to publish npm packages."
+              if refresh_stale_landing "has failing checks"; then continue; fi
+              echo "::error::Release-state PR #${PR_NUMBER} has failing checks; refusing to publish npm packages."
               retry_gh "Read failing release-state PR checks" gh pr view "$PR_NUMBER" --json url,statusCheckRollup --jq '{url, statusCheckRollup}' || true
               exit 1
             fi
 
-            echo "Waiting for release-state PR #${PR_NUMBER} to merge (attempt ${attempt}/120)"
+            echo "Waiting for release-state PR #${PR_NUMBER} to merge (attempt ${attempt}/${MERGE_WAIT_ATTEMPTS})"
             sleep 30
           done
 
           echo "::error::Timed out waiting for release-state PR #${PR_NUMBER} to merge; refusing to publish npm packages."
           exit 1
+
+      # Bounded regeneration (#15513): each round below runs only when the previous publish step found its landing stale
+      # on a moved base, rebuilds the landing on the new base head from the SAME stamp (the published source never
+      # changes), and force-updates the PR. The rounds are separate steps, not a loop inside the publish step, so the
+      # repo-controlled generation never shares a process with the release PAT. Each round runs the script of step
+      # `landing` or `publish_state` exactly as the dispatch commit's publish.yml declares it (read with yq; actionlint
+      # 1.7.x rejects YAML aliases), so there is one copy of each. The last round refuses instead of asking for another
+      # (REFRESH_ALLOWED=false): three landings in total, then a named refusal.
+      - name: Land pinned stamp on the moved base, round 2 (generation)
+        id: landing_r1
+        if: steps.prepare.outputs.needs_push == 'true' && steps.publish_state.outputs.refresh == 'true'
+        env:
+          STAMP_SHA: ${{ steps.prepare.outputs.stamp_sha }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
+        run: |
+          set -euo pipefail
+          round="$(mktemp "$RUNNER_TEMP/release-round.XXXXXXXXXX")"
+          git show "${GITHUB_SHA}:.github/workflows/publish.yml" |
+            yq '.jobs["prepare-release-state"].steps[] | select(.id == "landing") | .run' > "$round"
+          if ! [ -s "$round" ]; then
+            echo "::error::The dispatch commit's publish.yml declares no step landing to repeat."
+            exit 1
+          fi
+          bash "$round"
+
+      - name: Publish refreshed release state, round 2
+        id: publish_state_r1
+        if: steps.prepare.outputs.needs_push == 'true' && steps.publish_state.outputs.refresh == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          RELEASE_BRANCH: ${{ steps.prepare.outputs.release_branch }}
+          STAMP_SHA: ${{ steps.prepare.outputs.stamp_sha }}
+          LANDING_BASE: ${{ steps.landing_r1.outputs.landing_base }}
+          REFRESH_ALLOWED: "true"
+        run: |
+          set -euo pipefail
+          round="$(mktemp "$RUNNER_TEMP/release-round.XXXXXXXXXX")"
+          git show "${GITHUB_SHA}:.github/workflows/publish.yml" |
+            yq '.jobs["prepare-release-state"].steps[] | select(.id == "publish_state") | .run' > "$round"
+          if ! [ -s "$round" ]; then
+            echo "::error::The dispatch commit's publish.yml declares no step publish_state to repeat."
+            exit 1
+          fi
+          bash "$round"
+
+      - name: Land pinned stamp on the moved base, round 3 (generation)
+        id: landing_r2
+        if: steps.prepare.outputs.needs_push == 'true' && steps.publish_state_r1.outputs.refresh == 'true'
+        env:
+          STAMP_SHA: ${{ steps.prepare.outputs.stamp_sha }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
+        run: |
+          set -euo pipefail
+          round="$(mktemp "$RUNNER_TEMP/release-round.XXXXXXXXXX")"
+          git show "${GITHUB_SHA}:.github/workflows/publish.yml" |
+            yq '.jobs["prepare-release-state"].steps[] | select(.id == "landing") | .run' > "$round"
+          if ! [ -s "$round" ]; then
+            echo "::error::The dispatch commit's publish.yml declares no step landing to repeat."
+            exit 1
+          fi
+          bash "$round"
+
+      - name: Publish refreshed release state, round 3
+        id: publish_state_r2
+        if: steps.prepare.outputs.needs_push == 'true' && steps.publish_state_r1.outputs.refresh == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          RELEASE_BRANCH: ${{ steps.prepare.outputs.release_branch }}
+          STAMP_SHA: ${{ steps.prepare.outputs.stamp_sha }}
+          LANDING_BASE: ${{ steps.landing_r2.outputs.landing_base }}
+          REFRESH_ALLOWED: "false"
+        run: |
+          set -euo pipefail
+          round="$(mktemp "$RUNNER_TEMP/release-round.XXXXXXXXXX")"
+          git show "${GITHUB_SHA}:.github/workflows/publish.yml" |
+            yq '.jobs["prepare-release-state"].steps[] | select(.id == "publish_state") | .run' > "$round"
+          if ! [ -s "$round" ]; then
+            echo "::error::The dispatch commit's publish.yml declares no step publish_state to repeat."
+            exit 1
+          fi
+          bash "$round"
 
       - name: Write job summary
         if: always()
@@ -957,14 +1504,20 @@ jobs:
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
             - Ensures the `release: v${{ needs.release-metadata.outputs.version }}` source-state commit exists on the release branch before npm publish starts.
-            - Creates and auto-merges a release-state PR when source manifests need stamping.
+            - Creates and auto-merges a release-state PR when source manifests need stamping. A pinned release heads it with a landing of its stamp on the current base, regenerated there and rebuilt when the base moves (at most three landings); the stamp itself is what publishes.
             - Refuses to publish packages if protected-branch rules or required checks prevent that PR from merging.
           JOB_SUMMARY_NEXT: If this fails, merge the release-state PR or fix its checks before rerunning publish.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   verify-exact-pinned-stamp:
     needs: [prepare-release-state, release-metadata]
-    if: inputs.source_sha != ''
+    # always(): pin-ci never runs in a tagged child, and without a status function that skip upstream would skip this
+    # job, then tag-prepared-source and every publisher (run 46188516505). Its own needs decide instead.
+    if: >-
+      always() &&
+      inputs.source_sha != '' &&
+      needs.prepare-release-state.result == 'success' &&
+      needs.release-metadata.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -1022,7 +1575,7 @@ jobs:
   dispatch-provenance-safe-publish:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9936.
     runs-on: ubuntu-24.04
-    needs: [release-metadata, prepare-release-state, verify-exact-pinned-stamp]
+    needs: [pin-ci, release-metadata, prepare-release-state, verify-exact-pinned-stamp]
     if: >-
       always() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
@@ -1041,10 +1594,27 @@ jobs:
           fetch-depth: 0
           ref: ${{ needs.prepare-release-state.outputs.release_sha }}
 
+      # The parent's record that it accepted its own CI run for this source and handed it to the child of this prepared
+      # source. Only this run can attach an artifact to itself, so the child, which finds the parent from the run's ref,
+      # treats the artifact's name as the parent's binding of source, prepared SHA and CI run.
+      - name: Record the release's own CI receipt for the child
+        if: needs.pin-ci.outputs.ci_run_id != ''
+        run: printf 'Accepted by this release attempt for its tagged child.\n' > "$RUNNER_TEMP/release-ci-receipt.txt"
+
+      - name: Upload the release's own CI receipt
+        if: needs.pin-ci.outputs.ci_run_id != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-ci-receipt-${{ needs.pin-ci.outputs.source_sha }}-${{ needs.prepare-release-state.outputs.release_sha }}-${{ needs.pin-ci.outputs.ci_run_id }}
+          path: ${{ runner.temp }}/release-ci-receipt.txt
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Tag prepared source and dispatch provenance-safe publish
         env:
           INDEPENDENT_CI_REQUIRED: ${{ needs.verify-exact-pinned-stamp.outputs.independent_ci_required }}
           SOURCE_SHA: ${{ inputs.source_sha }}
+          SOURCE_CI_RUN: ${{ needs.pin-ci.outputs.ci_run_id }}
           VERSION: ${{ needs.release-metadata.outputs.version }}
           RELEASE_SHA: ${{ needs.prepare-release-state.outputs.release_sha }}
           BUMP: ${{ inputs.bump }}
@@ -1096,6 +1666,12 @@ jobs:
               yq '.on.workflow_dispatch.inputs | has("source_sha")' -)"
             if [ "$accepts_pin" = true ]; then
               source_args+=(-f "source_sha=${SOURCE_SHA}")
+            fi
+            # The child revalidates the parent's own CI run for the pin; without it, it would need a green push.
+            accepts_run="$(git show "${RELEASE_SHA}:.github/workflows/publish.yml" |
+              yq '.on.workflow_dispatch.inputs | has("source_ci_run")' -)"
+            if [ -n "${SOURCE_CI_RUN:-}" ] && [ "$accepts_run" = true ]; then
+              source_args+=(-f "source_ci_run=${SOURCE_CI_RUN}")
             fi
           fi
 
@@ -1255,64 +1831,6 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
-      - name: Verify platform packages are published
-        if: inputs.lazycodex_only != true
-        env:
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-        run: |
-          set -uo pipefail
-
-          PLATFORMS=(darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64)
-          # npm reads have lagged successful publishes by 10-25 minutes in this release lane
-          # (#8691: 12-16 min on beta.84; 5.1.1: linux-arm64-musl still 404 when the old
-          # 5-minute window closed). 120 x 15s = 30 minutes covers that with margin, so the
-          # wrapper publish does not strand an otherwise successful platform release.
-          ATTEMPTS="${PROPAGATION_ATTEMPTS:-120}"
-          DELAY="${PROPAGATION_DELAY:-15}"
-
-          PENDING=()
-          for platform in "${PLATFORMS[@]}"; do
-            for family in oh-my-opencode oh-my-openagent; do
-              PENDING+=("${family}-${platform}")
-            done
-          done
-
-          # The platform publish jobs have already succeeded when this runs, but the registry read
-          # path lags the write: a version can 404 for a short while after a successful publish.
-          # A single probe therefore proves nothing, so re-probe only what is still pending and
-          # fail once the window closes - a genuinely unpublished package still blocks the release.
-          for attempt in $(seq 1 "$ATTEMPTS"); do
-            STILL_PENDING=()
-            for pkg in "${PENDING[@]}"; do
-              STATUS="$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/${pkg}/${VERSION}" || echo 000)"
-              if [ "$STATUS" = "200" ]; then
-                echo "OK   ${pkg}@${VERSION}"
-              else
-                # 000 means curl itself failed (network/DNS), which is not evidence of absence.
-                echo "WAIT ${pkg}@${VERSION} (HTTP ${STATUS})"
-                STILL_PENDING+=("${pkg}")
-              fi
-            done
-
-            if [ "${#STILL_PENDING[@]}" -eq 0 ]; then
-              echo "All ${#PENDING[@]} platform package(s) are visible at ${VERSION}"
-              break
-            fi
-
-            PENDING=("${STILL_PENDING[@]}")
-
-            if [ "$attempt" -ge "$ATTEMPTS" ]; then
-              echo "::error::Missing platform package(s); refusing to publish wrappers. Still absent after ${ATTEMPTS} attempts:"
-              for pkg in "${PENDING[@]}"; do
-                echo "::error::  ${pkg}@${VERSION}"
-              done
-              exit 1
-            fi
-
-            echo "Waiting for platform package registry propagation (attempt ${attempt}/${ATTEMPTS}; ${#PENDING[@]} pending)"
-            sleep "$DELAY"
-          done
-
       - name: Check if already published
         id: check
         env:
@@ -1328,25 +1846,6 @@ jobs:
           if [ "$STATUS" = "200" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "✓ oh-my-opencode@${VERSION} already published"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Check if oh-my-openagent already published
-        id: check-openagent
-        env:
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-          LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
-        run: |
-          if [ "$LAZYCODEX_ONLY" = "true" ]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "LazyCodex-only release: oh-my-openagent is not published"
-            exit 0
-          fi
-          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/oh-my-openagent/${VERSION}")
-          if [ "$STATUS" = "200" ]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "✓ oh-my-openagent@${VERSION} already published"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
@@ -1368,7 +1867,6 @@ jobs:
       - name: Update version
         if: >-
           steps.check.outputs.skip != 'true' ||
-          steps.check-openagent.outputs.skip != 'true' ||
           (inputs.publish_lazycodex == true && steps.check-lazycodex.outputs.skip != 'true')
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
@@ -1393,15 +1891,13 @@ jobs:
       - name: Build main package
         if: >-
           steps.check.outputs.skip != 'true' ||
-          steps.check-openagent.outputs.skip != 'true' ||
           (inputs.publish_lazycodex == true && steps.check-lazycodex.outputs.skip != 'true')
         run: bun run build:codex-install && bun run build:lsp-tools-mcp && bun run build:lsp-daemon && bun run build
 
-      # Must run before every publish below: all three packages ship the plugin tree (lazycodex#45).
+      # Must run before every publish below: oh-my-opencode and lazycodex-ai ship the plugin tree (lazycodex#45).
       - name: Build Codex plugin components
         if: >-
           steps.check.outputs.skip != 'true' ||
-          steps.check-openagent.outputs.skip != 'true' ||
           (inputs.publish_lazycodex == true && steps.check-lazycodex.outputs.skip != 'true')
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
@@ -1425,7 +1921,6 @@ jobs:
       - name: Verify npm payload containment
         if: >-
           steps.check.outputs.skip != 'true' ||
-          steps.check-openagent.outputs.skip != 'true' ||
           (inputs.publish_lazycodex == true && steps.check-lazycodex.outputs.skip != 'true')
         run: node script/verify-npm-payload.mjs
 
@@ -1472,10 +1967,67 @@ jobs:
         if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true
         run: node script/verify-omo-ai-payload.mjs --release
 
+      # Runs after the build steps (they do not need it) and before every npm publish, so the ~4-min registry poll
+      # overlaps nothing that waits on it and the platform-before-wrapper order is unchanged (#15400).
+      - name: Verify platform packages are published
+        if: inputs.lazycodex_only != true
+        env:
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+        run: |
+          set -uo pipefail
+
+          PLATFORMS=(darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64)
+          # npm reads have lagged successful publishes by 10-25 minutes in this release lane
+          # (#8691: 12-16 min on beta.84; 5.1.1: linux-arm64-musl still 404 when the old
+          # 5-minute window closed). 120 x 15s = 30 minutes covers that with margin, so the
+          # wrapper publish does not strand an otherwise successful platform release.
+          ATTEMPTS="${PROPAGATION_ATTEMPTS:-120}"
+          DELAY="${PROPAGATION_DELAY:-15}"
+
+          PENDING=()
+          for platform in "${PLATFORMS[@]}"; do
+            PENDING+=("oh-my-opencode-${platform}")
+          done
+
+          # The platform publish jobs have already succeeded when this runs, but the registry read
+          # path lags the write: a version can 404 for a short while after a successful publish.
+          # A single probe therefore proves nothing, so re-probe only what is still pending and
+          # fail once the window closes - a genuinely unpublished package still blocks the release.
+          for attempt in $(seq 1 "$ATTEMPTS"); do
+            STILL_PENDING=()
+            for pkg in "${PENDING[@]}"; do
+              STATUS="$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/${pkg}/${VERSION}" || echo 000)"
+              if [ "$STATUS" = "200" ]; then
+                echo "OK   ${pkg}@${VERSION}"
+              else
+                # 000 means curl itself failed (network/DNS), which is not evidence of absence.
+                echo "WAIT ${pkg}@${VERSION} (HTTP ${STATUS})"
+                STILL_PENDING+=("${pkg}")
+              fi
+            done
+
+            if [ "${#STILL_PENDING[@]}" -eq 0 ]; then
+              echo "All ${#PENDING[@]} platform package(s) are visible at ${VERSION}"
+              break
+            fi
+
+            PENDING=("${STILL_PENDING[@]}")
+
+            if [ "$attempt" -ge "$ATTEMPTS" ]; then
+              echo "::error::Missing platform package(s); refusing to publish wrappers. Still absent after ${ATTEMPTS} attempts:"
+              for pkg in "${PENDING[@]}"; do
+                echo "::error::  ${pkg}@${VERSION}"
+              done
+              exit 1
+            fi
+
+            echo "Waiting for platform package registry propagation (attempt ${attempt}/${ATTEMPTS}; ${#PENDING[@]} pending)"
+            sleep "$DELAY"
+          done
+
       - name: Strip token auth from .npmrc to force OIDC
         if: >-
           steps.check.outputs.skip != 'true' ||
-          steps.check-openagent.outputs.skip != 'true' ||
           (inputs.publish_lazycodex == true && steps.check-lazycodex.outputs.skip != 'true')
         run: |
           for f in .npmrc "$HOME/.npmrc"; do
@@ -1497,35 +2049,6 @@ jobs:
           else
             npm publish --ignore-scripts --access public --provenance --tag latest --loglevel verbose
           fi
-
-      - name: Publish oh-my-openagent
-        if: steps.check-openagent.outputs.skip != 'true'
-        env:
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-          DIST_TAG: ${{ needs.release-metadata.outputs.dist_tag }}
-          NPM_CONFIG_PROVENANCE: true
-        run: |
-          # Update package name, version, and optionalDependencies for oh-my-openagent
-          jq --arg v "$VERSION" '
-            .name = "oh-my-openagent" |
-            .version = $v |
-            .optionalDependencies = (
-              .optionalDependencies | to_entries |
-              map(.key = (.key | sub("^oh-my-opencode-"; "oh-my-openagent-")) | .value = $v) |
-              from_entries
-            )
-          ' package.json > tmp.json && mv tmp.json package.json
-
-          if [ -n "$DIST_TAG" ]; then
-            npm publish --ignore-scripts --access public --provenance --tag "$DIST_TAG" --loglevel verbose
-          else
-            npm publish --ignore-scripts --access public --provenance --tag latest --loglevel verbose
-          fi
-
-      - name: Restore package.json
-        if: always() && steps.check-openagent.outputs.skip != 'true'
-        run: |
-          git checkout -- package.json
 
       - name: Publish lazycodex-ai
         if: inputs.publish_lazycodex == true && steps.check-lazycodex.outputs.skip != 'true'
@@ -1585,11 +2108,106 @@ jobs:
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
             - Verifies platform packages exist before wrapper publish.
-            - Publishes `oh-my-opencode`, `oh-my-openagent`, and optionally `lazycodex-ai`.
+            - Publishes `oh-my-opencode` and optionally `lazycodex-ai`; the `oh-my-openagent` wrapper follows in publish-wrapper.
             - omo-ai mapped version: `${{ needs.release-metadata.outputs.omo_ai_version }}` (already published before this run: `${{ needs.release-metadata.outputs.already_published }}`).
             - omo-ai beta publish, registry readiness, dist-tag guard, and live-install gates: `${{ job.status }}`.
             - Smoke-tests the published LazyCodex package when it was published.
           JOB_SUMMARY_NEXT: Check package existence probes first, then npm publish logs and the LazyCodex smoke section.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  publish-wrapper:
+    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9937.
+    runs-on: ubuntu-24.04
+    # oh-my-openagent is a thin wrapper that pins oh-my-opencode exactly, so it is uninstallable until npm serves that
+    # payload, which took up to ~55 minutes (#15400). The wait runs here, beside the release job, so it never holds
+    # publish-main or the GitHub release, installer channel and omo-ai checks that follow it. One 90-minute deadline
+    # inside the job timeout, as in registry-wait.
+    timeout-minutes: 105
+    needs: [release-metadata, prepare-release-state, publish-main]
+    if: >-
+      always() &&
+      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      inputs.prepared_release_sha != '' &&
+      inputs.lazycodex_only != true &&
+      needs.release-metadata.result == 'success' &&
+      needs.publish-main.result == 'success'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare-release-state.outputs.release_sha }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Upgrade npm for trusted publishing (>=11.5.1)
+        run: npm install -g npm@11.18.0
+
+      - name: Check if oh-my-openagent already published
+        id: check
+        env:
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+        run: |
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/oh-my-openagent/${VERSION}")
+          if [ "$STATUS" = "200" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "✓ oh-my-openagent@${VERSION} already published"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Wait for the oh-my-opencode payload on the registry
+        if: steps.check.outputs.skip != 'true'
+        env:
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          REGISTRY_WAIT_DEADLINE_SECONDS: "5400"
+        run: node script/wait-registry-versions.mjs "oh-my-opencode@$VERSION"
+
+      # The wrapper cannot export a file of its payload, so it ships a copy of the payload's schema, taken from the
+      # published tarball the wrapper pins.
+      - name: Stage the wrapper
+        if: steps.check.outputs.skip != 'true'
+        env:
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+        run: |
+          set -euo pipefail
+          jq --arg v "$VERSION" '.version = $v | .dependencies["oh-my-opencode"] = $v' packages/oh-my-openagent-wrapper/package.json > tmp.json && mv tmp.json packages/oh-my-openagent-wrapper/package.json
+          payload="$(mktemp -d)"
+          (cd "$payload" && npm pack "oh-my-opencode@$VERSION" --silent && tar -xzf ./*.tgz package/dist/oh-my-opencode.schema.json)
+          cp "$payload/package/dist/oh-my-opencode.schema.json" packages/oh-my-openagent-wrapper/
+          rm -rf "$payload"
+          node script/verify-openagent-wrapper.mjs
+
+      - name: Strip token auth from .npmrc to force OIDC
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          for f in .npmrc "$HOME/.npmrc"; do
+            if [ -f "$f" ]; then
+              sed -i.bak '/_authToken/d' "$f"
+              rm -f "$f.bak"
+              echo "Cleaned $f"
+            fi
+          done
+
+      - name: Publish oh-my-openagent
+        if: steps.check.outputs.skip != 'true'
+        working-directory: packages/oh-my-openagent-wrapper
+        env:
+          DIST_TAG: ${{ needs.release-metadata.outputs.dist_tag }}
+          NPM_CONFIG_PROVENANCE: true
+        run: npm publish --ignore-scripts --access public --provenance --tag "${DIST_TAG:-latest}" --loglevel verbose
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: oh-my-openagent wrapper publish
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Waits until npm serves `oh-my-opencode@${{ needs.release-metadata.outputs.version }}`, the payload the wrapper pins.
+            - Checks the wrapper is a thin forwarder, then publishes `oh-my-openagent` from `packages/oh-my-openagent-wrapper`.
+          JOB_SUMMARY_NEXT: Check the payload wait first, then the wrapper shape check and the npm publish log.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   verify-release-notes:
@@ -2005,12 +2623,15 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   release-announce:
-    needs: [release-metadata, release, post-publish-verify, installer-mirror]
+    # The announcement is the one step that still waits for every package on the registry (registry-wait): it tells
+    # users to install the wrappers too, so it must not go out before npm serves them.
+    needs: [release-metadata, release, post-publish-verify, installer-mirror, registry-wait]
     if: >-
       !cancelled() &&
       needs.release.outputs.created == 'true' &&
       needs.release.result == 'success' &&
       needs.post-publish-verify.result == 'success' &&
+      needs.registry-wait.result == 'success' &&
       (needs.installer-mirror.result == 'success' || (inputs.skip_platform == true && needs.installer-mirror.result == 'skipped')) &&
       needs.release-metadata.outputs.dist_tag == '' &&
       inputs.lazycodex_only != true &&
@@ -2107,16 +2728,18 @@ jobs:
   registry-wait:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9940.
     runs-on: ubuntu-24.04
-    # The wait below has one 60-minute deadline; the margin covers checkout and setup.
-    timeout-minutes: 75
-    needs: [release-metadata, prepare-release-state, publish-main]
-    # A pure registry read that needs only publish-main, so it runs beside the release job instead of after it.
-    # Nothing waits on it except post-publish-verify, so it cannot hold back the GitHub release either.
+    # The wait below has one 90-minute deadline; the margin covers checkout and setup.
+    timeout-minutes: 105
+    needs: [release-metadata, prepare-release-state, publish-main, publish-wrapper]
+    # A pure registry read that needs only the publish jobs, so it runs beside the release job instead of after it.
+    # Only release-announce waits on it: the GitHub release, post-publish-verify and the installer channel do not, so a
+    # slow wrapper package on npm (#15400) no longer holds back get.omo.dev.
     if: >-
       always() &&
       inputs.prepared_release_sha != '' &&
       needs.release-metadata.result == 'success' &&
-      needs.publish-main.result == 'success'
+      needs.publish-main.result == 'success' &&
+      (inputs.lazycodex_only == true || needs.publish-wrapper.result == 'success')
     steps:
       - uses: actions/checkout@v7
         with:
@@ -2133,9 +2756,10 @@ jobs:
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
-          # ONE 60-minute deadline shared by every package, probe time included (each probe is capped at
-          # 15 s): well inside the job's 120-minute timeout, so a missing package fails with its name.
-          REGISTRY_WAIT_DEADLINE_SECONDS: "3600"
+          # ONE 90-minute deadline shared by every package, probe time included (each probe is capped at
+          # 15 s): inside the job's 105-minute timeout, so a missing package fails with its name. npm's slow
+          # processing step lands at 55.3-56 min (#15400), which left a 60-minute deadline only ~5 min of headroom.
+          REGISTRY_WAIT_DEADLINE_SECONDS: "5400"
         run: |
           set -euo pipefail
           # npm answers every publish with 202 "being processed": 5.1.38's oh-my-openagent printed
@@ -2164,7 +2788,7 @@ jobs:
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
             - Reads every main and platform package of this release back from the registry at its exact version.
-            - Runs beside the release job; post-publish-verify starts once both are done.
+            - Runs beside the release job and post-publish-verify; only the release announcement waits for it.
           JOB_SUMMARY_NEXT: Check the named package on npm; the publish already succeeded, so this is registry propagation.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
@@ -2173,8 +2797,11 @@ jobs:
     runs-on: ubuntu-24.04
     # The readiness loop below is 240 x (15 s sleep + two npm views + a curl HEAD); bound the job so a stuck
     # probe can't hold a runner for GitHub's 6 h default (#9492).
-    timeout-minutes: 120
-    needs: [release-metadata, prepare-release-state, publish-main, release, registry-wait]
+    timeout-minutes: 150
+    # It does not need registry-wait: it waits for omo-ai itself (the readiness loop below), and the LazyCodex smoke
+    # polls for lazycodex-ai itself, so the installer channel that follows it no longer waits on the two wrapper
+    # packages, which alone hit npm's ~55-minute processing step (#15400).
+    needs: [release-metadata, prepare-release-state, publish-main, release]
     # Post-publish verification runs AFTER the release exists. These probes assert registry state that is
     # already public by this point, so blocking the release job on them could only produce the worst
     # outcome: packages on npm with no GitHub release and no marketplace sync. A failure here is still a
@@ -2184,8 +2811,7 @@ jobs:
       inputs.prepared_release_sha != '' &&
       needs.release-metadata.result == 'success' &&
       needs.publish-main.result == 'success' &&
-      needs.release.result == 'success' &&
-      needs.registry-wait.result == 'success'
+      needs.release.result == 'success'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -2212,7 +2838,7 @@ jobs:
           # therefore failed the run AFTER a successful publish. Size the wait to the registry's stated
           # contract and read with --prefer-online so a cached "not found" cannot mask a landed version.
           READINESS_INTERVAL_SECONDS=15
-          READINESS_ATTEMPTS=240  # 240 x 15 s = 60 minutes; npm took ~55 minutes to serve omo-ai@5.1.13 (#9492)
+          READINESS_ATTEMPTS=360  # 360 x 15 s = 90 minutes; npm took ~55 minutes to serve omo-ai@5.1.13 (#9492, #15400)
           for attempt in $(seq 1 "$READINESS_ATTEMPTS"); do
             IMMUTABLE_VERSION=$(npm view --prefer-online "omo-ai@$OMO_AI_VERSION" version 2>/dev/null || true)
             TARBALL_URL=$(npm view --prefer-online "omo-ai@$OMO_AI_VERSION" dist.tarball 2>/dev/null || true)
@@ -2471,7 +3097,13 @@ jobs:
           # version 4-5 minutes after `npm publish` returns, and a 12 x 10 s budget failed a successful
           # lazycodex-ai publish in beta.31, beta.34, and 5.0.0-beta.57 (#8182).
           SMOKE_READINESS_INTERVAL_SECONDS=15
-          SMOKE_READINESS_ATTEMPTS=60   # 60 x 15 s = 15 minutes
+          # 60 x 15 s = 15 minutes. The workflow-execution test sets a few polls so its exhausted-budget case does not
+          # run all 60 through its npm/sleep stubs (over 30 s on Windows Git Bash, #15444); a release never sets it.
+          SMOKE_READINESS_ATTEMPTS="${LAZYCODEX_SMOKE_READINESS_ATTEMPTS:-60}"
+          if ! [[ "$SMOKE_READINESS_ATTEMPTS" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::warning::LAZYCODEX_SMOKE_READINESS_ATTEMPTS='${SMOKE_READINESS_ATTEMPTS}' is not a positive integer; waiting the default 60 polls."
+            SMOKE_READINESS_ATTEMPTS=60
+          fi
 
           smoke_lazycodex_package() {
             package_spec="$1"
