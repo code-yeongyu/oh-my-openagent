@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { appendFile, chmod, mkdir } from "node:fs/promises"
+import { appendFile, chmod, lstat, mkdir } from "node:fs/promises"
 import { userInfo } from "node:os"
 import { dirname, join } from "node:path"
 import { platformSecure, type SecureFile } from "@oh-my-opencode/device-service-core/owner-only"
@@ -68,10 +68,14 @@ export type CustodyLog = {
 // Records appended later inherit the directory's protected ACL; `chmod` still runs on every append.
 const securedLogs = new WeakMap<SecureFile, Set<string>>()
 
+// Keyed by the entry's identity, not its name: a log or directory deleted and created again in this process is a new
+// entry with the inherited ACL only, and is secured again.
 async function secureOnce(secure: SecureFile, path: string, kind: "dir" | "file"): Promise<void> {
   const done = securedLogs.get(secure) ?? new Set<string>()
   securedLogs.set(secure, done)
-  const key = `${kind}:${path}`
+  const entry = await lstat(path, { bigint: true })
+  // The creation time with the inode: a freed inode number can be reused at once by the entry created next.
+  const key = `${kind}:${path}:${entry.dev}:${entry.ino}:${entry.birthtimeNs}`
   if (done.has(key)) return
   await secure(path, kind, "existing")
   done.add(key)
