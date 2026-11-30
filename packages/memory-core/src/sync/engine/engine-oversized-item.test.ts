@@ -135,8 +135,8 @@ test("an edit whose ops fit the bound but whose framed record does not is held a
   expect((await a.engine.journal.pending()).items).toEqual([])
   expect(logged.filter((line) => /^sync\.item\.(rewound|stuck)/.test(line))).toEqual([])
   expect(await a.engine.status()).toMatchObject({
-    kind: "failing",
-    failure: { kind: "oversized_item", keys: [key], stuck: [] },
+    kind: "held",
+    held: { failure: { kind: "oversized_item", keys: [key], stuck: [] } },
   })
   expect(server.entries).toEqual([])
 })
