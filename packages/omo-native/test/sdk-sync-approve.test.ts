@@ -90,14 +90,16 @@ function scripted(
 ) {
   const appended: string[] = []
   const started: string[] = []
+  const signals: (AbortSignal | undefined)[] = []
   const ended: string[] = []
   const firstEnd = Promise.withResolvers<undefined>()
   const firstStart = Promise.withResolvers<undefined>()
   const timers: { readonly atMs: number; readonly fire: () => void }[] = []
   const approving: Approving = {
     clock: { now: options.now ?? (() => 0) },
-    run: async (_context, pendingId, confirmCode) => {
+    run: async (_context, pendingId, confirmCode, signal) => {
       started.push(pendingId)
+      signals.push(signal)
       firstStart.resolve(undefined)
       if (options.ends !== undefined) return options.ends
       await options.gate
@@ -129,6 +131,7 @@ function scripted(
     firstStart: firstStart.promise,
     reach,
     timers,
+    signals,
   }
 }
 
@@ -334,6 +337,53 @@ describe("sync.approve and sync.confirmApproval on the omo SDK root", () => {
     expect(await root.sync.approve({})).toMatchObject({ kind: "error", error: { code: "ambiguous_target" } })
   })
 
+  test("#given a request already past its expiry when its code arrives #when sync.approve runs #then it answers approval_expired, declines the code and leaves the device free", async () => {
+    const world = scripted({ now: () => 1_000 })
+    const root = rootOver(pendingContext([row("p-1")]), world.approving)
+    expect(await root.sync.approve({ id: "p-1" })).toMatchObject({ kind: "error", error: { code: "approval_expired" } })
+    await world.firstEnd
+    expect([world.ended, world.appended, world.timers]).toEqual([["p-1:declined"], [], []])
+    expect(await root.sync.approve({ id: "p-1" })).toMatchObject({ kind: "error", error: { code: "approval_expired" } })
+    expect(world.started).toEqual(["p-1", "p-1"])
+  })
+
+  test("#given a sync.approve cancelled while the waiting devices are read #when the read returns #then no ceremony starts and the device stays free", async () => {
+    const world = scripted()
+    const listed = Promise.withResolvers<undefined>()
+    const base = pendingContext([row("p-1")])
+    const slowContext = async (): Promise<SyncContext> => {
+      const context = await base()
+      return {
+        ...context,
+        pairing: {
+          ...context.pairing,
+          listPending: async () => {
+            await listed.promise
+            return [row("p-1")]
+          },
+        },
+      }
+    }
+    const root = rootOver(slowContext, world.approving)
+    const controller = new AbortController()
+    const cancelled = root.sync.approve({ id: "p-1" }, { signal: controller.signal })
+    controller.abort()
+    expect(await cancelled).toMatchObject({ kind: "error", error: { code: "cancelled" } })
+    listed.resolve(undefined)
+    expect(await root.sync.approve({ id: "p-1" })).toMatchObject({ kind: "ok" })
+    expect(world.started).toEqual(["p-1"])
+  })
+
+  test("#given a sync.approve with a signal #when its ceremony starts #then the ceremony gets that signal", async () => {
+    const world = scripted()
+    const root = rootOver(pendingContext([row("p-1")]), world.approving)
+    const controller = new AbortController()
+    expect(await root.sync.approve({ id: "p-1" }, { signal: controller.signal })).toMatchObject({ kind: "ok" })
+    expect(world.signals[0]?.aborted).toBe(false)
+    controller.abort()
+    expect(world.signals[0]?.aborted).toBe(true)
+  })
+
   test("#given which devices wait #when sync.approve picks one #then none, several and an unknown id are typed refusals and nothing is answered", async () => {
     const world = scripted()
     expect(await rootOver(pendingContext([row("done", true)]), world.approving).sync.approve({})).toEqual({
@@ -472,9 +522,61 @@ describe("omo sync approve renders the two calls", () => {
       },
       core,
       undefined,
+      admittedTerminal,
     )
     expect(exit).toBe(1)
     expect(errors).toEqual(["The prompt's input closed."])
     expect([world.ended, world.appended]).toEqual([["p-1:declined"], []])
+  })
+
+  const cli = (errors: string[], confirm: () => Promise<boolean> = async () => true) => ({
+    context: unused,
+    clock: { now: () => 0, sleep: unused },
+    output: () => undefined,
+    error: (line: string) => void errors.push(line),
+    confirm,
+    interactive: true,
+  })
+
+  test("#given a terminal the 5.2 check does not admit #when omo sync approve runs #then it starts nothing, asks nothing and exits 2", async () => {
+    const world = scripted()
+    const core = createSyncCore(portsOver(pendingContext([row("p-1")]), world.approving))
+    const errors: string[] = []
+    let asked = 0
+    const notAdmitted = terminalOf(() => ({ ...virtualConsoleWorld(), terminal: null }))
+    const exit = await renderApprove(
+      cli(errors, async () => {
+        asked += 1
+        return true
+      }),
+      core,
+      undefined,
+      notAdmitted,
+    )
+    expect([exit, asked, world.started]).toEqual([2, 0, []])
+    expect(errors.length).toBeGreaterThan(0)
+  })
+
+  test("#given a terminal that stops being admitted after the code was shown #when the person accepts #then omo sync approve declines the approval and exits 2", async () => {
+    const world = scripted()
+    let current: World = virtualConsoleWorld()
+    const core = createSyncCore(
+      portsOver(
+        pendingContext([row("p-1")]),
+        world.approving,
+        terminalOf(() => current),
+      ),
+    )
+    const exit = await renderApprove(
+      cli([], async () => {
+        current = { ...virtualConsoleWorld(), terminal: null }
+        return true
+      }),
+      core,
+      undefined,
+      admittedTerminal,
+    )
+    await world.firstEnd
+    expect([exit, world.ended, world.appended]).toEqual([2, ["p-1:declined"], []])
   })
 })

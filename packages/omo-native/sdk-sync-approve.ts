@@ -19,6 +19,7 @@ export type ApprovePort = (
   context: SyncContext,
   pendingId: string,
   confirmCode: (code: string) => Promise<boolean>,
+  signal?: AbortSignal,
 ) => Promise<ApproveOutcome>
 
 export interface Approving {
@@ -32,7 +33,8 @@ const MAX_TIMER_MS = 2_147_483_647
 
 export const deviceApprove = (clock: CeremonyClock): Approving => ({
   clock,
-  run: (context, pendingId, confirmCode) => approveDevice({ ...context, clock, pendingId, confirmCode }),
+  run: (context, pendingId, confirmCode, signal) =>
+    approveDevice({ ...context, clock, pendingId, confirmCode, ...(signal === undefined ? {} : { signal }) }),
   // setTimeout fires at once past 2^31-1 ms, so a far expiry waits in steps of that size.
   schedule: (atMs, fire) => {
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -131,6 +133,13 @@ export function pendingTarget(
       })
 }
 
+const cancelledBeforeStart = (): OmoFailure =>
+  refuser(
+    "cancelled",
+    "The call was cancelled before the approval started. Nothing was answered.",
+    "Call sync.approve again.",
+  )
+
 export const approvalInProgress = (device: string): OmoFailure =>
   refuser(
     "conflict",
@@ -164,16 +173,23 @@ export function createApprovalBook(approving: Approving) {
       expiresAt: number,
       signal?: AbortSignal,
     ): Promise<{ readonly kind: "ok"; readonly value: ApprovalReady } | OmoFailure> => {
+      // A call cancelled before its ceremony starts answers nothing on the service and reserves nothing.
+      if (signal?.aborted === true) return cancelledBeforeStart()
       if (reserved.has(device)) return approvalInProgress(device)
       reserved.add(device)
       const decision = Promise.withResolvers<boolean>()
       const shown = Promise.withResolvers<string>()
       // A call cancelled before its code exists declines the code when it comes: nobody holds a token to answer it.
-      const outcome = approving.run(context, device, async (code) => {
-        shown.resolve(code)
-        if (signal?.aborted === true) return false
-        return decision.promise
-      })
+      const outcome = approving.run(
+        context,
+        device,
+        async (code) => {
+          shown.resolve(code)
+          if (signal?.aborted === true) return false
+          return decision.promise
+        },
+        signal,
+      )
       release(device, outcome)
       const first = await Promise.race([
         shown.promise.then((code) => ({ code })),
@@ -188,9 +204,16 @@ export function createApprovalBook(approving: Approving) {
         decision.resolve(false)
         return endedEarly({ kind: "declined" })
       }
+      // A request already past its expiry gets no token: the code is declined at once, so nothing waits on it.
+      if (approving.clock.now() >= expiresAt) {
+        decision.resolve(false)
+        return expired()
+      }
       const token = randomBytes(24).toString("base64url")
-      const cancelExpiry = approving.schedule(expiresAt, () => abandon(token))
-      held.set(token, { device, expiresAt, answer: decision.resolve, outcome, cancelExpiry })
+      // Stored before its timer is armed, so a timer that fires at once still finds the approval to decline.
+      let cancelExpiry = (): void => undefined
+      held.set(token, { device, expiresAt, answer: decision.resolve, outcome, cancelExpiry: () => cancelExpiry() })
+      cancelExpiry = approving.schedule(expiresAt, () => abandon(token))
       return {
         kind: "ok",
         value: { ready: true, device, code: first.code, token, expires_at: new Date(expiresAt).toISOString() },

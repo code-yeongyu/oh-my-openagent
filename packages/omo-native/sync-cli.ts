@@ -192,9 +192,9 @@ const heldTerminal =
     return { admitted: true }
   }
 
-const syncCore = (dependencies: SyncCommandDependencies) => {
+const syncPorts = (dependencies: SyncCommandDependencies): SyncCorePorts => {
   const env = dependencies.env ?? process.env
-  const ports: SyncCorePorts = {
+  return {
     context: dependencies.context,
     engineStatus: dependencies.engineStatus ?? (() => readEngineSyncStatus(dependencies.env)),
     ownership: dependencies.ownership ?? deviceOwnership(resolveMemoryRoot({ ...env }, process.cwd())),
@@ -214,8 +214,9 @@ const syncCore = (dependencies: SyncCommandDependencies) => {
     }),
     approving: deviceApprove(dependencies.clock),
   }
-  return createSyncCore(ports)
 }
+
+const syncCore = (dependencies: SyncCommandDependencies) => createSyncCore(syncPorts(dependencies))
 
 /** Renders one sync call's answer: a failure is its message on stderr and exit 1. */
 async function rendered<T>(
@@ -288,7 +289,8 @@ export function configureSyncCommands(
     .command("approve [id]")
     .description("Approve a device that is waiting to join, after comparing the code on both screens")
     .action(async (id: string | undefined) => {
-      process.exitCode = await approve(dependencies, syncCore(dependencies), id)
+      const ports = syncPorts(dependencies)
+      process.exitCode = await approve(dependencies, createSyncCore(ports), id, ports.terminal)
     })
   const ownership = sync
     .command("ownership")
