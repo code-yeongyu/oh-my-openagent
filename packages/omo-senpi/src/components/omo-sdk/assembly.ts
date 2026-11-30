@@ -77,11 +77,16 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
     ...(options.home === undefined ? {} : { home: options.home }),
     ...(ports.signInProcess === undefined ? {} : { signInProcess: ports.signInProcess }),
     ...(ports.deviceServiceStatus === undefined ? {} : { deviceServiceStatus: ports.deviceServiceStatus }),
-    ...(ports.fileSystem === undefined ? {} : { fileSystem: ports.fileSystem }),
     ...(ports.remoteTimers === undefined ? {} : { remoteTimers: ports.remoteTimers }),
     ...(ports.enroll === undefined ? {} : { enrollPorts: ports.enroll }),
     ...(assembly.loadEnrollRuntime === undefined ? {} : { loadEnrollRuntime: assembly.loadEnrollRuntime }),
     ...(ports.onUnexpected === undefined ? {} : { onUnexpected: ports.onUnexpected }),
+    ...(assembly.loadConfigRuntime === undefined ? {} : { loadConfigRuntime: assembly.loadConfigRuntime }),
+    configPorts: {
+      ...(ports.engineVersion === undefined ? {} : { engineVersion: ports.engineVersion }),
+      ...(ports.currentSession === undefined ? {} : { currentSession: ports.currentSession }),
+      ...(ports.fileSystem === undefined ? {} : { fileSystem: ports.fileSystem }),
+    },
   })
   const threads = threadsServing(options, env, cwd, principal, true, assembly)
   const root = assembleRoot(
