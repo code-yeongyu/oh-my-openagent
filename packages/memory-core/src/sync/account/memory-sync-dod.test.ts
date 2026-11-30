@@ -86,3 +86,18 @@ test(
   },
   GIT_TEST_TIMEOUT * 3,
 )
+
+test("#given an entry the receiver refuses #when it pulls #then its engine reports paused at that entry", async () => {
+  const [a, b, server] = await twoMembers("acct-dod-paused", cleanup)
+  await writeFile(join(a.repo, "x.md"), "---\ndescription: synced\n---\nx\n")
+  expect((await a.sync.engine.runCycle()).pushed).toBe(true)
+  const { applied: seq } = await a.sync.engine.state()
+  const stored = server.objectOf(seq)
+  if (stored === undefined) throw new Error(`no stored object at seq ${seq}`)
+  const tampered = new Uint8Array(stored)
+  tampered[tampered.length - 1] = (tampered.at(-1) ?? 0) ^ 1
+  server.replaceObject(seq, tampered)
+
+  await b.sync.engine.runCycle()
+  expect(await b.sync.status()).toMatchObject({ kind: "paused", seq })
+})
