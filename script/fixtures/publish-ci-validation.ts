@@ -19,6 +19,7 @@ const { materializeWorkflow, RELEASE_PROOF_CONTRACT } = proofHelper
 export const VALIDATIONS = [
   "passed",
   "allowed-skip",
+  "release-ci-dispatch",
   "skipped-job",
   "skipped-step",
   "empty-response",
@@ -111,6 +112,8 @@ const MUTATIONS: Record<Validation, (jobs: Job[]) => void> = {
       for (const step of entry.steps ?? []) setStep(jobs, entry.job, step, "skipped")
     }
   },
+  // The release's own pin-ci run is a workflow_dispatch: ci.yml runs the published-package smoke on dev pushes only.
+  "release-ci-dispatch": (jobs) => skipJob(jobs, "lazycodex-published-smoke"),
   "skipped-job": (jobs) => skipJob(jobs, "test-linux (remainder-2)"),
   "skipped-step": (jobs) => setStep(jobs, "typecheck", "Type check", "skipped"),
   "empty-response": () => {},

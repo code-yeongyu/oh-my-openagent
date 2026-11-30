@@ -13,7 +13,7 @@ const { ALLOWED_SKIPS, materializeWorkflow, RELEASE_PROOF_CONTRACT, verifyPushVa
  */
 
 const HELPER = fileURLToPath(proofHelperUrl)
-const ACCEPTED = new Set(["passed", "allowed-skip"])
+const ACCEPTED = new Set(["passed", "allowed-skip", "release-ci-dispatch"])
 
 type Workflow = { jobs: Record<string, Record<string, unknown> & { steps: Array<Record<string, unknown>> }> }
 type Mutation = readonly [string, (workflow: Workflow) => void]
