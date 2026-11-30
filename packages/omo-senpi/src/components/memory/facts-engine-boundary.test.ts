@@ -260,7 +260,7 @@ test("#given facts extraction in flight #when the real session closes and the ne
 
   expect(await f.queue.listPending()).toHaveLength(0)
   expect(await f.repo.head()).not.toBe(f.headBefore)
-}, 60_000)
+})
 
 test("#given pending facts #when the real engine launches and relaunches without a prompt #then no HTTP model request occurs", async () => {
   const f = await engineFixture()
