@@ -4,9 +4,8 @@ import { maybeKillAt } from "@oh-my-opencode/memory-core"
 
 import { emitMemoryReceipt, runOutcomeReceipt } from "../receipts-port"
 import { ensureReflectionCompletion, readReflectionCompletion } from "./completion"
-import { classifyReflectionFailure } from "./failure-policy"
+import { reflectionCompletionOptions } from "./failure-policy"
 import { readReflectionHealth } from "./health"
-import { REFLECTION_HOST_STOPPING } from "./launcher-identity"
 import { ledgerCompletionRecord, resolveCompletionIdentity } from "./run-completion-record"
 import { readRunJson, updateRunLedger, writeRunJsonAtomic } from "./run-artifacts"
 import type {
@@ -41,12 +40,10 @@ export async function settleReservationRun(
   let launch
   let park
   if (active?.runId === current.runId) {
-    const deferred = decision.reason === REFLECTION_HOST_STOPPING
-    const failure = deferred ? undefined : classifyReflectionFailure(decision)
     const transition = await context.reservation.complete(
       current.runId,
       decision.outcome,
-      deferred ? { deferPending: true } : failure === undefined ? undefined : { failure },
+      reflectionCompletionOptions(decision),
     )
     if (transition.launch !== undefined) context.launch?.(transition.launch)
     launch = transition.launch

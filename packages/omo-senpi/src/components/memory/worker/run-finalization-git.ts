@@ -171,6 +171,7 @@ export async function resolveFinalizationDecision(
     integrated.outcome === "merged" ? await validateSystemBudget(context, ledger, worktree, validated.changedPaths) : {}
   const decision: DurableFinalizationDecision = {
     outcome: integrated.outcome,
+    ...(integrated.reason === undefined ? {} : { reason: integrated.reason }),
     ...(integrated.detail === undefined && droppedNote === undefined
       ? {}
       : { detail: [integrated.detail, droppedNote].filter(Boolean).join("; ") }),
