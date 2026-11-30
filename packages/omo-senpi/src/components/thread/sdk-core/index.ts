@@ -27,7 +27,7 @@ export function createThreadCore(options: ThreadCoreOptions) {
     send: createSend(context),
     ...createControls(context),
     ...lifecycle,
-    harnesses: async () => await omoHarnesses(context.host, context.env),
+    harnesses: async () => await omoHarnesses(context.host),
     extensions: {
       register: context.store.registerStoreExtension,
       call: context.store.extensionCall,

@@ -164,7 +164,7 @@ describe("thread tool registration", () => {
               models: "free",
               placement: "local",
             },
-            binary: process.env["OMO_BIN"]?.trim() || null,
+            binary: null,
             version: null,
             available: true,
             route: "local",

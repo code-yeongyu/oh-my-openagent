@@ -23,13 +23,10 @@ const OMO_CAPABILITIES: Omit<HarnessCapabilities, "fork"> = {
 /**
  * FAP `harnesses` on this device: omo is the one harness. `fork` is the engine's `open_session_fork` capability, the
  * same check thread_create makes before a `fork_from`, so the row never offers a fork the create would refuse.
+ * `binary` is always null: the launcher's absolute path names the user's home (security read on #15886).
  */
-export async function omoHarnesses(
-  host: ThreadHost,
-  env: Readonly<Record<string, string | undefined>>,
-): Promise<HarnessesResult> {
+export async function omoHarnesses(host: ThreadHost): Promise<HarnessesResult> {
   const fork = await createLocalSessionHost(host, []).forks()
-  const binary = env["OMO_BIN"]?.trim()
   return {
     kind: "ok",
     device: "local",
@@ -39,7 +36,7 @@ export async function omoHarnesses(
         label: "omo",
         origin: "builtin",
         capabilities: { ...OMO_CAPABILITIES, fork },
-        binary: binary === undefined || binary === "" ? null : binary,
+        binary: null,
         version: typeof OMO_SENPI_PACKAGE_VERSION === "undefined" ? null : OMO_SENPI_PACKAGE_VERSION,
         available: true,
         route: "local",

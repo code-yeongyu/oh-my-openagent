@@ -657,7 +657,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
     ...metadata("harnesses"),
     parameters: threadToolParamSchemas.harnesses,
     execute: (id: string, args: HarnessesInput, signal, _onUpdate, ectx) =>
-      execute("harnesses", id, args, ectx, async () => await omoHarnesses(options.host, process.env), signal),
+      execute("harnesses", id, args, ectx, async () => await omoHarnesses(options.host), signal),
   }
   const dispose = () => {
     pipeline.dispose()
