@@ -16,6 +16,25 @@ export { accountHome }
 
 const held = new AsyncLocalStorage<ReadonlyMap<string, LockLease>>()
 
+// Per lock path, the turn the last same-process caller waits behind. Many sessions of one host take the same origin
+// lock; racing each other on the file lock's 50 ms poll let one waiter lose every round and run out the wait bound
+// while the lock changed hands under it (#15436). Only the caller at the head of this queue contends for the file lock,
+// so that bound measures the wait for other processes alone.
+const turns = new Map<string, Promise<void>>()
+
+/** Waits until every earlier same-process caller of `lock` is done; the returned release hands the turn on. */
+async function takeTurn(lock: string): Promise<() => void> {
+  const previous = turns.get(lock) ?? Promise.resolve()
+  const mine = Promise.withResolvers<void>()
+  const tail = previous.then(() => mine.promise)
+  turns.set(lock, tail)
+  await previous
+  return () => {
+    mine.resolve()
+    if (turns.get(lock) === tail) turns.delete(lock)
+  }
+}
+
 // Age decides only for a record whose owner cannot be checked: one torn by a crash between the exclusive create and the
 // record write (no fsync, so a reboot leaves it empty), or a legacy record of a dead pid. A live owner is never stale
 // whatever its age. Unbounded, a torn record held the lock for good and every credential read waited out the lock-wait
@@ -58,8 +77,9 @@ export async function withCredentialLock<T>(
   const owned = held.getStore()
   const outer = owned?.get(lock)
   if (outer !== undefined) return action(outer)
-  await mkdir(directory, { recursive: true, mode: 0o700 })
+  const release = await takeTurn(lock)
   try {
+    await mkdir(directory, { recursive: true, mode: 0o700 })
     return await withLock(lock, (lease) => held.run(new Map([...(owned ?? []), [lock, lease]]), () => action(lease)), {
       ownerTag,
       staleAfterMs: CREDENTIAL_LOCK_STALE_AFTER_MS,
@@ -68,6 +88,8 @@ export async function withCredentialLock<T>(
     // Only this acquire's own wait: a timeout raised inside `action` belongs to another lock and keeps its own error.
     if (error instanceof LockWaitTimeoutError && error.lockPath === lock) throw await credentialLockBusy(error)
     throw error
+  } finally {
+    release()
   }
 }
 
@@ -110,6 +132,8 @@ async function credentialLockBusy(error: LockWaitTimeoutError): Promise<SignInEr
   const pid = holder.ownerPid
   const age = Math.max(0, Date.now() - holder.acquiredAtEpochMs)
   const held = `has held OmO's sign-in lock (${error.lockPath}) for ${duration(age)}`
+  // Same-process callers queue in-process (takeTurn), so this pid holds the file lock only through a lease taken outside
+  // that queue (a direct withLock on this path) or one that leaked.
   if (pid === process.pid)
     return new SignInError(
       `This omo process (pid ${pid}) ${held} in another part of the same command and did not release it. Run the command again, and report it with /bug if it keeps failing.`,
