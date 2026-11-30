@@ -31,6 +31,7 @@ const scriptedTerminal = () => {
     opened += 1
     return {
       write: (text) => void written.push(text),
+      discardTyped: () => undefined,
       readLine: async () => {
         const screen = written.join("")
         const asked = /Type words ([0-9, ]+) of your recovery phrase/.exec(
@@ -205,7 +206,7 @@ test("#given a void notice on the terminal #when the person cancels it instead o
   const terminal = { opened: 0 }
   const open = (): PhraseTerminal => {
     terminal.opened += 1
-    return { write: () => undefined, readLine: async () => null, close: () => undefined }
+    return { write: () => undefined, discardTyped: () => undefined, readLine: async () => null, close: () => undefined }
   }
   const f = await fixture()
   cleanups.push(f.close)
@@ -270,7 +271,12 @@ test("#given an undelivered void notice and an agent marker #when enable runs #t
 })
 
 test("#given the person cancels before the words are shown #when enable runs #then it says nothing was saved and exits 1", async () => {
-  const open = (): PhraseTerminal => ({ write: () => undefined, readLine: async () => null, close: () => undefined })
+  const open = (): PhraseTerminal => ({
+    write: () => undefined,
+    discardTyped: () => undefined,
+    readLine: async () => null,
+    close: () => undefined,
+  })
   const r = await runEnable({ env: {}, terminal: open })
   expect(r.exit).toBe(1)
   expect(r.err).toContain("Turning on memory sync was cancelled. Nothing was saved.")
