@@ -28,6 +28,8 @@ export async function throughSendBook(
   sendClass: SendClass,
   hashed: unknown,
   deliver: () => Promise<DeliveryOutcome>,
+  /** The repeated delivery's current outcome, as the gateway's own replay reports it (pending, admitted, ...). */
+  outcomeOf?: (delivery: { readonly delivery_id: string; readonly thread_id: string }) => Promise<unknown>,
 ): Promise<DeliveryOutcome> {
   // A send to another device has its own receipt in the relay transport: one hand-off per sender, and a repeat answers
   // the holder's reconciled outcome (pending, applied, refused, outcome_unavailable), which this book would hide.
@@ -36,7 +38,13 @@ export async function throughSendBook(
   const thread = `here/${target.thread_id}`
   const scope = { principal: `send:${sendClass}:${thread}`, operation: "thread_send" as const, idempotency_key: key }
   const admission = await receipts.admit(scope, hashed)
-  if (admission.kind === "answer") return replayed(admission.result)
+  if (admission.kind === "answer") {
+    const replay = replayed(admission.result)
+    if (replay.kind !== "ok" || outcomeOf === undefined) return replay
+    const ids = replay as unknown as { readonly delivery_id?: unknown; readonly thread_id?: unknown }
+    if (typeof ids.delivery_id !== "string" || typeof ids.thread_id !== "string") return replay
+    return { ...replay, outcome: await outcomeOf({ delivery_id: ids.delivery_id, thread_id: ids.thread_id }) } as DeliveryOutcome
+  }
   let sent: DeliveryOutcome
   try {
     sent = await deliver()

@@ -1,3 +1,4 @@
+import { senderPrincipal } from "./gateway/envelope"
 import { throughSendBook } from "./sdk-core/send-book"
 import { toThreadAddressEntries } from "./address-book"
 import type { resolve as Resolve } from "./address/contract"
@@ -181,7 +182,16 @@ export async function sendToTarget(
     expected_turn_id: value.expected_turn_id,
     ...("collapse_key" in value ? { collapse_key: value.collapse_key } : {}),
   }
-  return throughSendBook(options.store, target, named, "local", hashed, () => pipeline.deliver(delivery))
+  // A repeat reports the delivery's current outcome as the gateway's replay does, read as this sender (another
+  // principal's delivery answers outcome_unavailable).
+  const outcomeOf = (sent: { readonly delivery_id: string; readonly thread_id: string }) =>
+    options.store.receiptOutcome({
+      now: options.store.now(),
+      principal: senderPrincipal(sender),
+      delivery_id: sent.delivery_id,
+      target_durable_id: sent.thread_id,
+    })
+  return throughSendBook(options.store, target, named, "local", hashed, () => pipeline.deliver(delivery), outcomeOf)
 }
 
 function sessionSender(options: ThreadToolSurfaceOptions, id: string): GatewaySender {
