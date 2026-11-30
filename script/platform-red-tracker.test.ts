@@ -71,11 +71,14 @@ interface PriorRun {
   readonly pr: string
   /** `skipped-tests`: the job succeeded but skipped its test steps, as a dev push with the heavy legs off does. */
   readonly windows: "success" | "failure" | "cancelled" | "skipped-tests"
+  /** A scheduled pinned run of ci.yml on dev-platforms/<sha> (#15542) rather than a dev push run. */
+  readonly pinned?: boolean
 }
 
 function windowsJob(run: PriorRun) {
   const testsRan = run.windows !== "skipped-tests"
   return {
+    id: Number(run.id),
     name: "test (windows-latest, 1/2)",
     conclusion: testsRan ? run.windows : "success",
     html_url: `https://job/${run.id}`,
@@ -106,12 +109,20 @@ function spawnFirstRed(name: string, current: PriorRun, earlier: readonly PriorR
     created_at: createdAt,
     head_sha: run.sha,
     html_url: `https://run/${run.id}`,
+    head_branch: run.pinned ? `dev-platforms/${run.sha}` : "dev",
   })
   if (!unreadableRun) answer(`${repo}/actions/runs/${current.id}`, runJson(current, "2026-11-21T09:00:00Z"))
+  const listed = [
+    runJson(current, "2026-11-21T09:00:00Z"),
+    ...earlier.map((run, index) => runJson(run, `2026-11-21T0${8 - index}:00:00Z`)),
+  ]
   answer(`${repo}/actions/workflows/7/runs?branch=dev&event=push&status=completed&per_page=30`, {
+    workflow_runs: listed.filter((run) => run.head_branch === "dev"),
+  })
+  answer(`${repo}/actions/workflows/7/runs?event=workflow_dispatch&status=completed&per_page=30`, {
     workflow_runs: [
-      runJson(current, "2026-11-21T09:00:00Z"),
-      ...earlier.map((run, index) => runJson(run, `2026-11-21T0${8 - index}:00:00Z`)),
+      ...listed.filter((run) => run.head_branch !== "dev"),
+      { ...runJson(current, "2026-11-21T07:30:00Z"), id: 77, head_branch: "release-ci/x-1-1" },
     ],
   })
   for (const run of [current, ...earlier]) {
@@ -212,6 +223,21 @@ describe("#given a red macOS/Windows job on a dev push run", () => {
       expect(failed).toContain("compare/909090909090...c3c3c3c3c3c3")
     },
   )
+
+  posixBashTest(
+    "#when the red is first seen on a pinned dev run #then it names the range from the last green run to that sha",
+    () => {
+      const pinnedHead: PriorRun = { ...head, pinned: true }
+      const { failed, introduced } = runFirstRed("pinned", pinnedHead, [
+        { id: "20", sha: "b2b2b2b2b2b2", pr: "#20", windows: "skipped-tests" },
+        { id: "15", sha: "a1a1a1a1a1a1", pr: "#15", windows: "success", pinned: true },
+      ])
+      expect(introduced).toBe("true")
+      expect(failed.trim().split("\n")).toEqual([
+        "- [test (windows-latest, 1/2)](https://job/30) on `windows-latest`: first red on the pinned dev run at `c3c3c3c3c3` ([run](https://run/30)); the cause is one of the merges in https://github.com/owner/project/compare/a1a1a1a1a1a1...c3c3c3c3c3c3 (last green run at `a1a1a1a1a1`)",
+      ])
+    },
+  )
 })
 
 describe("#given the platform-red writer", () => {
@@ -233,4 +259,18 @@ describe("#given the platform-red writer", () => {
     expect(calls.some((call) => call.startsWith("issue comment"))).toBe(false)
     expect(calls.some((call) => call.startsWith("issue close"))).toBe(false)
   })
+})
+
+test("the closer can read check-run annotations with its workflow token", () => {
+  const workflow = load(
+    readFileSync(new URL("../.github/workflows/platform-red-tracker.yml", import.meta.url), "utf8"),
+  ) as {
+    permissions: Record<string, string>
+    jobs: Record<string, { permissions?: Record<string, string> }>
+  }
+  const closer = workflow.jobs["close-when-green"]
+  if (closer === undefined) throw new Error("platform-red-tracker.yml has no close-when-green job")
+  const permissions = closer.permissions ?? workflow.permissions
+  expect(permissions.checks).toBe("read")
+  expect(permissions.issues).toBe("write")
 })

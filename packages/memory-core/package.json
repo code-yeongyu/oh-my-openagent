@@ -44,6 +44,9 @@
     "./memory-hook": {
       "import": "./src/memfs/memory-hook.ts"
     },
+    "./remote-projection": {
+      "import": "./src/remote-projection/index.ts"
+    },
     "./external-projection": {
       "import": "./src/compile/external-projection.ts"
     },
@@ -60,6 +63,7 @@
     "test": "bun test src/"
   },
   "dependencies": {
+    "@oh-my-opencode/utils": "workspace:*",
     "loro-crdt": "1.16.4",
     "yaml": "2.9.1",
     "zod": "^4.6.6"
