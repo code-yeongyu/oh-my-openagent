@@ -15,7 +15,8 @@ import {
 import { closeClients, startOwner } from "../remote/testing/fake-service"
 import type { ThreadHost } from "../thread/tools/ports"
 import type { SessionPort } from "./access"
-import { createOmoSdk, type OmoSdk } from "."
+import type { OmoSdk } from "."
+import { testOmoSdk } from "./sdk-root.test-support"
 
 // #15689: the SDK root reaches another device through a remote-thread surface of its own, built from its account access
 // and the device-service state dir its home and environment name (the rule deviceService.status follows), with no
@@ -51,20 +52,28 @@ const idleHost = (socket: string): ThreadHost => ({ socket, listSessions: async 
 const sdkUnder = (
   home: string | undefined,
   agentHome: string = home ?? tempDir("omo-sdk-agent-"),
-  extra: { readonly env?: Readonly<Record<string, string>>; readonly session?: SessionPort } = {},
+  extra: {
+    readonly env?: Readonly<Record<string, string>>
+    readonly session?: SessionPort
+    /** The process environment the agent-session gate reads; absent, no marker. */
+    readonly markerEnv?: Readonly<Record<string, string>>
+  } = {},
 ): OmoSdk => {
-  const sdk = createOmoSdk({
-    ...(home === undefined ? {} : { home }),
-    env: extra.env ?? {},
-    cwd: agentHome,
-    agentDir: join(agentHome, ".omo", "agent"),
-    ports: {
-      desktopLaunch: () => false,
-      credentialStore: { read: async () => SIGNED_IN },
-      host: idleHost(join(agentHome, "rpc.sock")),
-      ...(extra.session === undefined ? {} : { session: extra.session }),
+  const sdk = testOmoSdk(
+    {
+      ...(home === undefined ? {} : { home }),
+      env: extra.env ?? {},
+      cwd: agentHome,
+      agentDir: join(agentHome, ".omo", "agent"),
+      ports: {
+        desktopLaunch: () => false,
+        credentialStore: { read: async () => SIGNED_IN },
+        host: idleHost(join(agentHome, "rpc.sock")),
+        ...(extra.session === undefined ? {} : { session: extra.session }),
+      },
     },
-  })
+    { markerEnv: extra.markerEnv ?? {} },
+  )
   sdks.push(sdk)
   return sdk
 }
@@ -241,5 +250,67 @@ describe("omo SDK remote create: what the default surface connects to", () => {
       connects.mockRestore()
       fetched.mockRestore()
     }
+  })
+})
+
+// #15691 security review (1): under the agent-session marker (#15669's gate, root/agent-gate.ts), a thread call on another
+// device through the root's own remote surface meets the same gate rows as one on this device, before any member, port
+// or device; a send to another device keeps the send-another-device leg, the same with the marker as without.
+describe("the agent-session gate with the root's own remote surface", () => {
+  const MARKED = { PI_CODING_AGENT: "true" }
+
+  test("#given the marker #when a create on Studio asks a mode wider than ask #then it is refused exactly as the same create here, and nothing reaches Studio", async () => {
+    const home = tempDir("omo-sdk-remote-gate-")
+    const owner = await studioUnder(home)
+    const marked = sdkUnder(home, home, { markerEnv: MARKED })
+
+    const remote = await marked.threads.create({
+      device: "Studio",
+      name: "wide",
+      permission_preset: "full-access",
+    } as never)
+    const local = await marked.threads.create({ name: "wide", permission_preset: "full-access" } as never)
+
+    expect(remote).toMatchObject({
+      kind: "error",
+      error: { code: "sender_not_allowed", details: { reason: "agent_session" } },
+    })
+    expect(remote).toEqual(local)
+    expect(owner.state.commands).toEqual([])
+  })
+
+  test("#given the marker #when a create on Studio asks ask #then the gate lets it through to Studio, as here", async () => {
+    const home = tempDir("omo-sdk-remote-gate-")
+    const owner = await studioUnder(home)
+
+    const created = await sdkUnder(home, home, { markerEnv: MARKED }).threads.create({
+      device: "Studio",
+      name: "narrow",
+      permission_preset: "ask",
+    } as never)
+
+    expect(created).not.toMatchObject({ error: { details: { reason: "agent_session" } } })
+    expect(owner.state.commands.map((rpc) => rpc["type"])).toContain("open_session")
+  })
+
+  test("#given the marker #when a script sends to a thread on Studio #then Studio gets the same one plain prompt as without it, never a delivery", async () => {
+    const sentTo = async (markerEnv: Readonly<Record<string, string>>) => {
+      const home = tempDir("omo-sdk-remote-gate-")
+      const owner = await studioUnder(home)
+      const sent = await sdkUnder(home, home, { markerEnv }).threads.send({
+        thread: "Studio/Live session",
+        message: "hello studio",
+      })
+      return { sent, commands: owner.state.commands }
+    }
+
+    const marked = await sentTo(MARKED)
+    const plain = await sentTo({})
+
+    expect(marked.sent).toMatchObject({ kind: "ok", device: PEER })
+    expect(marked.commands).toEqual([
+      { type: "prompt", sessionId: SESSION_ID, message: "hello studio", streamingBehavior: "followUp" },
+    ])
+    expect(marked.commands).toEqual(plain.commands)
   })
 })
