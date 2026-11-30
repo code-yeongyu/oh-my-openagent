@@ -116,6 +116,16 @@ export type ThreadArchiveInput = {
   idempotency_key?: string
 }
 
+export type ThreadUnloadInput = {
+  thread: string
+  interrupt?: boolean
+  force?: boolean
+  clear_queue?: boolean
+  children?: "refuse" | "detach"
+  all_scope?: boolean
+  idempotency_key?: string
+}
+
 export type ThreadToolName =
   | "thread_create"
   | "thread_list"

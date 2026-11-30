@@ -251,6 +251,28 @@ const ThreadArchiveParams = Type.Object({
   idempotency_key: IdempotencyKey,
 })
 
+/**
+ * The SDK's `threads.unload` (design 6.2): no agent tool takes it, because an agent ends a peer through the close ladder
+ * (`thread_close`), so it stays out of `threadToolParamSchemas`.
+ */
+export const ThreadUnloadParams = Type.Object({
+  thread: ThreadAddress,
+  interrupt: Type.Optional(Type.Boolean({ description: "Stop the running turn first." })),
+  force: Type.Optional(
+    Type.Boolean({ description: "Unload past other clients holding the session and its published extension work." }),
+  ),
+  clear_queue: Type.Optional(
+    Type.Boolean({ description: "Drop the queued input instead of keeping it for the reopen." }),
+  ),
+  children: Type.Optional(
+    Type.Union([Type.Literal("refuse"), Type.Literal("detach")], {
+      description: "refuse (the engine's default) refuses while child tasks work; detach leaves them running.",
+    }),
+  ),
+  all_scope: AllScope,
+  idempotency_key: IdempotencyKey,
+})
+
 // Each schema's static type, written out in ./param-types (pinned there to these schemas).
 export type {
   ThreadArchiveInput,
@@ -265,6 +287,7 @@ export type {
   ThreadSetModelInput,
   ThreadSetReasoningInput,
   ThreadToolName,
+  ThreadUnloadInput,
 } from "./param-types"
 
 export const threadToolParamSchemas = {
