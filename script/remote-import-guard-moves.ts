@@ -146,10 +146,15 @@ export function movedFileReport(set: MoveSet, trees: Trees): MovedFileReport {
   const problems: string[] = []
   const hops: string[] = []
   const exempt: string[] = []
+  // A file the layer gains after the last recorded move is an ordinary later commit's (A1b's account calls), as a later
+  // edit of a moved file is: only a file already present at the last move must be one of the moves.
+  const lastMove = set.moves.at(-1)?.commit
   for (const layer of new Set(Object.values(movedLayerRenames(set)))) {
+    const atLastMove = new Set(lastMove === undefined ? [] : trees.list(lastMove, layer))
     for (const file of trees.list("HEAD", layer)) {
       if (trees.read(trees.base, file) !== undefined) continue
       const moved = origin.get(file)
+      if (moved === undefined && lastMove !== undefined && !atLastMove.has(file)) continue
       if (moved === undefined) {
         const reachable = (CODE.test(file) && !ADAPTER_RULES.testFile(file)) || trees.isImported(file)
         if (reachable) problems.push(`${file} is new in ${layer} and is not one of the files moved by ${movedBy(set)}`)

@@ -167,9 +167,9 @@ export const SDK_RUNTIME_FILES = [
     // recovery clock), B4's behaviour-change table and the keychain store switch; the car that introduces a file sets its
     // pin. Its only node package is zod; the rest is the account core and the account view it shares with the root.
     // 345,754 on t17 f67b70b8af: +252 B base-brought, all contract/codes.ts (the code registry t17 grew, 12,134 -> 12,386).
-    // 346,082 with A1c (#15560, #14523) on A1b c6eba86090: +328 B, access-failure.ts +322 (a 404 names its resource),
-    // protocol.ts +45 and codes.ts +10 (the refusal's resource field).
-    ceiling: 346_082,
+    // 345,718 with A1b's account show reading home through the shared resolver (account-core calls/show.ts, -36 B).
+    // A1C_ACCOUNT_NOTE
+    ceiling: 0,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },
