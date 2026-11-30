@@ -14,6 +14,7 @@ import { restorePathsToHead, unstagePaths } from "./repo-path-restore"
 import { GitRevisionReads } from "./repo-revision-reads"
 import { addWorktree, mergeRef, removeWorktree } from "./repo-worktrees"
 import { settlePendingRollback } from "./pending-rollback"
+import { migrateMemoryHooks } from "../memfs/hooks"
 import type {
   GitCommitAuthor,
   GitCommitResult,
@@ -69,7 +70,12 @@ export class GitMemoryRepo {
     const exec = options.exec ?? createNodeGitExec()
     this.git = new GitCommand(this.dir, exec)
     this.pathState = new GitPathStateStore(this.dir, exec)
-    this.hookInstaller = options.installHooks ?? (() => undefined)
+    // Every writer migrates the omo hooks an older release left behind before it commits (#12221).
+    this.hookInstaller =
+      options.installHooks ??
+      ((dir) => {
+        migrateMemoryHooks(dir)
+      })
     this.reads = new GitRevisionReads(this.git)
     this.commitTimes = new PathCommitTimes(this.dir, this.git, (revision) => this.reads.lsTree(revision))
     this.writes = new GitCommitWrites({
