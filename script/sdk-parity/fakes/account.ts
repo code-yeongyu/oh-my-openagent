@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto"
 import { ApiRefusal, type Credentials, RequestFailure } from "@oh-my-opencode/account-core"
 
-import type { AccessPorts } from "../../../packages/omo-senpi/src/components/omo-sdk/access"
+import type { AccountAccessPorts } from "../../../packages/omo-senpi/src/components/omo-sdk/access"
 import type { Recorder } from "./recorder"
 
 // The account ports (credentialStore, session) over one recorder. The session port is the account service's HTTP
@@ -12,8 +12,13 @@ import type { Recorder } from "./recorder"
 // A stated stimulus becomes the service's own answer: a device list, `{ error: { status, code } }` an ApiRefusal,
 // `{ error: "request_failed" }` a RequestFailure. With no stated list the account holds the scenario table's roster
 // (laptop, desktop, mini), and a revoke the fake answered leaves it, so a read-back sees the device gone.
+// `"pending"` is no answer until the request's signal aborts, and a request whose signal has already aborted is never
+// sent. A held request lets the scenario's virtual clock run on (`clock`), so a deadline_ms passes in virtual time, never
+// on a wall-clock timer that races the request (review of #15560 at edd31e0097, M2).
 
 const SIGNED_IN_DEVICE = { id: "dev-1", name: "laptop" } as const
+// How far a held request moves the virtual clock: past any deadline_ms or abort a scenario states.
+const HELD_FOR_MS = 60_000
 // A device token names its issuer, account and device, and the device holds a real Ed25519 key, so a mint signs.
 const segment = (value: object): string => Buffer.from(JSON.stringify(value)).toString("base64url")
 const ACCESS_TOKEN = `${segment({ alg: "EdDSA" })}.${segment({ iss: "https://auth.example.test", acc: "acc-1", dev: "dev-1" })}.sig`
@@ -51,6 +56,12 @@ function thrown(result: unknown): Error | undefined {
   return new Error(`fake session: unreadable stimulus ${JSON.stringify(result)}`)
 }
 
+function pending(signal: AbortSignal | null | undefined, op: string): Promise<never> {
+  if (signal === undefined || signal === null)
+    return Promise.reject(new Error(`fake session: a pending ${op} needs the request's signal to end it`))
+  return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }))
+}
+
 const listed = (devices: readonly object[]) => ({
   devices: devices.map((device) => ({ current: false, revokedAt: null, ...device })),
 })
@@ -81,7 +92,10 @@ function operation(path: string, init: RequestInit): { op: string; args: Record<
   throw new Error(`fake session: ${method} ${path} is not an account operation this fake knows`)
 }
 
-export function accountPorts(recorder: Recorder, options: { readonly desktopLaunch?: boolean } = {}): AccessPorts {
+export function accountPorts(
+  recorder: Recorder,
+  options: { readonly desktopLaunch?: boolean; readonly clock?: { readonly advance: (ms: number) => void } } = {},
+): AccountAccessPorts {
   const revoked = new Set<unknown>()
   return {
     desktopLaunch: () => options.desktopLaunch === true,
@@ -97,7 +111,13 @@ export function accountPorts(recorder: Recorder, options: { readonly desktopLaun
       accessToken: async () => ACCESS_TOKEN,
       request: async (path, init) => {
         const { op, args } = operation(path, init)
+        init.signal?.throwIfAborted()
         const { result } = recorder.record("session", op, args)
+        if (result === "pending") {
+          const held = pending(init.signal, op)
+          options.clock?.advance(HELD_FOR_MS)
+          return await held
+        }
         const failure = thrown(result)
         if (failure !== undefined) throw failure
         if (op === "devices.list")
