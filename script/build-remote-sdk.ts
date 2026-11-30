@@ -54,7 +54,12 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // call answers); edit and revert run in the externalised config runtime, so their code adds nothing here
     // 1,261,351 at omo train 2026-11-30 train 19, measured = ruled exactly: 1,257,848 + #15745 +401 + #15449 +3,102 (LEAD-ruled)
     ceiling: 1_261_351,
-    external: ["#omo-sdk-config-runtime"],
+    external: [
+      "#omo-sdk-account-runtime",
+      "#omo-sdk-config-runtime",
+      "#omo-sdk-custody-runtime",
+      "#omo-sdk-sign-in-runtime",
+    ],
     define: { OMO_SDK_SCRIPT_BUNDLE: "true" },
   },
 ]
