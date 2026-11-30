@@ -92,11 +92,13 @@ function scripted(
   const started: string[] = []
   const ended: string[] = []
   const firstEnd = Promise.withResolvers<undefined>()
+  const firstStart = Promise.withResolvers<undefined>()
   const timers: { readonly atMs: number; readonly fire: () => void }[] = []
   const approving: Approving = {
     clock: { now: options.now ?? (() => 0) },
     run: async (_context, pendingId, confirmCode) => {
       started.push(pendingId)
+      firstStart.resolve(undefined)
       if (options.ends !== undefined) return options.ends
       await options.gate
       const accepted = await confirmCode("123456")
@@ -118,7 +120,16 @@ function scripted(
     timers.splice(0, timers.length, ...timers.filter((timer) => timer.atMs > atMs))
     for (const timer of due) timer.fire()
   }
-  return { approving, appended, started, ended, firstEnd: firstEnd.promise, reach, timers }
+  return {
+    approving,
+    appended,
+    started,
+    ended,
+    firstEnd: firstEnd.promise,
+    firstStart: firstStart.promise,
+    reach,
+    timers,
+  }
 }
 
 describe("sync.approve and sync.confirmApproval on the omo SDK root", () => {
@@ -296,6 +307,7 @@ describe("sync.approve and sync.confirmApproval on the omo SDK root", () => {
     const root = rootOver(pendingContext([row("p-1")]), world.approving)
     const controller = new AbortController()
     const cancelled = root.sync.approve({ id: "p-1" }, { signal: controller.signal })
+    await world.firstStart
     controller.abort()
     expect(await cancelled).toMatchObject({ kind: "error", error: { code: "cancelled" } })
     gate.resolve(undefined)

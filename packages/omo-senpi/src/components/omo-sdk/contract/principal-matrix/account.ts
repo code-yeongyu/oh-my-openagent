@@ -222,11 +222,14 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.2",
-    capability: "`sync.confirmApproval` (the person's answer to the code comparison that admits a device to the account's memory)",
+    capability:
+      "`sync.confirmApproval` (the person's answer to the code comparison that admits a device to the account's memory)",
     slug: "confirm-approval",
     rows: ["sync.confirmApproval"],
     cells: columns({
-      people: allow("accept only where the terminal check of 5.2 admits the terminal, checked before the token is spent; a decline from any person or script"),
+      people: allow(
+        "accept only where the terminal check of 5.2 admits the terminal, checked before the token is spent; a decline from any person or script",
+      ),
       session: refuse(),
       connector: refuse(),
       service: refuse(),
