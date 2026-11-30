@@ -22,6 +22,7 @@ import { type SyncContext, signedInSyncContext } from "./sync-context"
 import { classifyTerminal, type Refused } from "../omo-senpi/src/components/omo-sdk/terminal-check/check"
 import { TERMINAL_HOSTS } from "../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
 import { realTerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/os/index"
+import { deviceEnable, type EnablePort, type EnableRun, systemClock } from "./sdk-sync-enable"
 import { deviceRecovery, type RecoveryPort, type RecoveryResult } from "./sdk-sync-recover"
 import { runItInAnAdmittedTerminal } from "./admitted-terminals"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
@@ -57,6 +58,7 @@ export interface SyncCorePorts {
    */
   readonly terminal: () => Promise<TerminalAdmission>
   readonly recovery: RecoveryPort
+  readonly enabling: EnablePort
 }
 
 export const memoryRepoAt = async (memoryRoot: string, path: string): Promise<string | null> => {
@@ -383,6 +385,103 @@ function recovered({ outcome, switchError, heldWrites }: RecoveryResult): Answer
   }
 }
 
+type History = "unchanged" | "created" | "changed" | "unchecked"
+
+// The join engine's refusals (join.ts), as closed classes with fixed sentences: an unknown reason is never echoed.
+const JOIN_REFUSALS: Readonly<Record<string, { readonly reason: string; readonly sentence: string }>> = {
+  "the approval does not match this device's ceremony": {
+    reason: "ceremony_mismatch",
+    sentence: "the approval does not match this device's ceremony",
+  },
+  "the approval admits this device without a key it can open": {
+    reason: "no_openable_key",
+    sentence: "the approval admits this device without a key it can open",
+  },
+}
+
+function joinRefused(engineReason: string): OmoFailure {
+  const known = JOIN_REFUSALS[engineReason]
+  return refuse(
+    "approval_denied",
+    `This device did not join: ${known?.sentence ?? "the approval was not accepted"}.`,
+    "Call sync.enable again.",
+    { reason: known?.reason ?? "refused" },
+  )
+}
+
+// The root check's errno code, as a closed class (trust-pin.ts reports an identifier-shaped code or "unknown").
+const checkReason = (code: string): "permission_denied" | "read_failed" =>
+  code === "EACCES" || code === "EPERM" ? "permission_denied" : "read_failed"
+
+function enabled(run: EnableRun): Answer<{
+  readonly enabled: true
+  readonly history: History
+  readonly check_reason?: "permission_denied" | "read_failed"
+}> {
+  switch (run.stage) {
+    case "joined": {
+      const { rootChanged, rootCheck } = run.notice
+      if (rootCheck !== undefined)
+        return ok({ enabled: true, history: "unchecked", check_reason: checkReason(rootCheck.reason) })
+      if (rootChanged === true) return ok({ enabled: true, history: run.via === "genesis" ? "created" : "changed" })
+      return ok({ enabled: true, history: "unchanged" })
+    }
+    case "notice_declined":
+      return refuse(
+        "cancelled",
+        "The notice was not confirmed, so nothing changed.",
+        "Call sync.enable again and confirm the notice at the terminal.",
+        { reason: "notice_not_confirmed" },
+      )
+    case "join":
+      return run.outcome.kind === "expired"
+        ? refuse(
+            "approval_expired",
+            "The request expired before another device approved it.",
+            "Call sync.enable again, then approve this device from one that already syncs.",
+          )
+        : joinRefused(run.outcome.reason)
+    case "enable":
+      switch (run.outcome.kind) {
+        case "cancelled":
+          return refuse(
+            "cancelled",
+            "Turning on memory sync was cancelled. Nothing was saved.",
+            "Call sync.enable again when you are ready.",
+          )
+        case "in_progress":
+          return refuse(
+            "conflict",
+            "Another OmO window or terminal on this device is in the middle of a recovery setup.",
+            "Finish or cancel it there, then call sync.enable again.",
+            { reason: "ceremony_in_progress" },
+          )
+        case "phrase_unavailable":
+          return refuse(
+            "conflict",
+            "This device cannot create the recovery phrase this account needs.",
+            run.outcome.devices !== undefined && run.outcome.devices.length > 0
+              ? "Update the devices in details.devices to the current OmO version first, then call sync.enable again."
+              : "Set up memory sync in the OmO desktop app.",
+            {
+              reason: "phrase_unavailable",
+              phrase_reason: run.outcome.reason,
+              ...(run.outcome.devices === undefined
+                ? {}
+                : { devices: run.outcome.devices.map((device) => device.label) }),
+            },
+          )
+        default:
+          return refuse(
+            "conflict",
+            "Recovery setup is not available here.",
+            "Set up memory sync in the OmO desktop app.",
+            { reason: "creation_unavailable" },
+          )
+      }
+  }
+}
+
 const notAMemoryRepository = (): OmoFailure =>
   fail("not_found", "That path is not one of this device's memory repositories. Nothing was recorded.")
 
@@ -493,12 +592,34 @@ async function decided(
 export type SyncCore = Required<
   Pick<
     NamespaceCore<"sync">,
-    "status" | "disable" | "recover" | "ownership.list" | "ownership.setAside" | "ownership.use"
+    "status" | "disable" | "recover" | "enable" | "ownership.list" | "ownership.setAside" | "ownership.use"
   >
 >
 
 export function createSyncCore(ports: SyncCorePorts): SyncCore {
   return {
+    // Security design 5.1 and 5.2: the terminal check runs before the signed-in context, confirm, the join request or
+    // any phrase prompt; the phrase and its void notice stay on the terminal (the enabling port's), never the caller.
+    enable: async ({ onCode, confirm }, options) => {
+      const refused = await admitted(ports)
+      if (refused !== null) return refused
+      const signal = waitSignal(options)
+      const context = await answered(signal, async () => ok(await ports.context()))
+      if (context.kind === "error") return context
+      const account = (await context.value.accountEmail?.().catch(() => undefined)) ?? context.value.account
+      if (!(await confirm({ account })))
+        return refuse(
+          "cancelled",
+          "Turning on memory sync was cancelled. Nothing was saved.",
+          "Call sync.enable again when you are ready.",
+        )
+      if (signal?.aborted === true) return stopped(signal)
+      try {
+        return enabled(await ports.enabling(context.value, async (code) => void (await onCode(code))))
+      } catch (error) {
+        return failure(error, undefined)
+      }
+    },
     // Security design 5.1 and 5.2: the terminal check runs before the signed-in context, confirm or the phrase terminal;
     // the phrase is typed at that terminal (the recovery port's), never passed in or answered.
     recover: async ({ confirm }, options) => {
@@ -578,4 +699,5 @@ export const deviceSyncCore = (root: CoreContext): SyncCore =>
     cwd: root.cwd,
     terminal: async () => classifyTerminal(await realTerminalPorts(root.env), TERMINAL_HOSTS),
     recovery: deviceRecovery(),
+    enabling: deviceEnable({ clock: systemClock }),
   })

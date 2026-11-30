@@ -199,5 +199,6 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "sync ownership": SYNC,
   "sync ownership use": SYNC,
   "sync ownership set-aside": SYNC,
+  "sync enable": SYNC,
   "sync recover": SYNC,
 }
