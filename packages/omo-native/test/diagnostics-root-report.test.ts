@@ -75,9 +75,9 @@ describe("diagnostics.run through the SDK root against omo doctor", () => {
     )
     const answer = await root.diagnostics.run({})
     if (answer.kind !== "ok") throw new Error(`run answered ${JSON.stringify(answer)}`)
-    expect(answer.value.findings.filter((finding) => finding.check === "daemon").map((finding) => finding.message)).toEqual([
-      "Daemon: unavailable on win32 (no unix socket to share)",
-    ])
+    expect(
+      answer.value.findings.filter((finding) => finding.check === "daemon").map((finding) => finding.message),
+    ).toEqual(["Daemon: unavailable on win32 (no unix socket to share)"])
   })
 
   test("#given a pid beyond a safe integer and an orphaned engine #when omo doctor --reap runs #then the number gets the not-an-engine line in its place, the engine is still reaped and the exit is 1", async () => {
