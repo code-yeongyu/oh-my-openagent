@@ -152,8 +152,7 @@ export function createReceipts(
       const schema = gatewaySchemaRefusal(error)
       if (!inspect && !locked && schema === undefined) slots.remember(key, at + GATEWAY_RECEIPT_RETENTION_MS)
       if (options.cancelled?.() === true) return { kind: "answer", result: CANCELLED_BEFORE_START }
-      if (locked)
-        return { kind: "answer", result: STORE_LOCKED }
+      if (locked) return { kind: "answer", result: STORE_LOCKED }
       if (schema !== undefined) return { kind: "answer", result: { kind: "error", error: schema } }
       return { kind: "answer", result: STORE_FAILED }
     } finally {
@@ -179,8 +178,7 @@ export function createReceipts(
         scope.operation === "thread_create" && result.kind === "ok" ? { ...result, deduplicated: true } : result
       return { kind: "answer", result: explicit ? withReceiptExpiry(replayed, admission.expires_at) : replayed }
     }
-    if (admission.kind === "conflict")
-      return { kind: "answer", result: KEY_CONFLICT }
+    if (admission.kind === "conflict") return { kind: "answer", result: KEY_CONFLICT }
     if (admission.kind === "in_progress") return { kind: "answer", result: keyBusy(unsettled.get(key)) }
     // #14060: a call that failed after it may have acted recovers by running again; the call itself refuses unless it finds
     // what the first run did. The lookup only notes the recovery; the store reserved the receipt for this retry alone
@@ -243,16 +241,16 @@ export function createReceipts(
       (await store.toolReceiptRelease(storedScope(scope)).catch(() => false))
     if (!released)
       await store
-      .toolReceiptSettle({
-        ...storedScope(scope),
-        now: now(),
-        ...(undecided === undefined ? { result: record } : { error_note: undecided }),
-      })
-      .then(
-        (settled) => {
-          if (!settled) unrecorded(scope, "the call ran")(new Error("this call no longer held its receipt"))
-        },
-        unrecorded(scope, "the call ran"),
+        .toolReceiptSettle({
+          ...storedScope(scope),
+          now: now(),
+          ...(undecided === undefined ? { result: record } : { error_note: undecided }),
+        })
+        .then(
+          (settled) => {
+            if (!settled) unrecorded(scope, "the call ran")(new Error("this call no longer held its receipt"))
+          },
+          unrecorded(scope, "the call ran"),
         )
     running.delete(keyOf(scope))
   }
