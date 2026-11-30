@@ -28,7 +28,12 @@ export function isExcluded(filePath: string): boolean {
     filePath
       .split("/")
       .some(
-        (part) => part === "node_modules" || part === "install-dist" || part === "dist" || part === "remote-sdk-types",
+        (part) =>
+          part === "node_modules" ||
+          part === "install-dist" ||
+          part === "dist" ||
+          part === "remote-sdk-types" ||
+          part === "omo-sdk-types",
       )
   )
 }

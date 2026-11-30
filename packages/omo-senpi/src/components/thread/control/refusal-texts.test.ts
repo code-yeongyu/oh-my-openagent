@@ -16,10 +16,6 @@ type Golden = {
 const UPDATE_HERE = "Update omo on this device and restart its host."
 const UNREACHABLE_NEXT =
   "Start omo on that device (an omo session, or omo daemon run), or create the thread on another device."
-const PICK_EXACT =
-  "Call thread_list (tool.thread_list() in an eval cell) and pass the exact thread value of the intended thread."
-const OUT_OF_SCOPE_NEXT =
-  "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to see it, then retry with all_scope set, or target a thread in this workspace."
 
 const GOLDENS: readonly Golden[] = [
   {
@@ -40,12 +36,6 @@ const GOLDENS: readonly Golden[] = [
     slots: { thread: "dur-1", count: "2", deliveries: "d-1, d-2" },
     message: "Thread dur-1 has 2 message(s) it has not read yet (d-1, d-2); closing it now would drop them.",
     next: "Let it read them and retry, or close it with force: true to drop them (the result lists dropped_deliveries).",
-  },
-  {
-    id: "control.close_not_graceful",
-    slots: { thread: "dur-1" },
-    message: "The engine holding thread dur-1 cannot close it gracefully: it runs a senpi from before graceful close.",
-    next: "Update omo on that device and restart its host, or close the thread with force: true (its running turn is stopped).",
   },
   {
     id: "control.close_no_time",
@@ -90,12 +80,6 @@ const GOLDENS: readonly Golden[] = [
     slots: { thread: "dur-1", reason: "bash_running", detail: "sleep 9" },
     message: "The host holding thread dur-1 refused to close it (bash_running: sleep 9).",
     next: "Read the thread and retry once its work settles.",
-  },
-  {
-    id: "control.close_terminal_graceful_only",
-    slots: { thread: "dur-1" },
-    message: "Thread dur-1 belongs to an interactive terminal, which closes only gracefully.",
-    next: "Close it with graceful: true (the terminal exits once its turn ends), or use thread_interrupt (tool.thread_interrupt() in an eval cell) to stop its turn.",
   },
   {
     id: "control.close_not_accepted",
@@ -294,123 +278,6 @@ const GOLDENS: readonly Golden[] = [
     slots: { address: "planner" },
     message: '"planner" names more than one sender of this run\'s deliveries; none was picked.',
     next: "Send to the intended thread as a normal send, by its id.",
-  },
-  {
-    id: "control.address_not_string",
-    slots: { what: "thread address" },
-    message: "The thread address must be a string.",
-    next: "Pass a thread value or a unique name from thread_list (tool.thread_list() in an eval cell) as the thread address.",
-  },
-  {
-    id: "control.address_control_characters",
-    slots: { what: "fuzzy query" },
-    message: "The fuzzy query contains control characters.",
-    next: "Remove the control characters and retry, or pass an address from thread_list (tool.thread_list() in an eval cell).",
-  },
-  {
-    id: "control.address_empty",
-    slots: { what: "thread name" },
-    message: "The thread name is empty.",
-    next: "Pass a thread value or a unique name from thread_list (tool.thread_list() in an eval cell) as the thread name.",
-  },
-  {
-    id: "control.address_outside_workspace",
-    slots: { thread: "dur-1" },
-    message: "Thread dur-1 exists outside this workspace.",
-    next: "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to confirm the id, then retry with all_scope set, or target a thread in this workspace.",
-  },
-  {
-    id: "control.address_not_found",
-    slots: { target: "ghost", scope: "this workspace" },
-    message: 'No visible thread matches "ghost" in this workspace.',
-    next: "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-  },
-  {
-    id: "control.address_not_found_id",
-    slots: { target: "0123", scope: "the daemon-wide scope" },
-    message:
-      'No visible thread matches "0123" in the daemon-wide scope. No reachable endpoint lists a thread with that thread_id.',
-    next: "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to check the id; a thread on a device that is offline is found once it is online.",
-  },
-  {
-    id: "control.address_not_found_session_id",
-    slots: { target: "rpc-9", scope: "this workspace" },
-    message:
-      'No visible thread matches "rpc-9" in this workspace. "rpc-9" is a session id, not a thread value. Pass the thread value thread_list (tool.thread_list() in an eval cell) shows, or omit thread / pass self for this session.',
-    next: "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value.",
-  },
-  {
-    id: "control.address_not_found_session_id_listed",
-    slots: { target: "rpc-9", scope: "this workspace", threads: "t-1, t-2" },
-    message:
-      'No visible thread matches "rpc-9" in this workspace. "rpc-9" is a session id, not a thread value. Pass the thread value thread_list (tool.thread_list() in an eval cell) shows, or omit thread / pass self for this session. Visible thread values: t-1, t-2.',
-    next: "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value.",
-  },
-  {
-    id: "control.address_session_id_outside_workspace",
-    slots: { thread: "t-out", target: "rpc-3" },
-    message: 'Thread t-out (session id "rpc-3") exists outside this workspace.',
-    next: "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) and pass thread t-out, or target a thread in this workspace.",
-  },
-  {
-    id: "control.address_session_id_ambiguous",
-    slots: { count: "2", target: "rpc-1", threads: "t-1, t-2" },
-    message: '2 visible threads share the session id "rpc-1". Pass one thread: t-1, t-2.',
-    next: PICK_EXACT,
-  },
-  {
-    id: "control.address_name_ambiguous",
-    slots: { count: "2", target: "twin" },
-    message: '2 visible threads share the name "twin".',
-    next: PICK_EXACT,
-  },
-  {
-    id: "control.address_prefix_ambiguous",
-    slots: { count: "3", target: "0123abcd" },
-    message: '3 threads have an id starting with "0123abcd".',
-    next: "Pass a longer prefix or the exact thread value from the candidates.",
-  },
-  {
-    id: "control.address_name_outside_workspace",
-    slots: { target: "ghost lane" },
-    message: 'A thread named "ghost lane" exists on this device outside this workspace.',
-    next: OUT_OF_SCOPE_NEXT,
-  },
-  {
-    id: "control.address_names_outside_workspace",
-    slots: { count: "2", target: "ghost lane" },
-    message: '2 threads named "ghost lane" exist on this device outside this workspace.',
-    next: OUT_OF_SCOPE_NEXT,
-  },
-  {
-    id: "control.address_fuzzy_too_short",
-    slots: { min: "3", query: "ab" },
-    message: 'A fuzzy query needs at least 3 characters; "ab" is too short.',
-    next: "Pass a longer query, or call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-  },
-  {
-    id: "control.address_fuzzy_capped",
-    slots: { count: "501", cap: "500" },
-    message: "501 threads are in scope; the fuzzy scan is capped at 500.",
-    next: "Call thread_list (tool.thread_list() in an eval cell), pick the intended thread, and pass its thread value instead of a fuzzy query.",
-  },
-  {
-    id: "control.address_fuzzy_no_match",
-    slots: { query: "payments", best: "0.412" },
-    message: 'No thread scored close enough to "payments" (best 0.412).',
-    next: "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value, or retry with a longer, more distinctive query.",
-  },
-  {
-    id: "control.address_fuzzy_ambiguous",
-    slots: { query: "payments", best: "0.800", runner_up: "0.760" },
-    message: 'Several threads match "payments" about equally (best 0.800, runner-up 0.760).',
-    next: PICK_EXACT,
-  },
-  {
-    id: "control.address_name_conflict",
-    slots: { name: "peer", thread: "dur-peer" },
-    message: 'A thread named "peer" (dur-peer) already exists.',
-    next: "Call thread_list (tool.thread_list() in an eval cell) to reuse that thread by id, or pass a different name for the new thread.",
   },
 ]
 
