@@ -89,6 +89,7 @@
     "packages/device-service-core/bunfig.toml",
     "packages/device-service-core/package.json",
     "packages/device-service-core/src/account-state.ts",
+    "packages/device-service-core/src/background-setup.ts",
     "packages/device-service-core/src/background-transport.ts",
     "packages/device-service-core/src/bootstrap.ts",
     "packages/device-service-core/src/cold-wake/darwin.ts",

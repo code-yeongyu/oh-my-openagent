@@ -1,4 +1,5 @@
 import type { AccountShowResult } from "../device-service-core/src/account-state.ts"
+import type { BackgroundSetup } from "../device-service-core/src/background-setup.ts"
 import { resolveMemoryRoot } from "../memory-core/src/identity/layout"
 import { loadTrustAnchor } from "../memory-core/src/sync/crypto/trust-pin.ts"
 import { syncPinDir } from "../memory-core/src/sync/pin-dir"
@@ -37,6 +38,8 @@ export interface AccountShowDependencies {
   readonly store: CredentialStore
   readonly home?: string
   readonly pinDir: () => string
+  /** The device-service setup `omo login` left to the background (omo#15672); absent, none is reported. */
+  readonly deviceServiceSetup?: () => BackgroundSetup | undefined
   /** Defaults to the OS recovery clock. An uncertain fence is expired when this clock cannot prove the attempt. */
   readonly recoveryClock?: RecoveryClock
   readonly output: (line: string) => void
@@ -77,7 +80,9 @@ export async function showAccount(dependencies: AccountShowDependencies, flags: 
     dependencies.error("omo account show: --account needs an account id")
     return ACCOUNT_EXIT.invalid
   }
-  return reply(dependencies, shown.value)
+  // A signed-in device also reports how its device service's background setup went (the setup record, when one exists).
+  const setup = shown.value.signedIn ? dependencies.deviceServiceSetup?.() : undefined
+  return reply(dependencies, setup === undefined ? shown.value : { ...shown.value, deviceServiceSetup: setup })
 }
 
 export function accountStoreFailure(dependencies: AccountShowDependencies, error: unknown): number {

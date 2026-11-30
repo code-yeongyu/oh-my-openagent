@@ -2,6 +2,8 @@ import { createCredentialStore, type CredentialStore, INTERACTIVE_READ_WAIT } fr
 import { serviceAccountsOpen } from "../account-core/src/accounts-gate"
 import { accountSignIn, type SignInRequest } from "../account-core/src/calls/sign-in"
 import { retireSyncPinOnDiscard } from "../account-core/src/sync-pin-retire"
+import { type BackgroundSetup, readBackgroundSetup } from "../device-service-core/src/background-setup.ts"
+import { deviceServiceStateDir } from "../device-service-core/src/state-dir.ts"
 import { resolveMemoryRoot } from "../memory-core/src/identity/layout"
 import { syncPinDir } from "../memory-core/src/sync/pin-dir"
 import { type Credentials, credentialSchema, serviceOrigin } from "../account-core/src/protocol"
@@ -42,6 +44,8 @@ export interface AccountCommandDependencies {
   readonly deviceService?: DeviceServiceHandoff
   /** The device-service setup a fresh sign-in runs; absent, `sign-in` reports the device service `not_on`. */
   readonly setUpDeviceService?: () => Promise<DeviceServiceOutcome>
+  /** `show`: how the device-service setup a sign-in left to the background stands (omo#15672). */
+  readonly deviceServiceSetup?: () => BackgroundSetup | undefined
   readonly readStdin: () => Promise<string>
   readonly output: (line: string) => void
   readonly error: (line: string) => void
@@ -263,6 +267,7 @@ function launcherAccountDependencies(api: string, io: Io) {
     beforeKeysDiscarded: retireSyncPinOnDiscard({ pinDir, log: io.log }),
     deviceService: cliDeviceServiceHandoff({ api, log: io.log }),
     setUpDeviceService: () => setUpRemoteAfterSignIn(io.log),
+    deviceServiceSetup: () => readBackgroundSetup(deviceServiceStateDir()),
     ...io,
   }
 }
