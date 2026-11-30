@@ -1,15 +1,16 @@
 // Entry of `omo-ai/sdk` (first-party design 4.1): the omo SDK root with the launcher library's cores this package
 // ships, each built on its namespace's first call; importing the entry opens, reads and starts nothing.
-import { assembleOmoSdk, refuseCallerCores } from "../omo-senpi/src/components/omo-sdk/assembly.ts"
-import type { OmoSdk, OmoSdkOptions } from "../omo-senpi/src/components/omo-sdk/options.ts"
+import { assembleOmoSdk } from "../omo-senpi/src/components/omo-sdk/assembly.ts"
+import { publicOptions } from "../omo-senpi/src/components/omo-sdk/public-options.ts"
+import type { OmoSdk, PublicOmoSdkOptions } from "../omo-senpi/src/components/omo-sdk/options.ts"
 import { installCore } from "./bin/lib/sdk-install.js"
 import { diagnosticsLoader } from "./diagnostics-loader"
 
 export type * from "../omo-senpi/src/components/omo-sdk/index.ts"
 
-export function createOmoSdk(options: OmoSdkOptions = {}): OmoSdk {
-  refuseCallerCores(options)
-  return assembleOmoSdk(options, {
+export function createOmoSdk(options: PublicOmoSdkOptions = {}): OmoSdk {
+  return assembleOmoSdk(publicOptions(options), {
+    markerEnv: process.env,
     cores: {
       install: async () => installCore(),
       diagnostics: diagnosticsLoader,

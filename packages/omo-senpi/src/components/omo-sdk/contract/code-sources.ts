@@ -22,6 +22,7 @@ const OMO_SDK_CODES = [
   "machine_exists",
   "accounts_unreachable",
   "account_mismatch",
+  "conflict",
   "count_changed",
   "internal_error",
   "device_revoked_here",

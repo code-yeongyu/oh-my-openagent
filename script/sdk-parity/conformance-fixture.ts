@@ -10,7 +10,10 @@ import type { Row } from "./schema"
 
 // The fixture's fake host classifies kill and spawn as effects; every other port keeps the real classification, so a row
 // the tree really builds is judged as the gate judges it.
-export const CONTEXT: ConformanceContext = { effects: { ...PORT_CONTEXT.effects, host: ["kill", "spawn"] } }
+export const CONTEXT: ConformanceContext = {
+  ...PORT_CONTEXT,
+  effects: { ...PORT_CONTEXT.effects, host: ["kill", "spawn"] },
+}
 
 const locate = rows.find((row) => row.id === "threads.locate")
 if (locate === undefined) throw new Error("no threads.locate row")
