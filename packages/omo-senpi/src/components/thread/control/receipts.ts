@@ -194,7 +194,15 @@ export function createReceipts(
         expires_at: at + RECEIPT_HORIZON_MS,
       }
     }
-    if (inspect) return { kind: "run", expires_at: admission.expires_at }
+    // A lookup that found a recovery (a retry) hands it to the call now: the call's body runs before its admission (#13426).
+    if (inspect)
+      return admission.kind === "retry"
+        ? {
+            kind: "run",
+            retrying: { error_note: decodeNote(admission.error_note, value) },
+            expires_at: admission.expires_at,
+          }
+        : { kind: "run", expires_at: admission.expires_at }
     running.add(key)
     inputs.set(key, value)
     if (admission.kind !== "retry") return { kind: "run", expires_at: admission.expires_at }
