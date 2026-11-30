@@ -363,6 +363,19 @@ export function threadsNamespace(options: {
     },
     "threads.interrupt": async (input) =>
       answered(await use(async (core) => onRoot((await core.interrupt(input)) as result.ThreadInterruptResult))),
+    // As for resume: a stop before the refusal was written changed nothing and answers cancelled or timeout.
+    "threads.retract": async (input, options = {}) => {
+      const stop = waitSignal(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => {
+          const answer = await core.retract(input, stop)
+          return answer.kind === "stopped"
+            ? stoppedBy(stop as AbortSignal)
+            : onRoot(answer as result.ThreadRetractResult)
+        }),
+      )
+    },
     "threads.close": async (input = {}) =>
       answered(await use(async (core) => onRoot((await core.close(input)) as result.ThreadCloseResult))),
     "threads.rename": async (input = {}) =>
