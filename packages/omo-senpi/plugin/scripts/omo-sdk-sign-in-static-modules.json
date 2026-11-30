@@ -810,6 +810,7 @@
     "packages/memory-core/src/fs/rename-contention.ts",
     "packages/memory-core/src/fs/resilient.ts",
     "packages/memory-core/src/fs/retry.ts",
+    "packages/memory-core/src/git/win32-executable.ts",
     "packages/memory-core/src/identity/layout.ts",
     "packages/memory-core/src/locks/process-identity.ts",
     "packages/memory-core/src/locks/process-start-time.ts",
