@@ -125,3 +125,45 @@ test("#given a run that took a turn before the store recorded it #when a follow-
   expect(target.epoch).toBe(2)
   expect((await store.deliveryView(stale.id))?.row).toMatchObject({ reserved_turn_epoch: 2, admission_kind: "started" })
 })
+
+test("#given a busy session holding follow-ups and auto sends interleaved #when it goes idle #then every auto send joins one first turn and each follow-up then opens its own turn in order (#15871 steer-all ruling)", async () => {
+  // given
+  const { h, sessionPath, drainOf, followUp } = world()
+  const target = new FakeSessionRuntime(sessionPath, "B", "/tmp")
+  const drain = drainOf(target)
+  target.beginUserTurn()
+  await drain.drain({ reason: "inbox" })
+  const auto = async (text: string) => {
+    const result = await h
+      .get("A")
+      .engine.deliver({ sender: { kind: "session", durable_id: "A" }, target: "B", text, mode: "auto" })
+    if (result.kind !== "ok") throw new Error(`auto send refused: ${JSON.stringify(result)}`)
+    return result.delivery_id
+  }
+  const f1 = await followUp("first follow-up")
+  const a1 = await auto("first auto")
+  const f2 = await followUp("second follow-up")
+  const a2 = await auto("second auto")
+  await drain.drain({ reason: "inbox" })
+
+  // when
+  target.endTurn()
+  await drain.drain({ reason: "idle" })
+
+  // then
+  const firstTurn = target.epoch
+  expect(target.enqueueCalls.map((call) => call.delivery_id).toSorted()).toEqual([a1, a2].toSorted())
+  target.endTurn()
+  await drain.drain({ reason: "idle" })
+  expect({ epoch: target.epoch, last: target.enqueueCalls.at(-1) }).toEqual({
+    epoch: Number(f1.turn),
+    last: { lane: "start", delivery_id: f1.id },
+  })
+  target.endTurn()
+  await drain.drain({ reason: "idle" })
+  expect({ epoch: target.epoch, last: target.enqueueCalls.at(-1) }).toEqual({
+    epoch: Number(f2.turn),
+    last: { lane: "start", delivery_id: f2.id },
+  })
+  expect(Number(f1.turn)).toBeGreaterThan(firstTurn)
+})
