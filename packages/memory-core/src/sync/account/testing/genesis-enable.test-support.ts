@@ -15,6 +15,7 @@ export const fixture = async (
     readonly stream?: boolean
     readonly acceptsPhraseKeys?: boolean
     readonly extraState?: Readonly<Record<string, unknown>>
+    readonly confirmDeviceOff?: boolean
   } = {},
 ) => {
   const v = await vector()
@@ -25,6 +26,7 @@ export const fixture = async (
     ...(serverOptions.stream === undefined ? {} : { stream: serverOptions.stream }),
     ...(serverOptions.acceptsPhraseKeys === undefined ? {} : { acceptsPhraseKeys: serverOptions.acceptsPhraseKeys }),
     ...(serverOptions.extraState === undefined ? {} : { extraState: serverOptions.extraState }),
+    ...(serverOptions.confirmDeviceOff === undefined ? {} : { confirmDeviceOff: serverOptions.confirmDeviceOff }),
   })
   const token = server.tokenFor(v.prepared.body.bootstrap.first_device, "service-first")
   let ceremonies = 0

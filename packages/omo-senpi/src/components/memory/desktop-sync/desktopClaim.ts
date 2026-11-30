@@ -10,7 +10,7 @@
 import type { Duplex } from "node:stream"
 import { attachDesktopSyncChannel } from "./channel"
 import type { DesktopSyncEngineWire } from "./desktopSyncAccount"
-import { MEMORY_SYNC_CHANNEL, type MemorySyncSelection } from "./hostSelection"
+import { MEMORY_SYNC_BOOTSTRAP_MS, MEMORY_SYNC_CHANNEL, type MemorySyncSelection } from "./hostSelection"
 
 export type DesktopSyncAttachment =
   | { readonly kind: "connected"; readonly channel: DesktopSyncEngineWire }
@@ -25,7 +25,7 @@ export async function claimDesktopSync(options: {
   const pending = options.attach(options.take(MEMORY_SYNC_CHANNEL))
   let timer: ReturnType<typeof setTimeout> | undefined
   const expired = new Promise<"expired">((resolve) => {
-    timer = setTimeout(() => resolve("expired"), options.attachDeadlineMs ?? 10_000)
+    timer = setTimeout(() => resolve("expired"), options.attachDeadlineMs ?? MEMORY_SYNC_BOOTSTRAP_MS)
   })
   const attached = await Promise.race([pending, expired]).finally(() => clearTimeout(timer))
   if (attached === "expired") {

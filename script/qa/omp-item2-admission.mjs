@@ -20,7 +20,7 @@ assert.ok(
 const batched = scenario.startsWith("park-batched-yields")
 const executionMode = scenario.endsWith("-process") ? "process" : "in-process"
 assert.ok(out && out.startsWith("/"), "--out must be an absolute JSON path")
-const cli = fileURLToPath(new URL("./cli.js", import.meta.resolve("@code-yeongyu/senpi")))
+const cli = fileURLToPath(import.meta.resolve("@code-yeongyu/senpi/cli"))
 const sandbox = createSandbox()
 seedSandbox(sandbox)
 writeFileSync(join(sandbox.root, "workpool-qa-owner.json"), JSON.stringify({ out, scenario, source: import.meta.url }))
