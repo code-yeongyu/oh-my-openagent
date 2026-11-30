@@ -243,6 +243,16 @@ const pinned = (row) => ({
   packages: [...row.packages],
 })
 
+// #15857: the SDK runtime files import the chunks they share; a layout that copies them copies stamp.json and every
+// chunk it lists into the same runtime/omo-sdk directory.
+async function copySdkChunks(outputs, runtimeDir) {
+  const dir = dirname(sdkFile(outputs, "root"))
+  const stamp = join(dir, "stamp.json")
+  await cp(stamp, join(runtimeDir, "stamp.json"))
+  for (const chunk of sdkRuntimeChunkPaths(readFileSync(stamp, "utf8")).map((path) => basename(path)))
+    await cp(join(dir, chunk), join(runtimeDir, chunk))
+}
+
 describe("every SDK runtime file within its row's ceiling, shipping exactly its committed list", () => {
   // #15857: the chunks the files share, together, against their own row: their bytes, and the modules they keep.
   test("#given the built shared chunks #then they are within their row's ceiling and keep exactly its list", async () => {
@@ -835,6 +845,7 @@ describe("omo SDK runtime", () => {
     await cp(sdkFile(outputs, "root"), join(plugin, "runtime", "omo-sdk", "sdk.js"))
     await cp(outputs.gatewayStoreWorkerOutputPath, join(plugin, "extensions", "gateway-store-worker.mjs"))
     await cp(sdkFile(outputs, "threads"), join(plugin, "runtime", "omo-sdk", "threads.js"))
+    await copySdkChunks(outputs, join(plugin, "runtime", "omo-sdk"))
     await cp(fileURLToPath(new URL("../package.json", import.meta.url)), join(plugin, "package.json"))
     const probe = [
       `const { createOmoSdk } = await import(${JSON.stringify(pathToFileURL(join(plugin, "runtime", "omo-sdk", "sdk.js")).href)})`,
@@ -871,6 +882,7 @@ describe("omo SDK runtime", () => {
     await mkdir(join(plugin, "runtime", "omo-sdk"), { recursive: true })
     await cp(fileURLToPath(new URL("../package.json", import.meta.url)), join(plugin, "package.json"))
     for (const row of SDK_RUNTIME_FILES) await cp(sdkFile(outputs, row.name), join(plugin, ...row.output.split("/")))
+    await copySdkChunks(outputs, join(plugin, "runtime", "omo-sdk"))
     await cp(dirname(outputs.threadClientOutputPath), join(plugin, "extensions"), { recursive: true })
     const agentDir = join(plugin, "agent")
     // A thread no host serves, known from its session file: a send to it is stored queued_offline, through the client.
@@ -991,6 +1003,7 @@ describe("omo SDK runtime", () => {
         row.name === "threads" ? threadsFile : sdkFile(outputs, row.name),
         join(plugin, ...row.output.split("/")),
       )
+    await copySdkChunks(outputs, join(plugin, "runtime", "omo-sdk"))
     await cp(fileURLToPath(new URL("../package.json", import.meta.url)), join(plugin, "package.json"))
     // The thread core loads the thread client from the shipped extensions (P1b size ruling).
     await cp(dirname(outputs.threadClientOutputPath), join(plugin, "extensions"), { recursive: true })
