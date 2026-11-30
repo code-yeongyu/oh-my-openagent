@@ -218,7 +218,7 @@ export function shippedNamespaces(options: {
       "devices.list": devices.list,
       "devices.enroll": enroll,
       "devices.rename": (input: Parameters<typeof devices.rename>[0], callOptions?: CallOptions) => {
-        const signal = callOptions === undefined ? undefined : waitSignal(callOptions)
+        const signal = callOptions === undefined ? undefined : waitSignal(callOptions, options.remoteTimers)
         return devices.rename(input, signal === undefined ? {} : { signal })
       },
       "devices.revoke": async (input, callOptions = {}) => {

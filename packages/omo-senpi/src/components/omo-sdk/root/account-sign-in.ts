@@ -25,7 +25,7 @@ export type InProcessSignIn = (
   api: string,
   request: SignInRequest,
   custody: CustodyLog,
-) => Promise<CallOutcome<Audited<CoreSignedIn>, SignInFailure>>
+) => Promise<CallOutcome<Audited<CoreSignedIn>, SignInFailure> | OmoFailure>
 
 // B4 (security design 10): replace from a session is decided by the behaviour-change table, which the account runtime
 // file carries (design amendment 36), so the root and its scenario never disagree and the table stays off the root's own
@@ -138,6 +138,7 @@ export function accountSignIn(
         },
         custody,
       )
+      if (answer.kind === "error") return answer
       if (answer.kind === "refused") return refusalOf(answer) as OmoResult<SignedIn>
       const { device, replacedDeviceId, deviceService, auditUnavailable } = answer.value
       return {
@@ -210,6 +211,7 @@ export function accountSignIn(
       },
       custody,
     )
+    if (answer.kind === "error") return answer
     if (answer.kind === "refused") return refusalOf(answer)
     return rootValue(answer.value)
   }

@@ -77,6 +77,7 @@ const LAZY_ENTRIES = {
   enroll: () => import("../../src/components/omo-sdk/enroll/runtime-entry.ts"),
   account: () => import("../../src/components/omo-sdk/account/runtime-entry.ts"),
   custody: () => import("../../src/components/omo-sdk/custody/runtime-entry.ts"),
+  signIn: () => import("../../src/components/omo-sdk/account/sign-in-runtime-entry.ts"),
 }
 
 describe("the boundary between the files carries data and functions only", () => {

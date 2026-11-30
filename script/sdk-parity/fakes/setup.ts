@@ -109,7 +109,7 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
     ...(scenario.principal === undefined ? {} : { principal: scenario.principal as OmoSdkOptions["principal"] }),
     ...(scenario.root as Partial<OmoSdkOptions> | undefined),
     ports: {
-      ...accountPorts(recorder, { desktopLaunch: options.desktopLaunch === true }),
+      ...accountPorts(recorder, { desktopLaunch: options.desktopLaunch === true, clock: deviceService.clock }),
       host: hostPort(recorder, { agentDir, cwd: home, elsewhere }),
       store: storePort(recorder, () => FIXED_NOW),
       remote: remote.remote,

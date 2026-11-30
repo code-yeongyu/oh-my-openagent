@@ -233,6 +233,51 @@ describe("devices.rename", () => {
     expect({ code: errorOf(result).code, requests }).toEqual({ code: "invalid_arguments", requests: [] })
   })
 
+  // Review of #15803 (LOW): rename's deadline_ms runs on the root's remoteTimers port (shipped.ts), so a test clock, not
+  // wall time, ends a held rename.
+  test("#given a held rename and the root's timers #when the deadline passes on them #then timeout, and the PATCH was sent", async () => {
+    const due: (() => void)[] = []
+    const { ports, requests } = account({ "dev-a": "device-a" })
+    const session = ports.session
+    if (session === undefined) throw new Error("the fixture has a session port")
+    const held: OmoSdkPorts = {
+      ...ports,
+      remoteTimers: { now: () => 0, after: (_ms, fire) => (due.push(fire), () => {}) },
+      session: {
+        ...session,
+        request: async (path, init) => {
+          if ((init.method ?? "GET") !== "PATCH") return session.request(path, init)
+          requests.push({ method: "PATCH", path })
+          const signal = init.signal
+          if (signal === undefined || signal === null) throw new Error("the rename sends its signal")
+          return new Promise((_, reject) =>
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+          )
+        },
+      },
+    }
+    const answer = sdkWith(held).devices.rename({ id: "dev-a", name: "renamed" }, { deadline_ms: 60_000 })
+    while (!requests.some((request) => request.method === "PATCH")) await Promise.resolve()
+    for (const fire of due) fire()
+    expect(await answer).toMatchObject({ kind: "error", error: { code: "timeout" } })
+  })
+
+  // The CLI trims, then bounds (z.string().trim().min(1).max(128)); review of #15560 at edd31e0097, M4.
+  test("#given a 128-character name with surrounding whitespace #when renamed #then it is accepted and sent trimmed", async () => {
+    const { ports, requests } = account({ "dev-a": "device-a" })
+    const name = "n".repeat(128)
+    expect(await sdkWith(ports).devices.rename({ id: "dev-a", name: `  ${name} \n` })).toMatchObject({ kind: "ok" })
+    expect(requests.filter((request) => request.method === "PATCH")).toEqual([
+      { method: "PATCH", path: "/v1/devices/dev-a", body: { name } },
+    ])
+  })
+
+  test("#given a 129-character name with surrounding whitespace #when renamed #then invalid_arguments and no request", async () => {
+    const { ports, requests } = account({ "dev-a": "device-a" })
+    const result = await sdkWith(ports).devices.rename({ id: "dev-a", name: ` ${"n".repeat(129)} ` })
+    expect({ code: errorOf(result).code, requests }).toEqual({ code: "invalid_arguments", requests: [] })
+  })
+
   test("#given an id the account does not have #when renamed #then not_found and every name is unchanged", async () => {
     const { ports, names } = account({ "dev-a": "device-a" })
     const result = await sdkWith(ports).devices.rename({ id: "dev-missing", name: "anything" })

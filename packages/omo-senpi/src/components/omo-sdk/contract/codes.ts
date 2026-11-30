@@ -209,8 +209,9 @@ export const OMO_CODE_REGISTRY = {
       "Only the thread's opener (its created_by in threads.list) can do this; act without mine, or from the thread that opened it.",
   },
   not_found: {
-    namespaces: ["boulder", "daemon", "devices", "diagnostics", "engine", "sync", "threads", "worktrees"],
-    next_action: "Call threads.list or devices.list for the current ids, then call it again.",
+    namespaces: ["account", "boulder", "daemon", "devices", "diagnostics", "engine", "sync", "threads", "worktrees"],
+    next_action:
+      "Call threads.list or devices.list for the current ids, then call it again; for the account, sign this device in again.",
   },
   not_online_before_deadline: {
     namespaces: ["devices"],

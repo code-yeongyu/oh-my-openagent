@@ -45,7 +45,12 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // 1,257,848 at omo train 2026-11-30 train 18b: #15737's 1,256,607 + 1,241 B from dev's #14661 (device-service download
     // stall bound + body-length check in device-service-core, which omo-ai/sdk inlines); LEAD-ruled
     ceiling: 1_257_848,
-    external: ["#omo-sdk-account-runtime", "#omo-sdk-config-runtime", "#omo-sdk-custody-runtime"],
+    external: [
+      "#omo-sdk-account-runtime",
+      "#omo-sdk-config-runtime",
+      "#omo-sdk-custody-runtime",
+      "#omo-sdk-sign-in-runtime",
+    ],
     define: { OMO_SDK_SCRIPT_BUNDLE: "true" },
   },
 ]

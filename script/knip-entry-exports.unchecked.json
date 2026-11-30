@@ -74,6 +74,7 @@
     "packages/omo-senpi/src/components/memory/recall-store-runtime.ts",
     "packages/omo-senpi/src/components/memory/sync-runtime.ts",
     "packages/omo-senpi/src/components/omo-sdk/account/runtime-entry.ts",
+    "packages/omo-senpi/src/components/omo-sdk/account/sign-in-runtime-entry.ts",
     "packages/omo-senpi/src/components/omo-sdk/config/runtime-entry.ts",
     "packages/omo-senpi/src/components/omo-sdk/custody/runtime-entry.ts",
     "packages/omo-senpi/src/components/omo-sdk/enroll/runtime-entry.ts",

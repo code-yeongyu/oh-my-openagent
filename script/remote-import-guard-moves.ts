@@ -160,7 +160,7 @@ export function movedFileReport(set: MoveSet, trees: Trees): MovedFileReport {
       if (trees.read(trees.base, file) !== undefined) continue
       const moved = origin.get(file)
       if (moved === undefined && lastMove !== undefined && !atLastMove.has(file)) {
-        const source = trees.renameSources(lastMove, "HEAD").get(file)
+        const source = trees.renameSources(lastMove, "HEAD", [...leftLayers, layer]).get(file)
         if (source !== undefined && leftLayers.some((left) => source.startsWith(left)))
           problems.push(
             `${file} is renamed from ${source} after the last recorded move ${lastMove.slice(0, 10)}, and the move ledger does not record it`,

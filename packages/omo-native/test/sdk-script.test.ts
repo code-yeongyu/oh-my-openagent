@@ -6,7 +6,9 @@ import { join } from "node:path"
 // Package contract (#15641, #15737): plain node and bun scripts import omo-ai/sdk from the packed tarball, installed
 // outside the repo. The sync reads run; the person-only calls refuse without an admitted terminal, the way the CLI's sync
 // verbs do; config.status, account.whoami and account.credentials.handOver run the config core, the account calls and
-// the hand-over from the plugin/ the package ships (#15737, A1b, A1d), a file from another plugin build is refused by the root's stamp check rather than loaded, and
+// the hand-over from the plugin/ the package ships (#15737, A1b, A1d), account.signIn runs the sign-in from the plugin's
+// sign-in file, a file from another plugin build is refused by the root's stamp check rather than loaded (for the
+// sign-in, before anything signs in), and
 // the files resolve from omo-ai's own import map, never from the script's project (the security conditions on the
 // shared plugin loader in sdk-config-runtime.ts).
 const pkgRoot = join(import.meta.dir, "..")
@@ -23,6 +25,10 @@ const answers = {
   config: await sdk.config.status(),
   whoami: await sdk.account.whoami(),
   handOver: await sdk.account.credentials.handOver({ what: "stored_credential", destination: { kind: "terminal" } }),
+  // Only where every file is from another build: a current sign-in file would start a real device-code sign-in.
+  ...(process.argv.includes("sign-in")
+    ? { signIn: await sdk.account.signIn({ method: "device_code", onUserCode: () => {} }) }
+    : {}),
 }
 sdk.close()
 console.log(JSON.stringify(answers))
@@ -42,7 +48,7 @@ function installPacked(project: string, options: { readonly stamp?: string; read
   for (const file of ["omo-sdk.generated.js", "omo-sdk.generated.d.ts"])
     cpSync(join(pkgRoot, "bin/lib", file), join(stage, "bin/lib", file))
   cpSync(join(pluginRoot, "package.json"), join(stage, "plugin/package.json"))
-  for (const file of ["account.js", "config.js", "custody.js", "stamp.json"])
+  for (const file of ["account.js", "config.js", "custody.js", "sign-in.js", "stamp.json"])
     cpSync(join(pluginRoot, "runtime/omo-sdk", file), join(stage, "plugin/runtime/omo-sdk", file))
   if (options.stamp !== undefined)
     writeFileSync(join(stage, "plugin/runtime/omo-sdk/stamp.json"), JSON.stringify({ stamp: options.stamp }))
@@ -63,6 +69,7 @@ function installPacked(project: string, options: { readonly stamp?: string; read
     "#omo-sdk-account-runtime": "./planted.js",
     "#omo-sdk-config-runtime": "./planted.js",
     "#omo-sdk-custody-runtime": "./planted.js",
+    "#omo-sdk-sign-in-runtime": "./planted.js",
   }
   writeFileSync(
     join(root, "package.json"),
@@ -83,8 +90,8 @@ beforeAll(() => {
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
-async function runScript(runtime: string, project: string): Promise<Record<string, unknown>> {
-  const child = Bun.spawn([runtime, "probe.mjs"], {
+async function runScript(runtime: string, project: string, ...args: string[]): Promise<Record<string, unknown>> {
+  const child = Bun.spawn([runtime, "probe.mjs", ...args], {
     cwd: join(dir, project),
     env: { PATH: process.env["PATH"] ?? "", HOME: join(dir, "home"), USERPROFILE: join(dir, "home") },
     stdin: "ignore",
@@ -127,13 +134,14 @@ describe("omo-ai/sdk from the packed tarball", () => {
   )
 
   test.each(RUNTIMES)(
-    "#given a %s script and config, account and custody files of another plugin build #when it calls config.status, account.whoami and the hand-over #then the root refuses each file",
+    "#given a %s script and config, account, sign-in and custody files of another plugin build #when it calls config.status, account.whoami, account.signIn and the hand-over #then the root refuses each file and nothing signs in",
     async (_name, runtime) => {
-      const answers = await runScript(runtime, "mismatched")
+      const answers = await runScript(runtime, "mismatched", "sign-in")
       for (const [call, file] of [
         ["config", "config"],
         ["whoami", "account"],
         ["handOver", "custody"],
+        ["signIn", "signIn"],
       ])
         expect(answers[call]).toMatchObject({
           kind: "error",
