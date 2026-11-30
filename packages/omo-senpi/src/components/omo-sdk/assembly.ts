@@ -3,6 +3,7 @@ import type { OmoSdk, OmoSdkOptions } from "./options"
 import type { OmoPrincipal } from "./contract"
 import { assembleRoot } from "./root/assemble"
 import { agentGates } from "./root/agent-gate"
+import { agentMarkerSet } from "./terminal-check/agent-markers"
 import { boundaryRefusals } from "./root/authority"
 import { rootPrincipal } from "./root-principal"
 import { type CoreLoaders, LAUNCHER_NAMESPACES, type NamespaceServing } from "./root/members"
@@ -98,6 +99,7 @@ function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreSe
   const cwd = options.cwd ?? process.cwd()
   const ports = options.ports ?? {}
   const cores = assembly.cores ?? {}
+  const markerEnv = assembly.markerEnv ?? {}
   assertLauncherCores(cores)
   const principal = rootPrincipal(options)
   const access = createAccountAccess({ ...(options.api === undefined ? {} : { api: options.api }), env, cwd, ports })
@@ -114,6 +116,7 @@ function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreSe
     ...(ports.enroll === undefined ? {} : { enrollPorts: ports.enroll }),
     ...(assembly.loadEnrollRuntime === undefined ? {} : { loadEnrollRuntime: assembly.loadEnrollRuntime }),
     ...(ports.onUnexpected === undefined ? {} : { onUnexpected: ports.onUnexpected }),
+    agentSession: { marked: agentMarkerSet(markerEnv), id: markerEnv["PI_SESSION_ID"] },
     ...(assembly.loadConfigRuntime === undefined ? {} : { loadConfigRuntime: assembly.loadConfigRuntime }),
     configPorts: {
       ...(ports.engineVersion === undefined ? {} : { engineVersion: ports.engineVersion }),
@@ -131,7 +134,7 @@ function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreSe
       principal,
     },
     boundaryRefusals(principal, originFacts(options)),
-    agentGates(assembly.markerEnv ?? {}, { callerOrigin: callerOrigin(options, assembly.markerEnv ?? {}) }),
+    agentGates(markerEnv, { callerOrigin: callerOrigin(options, markerEnv) }),
   )
   // The shipped serving placed the shipped API objects' own functions at these keys, so the tree is that surface too.
   return root as OmoSdk

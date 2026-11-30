@@ -349,6 +349,30 @@ export declare const OMO_CODE_REGISTRY: {
         readonly namespaces: readonly ["devices"];
         readonly next_action: "The target's omo takes no device invite; update omo there, or call devices.enroll with via code.";
     };
+    readonly grant_unknown: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "The account has no such enrollment grant; the person mints one on the account page, then call devices.enroll with it.";
+    };
+    readonly grant_revoked: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "The person revoked this enrollment grant; they mint a new one, then call devices.enroll with it.";
+    };
+    readonly grant_expired: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "This enrollment grant expired; the person mints a new one, then call devices.enroll with it.";
+    };
+    readonly grant_exhausted: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "This enrollment grant enrolled all its devices (details.used of details.limit); the person mints a new one, then call devices.enroll with it.";
+    };
+    readonly grant_name_prefix: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "Call devices.enroll again with a deviceName that starts with details.namePrefix, or with none (the prefix is then applied).";
+    };
+    readonly grant_provider: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "This enrollment grant is for another box provider; call devices.enroll with the provider it names, or the person mints one for this provider.";
+    };
 };
 /**
  * Design 4.4: reserved for a call whose slice has not landed. It is outside the registry on purpose: no row may return

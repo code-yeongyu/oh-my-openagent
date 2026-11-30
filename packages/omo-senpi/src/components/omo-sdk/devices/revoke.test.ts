@@ -17,7 +17,11 @@ const stored: Credentials = {
   sealingPrivateKey: "sealing-fixture",
 }
 
-function account(devices: Record<string, string>, onDelete: "removes" | "keeps-listed" = "removes") {
+function account(
+  devices: Record<string, string>,
+  onDelete: "removes" | "keeps-listed" = "removes",
+  onList: () => void = () => undefined,
+) {
   const names = new Map(Object.entries(devices))
   const deletes: string[] = []
   const access = createAccountAccess({
@@ -36,6 +40,7 @@ function account(devices: Record<string, string>, onDelete: "removes" | "keeps-l
             if (onDelete === "removes") names.delete(id)
             return null
           }
+          onList()
           return {
             devices: [...names].map(([id, name]) => ({ id, name, revokedAt: null, current: id === stored.device.id })),
           }
@@ -75,6 +80,31 @@ describe("devices.revoke", () => {
       value: { revoked: true, device: { id: "studio-0001", name: "desk" } },
     })
     expect(deletes).toEqual(["studio-0001"])
+  })
+
+  test("#given the caller's signal aborts while the listing is read #when revoked #then cancelled and nothing is deleted", async () => {
+    const stop = new AbortController()
+    const { revoke, deletes } = account({ "laptop-0001": "laptop", "studio-0001": "desk" }, "removes", () =>
+      stop.abort(),
+    )
+    expect(await revoke({ device: "studio-0001", confirm_name: "desk" }, stop.signal)).toMatchObject({
+      kind: "error",
+      error: { code: "cancelled" },
+    })
+    expect(deletes).toEqual([])
+  })
+
+  test("#given a deadline already passed #when revoked #then timeout and the account is never read", async () => {
+    let listings = 0
+    const { revoke, deletes } = account({ "laptop-0001": "laptop", "studio-0001": "desk" }, "removes", () => {
+      listings += 1
+    })
+    const passed = AbortSignal.abort(new DOMException("deadline", "TimeoutError"))
+    expect(await revoke({ device: "studio-0001", confirm_name: "desk" }, passed)).toMatchObject({
+      kind: "error",
+      error: { code: "timeout" },
+    })
+    expect({ listings, deletes }).toEqual({ listings: 0, deletes: [] })
   })
 
   test("#given the account still lists the device after the DELETE #when revoked #then it is not counted as revoked", async () => {

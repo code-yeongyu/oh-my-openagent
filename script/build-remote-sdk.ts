@@ -33,13 +33,15 @@ export const OUTPUTS: readonly SdkOutput[] = [
   // 586,603 at train 17 (f67b70b8af), measured: #15737's export map +92 B and its config-runtime import map +115 B (the
   // remote bundle embeds omo-ai's package.json), the rest train 17's remote-source growth.
   { name: "remote-sdk", entry: "remote-sdk.ts", api: "remote-sdk-api.ts", ceiling: 586_603 },
+  // 1,256,607 at train 18 (#15762 f40497b4b6), measured: +8,261 B all train-brought, mostly #15762 enrollment grant and
+  // device invite (enrollment-grant.ts +1,682, invite-sign-in.ts +1,324, codes.ts +1,041); #15737 adds 0 B to it.
   // 1,248,346 at train 17 (f67b70b8af), measured: the script entry with the config core loaded from the plugin/ the
   // package ships (#15737) instead of inlined; train 17's enroll, invite, account-core and thread-address-core growth in.
   {
     name: "omo-sdk",
     entry: "sdk.ts",
     api: "sdk-api.ts",
-    ceiling: 1_248_346,
+    ceiling: 1_256_607,
     external: ["#omo-sdk-config-runtime"],
     define: { OMO_SDK_SCRIPT_BUNDLE: "true" },
   },
