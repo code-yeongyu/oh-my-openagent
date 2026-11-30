@@ -35,7 +35,7 @@ export function configNamespace(options: {
   const contextOf = (runtime: CheckedConfigRuntime): ConfigContext => ({
     cwd: options.cwd,
     env,
-    files: options.ports?.configFiles ?? NODE_CONFIG_FILES,
+    files: options.ports?.fileSystem ?? NODE_CONFIG_FILES,
     engineVersion: options.ports?.engineVersion ?? runtime.installedEngineVersion,
     currentSession:
       options.ports?.currentSession ??

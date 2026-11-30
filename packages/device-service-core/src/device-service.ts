@@ -221,6 +221,10 @@ export type DeviceService = {
   /** Hands the signed-in device and its keys (base64 PKCS#8 DER) to the service; never logged or echoed. */
   readonly adopt: (credential: DeviceCredential) => Promise<DeviceRef>
   readonly registerEndpoints: (agentDir: string) => Promise<void>
+  /** omo#15665: withdraws one registered agent dir; the directory itself is never touched. */
+  readonly unregisterEndpoints: (agentDir: string) => Promise<void>
+  /** omo#15665: the registered agent dirs (`endpoints.list`, 0.1.35+); an older service answers `unknown_type`. */
+  readonly endpoints: () => Promise<readonly string[]>
   /** The service forgets the device and reports signed_out; it keeps running. */
   readonly forget: () => Promise<void>
   readonly thisDevice: () => Promise<DeviceRef | null>
@@ -294,6 +298,8 @@ export type DeviceService = {
  * session.locate round trip toward a host that names it (decision 0018 amendment 2026-11-06, relay daemon #698).
  */
 export type EndpointCommandOptions = {
+  /** Starts the write after endpoint discovery. A caller can admit or cancel it without a lookup-to-send race. */
+  readonly dispatch?: <T>(write: () => Promise<T>) => Promise<T>
   readonly locate?: boolean
   /** The endpoint key an earlier command's result named: sent to as is, so no `session.endpoints` lookup runs. */
   readonly endpoint?: string
@@ -422,6 +428,10 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
     registerEndpoints: async (agentDir) => {
       await client.request("endpoints.register", { agent_dir: agentDir })
     },
+    unregisterEndpoints: async (agentDir) => {
+      await client.request("endpoints.unregister", { agent_dir: agentDir })
+    },
+    endpoints: async () => (await client.request("endpoints.list", {})).agent_dirs,
     forget: async () => {
       await client.request("device.forget", {})
     },
@@ -483,10 +493,9 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
       const waitMs = options?.waitMs === undefined ? undefined : options.waitMs - (timers.now() - started)
       if (waitMs !== undefined && waitMs <= 0)
         throw new NotSentError("request_timeout", "the wait ran out during the endpoint lookup; nothing was sent")
-      return {
-        ...(await sendToEndpoint(client, device, endpoint, rpc, options?.locate === true, timers, waitMs)),
-        endpoint,
-      }
+      const target = endpoint
+      const write = () => sendToEndpoint(client, device, target, rpc, options?.locate === true, timers, waitMs)
+      return { ...(await (options?.dispatch === undefined ? write() : options.dispatch(write))), endpoint }
     },
     sessionCommand: (device, key, rpc, options) =>
       followDelegatedCommand(

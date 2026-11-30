@@ -40,10 +40,12 @@ function overlayFileSystem(overlay: ReadonlyMap<string, string>, files: ConfigFi
     existsSync: (path) => overlay.has(path) || files.existsSync(path),
     readFileSync: (path, encoding) => overlay.get(path) ?? files.readFileSync(path, encoding),
     lstatSync: (path) =>
-      overlay.has(path) && !files.existsSync(path) ? { isSymbolicLink: () => false } : files.lstatSync(path),
+      overlay.has(path) && !files.existsSync(path)
+        ? { isSymbolicLink: () => false }
+        : (files.lstatSync?.(path) ?? { isSymbolicLink: () => false }),
     realpathSync: (path) => {
       try {
-        return files.realpathSync(path)
+        return files.realpathSync?.(path) ?? path
       } catch {
         return path
       }

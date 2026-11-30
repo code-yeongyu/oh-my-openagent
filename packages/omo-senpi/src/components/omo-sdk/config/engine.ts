@@ -74,7 +74,7 @@ const ACCOUNT_HOME_DIR = accountHomeDir()
 
 function isDirectory(files: ConfigFiles, path: string): boolean {
   try {
-    return files.lstatSync(path).isDirectory()
+    return files.lstatSync?.(path).isDirectory() ?? false
   } catch {
     return false
   }

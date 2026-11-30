@@ -6,17 +6,18 @@ import type { OmoResult } from "../result"
 /**
  * The config file-system port: every read the config core makes of an omo config
  * file, an engine settings file or a session record goes through it, so the parity fakes observe each one. It is the
- * omo-config-core loader's read file system, with the two stat answers the engine and session lookups need.
+ * omo-config-core loader's read file system, with the two stat answers the engine and session lookups need; as in the
+ * loader, a port without `lstatSync` answers no link, directory or file, and one without `realpathSync` no real path.
  */
 export type ConfigFiles = {
   readonly existsSync: (path: string) => boolean
   readonly readFileSync: (path: string, encoding: "utf-8") => string
-  readonly lstatSync: (path: string) => {
+  readonly lstatSync?: (path: string) => {
     readonly isSymbolicLink: () => boolean
     readonly isDirectory: () => boolean
     readonly isFile: () => boolean
   }
-  readonly realpathSync: (path: string) => string
+  readonly realpathSync?: (path: string) => string
 }
 
 export type ConfigPorts = {
@@ -24,8 +25,8 @@ export type ConfigPorts = {
   readonly engineVersion?: () => string | undefined
   /** The calling session's record path or id; by default `PI_SESSION_FILE`, else `PI_SESSION_ID`. */
   readonly currentSession?: () => string | undefined
-  /** The config core's file reads; absent, this process's file system. */
-  readonly configFiles?: ConfigFiles
+  /** The config core's file reads (`config.status`, `explain`, `check`, `modelSwaps`); absent, this process's file system. */
+  readonly fileSystem?: ConfigFiles
 }
 
 /** The engine's fallback revert policies (`retry.fallbackRevertPolicy`). */

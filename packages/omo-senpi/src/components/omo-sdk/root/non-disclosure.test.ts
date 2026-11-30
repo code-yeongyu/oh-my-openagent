@@ -196,10 +196,10 @@ const PORT_NAMES = {
   onUnexpected: true,
   deviceServiceStatus: true,
   signInProcess: true,
+  fileSystem: true,
   remoteTimers: true,
   engineVersion: true,
   currentSession: true,
-  configFiles: true,
   enroll: true,
 } as const satisfies Record<keyof OmoSdkPorts, true>
 
@@ -345,8 +345,9 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
           throw new Error(CANARIES.providerKey)
         }
       : () => undefined,
-    // The config core's file reads: faulting, each throws a canary; healthy, the files under the scan's own home.
-    configFiles: fault
+    // The config core's file reads (config.status's port among them): faulting, each throws a canary; healthy, the files
+    // under the scan's own home.
+    fileSystem: fault
       ? {
           existsSync: failingSync(CANARIES.providerKey),
           readFileSync: failingSync(CANARIES.providerKey),
@@ -503,7 +504,7 @@ const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, 
 // Permitted, built calls that still answer without a port: GAPS, each with the slice that gives the call its port. The
 // list is closed and self-retiring: once the call touches a port, the exact-list check below fails until its entry is
 // removed. daemon.warm opens the daemon's socket directly; config.explain refuses the scan's canary key (path_not_allowed)
-// before it reads a file, and reads through ports.configFiles only for an allowlisted key.
+// before it reads a file, and reads through ports.fileSystem only for an allowlisted key.
 const PORT_GAPS: readonly {
   readonly call: RootCallKey
   readonly principals: readonly string[]
@@ -555,7 +556,7 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
   },
   "config.check": {
     kinds: { script: ["ok", "path_not_allowed"], person: ["ok", "path_not_allowed"] },
-    port: "ports.configFiles",
+    port: "ports.fileSystem",
     scanned: true,
     notServed: { session: NOT_SERVED_CONFIG, service: NOT_SERVED_CONFIG },
   },
@@ -590,7 +591,8 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     scanned: true,
   },
   "devices.enroll": {
-    kinds: { script: ["ok"], person: ["ok"] },
+    // The input with only the required fields takes the code route with no onUserCode: the root refuses it (#14368).
+    kinds: { script: ["invalid_arguments", "ok"], person: ["invalid_arguments", "ok"] },
     port: "ports.enroll",
     scanned: true,
   },
@@ -605,6 +607,13 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     scanned: false,
     owner: "T1a",
     reason: "the scan's fake roster holds no device with the sample id",
+  },
+  "devices.revoke": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    port: "ports.session",
+    scanned: false,
+    owner: "A1c",
+    reason: "the scan's fake account lists no device the sample reference names, so nothing is revoked",
   },
   "threads.close": {
     kinds: { script: ["caller_context_missing", "not_found"], person: ["caller_context_missing", "not_found"] },
@@ -697,6 +706,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
+      "devices.revoke",
     ],
     person: [
       "threads.resolve",
@@ -711,9 +721,11 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
+      "devices.revoke",
     ],
     // A session's resolution calls name the address or device the session itself sent in their refusal (security design 4.6).
-    // The rename answers the device it renamed, whose id is the caller's own input.
+    // The rename answers the device it renamed, whose id is the caller's own input; a revoke that names no device or
+    // more than one answers the reference the caller typed (the resolver's details), likewise the caller's own input.
     session: ["threads.resolve", "threads.locate", "devices.rename", "devices.resolve"],
   },
   fault: {},

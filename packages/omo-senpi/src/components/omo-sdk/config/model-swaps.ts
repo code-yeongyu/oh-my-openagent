@@ -15,7 +15,7 @@ const shown = (model: string | null | undefined): string | null => (isModelId(mo
 
 const isFile = (files: ConfigFiles, path: string): boolean => {
   try {
-    return files.lstatSync(path).isFile()
+    return files.lstatSync?.(path).isFile() ?? false
   } catch {
     return false
   }
@@ -23,7 +23,7 @@ const isFile = (files: ConfigFiles, path: string): boolean => {
 
 const realPath = (files: ConfigFiles, path: string): string | undefined => {
   try {
-    return files.realpathSync(path)
+    return files.realpathSync?.(path)
   } catch {
     return undefined
   }

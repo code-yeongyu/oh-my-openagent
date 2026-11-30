@@ -4,6 +4,7 @@ import { assembleOmoSdk } from "../omo-senpi/src/components/omo-sdk/assembly.ts"
 import { publicOptions } from "../omo-senpi/src/components/omo-sdk/public-options.ts"
 import type { OmoSdk, PublicOmoSdkOptions } from "../omo-senpi/src/components/omo-sdk/options.ts"
 import { installCore } from "./bin/lib/sdk-install.js"
+import { diagnosticsLoader } from "./diagnostics-loader"
 
 export type * from "../omo-senpi/src/components/omo-sdk/index.ts"
 
@@ -12,6 +13,7 @@ export function createOmoSdk(options: PublicOmoSdkOptions = {}): OmoSdk {
     markerEnv: process.env,
     cores: {
       install: async () => installCore(),
+      diagnostics: diagnosticsLoader,
       sync: async (context) => (await import("./sdk-sync-core")).deviceSyncCore(context),
     },
   })

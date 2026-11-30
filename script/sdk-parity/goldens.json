@@ -76,7 +76,7 @@
   },
   "native-sign-in-check": {
     "exit": 0,
-    "stdout": "{\"event\":\"ready\"}\n",
+    "stdout": "{\"event\":\"ready\",\"via\":[\"code\",\"invite\"]}\n",
     "stderr": ""
   },
   "native-sync-help": {
