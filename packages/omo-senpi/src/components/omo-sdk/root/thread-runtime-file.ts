@@ -62,6 +62,7 @@ export const CORE_CALLS = [
   "resolveAccountRow",
   "resolveDevice",
   "create",
+  "resume",
   "interrupt",
   "close",
   "rename",

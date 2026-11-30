@@ -10,6 +10,18 @@ const GOLDEN: Record<
   string,
   { readonly id: RefusalId; readonly slots: Readonly<Record<string, string>>; readonly want: Sentence }
 > = {
+  // #15166's wording (#15004): a live-listed thread b's host did not route, with no sign it stopped there.
+  busy_host: {
+    id: "relay.busy_host",
+    slots: { device: "dev-b", thread: "dur-b" },
+    want: {
+      code: "host_unavailable",
+      message:
+        "Device dev-b did not route dur-b just now (route_unlisted), and nothing shows it stopped there; nothing was sent.",
+      next_action:
+        "Retry in a few seconds under the same idempotency_key: the device may be too busy to route its threads now.",
+    },
+  },
   // Dev's wording since #14937 (4187d8e2dd): a lost answer to the state read is uncertain, and the call sent no record.
   state_read_lost: {
     id: "relay.state_read_lost",

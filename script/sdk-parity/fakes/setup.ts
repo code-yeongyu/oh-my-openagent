@@ -121,7 +121,13 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
       },
     },
   }
-  const root = assembleOmoSdk(sdkOptions, options.cores === undefined ? {} : { cores: options.cores(fakes) })
+  // A scenario run inside an agent session states the 5.1 marker through the `process` given's `terminal`; the root's
+  // agent gate reads it from the process environment the public entry passes, never from a caller option.
+  const markerEnv = recorder.given("process")["terminal"] === "agent_marker" ? { PI_CODING_AGENT: "1" } : {}
+  const root = assembleOmoSdk(sdkOptions, {
+    markerEnv,
+    ...(options.cores === undefined ? {} : { cores: options.cores(fakes) }),
+  })
   if (recorder.given("session")["closed"] === true) root.close()
   const begin = async (): Promise<void> => {
     mkdirSync(agentDir, { recursive: true })

@@ -13,6 +13,7 @@ import {
   type ThreadToolResult,
   unknownKeys,
 } from "../contracts"
+import { resolve } from "../address"
 import { createThread } from "../control/create"
 import { handOverThreadOp, setThreadMetadataOp } from "../control/ledger-ops"
 import { locateControl } from "../control/locate"
@@ -20,13 +21,20 @@ import { answered, interruptThread, NOT_LIVE, setModelOn } from "../control/oper
 import { closeLocated } from "../control/close-located"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
 import { renameThread } from "../control/rename"
+import { resumeAddress, ResumeStopped } from "../control/resume"
 import { threadToolFailure } from "../errors"
+import { locate } from "../sdk-send"
+import { hostView } from "../tools/internals"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { waitWithinCallBudget } from "../../call-budget/call-deadline"
 import type { ThreadCoreContext } from "./context"
 import { type Failure, fail, guarded } from "./failures"
 
 type Scoped = { readonly all_scope?: boolean }
+
+/** A resume its caller stopped before resume_session was written; only the omo SDK root passes a stop. */
+type ResumeStoppedAnswer = { readonly kind: "stopped" }
+const RESUME_STOPPED: ResumeStoppedAnswer = { kind: "stopped" }
 
 const MINE_WITHOUT_SESSION: ThreadToolResult = {
   kind: "error",
@@ -57,7 +65,7 @@ type ControlSchema = (typeof threadToolParamSchemas)[
  * itself, never as a session, so `self` is `caller_context_missing` and a created thread records no creator.
  */
 export function createControls(context: ThreadCoreContext) {
-  const { options, principal, store, pipeline, controls, view } = context
+  const { options, principal, store, surface, pipeline, controls, view } = context
   // One session control as its tool runs it: the tool's parameter schema, then its body, a control's typed refusal as data.
   function control<I>(
     schema: ControlSchema,
@@ -73,10 +81,56 @@ export function createControls(context: ThreadCoreContext) {
   async function located(address: string, allScope: boolean | undefined) {
     return await locateControl(controls, await view(), address, allScope, UNKNOWN_CALLER)
   }
+  // Contract row 30: the guarded resume of an interrupted run, addressed as a send is; a remote row is refused.
+  async function resume(value: ThreadCreateInput, stop: AbortSignal | undefined): Promise<ThreadToolResult> {
+    const current = await hostView(surface, { offline: true })
+    return resumeAddress(
+      controls,
+      current,
+      value,
+      principal,
+      () =>
+        locate(
+          controls,
+          resolve,
+          current,
+          value.thread ?? "",
+          value.all_scope,
+          { kind: "operator", uid: options.uid, user: options.user },
+          "exact",
+        ),
+      stop,
+    )
+  }
   return {
+    /**
+     * `stop` is the omo SDK root's signal and deadline: a stop before resume_session was written answers `stopped`
+     * (nothing changed), which the root answers cancelled or timeout; one after it is idempotency_uncertain.
+     */
+    resume: (
+      request: Scoped & { readonly thread: string; readonly resume?: true },
+      stop?: AbortSignal,
+    ): Promise<ThreadToolResult | ResumeStoppedAnswer> =>
+      guarded(async () => {
+        const parsed = parseThreadParams(threadToolParamSchemas.thread_create, { ...request, resume: true as const })
+        if (parsed.kind === "error") return parsed as ThreadToolResult
+        try {
+          return await answered(() => resume(parsed.value as ThreadCreateInput, stop))
+        } catch (error) {
+          if (error instanceof ResumeStopped) return RESUME_STOPPED
+          throw error
+        }
+      }),
     create: (request: ThreadCreateInput) =>
-      control(threadToolParamSchemas.thread_create, request, async (value) =>
-        createThread(controls, await view(), value, {
+      control(threadToolParamSchemas.thread_create, request, async (value) => {
+        // The root's create takes no resume; the thread facade routes thread_create's resume form to `resume`.
+        if (value.resume !== undefined || value.all_scope !== undefined)
+          return fail(
+            "invalid_arguments",
+            "resume and all_scope apply only to a resume.",
+            "Resume through the thread SDK's resume({ thread }), or create without them.",
+          )
+        return createThread(controls, await view(), value, {
           operationId: value.idempotency_key ?? `auto:${randomUUID()}`,
           callerId: UNKNOWN_CALLER,
           view,
@@ -105,8 +159,8 @@ export function createControls(context: ThreadCoreContext) {
                 FIRST_PROMPT_START_RESERVE_MS,
               ),
             ),
-        }),
-      ),
+        })
+      }),
     interrupt: (request: ThreadInterruptInput) =>
       control(threadToolParamSchemas.thread_interrupt, request, async (value) => {
         const found = await located(value.thread, value.all_scope)
@@ -120,7 +174,7 @@ export function createControls(context: ThreadCoreContext) {
         if (value.mine === true) return MINE_WITHOUT_SESSION
         const found = await located(value.thread ?? "self", value.all_scope)
         if (found.kind === "error") return found.result
-        return await closeLocated(found, value, { sessions: join(options.agentDir, "sessions"), now: Date.now })
+        return await closeLocated(found, value, { sessions: join(options.agentDir, "sessions"), now: Date.now }, store)
       }),
     handOver: (request: Scoped & { readonly thread: string; readonly to: string }): Promise<ThreadToolResult> =>
       guarded(

@@ -5,6 +5,7 @@
  * and calls the op through the store's session channel, which stamps that caller into the op's args
  * inside the op's transaction. There is never an argument fallback for the caller.
  */
+import { dispatchCall } from "../../call-budget/call-deadline"
 import type { AgentToolResult } from "@code-yeongyu/senpi"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 
@@ -58,13 +59,17 @@ export async function recordThreadCreator(
   const creator = resolveCallerDurableId(options, view, runtimeId)
   // The size was checked before the open; the hosting device stores the same value from the open's context.
   if (metadata !== undefined)
-    await options.store.setThreadMetadata({
-      durable_id: createdId,
-      value: metadata,
-      ...(creator === undefined ? {} : { updated_by: creator }),
-    })
+    await dispatchCall(() =>
+      options.store.setThreadMetadata({
+        durable_id: createdId,
+        value: metadata,
+        ...(creator === undefined ? {} : { updated_by: creator }),
+      }),
+    )
   if (creator === undefined || creator === createdId) return { ...created, created_by: null }
-  await options.store.recordThreadCreation({ creator_durable_id: creator, created_durable_id: createdId })
+  await dispatchCall(() =>
+    options.store.recordThreadCreation({ creator_durable_id: creator, created_durable_id: createdId }),
+  )
   return { ...created, created_by: { thread: creator } }
 }
 
