@@ -18,9 +18,7 @@ function workflowFiles(): string[] {
 
 function offendingLines(name: string): number[] {
   const text = readFileSync(new URL(name, WORKFLOW_DIR), "utf8")
-  return text
-    .split("\n")
-    .flatMap((line, index) => (PASSWORD_SHAPED_LITERAL.test(line) ? [index + 1] : []))
+  return text.split("\n").flatMap((line, index) => (PASSWORD_SHAPED_LITERAL.test(line) ? [index + 1] : []))
 }
 
 describe("#given the committed workflows and a scanner that matches password-shaped literals", () => {
