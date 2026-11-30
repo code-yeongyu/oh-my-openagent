@@ -19,7 +19,7 @@ import { locateControl } from "../control/locate"
 import { answered, interruptThread, NOT_LIVE, setModelOn } from "../control/operations"
 import { closeLocated, holderPort } from "../remote/lazy-ops"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
-import { createReceipts, type Retrying, withReceiptExpiry } from "../control/receipts"
+import { createReceipts, type Retrying } from "../control/receipts"
 import { renameThread } from "../control/rename"
 import { resumeAddress, ResumeStopped } from "../control/resume"
 import { threadToolFailure } from "../errors"
@@ -84,9 +84,7 @@ export function createControls(context: ThreadCoreContext) {
         operation: name,
         idempotency_key: key !== undefined && key.length > 0 ? key : `call:${randomUUID()}`,
       }
-      // A key the caller named is the caller's contract for RECEIPT_HORIZON_MS: its answers carry when it expires.
-      const named = key !== undefined && key.length > 0
-      const admission = await receipts.admit(scope, value, { explicit: named })
+      const admission = await receipts.admit(scope, value)
       if (admission.kind === "answer") return admission.result
       let result: ThreadToolResult
       try {
@@ -96,7 +94,7 @@ export function createControls(context: ThreadCoreContext) {
         throw error
       }
       await receipts.settle(scope, result, admission.retrying)
-      return named ? withReceiptExpiry(result, admission.expires_at) : result
+      return result
     })
   }
   async function located(address: string, allScope: boolean | undefined) {
