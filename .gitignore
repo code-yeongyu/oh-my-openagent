@@ -23,6 +23,9 @@ packages/omo-native/bin/lib/brand-logo.generated.js
 packages/omo-native/bin/lib/remote-sdk.generated.js
 packages/omo-native/bin/lib/remote-sdk.generated.d.ts
 packages/omo-native/bin/lib/remote-sdk-types/
+packages/omo-native/bin/lib/omo-sdk.generated.js
+packages/omo-native/bin/lib/omo-sdk.generated.d.ts
+packages/omo-native/bin/lib/omo-sdk-types/
 
 # Platform binaries (built, not committed)
 packages/*/bin/oh-my-opencode

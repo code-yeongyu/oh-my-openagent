@@ -25,7 +25,7 @@
   // its SOURCE.json).
   // brand-logo.generated.d.ts declares an untracked build output (#13192): its importers resolve to it only while the
   // .js is unbuilt, so knip's verdict on it would depend on whether the tree was built.
-  "ignore": ["packages/shared-skills/skills/github/scripts/vendor/**", "packages/shared-skills/skills/coding-agent-sessions/scripts/vendor/**", "packages/shared-skills/upstreams/**", "packages/omo-senpi/vendor/**", "packages/gnome-window-rects-extension/extension.js", "packages/device-service-core/vendor/omo-5.1.66-decoder/**", "packages/device-service-core/src/local-api/**", "packages/omo-native/bin/lib/remote-sdk-types/**", "packages/omo-native/bin/lib/brand-logo.generated.d.ts"],
+  "ignore": ["packages/shared-skills/skills/github/scripts/vendor/**", "packages/shared-skills/skills/coding-agent-sessions/scripts/vendor/**", "packages/shared-skills/upstreams/**", "packages/omo-senpi/vendor/**", "packages/gnome-window-rects-extension/extension.js", "packages/device-service-core/vendor/omo-5.1.66-decoder/**", "packages/device-service-core/src/local-api/**", "packages/omo-native/bin/lib/remote-sdk-types/**", "packages/omo-native/bin/lib/omo-sdk-types/**", "packages/omo-native/bin/lib/brand-logo.generated.d.ts"],
   // The Electron conformance fixture's main process and preload import "electron", which the Electron binary running them
   // provides at run time (its CI job fetches one pinned release); scoped to those two files so an unlisted import elsewhere
   // still fails.

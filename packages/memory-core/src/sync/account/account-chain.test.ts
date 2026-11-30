@@ -9,7 +9,7 @@ import type { KeyringEntry } from "../crypto/entry.ts"
 import { createRejectionCounter } from "../crypto/rejection.ts"
 import { loadTrustAnchor, pinTrustAnchor } from "../crypto/trust-pin.ts"
 import { createHttpTransport } from "../engine/adapters/http-transport.ts"
-import { GIT_TEST_TIMEOUT, gitRepo } from "../engine/engine-harness.test-support.ts"
+import { gitRepo } from "../engine/engine-harness.test-support.ts"
 import { openDeviceSync } from "../engine/open.ts"
 import type { PulledEntry } from "../engine/ports.ts"
 import {
@@ -186,7 +186,7 @@ describe("account chain over served pages", () => {
       ok: false,
       code: "server_inconsistent",
     })
-  }, 30_000)
+  })
 
   test("an identical disagreement is not read from /keys again until its backoff passes; a changed answer is read at once", async () => {
     const { world, server, token, pinDir } = await fourRowAccount()
@@ -227,7 +227,7 @@ describe("account chain over served pages", () => {
     knobs.badKeyringSeq = null
     expect(await chain.reach(4)).toEqual({ kind: "batch", batch: expect.anything() })
     expect(reads.keys).toBe(5)
-  }, 30_000)
+  })
 
   test("a row the device cannot read is counted with its reason only and holds the rest", async () => {
     const { world, server, token, pinDir } = await fourRowAccount()
@@ -249,44 +249,40 @@ describe("account chain over served pages", () => {
     expect((await chain.reach(4)).kind).toBe("batch")
   }, 30_000)
 
-  test(
-    "the engine shows a keyring row the server disagrees on as server_inconsistent, not sequence_gap",
-    async () => {
-      const { world, server, token, pinDir } = await fourRowAccount()
-      const { http, knobs } = servedHttp({ url: server.url, token })
-      knobs.badKeyringSeq = 3
-      const base = await mkdtemp(join(tmpdir(), "omo-account-chain-"))
-      cleanup.push(() => rm(base, { recursive: true, force: true }))
-      const repo = join(base, "repo")
-      await mkdir(repo, { recursive: true })
-      await gitRepo(repo)
-      // Another space than the pushed batches: seq 2 verifies and carries nothing for this engine.
-      const opened = await openAccountSession({
-        chain: http,
-        transport: createHttpTransport({ baseUrl: server.url, token: () => token }),
-        account: world.account,
-        serviceDeviceId: "service-device",
-        keyring: world.owner.keyring,
-        pinDir,
-        spaceId: new Uint8Array(16).fill(9),
-        now: () => 0,
-      })
-      if (!opened.ok) throw new Error(`no session: ${opened.reason}`)
-      const sync = await openDeviceSync({
-        repoDir: repo,
-        stateDir: join(base, "state"),
-        locksDir: join(base, "locks"),
-        session: opened.session,
-        machineId: "m-chain",
-      })
-      if (sync === null) throw new Error("engine refused")
-      cleanup.push(() => sync.close())
+  test("the engine shows a keyring row the server disagrees on as server_inconsistent, not sequence_gap", async () => {
+    const { world, server, token, pinDir } = await fourRowAccount()
+    const { http, knobs } = servedHttp({ url: server.url, token })
+    knobs.badKeyringSeq = 3
+    const base = await mkdtemp(join(tmpdir(), "omo-account-chain-"))
+    cleanup.push(() => rm(base, { recursive: true, force: true }))
+    const repo = join(base, "repo")
+    await mkdir(repo, { recursive: true })
+    await gitRepo(repo)
+    // Another space than the pushed batches: seq 2 verifies and carries nothing for this engine.
+    const opened = await openAccountSession({
+      chain: http,
+      transport: createHttpTransport({ baseUrl: server.url, token: () => token }),
+      account: world.account,
+      serviceDeviceId: "service-device",
+      keyring: world.owner.keyring,
+      pinDir,
+      spaceId: new Uint8Array(16).fill(9),
+      now: () => 0,
+    })
+    if (!opened.ok) throw new Error(`no session: ${opened.reason}`)
+    const sync = await openDeviceSync({
+      repoDir: repo,
+      stateDir: join(base, "state"),
+      locksDir: join(base, "locks"),
+      session: opened.session,
+      machineId: "m-chain",
+    })
+    if (sync === null) throw new Error("engine refused")
+    cleanup.push(() => sync.close())
 
-      await sync.engine.runCycle()
-      expect(await sync.engine.status()).toEqual({ kind: "paused", seq: 3, code: "server_inconsistent" })
-    },
-    GIT_TEST_TIMEOUT * 2,
-  )
+    await sync.engine.runCycle()
+    expect(await sync.engine.status()).toEqual({ kind: "paused", seq: 3, code: "server_inconsistent" })
+  })
 
   // Both /entries shapes the service has served: the contract SyncPullEntry row (batch_id on batch
   // rows, null on keyring rows) and, since it dropped that field, the SyncEntry row (no batch_id).

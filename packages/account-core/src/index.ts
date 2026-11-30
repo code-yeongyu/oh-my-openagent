@@ -1,6 +1,18 @@
 export { accountHome, credentialLockPaths, withCredentialLock } from "./credential-lock"
-export { type InviteMintBody, signWithDeviceKey } from "./device-invite"
-export { type MintAnswer, type MintRefusalCode, mintDeviceInvite } from "./device-invite-mint"
+export { type GrantSpendBody, type InviteMintBody, signWithDeviceKey } from "./device-invite"
+export {
+  type MintAnswer,
+  type MintOptions,
+  type MintRefusalCode,
+  mintDeviceInvite,
+  spendEnrollmentGrant,
+} from "./device-invite-mint"
+export {
+  type GrantDeviceRevokeAnswer,
+  type GrantDeviceRevokeCode,
+  enrollmentGrantPrefix,
+  revokeGrantDevice,
+} from "./enrollment-grant"
 export {
   isDeviceRevoked,
   type LiveDevice,

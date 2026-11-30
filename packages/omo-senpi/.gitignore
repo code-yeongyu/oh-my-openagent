@@ -3,6 +3,7 @@
 /plugin/runtime/agent-toolkit-sdk/*.js
 /plugin/runtime/bunshin-ts/*.js
 /plugin/runtime/omo-sdk/*.js
+/plugin/runtime/omo-sdk/stamp.json
 /plugin/runtime/thread-sdk/*.js
 /plugin/runtime/rollback-migrate.js
 /plugin/scripts/install.mjs

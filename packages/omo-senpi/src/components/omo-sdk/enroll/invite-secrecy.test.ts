@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { generateKeyPairSync } from "node:crypto"
 import { testOmoSdk } from "../sdk-root.test-support"
 import type { EnrollPorts, EnrollTarget, TargetExecOptions, TargetExecResult } from "."
 
@@ -19,9 +20,11 @@ type Redeem = "enrolls" | "refuses" | "throws"
 
 function box(redeem: Redeem) {
   const stdins: string[] = []
+  const execs: string[] = []
   const target: EnrollTarget = {
     name: "box.example.test",
     exec: async (command: string, options?: TargetExecOptions) => {
+      execs.push(JSON.stringify({ command, stdin: options?.stdin ?? null }))
       if (command.startsWith("uname -s")) return ok(["Linux", "x86_64", "omo:present", "Linger=yes"])
       if (command.includes("account sign-in --check")) return ok([json({ event: "ready", via: ["code", "invite"] })])
       if (command.includes("account show")) return ok([json({ signedIn: false })], 4)
@@ -38,7 +41,7 @@ function box(redeem: Redeem) {
     },
     spawn: async () => ({}),
   }
-  return { target, stdins }
+  return { target, stdins, execs }
 }
 
 const ports: Partial<Omit<EnrollPorts, "origin">> = {
@@ -72,6 +75,77 @@ const textOf = (value: unknown): string =>
   value instanceof Error
     ? `${value.name} ${value.message} ${value.stack ?? ""}`
     : (JSON.stringify(value) ?? String(value))
+
+// The LEAD's condition B on agent-skills#309: the real spend port signs the grant's spend with this device's key. That
+// signed body (its signature and jti above all) goes in the spend request and nowhere else: not the answer, a thrown
+// error, the logger port, stderr or the console, even when the transport fails holding it. The grant id is an
+// account-listed id, yet it never reaches the target either.
+describe("the signed grant spend at the root's boundary", () => {
+  const GRANT = "grant-secrecy-1"
+  const segment = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url")
+  const token = `${segment({ alg: "EdDSA" })}.${segment({ iss: "https://api.example.test/v1", acc: "acc-1", dev: "dev-1" })}.sig`
+  const signingPrivateKey = generateKeyPairSync("ed25519")
+    .privateKey.export({ format: "der", type: "pkcs8" })
+    .toString("base64")
+
+  test.each(["answers", "throws holding the body"] as const)(
+    "#given a spend transport that %s #when a grant is spent #then the signed body is only in the spend request and the grant never reaches the target",
+    async (transport) => {
+      const { target, execs } = box("enrolls")
+      const spent: Record<string, unknown>[] = []
+      const reported: unknown[] = []
+      const sdk = testOmoSdk({
+        env: { OMO_SERVICE_API_URL: ORIGIN },
+        ports: {
+          desktopLaunch: () => false,
+          credentialStore: { read: async () => ({ device: { id: "dev-1", name: "laptop" }, signingPrivateKey }) },
+          session: {
+            accessToken: async () => token,
+            request: async (path, init) => {
+              if (path !== "/v1/device-invites/grant") throw new Error(`unexpected ${path}`)
+              spent.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+              if (transport !== "answers") throw new Error(`transport failed sending ${String(init.body)}`)
+              return { invite: CANARY, expiresAt: "2099-01-01T00:05:00Z" }
+            },
+          },
+          enroll: {
+            liveDeviceIds: ports.liveDeviceIds,
+            isDeviceRevoked: ports.isDeviceRevoked,
+            machines: ports.machines,
+            grantNamePrefix: async () => undefined,
+            clock: { now: () => 0, sleep: async () => undefined },
+          },
+          onUnexpected: (error) => reported.push(error),
+        },
+      })
+      let answer: unknown
+      let thrown: unknown
+      try {
+        answer = await sdk.devices.enroll({
+          target,
+          via: "invite",
+          grant: GRANT,
+          session: "01a229e9-32f8-7629-b517-601149b3ab95",
+          deviceName: "agent-box",
+        })
+      } catch (error) {
+        thrown = error
+      }
+      const [body] = spent
+      if (body === undefined) throw new Error("the spend never reached the service")
+      const secrets = [String(body["signature"]), String(body["jti"])]
+      const surfaces = JSON.stringify({
+        answer: textOf(answer),
+        thrown: textOf(thrown),
+        reported: reported.map(textOf),
+        written,
+      })
+      expect(secrets.filter((secret) => surfaces.includes(secret))).toEqual([])
+      expect(execs.filter((call) => call.includes(GRANT))).toEqual([])
+      expect(answer).toMatchObject(transport === "answers" ? { kind: "ok" } : { kind: "error" })
+    },
+  )
+})
 
 describe("the minted invite at the root's boundary", () => {
   test.each(["enrolls", "refuses", "throws"] as const)(

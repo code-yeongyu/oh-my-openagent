@@ -198,8 +198,10 @@ export interface SyncRunner {
    */
   idleTurnedOff(): Promise<void>
   /**
-   * Starts a fresh engine for every held repo that runs none (turned off, not joined, signed out), after sync was
-   * turned on again on this device; a repo that still cannot sync stays idle. Each restarted repo is a status change.
+   * Starts a fresh engine for every held repo that runs none and has no retry of its own pending (turned off, signed
+   * out, not joined, or idle because another OmO process on this device syncs it), after sync was turned on again on
+   * this device; a repo that still cannot sync stays idle. A repo still closing the engine it ran is relaunched once
+   * that close is done (within the same bound an acquire waits). Each restarted repo is a status change.
    */
   resumeIdle(): Promise<void>
   status(repo: string): Promise<EngineStatus | SyncUnavailableStatus | SyncConfigInvalidStatus | null>
@@ -226,9 +228,30 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
   // Closes a running engine and keeps its repo held but idle, so the sessions bound to it release normally and
   // the next bind starts fresh.
   const closeIdle = async (repo: string, held: Held, running: Running): Promise<void> => {
-    repos.set(repo, { ...held, ready: Promise.resolve(null) })
+    repos.set(repo, { ...held, ready: Promise.resolve(null), retryPending: () => false })
     running.unwatch()
-    await running.device.close()
+    await trackClose(repo, running.device.close())
+  }
+
+  // A close in flight is recorded until it settles, so a start of the same repo waits for the engine lease it drops.
+  // The close itself is returned, so a caller can await it or race it against a deadline (release, #15646).
+  const trackClose = (repo: string, done: Promise<void>): Promise<void> => {
+    const settled = done.catch(() => undefined)
+    closing.set(repo, settled)
+    void settled.then(() => {
+      if (closing.get(repo) === settled) closing.delete(repo)
+    })
+    return done
+  }
+
+  // A start right after the repo's previous engine began closing would otherwise race its lease and stay idle.
+  const awaitPreviousClose = async (pending: Promise<void>, identity: string): Promise<void> => {
+    const waitMs = options.closeWaitMs ?? CLOSE_WAIT_MS
+    if ((await raceDeadline(pending, waitMs, timers)) === "timeout")
+      logger.error(
+        `memory sync: the previous engine for this memory did not close within ${waitMs} ms; starting anyway, and this device may stay idle if it still holds its lease`,
+        { identity, code: SYNC_CLOSE_WAIT_EXCEEDED },
+      )
   }
 
   // The device's sign-in ended under a running engine: a later sign-in starts fresh on the next bind.
@@ -419,15 +442,8 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
   return {
     async acquire(identity, paths, settings, space) {
       if (!settings.enabled) return
-      // A session rebinding the repo right after the previous one released it would otherwise race
-      // the old engine's lease and stay idle; wait for that close first.
       const pending = closing.get(paths.repo)
-      const waitMs = options.closeWaitMs ?? CLOSE_WAIT_MS
-      if (pending !== undefined && (await raceDeadline(pending, waitMs, timers)) === "timeout")
-        logger.error(
-          `memory sync: the previous engine for this memory did not close within ${waitMs} ms; starting anyway, and this device may stay idle if it still holds its lease`,
-          { identity, code: SYNC_CLOSE_WAIT_EXCEEDED },
-        )
+      if (pending !== undefined) await awaitPreviousClose(pending, identity)
       const held = repos.get(paths.repo)
       if (held !== undefined) {
         held.users += 1
@@ -443,17 +459,15 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
       held.users -= 1
       if (held.users > 0) return
       repos.delete(repo)
-      const done = (async () => {
-        const running = await held.ready
-        if (running === null || !("device" in running)) return
-        running.unwatch()
-        await running.device.close({ flushLocal: true })
-      })()
-      const settled = done.catch(() => undefined)
-      closing.set(repo, settled)
-      void settled.then(() => {
-        if (closing.get(repo) === settled) closing.delete(repo)
-      })
+      const done = trackClose(
+        repo,
+        (async () => {
+          const running = await held.ready
+          if (running === null || !("device" in running)) return
+          running.unwatch()
+          await running.device.close({ flushLocal: true })
+        })(),
+      )
       const withinMs = releaseOptions?.flushWithinMs
       if (withinMs === undefined) return done
       if ((await raceDeadline(done, withinMs, timers)) === "timeout")
@@ -473,7 +487,10 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
     async resumeIdle() {
       await Promise.all(
         [...repos.entries()].map(async ([repo, held]) => {
-          if ((await held.ready) !== null || repos.get(repo) !== held) return
+          if ((await held.ready) !== null || held.retryPending() || repos.get(repo) !== held) return
+          const pending = closing.get(repo)
+          if (pending !== undefined) await awaitPreviousClose(pending, held.identity)
+          if (repos.get(repo) !== held) return
           const resumed = launch(held.identity, held.paths, held.space, held.users)
           repos.set(repo, resumed)
           if ((await resumed.ready) !== null) options.onStatusChange?.(repo)

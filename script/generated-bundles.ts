@@ -47,14 +47,16 @@ export const RELEASE_GENERATORS: readonly {
     runtime: "bun",
     fixedOutputs: ["packages/omo-native/bin/lib/service-auth.generated.js"],
   },
-  // Also writes its declaration tree under remote-sdk-types/, whose file set follows the public API; the list's pattern
-  // covers it and the tree check after a real build proves every written file is ignored.
+  // The omo-ai/remote and omo-ai/sdk bundles. Each also writes a declaration tree (<name>-types/) whose file set follows
+  // its public API; the list's pattern covers it and the tree check after a real build proves every written file is ignored.
   {
     script: "script/build-remote-sdk.ts",
     runtime: "bun",
     fixedOutputs: [
       "packages/omo-native/bin/lib/remote-sdk.generated.js",
       "packages/omo-native/bin/lib/remote-sdk.generated.d.ts",
+      "packages/omo-native/bin/lib/omo-sdk.generated.js",
+      "packages/omo-native/bin/lib/omo-sdk.generated.d.ts",
     ],
   },
   { script: "script/build-codex-install.ts", runtime: "bun" },

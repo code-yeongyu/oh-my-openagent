@@ -66,6 +66,8 @@ const RELEASE_GENERATED_ARTIFACTS = [
   "bin/lib/brand-logo.generated.js",
   "bin/lib/remote-sdk.generated.js",
   "bin/lib/remote-sdk.generated.d.ts",
+  "bin/lib/omo-sdk.generated.js",
+  "bin/lib/omo-sdk.generated.d.ts",
   "plugin/scripts/install.mjs",
   "plugin/runtime/rollback-migrate.js",
 ] as const

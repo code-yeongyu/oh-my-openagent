@@ -10,7 +10,8 @@
     "^packages/omo-senpi/plugin/scripts/install\\.mjs$",
     "^packages/omo-native/bin/lib/reflection-lock\\.generated\\.js$",
     "^packages/omo-native/bin/lib/brand-logo\\.generated\\.js$",
-    "^packages/omo-native/bin/lib/remote-sdk\\.generated\\.(?:js|d\\.ts)$",
-    "^packages/omo-native/bin/lib/remote-sdk-types/.+\\.d\\.ts$"
+    "^packages/omo-native/bin/lib/(?:remote|omo)-sdk\\.generated\\.(?:js|d\\.ts)$",
+    "^packages/omo-native/bin/lib/(?:remote|omo)-sdk-types/.+\\.d\\.ts$",
+    "^packages/omo-senpi/plugin/runtime/omo-sdk/stamp\\.json$"
   ]
 }
