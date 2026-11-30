@@ -1,3 +1,4 @@
+import type { CredentialStore } from "@oh-my-opencode/account-core"
 import type { StorePort } from "@oh-my-opencode/account-core/calls/store"
 import type { CustodyCapability, CustodyLog, CustodyPrincipal } from "@oh-my-opencode/account-core/calls/custody-log"
 import type { AccountAccess } from "../access"
@@ -164,7 +165,8 @@ export function accountNamespace(options: AccountNamespaceOptions): NamespaceSer
     // The store opens only when the hand-over reads it, at step 5 after the terminal is admitted and the code confirmed
     // (security design 5.2): a caller with no admitted terminal is refused without it, and a store that cannot open
     // here (no OS credential store under node on macOS and Windows, #15784) answers inside the call, never throws.
-    const store = { read: () => options.access.store().read() }
+    const open = (): Pick<CredentialStore, "read"> => options.access.store()
+    const store: Pick<CredentialStore, "read"> = { read: () => open().read() }
     // A store, terminal or log that throws answers like any account call's failure: by its class, never its message.
     return file
       .custodyHandOver({ env: options.env, store, custody: options.custody, input })

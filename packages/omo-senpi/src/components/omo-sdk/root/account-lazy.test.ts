@@ -196,7 +196,10 @@ describe("the hand-over opens the store only when it reads it", () => {
   }
 
   function handOverWith(custodyHandOver: (options: { store: { read: () => unknown } }) => Promise<unknown>) {
-    const custody: CustodyLog = { begin: async () => ({ recorded: true, end: async () => true }), refused: async () => true }
+    const custody: CustodyLog = {
+      begin: async () => ({ recorded: true, end: async () => true }),
+      refused: async () => true,
+    }
     const namespace = accountNamespace({
       custody,
       access: { blockedReason: () => undefined, store: unopenable } as unknown as AccountAccess,
