@@ -53,6 +53,12 @@ const DELIVERY_COLUMNS = [
 /** The columns v17 adds to `thread_creations` (#15221 row 25): the devices of both ends and the opener it was handed from. */
 export const LEDGER_COLUMNS = ["creator_device", "created_device", "handed_over_from"] as const
 
+/** The columns v19 adds (#15871), as `[table, column]`: a follow-up's promised turn id and each session's issued one. */
+export const TURN_RESERVATION_COLUMNS = [
+  ["deliveries", "reserved_turn_epoch"],
+  ["session_meta", "turn_epoch_issued"],
+] as const
+
 export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
   [
     `CREATE TABLE deliveries (
@@ -479,10 +485,7 @@ export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
 
   // v19 (#15871): the turn id a queued follow-up was promised at enqueue, and the highest turn id each session reported
   // issuing, so a reservation never names a turn the session already ran.
-  [
-    "ALTER TABLE deliveries ADD COLUMN reserved_turn_epoch INTEGER",
-    "ALTER TABLE session_meta ADD COLUMN turn_epoch_issued INTEGER",
-  ],
+  TURN_RESERVATION_COLUMNS.map(([table, column]) => `ALTER TABLE ${table} ADD COLUMN ${column} INTEGER`),
 ]
 
 /**

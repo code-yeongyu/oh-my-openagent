@@ -106,3 +106,57 @@ test("#given a follow-up promised a turn #when the engine restarts before it sta
   after.beginUserTurn()
   expect(after.epoch).toBe(4)
 })
+
+test("#given a run that took a turn before the store recorded it #when a follow-up promised that turn starts #then it is promised the next free turn and opens it, so no turn id is issued twice", async () => {
+  // given
+  const { store, sessionPath, drainOf, followUp } = world()
+  const target = new FakeSessionRuntime(sessionPath, "B", "/tmp")
+  const drain = drainOf(target)
+  await drain.drain({ reason: "inbox" })
+  target.beginUserTurn()
+  target.endTurn()
+  const stale = await followUp("promised a taken turn")
+  expect(stale.turn).toBe("1")
+
+  // when
+  await drain.drain({ reason: "inbox" })
+
+  // then
+  expect(target.epoch).toBe(2)
+  expect((await store.deliveryView(stale.id))?.row).toMatchObject({ reserved_turn_epoch: 2, admission_kind: "started" })
+})
+
+test("#given follow-ups and auto sends queued interleaved for a session that is not running #when it wakes #then every auto send joins one first turn and each follow-up then opens its own turn in order (#15871 steer-all ruling)", async () => {
+  // given: nothing drains while the sends arrive, so every row waits in the store for the wake
+  const { h, sessionPath, drainOf, followUp } = world()
+  const auto = async (text: string) => {
+    const result = await h
+      .get("A")
+      .engine.deliver({ sender: { kind: "session", durable_id: "A" }, target: "B", text, mode: "auto" })
+    if (result.kind !== "ok") throw new Error(`auto send refused: ${JSON.stringify(result)}`)
+    return result.delivery_id
+  }
+  const f1 = await followUp("first follow-up")
+  const a1 = await auto("first auto")
+  const f2 = await followUp("second follow-up")
+  const a2 = await auto("second auto")
+  const target = new FakeSessionRuntime(sessionPath, "B", "/tmp")
+  const drain = drainOf(target)
+
+  // when
+  await drain.drain({ reason: "start" })
+
+  // then: one turn carries both auto sends, and no follow-up joined it
+  const firstTurn = target.epoch
+  expect(target.enqueueCalls.map((call) => call.delivery_id).toSorted()).toEqual([a1, a2].toSorted())
+  for (const promise of [f1, f2]) {
+    target.endTurn()
+    await drain.drain({ reason: "idle" })
+    expect({ epoch: target.epoch, last: target.enqueueCalls.at(-1) }).toEqual({
+      epoch: Number(promise.turn),
+      last: { lane: "start", delivery_id: promise.id },
+    })
+  }
+  // Promised ids are skipped by ordinary runs, so the wake's turn took a fresh one: no turn id is shared.
+  expect(new Set([firstTurn, Number(f1.turn), Number(f2.turn)]).size).toBe(3)
+})

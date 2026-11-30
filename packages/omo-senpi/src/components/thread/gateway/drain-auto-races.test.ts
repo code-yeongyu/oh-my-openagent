@@ -99,7 +99,7 @@ test("#given an explicit follow-up about to start its own turn #when a run begin
   const result = await drainWith(() => target.beginUserTurn()).drain({ reason: "start" })
 
   // then
-  expect(result.admitted).toEqual([])
+  expect(result.admitted).toEqual([{ delivery_id: id, kind: "queued" }])
   expect(target.enqueueCalls).toEqual([])
   expect((await row(id))?.state).toBe("queued")
 })
@@ -171,18 +171,20 @@ test("#given an auto delivery the engine answers turn_conflict #when the pass en
   expect(target.enqueueCount(id)).toBe(1)
 })
 
-test("#given an explicit-mode delivery the engine answers turn_conflict #when the pass ends #then it is refused turn_conflict, not queued again like an auto one", async () => {
+test("#given an explicit follow-up whose promised turn the engine refuses as taken #when the pass ends #then it is promised the next free turn and started exactly once, never refused (#15871)", async () => {
   // given
   const { target, send, drainWith, row } = world((path, dir) => new ConflictingRuntime(path, dir))
   target.conflicts = 1
   const id = await send("later", { mode: "follow_up" })
+  const promised = (await row(id))?.reserved_turn_epoch
 
   // when
   const result = await drainWith().drain({ reason: "inbox" })
 
   // then
-  expect(result.admitted).toEqual([{ delivery_id: id, kind: "turn_conflict" }])
-  expect((await row(id))?.state).toBe("refused")
+  expect(result.admitted).toEqual([{ delivery_id: id, kind: "started" }])
+  expect((await row(id))?.reserved_turn_epoch).toBe((promised ?? 0) + 1)
+  expect(target.enqueueCount(id)).toBe(1)
 })
 
 test("#given a turn-pinned explicit steer whose turn ended #when it is admitted with join intent while the session is idle #then it is refused not_steerable and never joins a new turn", async () => {

@@ -119,7 +119,13 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
     let heldStart: { readonly row: DeliveryRow; readonly claimed: DeliveryRow } | undefined
     // Follow-ups start one at a time, in order: once one starts or must wait, every later one waits too.
     let followUpsWait = false
-    for (const [index, row] of reconciled.queued.entries()) {
+    // On wake every queued steer and auto row joins the first turn (steer-all), and each promised follow-up then opens
+    // its own turn after them, in order (#15871, LEAD ruling): the pass takes the mergeable rows first.
+    const promised = (row: DeliveryRow) =>
+      reservedTurns && row.mode_requested === "follow_up" && row.reserved_turn_epoch != null
+    const mergeable = reconciled.queued.filter((row) => !promised(row))
+    const passRows = [...mergeable, ...reconciled.queued.filter(promised)]
+    for (const [index, row] of passRows.entries()) {
       const gate = runtime.admissionGate()
       const heldRevision = held.get(row.delivery_id)
       if (heldRevision !== undefined && !RELEASING_REASONS.has(event.reason) && heldRevision === gate.editor_revision) {
@@ -145,11 +151,24 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
         if (followUpsWait || heldStart !== undefined || runtime.phase() !== "idle") {
           followUpsWait = true
           noticeQueued(row)
+          await options.store.holdQueued({
+            now: now(),
+            delivery_id: row.delivery_id,
+            wait_kind: runtime.phase() === "waiting_question" ? "approval" : null,
+          })
+          // Reported, so a sender sees its follow-up queued on a live session rather than offline.
+          admitted.push({ delivery_id: row.delivery_id, kind: "queued" })
           continue
         }
         followUpsWait = true
-        const claimedFollowUp = await options.store.claim({ now: now(), delivery_id: row.delivery_id, self, lane: "start" })
+        const claimedFollowUp = await options.store.claim({
+          now: now(),
+          delivery_id: row.delivery_id,
+          self,
+          lane: "start",
+        })
         if (claimedFollowUp.kind !== "claimed") continue
+        options._test?.afterClaim?.(claimedFollowUp.row)
         if ((await admitClaimed(row, claimedFollowUp.row, { startTurn: reservedTurn })) === "stop") break
         continue
       }
@@ -176,7 +195,7 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
         heldStart = undefined
         if ((await admitClaimed(first.row, first.claimed, {})) === "stop") break
       }
-      if (starts && heldStart === undefined && index < reconciled.queued.length - 1 && runtime.phase() === "idle") {
+      if (starts && heldStart === undefined && index < mergeable.length - 1 && runtime.phase() === "idle") {
         heldStart = { row, claimed: claimed.row }
         continue
       }

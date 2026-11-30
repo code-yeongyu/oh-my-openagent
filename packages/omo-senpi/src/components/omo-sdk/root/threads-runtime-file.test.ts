@@ -66,6 +66,7 @@ function fullCore(overrides: Readonly<Record<string, unknown>> = {}): Record<str
         "releaseRow",
         "handOver",
         "setMetadata",
+        "backlog",
         "warm",
         "dispose",
       ].map((name) => [name, answer]),

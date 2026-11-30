@@ -40,6 +40,9 @@ export type RefusalReason =
   | "superseded"
   /** Its sender withdrew the follow-up before its turn started (`thread_retract`, #15871). */
   | "retracted"
+  /** Dropped or re-queued on another session by the SDK's backlog call before the target took it (#15187). */
+  | "cancelled"
+  | "moved"
 
 export type ProcessIdentity = {
   readonly pid: number
@@ -260,7 +263,8 @@ export type AdmissionLedger = {
 export type ReconcileRequest = {
   readonly now: number
   readonly target_durable_id: string
-  readonly self: ProcessIdentity
+  /** The runtime reconciling its own claims; null for a caller that runs none for the target (it holds no claim). */
+  readonly self: ProcessIdentity | null
   readonly ledger: AdmissionLedger
   readonly session_path: string | null
   /** The session's current turn id, recorded as issued so no reservation names it (#15871). */
