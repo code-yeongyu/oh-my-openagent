@@ -64,7 +64,7 @@ const SPAWN_CALL_SITES = [
   "packages/device-service-core/src/local-api/secure-windows.ts: run(sddlReaderWith(LEVEL_READ); {OMO_LEVEL_PATH})",
   'packages/memory-core/src/locks/process-identity.ts: exec("/bin/ps"; ["-o", "lstart=", "-p", String(pid)])',
   'packages/memory-core/src/locks/process-identity.ts: execFileText("/bin/ps"; ["-o", "args=", "-p", String(pid)])',
-  'packages/memory-core/src/locks/process-identity.ts: execFileText("powershell.exe"; [ "-NoProfile", "-Command", `(Get-Process -Id ${pid} -ErrorAction SilentlyContinue).StartTime.ToUniversalTime().ToString(\'o\')`, ])',
+  'packages/memory-core/src/locks/process-identity.ts: execFileText(powershell; [ "-NoProfile", "-Command", `(Get-Process -Id ${pid} -ErrorAction SilentlyContinue).StartTime.ToUniversalTime().ToString(\'o\')`, ])',
   'packages/memory-core/src/locks/process-identity.ts: execFileText("tasklist.exe"; ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"])',
   "packages/memory-core/src/locks/process-identity.ts: node:child_process#execFile(command; args)",
   "packages/memory-core/src/locks/process-identity.ts: readPsLstartIdentity(pid; -)",

@@ -31,6 +31,15 @@ export type SyncStatusReport = {
 
 export type SyncDisabled = { readonly enabled: false }
 
+/** The code the person compares with the new device's screen, and the single-use token sync.confirmApproval takes. */
+export type SyncApprovalReady = {
+  readonly ready: true
+  readonly device: string
+  readonly code: string
+  readonly token: string
+  readonly expires_at: string
+}
+
 export type SyncApproved = { readonly approved: true; readonly device: string }
 
 export type PinRetired = { readonly retired: true }
@@ -62,7 +71,8 @@ type OptionalCall<Input, Result> = (input?: Input, options?: CallOptions) => Pro
 export type SyncApi = {
   readonly status: OptionalCall<object, SyncStatusReport>
   readonly disable: OptionalCall<object, SyncDisabled>
-  readonly approve: Call<{ id?: string; confirmCode: string }, SyncApproved>
+  readonly approve: OptionalCall<{ id?: string }, SyncApprovalReady>
+  readonly confirmApproval: Call<{ token: string; accept: boolean }, SyncApproved>
   readonly retirePin: Call<{ account: string }, PinRetired>
   readonly ownership: {
     readonly list: OptionalCall<{ repo?: string }, OwnershipWaiting>

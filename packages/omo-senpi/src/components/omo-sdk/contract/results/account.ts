@@ -75,6 +75,7 @@ export type {
   OwnershipRecorded,
   OwnershipWaiting,
   PinRetired,
+  SyncApprovalReady,
   SyncApproved,
   SyncDisabled,
   SyncStatusReport,

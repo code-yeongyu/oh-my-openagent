@@ -24,7 +24,7 @@ export { RECEIPT_RECOVERY_MAX_KEYS }
  * a new call (no holder keeps a book for it). For a SEND (B9, #15021) the horizon only bounds this device's cache: the
  * holder still knows the key for the life of the thread, so a reuse past the horizon is answered as a repeat (the same
  * message) or `idempotency_conflict` (another message), never delivered a second time; reusing a send key for another
- * message is misuse. Every answer to a call that named its key carries `receipt_expires_at`.
+ * message is misuse.
  */
 export const RECEIPT_HORIZON_MS = GATEWAY_RECEIPT_RETENTION_MS
 
@@ -66,21 +66,13 @@ export type Admission =
   | { readonly kind: "answer"; readonly result: ThreadToolResult }
 
 /**
- * `explicit`: the caller named the key, so its answers carry `receipt_expires_at`. `inspect` only reads the key (#13426):
- * a mutation looks its key up before any work and is admitted at its first write, so a call cancelled in between holds
- * nothing. `cancelled` turns a store failure into the cancellation it raced.
+ * `inspect` only reads the key (#13426): a mutation looks its key up before any work and is admitted at its first write,
+ * so a call cancelled in between holds nothing. `cancelled` turns a store failure into the cancellation it raced.
  */
 export type AdmitOptions = {
-  readonly explicit?: boolean
   readonly inspect?: boolean
   readonly cancelled?: () => boolean
 }
-
-/** The answer to a call that named its key, with when its receipt expires (`RECEIPT_HORIZON_MS`). */
-export const withReceiptExpiry = (result: ThreadToolResult, expiresAt: number): ThreadToolResult => ({
-  ...result,
-  receipt_expires_at: new Date(expiresAt).toISOString(),
-})
 
 /**
  * The one receipt protocol of a thread control call (#14951): a call under a key is admitted through the gateway store's
@@ -128,7 +120,6 @@ export function createReceipts(
   }
 
   async function admit(scope: ReceiptScope, value: unknown, options: AdmitOptions = {}): Promise<Admission> {
-    const explicit = options.explicit === true
     const inspect = options.inspect === true
     // Nothing has run yet, so a store that cannot admit the receipt fails the call as data: the store lock held past its
     // wait bound is `overloaded`, any other store failure `internal_error`.
@@ -181,7 +172,7 @@ export function createReceipts(
       const result = currentResult(decodeResult(admission.result, value))
       const replayed =
         scope.operation === "thread_create" && result.kind === "ok" ? { ...result, deduplicated: true } : result
-      return { kind: "answer", result: explicit ? withReceiptExpiry(replayed, admission.expires_at) : replayed }
+      return { kind: "answer", result: replayed }
     }
     if (admission.kind === "conflict") return { kind: "answer", result: KEY_CONFLICT }
     if (admission.kind === "in_progress") return { kind: "answer", result: keyBusy(unsettled.get(key)) }

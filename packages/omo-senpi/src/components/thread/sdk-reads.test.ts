@@ -192,7 +192,7 @@ describe("threads.read inputs", () => {
   test("#given a read under a key #when it is repeated, then reused for another thread #then the first answer, then idempotency_conflict", async () => {
     const { root } = rootOn()
     const first = await root.threads.read({ thread: "dur-local", idempotency_key: "k-read" })
-    expect(first).toMatchObject({ kind: "ok", receipt_expires_at: expect.any(String) })
+    expect(first).toMatchObject({ kind: "ok" })
     expect(await root.threads.read({ thread: "dur-local", idempotency_key: "k-read" })).toEqual(first)
     expect(await root.threads.read({ thread: "dur-on-b", idempotency_key: "k-read" })).toMatchObject({
       kind: "error",

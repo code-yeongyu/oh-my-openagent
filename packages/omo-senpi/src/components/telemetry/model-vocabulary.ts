@@ -3,6 +3,9 @@
 // wall of `custom` exactly on the rungs the product routes to; `product-identity.test.ts` pins that
 // coverage.
 //
+// claude-fable-5-5 is the provisional id the 2026-11 launch gate staged and later renamed to 5-2; the collector's
+// current pin still accepts it on every model attribute, and released clients can emit it, so the vocabulary keeps it
+// (the artifact is additive over the pin; removing it is a deliberate future pin change).
 // Masking treats the two halves differently, because they carry different privacy weight:
 //   - PROVIDER is user-authored configuration. A provider name outside this map is always `custom`;
 //     a self-hosted gateway's name can identify a company or a person and never leaves the machine.
@@ -20,6 +23,7 @@ export const KNOWN_MODELS = Object.freeze({
     "claude-fable-5",
     "claude-fable-5-1",
     "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-4-6",
@@ -32,6 +36,7 @@ export const KNOWN_MODELS = Object.freeze({
     "claude-fable-5",
     "claude-fable-5-1",
     "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-4-6",
@@ -48,6 +53,7 @@ export const KNOWN_MODELS = Object.freeze({
     "claude-fable-5",
     "claude-fable-5-1",
     "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-4-6",
@@ -78,6 +84,7 @@ export const KNOWN_MODELS = Object.freeze({
     "claude-fable-5",
     "claude-fable-5-1",
     "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-4-6",
@@ -94,6 +101,7 @@ export const KNOWN_MODELS = Object.freeze({
     "claude-fable-5",
     "claude-fable-5-1",
     "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-4-6",
@@ -167,6 +175,7 @@ export const KNOWN_MODELS = Object.freeze({
     "claude-fable-5",
     "claude-fable-5-1",
     "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-opus-4-6",
     "claude-opus-5",
     "claude-opus-5-5",
@@ -203,6 +212,7 @@ export const KNOWN_MODELS = Object.freeze({
     "claude-fable-5",
     "claude-fable-5-1",
     "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-5",

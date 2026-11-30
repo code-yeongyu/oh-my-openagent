@@ -52,8 +52,10 @@ describe("omo doctor golden (npm launcher, child process)", () => {
               "WARN keychain helper: missing bin/darwin/omo-keychain; macOS sign-in uses the previous keychain path and may ask for access again. Reinstall omo.",
             ]
           : []),
-        "INFO Daemon: not running",
-        "INFO Hosts: engine too old to enumerate",
+        // The child runs on this OS: Windows has no unix socket to share, so its daemon section is that one notice.
+        ...(process.platform === "win32"
+          ? ["INFO Daemon: unavailable on win32 (no unix socket to share)"]
+          : ["INFO Daemon: not running", "INFO Hosts: engine too old to enumerate"]),
         "WARN computer use: diagnostics unavailable: <runtime message>",
       ].join("\n"),
       stderr: "",
