@@ -22,6 +22,7 @@ async function logoutHarness(
   reply: () => Response | Promise<Response>,
   overrideApi?: string,
   initial: Credentials = expired,
+  storeUnreadable = false,
 ) {
   const home = await temporaryHome()
   let stored: string | null = JSON.stringify(initial)
@@ -34,6 +35,8 @@ async function logoutHarness(
   const api = fakeApi(async (request) => {
     const path = new URL(request.url).pathname
     if (path === "/fake-keystore") {
+      // A value the fixture's Bun.secrets.get refuses: the credential store's read throws, as an unreadable keyring does.
+      if (storeUnreadable) return Response.json(0)
       if (request.method === "PUT") {
         stored = await request.text()
         writes.push(credentialSchema.parse(JSON.parse(stored)))
@@ -276,4 +279,12 @@ test("crashed logout refresh is cleared by a fresh logout without replay, then w
       whoami: whoami.stderr.trim(),
     }),
   )
+}, 15_000)
+
+test("#given a credential store the logout cannot read #when omo logout runs #then it exits 9 and says nothing was cleared (#11065)", async () => {
+  const h = await logoutHarness(() => Response.json(grant), undefined, expired, true)
+  const result = await h.launch("logout").result
+  expect(result.code).toBe(9)
+  expect(result.stderr).toContain("Stored credentials and device keys were left untouched")
+  expect(h.calls).toEqual([])
 }, 15_000)

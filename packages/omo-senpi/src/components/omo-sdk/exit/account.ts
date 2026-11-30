@@ -54,8 +54,14 @@ const ACCOUNT_DEVICES_REVOKE: readonly ExitRule[] = [
   { code: "credential_store_unavailable", exit: 9 },
 ]
 
-/** `omo login`, `omo logout`, `omo whoami`: 1 on any failure. */
+/** `omo login`, `omo whoami`: 1 on any failure. */
 const SERVICE_AUTH: readonly ExitRule[] = []
+
+/** `omo logout`: 9 when the credential store could not be read (#11065, locked or unavailable), else 1. */
+const LOGOUT: readonly ExitRule[] = [
+  { code: "credential_store_locked", exit: 9 },
+  { code: "credential_store_unavailable", exit: 9 },
+]
 
 /** Each account surface's rules under the CLI entry strings of the rows whose verbs print through it. */
 const ACCOUNT_RULES: Readonly<Record<string, readonly ExitRule[]>> = {
@@ -67,7 +73,7 @@ const ACCOUNT_RULES: Readonly<Record<string, readonly ExitRule[]>> = {
   "account store enable": ACCOUNT_STORE,
   "account store disable": ACCOUNT_STORE,
   login: SERVICE_AUTH,
-  logout: SERVICE_AUTH,
+  logout: LOGOUT,
   whoami: SERVICE_AUTH,
 }
 
