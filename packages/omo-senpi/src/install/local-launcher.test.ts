@@ -49,6 +49,9 @@ describe("local omo launcher", () => {
         const launcher = join(home, "omo.mjs")
         writeFileSync(launcher, renderLocalLauncher({ ...BASE, senpiCliPath: cli }))
         const plugin = join(home, "plugin-override")
+        // A built plugin: the launcher refuses an unbuilt one (#13192).
+        mkdirSync(join(plugin, "extensions"), { recursive: true })
+        writeFileSync(join(plugin, "extensions", "omo.js"), "export default {}\n")
         const result = spawnSync(process.execPath, [launcher, "say", "hi"], {
           env: { ...process.env, OMO_PLUGIN_ROOT: plugin, OMO_SENPI_CLI_PATH: cli },
           encoding: "utf8",

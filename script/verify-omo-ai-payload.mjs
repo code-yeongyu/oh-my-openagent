@@ -150,7 +150,9 @@ function releaseRequirements() {
       (!label.startsWith("a path matching") && pluginOutputs.includes(packedLabel.slice(7)))
     )
       continue
-    if (label.startsWith("a path matching") && !SHIPPED_ROOTS.some(([source]) => regex.source.startsWith(`^${source}`)))
+    // RegExp#source escapes "/" as "\\/"; compare the pattern as written in the list.
+    const written = source.replaceAll("\\/", "/")
+    if (label.startsWith("a path matching") && !SHIPPED_ROOTS.some(([root]) => written.startsWith(`^${root}`)))
       continue
     requirements.push({ label: packedLabel, met: (paths) => paths.some((path) => regex.test(toRepoPath(path))) })
   }

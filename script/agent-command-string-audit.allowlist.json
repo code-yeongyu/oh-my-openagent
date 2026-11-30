@@ -128,7 +128,6 @@
     "packages/memory-core/src/reflection/reflection-lock-bundle.ts: omo doctor",
     "packages/memory-core/src/reflection/stale-lock-reaper.scenarios.test.ts: omo doctor",
     "packages/memory-core/src/reflection/stale-lock-reaper.ts: omo doctor x2",
-    "packages/omo-native/bin/lib/launcher.js: omo doctor",
     "packages/omo-senpi/src/components/memory/commands/doctor-reservation.ts: omo doctor x2",
     "packages/memory-core/src/retention/host-step.ts: omo doctor",
     "packages/omo-native/test/doctor-retention-fix.test.ts: omo doctor x2",
