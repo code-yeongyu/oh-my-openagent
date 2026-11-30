@@ -52,15 +52,25 @@ export interface EngineDeps {
    * (#13720). A journal an older build wrote names no space; with this set it is that space's.
    */
   readonly legacySpace?: string
+  /** The account the session is signed in to; the journal belongs to it (#14481). */
+  readonly account?: string
   readonly lock: WriterLock
   readonly clock: Clock
   readonly fault?: EngineFault
   readonly log?: SyncLog
   /** Called when the failure status() shows appears, changes kind or clears. */
   readonly onStatusChange?: () => void
+  /**
+   * Called after every cycle the sync service refused (a 4xx other than the sign-in or the client floor), whether or
+   * not the shown status changed: a refusal can repeat one already shown, so a device that another OmO process turned
+   * off would otherwise keep cycling against it (#14150).
+   */
+  readonly onServiceRefused?: () => void
   /** The plaintext bound per pushed batch; defaults to MAX_BATCH_BYTES. */
   readonly batchBytes?: number
   readonly random?: () => number
   /** Ends a service freeze (rotation on revoke); absent, a frozen push is retried as a plain stale base. */
   readonly freeze?: FreezeSettler
+  /** Whether this device's writes are held (#15423: its recovery's rotation is not stored yet); read once per push half. */
+  readonly writeHeld?: () => Promise<boolean>
 }

@@ -37,7 +37,7 @@ export type SessionSurface = {
    * settles idle, so reading it eagerly on every `before_agent_start` pinned about four times the
    * transcript for each run (senpi#3110).
    */
-  readonly readEntries: () => readonly SessionEntryLike[]
+  readonly readEntries: () => Promise<readonly SessionEntryLike[]>
   readonly id: string
   readonly ui?: SessionUi
   readonly hasUI?: boolean
@@ -77,15 +77,15 @@ export type SessionBinder = (
   surface: SessionSurface,
   eventCtx: unknown,
   options: { readonly existing: SessionState | undefined; readonly verifyRepository: boolean },
-) => void
+) => Promise<void>
 
 export function createSessionBinder(deps: SessionBinderDeps): SessionBinder {
   const { pi, ctx, env, now, cwd, loadConfig, sessions, wiring, syncRunner } = deps
-  return (
+  return async (
     surface: SessionSurface,
     eventCtx: unknown,
     options: { readonly existing: SessionState | undefined; readonly verifyRepository: boolean },
-  ): void => {
+  ): Promise<void> => {
     const sessionConfig = deps.resolveConfig(loadConfig({ cwd }))
     const state: SessionState = options.existing ?? {
       enabled: deps.isEnabled(sessionConfig),
@@ -104,7 +104,7 @@ export function createSessionBinder(deps: SessionBinderDeps): SessionBinder {
     const resolved = isAutoAgentValue(sessionConfig.agent)
       ? resolveAutoIdentity(sessionCwd, env, sessionConfig.auto_identity)
       : resolveMemoryIdentity(sessionConfig.agent, sessionCwd, env)
-    const previous = findLatestMemoryBinding(surface.readEntries())
+    const previous = findLatestMemoryBinding(await surface.readEntries())
     const adoption = adoptSessionIdentity({
       recorded: previous,
       resolved,
@@ -183,13 +183,13 @@ export function releaseSession(state: SessionState | undefined, syncRunner?: Syn
 }
 
 export function readSessionSurface(value: unknown): SessionSurface {
-  if (!isRecord(value)) return { readEntries: () => [], id: "unknown-session" }
+  if (!isRecord(value)) return { readEntries: async () => [], id: "unknown-session" }
   const manager = isRecord(value.sessionManager) ? value.sessionManager : undefined
   const getSessionId = manager?.getSessionId
   const getEntries = manager?.getEntries
   const id = typeof getSessionId === "function" ? Reflect.apply(getSessionId, manager, []) : "unknown-session"
-  const readEntries = (): readonly SessionEntryLike[] => {
-    const entries: unknown = typeof getEntries === "function" ? Reflect.apply(getEntries, manager, []) : []
+  const readEntries = async (): Promise<readonly SessionEntryLike[]> => {
+    const entries: unknown = typeof getEntries === "function" ? await Reflect.apply(getEntries, manager, []) : []
     return Array.isArray(entries) ? entries : []
   }
   const ui = isSessionUi(value.ui) ? value.ui : undefined

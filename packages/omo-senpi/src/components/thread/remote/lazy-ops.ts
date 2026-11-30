@@ -5,8 +5,13 @@ import type * as CrossDevice from "./cross-device"
 import type * as MonitorSource from "./monitor-source"
 import type * as RelayTransport from "./relay-transport"
 import type * as RelayControl from "../control/relay-control"
+import type * as Receipt from "./receipt"
+import type * as ReopenParked from "./reopen-parked"
+import type * as HolderRetire from "./holder-retire"
+import type * as CloseLocated from "../control/close-located"
 import type { SessionControl } from "../control/port"
 import type { DeliveryTransport } from "../gateway/transport"
+import type { HolderPort } from "../control/close-located"
 import type { RemoteSessionRow, RemoteThreadSurface } from "./ports"
 
 type Runtime = Pick<
@@ -15,6 +20,10 @@ type Runtime = Pick<
 > &
   Pick<typeof RelayTransport, "createRelayTransport"> &
   Pick<typeof RelayControl, "createRelayControl"> &
+  Pick<typeof Receipt, "readReceipt"> &
+  Pick<typeof ReopenParked, "reopenParkedRow"> &
+  Pick<typeof HolderRetire, "holderPort"> &
+  Pick<typeof CloseLocated, "closeLocated"> &
   Pick<typeof MonitorSource, "createRemoteMonitorSource" | "resolveMonitorTarget">
 
 // The cross-device half ships in the thread client sidecar (`#omo-thread-client-runtime`), which every thread
@@ -23,6 +32,8 @@ const runtime = (): Promise<Runtime> => import("#omo-thread-client-runtime")
 
 export const listAcross = async (...args: Parameters<Runtime["listAcross"]>) =>
   await (await runtime()).listAcross(...args)
+export const readReceipt = async (...args: Parameters<Runtime["readReceipt"]>) =>
+  await (await runtime()).readReceipt(...args)
 export const planCreate = async (...args: Parameters<Runtime["planCreate"]>) =>
   await (await runtime()).planCreate(...args)
 export const renameAlias = async (...args: Parameters<Runtime["renameAlias"]>) =>
@@ -30,6 +41,16 @@ export const renameAlias = async (...args: Parameters<Runtime["renameAlias"]>) =
 export const withAlias = async (...args: Parameters<Runtime["withAlias"]>) => await (await runtime()).withAlias(...args)
 export const claimCreatedAlias = async (...args: Parameters<Runtime["claimCreatedAlias"]>) =>
   await (await runtime()).claimCreatedAlias(...args)
+export const reopenParkedRow = async (...args: Parameters<Runtime["reopenParkedRow"]>) =>
+  await (await runtime()).reopenParkedRow(...args)
+/** The holder port a close uses (`closeLocated`); each call loads the sidecar's port, which holds no state. */
+export const holderPort = (remote: RemoteThreadSurface): HolderPort => ({
+  retire: async (device, durableId) => (await runtime()).holderPort(remote).retire(device, durableId),
+  control: async (row) => await (await runtime()).holderPort(remote).control(row),
+})
+/** thread_close's one body (`control/close-located.ts`) loads with the sidecar too: a close is rare and `omo.js` stays small. */
+export const closeLocated = async (...args: Parameters<Runtime["closeLocated"]>) =>
+  await (await runtime()).closeLocated(...args)
 export const resolveMonitorTarget = async (...args: Parameters<Runtime["resolveMonitorTarget"]>) =>
   await (await runtime()).resolveMonitorTarget(...args)
 
