@@ -10,7 +10,9 @@ import type {
   ReleaseSessionRequest,
 } from "../gateway/adapter"
 import type { ProvenanceRuntime } from "../gateway/provenance-resolver"
+import type * as ResumeControl from "../control/resume"
 import type { SameDeviceWake } from "../gateway/same-device-wake"
+import type { HolderRetirement } from "../remote/holder-retire"
 import type { GatewayStore } from "../gateway/store"
 import type { ThreadTranscriptEntry } from "../reader"
 import type { RemoteThreadSurface } from "../remote/ports"
@@ -69,6 +71,7 @@ export type ThreadSessionPort = Pick<
   ThreadHost,
   | "getMessages"
   | "getState"
+  | "resumeGuarded"
   | "prompt"
   | "interrupt"
   | "setSessionName"
@@ -125,6 +128,8 @@ export type ThreadHost = {
     readonly thinkingLevel?: string
     /** The id a NEW session is created under (host capability `durable_session_id`; ignored on resume, #14060). */
     readonly durableSessionId?: string
+    /** An explicit reopen of a session its engine retired (senpi#7581). */
+    readonly reopenRetired?: true
   }) => Promise<ThreadHostSession>
   readonly getMessages: (sessionId: string) => Promise<readonly ThreadTranscriptEntry[]>
   readonly getState: (
@@ -136,6 +141,11 @@ export type ThreadHost = {
     readonly model?: unknown
     readonly thinkingLevel?: unknown
   }>
+  readonly resumeGuarded?: (
+    routing: string,
+    durable: string,
+    stop?: AbortSignal,
+  ) => Promise<import("../control/resume").ResumeAnswer>
   readonly prompt: (
     sessionId: string,
     message: string,
@@ -151,6 +161,11 @@ export type ThreadHost = {
   readonly setSessionName: (sessionId: string, name: string, durable_session_id?: string) => Promise<void>
   /** senpi `set_session_archived`: writes the flag into the session file. Absent on a port that cannot send it. */
   readonly setSessionArchived?: (sessionId: string, archived: boolean, durable_session_id?: string) => Promise<void>
+  /**
+   * This device's engine retires a session nothing runs, by its durable id (senpi \`retire_session\`, omo#15268), so its
+   * own handover and restart restores skip it. Absent on a host port that cannot reach the engine.
+   */
+  readonly retireSession?: (durableId: string) => Promise<HolderRetirement>
   readonly setModel: (
     sessionId: string,
     provider: string,
@@ -214,6 +229,11 @@ export type ThreadToolSurfaceOptions = {
   /** Receives a degraded-classification diagnostic; the send goes on either way. */
   readonly onProvenanceWarning?: ProvenanceRuntime["onWarning"]
   readonly host: ThreadHost
+  /**
+   * Loads the guarded resume control (contract row 30). The extension passes the thread client sidecar's copy, so the
+   * tools never name the sidecar and the resume core ships once; absent, a resume is refused unsupported.
+   */
+  readonly loadResume?: () => Promise<typeof ResumeControl.resumeAddress>
   readonly callerSessionId: () => string
   readonly callerWorkspaceRoot: () => string
   readonly stateDirectory: string

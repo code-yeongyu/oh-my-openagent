@@ -3,6 +3,10 @@
 # name the first run where that job went red, so the platform-red issue blames the merge that caused it, not the
 # merge that happened to be next (#14555).
 #
+# A dev push runs no CI macOS/Windows legs since #15542; the scheduled pinned run (ci.yml dispatched on
+# dev-platforms/<sha>) does, at most every DEV_PINNED_INTERVAL_MINUTES. Those runs are read beside the dev push runs, and
+# a job first red on a pinned run names the merge range from the last green run to that pinned sha.
+#
 # env: GH_REPO, RUN_ID, OUT_DIR, PLATFORM_RED_LOOKBACK (earlier runs read, default 30)
 # writes: $OUT_DIR/failed.md (one markdown line per failed job; empty when only Linux failed)
 #         $OUT_DIR/introduced ("true" when this run is the first red run of at least one job, else "false")
@@ -35,26 +39,41 @@ merged_into() {
 
 # Every gh call runs in a plain assignment or statement, never in a process substitution, so a failed read (a rate
 # limit, an outage) fails this step instead of reporting no red.
-run_row="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq '[.workflow_id, .created_at, .head_sha, .html_url] | @tsv')"
-IFS=$'\t' read -r workflow_id created_at run_sha run_url <<< "$run_row"
-# Newest first: id, head sha, url of the earlier completed dev push runs of the same workflow.
+run_row="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq '[.workflow_id, .created_at, .head_sha, .html_url, .head_branch] | @tsv')"
+IFS=$'\t' read -r workflow_id created_at run_sha run_url run_branch <<< "$run_row"
+run_kind=push
+[[ "$run_branch" == dev-platforms/* ]] && run_kind=pinned
 platform_jobs "$RUN_ID"
-earlier="$(gh api "repos/$GH_REPO/actions/workflows/$workflow_id/runs?branch=dev&event=push&status=completed&per_page=$lookback" \
-  --jq ".workflow_runs[] | select(.created_at < \"$created_at\") | [.id, .head_sha, .html_url] | @tsv")"
+# Newest first: id, head sha, url and kind (push or pinned) of the earlier completed dev runs of the same workflow.
+pushes="$(gh api "repos/$GH_REPO/actions/workflows/$workflow_id/runs?branch=dev&event=push&status=completed&per_page=$lookback" \
+  --jq ".workflow_runs[] | select(.created_at < \"$created_at\") | [.created_at, .id, .head_sha, .html_url, \"push\"] | @tsv")"
+pinned="$(gh api "repos/$GH_REPO/actions/workflows/$workflow_id/runs?event=workflow_dispatch&status=completed&per_page=$lookback" \
+  --jq ".workflow_runs[] | select(.created_at < \"$created_at\" and (.head_branch | startswith(\"dev-platforms/\"))) | [.created_at, .id, .head_sha, .html_url, \"pinned\"] | @tsv")"
+earlier="$(printf '%s\n%s\n' "$pushes" "$pinned" | grep -v '^$' | sort -r | head -n "$lookback" | cut -f2- || true)"
 
 cut -f1-4 "$cache/$RUN_ID" | while IFS=$'\t' read -r name conclusion url labels; do
   [ "$conclusion" = failure ] || continue
-  first_sha="$run_sha" first_url="$run_url" green_sha="" gap=0
-  while IFS=$'\t' read -r id sha html; do
+  first_sha="$run_sha" first_url="$run_url" first_kind="$run_kind" green_sha="" gap=0
+  while IFS=$'\t' read -r id sha html kind; do
     [ -n "$id" ] || continue
     platform_jobs "$id"
     case "$(job_result "$id" "$name")" in
-      failure) first_sha="$sha" first_url="$html" gap=0 ;;
+      failure) first_sha="$sha" first_url="$html" first_kind="$kind" gap=0 ;;
       success) green_sha="$sha"; break ;;
       *) gap=$((gap + 1)) ;;
     esac
   done <<< "$earlier"
   [ "$first_sha" != "$run_sha" ] || echo true > "$OUT_DIR/introduced"
+  if [ "$first_kind" = pinned ]; then
+    line="- [$name]($url) on \`$labels\`: first red on the pinned dev run at \`${first_sha:0:10}\` ([run]($first_url))"
+    if [ -z "$green_sha" ]; then
+      line="$line; no green run in the last $lookback runs"
+    else
+      line="$line; the cause is one of the merges in https://github.com/$GH_REPO/compare/$green_sha...$first_sha (last green run at \`${green_sha:0:10}\`)"
+    fi
+    echo "$line" >> "$OUT_DIR/failed.md"
+    continue
+  fi
   line="- [$name]($url) on \`$labels\`: first red after merging $(merged_into "$first_sha") at \`${first_sha:0:10}\` ([run]($first_url))"
   if [ -z "$green_sha" ]; then
     line="$line; no green run in the last $lookback runs"

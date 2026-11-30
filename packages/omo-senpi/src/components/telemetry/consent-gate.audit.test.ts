@@ -51,7 +51,7 @@ export function sourceName(root: string, path: string, paths: PathApi = { relati
   return paths.relative(root, path).split(paths.sep).join("/")
 }
 
-export function telemetrySources(root: string): readonly SourceFile[] {
+export function telemetrySources(root: string, paths: PathApi = { relative, sep }): readonly SourceFile[] {
   const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
       entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)],
@@ -59,7 +59,7 @@ export function telemetrySources(root: string): readonly SourceFile[] {
   return walk(root)
     .filter((path) => path.endsWith(".ts") && !path.includes(".test.") && !path.includes("test-support"))
     .sort()
-    .map((path) => ({ name: sourceName(root, path), source: readFileSync(path, "utf8") }))
+    .map((path) => ({ name: sourceName(root, path, paths), source: readFileSync(path, "utf8") }))
 }
 
 const realSources = (): readonly SourceFile[] => telemetrySources(import.meta.dir)
@@ -167,6 +167,19 @@ describe("telemetry consent gate audit", () => {
     expect(sourceName(root, path, paths)).toBe("components/telemetry/index.ts")
   })
 
+  test("#given a win32 path api #when a scanned file has a backslash in its name #then the collected name still uses forward slashes", () => {
+    const root = mkdtempSync(join(tmpdir(), "consent-gate-win32-"))
+    try {
+      mkdirSync(join(root, "components"))
+      writeFileSync(join(root, "components", "plain.ts"), "export const plain = 1\n")
+      writeFileSync(join(root, "components", "writer\\name.ts"), "export const writer = 2\n")
+      const names = telemetrySources(root, { relative: win32.relative, sep: win32.sep }).map((file) => file.name)
+      expect(names).toEqual(["components/plain.ts", "components/writer/name.ts"])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("#given a reviewed entry with no site or no reason #when the audit runs #then both are reported", () => {
     const ghost: ReviewedWriter = {
       file: "gone.ts",
@@ -234,7 +247,9 @@ describe("telemetry consent gate routes", () => {
     ).toBe(true)
     expect(
       violations.filter((line) => line.endsWith("(the fan-in it relies on does not read the consent gate)")).length,
-    ).toBe(REVIEWED_WRITERS.filter((entry) => entry.route?.kind === "fan-in").length)
+    ).toBe(
+      REVIEWED_WRITERS.reduce((sites, entry) => sites + (entry.route?.kind === "fan-in" ? (entry.count ?? 1) : 0), 0),
+    )
   })
 
   test("#given only the raw turn send stops reading consent #when routes are checked #then that one site fails", () => {
@@ -259,6 +274,29 @@ describe("telemetry consent gate routes", () => {
     const guarded = SINK.replace("  client.captureEvent", "  if (!isConsented()) return\n  client.captureEvent")
     const reviewed = [...REVIEWED_WRITERS, { ...SINK_ENTRY, route: { kind: "gate" } as const }]
     expect(bypasses([...realSources(), { name: "omo-native-new-writer.ts", source: guarded }], reviewed)).toEqual([])
+  })
+
+  test("#given a guard inverted to send only after opt-out #when routes are checked #then it fails (#10484)", () => {
+    // given
+    const inverted = SINK.replace("  client.captureEvent", "  if (isConsented()) return\n  client.captureEvent")
+    const reviewed = [...REVIEWED_WRITERS, { ...SINK_ENTRY, route: { kind: "gate" } as const }]
+
+    // when / then
+    expect(bypasses([...realSources(), { name: "omo-native-new-writer.ts", source: inverted }], reviewed)).toEqual([
+      'bypass omo-native-new-writer.ts: sink | unless(isConsented()) | client.captureEvent("x") (its guards do not read the consent gate)',
+    ])
+  })
+
+  test("#given the emitter reached through a local alias or Reflect.apply #when sites are scanned #then both are sites (#10484)", () => {
+    const source = [
+      SINK,
+      "const send = options.client.captureEvent",
+      'send("aliased")',
+      'Reflect.apply(options.client.captureEvent, null, ["reflected"])',
+    ].join("\n")
+    const calls = scanWriterSites("omo-native-alias.ts", source).map((site) => site.call)
+    expect(calls.filter((call) => call === 'send("aliased")')).toHaveLength(1)
+    expect(calls.filter((call) => call === "ref options.client.captureEvent")).toHaveLength(1)
   })
 
   test("#given the unregistered legacy component becomes registered #when routes are checked #then its ungated send fails", () => {

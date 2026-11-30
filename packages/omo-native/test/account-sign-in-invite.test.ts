@@ -3,13 +3,7 @@ import { createHash, createPublicKey, verify } from "node:crypto"
 import { readdir, stat } from "node:fs/promises"
 import { join } from "node:path"
 import { createSession } from "../../account-core/src/session"
-import {
-  fakeApi,
-  grant,
-  memorySecrets,
-  refusal,
-  temporaryHome,
-} from "../../account-core/src/test-support"
+import { fakeApi, grant, memorySecrets, refusal, temporaryHome } from "../../account-core/src/test-support"
 import { ACCOUNT_EXIT } from "../account-cli"
 import { runSignInVerb, type SignInEvent } from "../account-sign-in"
 

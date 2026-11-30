@@ -5,12 +5,11 @@ import { failure } from "../tools/internals"
 import { exactModel, matchModel, modelPatternFailure } from "../tools/model-match"
 import type { ThreadCloseOptions } from "../tools/ports"
 import { controlIdentity, controlRefusalOf, refuse, type SessionControl, type SessionModelState } from "./port"
+import { unacted } from "./unacted"
 
-/** A control's answer for a thread no engine holds live, on this device or another. */
-export const NOT_LIVE: ThreadToolResult = failure(
-  "not_resumable",
-  "The thread has no live owner.",
-  "Retry when the target is live.",
+/** A control's answer for a thread no engine holds live, on this device or another: nothing acted, so a key retries it. */
+export const NOT_LIVE: ThreadToolResult = unacted(
+  failure("not_resumable", "The thread has no live owner.", "Retry when the target is live."),
 )
 
 /** Runs one control body and answers its typed refusal as data; every other throw stays the leg's transport failure. */
@@ -122,6 +121,12 @@ export async function closeThread(
   }
 }
 
+/**
+ * `thread_close` of a located thread (the tools and the SDK): a close retires the thread (`retired.ts`), live or not, so
+ * no later delivery, wake or reopen for a read or a send resumes it (2026-11-27). A thread nothing runs is retired
+ * without a record to the engine (`retired`); one already retired answers `already_retired`. `sessions` absent (a
+ * surface with no session directory) closes as before, retiring nothing.
+ */
 /**
  * One matching rule on the thread's own catalog. A catalog the control holds (bounded in age) decides only an exact
  * provider/id, at once; any other pattern is matched against a fresh catalog. A set the engine refuses (the held

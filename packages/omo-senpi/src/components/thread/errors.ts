@@ -43,6 +43,9 @@ export const THREAD_ERROR_CODES = [
   "chain_count_limit",
   "device_offline",
   "relay_requires_paid_plan",
+  // #15689: why another device cannot be reached, by cause: no device service, or a device that is not signed in.
+  "device_service_unavailable",
+  "signed_out",
   "alias_taken",
   "gateway_schema_too_new",
   "cancelled",

@@ -1,6 +1,7 @@
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type { SurfaceExits } from "."
 import { DOCTOR } from "./diagnostics"
+import { ACCOUNT_SURFACE_EXITS } from "./account"
 
 /** `omo thread` (omo-native bin/lib/thread.js threadExitCode, THREAD_EXIT): 3 unavailable, 5 internal_error. */
 const THREAD: SurfaceExits = {
@@ -35,10 +36,15 @@ const THREAD: SurfaceExits = {
       "device_offline",
       "device_revoked_here",
       "device_service_off",
-      "device_service_unavailable",
       "email_unverified",
       "foreign_live_owner",
       "gateway_schema_too_new",
+      "grant_exhausted",
+      "grant_expired",
+      "grant_name_prefix",
+      "grant_provider",
+      "grant_revoked",
+      "grant_unknown",
       "host_error",
       "host_not_answering",
       "idempotency_conflict",
@@ -86,7 +92,6 @@ const THREAD: SurfaceExits = {
       "session_ended",
       "session_not_found",
       "signed_in_elsewhere",
-      "signed_out",
       "symlink_refused",
       "target_auth_failed",
       "target_device_service_install_failed",
@@ -108,6 +113,8 @@ const THREAD: SurfaceExits = {
   },
   rules: [
     { code: "host_unavailable", exit: 3 },
+    { code: "device_service_unavailable", exit: 3 },
+    { code: "signed_out", exit: 3 },
     { code: "internal_error", exit: 5 },
   ],
 }
@@ -143,10 +150,15 @@ const REMOTE: SurfaceExits = {
       "device_limit",
       "device_revoked_here",
       "device_service_off",
-      "device_service_unavailable",
       "email_unverified",
       "foreign_live_owner",
       "gateway_schema_too_new",
+      "grant_exhausted",
+      "grant_expired",
+      "grant_name_prefix",
+      "grant_provider",
+      "grant_revoked",
+      "grant_unknown",
       "host_error",
       "idempotency_conflict",
       "idempotency_in_progress",
@@ -191,7 +203,6 @@ const REMOTE: SurfaceExits = {
       "service_unreachable",
       "session_not_found",
       "signed_in_elsewhere",
-      "signed_out",
       "symlink_refused",
       "target_auth_failed",
       "target_device_service_install_failed",
@@ -212,6 +223,8 @@ const REMOTE: SurfaceExits = {
   },
   rules: [
     { code: "host_unavailable", exit: 3 },
+    { code: "device_service_unavailable", exit: 3 },
+    { code: "signed_out", exit: 3 },
     { code: "relay_requires_paid_plan", exit: 3 },
     { code: "host_not_answering", exit: 3 },
     { code: "no_transport", exit: 3 },
@@ -236,6 +249,7 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "thread read": THREAD,
   "thread send": THREAD,
   "thread close": THREAD,
+  "thread resume": THREAD,
   "remote open": REMOTE,
   "remote send": REMOTE,
   "remote model": REMOTE,
@@ -253,4 +267,5 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "sync ownership set-aside": SYNC,
   "sync enable": SYNC,
   "sync recover": SYNC,
+  ...ACCOUNT_SURFACE_EXITS,
 }

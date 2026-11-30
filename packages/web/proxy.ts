@@ -128,13 +128,14 @@ export const config = {
     /*
      * Match everything except:
      * - api routes
+     * - /healthz (the uptime router's liveness route, app/healthz/route.ts; never localized)
      * - /design (dev-only, non-localized primitive showcase; see app/design/page.tsx)
      * - Next.js internals (_next, _vercel)
      * - Next.js file-based metadata routes (opengraph-image, twitter-image, icon, apple-icon, manifest, robots, sitemap)
      *   These serve images / JSON / XML directly and must NOT be redirected by i18n.
      * - Any path containing a dot (favicon.ico, *.webp, *.png, etc.)
      */
-    "/((?!api|design|_next|_vercel|opengraph-image|twitter-image|icon|apple-icon|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|.*\\..*).+)",
+    "/((?!api|healthz|design|_next|_vercel|opengraph-image|twitter-image|icon|apple-icon|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|.*\\..*).+)",
     // Locale-agnostic on purpose: Next.js needs a literal matcher, so the locale itself is
     // checked against the registry by getLocaleSegment instead of a second hand-written list.
     "/installation.md",

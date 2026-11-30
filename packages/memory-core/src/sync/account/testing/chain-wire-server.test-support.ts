@@ -159,8 +159,10 @@ export function startChainWireServer(
         capabilities: req.headers.get("omo-sync-capabilities"),
         version: req.headers.get("omo-contract-version"),
       })
-      // The service's client floor for a phrase account (#13691), on every request: a client that drops the
-      // contract headers fails every test that drives it through this server.
+      // The service's client floor for a phrase account (#13691), on every `/v1/sync/` request (FLOORED_ROUTE_PREFIX,
+      // as the service floors it): a sync client that drops the contract headers fails every test that drives it
+      // through this server. `/v1/me`, `/v1/me/events` and `/v1/devices` are not floored here; the request-log and
+      // omo-native assertions cover their headers (#13710).
       if (missesSyncContract(path, req.headers)) return refusal(426, "client_update_required")
       const token = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "")
       const device = devices.get(token) ?? ""
@@ -175,7 +177,8 @@ export function startChainWireServer(
           (path === "/v1/sync/keys" && req.method === "PUT")) &&
         !(accountConsent && deviceConsent.get(device) === true)
       )
-        return refusal(403, "sync_disabled")
+        // omo-service answers a sync write or read from a device or account whose switch is off this way.
+        return refusal(403, "entitlement_required")
       const after = Number(url.searchParams.get("after") ?? "0")
       if (req.method === "GET" && path === "/v1/sync/state") {
         const last = head()
@@ -329,6 +332,8 @@ export function startChainWireServer(
         const body = (await req.json()) as Record<string, unknown>
         if (body["action"] !== "sync.disable_device" || typeof body["target"] !== "string")
           return refusal(400, "invalid_request")
+        // As omo-service does, a confirmation is issued for any device of the account whatever its switch, and the
+        // switch it is spent on answers a device that is already off unchanged: turning off twice succeeds twice.
         const token = randomBytes(32).toString("base64url")
         confirmations.set(token, body["target"])
         return Response.json({

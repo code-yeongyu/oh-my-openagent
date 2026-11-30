@@ -1,4 +1,4 @@
-import { dispatchCall, preparesMutation } from "../call-budget/call-deadline"
+import { callSignal, commandWaitMs, dispatchCall, preparesMutation } from "../call-budget/call-deadline"
 import { createConnection, type Socket } from "node:net"
 import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -8,10 +8,12 @@ import {
   resolveRpcSocketTransport,
   withRpcSocket,
   type RpcObject,
+  type RpcRequest,
 } from "@oh-my-opencode/senpi-task/rpc-socket-client"
 import { resolveThreadSocket } from "./live-surface-paths"
 import { holderVersion } from "./tools/thread-state"
 import { engineEvidence } from "./tools/row-liveness"
+import { resumeLocalSocket } from "./control/resume"
 import { isIdentityRefusal } from "./tools/session-error"
 import type { SenpiExtensionAPI } from "../../extension/types"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
@@ -32,6 +34,7 @@ import type { ThreadTranscriptEntry, ThreadHost, ThreadHostSession } from "./too
 import type { ThreadHostView, ThreadHostViewRequest, ThreadSessionPort } from "./tools/ports"
 import type { SessionWatchHandlers, SessionWatchOutcome } from "./control/wait-settled"
 import type { JsonObject } from "./remote/ports"
+import { retireRefusalOf } from "./remote/holder-retire"
 import { acceptedControls, LEGACY_TUI_COMMANDS, tuiCommandsFrom } from "./endpoint-controls"
 import { fencedCommand } from "./attachment-fence"
 import { closeLadder, SESSION_GONE } from "./control/close-ladder"
@@ -136,6 +139,11 @@ type RequestOptions = {
  * every other line is skipped. A terminal control endpoint authenticates the connection with its
  * 32-byte secret, which is written before the request. The correlation id is written last: no
  * command field can overwrite it.
+ *
+ * #15636: inside a tool call the request is bounded by what is left of the call's budget and closed by its abort signal
+ * (call-deadline.ts), whatever bound its caller asked for; outside a call it keeps that bound. The signal closes a read's
+ * connection at any point, a mutation's only until its handshake answered: past it the connection may carry the
+ * attachment and the mutation, whose answers and release the call keeps until they arrive (#14634).
  */
 export async function requestFrame(
   socketPath: string,
@@ -143,45 +151,73 @@ export async function requestFrame(
   connect: ThreadSocketConnect,
   options: RequestOptions,
 ): Promise<RpcFrame> {
-  return await withRpcSocket(
+  const reads =
+    typeof command.type === "string" && (command.type.startsWith("get_") || command.type === "list_sessions")
+  const caller = callSignal()
+  const cut = new AbortController()
+  const onAbort = () => cut.abort()
+  if (caller?.aborted === true) cut.abort()
+  else caller?.addEventListener("abort", onAbort, { once: true })
+  const keepConnection = () => caller?.removeEventListener("abort", onAbort)
+  try {
+    return await withRpcSocket(
+      socketPath,
+      {
+        connect,
+        secret: options.secret,
+        timeoutMs: commandWaitMs(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
+        ...(caller === undefined ? {} : { signal: cut.signal }),
+        readCommand: command.type,
+      },
+      (request) => converseFrame(request, socketPath, command, options, reads, keepConnection),
+    )
+  } finally {
+    keepConnection()
+  }
+}
+
+async function converseFrame(
+  request: RpcRequest,
+  socketPath: string,
+  command: Record<string, unknown>,
+  options: RequestOptions,
+  reads: boolean,
+  keepConnection: () => void,
+): Promise<RpcFrame> {
+  const send = () => (reads ? request(command) : dispatchCall(() => request(command)))
+  if (options.rpcHost !== true) {
+    if (!reads) keepConnection()
+    return await send()
+  }
+  const protocolRequest = command.type === "get_protocol_info" ? command : undefined
+  const info =
+    options.secret === undefined
+      ? await authenticateRpcHost(request, socketPath, options.keyRoot, protocolRequest)
+      : await request(protocolRequest ?? { type: "get_protocol_info", observe: true })
+  if (command.type === "get_protocol_info") return info
+  if (!reads) keepConnection()
+  // An older host that refuses get_protocol_info advertises nothing: it gets today's unfenced request, as askHost does.
+  const protocol = info.success === true && record(info.data) ? info.data : {}
+  options.onProtocol?.(protocol)
+  const capabilities = new Set(Array.isArray(protocol.capabilities) ? protocol.capabilities : [])
+  return await fencedCommand(
+    request,
     socketPath,
-    { connect, secret: options.secret, timeoutMs: options.timeoutMs ?? REQUEST_TIMEOUT_MS, readCommand: command.type },
-    async (request) => {
-      const send = () =>
-        typeof command.type === "string" && (command.type.startsWith("get_") || command.type === "list_sessions")
-          ? request(command)
-          : dispatchCall(() => request(command))
-      if (options.rpcHost !== true) return await send()
-      const protocolRequest = command.type === "get_protocol_info" ? command : undefined
-      const info =
-        options.secret === undefined
-          ? await authenticateRpcHost(request, socketPath, options.keyRoot, protocolRequest)
-          : await request(protocolRequest ?? { type: "get_protocol_info", observe: true })
-      if (command.type === "get_protocol_info") return info
-      // An older host that refuses get_protocol_info advertises nothing: it gets today's unfenced request, as askHost does.
-      const protocol = info.success === true && record(info.data) ? info.data : {}
-      options.onProtocol?.(protocol)
-      const capabilities = new Set(Array.isArray(protocol.capabilities) ? protocol.capabilities : [])
-      return await fencedCommand(
-        request,
-        socketPath,
-        command,
-        capabilities,
-        options.durableSessionId,
-        async () => {
-          const result = await send()
-          if (command.type === "open_session" && result.success === true && options.openedName?.trim()) {
-            const opened = dataRecord(result, "open_session")
-            dataRecord(
-              await request({ type: "set_session_name", sessionId: opened.sessionId, name: options.openedName }),
-              "set_session_name",
-            )
-          }
-          return result
-        },
-        { attached: options.attached === true },
-      )
+    command,
+    capabilities,
+    options.durableSessionId,
+    async () => {
+      const result = await send()
+      if (command.type === "open_session" && result.success === true && options.openedName?.trim()) {
+        const opened = dataRecord(result, "open_session")
+        dataRecord(
+          await request({ type: "set_session_name", sessionId: opened.sessionId, name: options.openedName }),
+          "set_session_name",
+        )
+      }
+      return result
     },
+    { attached: options.attached === true },
   )
 }
 
@@ -566,7 +602,8 @@ export function createLiveThreadSurface(
       {
         connect: dial,
         secret,
-        timeoutMs: tui ? TUI_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
+        // The watch is stopped by its own waiter; only its opening requests are bounded by the call's budget.
+        timeoutMs: commandWaitMs(tui ? TUI_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS),
         listen: {
           frame: (entry) => (held === undefined ? apply(entry) : held.push(entry)),
           closed: () => end("connection_closed"),
@@ -854,6 +891,12 @@ export function createLiveThreadSurface(
     getMessages: async (sessionId) =>
       (await send<{ messages: ThreadTranscriptEntry[] }>("get_messages", { sessionId })).messages,
     getState: (sessionId, durableId) => send("get_state", { sessionId }, durableId),
+    resumeGuarded: async (routing, durable, stop) => {
+      const path = socket ?? legacy
+      const { tui, dial, secret } = await dialFor(path, "resume_session")
+      if (tui) throw new Error("unsupported:resume_session")
+      return resumeLocalSocket(path, routing, durable, dial, secret, keyRoot, stop)
+    },
     watchSession: (sessionId, handlers) => watchOn(socket ?? legacy, sessionId, handlers),
     prompt: (sessionId, message, options, durableId) => send("prompt", { sessionId, message, ...options }, durableId),
     interrupt: preparesMutation((sessionId, request, durableId) =>
@@ -1042,6 +1085,15 @@ export function createLiveThreadSurface(
      * one was asked for, then read the session list back and merge the entry the host now reports.
      * A created thread lives on the legacy endpoint, so its reply names that socket.
      */
+    retireSession: async (durableId) => {
+      const frame = await callFrame(legacy, "retire_session", { durableSessionId: durableId })
+      if (frame.success !== false)
+        return { kind: "retired", already: record(frame.data) && frame.data["alreadyRetired"] === true }
+      const reason = String(frame.errorCode ?? frame.error)
+      const refused = retireRefusalOf(reason)
+      if (refused === undefined) throw new Error(`retire_session: ${reason}`)
+      return refused
+    },
     openSession: preparesMutation(async (params) => {
       // `retain_on_disconnect` (host capability of the same name, wire default false) makes the
       // host DETACH instead of closing when a connection drops. This client is one-shot - the
@@ -1083,7 +1135,9 @@ export { createRemoteMonitorSource, resolveMonitorTarget } from "./remote/monito
 export { outcomeFailure } from "./remote/outcome"
 export { createRelayTransport } from "./remote/relay-transport"
 export { createRelayControl } from "./control/relay-control"
+export { resumeAddress } from "./control/resume"
 export { reopenParkedRow } from "./remote/reopen-parked"
+export { holderPort } from "./remote/holder-retire"
 export { closeLocated } from "./control/close-located"
 export { resolve, resolveAddress } from "./address"
 // thread_create's folder and worktree code (#13450): the local open and the worktree request another device sends.

@@ -34,7 +34,8 @@ export type {
 } from "./gateway/store-extensions"
 export type { LocatedThread } from "./sdk-core/reads"
 
-export type ThreadSdkOptions = ThreadCoreOptions
+/** The core's options a script passes; the root's own remote source is the SDK root's alone. */
+export type ThreadSdkOptions = Omit<ThreadCoreOptions, "remoteSource">
 
 /**
  * The SDK's boundary check: a script that calls `createThreadSdk()` with no options, or without one of the four fields
@@ -96,6 +97,8 @@ export type ThreadSdk = StoreExtensionApi & {
    * itself, never as a session, so `self` is `caller_context_missing` and a created thread records no creator.
    */
   readonly create: (request: ThreadCreateInput) => Promise<ThreadToolResult>
+  /** Contract row 30: lifts an interrupted run's hold on the holding device, never a person's Stop or a parent's hold. */
+  readonly resume: (request: Scoped & { readonly thread: string }) => Promise<ThreadToolResult>
   readonly interrupt: (request: ThreadInterruptInput) => Promise<ThreadToolResult>
   readonly close: (request: ThreadCloseInput) => Promise<ThreadToolResult>
   readonly rename: (request: ThreadRenameInput) => Promise<ThreadToolResult>
@@ -237,8 +240,14 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
       // The facade takes the tool's create schema, narrower than the root's: what it refused, it still refuses as it did.
       const parsed = parseThreadParams(threadToolParamSchemas.thread_create, request)
       if (parsed.kind === "error") return parsed as ThreadToolResult
+      // thread_create({ thread, resume: true }) is the resume verb's alias form (contract row 30).
+      if (request.resume === true) {
+        const { resume: _alias, ...rest } = request
+        return asThreadResult(await threads.resume({ ...rest, thread: rest.thread ?? "" }))
+      }
       return asThreadResult(await threads.create(request))
     },
+    resume: async (request) => asThreadResult(await threads.resume(request)),
     interrupt: async (request) => asThreadResult(await threads.interrupt(request)),
     close: async (request) => asThreadResult(await threads.close(request)),
     rename: async (request) => asThreadResult(await threads.rename(request)),

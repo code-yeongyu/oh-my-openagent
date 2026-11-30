@@ -42,6 +42,15 @@ export function takeRawHostLaunch(env, parentPid) {
   return marker === String(parentPid)
 }
 
+/**
+ * A spawned re-exec of the marked child (the trust stage's import-exec under a private-fd table) is the same launch one
+ * process down, so the marker is re-addressed to this pid; otherwise that image hops again (#15696). execve keeps the
+ * pid and needs nothing, and a marker that does not name the parent is never forwarded.
+ */
+export function forwardRawHostLaunch(env, parentPid, pid) {
+  return env[RAW_HOST_LAUNCH_ENV] === String(parentPid) ? { ...env, [RAW_HOST_LAUNCH_ENV]: String(pid) } : env
+}
+
 export function operatorHostLaunch(args, agentDir, env = process.env) {
   // The operator socket is Unix-only. Windows descriptor-pair launches must keep inherited stdio.
   if (process.platform === "win32") return false

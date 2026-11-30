@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto"
 import type { JsonObject } from "../remote/ports"
 import { waitWithinCallBudget } from "../../call-budget/call-deadline"
 import type { ThreadCloseAnswer, ThreadCloseGraceful, ThreadCloseOptions, ThreadCloseOutcome } from "../tools/ports"
-import { refuse } from "./port"
+import { holderVersion } from "../tools/thread-state"
+import { type ControlRefusal, controlRefusalOf, refuse } from "./port"
 
 /**
  * How a leg answers one engine record for the ladder: the engine's reply data, or `gone` when the engine no longer
@@ -37,6 +38,9 @@ const UNLOAD_REFUSE_DELIVERIES = "unload_refuse_deliveries"
 /** senpi `unload_session { graceful, waitMs }` (omo#14313). */
 const UNLOAD_GRACEFUL = "unload_graceful"
 
+/** The first senpi release whose engines close a session gracefully, a terminal's own session included (senpi 4cbd5d1332). */
+const UNLOAD_GRACEFUL_SINCE = "2026.11.19-4"
+
 /** A graceful close's wait when the caller names none, and what of the tool call's budget it leaves for the answer. */
 const GRACEFUL_WAIT_MS = 30_000
 const GRACEFUL_ANSWER_RESERVE_MS = 10_000
@@ -68,7 +72,10 @@ const deliveriesOf = (value: unknown): string[] | undefined =>
  *   the ids are unavailable there and that `force: true` closes it.
  *
  * A session with no file yet cannot be unloaded (`unsupported`), so it gets an attached `close_session`, which releases
- * only this hold, and one `get_state` probe: still answered, another client holds it; gone, it ended. A draining host is
+ * only this hold, and one `get_state` probe: still answered, another client holds it; gone, it ended. A terminal answers
+ * `unsupported` too (it closes only gracefully, omo#14478) and takes no `close_session`; when that record is refused
+ * `unsupported`, the engine's `get_protocol_info` names a terminal, which is refused with the graceful retry, or
+ * `engine_too_old` when it predates graceful close (omo#14446). A draining host is
  * `host_unavailable`; any other unload refusal is typed `unsupported` naming the engine's reason.
  *
  * Every unload carries its own `effectId` (#14273): senpi then writes the unload to the session's transcript on its
@@ -93,7 +100,13 @@ export async function closeLadder(
   type Unloaded = { readonly done: ThreadCloseAnswer } | { readonly refused: JsonObject }
   const unload = async (record: JsonObject): Promise<Unloaded> => {
     const effect = options.record === false ? {} : { effectId: closeEffectId() }
-    const answered = await send({ ...UNLOAD, sessionId, ...effect, ...record })
+    let answered: RecordAnswer
+    try {
+      answered = await send({ ...UNLOAD, sessionId, ...effect, ...record })
+    } catch (error) {
+      // A terminal from before graceful close takes no unload_session.
+      throw await refusedByTerminal(error, sessionId, send)
+    }
     if (answered.kind === "gone") return { done: done("not_live") }
     if (answered.data["outcome"] === "unloaded") return { done: done("closed", answered.data) }
     if (answered.data["reason"] === "session_closing") return { done: done("not_live", answered.data) }
@@ -156,13 +169,15 @@ async function gracefulClose(
   waitMs: number | undefined,
   legMaxWaitMs: number | undefined,
 ): Promise<ThreadCloseAnswer> {
-  if (!(await advertises(sessionId, send, UNLOAD_GRACEFUL)))
+  const facts = await engineFacts(sessionId, send)
+  if (facts === undefined)
     throw refuse(
       "unsupported",
-      `The engine holding thread ${sessionId} cannot close it gracefully: it runs a senpi from before graceful close.`,
+      `The engine holding thread ${sessionId} did not say whether it closes a thread gracefully.`,
       "Update omo on that device and restart its host, or close the thread with force: true (its running turn is stopped).",
       { command: "unload_session", capability: UNLOAD_GRACEFUL },
     )
+  if (!facts.capabilities.includes(UNLOAD_GRACEFUL)) throw engineTooOld(sessionId, facts)
   const requested = waitMs ?? GRACEFUL_WAIT_MS
   const legCut = legMaxWaitMs !== undefined && requested > legMaxWaitMs ? legMaxWaitMs : undefined
   const wait = waitWithinCallBudget(legCut ?? requested, GRACEFUL_ANSWER_RESERVE_MS)
@@ -231,14 +246,78 @@ function gracefulOf(data: JsonObject): ThreadCloseGraceful {
   }
 }
 
-/** Whether the session's engine advertises `capability`; anything it cannot answer counts as an older engine. */
-async function advertises(sessionId: string, send: LadderSend, capability: string): Promise<boolean> {
+/** What the engine holding a session says of itself in `get_protocol_info`: a terminal names `endpoint_kind: "tui"`. */
+type EngineFacts = {
+  readonly capabilities: readonly string[]
+  readonly terminal: boolean
+  readonly engine_version?: string
+}
+
+/** The session's engine's facts; undefined when it does not answer, which counts as an older engine. */
+async function engineFacts(sessionId: string, send: LadderSend): Promise<EngineFacts | undefined> {
   try {
     const info = await send({ type: "get_protocol_info", sessionId, observe: true })
-    return info.kind === "ok" && strings(info.data["capabilities"]).includes(capability)
+    if (info.kind !== "ok") return undefined
+    const { data } = info
+    return {
+      capabilities: strings(data["capabilities"]),
+      terminal: data["endpoint_kind"] === "tui",
+      // omo-relay-spec #314: the engine's own version when the key is present, the legacy serverVersion otherwise.
+      ...holderVersion("engineVersion" in data ? data["engineVersion"] : data["serverVersion"]),
+    }
   } catch {
-    return false
+    return undefined
   }
+}
+
+async function advertises(sessionId: string, send: LadderSend, capability: string): Promise<boolean> {
+  return (await engineFacts(sessionId, send))?.capabilities.includes(capability) === true
+}
+
+/** A terminal closes its own session only gracefully, and then exits by itself (omo#14313); force cannot change that. */
+export function terminalClosesOnlyGracefully(thread: string, command: string): ControlRefusal {
+  return refuse(
+    "unsupported",
+    `Thread ${thread} belongs to an interactive terminal, which closes only gracefully.`,
+    "Close it with graceful: true (the terminal exits once its turn ends), or use thread_interrupt (tool.thread_interrupt() in an eval cell) to stop its turn.",
+    { command, retry_with: { graceful: true } },
+  )
+}
+
+/** omo#14446: an engine from before graceful close, named with its version and the first release that closes gracefully. */
+function engineTooOld(sessionId: string, facts: EngineFacts): ControlRefusal {
+  const version = facts.engine_version
+  const runs = `runs ${version === undefined ? "a senpi of unknown version" : `senpi ${version}`}, from before graceful close (senpi ${UNLOAD_GRACEFUL_SINCE})`
+  return refuse(
+    "unsupported",
+    facts.terminal
+      ? `The terminal holding thread ${sessionId} ${runs}: no close reaches its session.`
+      : `The engine holding thread ${sessionId} ${runs}: it cannot close the thread gracefully.`,
+    facts.terminal
+      ? "Update omo on that device and restart the terminal; until then, quit it in that terminal, or stop its turn with thread_interrupt (tool.thread_interrupt() in an eval cell)."
+      : "Update omo on that device and restart its host, or close the thread with force: true (its running turn is stopped).",
+    {
+      command: "unload_session",
+      capability: UNLOAD_GRACEFUL,
+      reason: "engine_too_old",
+      ...(version === undefined ? {} : { engine_version: version }),
+      minimum_engine_version: UNLOAD_GRACEFUL_SINCE,
+    },
+  )
+}
+
+/** A record an engine does not take is refused `unsupported` by its device; when a terminal holds the session, say so. */
+async function refusedByTerminal(error: unknown, sessionId: string, send: LadderSend): Promise<unknown> {
+  if (controlRefusalOf(error)?.details?.["reason"] !== "unsupported") return error
+  return terminalRefusal(sessionId, await engineFacts(sessionId, send)) ?? error
+}
+
+/** The refusal a terminal's engine earns for a close it cannot take; undefined for any other engine. */
+function terminalRefusal(sessionId: string, facts: EngineFacts | undefined): ControlRefusal | undefined {
+  if (facts?.terminal !== true) return undefined
+  return facts.capabilities.includes(UNLOAD_GRACEFUL)
+    ? terminalClosesOnlyGracefully(sessionId, "unload_session")
+    : engineTooOld(sessionId, facts)
 }
 
 async function refusedUnload(sessionId: string, refused: JsonObject, send: LadderSend): Promise<ThreadCloseAnswer> {
@@ -268,7 +347,13 @@ async function refusedUnload(sessionId: string, refused: JsonObject, send: Ladde
       },
     )
   }
-  const close = await send({ type: "close_session", sessionId })
+  // A terminal answers a close without graceful `unsupported` too (senpi session-control-close.ts), and takes no close_session.
+  let close: RecordAnswer
+  try {
+    close = await send({ type: "close_session", sessionId })
+  } catch (error) {
+    throw await refusedByTerminal(error, sessionId, send)
+  }
   if (close.kind === "gone") return { outcome: "not_live", dropped_deliveries: [] }
   const probe = await send({ type: "get_state", sessionId })
   return { outcome: probe.kind === "gone" ? "closed" : "held_elsewhere", dropped_deliveries: [] }
