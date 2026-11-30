@@ -80,6 +80,8 @@ function linuxRunner(file: string, github: Record<string, unknown>): unknown {
 function scheduledRunners(file: string, github: Record<string, unknown>, fullMatrix: string): string[] {
   // As script/ci-fast-path.mjs classifies it: a dev push leaves the Linux legs to dev-postmerge/linux (#15542).
   const linuxLegs = String(!(github["event_name"] === "push" && github["ref"] === "refs/heads/dev"))
+  // A pull request runs the light Linux checks only (#15898).
+  const linuxHeavy = String(linuxLegs === "true" && github["event_name"] !== "pull_request")
   const needs = new Proxy(
     {
       "ci-mode": {
@@ -87,7 +89,7 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
           full_matrix: fullMatrix,
           run_heavy: "true",
           linux_legs: linuxLegs,
-          linux_heavy: linuxLegs,
+          linux_heavy: linuxHeavy,
           linux_runner: linuxRunner(file, github),
           only_job: "",
         },
@@ -288,8 +290,9 @@ describe("#given the label-triggered full-matrix run", () => {
   })
 })
 
-// This repository is public: its Actions jobs run on GitHub-hosted runners only, never on self-hosted or InstaBox
-// runners, whatever the event or the head repository (#15898). Security and cost contract.
+// This repository is public: its Actions jobs run on GitHub-hosted runners, and a pull request runs only the light
+// Linux checks (the whole suite runs in the lane before merge and after every landed dev head). Only the publish
+// workflows may use InstaBox, for a rare release run stuck in the hosted queue (#15898). Security and cost contract.
 describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
   const testLinux = (github: Record<string, unknown>) =>
     scheduledRunners("ci.yml", github, "false").filter((runner) => runner.startsWith("test-linux:"))
@@ -302,8 +305,13 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
 
   test.each([
     ["a pull request from a branch of this repository", pullRequest(["bug"])],
-    ["a master push", { ...push, ref: "refs/heads/master" }],
     ["a fork pull request", pullRequest(["bug"], "someone/oh-my-openagent")],
+  ])("#then %s schedules none of them", (_name, github) => {
+    expect(testLinux(github)).toEqual([])
+  })
+
+  test.each([
+    ["a master push", { ...push, ref: "refs/heads/master" }],
     ["a merge group", mergeGroup],
   ])("#then %s runs them on GitHub-hosted runners", (_name, github) => {
     expect(new Set(testLinux(github))).toEqual(new Set(["test-linux: ubuntu-26.04"]))
@@ -313,10 +321,34 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
     expect(testLinux(push)).toEqual([])
   })
 
-  test("#then no workflow asks for a self-hosted or InstaBox runner", () => {
+  // Free GitHub-hosted runners only: no self-hosted or InstaBox runner outside the publish workflows, and no paid
+  // third-party runner anywhere.
+  const PUBLISH_WORKFLOWS = new Set(["publish.yml", "publish-platform.yml"])
+  const runsOnLines = (file: string) =>
+    readFileSync(new URL(file, workflowsDir), "utf8")
+      .split("\n")
+      .filter((line) => /^\s*runs-on:/.test(line))
+
+  test("#then only the publish workflows may ask for a self-hosted or InstaBox runner", () => {
     const offenders = readdirSync(workflowsDir)
-      .filter((file) => /\.ya?ml$/.test(file))
-      .filter((file) => /runs-on:[^\n]*(self-hosted|instabox)/.test(readFileSync(new URL(file, workflowsDir), "utf8")))
+      .filter((file) => /\.ya?ml$/.test(file) && !PUBLISH_WORKFLOWS.has(file))
+      .filter((file) => runsOnLines(file).some((line) => /self-hosted|instabox/.test(line)))
     expect(offenders).toEqual([])
   })
+
+  test("#then no workflow asks for a paid third-party runner", () => {
+    const offenders = readdirSync(workflowsDir)
+      .filter((file) => /\.ya?ml$/.test(file))
+      .filter((file) =>
+        runsOnLines(file).some((line) => /blacksmith|ubicloud|depot-|namespace-profile|warp-|runs-on=/.test(line)),
+      )
+    expect(offenders).toEqual([])
+  })
+
+  test.each([...PUBLISH_WORKFLOWS])(
+    "#then %s never runs for a pull request, so fork code cannot reach InstaBox",
+    (file) => {
+      expect(pullRequestWorkflows()).not.toContain(file)
+    },
+  )
 })

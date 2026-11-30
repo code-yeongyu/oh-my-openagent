@@ -94,8 +94,8 @@ jobs:
       label_refused: ${{ steps.classify.outputs.label_refused }}
       only_job: ${{ steps.classify.outputs.only_job }}
       shard_timings_key: ${{ steps.shard-timings.outputs.cache-matched-key }}
-      # Runner of the heavy Linux jobs: GitHub-hosted for every event. This repository is public, and its Actions jobs
-      # never run on self-hosted or InstaBox runners (#15898).
+      # Runner of the heavy Linux jobs: GitHub-hosted for every event. This repository is public; only its publish
+      # workflows may use InstaBox runners (#15898).
       linux_runner: ${{ '"ubuntu-26.04"' }}
     steps:
       - uses: actions/checkout@v7
