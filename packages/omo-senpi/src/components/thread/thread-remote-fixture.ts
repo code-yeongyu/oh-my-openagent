@@ -12,6 +12,8 @@ import {
   type SessionRow,
   type ThreadHandle,
 } from "../remote"
+
+type SignInReasonOf = NonNullable<NonNullable<ServiceStatus["detail"]>["sign_in_reason"]>
 import type { ThreadToolName, ThreadToolResult } from "./contracts"
 import type { RuntimePhase } from "./gateway/adapter"
 import type { SameDeviceWake } from "./gateway/same-device-wake"
@@ -108,6 +110,8 @@ const unsupported = (member: string): RemoteFailure => ({
  */
 export function fakeRemoteClient(account: {
   readonly state: () => string
+  /** omo#15863: the reason a sign_in_required service gives (`status.detail.sign_in_reason`), when it gives one. */
+  readonly signInReason?: string
   readonly here: string | null
   readonly devices: () => readonly RemoteDevice[]
   readonly fail?: RemoteFailure
@@ -142,7 +146,23 @@ export function fakeRemoteClient(account: {
         const device = account.here === null ? null : { id: account.here, name: account.here }
         return {
           kind: "ok",
-          value: { state, since_ms: 0, device, origin_configured: true, enabled: true, service_version: "test" },
+          value: {
+            state,
+            since_ms: 0,
+            ...(account.signInReason === undefined
+              ? {}
+              : {
+                  detail: {
+                    code: "sign_in_required",
+                    action: null,
+                    sign_in_reason: account.signInReason as SignInReasonOf,
+                  },
+                }),
+            device,
+            origin_configured: true,
+            enabled: true,
+            service_version: "test",
+          },
         }
       },
       setEnabled: none("service.setEnabled"),
@@ -254,6 +274,8 @@ export function createRemoteThreadFixture() {
   function account(
     options: {
       plan?: string
+      /** omo#15863: the sign-in reason this device's service gives with `plan: "sign_in_required"`. */
+      signInReason?: string
       online?: boolean
       refuse?: string
       /**
@@ -927,6 +949,7 @@ export function createRemoteThreadFixture() {
       loadProjector: async () => senpiProjector,
       client: fakeRemoteClient({
         state: () => options.plan ?? "connected",
+        ...(options.signInReason === undefined ? {} : { signInReason: options.signInReason }),
         // This device's own id comes from the same account read: unknown names no device, a failed read fails it.
         here: options.selfDevice === "unknown" ? null : "here",
         devices: () => devices,
