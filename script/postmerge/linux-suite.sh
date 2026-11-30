@@ -69,12 +69,16 @@ run_step() {
 # or when the tests it ran, summed over its bun test runs, fall below the floor named for its label. Each floor is about
 # 90% of the count a full run of that step reached on an InstaBox box at 09252700b3 (10,447 / 22,749 / 4,311 / 14,033);
 # <out-dir>/counts records every step's count, so a floor can follow the suite as it grows.
-declare -A test_floor=(
-  ["omo-opencode tests"]=9400
-  ["root quarantine + remainder"]=20400
-  ["memory-core tests"]=3800
-  ["senpi compatibility tests"]=12600
-)
+# A function, not an associative array: the runner also runs under macOS's bash 3.2 in its own test.
+test_floor() {
+  case "$1" in
+    "omo-opencode tests") echo 9400 ;;
+    "root quarantine + remainder") echo 20400 ;;
+    "memory-core tests") echo 3800 ;;
+    "senpi compatibility tests") echo 12600 ;;
+    *) echo 0 ;;
+  esac
+}
 truncated() {
   local label="$1" log="$2" ran
   ran="$(grep -aoE '^Ran [0-9]+ tests? across' "$log" | awk '{ n += $2 } END { print n + 0 }')"
@@ -83,7 +87,8 @@ truncated() {
     echo "a test file failed to load, so the run stopped early" >> "$log"
     return 1
   fi
-  local floor="${test_floor[$label]:-0}"
+  local floor
+  floor="$(test_floor "$label")"
   if [ "$ran" -lt "$floor" ]; then
     echo "ran $ran tests, below the floor of $floor for this step: the run was cut short" >> "$log"
     return 1
