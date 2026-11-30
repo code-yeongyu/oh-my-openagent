@@ -1431,7 +1431,7 @@ describe("remote == local: the same call answers the same on b as on this device
     ],
     [
       "a thread held by an interactive terminal",
-      { terminal: true },
+      { terminal: "current" },
       { terminal: true },
       { kind: "error", code: "unsupported" },
     ],
@@ -1464,6 +1464,51 @@ describe("remote == local: the same call answers the same on b as on this device
       ).toBe("b")
     },
   )
+
+  // omo#14478: a terminal thread on b refused the unload as a bare `unsupported` and the caller was told to update omo.
+  test.each([
+    ["without graceful", {}],
+    ["with force", { force: true }],
+  ])(
+    "#given a thread held by an interactive terminal on b #when thread_close runs %s #then the refusal carries the graceful retry a local terminal close carries",
+    async (_name, extra) => {
+      const a = account({ terminal: "current" })
+      const { run } = surface(a.remote)
+
+      const result = await run("thread_close", { thread: "dur-on-b", ...extra })
+
+      expect(result).toMatchObject({
+        kind: "error",
+        error: { code: "unsupported", details: { device: "b", retry_with: { graceful: true } } },
+      })
+      expect((result as { error: { next_action: string } }).error.next_action).not.toContain("Update omo")
+      expect(await run("thread_close", { thread: "dur-on-b", graceful: true })).toMatchObject({
+        kind: "ok",
+        closed: true,
+      })
+    },
+  )
+
+  // omo#14446: a terminal from before graceful close was refused a bare `unsupported`, with no version named.
+  test("#given a thread held on b by a terminal from before graceful close #when thread_close runs #then it is refused engine_too_old naming its version and the first that closes it", async () => {
+    const a = account({ terminal: "pre_graceful" })
+    const { run } = surface(a.remote)
+
+    const result = await run("thread_close", { thread: "dur-on-b" })
+
+    expect(result).toMatchObject({
+      kind: "error",
+      error: {
+        code: "unsupported",
+        details: {
+          device: "b",
+          reason: "engine_too_old",
+          engine_version: "2026.11.5-1",
+          minimum_engine_version: "2026.11.19-4",
+        },
+      },
+    })
+  })
 
   test("#given a truncated read on both #when each follows its next_cursor #then the second pages match too", async () => {
     const a = account()
