@@ -1,5 +1,5 @@
 import { appendFile, mkdir, readFile } from "node:fs/promises"
-import { homedir } from "node:os"
+import { userHomeDir } from "../../../../../utils/src/home-directory.ts"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -111,7 +111,7 @@ export function parseWorkerFlags(argv: readonly string[]): BootstrapWorkerFlags 
 export function resolvePluginDataRoot(env: Record<string, string | undefined>): string {
   const fromEnv = env["PLUGIN_DATA"]?.trim()
   if (fromEnv !== undefined && fromEnv.length > 0) return fromEnv
-  return join(homedir(), ".local", "share", "lazycodex")
+  return join(userHomeDir(), ".local", "share", "lazycodex")
 }
 
 export async function readPluginVersion(pluginRoot: string): Promise<string | undefined> {

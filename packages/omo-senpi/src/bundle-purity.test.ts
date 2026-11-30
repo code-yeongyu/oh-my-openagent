@@ -57,7 +57,7 @@ const EXPECTED_SENPI_LOADER_ALIASES = [
 
 describe("omo-senpi bundle purity", () => {
   it(
-    "#given the eval SDKs and the telemetry sidecar #when imports and build inputs are inspected #then the toolkit SDK bundles no node_modules, the bunshin-ts SDK bundles only its own packages, and the sidecar carries no posthog-node code",
+    "#given the eval SDKs and the telemetry sidecar #when imports and build inputs are inspected #then the toolkit SDK bundles no node_modules, the bunshin-ts SDK bundles only its own packages, the sidecar carries no posthog-node code, and no bundle inlines a UMD build",
     async () => {
       for (const sdk of ["agent-toolkit-sdk", "bunshin-ts"]) {
         const path = join(packageRoot, "plugin", "runtime", sdk, "sdk.js")
@@ -71,12 +71,13 @@ describe("omo-senpi bundle purity", () => {
       expect(toolkitSdkInputs.length).toBeGreaterThan(0)
       expect(toolkitSdkInputs.filter((input) => input.replaceAll("\\\\", "/").includes("node_modules/"))).toEqual([])
       // The bunshin-ts SDK is its entry files, the two vendored packages and their one npm dependency; no senpi runtime.
-      // Plus device-service-core's state-dir rule (#13597), a node-builtins-only file, so the transport pick never guesses.
+      // Plus device-service-core's state-dir rule (#13597), a node-builtins-only file, so the transport pick never guesses,
+      // and the call-time home resolver it reads the home through (#15526), node:os only.
       const bunshinTsInputs = built.bunshinTsInputs.map((input) => input.replaceAll("\\", "/"))
       expect(
         bunshinTsInputs.filter(
           (input) =>
-            !/(src\/components\/remote\/bunshin-ts\/bunshin-ts-[a-z-]+\.ts|\/vendor\/bunshin-ts(-relay)?\/index\.js|\/node_modules\/@sinclair\/typebox\/.+|(^|\/)packages\/device-service-core\/src\/state-dir\.ts)$/.test(
+            !/(src\/components\/remote\/bunshin-ts\/bunshin-ts-[a-z-]+\.ts|\/vendor\/bunshin-ts(-relay)?\/index\.js|\/node_modules\/@sinclair\/typebox\/.+|(^|\/)packages\/device-service-core\/src\/state-dir\.ts|(^|\/)packages\/utils\/src\/home-directory\.ts)$/.test(
               input,
             ),
         ),
@@ -94,6 +95,18 @@ describe("omo-senpi bundle purity", () => {
       expect(collectStaticImportSpecifiers(readFileSync(built.telemetryRecoveryOutputPath, "utf8"))).not.toContain(
         "node:zlib",
       )
+      // #15475: a UMD build resolves its sibling modules at run time (`require("./impl/format")`), which a
+      // single-file bundle does not ship, so the packaged binary died loading omo.js. Packages are taken from
+      // their ESM entry (jsonc-parser: `jsonc-parser/lib/esm/main.js`).
+      const umdInputs = Object.entries(built).flatMap(([name, inputs]) =>
+        name.endsWith("Inputs") && Array.isArray(inputs)
+          ? inputs
+              .map((input: string) => input.replaceAll("\\", "/"))
+              .filter((input: string) => /\/node_modules\/.+\/umd\//.test(input))
+              .map((input: string) => `${name}: ${input}`)
+          : [],
+      )
+      expect(umdInputs).toEqual([])
     },
     BUILD_HOOK_OUTER_BOUND_MS,
   )

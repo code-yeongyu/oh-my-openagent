@@ -8,11 +8,18 @@ import { fakeAuthenticator } from "../../memory-core/src/sync/recovery/testing/f
 import { pinnedDir } from "../../memory-core/src/sync/recovery/testing/pinned-dir.test-support"
 import {
   createWorld,
+  type Device,
   freshStateDir,
   newDevice,
   transportFor,
+  type World,
 } from "../../memory-core/src/sync/recovery/testing/world.test-support"
+import {
+  terminalPorts,
+  virtualConsoleWorld,
+} from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
 import { configureSyncCommands, type SyncCommandDependencies } from "../sync-cli"
+import type { SyncContext } from "../sync-context"
 import type { PhraseTerminal } from "../sync-phrase-tty"
 
 export const OFFLINE = {
@@ -72,7 +79,7 @@ export const typing = (entries: ReadonlyArray<string>) => {
       close: () => undefined,
     }
   }
-  return { open, written, opened: () => opened }
+  return { open, written, opened: () => opened, typed: () => next }
 }
 
 const unused = async (): Promise<never> => {
@@ -87,6 +94,8 @@ type RecoverSetup = {
   readonly pinDir?: string
   /** Runs as the account's own pinned device, a member of the chain, instead of a fresh one. */
   readonly member?: boolean
+  /** Runs again on an earlier run's account and device (with its `pinDir`), instead of a new pair. */
+  readonly again?: { readonly world: World; readonly device: Device }
 }
 
 /** The service's read gate (svc sync/store/consent.ts): a pull answers 200 only once both switches are on. */
@@ -107,42 +116,49 @@ export const consentService = (failDevice = false) => {
   }
 }
 
+/** An account (enrolled with ENROLLED unless plain) and the signed-in context of the device that recovers. */
+export const recoverWorld = async (setup: RecoverSetup = {}) => {
+  const world = setup.again?.world ?? (setup.plain === true ? await createWorld() : await enrolledAccount())
+  const fresh = setup.again?.device ?? (setup.member === true ? world.owner : await newDevice())
+  const pinDir = setup.pinDir ?? (setup.member === true ? await pinnedDir(world) : freshStateDir())
+  const context = async (): Promise<SyncContext> => {
+    if (setup.contexts !== undefined) setup.contexts.count += 1
+    return {
+      account: world.account,
+      serviceDeviceId: "svc-fresh",
+      keyring: fresh.keyring,
+      pinDir,
+      chain: {
+        ...transportFor(world, fresh),
+        listEntriesAfter: async () => null,
+        state: async () => null,
+        ...setup.chain,
+      },
+      pairing: {
+        setAccountSync: async () => undefined,
+        setDeviceSync: async () => undefined,
+        disableDeviceSync: unused,
+        listPending: unused,
+        openPending: unused,
+        readPending: unused,
+        answerPending: unused,
+        revealPending: unused,
+        ...setup.pairing,
+      },
+      authority: { signal: new AbortController().signal, admit: (dispatch) => dispatch() },
+    } as SyncContext
+  }
+  return { world, device: fresh, pinDir, context }
+}
+
 export const runRecover = async (dependencies: Partial<SyncCommandDependencies>, setup: RecoverSetup = {}) => {
-  const world = setup.plain === true ? await createWorld() : await enrolledAccount()
-  const fresh = setup.member === true ? world.owner : await newDevice()
+  const { world, device, pinDir, context } = await recoverWorld(setup)
   const out: string[] = []
   const err: string[] = []
-  const pinDir = setup.pinDir ?? (setup.member === true ? await pinnedDir(world) : freshStateDir())
   const initial = process.exitCode
   const program = new Command("omo").exitOverride()
   configureSyncCommands(program, {
-    context: async () => {
-      if (setup.contexts !== undefined) setup.contexts.count += 1
-      return {
-        account: world.account,
-        serviceDeviceId: "svc-fresh",
-        keyring: fresh.keyring,
-        pinDir,
-        chain: {
-          ...transportFor(world, fresh),
-          listEntriesAfter: async () => null,
-          state: async () => null,
-          ...setup.chain,
-        },
-        pairing: {
-          setAccountSync: async () => undefined,
-          setDeviceSync: async () => undefined,
-          disableDeviceSync: unused,
-          listPending: unused,
-          openPending: unused,
-          readPending: unused,
-          answerPending: unused,
-          revealPending: unused,
-          ...setup.pairing,
-        },
-        authority: { signal: new AbortController().signal, admit: (dispatch) => dispatch() },
-      }
-    },
+    context,
     clock: { now: () => 0, sleep: async () => undefined },
     output: (line) => void out.push(line),
     error: (line) => void err.push(line),
@@ -150,10 +166,11 @@ export const runRecover = async (dependencies: Partial<SyncCommandDependencies>,
     interactive: true,
     env: {},
     terminalAvailable: () => true,
+    terminalPorts: () => terminalPorts(virtualConsoleWorld()),
     ...dependencies,
   })
   await program.parseAsync(["sync", "recover"], { from: "user" })
   const exit = process.exitCode
   process.exitCode = initial ?? 0
-  return { world, out, err, exit, pinDir }
+  return { world, device, out, err, exit, pinDir }
 }

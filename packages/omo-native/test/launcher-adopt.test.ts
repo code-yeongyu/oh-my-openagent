@@ -56,6 +56,7 @@ writeFileSync(process.env.CAPTURE_FILE, JSON.stringify({ argv: process.argv.slic
   writeFile(
     join(packageRoot, "plugin", "runtime", "thread-sdk", "sdk.js"),
     `
+export const processAccountId = () => 501
 export function createThreadSdk() {
   const thread = { thread_id: "dur-host", title: "host lane", cwd: process.env.ADOPT_CWD, status: "live", session_path: "/sessions/dur-host.jsonl", endpoint: { kind: "rpc_host", socket: "/agent/rpc/shards/i-0123456789abcdef.sock", routing_id: "rpc-1" }, surface: "desktop", alive: true }
   return {

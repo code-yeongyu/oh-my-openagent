@@ -2,6 +2,7 @@
 // may expect a fake to observe. `remote` is the thread SDK's cross-device port and `engine` the engine's exported
 // functions (slice E1a). `peer` is the protected delivery's channel and `mcp` the MCP client core's token store (security
 // design 5.0, 5.2, 5.5); `opencodeServer` is the OpenCode edition's server and `loop` the delegated loop component.
+// `target` is the machine devices.enroll acts on: the box dialect core's exec and spawn (enroll/target.ts).
 // P1b's fakes implement exactly these operations; a scenario naming another one fails.
 export const PORT_OPERATIONS = {
   host: [
@@ -65,6 +66,7 @@ export const PORT_OPERATIONS = {
     "sessions.answer",
   ],
   deviceService: [
+    "devices.list",
     "service.info",
     "service.status",
     "service.setEnabled",
@@ -128,6 +130,7 @@ export const PORT_OPERATIONS = {
   ],
   mcp: ["oauth.login", "oauth.logout", "oauth.status"],
   opencodeServer: ["open_session", "prompt", "wait_complete"],
+  target: ["exec", "spawn"],
   loop: [
     "forSession",
     "addGoal",
@@ -216,6 +219,7 @@ export const PORT_EFFECTS: { readonly [P in Port]: readonly (typeof PORT_OPERATI
   ],
   mcp: ["oauth.login", "oauth.logout"],
   opencodeServer: ["open_session", "prompt"],
+  target: ["exec", "spawn"],
   loop: [
     "forSession",
     "addGoal",

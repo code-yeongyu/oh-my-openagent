@@ -1,7 +1,14 @@
 import ts from "@typescript/typescript6"
+import { BY_NAME_ID, runtimeGlobalWholeValues, WHOLE_VALUE_ID } from "./no-raw-tls-client-whole-value"
 import { createBindingScopes, flowTargets } from "./no-raw-tls-client-scope"
 
-export type AllowlistEntry = { file: string; call: string; count: number; reason: string }
+export type AllowlistEntry = {
+  file: string
+  call: string
+  count: number
+  reason: string
+  bundles?: readonly string[]
+}
 export type ScanItem = { path: string; content: string }
 export type ScanVerdict = { offenders: string[]; stale: string[] }
 export type RawTlsHit = { line: number; id: string; text: string }
@@ -360,5 +367,12 @@ export function findRawTlsClients(content: string, file = "source.ts"): RawTlsHi
     )
       add(node, "checkServerIdentity")
   }
+  const runtimeUses = runtimeGlobalWholeValues(
+    list,
+    (e) => kind(e)?.module === "Bun" && !kind(e)?.member,
+    (e) => kind(e)?.module === "globalThis",
+  )
+  for (const node of runtimeUses.byName) add(node, BY_NAME_ID)
+  for (const node of runtimeUses.wholeValues) add(node, WHOLE_VALUE_ID)
   return hits.sort((a, b) => a.line - b.line || a.id.localeCompare(b.id))
 }

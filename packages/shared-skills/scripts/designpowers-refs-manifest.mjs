@@ -1,4 +1,4 @@
-export const designpowersUpstreamName = "designpowers"
+const designpowersUpstreamName = "designpowers"
 
 export const includedDesignpowersSkills = [
   "accessible-content",
@@ -30,19 +30,7 @@ export const includedDesignpowersSkills = [
   "writing-design-plans",
 ]
 
-export const excludedDesignpowersSkills = [
-  "figma-bridge",
-  "design-express",
-  "design-library",
-  "using-designpowers",
-  "design-discovery",
-  "design-memory",
-  "design-state",
-  "design-strategy",
-  "design-taste",
-]
-
-export const designpowersAgentFiles = [
+const designpowersAgentFiles = [
   "accessibility-reviewer.md",
   "content-writer.md",
   "design-builder.md",

@@ -4,9 +4,8 @@
 record a relay verdict or a pair test in script/rpc-relay-parity.rows.json, then run `bun script/rpc-relay-parity.ts`. -->
 
 One row per inbound RPC record type the engine classifies: `RPC_METHOD_CLASS` in `@code-yeongyu/senpi`
-2026.11.28-2 (`dist/modes/rpc/method-classes.js`, read through `describeRpcMethodClasses()`; imported by
-file because the package does not export it, so an engine that moves the file fails the test here), table version
-1, digest `055a33b1d791ce6d0edc996161b19c8298e257d90878f4347bcad7ba8d919f73`. A method the engine adds, removes or reclassifies changes this
+2026.11.29-4 (`@code-yeongyu/senpi/rpc-protocol`, read through `describeRpcMethodClasses()`), table version
+1, digest `4075fa718eb3fc2c6a0b2336786361a810730aacbc27691a2adc35066ab9420d`. A method the engine adds, removes or reclassifies changes this
 table, and `script/rpc-relay-parity.test.ts` fails until it is regenerated (#13478).
 
 - **Engine class**: the engine's own class for the record (`dynamic` when the class depends on the record's fields).
@@ -16,7 +15,7 @@ table, and `script/rpc-relay-parity.test.ts` fails until it is regenerated (#134
   otherwise `not verified`.
 - **Pair test**: the test that proves the local and relay answers agree, or `none`.
 
-138 methods: 1 with a pair test, 15 excluded, 122 with neither.
+139 methods: 1 with a pair test, 15 excluded, 123 with neither.
 
 | Method | Engine class | Local | Through the relay | Pair test |
 | --- | --- | --- | --- | --- |
@@ -92,6 +91,7 @@ table, and `script/rpc-relay-parity.test.ts` fails until it is regenerated (#134
 | `fork` | thread | served (not measured) | unsafe-to-probe, harmless form: same: session Invalid entry ID for forking both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `clone` | thread | served (not measured) | same: session ok both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `close_session` | thread | served (not measured) | unsafe-to-probe, harmless form: differs: session unknown_session locally, engine_refused malformed through the relay; endpoint unknown_session locally, refused unsupported through the relay (#13880; measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
+| `retire_session` | thread | served (not measured) | not verified | none |
 | `unload_session` | thread | served (not measured) | unsafe-to-probe, harmless form: differs: session ok (outcome refused: unknown_session) locally, engine_refused malformed through the relay; endpoint ok (outcome refused: unknown_session) locally, refused unsupported through the relay (#13880; measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `set_session_context` | thread | served (not measured) | differs: session ok locally, session_not_attached through the relay; endpoint missing_session_id both (#13881; measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `set_telemetry_consent` | thread | served (not measured) | not verified | none |

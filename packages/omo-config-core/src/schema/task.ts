@@ -101,11 +101,12 @@ export const OmoTaskSettingsSchema = z
     host_engine_policy: z.enum(["upgrade", "fallback"]).default("upgrade"),
     // Idle lifetime handed to a daemon this client starts; omitted keeps the launch spec's tunable.
     host_idle_exit_ms: z.number().int().positive().optional(),
-    // When this session's own task host boots ahead of its first child: "first-turn" (default) overlaps the
-    // boot with the first model call, "session-start" also warms sessions that never prompt, "off" waits for
-    // the first process child. Child sessions and `default_execution_mode: "in-process"` never warm.
-    // Under "first-turn", sessions in a Desktop thread host warm on the first delegation intent instead.
-    host_shard_prewarm: z.enum(["off", "first-turn", "session-start"]).default("first-turn"),
+    // When this session's own task host boots ahead of its first child: "intent" (default) boots it when the
+    // model starts streaming the session's first `task` or `task_send` call, so a session that never delegates
+    // starts none; "first-turn" boots it on the first prompt, "session-start" also for sessions that never
+    // prompt, "off" waits for the first process child. Child sessions and `default_execution_mode: "in-process"`
+    // never warm. Under "first-turn", sessions in a Desktop thread host still wait for the delegation intent.
+    host_shard_prewarm: z.enum(["off", "intent", "first-turn", "session-start"]).default("intent"),
     default_concurrency: z.number().int().nonnegative().default(5),
     global_concurrency: z.number().int().nonnegative().default(8),
     provider_concurrency: z.record(z.string(), z.number().int().nonnegative()).optional(),
@@ -170,7 +171,7 @@ export const OmoTaskSettingsLayerSchema = z
     process_runner: z.enum(["host", "child-process"]).optional(),
     host_engine_policy: z.enum(["upgrade", "fallback"]).optional(),
     host_idle_exit_ms: z.number().int().positive().optional(),
-    host_shard_prewarm: z.enum(["off", "first-turn", "session-start"]).optional(),
+    host_shard_prewarm: z.enum(["off", "intent", "first-turn", "session-start"]).optional(),
     default_concurrency: z.number().int().nonnegative().optional(),
     global_concurrency: z.number().int().nonnegative().optional(),
     provider_concurrency: z.record(z.string(), z.number().int().nonnegative()).optional(),

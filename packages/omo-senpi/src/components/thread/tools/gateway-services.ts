@@ -2,6 +2,7 @@ import { toGatewayAddressEntries, type AddressEntry } from "../address-book"
 import type { GatewayEndpointPort, GatewayEndpointRef } from "../gateway/adapter"
 import { createGatewayEngine, resolveFromEntries, type GatewayEngine, type GatewayResolve } from "../gateway/engine"
 import { createLocalTransport } from "../gateway/local-transport"
+import { retirementOf } from "../retired"
 import { createDeliveryPipeline, type DeliveryPipeline } from "../gateway/pipeline"
 import { createRelayTransport } from "../remote/lazy-ops"
 import type { GatewayStore } from "../gateway/store"
@@ -10,6 +11,7 @@ import { resolveProvenance } from "../gateway/provenance-resolver"
 import { addressBook, sendAddressBook } from "./internals"
 import type { ThreadHostView, ThreadToolSurfaceOptions } from "./ports"
 import { sendView } from "./send-view"
+import { refuseUnanswered } from "./unknown-send"
 import { stampThisDevice } from "../remote/this-device"
 
 /** A host without the gateway port reaches no endpoint: every gateway send lands `queued_offline`. */
@@ -70,12 +72,16 @@ export function createGatewayServices(
   // The SDK and tools send through a fresh `list_sessions` on only the target's socket (#9222's
   // single-lookup rule); the extension path shares the plain live-and-disk resolver (no store).
   const resolve: GatewayResolve = async (address, request) => {
-    const current = await sendView(options, address, view)
+    const { view: current, owner } = await sendView(options, address, view)
     const book = sendAddressBook(options, current, address, request.all_scope)
-    return await resolveFromEntries(
-      () => toGatewayAddressEntries(withOwnerRefusal(book, current, address)),
-      options.callerWorkspaceRoot,
-    )(address, request)
+    return refuseUnanswered(
+      book,
+      await resolveFromEntries(
+        () => toGatewayAddressEntries(withOwnerRefusal(book, current, address)),
+        options.callerWorkspaceRoot,
+      )(address, request),
+      owner,
+    )
   }
   const store = options.store
   const now = options.now ?? store.now
@@ -109,6 +115,10 @@ export function createGatewayServices(
             senderProvenance,
             ...(options.callerCause === undefined ? {} : { callerCause: options.callerCause }),
             ...(options.callerChainHop === undefined ? {} : { callerChainHop: options.callerChainHop }),
+            retired: (durableId) => {
+              const sessions = options.sessionsDirectory?.()
+              return sessions === undefined ? undefined : retirementOf(sessions, durableId)
+            },
           }),
         }),
   })

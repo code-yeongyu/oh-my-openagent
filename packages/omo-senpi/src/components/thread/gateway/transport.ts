@@ -43,6 +43,8 @@ export type OutboundDelivery = {
   readonly inbound_hop?: number
   /** thread_create's first prompt to the thread it made: both transports deliver it with the creator's authority (#14045). */
   readonly authority?: DeliveryAuthority
+  /** A sub-session notice (#15221 row 25): the outside send's delivery id, which both transports write into the header. */
+  readonly notice?: string
 }
 
 /** A delivery to another device has no gateway row on this device, so it names the device it reached instead of a row sequence. */
