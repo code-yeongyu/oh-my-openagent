@@ -164,8 +164,11 @@ const RERUN_ON_REPEAT: ReadonlySet<string> = new Set(["thread_list", "thread_rea
 
 /** Whether a repeat of `operation` whose receipt holds `record` runs the call again instead of replaying it. */
 export function rerunsOnRepeat(operation: string, record: unknown): boolean {
-  const refused = typeof record === "object" && record !== null && Reflect.get(record, "kind") === "error"
-  return RERUN_ON_REPEAT.has(operation) && !refused
+  if (!RERUN_ON_REPEAT.has(operation)) return false
+  const error = typeof record === "object" && record !== null && Reflect.get(record, "kind") === "error" ? Reflect.get(record, "error") : undefined
+  // A structured record never holds a sentence; a receipt written before it (its refusal stored whole) re-runs as before.
+  const structured = typeof error === "object" && error !== null && !("message" in error)
+  return !structured
 }
 
 /** The record a receipt stores for `result`, given the call's own input. */
