@@ -205,7 +205,9 @@ describe("omo-senpi bundle size budget", () => {
 
 // The agent-facing thread SDK runtime (runtime/thread-sdk/sdk.js) bundles the thread core and the root contract, so it
 // grows with every thread or contract change; omo train 2026-11-29 train 15 set its ceiling at the measured 439,870 B
-// (linux/amd64, node 24.22 + bun 1.4.4; LEAD ruling) so it can no longer grow unseen. A trip here means a per-input
+// (linux/amd64, node 24.22 + bun 1.4.4; LEAD ruling) so it can no longer grow unseen. Train 17 (2026-11-30) re-measured
+// 463,056 B: #15166 +12,490, #15280 +5,098, #15631 +2,587, #15691 +1,722, #15298 +815, #15717 +241, #15660 +175,
+// #15698 +44, #14984 +14 (each LEAD-ruled). A trip here means a per-input
 // table and a ruling, never a raise to the failing value.
 const builtThreadSdkPath = join(packageRoot, "plugin", "runtime", "thread-sdk", "sdk.js")
 
