@@ -170,7 +170,7 @@ describe.skipIf(NON_POSIX_HOST)("Bun owns its global bin links", () => {
 describe("Bun entrypoint preparation boundaries", () => {
   for (const [context, expected] of [
     [{ platform: "win32" }, "skipped-platform"],
-    [{ scriptPath: "/usr/local/lib/node_modules/omo-ai/bin/omo.js" }, "skipped-install"],
+    [{ scriptPath: "/home/dev/src/omo/packages/omo-native/bin/omo.js" }, "skipped-install"],
     [{ exists: () => false }, "skipped-no-bun"],
   ] as const) {
     test(`#given ${expected} #then files remain untouched`, () => {
@@ -183,4 +183,17 @@ describe("Bun entrypoint preparation boundaries", () => {
       expect(fs.linked).toHaveLength(0)
     })
   }
+
+  // #15865: an npm install's bin is the same shipped file; outside the bun tree only that file changes.
+  test("#given an npm global install #then only its entrypoint is prepared, with or without bun", () => {
+    const npmScript = "/usr/local/lib/node_modules/omo-ai/bin/omo.js"
+    const { options } = baseInput(npmScript, { exists: () => false })
+    const fs = recorder({ [npmScript]: "#!/usr/bin/env node\nexport {}\n" })
+    const result = ensureBunBinShim({ ...options, ...fs })
+    expect(result.action).toBe("prepared-entry")
+    expect(fs.renamed).toEqual([{ from: `${npmScript}.4242.tmp`, to: npmScript }])
+    expect(fs.readFile(npmScript).startsWith("#!/bin/sh\n")).toBe(true)
+    expect(fs.readFile(npmScript).endsWith("\nexport {}\n")).toBe(true)
+    expect(fs.linked).toHaveLength(0)
+  })
 })

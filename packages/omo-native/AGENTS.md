@@ -32,10 +32,13 @@ omo-senpi plugin payload produced by `bun run build:omo-native` (gitignored, nev
     `OMO_SIGNAL_GRACE_MS` (default 10s), then re-raises an ignored signal. It waits for `SIGINT`
     without forwarding it twice. Never use `spawnSync` for these long-lived handoffs.
   - `bun-bin-shim.js` — `ensureBunBinShim`: prepares a shell/JS prelude in the package-owned
-    entrypoint for direct Bun startup (POSIX Bun-global installs only, fail-open). Launch and
-    trusted postinstall prepare it, preserving Bun-only startup (#9293). Both global bin paths
+    entrypoint so `omo` starts without node on PATH (every POSIX install, fail-open): bun-first on
+    Bun-global installs, node-first elsewhere, one-line error and exit 127 with no runtime. Launch
+    and trusted postinstall prepare it (#9293, #15865); bun and npm block that postinstall by
+    default, so `omo update` runs `bun add -g --trust`. Both global bin paths
     remain Bun-owned symlinks; only marked legacy wrappers for this install are restored to links
-    (#11019). Windows/npm keep the shipped Node shebang. A first manual upgrade from an older
+    (#11019). Windows keeps the shipped Node shebang: its npm and bun shims are generated from it,
+    so the shipped file and the package.json bin stay `#!/usr/bin/env node`. A first manual upgrade from an older
     shim can fail before the new code runs; one new-version launch migrates it for the next update.
   - `diagnostics.js` — the SDK `diagnostics` namespace's one body (`run`, `models`,
     `fixReflectionLock`, `reapStaleEngines`), `// @ts-check` against `diagnostics-contract.d.ts`;

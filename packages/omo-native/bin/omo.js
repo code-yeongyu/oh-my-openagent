@@ -22,9 +22,9 @@ async function main() {
   // too old stops with an upgrade message, any other old bun leaves the launch on node (#9563).
   // Only an explicit OMO_RUNTIME=node, or a machine without a usable bun, stays on node.
   const scriptPath = fileURLToPath(import.meta.url)
-  // Prepare this package-owned entrypoint for a direct Bun boot on POSIX Bun-global installs.
-  // Keep Bun's bin symlinks, restoring only our legacy marked wrappers before commands run.
-  // Windows/npm retain the shipped Node shebang and package.json bin mapping.
+  // Prepare this package-owned entrypoint so POSIX installs start without node on PATH: bun-first
+  // on Bun-global installs, node-first elsewhere (#15865). Keep Bun's bin symlinks, restoring only
+  // our legacy marked wrappers before commands run. Windows retains the shipped Node shebang.
   ensureBunBinShim({ scriptPath })
   const reexeced = await maybeReexecUnderBun({ scriptPath })
   if (!reexeced) {
