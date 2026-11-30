@@ -5,7 +5,14 @@ import { spawnSync } from "node:child_process"
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { CI_YML_PATH, ciJobs, VALIDATIONS, type Validation, YQ_TO_JSON } from "./fixtures/publish-ci-validation"
+import {
+  ACCEPTED_VALIDATIONS,
+  CI_YML_PATH,
+  ciJobs,
+  VALIDATIONS,
+  type Validation,
+  YQ_TO_JSON,
+} from "./fixtures/publish-ci-validation"
 import { createGitOrigin, type GitOrigin, runReleaseBash } from "./fixtures/publish-gate-reuse-origin"
 
 /**
@@ -287,7 +294,7 @@ describe("#given a pinned release", () => {
     "the parent requires closed-world validation evidence (%s) even if the pin push is green",
     (validation) => {
       const result = dispatch({ pin: fixture.sha.B, prepared: "", pinValidation: validation })
-      expect(result.status === 0, result.output).toBe(validation === "passed" || validation === "allowed-skip")
+      expect(result.status === 0, result.output).toBe(ACCEPTED_VALIDATIONS.has(validation))
       if (result.status !== 0 && validation !== "empty-response")
         expect(result.output).toContain("update the release proof contract")
       expect(result.ghCalls).toContain("/actions/runs/41/attempts/2/jobs?")

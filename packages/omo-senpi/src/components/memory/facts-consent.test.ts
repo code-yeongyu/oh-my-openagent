@@ -30,7 +30,11 @@ const imageOnly: RawMessage = {
 
 const prompts: string[] = []
 
-async function recordedReceipt(after: readonly RawMessage[], quote: string): Promise<unknown> {
+async function recordedReceipt(
+  after: readonly RawMessage[],
+  quote: string,
+  options: { readonly now?: () => Date } = {},
+): Promise<unknown> {
   const { root, identity, queue } = await fixture()
   const conversation = "conv-consent"
   const journal = createMemoryJournalWiring({ identityPaths: identity.paths })
@@ -38,6 +42,7 @@ async function recordedReceipt(after: readonly RawMessage[], quote: string): Pro
     identity: identity.id,
     identityPaths: identity.paths,
     factsEnabled: () => true,
+    ...(options.now === undefined ? {} : { now: options.now }),
   })
   const branch: unknown[] = []
   const settle = async (messages: readonly RawMessage[]): Promise<void> => {
@@ -51,10 +56,14 @@ async function recordedReceipt(after: readonly RawMessage[], quote: string): Pro
   await settle([...after, text("assistant", "Done.")])
   const pending = (await queue.listPending()).filter((entry: FactsQueueEntry) => entry.conversationId === conversation)
   expect(pending).toHaveLength(2)
-  const replyEntry = pending[1]
+  // The reply entry is identified by carrying the lead (the proposal its first message answered):
+  // listPending's order is filename-lexicographic, and its same-millisecond tiebreak (the end
+  // message id hash) can put the reply entry before the proposal entry, so an index cannot
+  // identify it (#15707).
+  const replyEntries = pending.filter((entry: FactsQueueEntry) => entry.lead !== undefined)
+  expect(replyEntries).toHaveLength(1)
+  const replyEntry = replyEntries[0]
   if (replyEntry === undefined) throw new Error("no reply entry")
-
-  expect(replyEntry.lead).toBeDefined()
   return launchAndRead(
     {
       version: 1,
@@ -150,6 +159,21 @@ describe("facts consent end to end", () => {
     expect(prompts.length).toBeGreaterThan(0)
     expect(prompts.join("\n")).not.toContain('"lead"')
   }, 30_000)
+
+  test("#given both settles enqueued in one clock tick #when the reply entry's queue file sorts first #then the receipt still comes from the reply entry", async () => {
+    // A frozen enqueue clock makes both queue files share a timestamp, so the filename order is
+    // decided by the end message id hash: the reply entry (e4) hashes below the proposal entry
+    // (e2) and lands in listPending()[0] - the flipped order that used to select the wrong entry.
+    expect(
+      await recordedReceipt([text("user", "yes delete it")], "yes delete it", {
+        now: () => new Date("2026-10-19T00:00:00.000Z"),
+      }),
+    ).toEqual({
+      source: "user",
+      userQuote: "yes delete it",
+      approves: proposalId(PROPOSAL),
+    })
+  })
 
   test("#given a plain-text payload (onboarding session digests) #when the facts child records a user claim #then it is stored as an agent suggestion", async () => {
     const fx = await fixture()

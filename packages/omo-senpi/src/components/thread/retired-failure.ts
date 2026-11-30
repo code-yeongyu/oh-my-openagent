@@ -38,3 +38,14 @@ export function retiredFailure(
     ),
   }
 }
+
+/**
+ * A retirement as senpi records it (`{ retiredAt, reason }`, senpi#7581): its `find_session.found.retirement` and the
+ * marker its store keeps. Anything else is no retirement.
+ */
+export function engineRetirementOf(value: unknown): Retirement | undefined {
+  if (typeof value !== "object" || value === null) return undefined
+  const retiredAt = Reflect.get(value, "retiredAt")
+  const at = typeof retiredAt === "string" ? Date.parse(retiredAt) : Number.NaN
+  return Number.isFinite(at) ? { retired_at: at } : undefined
+}

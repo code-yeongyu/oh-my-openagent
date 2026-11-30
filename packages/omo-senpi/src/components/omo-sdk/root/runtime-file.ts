@@ -1,4 +1,5 @@
 import type * as ThreadsRuntimeEntry from "../../thread/sdk-core/runtime-entry"
+import type * as ConfigRuntimeEntry from "../config/runtime-entry"
 import type * as EnrollRuntimeEntry from "../enroll/runtime-entry"
 import type { OmoFailure } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
@@ -15,9 +16,22 @@ export type RuntimeFileExports = {
     typeof ThreadsRuntimeEntry,
     "RUNTIME_STAMP" | "createThreadCore" | "fail" | "threadToolParamSchemas"
   >
+  readonly config: Pick<
+    typeof ConfigRuntimeEntry,
+    | "RUNTIME_STAMP"
+    | "configStatus"
+    | "explainConfig"
+    | "checkPolicy"
+    | "readModelSwaps"
+    | "sessionFileFor"
+    | "installedEngineVersion"
+    | "editConfig"
+    | "revertConfig"
+    | "nodeConfigFiles"
+  >
   readonly enroll: Pick<
     typeof EnrollRuntimeEntry,
-    "RUNTIME_STAMP" | "enrollDevice" | "defaultEnrollPorts" | "sshTarget"
+    "RUNTIME_STAMP" | "enrollDevice" | "defaultEnrollPorts" | "sshTarget" | "devicesRevoke"
   >
 }
 

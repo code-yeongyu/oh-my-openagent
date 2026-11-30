@@ -23,11 +23,14 @@ const HONOURED = new Set<string>([
   "threads.wait",
   "threads.follow",
   "threads.sendAndFollow",
+  "threads.resume",
   "threads.aliases.resolve",
   "threads.aliases.set",
   "threads.aliases.clear",
   "devices.enroll",
   "devices.resolve",
+  // Up to the DELETE: a revoke already sent is waited for (omo-sdk/devices/revoke.ts).
+  "devices.revoke",
   "deviceService.status",
   "deviceService.info",
   "deviceService.enable",
@@ -42,6 +45,9 @@ const HONOURED = new Set<string>([
   "sync.ownership.list",
   "sync.ownership.setAside",
   "sync.ownership.use",
+  "sync.recover",
+  "sync.enable",
+  "sync.retirePin",
 ])
 
 export type Cancellation = "honoured" | "gap"

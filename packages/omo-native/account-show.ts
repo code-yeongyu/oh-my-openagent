@@ -1,5 +1,6 @@
 import { userHomeDir } from "../utils/src/home-directory"
 import type { AccountShowResult } from "../device-service-core/src/account-state.ts"
+import type { BackgroundSetup } from "../device-service-core/src/background-setup.ts"
 import { resolveMemoryRoot } from "../memory-core/src/identity/layout"
 import { loadTrustAnchor } from "../memory-core/src/sync/crypto/trust-pin.ts"
 import { syncPinDir } from "../memory-core/src/sync/pin-dir"
@@ -11,11 +12,11 @@ import {
   KeychainLockedError,
   SESSION_READ_WAIT,
   SecretServiceUnavailableError,
-} from "../omo-opencode/src/cli/service-auth/keystore"
-import { type Credentials, SignInError, serviceOrigin } from "../omo-opencode/src/cli/service-auth/protocol"
-import { readRecoveryClock, type RecoveryClock } from "../omo-opencode/src/cli/service-auth/recovery-clock"
-import { eligibleAttempt } from "../omo-opencode/src/cli/service-auth/refresh-attempt"
-import { readSignedOutMarker, signedOutMarkerPath } from "../omo-opencode/src/cli/service-auth/signed-out-marker"
+} from "../account-core/src/keystore"
+import { type Credentials, SignInError, serviceOrigin } from "../account-core/src/protocol"
+import { readRecoveryClock, type RecoveryClock } from "../account-core/src/recovery-clock"
+import { eligibleAttempt } from "../account-core/src/refresh-attempt"
+import { readSignedOutMarker, signedOutMarkerPath } from "../account-core/src/signed-out-marker"
 
 // `omo account show`, apart from the verbs that sign in, refresh or hand keys over: it reads the stored credential, the
 // signed-out marker and the sync pin, and nothing here reaches the account service (omo#13440).
@@ -40,6 +41,8 @@ export interface AccountShowDependencies {
   readonly store: CredentialStore
   readonly home?: string
   readonly pinDir: () => string
+  /** The device-service setup `omo login` left to the background (omo#15672); absent, none is reported. */
+  readonly deviceServiceSetup?: () => BackgroundSetup | undefined
   /** Defaults to the OS recovery clock. An uncertain fence is expired when this clock cannot prove the attempt. */
   readonly recoveryClock?: RecoveryClock
   readonly output: (line: string) => void
@@ -92,6 +95,7 @@ export async function showAccount(dependencies: AccountShowDependencies, flags: 
   const marker = current === null ? await accountSignedOutMarker(dependencies) : null
   // Where the shared sign-in lives, or would be kept (#7185b): the OS store, or Linux's private state file.
   const storage = dependencies.store.storage === undefined ? {} : { storage: dependencies.store.storage() }
+  const setup = current === null ? undefined : dependencies.deviceServiceSetup?.()
   return reply(
     dependencies,
     current === null
@@ -106,6 +110,7 @@ export async function showAccount(dependencies: AccountShowDependencies, flags: 
           ),
           ...sync,
           ...storage,
+          ...(setup === undefined ? {} : { deviceServiceSetup: setup }),
         },
   )
 }
