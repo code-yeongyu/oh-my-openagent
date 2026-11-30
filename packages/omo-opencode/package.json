@@ -13,6 +13,10 @@
       "types": "./src/cli/service-auth/index.ts",
       "import": "./src/cli/service-auth/index.ts"
     },
+    "./service-auth/live-device": {
+      "types": "./src/cli/service-auth/live-device.ts",
+      "import": "./src/cli/service-auth/live-device.ts"
+    },
     "./account-home": {
       "types": "./src/cli/service-auth/account-home.ts",
       "import": "./src/cli/service-auth/account-home.ts"
