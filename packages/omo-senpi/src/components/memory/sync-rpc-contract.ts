@@ -78,6 +78,11 @@ export type SyncUnavailableCode =
   | "release_failed"
   | "handler_failed"
   | "retired"
+  /** The desktop memory-sync selection is unavailable for this reason (#14472). */
+  | "private_channel_unavailable"
+  | "port_absent"
+  | "selection_failed"
+  | "host_bootstrap_absent"
 
 export type SyncRpcProblem =
   | { readonly kind: "refused"; readonly reason: string; readonly code?: SyncServiceCode }
@@ -149,8 +154,12 @@ export interface ApprovalProgress {
   readonly pendingId: PendingId
   readonly expiresAt: number
   readonly code: PairingCode | null
-  readonly outcome: ApproveOutcome | null
+  readonly outcome: SyncApproveOutcome | null
 }
+
+/** An approval's end as a client sees it: a refusal is the same typed problem every verb answers, never the service's words. */
+export type SyncApproveOutcome =
+  Exclude<ApproveOutcome, { readonly kind: "refused" }> | Extract<SyncRpcProblem, { readonly kind: "refused" }>
 
 export type SyncApproveResponse = ApprovalProgress | SyncRpcProblem
 

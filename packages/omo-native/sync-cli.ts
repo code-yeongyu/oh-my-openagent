@@ -12,7 +12,7 @@ import {
 } from "./sync-phrase-tty"
 import type { Command } from "commander"
 
-import { SignInError } from "../omo-opencode/src/cli/service-auth/protocol"
+import { SignInError } from "../account-core/src/protocol"
 import { type SyncContext, signedInSyncContext } from "./sync-context"
 import { approve, spacedCode } from "./sync-approve-cli"
 import {
@@ -33,6 +33,7 @@ import type { TerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal
 import { heldForShippedVerb } from "./terminal-hold"
 import {
   createSyncCore,
+  deviceRetiring,
   deviceOwnership,
   type OwnershipPort,
   type SyncCorePorts,
@@ -213,6 +214,7 @@ const syncCore = (dependencies: SyncCommandDependencies) => {
     engineStatus: dependencies.engineStatus ?? (() => readEngineSyncStatus(dependencies.env)),
     ownership: dependencies.ownership ?? deviceOwnership(resolveMemoryRoot({ ...env }, process.cwd())),
     cwd: process.cwd(),
+    retiring: deviceRetiring(env, process.cwd()),
     terminal: heldTerminal(
       dependencies.terminalPorts ?? (() => realTerminalPorts(env)),
       env,

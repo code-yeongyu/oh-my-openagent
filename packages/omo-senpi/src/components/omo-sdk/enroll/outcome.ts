@@ -17,6 +17,7 @@ export type EnrollCode =
   | "target_host_unverified"
   | "unsupported_platform"
   | "install_failed"
+  | "target_omo_outdated"
   | "signed_in_elsewhere"
   | "device_revoked_here"
   | "credential_store_locked"
@@ -31,6 +32,24 @@ export type EnrollCode =
   | "device_service_unavailable"
   | "cancelled"
   | "signed_out"
+  | "invites_unavailable"
+  | "invites_off"
+  | "email_unverified"
+  | "rate_limited"
+  | "key_known"
+  | "not_a_machine_device"
+  | "access_not_open"
+  | "clock_skew"
+  | "invite_refused"
+  | "issuer_mismatch"
+  | "target_device_service_install_failed"
+  | "relay_requires_paid_plan"
+  | "grant_unknown"
+  | "grant_revoked"
+  | "grant_expired"
+  | "grant_exhausted"
+  | "grant_name_prefix"
+  | "grant_provider"
   | "internal_error"
 
 export type StepReceipt = {
@@ -40,7 +59,15 @@ export type StepReceipt = {
   readonly note?: string
 }
 
-export type EnrolledDevice = { readonly id: string; readonly name: string; readonly platform?: string }
+/** The enrollment grant a device was enrolled under and the agent session that spent it: what a revoke under it names. */
+export type GrantSpent = { readonly id: string; readonly session: string }
+
+export type EnrolledDevice = {
+  readonly id: string
+  readonly name: string
+  readonly platform?: string
+  readonly grant?: GrantSpent
+}
 
 export type EnrollOutcome =
   | {

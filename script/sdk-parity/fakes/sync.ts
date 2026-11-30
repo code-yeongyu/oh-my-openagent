@@ -16,8 +16,8 @@ import {
   DECISION_FILE,
 } from "../../../packages/memory-core/src/sync/engine/ownership-decision.ts"
 import { createInMemoryDeviceKeyring } from "../../../packages/memory-core/src/sync/keyring-port"
-import type { LiveDevice } from "../../../packages/omo-opencode/src/cli/service-auth/devices"
-import { SignInError } from "../../../packages/omo-opencode/src/cli/service-auth/protocol"
+import type { LiveDevice } from "../../../packages/account-core/src/devices"
+import { SignInError } from "../../../packages/account-core/src/protocol"
 import { memoryRepoAt, type OwnershipPort, type SyncCorePorts } from "../../../packages/omo-native/sdk-sync-core"
 import type { EnableRun } from "../../../packages/omo-native/sdk-sync-enable"
 import type { RecoveryResult } from "../../../packages/omo-native/sdk-sync-recover"
@@ -173,6 +173,11 @@ export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
     },
     ownership: ownership(recorder, join(home, ".omo", "memory")),
     cwd: home,
+    // Retiring sets the account's pin aside (memory-core device-retire.ts, with its own tests): the pin leaves its place,
+    // an fs remove named by the account's pin key.
+    retiring: async () => {
+      recorder.record("fs", "remove", { path: pinPath("trust-anchor") })
+    },
     // The terminal check is its own core (A1d, terminal-check/check.ts, with its own fakes and tests); a scenario states
     // the check's answer through the `process` given's `terminal` (a 5.2 refusal reason), and the default admits.
     terminal: async () => {

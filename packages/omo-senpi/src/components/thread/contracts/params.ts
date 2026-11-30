@@ -1,4 +1,4 @@
-import { type Static, Type } from "typebox"
+import { Type } from "typebox"
 
 import {
   AllScope,
@@ -68,7 +68,7 @@ export const ThreadReadParams = Type.Object({
   cursor: Type.Optional(
     Type.String({
       description:
-        "Opaque cursor from an earlier thread_read (tool.thread_read() in an eval cell) to page the older messages of a truncated read (a read without one returns the newest messages that fit max_bytes); a transcript revision that moved past it returns cursor_stale.",
+        "Omit for the newest messages; pass next_cursor for another page. After message_too_large on a file tail, pass error.details.next_cursor to scan from the beginning, at most 1 MiB per call. Recovery skips records larger than the scan window or max_bytes; follow next_cursor even on empty pages. A changed transcript returns cursor_stale.",
     }),
   ),
   max_bytes: Type.Optional(
@@ -251,17 +251,21 @@ const ThreadArchiveParams = Type.Object({
   idempotency_key: IdempotencyKey,
 })
 
-export type ThreadCreateInput = Static<typeof ThreadCreateParams>
-export type ThreadListInput = Static<typeof ThreadListParams>
-export type ThreadReadInput = Static<typeof ThreadReadParams>
-export type ThreadSendInput = Static<typeof ThreadSendParams>
-export type ThreadInterruptInput = Static<typeof ThreadInterruptParams>
-export type ThreadCloseInput = Static<typeof ThreadCloseParams>
-export type ThreadHandoffInput = Static<typeof ThreadHandoffParams>
-export type ThreadRenameInput = Static<typeof ThreadRenameParams>
-export type ThreadSetModelInput = Static<typeof ThreadSetModelParams>
-export type ThreadSetReasoningInput = Static<typeof ThreadSetReasoningParams>
-export type ThreadArchiveInput = Static<typeof ThreadArchiveParams>
+// Each schema's static type, written out in ./param-types (pinned there to these schemas).
+export type {
+  ThreadArchiveInput,
+  ThreadCloseInput,
+  ThreadCreateInput,
+  ThreadHandoffInput,
+  ThreadInterruptInput,
+  ThreadListInput,
+  ThreadReadInput,
+  ThreadRenameInput,
+  ThreadSendInput,
+  ThreadSetModelInput,
+  ThreadSetReasoningInput,
+  ThreadToolName,
+} from "./param-types"
 
 export const threadToolParamSchemas = {
   thread_create: ThreadCreateParams,
@@ -276,5 +280,3 @@ export const threadToolParamSchemas = {
   thread_set_reasoning: ThreadSetReasoningParams,
   thread_archive: ThreadArchiveParams,
 } as const
-
-export type ThreadToolName = keyof typeof threadToolParamSchemas

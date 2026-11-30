@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { ApiRefusal, type Credentials } from "@oh-my-opencode/omo-opencode/service-auth"
+import { ApiRefusal, type Credentials } from "@oh-my-opencode/account-core"
+import { createSession } from "@oh-my-opencode/account-core/session"
+import { fakeApi, memorySecrets, refusal, temporaryHome } from "@oh-my-opencode/account-core/test-support"
 import { type OmoResult, type OmoSdkPorts, type SignInProcess, type UserCode } from "."
 import { testOmoSdk } from "./sdk-root.test-support"
 
@@ -62,7 +64,9 @@ describe("account.signIn", () => {
     })
     expect(shown).toEqual([code])
     expect(runs.map((run) => run.args)).toEqual([["account", "sign-in", "--stdin"]])
-    expect(runs.map((run) => JSON.parse(run.stdin))).toEqual([{ deviceName: "device-b", replace: true }])
+    expect(runs.map((run) => JSON.parse(run.stdin))).toEqual([
+      { deviceName: "device-b", replace: true, custodyRecordedByCaller: true },
+    ])
     expect(runs[0]?.env["OMO_SERVICE_API_URL"]).toBe(ORIGIN)
   })
 
@@ -99,7 +103,10 @@ describe("account.signIn", () => {
     // then
     expect(result.kind).toBe("ok")
     expect(shown).toEqual([code])
-    expect(runs.map((run) => JSON.parse(run.stdin))).toEqual([{ deviceName: "device-b" }])
+    // The root records the call in custody itself, so the verb is told not to record it again (A1b, security design 8.2).
+    expect(runs.map((run) => JSON.parse(run.stdin))).toEqual([
+      { deviceName: "device-b", custodyRecordedByCaller: true },
+    ])
     expect(nameReads).toBe(1)
     controller.abort()
     expect(signals.map((signal) => signal.aborted)).toEqual([true])
@@ -120,6 +127,24 @@ describe("account.signIn", () => {
     expect(
       errorOf(await sdkWith({ signInProcess: process }).account.signIn({ onUserCode: () => undefined })).code,
     ).toBe("internal_error")
+  })
+
+  test("#given an onUserCode that throws #when the code then expires #then the answer names the callback's failure, not the process", async () => {
+    const { process } = scripted([
+      { event: "code", ...code },
+      { event: "refused", code: "approval_expired", message: "expired", next_action: "start a new sign-in" },
+    ])
+    const error = errorOf(
+      await sdkWith({ signInProcess: process }).account.signIn({
+        onUserCode: () => {
+          throw new TypeError("the code could not be shown")
+        },
+      }),
+    )
+    expect(error).toMatchObject({
+      code: "internal_error",
+      details: { reason: "on_user_code_failed", name: "TypeError" },
+    })
   })
 
   test("#given an engine the omo launcher did not start #when signIn runs #then it refuses without running anything", async () => {
@@ -170,6 +195,25 @@ function account(initial: Record<string, string>) {
   return { ports, requests, names }
 }
 
+describe("a 404 from the account service (#14523)", () => {
+  test("#given /v1/me answers 404 #when whoami runs #then not_found names the account, not a device", async () => {
+    const api = fakeApi(() => refusal("not_found", undefined, 404))
+    const store = memorySecrets().store(api)
+    await store.write(stored)
+    const session = createSession({
+      api,
+      store,
+      home: await temporaryHome(),
+      beforeKeysDiscarded: async () => undefined,
+    })
+    const error = errorOf(await sdkWith({ credentialStore: store, session }).account.whoami())
+    expect({ code: error.code, resource: error.details?.["resource"] }).toEqual({
+      code: "not_found",
+      resource: "account",
+    })
+  })
+})
+
 describe("devices.rename", () => {
   test("#given a device of the account #when renamed #then the list read back names it and one PATCH was sent", async () => {
     const { ports, requests } = account({ "dev-a": "device-a", "dev-b": "device-b" })
@@ -178,6 +222,60 @@ describe("devices.rename", () => {
     expect(requests.filter((request) => request.method === "PATCH")).toEqual([
       { method: "PATCH", path: "/v1/devices/dev-b", body: { name: "device-b2" } },
     ])
+  })
+
+  test.each([
+    ["an empty name", ""],
+    ["a 129-character name", "n".repeat(129)],
+  ])("#given %s #when renamed #then invalid_arguments and no request was sent (#14523)", async (_label, name) => {
+    const { ports, requests } = account({ "dev-a": "device-a" })
+    const result = await sdkWith(ports).devices.rename({ id: "dev-a", name })
+    expect({ code: errorOf(result).code, requests }).toEqual({ code: "invalid_arguments", requests: [] })
+  })
+
+  // Review of #15803 (LOW): rename's deadline_ms runs on the root's remoteTimers port (shipped.ts), so a test clock, not
+  // wall time, ends a held rename.
+  test("#given a held rename and the root's timers #when the deadline passes on them #then timeout, and the PATCH was sent", async () => {
+    const due: (() => void)[] = []
+    const { ports, requests } = account({ "dev-a": "device-a" })
+    const session = ports.session
+    if (session === undefined) throw new Error("the fixture has a session port")
+    const held: OmoSdkPorts = {
+      ...ports,
+      remoteTimers: { now: () => 0, after: (_ms, fire) => (due.push(fire), () => {}) },
+      session: {
+        ...session,
+        request: async (path, init) => {
+          if ((init.method ?? "GET") !== "PATCH") return session.request(path, init)
+          requests.push({ method: "PATCH", path })
+          const signal = init.signal
+          if (signal === undefined || signal === null) throw new Error("the rename sends its signal")
+          return new Promise((_, reject) =>
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+          )
+        },
+      },
+    }
+    const answer = sdkWith(held).devices.rename({ id: "dev-a", name: "renamed" }, { deadline_ms: 60_000 })
+    while (!requests.some((request) => request.method === "PATCH")) await Promise.resolve()
+    for (const fire of due) fire()
+    expect(await answer).toMatchObject({ kind: "error", error: { code: "timeout" } })
+  })
+
+  // The CLI trims, then bounds (z.string().trim().min(1).max(128)); review of #15560 at edd31e0097, M4.
+  test("#given a 128-character name with surrounding whitespace #when renamed #then it is accepted and sent trimmed", async () => {
+    const { ports, requests } = account({ "dev-a": "device-a" })
+    const name = "n".repeat(128)
+    expect(await sdkWith(ports).devices.rename({ id: "dev-a", name: `  ${name} \n` })).toMatchObject({ kind: "ok" })
+    expect(requests.filter((request) => request.method === "PATCH")).toEqual([
+      { method: "PATCH", path: "/v1/devices/dev-a", body: { name } },
+    ])
+  })
+
+  test("#given a 129-character name with surrounding whitespace #when renamed #then invalid_arguments and no request", async () => {
+    const { ports, requests } = account({ "dev-a": "device-a" })
+    const result = await sdkWith(ports).devices.rename({ id: "dev-a", name: ` ${"n".repeat(129)} ` })
+    expect({ code: errorOf(result).code, requests }).toEqual({ code: "invalid_arguments", requests: [] })
   })
 
   test("#given an id the account does not have #when renamed #then not_found and every name is unchanged", async () => {

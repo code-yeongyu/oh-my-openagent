@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
+import { ACCOUNT_CORE_MOVES, movedBy, movedLayerRenames } from "../remote-import-guard-moves"
 import { type GitPort, offenderBaseProblems, probeBase, registryBaseProblems } from "./base-probe"
 import { type Baseline, ORIGINAL_PATH, PIN_PATH, UNRESOLVED_PATH } from "./baseline"
 import { headEvidence } from "./conformance-fixture"
@@ -24,11 +25,22 @@ const head = {
 }
 
 // A checkout that has the base: merge-base answers it, its tree exists, and show answers the base's files.
+// `listed` is the moved-to layer at HEAD; `atLastMove` at the move ledger's last recorded commit (the guard's boundary for a
+// file that must be one of the moves), the same listing unless a case says otherwise.
+const LAST_MOVE = ACCOUNT_CORE_MOVES.moves.at(-1)?.commit ?? ""
 const readable =
-  (files: Readonly<Record<string, string>>): GitPort =>
+  (
+    files: Readonly<Record<string, string>>,
+    listed: readonly string[] = [],
+    atLastMove: readonly string[] = listed,
+  ): GitPort =>
   (args) => {
     if (args[0] === "merge-base") return "b".repeat(40) + "\n"
+    if (args[0] === "ls-tree")
+      return args.includes("HEAD") ? listed.join("\n") : args.includes(LAST_MOVE) ? atLastMove.join("\n") : ""
     if (args[0] === "cat-file") return ""
+    // No renames in these fixtures: every file the layer gains after the last move is a plain addition.
+    if (args[0] === "diff") return ""
     const path = String(args[1]).split(":")[1] ?? ""
     if (files[path] === undefined) throw new Error(`fatal: path '${path}' does not exist`)
     return files[path]
@@ -83,6 +95,24 @@ describe("the merge-base probe and the checks it gates", () => {
     )
     expect(check).toEqual({
       problems: ["a.ts gained L2, which the merge base's record does not list; route it through the SDK"],
+    })
+  })
+
+  test("#given a base row naming a layer a moved file left #then the moved-to layer is admitted only while it holds nothing but moved files", () => {
+    const [movedFrom, movedTo] = Object.entries(movedLayerRenames(ACCOUNT_CORE_MOVES))[0] ?? ["", ""]
+    const record = {
+      "script/remote-import-guard-adapter-offenders.json": JSON.stringify({ "a.ts": { uses: [movedFrom] } }),
+    }
+    const extra = `${movedTo}extra.ts`
+    expect(offenderBaseProblems(readable(record), { "a.ts": { uses: [movedTo] } }, "origin/dev")).toEqual({
+      problems: [],
+    })
+    expect(offenderBaseProblems(readable(record, [extra]), { "a.ts": { uses: [movedTo] } }, "origin/dev")).toEqual({
+      problems: [`${extra} is new in ${movedTo} and is not one of the files moved by ${movedBy(ACCOUNT_CORE_MOVES)}`],
+    })
+    // The same file first listed after the ledger's last move is an ordinary later commit's (b9845ab226), not a move.
+    expect(offenderBaseProblems(readable(record, [extra], []), { "a.ts": { uses: [movedTo] } }, "origin/dev")).toEqual({
+      problems: [],
     })
   })
 })

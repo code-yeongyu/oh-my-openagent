@@ -1,6 +1,6 @@
 // The account namespace's types, alone so a published type can name them without the sign-in and account calls'
 // implementation (omo-ai/sdk, #15641).
-import type { LiveDevice } from "@oh-my-opencode/omo-opencode/service-auth/live-device"
+import type { LiveDevice } from "@oh-my-opencode/account-core/live-device"
 import type { OmoResult } from "../result"
 
 export type UserCode = {
@@ -23,6 +23,8 @@ export type SignedIn = {
   readonly device: { readonly id: string; readonly name: string }
   readonly replacedDeviceId?: string
   readonly deviceService: "on" | "kept_off" | "not_on" | "background"
+  /** A custody record could not be written (security design 8.2); the sign-in ran as it always has. */
+  readonly audit_unavailable?: true
 }
 
 /** One run of `omo account sign-in`, its stdout delivered line by line while it waits for approval. */

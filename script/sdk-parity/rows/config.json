@@ -3,70 +3,249 @@
   "rows": [
     {
       "id": "config.check",
-      "kind": "reserved",
+      "kind": "capability",
       "sdk": "config.check",
-      "today": "no",
+      "today": "yes",
       "slices": [
-        "reserved"
+        "shipped"
       ],
       "input": {
-        "properties": {},
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "value"
+              ],
+              "properties": {
+                "path": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 1
+                    }
+                  ]
+                },
+                "value": {},
+                "scope": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "user"
+                    },
+                    {
+                      "type": "string",
+                      "const": "project"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "session": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
         "required": []
       },
       "cli": [],
       "tool": [],
       "planned": {},
-      "omitted": {},
+      "omitted": {
+        "tool": "CLI and tool planned only if #14366 asks for a verb or a tool",
+        "cli": "CLI omitted: SDK reads only; no verb prints them today"
+      },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "config.check/reads-config-files",
+          "config.check/reads-named-session"
+        ],
+        "refusal": [
+          "config.check/refuses-unlisted-edit",
+          "config.check/host-read-refuses-connector"
+        ]
       },
       "modules": []
     },
     {
       "id": "config.edit",
-      "kind": "reserved",
+      "kind": "capability",
       "sdk": "config.edit",
-      "today": "no",
+      "today": "yes",
       "slices": [
-        "reserved"
+        "shipped"
       ],
       "input": {
-        "properties": {},
-        "required": []
+        "properties": {
+          "file": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "omo_user"
+              },
+              {
+                "type": "string",
+                "const": "omo_project"
+              },
+              {
+                "type": "string",
+                "const": "engine_global"
+              },
+              {
+                "type": "string",
+                "const": "engine_project"
+              }
+            ]
+          },
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "value"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {}
+              }
+            },
+            "minItems": 1
+          },
+          "acknowledge": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "quota_swap"
+                },
+                {
+                  "type": "string",
+                  "const": "curated_agent_model"
+                },
+                {
+                  "type": "string",
+                  "const": "deep_low_changed"
+                },
+                {
+                  "type": "string",
+                  "const": "deep_family"
+                },
+                {
+                  "type": "string",
+                  "const": "unspecified_openai"
+                },
+                {
+                  "type": "string",
+                  "const": "bulk_routing_rewrite"
+                },
+                {
+                  "type": "string",
+                  "const": "speculative_compaction"
+                },
+                {
+                  "type": "string",
+                  "const": "compaction_off_still_summarizes"
+                },
+                {
+                  "type": "string",
+                  "const": "speculative_fraction_no_effect"
+                },
+                {
+                  "type": "string",
+                  "const": "engine_fallback"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "file",
+          "edits"
+        ]
       },
       "cli": [],
       "tool": [],
       "planned": {},
-      "omitted": {},
+      "omitted": {
+        "tool": "CLI and tool planned only if #14366 asks for a verb or a tool",
+        "cli": "CLI omitted: no verb edits these files today"
+      },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "config.edit/writes-user-file",
+          "config.edit/writes-project-file",
+          "config.edit/writes-engine-global",
+          "config.edit/writes-engine-project",
+          "config.edit/acknowledged-block"
+        ],
+        "refusal": [
+          "config.edit/invalid-value",
+          "config.edit/policy-blocked",
+          "config.edit/desktop-store-not-editable",
+          "config.edit/symlinked-file",
+          "config.edit/unchanged",
+          "config.edit/invalid-config",
+          "config.edit/config-write-refuses-connector",
+          "config.edit/config-write-refuses-session",
+          "config.edit/config-write-refuses-service"
+        ]
       },
       "modules": []
     },
     {
       "id": "config.explain",
-      "kind": "reserved",
+      "kind": "capability",
       "sdk": "config.explain",
-      "today": "no",
+      "today": "yes",
       "slices": [
-        "reserved"
+        "shipped"
       ],
       "input": {
-        "properties": {},
-        "required": []
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "path"
+        ]
       },
       "cli": [],
       "tool": [],
       "planned": {},
-      "omitted": {},
+      "omitted": {
+        "tool": "CLI and tool planned only if #14366 asks for a verb or a tool",
+        "cli": "CLI omitted: SDK reads only; no verb prints them today"
+      },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "config.explain/reads-config-files",
+          "config.explain/reads-engine-settings"
+        ],
+        "refusal": [
+          "config.explain/refuses-unlisted-path",
+          "config.explain/host-read-refuses-connector"
+        ]
       },
       "modules": []
     },
@@ -166,47 +345,218 @@
     },
     {
       "id": "config.modelSwaps",
-      "kind": "reserved",
+      "kind": "capability",
       "sdk": "config.modelSwaps",
-      "today": "no",
+      "today": "yes",
       "slices": [
-        "reserved"
+        "shipped"
       ],
       "input": {
-        "properties": {},
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
         "required": []
       },
       "cli": [],
       "tool": [],
       "planned": {},
-      "omitted": {},
+      "omitted": {
+        "tool": "CLI and tool planned only if #14366 asks for a verb or a tool",
+        "cli": "CLI omitted: SDK reads only; no verb prints them today"
+      },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "config.modelSwaps/reads-named-session"
+        ],
+        "refusal": [
+          "config.modelSwaps/no-current-session",
+          "config.modelSwaps/host-read-refuses-connector"
+        ]
       },
       "modules": []
     },
     {
       "id": "config.revert",
-      "kind": "reserved",
+      "kind": "capability",
       "sdk": "config.revert",
-      "today": "no",
+      "today": "yes",
       "slices": [
-        "reserved"
+        "shipped"
       ],
       "input": {
-        "properties": {},
-        "required": []
+        "properties": {
+          "receipt": {
+            "type": "object",
+            "required": [
+              "id",
+              "file",
+              "before_sha256",
+              "after_sha256",
+              "changed_paths",
+              "findings",
+              "created"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "file": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "omo_user"
+                  },
+                  {
+                    "type": "string",
+                    "const": "omo_project"
+                  },
+                  {
+                    "type": "string",
+                    "const": "engine_global"
+                  },
+                  {
+                    "type": "string",
+                    "const": "engine_project"
+                  }
+                ]
+              },
+              "before_sha256": {
+                "type": "string",
+                "minLength": 1
+              },
+              "after_sha256": {
+                "type": "string",
+                "minLength": 1
+              },
+              "changed_paths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "findings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "rule",
+                    "severity",
+                    "path",
+                    "message",
+                    "next_action"
+                  ],
+                  "properties": {
+                    "rule": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "quota_swap"
+                        },
+                        {
+                          "type": "string",
+                          "const": "curated_agent_model"
+                        },
+                        {
+                          "type": "string",
+                          "const": "deep_low_changed"
+                        },
+                        {
+                          "type": "string",
+                          "const": "deep_family"
+                        },
+                        {
+                          "type": "string",
+                          "const": "unspecified_openai"
+                        },
+                        {
+                          "type": "string",
+                          "const": "bulk_routing_rewrite"
+                        },
+                        {
+                          "type": "string",
+                          "const": "speculative_compaction"
+                        },
+                        {
+                          "type": "string",
+                          "const": "compaction_off_still_summarizes"
+                        },
+                        {
+                          "type": "string",
+                          "const": "speculative_fraction_no_effect"
+                        },
+                        {
+                          "type": "string",
+                          "const": "engine_fallback"
+                        }
+                      ]
+                    },
+                    "severity": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "block"
+                        },
+                        {
+                          "type": "string",
+                          "const": "warn"
+                        }
+                      ]
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "next_action": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "patternProperties": {
+                        "^.*$": {}
+                      }
+                    }
+                  }
+                }
+              },
+              "created": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "required": [
+          "receipt"
+        ]
       },
       "cli": [],
       "tool": [],
       "planned": {},
-      "omitted": {},
+      "omitted": {
+        "tool": "CLI and tool planned only if #14366 asks for a verb or a tool",
+        "cli": "CLI omitted: no verb edits these files today"
+      },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "config.revert/restores-from-backup"
+        ],
+        "refusal": [
+          "config.revert/receipt-not-found",
+          "config.revert/receipt-mismatch",
+          "config.revert/changed-since-edit",
+          "config.revert/backup-missing",
+          "config.revert/backup-mismatch",
+          "config.revert/config-write-refuses-connector",
+          "config.revert/config-write-refuses-session",
+          "config.revert/config-write-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -287,17 +637,31 @@
       "ids": [
         "config.explain",
         "config.check",
-        "config.edit",
-        "config.revert",
         "config.modelSwaps"
       ],
       "cells": [
-        "`config.explain`, `.check`, `.edit`, `.revert`, `.modelSwaps`: **reserved names, not a parity row**. No CLI verb and no tool has them today, so nothing here is a gap and the zero-gap gate does not count them. The registry lists them as `reserved`; when #14366 adds a surface for any of them, rule 5 applies to that pull request",
+        "`config.explain({ path })`, `config.check({ edits?, session? })`, `config.modelSwaps({ session? })`: allowlisted routing and typed engine settings only, by scope, never a file path; refusals `path_not_allowed` and `session_not_found`",
         "none",
         "none",
-        "no",
-        "Not applicable",
-        "reserved (#14366, outside this program)"
+        "yes",
+        "CLI and tool planned only if #14366 asks for a verb or a tool",
+        "shipped"
+      ]
+    },
+    {
+      "table": "6.7",
+      "position": 3,
+      "ids": [
+        "config.edit",
+        "config.revert"
+      ],
+      "cells": [
+        "`config.edit({ file, edits, acknowledge? })`, `config.revert({ receipt })`: allowlisted keys of one omo or engine settings file the SDK resolves, with a backup and a private edit record; a revert restores the file byte for byte while it is still as the edit left it",
+        "none",
+        "none",
+        "yes",
+        "CLI and tool planned only if #14366 asks for a verb or a tool",
+        "shipped"
       ]
     }
   ]

@@ -13,9 +13,10 @@ import type {
   ThreadSetReasoningResult,
   ThreadWaitOutcome,
 } from "../../../thread/contracts/results"
+import type { ResumeAnswer } from "../../../thread/control/resume-types"
 import type { ReleaseSessionReply } from "../../../thread/gateway/adapter"
 import type { GatewayDeliverySuccess } from "../../../thread/gateway/types"
-import type { LocatedThread } from "../../../thread/sdk"
+import type { LocatedThread } from "../../../thread/sdk-core/located-types"
 import type { FollowEvent, FollowOutcome, JsonObject, ReadPage, SessionDetail, SessionRow } from "../../../remote/types"
 
 // What each threads.* call answers (first-party design 4.4): the thread contract's ok branch, kept as it is persisted
@@ -47,6 +48,9 @@ export type ThreadSendAnswer =
       readonly endpoint_kind?: GatewayDeliverySuccess["endpoint_kind"]
     })
   | Exclude<ThreadSendResult, { readonly kind: "ok" }>
+
+/** threads.resume (contract row 30): the receipt of the guarded resume, or the hold that stands and who can lift it. */
+export type ThreadResumeResult = ResumeAnswer
 
 export type ThreadReadAfterWaitResult = Exclude<ThreadReadResult, { readonly kind: "error" }> & {
   readonly wait: ThreadWaitOutcome

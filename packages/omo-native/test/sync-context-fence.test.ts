@@ -8,8 +8,8 @@
 import { expect, test } from "bun:test"
 import { generateKeyPairSync } from "node:crypto"
 
-import { CredentialIdentityChanged } from "../../omo-opencode/src/cli/service-auth/keystore"
-import { fakeApi, grant, memorySecrets, temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
+import { CredentialIdentityChanged } from "../../account-core/src/keystore"
+import { fakeApi, grant, memorySecrets, temporaryHome } from "../../account-core/src/test-support"
 import { signedInSyncContext } from "../sync-context"
 
 const der = (key: { export(options: { format: "der"; type: "pkcs8" }): Buffer }) =>

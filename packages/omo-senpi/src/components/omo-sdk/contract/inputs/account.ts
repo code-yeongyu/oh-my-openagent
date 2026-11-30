@@ -26,8 +26,15 @@ export const AccountStoreEnable = None
 export const AccountStoreDisable = Type.Object({ discard: Type.Optional(Type.Boolean()) })
 
 export const DevicesList = None
-/** The name's bound is the one the sign-in applies (#14523, slice A1c); today the service decides. */
-export const DevicesRename = Type.Object({ id: Id, name: Id })
+/**
+ * The name's bound is the one `omo account sign-in` applies to a device name (#14523, slice A1c): trimmed first, then 1 to
+ * 128 characters, so surrounding whitespace never counts (the pattern bounds the text from its first to its last
+ * non-whitespace character); the member sends it trimmed, as the sign-in does.
+ */
+export const DevicesRename = Type.Object({
+  id: Id,
+  name: Type.String({ pattern: "^\\s*(?:\\S|\\S[\\s\\S]{0,126}\\S)\\s*$" }),
+})
 /** The target is a live object (a unibox box, a Doriterm machine, `sshTarget(...)`): any value, kept by identity. */
 export const DevicesEnroll = Type.Object({
   target: Type.Unsafe<EnrollTarget>({
@@ -35,7 +42,17 @@ export const DevicesEnroll = Type.Object({
   }),
   deviceName: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
   replace: Type.Optional(Type.Boolean()),
-  onUserCode: callback<(code: UserCode) => void | Promise<void>>({ args: [UserCodeShape], answer: Nothing }),
+  /** `code` (the default) needs onUserCode; `invite` (#14368) signs the target in with a device invite and takes none. */
+  via: Type.Optional(Type.Union([Type.Literal("code"), Type.Literal("invite")])),
+  /** A person's enrollment grant id (agent-skills#309), via invite only: the invite is spent inside the grant's bounds. */
+  grant: Type.Optional(Type.String({ pattern: "^[A-Za-z0-9_-]{1,64}$" })),
+  /** The spending agent session's id, signed into the spend; absent, this process's PI_SESSION_ID. */
+  session: Type.Optional(Type.String({ pattern: "^[A-Za-z0-9_-]{8,128}$" })),
+  /** The box provider the grant names, e.g. `instabox`. */
+  provider: Type.Optional(Type.String({ pattern: "^[a-z][a-z0-9-]{0,31}$" })),
+  onUserCode: Type.Optional(
+    callback<(code: UserCode) => void | Promise<void>>({ args: [UserCodeShape], answer: Nothing }),
+  ),
 })
 export const DevicesResolve = Type.Object({ device: Id })
 export const DevicesRevoke = Type.Object({

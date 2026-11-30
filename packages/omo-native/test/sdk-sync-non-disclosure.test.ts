@@ -8,8 +8,8 @@ import { syncPinFiles } from "../../memory-core/src/sync/account/device-switch.t
 import { createInMemoryDeviceKeyring } from "../../memory-core/src/sync/keyring-port"
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
-import type { LiveDevice } from "../../omo-opencode/src/cli/service-auth/devices"
-import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
+import type { LiveDevice } from "../../account-core/src/devices"
+import { temporaryHome } from "../../account-core/src/test-support"
 import type { Admitted } from "../../omo-senpi/src/components/omo-sdk/terminal-check/check"
 import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
 import type { SyncContext } from "../sync-context"
@@ -37,6 +37,7 @@ type Fault =
   | "enabling"
   | "join-refused"
   | "held-refusal"
+  | "retiring"
 const FAULTS: readonly Fault[] = [
   "none",
   "context",
@@ -53,6 +54,7 @@ const FAULTS: readonly Fault[] = [
   "enabling",
   "join-refused",
   "held-refusal",
+  "retiring",
 ]
 const PRINCIPALS: readonly OmoPrincipal[] = [
   { kind: "person", uid: 501 },
@@ -150,7 +152,7 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
 
   for (const principal of PRINCIPALS)
     for (const fault of FAULTS)
-      test(`#given a ${principal.kind} root and the ${fault} fault #when sync.status, sync.disable and the sync.ownership calls run #then no canary reaches an answer, a stream or a written file`, async () => {
+      test(`#given a ${principal.kind} root and the ${fault} fault #when sync.status, sync.disable, sync.retirePin and the sync.ownership calls run #then no canary reaches an answer, a stream or a written file`, async () => {
         const context = await canaryContext(fault)
         const ports: SyncCorePorts = {
           context: async () => (fault === "context" ? thrown() : context),
@@ -163,6 +165,7 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
           },
           terminal: async () => (fault === "terminal" ? thrown() : ({ admitted: true } as Admitted)),
           cwd: "/work",
+          retiring: async () => (fault === "retiring" ? thrown() : undefined),
           enabling: async () => {
             if (fault === "enabling") thrown()
             // A join refusal whose engine reason carries the canary.
@@ -203,6 +206,7 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
           await root.sync.ownership.use({ files: 2 }),
           await root.sync.enable({ confirm: async () => true, onCode: async () => undefined }),
           await root.sync.enable({ confirm: async () => false, onCode: async () => undefined }),
+          await root.sync.retirePin({ account: "acct" }),
         ]
         const surfaces = [...answers, ...written, ...(await filesUnder(context.pinDir))]
         expect(surfaces.filter((surface) => JSON.stringify(surface).includes(CANARY))).toEqual([])

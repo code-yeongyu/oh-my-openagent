@@ -4,7 +4,27 @@ import type { OmoSdk, PublicOmoSdkOptions } from "./options"
 
 export type { CredentialStorePort, SessionPort } from "./access"
 export type { SignedIn, SignInOptions, SignInProcess, UserCode, WhoAmI } from "./account"
-export type { ConfigStatus } from "./config"
+export type {
+  CheckOptions,
+  ConfigEdit,
+  ConfigExplanation,
+  ConfigPorts,
+  ConfigScope,
+  ConfigStatus,
+  EditFile,
+  EditOptions,
+  EditReceipt,
+  EditResult,
+  ExplainedLayer,
+  ExplainedValue,
+  ModelSwap,
+  ModelSwaps,
+  PolicyCheck,
+  PolicyFinding,
+  PolicyRule,
+  RevertResult,
+  RoutingEntry,
+} from "./config"
 export type { OmoSdkRoot } from "./contract"
 export type { DeviceServiceStatus, DeviceServiceStatusPort } from "./device-service"
 export type { EnrollTarget, SshDestination } from "./enroll"

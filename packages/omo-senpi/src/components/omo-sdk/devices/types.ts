@@ -1,7 +1,7 @@
 // The devices namespace's types, alone so a published type can name them without its implementation (omo-ai/sdk,
 // #15641).
 import type { Timers } from "@oh-my-opencode/device-service-core/device-service"
-import type { LiveDevice } from "@oh-my-opencode/omo-opencode/service-auth/live-device"
+import type { LiveDevice } from "@oh-my-opencode/account-core/live-device"
 import type { OmoResult } from "../result"
 
 export type { LiveDevice }
@@ -16,7 +16,10 @@ export type DevicesApi = {
   /** The account's devices as this machine's device service lists them, this device `current`. */
   readonly list: () => Promise<OmoResult<readonly ListedDevice[]>>
   /** Renames a device of this account and answers it as the account lists it afterwards. */
-  readonly rename: (target: { readonly id: string; readonly name: string }) => Promise<OmoResult<LiveDevice>>
+  readonly rename: (
+    target: { readonly id: string; readonly name: string },
+    options?: { readonly signal?: AbortSignal },
+  ) => Promise<OmoResult<LiveDevice>>
 }
 
 export type DeviceListing = {
