@@ -186,7 +186,9 @@ export const SDK_RUNTIME_FILES = [
     // check it runs (security design 5.2), loaded only after the root's boundary admits the principal. Largest inputs:
     // memory-core's BIP-39 wordlist 13,397 (through the shared terminal reader), codes.ts 12,350, the terminal check.
     // 52,500 on A1c's train-19 car edd31e0097: +1,041 B, all in codes.ts (#15762's grant codes, 12,350 -> 13,391); LEAD-ruled.
-    ceiling: 52_500,
+    // 52,592 with the review fixes on #15803 18514c75cf: +86 account-core calls/hand-over.ts (the ok record after delivery),
+    // +54 codes.ts (#15803's codes), -18 custody/hand-over.ts (the terminal opened after admission); LEAD-ruled.
+    ceiling: 52_592,
     staticSet: "omo-sdk-custody-static-modules.json",
     packages: [],
   },
