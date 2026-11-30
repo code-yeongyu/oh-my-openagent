@@ -209,6 +209,8 @@ describe("omo-senpi bundle size budget", () => {
 // 452,579 B: #15166 +12,490, #15660 +175, #15698 +44 (each LEAD-ruled). Train 18a re-measured 461,334 B: #15280 +5,098,
 // #15631 +2,631, #15298 +815, #15717 +241, #14984 +14 (each LEAD-ruled; 44 B under their sum). #15715 (the thread
 // core's one receipt protocol, thread/control/receipts.ts and what it reaches) measured 467,742 B, +6,408 (LEAD-ruled).
+// #15812 on the #14951 stack (493,735 B) measured 469,775 B, -23,960: the refusal and guidance templates load from the
+// thread client sidecar instead of shipping here.
 // A trip here means a per-input
 // table and a ruling, never a raise to the failing value.
 const builtThreadSdkPath = join(packageRoot, "plugin", "runtime", "thread-sdk", "sdk.js")

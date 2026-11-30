@@ -56,6 +56,7 @@ import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAI
 import { interruptThread, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
 import { renameThread } from "./control/rename"
 import { isHostTimeout } from "./tools/session-error"
+import { loadRefusalTexts, refusalTextsLoaded } from "./refusal-texts"
 import { thrown, type ThrownWording } from "./sdk-core/failures"
 import { controlIdentity, controlRefusalOf } from "./control/port"
 import { CANCELLED_BEFORE_START, createReceipts, type Retrying } from "./control/receipts"
@@ -190,6 +191,13 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
   ): Promise<ToolOutput> {
     // #13426: a call its caller already cancelled runs nothing, not even its receipt.
     if (signal?.aborted === true) return output(CANCELLED_BEFORE_START)
+    // #15812: the refusal templates load from the thread client sidecar before anything that may render one.
+    if (!refusalTextsLoaded())
+      try {
+        await loadRefusalTexts()
+      } catch (error) {
+        return output(thrown(error, options.onUnexpected, TOOL_WORDING))
+      }
     const parsed = parseThreadParams(threadToolParamSchemas[name], args, { tool: name })
     if (parsed.kind === "error") return output(parsed as ThreadToolResult)
     const value = parsed.value as Static<(typeof threadToolParamSchemas)[T]>

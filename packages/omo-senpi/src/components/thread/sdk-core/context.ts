@@ -9,7 +9,9 @@ import { createGatewayServices } from "../tools/gateway-services"
 import { hostView } from "../tools/internals"
 import { UNKNOWN_CALLER, type ThreadHost, type ThreadToolSurfaceOptions } from "../tools/ports"
 import { lazySameDeviceWake } from "../wake/lazy-same-device-wake"
-import { guarded, THREAD_CLIENT_UNAVAILABLE, thrown } from "./failures"
+import { THREAD_CLIENT_UNAVAILABLE } from "../errors"
+import { loadRefusalTexts, refusalTextsLoaded } from "../refusal-texts"
+import { guarded, thrown } from "./failures"
 import type { UnexpectedPort } from "../../omo-sdk/unexpected-port"
 
 export type ThreadCoreOptions = {
@@ -110,7 +112,17 @@ export function createThreadCoreContext(given: ThreadCoreOptions) {
     ...(options.remote === undefined ? {} : { remote: options.remote }),
   }
   // Every operation's failure mapping, bound to this core's logger port (B8): an unexpected exception reaches it alone.
-  const guard = <T>(body: () => Promise<T>) => guarded(body, options.onUnexpected)
+  // Each operation loads the refusal templates first (#15812), so a refusal it renders is synchronous.
+  const guard = <T>(body: () => Promise<T>) =>
+    guarded(
+      refusalTextsLoaded()
+        ? body
+        : async () => {
+            await loadRefusalTexts()
+            return await body()
+          },
+      options.onUnexpected,
+    )
   const fault = (error: unknown) => thrown(error, options.onUnexpected)
   return { options, principal, env, host, store, surface, view, pipeline, controls, guard, fault }
 }

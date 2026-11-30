@@ -9,7 +9,8 @@ import { isPermissionPreset, presetWithin } from "../thread/contracts/permission
 import { answered, closeOptions, closeThread, setModelOn, setThinkingLevelOn } from "../thread/control/operations"
 import { ControlRefusal, type SessionControl } from "../thread/control/port"
 import type { SessionOpenRequest } from "../thread/control/session-host"
-import type { ThreadToolFailure } from "../thread/errors"
+import { THREAD_CLIENT_UNAVAILABLE_TEXT, type ThreadToolFailure } from "../thread/errors"
+import { loadRefusalTexts, refusalTextsLoaded } from "../thread/refusal-texts"
 import { GATEWAY_RECEIPT_RETENTION_MS } from "../thread/gateway/constants"
 import { hashArgs } from "../thread/gateway/hash-args"
 import { resolveProvenance } from "../thread/gateway/provenance-resolver"
@@ -305,6 +306,25 @@ function createReceipts(now: () => number): RelayTransportOptions["store"] {
  * the model and the thinking level the control bodies; nothing re-implements the engine records they send.
  */
 export function sessionMembers(core: ClientCore): SessionMembers {
+  // The thread bodies these members run render refusals from templates the thread client sidecar holds (#15812), so a
+  // member loads them before its body runs (once installed, it runs as the client's own member does); a sidecar that does
+  // not load answers fixed text. The client core itself is kept as it is: send and wait meet through its identity.
+  const afterLoad = async <T>(run: () => R<T>): R<T> => {
+    try {
+      await loadRefusalTexts()
+    } catch {
+      return remoteFailure(
+        "internal_error",
+        THREAD_CLIENT_UNAVAILABLE_TEXT.message,
+        THREAD_CLIENT_UNAVAILABLE_TEXT.next_action,
+      )
+    }
+    return run()
+  }
+  const member: ClientCore["member"] = (opts, defaultMs, mutating, body, absent) =>
+    refusalTextsLoaded()
+      ? core.member(opts, defaultMs, mutating, body, absent)
+      : afterLoad(() => core.member(opts, defaultMs, mutating, body, absent))
   const { sender } = core
   const receipts = createReceipts(() => core.timers.now())
   // Keyed opens, newest last: a repeat replays (and refreshes) one; past KEYS_KEPT the oldest settled is forgotten.
@@ -473,7 +493,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     const resolved = await resolve(thread, stage)
     if (resolved.kind === "error") return resolved
     const target = resolved.value
-    return core.member(stage(), DEADLINES.drive, true, async (svc) => {
+    return member(stage(), DEADLINES.drive, true, async (svc) => {
       if (await isThisDevice(svc, target.device)) return await onThisDevice(target)
       const result = await answered(() => body(controlOf(svc, target), target, svc))
       return result.kind === "error" ? fromThread(result.error) : ok(value(result))
@@ -537,7 +557,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     if ("kind" in from) return from
     const device = target.deviceRow
     let preSend: PreSend | undefined
-    const sent = await core.member<SendReceipt>(stage(), DEADLINES.drive, true, async (svc) => {
+    const sent = await member<SendReceipt>(stage(), DEADLINES.drive, true, async (svc) => {
       if (await isThisDevice(svc, target.device))
         return from.sender.kind === "person"
           ? await localSend(thread, target, device, request, from.caller)
@@ -664,7 +684,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     asked: SessionOpenRequest & LaunchProfile,
     stage: Stage,
   ): R<OpenResult> => {
-    const made = await core.member(
+    const made = await member(
       stage(DEADLINES.openEndpoint),
       DEADLINES.openEndpoint,
       true,
@@ -745,7 +765,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       const target = resolved.value
       // A session the listing does not carry yet (one just opened) is read from its device as named, like every member:
       // only the device's own unknown_session makes it not_found.
-      return core.member(stage(), DEADLINES.observeRead, false, async (svc) => {
+      return member(stage(), DEADLINES.observeRead, false, async (svc) => {
         const device = target.deviceRow
         if (await isThisDevice(svc, target.device))
           return await onThisDevice(target.device, (local) => local.get(target, thread, device))
@@ -759,7 +779,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       const resolved = await resolve(thread, stage)
       if (resolved.kind === "error") return resolved
       const target = resolved.value
-      return core.member(stage(), DEADLINES.observeRead, false, async (svc) => {
+      return member(stage(), DEADLINES.observeRead, false, async (svc) => {
         if (await isThisDevice(svc, target.device))
           return await onThisDevice(target.device, (local) => local.read(target, page))
         return await readOn(svc, target, page)
@@ -771,7 +791,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       const resolved = await resolve(thread, stage)
       if (resolved.kind === "error") return resolved
       const target = resolved.value
-      return core.member(stage(), DEADLINES.drive, true, async (svc) => {
+      return member(stage(), DEADLINES.drive, true, async (svc) => {
         if (await isThisDevice(svc, target.device))
           return await onThisDevice(target.device, (local) => local.interrupt(target, thread))
         const { device, session } = target
@@ -846,7 +866,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       const resolved = await resolve(thread, stage)
       if (resolved.kind === "error") return resolved
       const target = resolved.value
-      return core.member(stage(), DEADLINES.close, true, async (svc) => {
+      return member(stage(), DEADLINES.close, true, async (svc) => {
         if (await isThisDevice(svc, target.device))
           return await onThisDevice(target.device, (local) => local.close(target, closeOptions(opts ?? {})))
         const result = await answered(() => closeThread(controlOf(svc, target), closeOptions(opts ?? {})))

@@ -115,7 +115,9 @@ export const SDK_RUNTIME_FILES = [
     // thread/tools/thread-row.ts +2,129, thread/gateway/hash-args.ts +498 new, sdk-core/controls.ts +389); LEAD-ruled.
     // 332,121 at train 18b: dev's 327,291 (with #15715) + #15691 +4,830 (LEAD-ruled); measured, exact
     // 333,504 at omo train 2026-11-30 train 19, measured = ruled exactly: 332,121 + #15735 +1,173 + #14490 +1,308 + #15786 -89 + #15519 -1,009 (each LEAD-ruled)
-    ceiling: 333_504,
+    // 328,265 with #15812 on the #14951 stack (352,201), measured: -23,936 B, the refusal and guidance templates
+    // (thread/control, address and remote refusal-texts.ts) load from the thread client sidecar instead of shipping here.
+    ceiling: 328_265,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },

@@ -1,6 +1,12 @@
 import { TOOL_CALL_BUDGET_MS, withCallDeadline } from "../../call-budget/call-deadline"
 import { controlRefusalOf } from "../control/port"
-import { gatewaySchemaRefusal, threadToolFailure, type ThreadToolFailure } from "../errors"
+import {
+  gatewaySchemaRefusal,
+  THREAD_CLIENT_UNAVAILABLE,
+  THREAD_CLIENT_UNAVAILABLE_TEXT,
+  threadToolFailure,
+  type ThreadToolFailure,
+} from "../errors"
 import { reportUnexpected, type UnexpectedPort, withUnexpectedLog } from "../../omo-sdk/unexpected-port"
 
 export type Failure = { readonly kind: "error"; readonly error: ThreadToolFailure }
@@ -13,12 +19,6 @@ export function fail(
 ): Failure {
   return { kind: "error", error: threadToolFailure(code, message, next, details) }
 }
-
-/**
- * The thread client sidecar (`#omo-thread-client-runtime`) could not be loaded. Its own error names a file or a module
- * specifier, so the answer is fixed text and the cause stays out of it.
- */
-export const THREAD_CLIENT_UNAVAILABLE = "thread_client_unavailable"
 
 /** How a surface words the refusals a thrown failure maps to; the codes, fields and fixed text are the mapping's own. */
 export type ThrownWording = {
@@ -79,11 +79,7 @@ export function thrown(error: unknown, onUnexpected?: UnexpectedPort, wording: T
   // Only an Error the surface raised itself carries one of these prefixes; anything else is unexpected.
   const message = error instanceof Error ? error.message : undefined
   if (message === THREAD_CLIENT_UNAVAILABLE)
-    return fail(
-      "internal_error",
-      "The thread client of this omo installation could not be loaded.",
-      "Reinstall omo, then call it again.",
-    )
+    return fail("internal_error", THREAD_CLIENT_UNAVAILABLE_TEXT.message, THREAD_CLIENT_UNAVAILABLE_TEXT.next_action)
   if (message?.startsWith("host_unavailable:"))
     return fail(
       "host_unavailable",

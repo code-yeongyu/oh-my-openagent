@@ -37,7 +37,9 @@ export const OUTPUTS: readonly SdkOutput[] = [
     name: "remote-sdk",
     entry: "remote-sdk.ts",
     api: "remote-sdk-api.ts",
-    ceiling: 589_987,
+    // 577,720 with #15812 on the #14951 stack (601,423), measured: -23,703 B, the refusal and guidance templates load
+    // from the thread client sidecar the plugin/ ships instead of shipping here.
+    ceiling: 577_720,
   } /* train 19: 586,705 + #15519 +940 + #14490 +2,210 + #15735 +54 + 78 B from #15794/#15725/dev (LEAD tolerance <100 B) */,
   // 1,256,607 at train 18 (#15762 f40497b4b6), measured: +8,261 B all train-brought, mostly #15762 enrollment grant and
   // device invite (enrollment-grant.ts +1,682, invite-sign-in.ts +1,324, codes.ts +1,041); #15737 adds 0 B to it.
