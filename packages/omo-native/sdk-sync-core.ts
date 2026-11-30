@@ -24,7 +24,13 @@ import { TERMINAL_HOSTS } from "../omo-senpi/src/components/omo-sdk/terminal-che
 import { realTerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/os/index"
 import { deviceEnable, type EnablePort, type EnableRun, systemClock } from "./sdk-sync-enable"
 import { deviceRecovery, type RecoveryPort, type RecoveryResult } from "./sdk-sync-recover"
-import { type Approving, createApprovalBook, deviceApprove, pendingTarget } from "./sdk-sync-approve"
+import {
+  approvalInProgress,
+  type Approving,
+  createApprovalBook,
+  deviceApprove,
+  pendingTarget,
+} from "./sdk-sync-approve"
 import { runItInAnAdmittedTerminal } from "./admitted-terminals"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
 
@@ -618,7 +624,11 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
       const context = await answered(signal, async () => ok(await ports.context()))
       if (context.kind === "error") return context
       return answered(signal, async () => {
-        const chosen = pendingTarget(await context.value.pairing.listPending(), input?.id)
+        const pending = await context.value.pairing.listPending()
+        // A device whose approval this root already holds is answered on the service, so it no longer reads as waiting.
+        const held = pending.find((row) => approvals.holding(row.id) && (input?.id === undefined || row.id === input.id))
+        const chosen = pendingTarget(pending, input?.id)
+        if (held !== undefined && ("kind" in chosen || chosen.id === held.id)) return approvalInProgress(held.id)
         return "kind" in chosen ? chosen : approvals.start(context.value, chosen.id, chosen.expires_at)
       })
     },

@@ -65,17 +65,30 @@ const pendingContext = (rows: readonly PendingApproval[]) => async (): Promise<S
 function scripted(options: { readonly ends?: ApproveOutcome; readonly now?: () => number } = {}) {
   const appended: string[] = []
   const started: string[] = []
+  const ended: string[] = []
+  const firstEnd = Promise.withResolvers<undefined>()
+  const timers: { readonly atMs: number; readonly fire: () => void }[] = []
   const approving: Approving = {
     clock: { now: options.now ?? (() => 0) },
     run: async (_context, pendingId, confirmCode) => {
       started.push(pendingId)
       if (options.ends !== undefined) return options.ends
-      if (!(await confirmCode("123456"))) return { kind: "declined" }
+      const accepted = await confirmCode("123456")
+      ended.push(`${pendingId}:${accepted ? "accepted" : "declined"}`)
+      firstEnd.resolve(undefined)
+      if (!accepted) return { kind: "declined" }
       appended.push(pendingId)
       return { kind: "approved", seq: 7 }
     },
+    schedule: (atMs, fire) => void timers.push({ atMs, fire }),
   }
-  return { approving, appended, started }
+  // Fires every timer due by `atMs`, as the clock reaching it would; later ones stay.
+  const reach = (atMs: number) => {
+    const due = timers.filter((timer) => timer.atMs <= atMs)
+    timers.splice(0, timers.length, ...timers.filter((timer) => timer.atMs > atMs))
+    for (const timer of due) timer.fire()
+  }
+  return { approving, appended, started, ended, firstEnd: firstEnd.promise, reach }
 }
 
 describe("sync.approve and sync.confirmApproval on the omo SDK root", () => {
@@ -162,6 +175,37 @@ describe("sync.approve and sync.confirmApproval on the omo SDK root", () => {
     const answer = await rootOver(pendingContext([row("p-1")]), refused.approving).sync.approve({})
     expect(answer).toMatchObject({ kind: "error", error: { code: "approval_denied", details: { reason: "refused" } } })
     expect(JSON.stringify(answer)).not.toContain("lower-layer-detail-7f3a")
+  })
+
+  test("#given a token nobody answers #when the request's expiry is reached #then the ceremony is declined, nothing is appended and the token is gone", async () => {
+    const world = scripted()
+    const root = rootOver(pendingContext([row("p-1")]), world.approving)
+    const ready = await root.sync.approve({})
+    if (ready.kind !== "ok") throw new Error("ready")
+    world.reach(999)
+    expect(world.ended).toEqual([])
+    world.reach(1_000)
+    await world.firstEnd
+    expect(world.ended).toEqual(["p-1:declined"])
+    expect(world.appended).toEqual([])
+    expect(await root.sync.confirmApproval({ token: ready.value.token, accept: true })).toMatchObject({
+      kind: "error",
+      error: { code: "not_found" },
+    })
+  })
+
+  test("#given a device whose approval this root already holds #when sync.approve runs for it again #then it is refused and no second ceremony starts", async () => {
+    const world = scripted()
+    const root = rootOver(pendingContext([row("p-1")]), world.approving)
+    const ready = await root.sync.approve({ id: "p-1" })
+    if (ready.kind !== "ok") throw new Error("ready")
+    for (const input of [{ id: "p-1" }, {}])
+      expect(await root.sync.approve(input)).toMatchObject({
+        kind: "error",
+        error: { code: "conflict", details: { reason: "approval_in_progress", device: "p-1" } },
+      })
+    expect(world.started).toEqual(["p-1"])
+    expect(await root.sync.confirmApproval({ token: ready.value.token, accept: true })).toMatchObject({ kind: "ok" })
   })
 
   test("#given which devices wait #when sync.approve picks one #then none, several and an unknown id are typed refusals and nothing is answered", async () => {

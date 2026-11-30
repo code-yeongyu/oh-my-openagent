@@ -57,7 +57,7 @@ async function recoverWith(options: Options = {}) {
       terminal === "throws" ? unused() : classifyTerminal(terminalPorts(terminal), TERMINAL_HOSTS),
     recovery: deviceRecovery(phraseTerminal.open),
     enabling: unused,
-    approving: { clock: { now: unused }, run: unused },
+    approving: { clock: { now: unused }, run: unused, schedule: unused },
   }
   const root = assembleOmoSdk(
     {

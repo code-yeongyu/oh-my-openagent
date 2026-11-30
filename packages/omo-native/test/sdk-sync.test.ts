@@ -74,7 +74,7 @@ function rootOver(given: Pick<SyncCorePorts, "context" | "engineStatus">, princi
     ...noOwnership,
     ...given,
     enabling: unused,
-    approving: { clock: { now: unused }, run: unused },
+    approving: { clock: { now: unused }, run: unused, schedule: unused },
   }
   return assembleOmoSdk(
     {

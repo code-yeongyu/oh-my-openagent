@@ -200,6 +200,8 @@ export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
     // clock reads the session given's `now` against the request's 2099 expiry.
     approving: {
       clock: { now: () => Number(recorder.given("session")["now"] ?? 0) },
+      // A scenario ends with its call; no expiry fires inside one.
+      schedule: () => undefined,
       run: async (_context, pendingId, confirmCode) => {
         const { result } = recorder.record("session", "sync.approve", { id: pendingId })
         if (result !== undefined && result !== null) return result as ApproveOutcome

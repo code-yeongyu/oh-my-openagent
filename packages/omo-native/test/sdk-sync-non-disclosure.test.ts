@@ -188,6 +188,7 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
           cwd: "/work",
           approving: {
             clock: { now: () => 0 },
+            schedule: () => undefined,
             run: async (_context, _id, confirmCode) => {
               if (fault === "approving") thrown()
               // A ceremony memory-core refused with a reason that carries the canary.

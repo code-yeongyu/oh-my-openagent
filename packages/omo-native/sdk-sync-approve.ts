@@ -24,11 +24,21 @@ export type ApprovePort = (
 export interface Approving {
   readonly run: ApprovePort
   readonly clock: Pick<CeremonyClock, "now">
+  /** Calls `fire` once the clock reaches `atMs`; it never keeps the process alive. */
+  readonly schedule: (atMs: number, fire: () => void) => void
 }
+
+const MAX_TIMER_MS = 2_147_483_647
 
 export const deviceApprove = (clock: CeremonyClock): Approving => ({
   clock,
   run: (context, pendingId, confirmCode) => approveDevice({ ...context, clock, pendingId, confirmCode }),
+  // setTimeout fires at once past 2^31-1 ms, so a far expiry waits in steps of that size.
+  schedule: function schedule(atMs, fire) {
+    const delay = atMs - clock.now()
+    if (delay <= 0) return fire()
+    setTimeout(() => (delay > MAX_TIMER_MS ? schedule(atMs, fire) : fire()), Math.min(delay, MAX_TIMER_MS)).unref()
+  },
 })
 
 export type ApprovalReady = {
@@ -114,14 +124,32 @@ export function pendingTarget(
       })
 }
 
+export const approvalInProgress = (device: string): OmoFailure =>
+  refuser(
+    "conflict",
+    "This device already has an approval waiting for your answer.",
+    "Answer it with sync.confirmApproval, or wait until it expires, then call sync.approve again.",
+    { reason: "approval_in_progress", device },
+  )
+
 export function createApprovalBook(approving: Approving) {
   const held = new Map<string, Held>()
+  // An approval nobody answers is declined at the request's expiry, so its ceremony ends and its token is gone.
+  const abandon = (token: string) => {
+    const entry = held.get(token)
+    if (entry === undefined) return
+    held.delete(token)
+    entry.answer(false)
+    void entry.outcome.catch(() => undefined)
+  }
   return {
+    holding: (device: string): boolean => [...held.values()].some((entry) => entry.device === device),
     start: async (
       context: SyncContext,
       device: string,
       expiresAt: number,
     ): Promise<{ readonly kind: "ok"; readonly value: ApprovalReady } | OmoFailure> => {
+      if ([...held.values()].some((entry) => entry.device === device)) return approvalInProgress(device)
       const decision = Promise.withResolvers<boolean>()
       const shown = Promise.withResolvers<string>()
       const outcome = approving.run(context, device, async (code) => {
@@ -139,6 +167,7 @@ export function createApprovalBook(approving: Approving) {
       if ("ended" in first) return endedEarly(first.ended)
       const token = randomBytes(24).toString("base64url")
       held.set(token, { device, expiresAt, answer: decision.resolve, outcome })
+      approving.schedule(expiresAt, () => abandon(token))
       return {
         kind: "ok",
         value: { ready: true, device, code: first.code, token, expires_at: new Date(expiresAt).toISOString() },
