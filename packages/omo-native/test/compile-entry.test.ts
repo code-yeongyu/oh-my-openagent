@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { homedir } from "node:os"
-import { delimiter, dirname, join } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { delimiter, join } from "node:path"
+import { pathToFileURL } from "node:url"
 import {
   compiledBannerLines,
   answerCompiledFastPath,
@@ -23,7 +23,7 @@ import {
   releaseVersionOf,
   replaceCommand,
 } from "../compiled-update"
-import { engineDependencyDir } from "../bin/lib/engine-dependency.js"
+import { senpiPackageRoot } from "../../omo-senpi/test-support/senpi-package-root"
 import { registerEngineRuntimeModules } from "../engine-runtime-modules"
 import {
   isProvisionedExecutable,
@@ -34,13 +34,13 @@ import {
   type EmbeddedManifest,
 } from "../compile-runtime"
 
-const senpiRoot = dirname(dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi"))))
-const piAiRoot = engineDependencyDir(senpiRoot, "@earendil-works/pi-ai")
-if (piAiRoot === undefined) throw new Error(`@earendil-works/pi-ai is not resolvable from ${senpiRoot}`)
-const importPiAi = (relative: string) => import(pathToFileURL(join(piAiRoot, "dist", relative)).href)
-const { loadChatGptSubscriptionOAuth } = await importPiAi("auth/oauth/load.js")
-const { chatgptSubscriptionOAuth } = await importPiAi("auth/oauth/chatgpt-subscription.js")
-const { chatgptSubscriptionProvider } = await importPiAi("providers/chatgpt-subscription.js")
+const senpiRoot = senpiPackageRoot()
+// pi-ai as the pinned engine resolves it, through its public subpaths.
+const importPiAi = (subpath: string) =>
+  import(pathToFileURL(Bun.resolveSync(`@earendil-works/pi-ai/${subpath}`, senpiRoot)).href)
+const { loadChatGptSubscriptionOAuth } = await importPiAi("oauth/load")
+const { chatgptSubscriptionOAuth } = await importPiAi("oauth/chatgpt-subscription")
+const { chatgptSubscriptionProvider } = await importPiAi("providers/chatgpt-subscription")
 
 const roots: string[] = []
 const temp = () => {
@@ -282,6 +282,16 @@ describe("compiled omo entry launcher parity", () => {
     const env = remapSenpiEnvironment({ PATH: "/bin" }, temp())
     const brand = JSON.parse(env.SENPI_BRAND ?? "{}") as { update?: { command?: string } }
     expect(brand.update?.command).toBe("omo update")
+  })
+
+  test("the brand names exactly the plugin buildSenpiArgs prepends (#14465)", () => {
+    const execDir = temp()
+    const brand = JSON.parse(remapSenpiEnvironment({ PATH: "/bin" }, execDir).SENPI_BRAND ?? "{}") as {
+      extensions?: string[]
+    }
+    const [flag, plugin] = buildSenpiArgs(["chat"], execDir)
+    expect(flag).toBe("--extension")
+    expect(brand.extensions).toEqual([plugin])
   })
 
   test("package-root environment values point into the provisioned runtime", () => {

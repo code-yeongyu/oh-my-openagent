@@ -9,9 +9,11 @@ import { createGatewayHarness, type GatewayHarness } from "../gateway/testing/ha
 import { createCarrier, type Carrier, type CarrierEvent } from "./carrier"
 import { connectCarrierHost } from "./carrier-connection"
 import {
+  ASKED_AT_TURN_END,
   BACKGROUND,
   FINISHED,
   HOST_STAMPED,
+  OPEN_QUESTION,
   PARKED_APPROVAL,
   STALLED,
   STOPPED,
@@ -64,6 +66,7 @@ async function setup(
     readonly schedule?: (run: () => void, ms: number) => () => void
     readonly memoryHeadroom?: () => number | undefined
     readonly memoryFloor?: () => number
+    readonly onError?: (error: unknown) => void
   } = {},
 ): Promise<Setup> {
   const h = (harness = createGatewayHarness())
@@ -98,6 +101,7 @@ async function setup(
     ...(options.memoryHeadroom === undefined ? {} : { memoryHeadroom: options.memoryHeadroom }),
     ...(options.memoryFloor === undefined ? {} : { memoryFloor: options.memoryFloor }),
     schedule: options.schedule ?? (() => () => undefined),
+    ...(options.onError === undefined ? {} : { onError: options.onError }),
     onEvent: (event) => {
       events.push(event)
       for (const waiter of waiters.splice(0)) {
@@ -199,7 +203,7 @@ describe("the carrier lifts, reads finished, and hands back", () => {
     expect(await store.woken.list()).toEqual([])
   })
 
-  test("#given rows queued for a session that was then closed on request #when it is woken #then nothing opens, the rows are refused target_closed, and a send after the close opens it (#14273)", async () => {
+  test("#given rows queued for a session that was then closed on request #when it is woken #then nothing opens, the rows are refused target_closed, and a send after the close is refused target_retired without opening it", async () => {
     const { fake, h, store, carrier, path, intakeRow } = await setup({
       remoteWake: () => true,
       admitIntake: async () => "admitted",
@@ -210,15 +214,51 @@ describe("the carrier lifts, reads finished, and hands back", () => {
     recordUnloadEffect(file, "s1", h.clock.now, "done")
     h.clock.now += 60_000
 
-    expect(await carrier.wake("s1")).toEqual({ kind: "nothing_queued" })
+    expect(await carrier.wake("s1")).toEqual({ kind: "retired" })
     expect(sent(fake, "open_session")).toEqual([])
     expect((await store.list({ target_durable_id: "s1" })).map((row) => [row.state, row.reason])).toEqual([
       ["refused", "target_closed"],
       ["refused", "target_closed"],
     ])
 
+    // 2026-11-27: a delivery after the close woke a retired session for a headless turn. A close retires it for good.
     await intakeRow("s1", "d-after")
-    expect(await carrier.wake("s1")).toMatchObject({ kind: "open" })
+    expect(await carrier.wake("s1")).toEqual({ kind: "retired" })
+    expect(sent(fake, "open_session")).toEqual([])
+    expect((await store.list({ target_durable_id: "s1" })).map((row) => [row.state, row.reason]).sort()).toEqual([
+      ["refused", "target_closed"],
+      ["refused", "target_closed"],
+      ["refused", "target_retired"],
+    ])
+  })
+
+  test("#given rows queued before a close on request that another path settles first #when it is woken #then the rows it lost are not counted queued and nothing opens (#14273 follow-up)", async () => {
+    // The other path (a sender's admission sweep) refuses each row just before the close settles it, so the close's own
+    // refusal loses the race and answers false: the row is no longer queued and must not open the closed session.
+    const { fake, h, store, carrier, path, intakeRow } = await setup({
+      remoteWake: () => true,
+      admitIntake: async () => "admitted",
+      storeWrap: (inner) => ({
+        ...inner,
+        refuseQueued: async (request) => {
+          if (request.reason === "target_closed")
+            await inner.refuseQueued({ ...request, reason: "sender_not_admitted" })
+          return await inner.refuseQueued(request)
+        },
+      }),
+    })
+    const file = path("s1")
+    await intakeRow("s1", "d-before")
+    h.clock.now += 60_000
+    recordUnloadEffect(file, "s1", h.clock.now, "done")
+    h.clock.now += 60_000
+
+    expect(await carrier.wake("s1")).toEqual({ kind: "retired" })
+    expect(sent(fake, "open_session")).toEqual([])
+    expect((await store.list({ target_durable_id: "s1" })).map((row) => [row.state, row.reason])).toEqual([
+      ["refused", "sender_not_admitted"],
+      ["refused", "sender_not_admitted"],
+    ])
   })
 
   test("#given a streaming turn #when the carrier looks #then it sends no release and keeps the row, and releases once the turn settled", async () => {
@@ -335,6 +375,71 @@ describe("the carrier lifts, reads finished, and hands back", () => {
   })
 })
 
+// #15279: which engine human wait keeps a queued delivery from the session. The engine's HumanWait kind is a closed union
+// (senpi session-lifecycle-types.ts): a person's approval or interrupted run (a person's Stop the engine holds admissions
+// under) blocks, and so does a question while its prompt is open; the engine's own goal waits, a stalled turn and a turn
+// that ended asking its owner (a question wait with no prompt, relay#1554) do not (a delivery is the input that ends
+// them); a kind this table does not know blocks (fail closed).
+const humanWait = (...kinds: readonly string[]) => ({
+  ...STALLED,
+  lifecycle: {
+    state: "waiting_human",
+    waitingOn: { children: 0, background: [], human: kinds.map((kind) => ({ kind })) },
+  },
+})
+
+describe("which engine waits keep a queued delivery from the session (#15279)", () => {
+  test.each([
+    ["goal_paused", "open"],
+    ["goal_blocked", "open"],
+    ["stalled", "open"],
+    ["question", "open"],
+    ["approval", "waiting"],
+    ["interrupted_run", "waiting"],
+    ["a_kind_the_engine_adds_later", "waiting"],
+  ] as const)(
+    "#given the only human wait is %s, no dialog #when a queued row wakes it #then the carrier answers %s",
+    async (kind, expected) => {
+      const { fake, store, carrier, path } = await setup()
+      fake.setSnapshot(path("s1"), humanWait(kind))
+
+      expect(await carrier.wake("s1")).toMatchObject({ kind: expected })
+      expect(sent(fake, "wake")).toHaveLength(expected === "open" ? 1 : 0)
+      // The carrier records the wait it declined for, so the sender's answer can name it; a drained session records none.
+      expect(await store.sessionWait.read({ durable_id: "s1" })).toEqual(
+        expected === "open" ? null : expect.objectContaining({ wait: "waiting", hold_kinds: [kind] }),
+      )
+    },
+  )
+
+  test("#given a goal wait beside a person's question #when a queued row wakes it #then the question blocks and only it is recorded", async () => {
+    const { fake, store, carrier, path } = await setup()
+    fake.setSnapshot(path("s1"), {
+      ...humanWait("goal_paused", "question"),
+      pendingQuestions: [{ method: "question", requestId: "q-1" }],
+    })
+    expect(await carrier.wake("s1")).toMatchObject({ kind: "waiting" })
+    expect(await store.sessionWait.read({ durable_id: "s1" })).toMatchObject({ hold_kinds: ["question"] })
+  })
+
+  test("#given a goal-paused session #when two rows arrive one after the other #then each is woken for, the second after the first's turn parked it again", async () => {
+    const { fake, carrier, path, intakeRow } = await setup({
+      remoteWake: () => true,
+      admitIntake: async () => "admitted",
+    })
+    const file = path("s1")
+    fake.setSnapshot(file, humanWait("goal_paused", "stalled"))
+    await intakeRow("s1", "d-first")
+    expect(await carrier.wake("s1")).toMatchObject({ kind: "open" })
+    expect(await carrier.evaluate("s1")).toEqual({ kind: "released" })
+
+    fake.setSnapshot(file, humanWait("goal_paused", "stalled"))
+    await intakeRow("s1", "d-second")
+    expect(await carrier.wake("s1")).toMatchObject({ kind: "open" })
+    expect(sent(fake, "wake")).toHaveLength(2)
+  })
+})
+
 describe("waiting for a person (A3.2.6)", () => {
   test("#given an approval that arose after admission #when 30 minutes pass with only the carrier attached #then the state is read again and close_session ends it", async () => {
     const { h, fake, store, carrier, path } = await setup()
@@ -373,6 +478,32 @@ describe("waiting for a person (A3.2.6)", () => {
     expect(sent(fake, "close_session")).toEqual([])
     expect(await store.sessionWait.read({ durable_id: "s1" })).toMatchObject({ wait: "waiting" })
     expect(await store.woken.list()).toEqual([])
+  })
+
+  test("#given a question tool still open #when a row from another device wakes the session #then it waits for the person and no wake is sent", async () => {
+    const { fake, store, carrier, file, intakeRow } = await setup({
+      remoteWake: () => true,
+      admitIntake: async () => "admitted",
+    })
+    fake.setSnapshot(file("t"), OPEN_QUESTION)
+    await intakeRow("t", "d-remote")
+    expect(await carrier.wake("t")).toEqual({ kind: "waiting" })
+    expect(sent(fake, "wake")).toEqual([])
+    expect(await store.sessionWait.read({ durable_id: "t" })).toMatchObject({ wait: "waiting" })
+  })
+
+  // #15171: a turn that ended asking its owner a question opens no prompt; the engine starts a turn for a peer's
+  // message there, so the carrier must send the wake that runs the drain, or the row waits for a turn nothing starts.
+  test("#given a session whose last turn ended asking its owner a question #when a row from another device wakes it #then the engine's wake is sent and no person's wait is stored", async () => {
+    const { fake, store, carrier, file, intakeRow } = await setup({
+      remoteWake: () => true,
+      admitIntake: async () => "admitted",
+    })
+    fake.setSnapshot(file("t"), ASKED_AT_TURN_END)
+    await intakeRow("t", "d-remote")
+    expect(await carrier.wake("t")).toMatchObject({ kind: "open" })
+    expect(sent(fake, "wake")).toHaveLength(1)
+    expect(await store.sessionWait.read({ durable_id: "t" })).toBeNull()
   })
 })
 
@@ -549,6 +680,35 @@ describe("the lease (A3.1.3)", () => {
     await reArmed
     expect(timers).toHaveLength(2)
     await carrier.stop()
+  })
+
+  test("#given a requested wake whose store start throws #when the sweep tends it #then the failure reaches onError instead of being dropped, and the next sweep opens and wakes the session", async () => {
+    let starts = 0
+    const errors: string[] = []
+    const { fake, carrier, path } = await setup({
+      storeWrap: (real) => ({
+        ...real,
+        woken: {
+          ...real.woken,
+          start: async (request) => {
+            starts += 1
+            if (starts <= 2) throw new Error(`the store write failed (${starts})`)
+            return await real.woken.start(request)
+          },
+        },
+      }),
+      onError: (error) => errors.push(error instanceof Error ? error.message : String(error)),
+    })
+    path("t")
+    await expect(carrier.wake("t")).rejects.toThrow("the store write failed (1)")
+
+    await carrier.sweep()
+    expect(errors).toEqual(["the store write failed (2)"])
+    expect(sent(fake, "wake")).toHaveLength(0)
+
+    await carrier.sweep()
+    expect(sent(fake, "wake")).toHaveLength(1)
+    expect(errors).toHaveLength(1)
   })
 
   // Review of #13220 (MEDIUM): a successor must reopen the session in the session's own directory, never its own, or an

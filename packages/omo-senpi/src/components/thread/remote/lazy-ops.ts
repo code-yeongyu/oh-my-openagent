@@ -1,22 +1,29 @@
+import { rowKey } from "@oh-my-opencode/thread-address-core"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import type { RpcRemoteSource, SenpiExtensionAPI } from "../../../extension/types"
 import type * as CrossDevice from "./cross-device"
 import type * as MonitorSource from "./monitor-source"
-import { rowThreadId } from "./ports"
-import type * as RemoteOps from "./remote-ops"
 import type * as RelayTransport from "./relay-transport"
 import type * as RelayControl from "../control/relay-control"
+import type * as Receipt from "./receipt"
+import type * as ReopenParked from "./reopen-parked"
+import type * as HolderRetire from "./holder-retire"
+import type * as CloseLocated from "../control/close-located"
 import type { SessionControl } from "../control/port"
 import type { DeliveryTransport } from "../gateway/transport"
+import type { HolderPort } from "../control/close-located"
 import type { RemoteSessionRow, RemoteThreadSurface } from "./ports"
 
 type Runtime = Pick<
   typeof CrossDevice,
   "claimCreatedAlias" | "listAcross" | "planCreate" | "renameAlias" | "withAlias"
 > &
-  Pick<typeof RemoteOps, "deviceOnline"> &
   Pick<typeof RelayTransport, "createRelayTransport"> &
   Pick<typeof RelayControl, "createRelayControl"> &
+  Pick<typeof Receipt, "readReceipt"> &
+  Pick<typeof ReopenParked, "reopenParkedRow"> &
+  Pick<typeof HolderRetire, "holderPort"> &
+  Pick<typeof CloseLocated, "closeLocated"> &
   Pick<typeof MonitorSource, "createRemoteMonitorSource" | "resolveMonitorTarget">
 
 // The cross-device half ships in the thread client sidecar (`#omo-thread-client-runtime`), which every thread
@@ -25,6 +32,8 @@ const runtime = (): Promise<Runtime> => import("#omo-thread-client-runtime")
 
 export const listAcross = async (...args: Parameters<Runtime["listAcross"]>) =>
   await (await runtime()).listAcross(...args)
+export const readReceipt = async (...args: Parameters<Runtime["readReceipt"]>) =>
+  await (await runtime()).readReceipt(...args)
 export const planCreate = async (...args: Parameters<Runtime["planCreate"]>) =>
   await (await runtime()).planCreate(...args)
 export const renameAlias = async (...args: Parameters<Runtime["renameAlias"]>) =>
@@ -32,8 +41,16 @@ export const renameAlias = async (...args: Parameters<Runtime["renameAlias"]>) =
 export const withAlias = async (...args: Parameters<Runtime["withAlias"]>) => await (await runtime()).withAlias(...args)
 export const claimCreatedAlias = async (...args: Parameters<Runtime["claimCreatedAlias"]>) =>
   await (await runtime()).claimCreatedAlias(...args)
-export const deviceOnline = async (...args: Parameters<Runtime["deviceOnline"]>) =>
-  await (await runtime()).deviceOnline(...args)
+export const reopenParkedRow = async (...args: Parameters<Runtime["reopenParkedRow"]>) =>
+  await (await runtime()).reopenParkedRow(...args)
+/** The holder port a close uses (`closeLocated`); each call loads the sidecar's port, which holds no state. */
+export const holderPort = (remote: RemoteThreadSurface): HolderPort => ({
+  retire: async (device, durableId) => (await runtime()).holderPort(remote).retire(device, durableId),
+  control: async (row) => await (await runtime()).holderPort(remote).control(row),
+})
+/** thread_close's one body (`control/close-located.ts`) loads with the sidecar too: a close is rare and `omo.js` stays small. */
+export const closeLocated = async (...args: Parameters<Runtime["closeLocated"]>) =>
+  await (await runtime()).closeLocated(...args)
 export const resolveMonitorTarget = async (...args: Parameters<Runtime["resolveMonitorTarget"]>) =>
   await (await runtime()).resolveMonitorTarget(...args)
 
@@ -60,11 +77,11 @@ export const createRelayTransport = (
   }
 }
 
-/** The control of a thread on another device, from the sidecar; its identity is the listing row's, read with no load. */
+/** The control of a thread on another device, from the sidecar; its identity is the listing row's key (as the sidecar's), read with no load. */
 export const createRelayControl = (remote: RemoteThreadSurface, row: RemoteSessionRow): SessionControl => {
   const built = runtime().then((loaded) => loaded.createRelayControl(remote, row))
   return {
-    thread_id: rowThreadId(row),
+    thread_id: rowKey(row),
     device: row.device,
     // #13304: printed by thread_read; another device's own text.
     title: escapeForDisplay(row.title),
@@ -73,6 +90,7 @@ export const createRelayControl = (remote: RemoteThreadSurface, row: RemoteSessi
     close: async (options) => await (await built).close(options),
     setName: async (name) => await (await built).setName(name),
     getAvailableModels: async (options) => await (await built).getAvailableModels(options),
+    getModelState: async () => await (await built).getModelState(),
     setModel: async (provider, id) => await (await built).setModel(provider, id),
     getAvailableThinkingLevels: async () => await (await built).getAvailableThinkingLevels(),
     setThinkingLevel: async (level) => await (await built).setThinkingLevel(level),

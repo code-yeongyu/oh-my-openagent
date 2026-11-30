@@ -26,12 +26,14 @@ export type DeviceResolution =
  * The one device resolver (design section 3): exact id > `here` > name (of the devices sharing it the online ones win,
  * so an offline twin a re-registered machine left behind never shadows the live device; several winners are
  * ambiguous_target) > a unique id prefix of 6+ characters. Whether an offline device resolves depends only on
- * `online`, never on the form: with it, a device found offline by any form is device_offline.
+ * `online`, never on the form: with it, a device found offline by any form is device_offline. A caller that holds a
+ * listing row's device id passes `exactId`: the id resolves or the refusal is the unknown-device one, so a row whose
+ * device left the roster never lands on a device that shares its prefix or carries its text as a name.
  */
 export function resolveDevice(
   roster: DeviceRoster,
   text: string,
-  opts: { readonly online: boolean },
+  opts: { readonly online: boolean; readonly exactId?: boolean },
 ): DeviceResolution {
   const refused = (refusal: AddressRefusal): DeviceResolution => ({ kind: "refusal", refusal })
   const found = (row: DeviceRow): DeviceResolution =>
@@ -49,6 +51,7 @@ export function resolveDevice(
         }
   const byId = roster.devices.find((row) => row.id === text)
   if (byId !== undefined) return found(byId)
+  if (opts.exactId === true) return refused(noDevice(text, roster.devices))
   if (text === HERE) {
     const self = roster.devices.find((row) => row.id === roster.here)
     if (self !== undefined) return found(self)
@@ -71,4 +74,29 @@ export function resolveDevice(
   if (prefix.length === 1 && match !== undefined) return found(match)
   if (prefix.length > 1) return refused(devicesShare("devices_share_prefix", text, prefix))
   return refused(noDevice(text, roster.devices))
+}
+
+/** A row of any device list: its id and name, whether it is this device, and whether it is reachable now. */
+export type DeviceRowLike = {
+  readonly id: string
+  readonly name: string
+  readonly self?: boolean
+  readonly online?: boolean
+}
+
+/**
+ * The same resolver over any device rows (a roster, or an account listing that still holds dead devices): `here` is
+ * the row marked `self`, a row without `online` is reachable, and the answer is the caller's own row, so a caller that
+ * acts on the device (a rename, a revoke) holds exactly the row its listing returned.
+ */
+export function resolveDeviceRow<T extends DeviceRowLike>(
+  rows: readonly T[],
+  text: string,
+): { readonly kind: "ok"; readonly row: T } | { readonly kind: "refusal"; readonly refusal: AddressRefusal } {
+  const here = rows.find((row) => row.self === true)?.id ?? null
+  const devices = rows.map((row) => ({ id: row.id, name: row.name, online: row.online ?? true }))
+  const resolved = resolveDevice({ here, devices }, text, { online: false })
+  if (resolved.kind === "refusal") return resolved
+  const row = rows.find((candidate) => candidate.id === resolved.device.id)
+  return row === undefined ? { kind: "refusal", refusal: noDevice(text, devices) } : { kind: "ok", row }
 }

@@ -59,7 +59,7 @@ export function parseRollupRows(payload: unknown): RollupRow[] {
   })
 }
 
-export async function queryAnalytics(env: Env, fetcher: typeof fetch = fetch): Promise<RollupRow[]> {
+async function queryAnalytics(env: Env, fetcher: typeof fetch = fetch): Promise<RollupRow[]> {
   if (!env.ANALYTICS_TOKEN) throw new RollupError("ANALYTICS_TOKEN is not configured")
   const response = await fetcher(
     `https://api.cloudflare.com/client/v4/accounts/${env.ACCOUNT_ID}/analytics_engine/sql`,
@@ -73,7 +73,7 @@ export async function queryAnalytics(env: Env, fetcher: typeof fetch = fetch): P
   return parseRollupRows(await response.json())
 }
 
-export async function storeRollup(db: D1Database, rows: readonly RollupRow[]): Promise<number> {
+async function storeRollup(db: D1Database, rows: readonly RollupRow[]): Promise<number> {
   if (rows.length === 0) return 0
   const upsert = db.prepare(
     `INSERT INTO downloads_daily (day, kind, source, version, asset, count) VALUES (?, ?, ?, ?, ?, ?)

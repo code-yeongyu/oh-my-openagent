@@ -1,7 +1,5 @@
 import { Type } from "typebox"
 
-import { RELAY_TEXT_MAX_BYTES } from "../gateway/bindings"
-
 export const THREAD_MESSAGE_MAX_BYTES = 32768
 export const THREAD_SUMMARY_MAX_LENGTH = 200
 export const THREAD_READ_DEFAULT_BYTES = 131072
@@ -23,6 +21,15 @@ export const IdempotencyKey = Type.Optional(
   Type.String({
     description:
       "Caller-chosen key that makes a retried call return the earlier result instead of repeating the side effect; reusing the key with different arguments returns idempotency_conflict.",
+  }),
+)
+
+export const CollapseKey = Type.Optional(
+  Type.String({
+    minLength: 1,
+    maxLength: 200,
+    description:
+      "Caller-chosen key for a repeating message (an alert re-sent each minute): a send replaces this sender's earlier message with the same key that the target has not taken yet, and is answered deduplicated and collapsed: true with the earlier delivery_id when the target already holds that one (this text is then not delivered), so one key never leaves more than one undelivered message. Reaches sessions on this device only.",
   }),
 )
 
@@ -61,17 +68,6 @@ export const thinkingLevel = (description: string) =>
     ],
     { description },
   )
-
-export const BindingId = Type.String({
-  minLength: 1,
-  description: "Id of the chat binding the gateway keeps for the thread.",
-})
-
-// No schema maxLength: the cap is in UTF-8 bytes, and the relay enforces it as message_too_large
-// (a character cap here would answer invalid_arguments instead, and cannot count bytes).
-export const RelayText = Type.String({
-  description: `Text relayed to or from the external thread; longer than ${RELAY_TEXT_MAX_BYTES} UTF-8 bytes returns message_too_large.`,
-})
 
 /**
  * The delivery mode of every send that names none: the thread tools (thread_send, thread_create's first prompt,

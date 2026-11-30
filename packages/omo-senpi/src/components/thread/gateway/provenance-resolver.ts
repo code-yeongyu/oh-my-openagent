@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { existsSync, readFileSync, statSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 
 import type { OmoProvenanceSettings } from "@oh-my-opencode/omo-config-core"
@@ -188,7 +188,7 @@ export async function resolveProvenance(runtime: ProvenanceRuntime): Promise<Pro
     owners.size === 0
       ? undefined
       : table.find((row) => row.git_owners?.some((candidate) => owners.has(candidate.toLowerCase())))
-  const home = env.HOME ?? env.USERPROFILE ?? homedir()
+  const home = env.HOME ?? env.USERPROFILE ?? userHomeDir()
   const workspace = byOwner ?? table.find((row) => row.paths?.some((prefix) => contains(runtime.cwd, prefix, home)))
   return { workspace: workspace?.name ?? "unclassified", project, ...extra }
 }

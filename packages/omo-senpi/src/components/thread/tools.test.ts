@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseThreadParams, threadToolParamSchemas, type ThreadToolName, type ThreadToolResult } from "./contracts"
 import type { GatewayEndpointRef } from "./gateway/adapter"
-import { type BindInput, hashArgs, normalizeBindInput } from "./gateway/bindings"
+import { hashArgs } from "./gateway/hash-args"
 import { GATEWAY_RECEIPT_RETENTION_MS } from "./gateway/constants"
 import { gatewayDatabasePath } from "./gateway/paths"
 import { createGatewayStore, type GatewayStore } from "./gateway/store"
@@ -53,11 +53,12 @@ function fixture() {
     const index = sessions.findIndex((entry) => entry.sessionId === sessionId)
     sessions[index] = { ...sessions[index], name }
   })
-  const setModel = mock(async (_sessionId: string, provider: string, modelId: string, _durableId?: string) => ({
-    provider,
-    id: modelId,
-    name: "Selected model",
-  }))
+  let model = { provider: "openai", id: "gpt-previous" }
+  const getState = async () => ({ isStreaming: false, model, thinkingLevel: "off" })
+  const setModel = mock(async (_sessionId: string, provider: string, modelId: string, _durableId?: string) => {
+    model = { provider, id: modelId }
+    return { ...model, name: "Selected model" }
+  })
   const getAvailableModels = mock(async (_sessionId: string) => models)
   const setThinkingLevel = mock(
     async (_sessionId: string, _level: string, _scope?: "session" | "turn", _durableId?: string) => {},
@@ -69,7 +70,7 @@ function fixture() {
     listSessions: async () => sessions,
     openSession: async () => session,
     getMessages: async () => [{ role: "user", content: "hello" }],
-    getState: async () => ({ isStreaming: false }),
+    getState,
     prompt,
     interrupt: async () => ({ interrupted: false }),
     setSessionName,
@@ -86,6 +87,7 @@ function fixture() {
     store: tempStore(),
     sessions,
     models,
+    getState,
     setSessionName,
     setModel,
     getAvailableModels,
@@ -132,7 +134,7 @@ describe("thread tool registration", () => {
     expect(f.setModel.mock.calls[0]).toEqual(["route-peer", "openai", "gpt-x", "dur-peer"])
   })
 
-  test("registers exactly the fifteen contract tools with eval exposure", () => {
+  test("registers exactly the eleven contract tools with eval exposure", () => {
     const tools: Record<string, unknown>[] = []
     const f = fixture()
     registerThreadTools(
@@ -151,10 +153,6 @@ describe("thread tool registration", () => {
       "thread_set_model",
       "thread_set_reasoning",
       "thread_archive",
-      "thread_report",
-      "thread_outbox",
-      "thread_outbox_ack",
-      "thread_answer",
     ])
     for (const tool of tools) {
       expect(tool.exposure, String(tool.name)).toBe("eval")
@@ -418,6 +416,88 @@ describe("thread session controls", () => {
     })
     expect(f.getAvailableModels.mock.calls).toEqual([["route-peer"]])
     expect(f.setModel.mock.calls).toEqual([["route-peer", "openai", "gpt-x", "dur-peer"]])
+  })
+
+  test.each([
+    ["openai/gpt-x", "gpt-x", undefined],
+    ["openai/gpt-x:max", "gpt-x", "max"],
+    ["openai/gpt-other:max", "gpt-other:max", undefined],
+  ])("#14445: set_model resolves %s on the one-provider target", async (model, id, level) => {
+    const f = fixture()
+    f.models.splice(1, 1, { provider: "openai", id: "gpt-other:max" })
+
+    expect(await runner(f)("thread_set_model", { thread: "peer", model })).toEqual({
+      kind: "ok",
+      thread: "dur-peer",
+      model: { provider: "openai", id },
+    })
+    expect(f.setThinkingLevel.mock.calls).toEqual(
+      level === undefined ? [] : [["route-peer", level, "turn", "dur-peer"]],
+    )
+  })
+
+  test("#14445: set_model identifies a provider missing from the one-provider target", async () => {
+    const f = fixture()
+    f.models.splice(1, 1, { provider: "openai", id: "gpt-y" })
+
+    expect(await runner(f)("thread_set_model", { thread: "peer", model: "apitopia/glm-5.1:max" })).toMatchObject({
+      kind: "error",
+      error: {
+        code: "model_not_found",
+        details: { reason: "provider_not_configured", provider: "apitopia", available_providers: ["openai"] },
+      },
+    })
+    expect(f.setModel).not.toHaveBeenCalled()
+  })
+
+  test("#14445: set_model leaves the active model unchanged when the requested thinking level is refused", async () => {
+    const f = fixture()
+    f.models.splice(1, 1)
+    f.setThinkingLevel.mockImplementation(async () => {
+      throw new Error("thinking_level_unsupported:Thinking level max is not supported by the active model.")
+    })
+
+    expect(await runner(f)("thread_set_model", { thread: "peer", model: "openai/gpt-x:max" })).toMatchObject({
+      kind: "error",
+      error: { code: "thinking_level_unsupported", details: { supported: ["off", "high"] } },
+    })
+    expect((await f.getState()).model).toEqual({ provider: "openai", id: "gpt-previous" })
+  })
+
+  test("#14445: set_model reports a partial commit when the previous model cannot be restored", async () => {
+    const f = fixture()
+    const setModel = f.setModel.getMockImplementation()
+    if (setModel === undefined) throw new Error("Fixture must implement setModel")
+    f.setModel.mockImplementation(async (session, provider, id, durableId) => {
+      if (id === "gpt-previous") throw new Error("Previous model is no longer available")
+      return setModel(session, provider, id, durableId)
+    })
+    f.setThinkingLevel.mockImplementation(async () => {
+      throw new Error("thinking_level_unsupported:Thinking level max is not supported by the active model.")
+    })
+
+    expect(await runner(f)("thread_set_model", { thread: "peer", model: "openai/gpt-x:max" })).toMatchObject({
+      kind: "error",
+      error: {
+        code: "partial_commit",
+        details: {
+          previous_model: { provider: "openai", id: "gpt-previous" },
+          selected_model: { provider: "openai", id: "gpt-x" },
+        },
+      },
+    })
+    expect((await f.getState()).model).toEqual({ provider: "openai", id: "gpt-x" })
+  })
+
+  test("#14445: set_model does not apply thinking to the old model when the switch is held", async () => {
+    const f = fixture()
+    f.setModel.mockResolvedValueOnce({ provider: "openai", id: "gpt-x", name: "Selected model" })
+
+    expect(await runner(f)("thread_set_model", { thread: "peer", model: "openai/gpt-x:max" })).toMatchObject({
+      kind: "error",
+      error: { code: "partial_commit", details: { reason: "model_switch_unconfirmed" } },
+    })
+    expect(f.setThinkingLevel).not.toHaveBeenCalled()
   })
 
   test("set_model reports no match with at most twenty available provider/id values", async () => {
@@ -851,15 +931,7 @@ function gatewayFixture(store?: GatewayStore) {
     } as never)
     return result.details.result as ThreadToolResult
   }
-  /** Binds a chat thread to `session` straight through the store, as the gateway does; no session tool binds. */
-  const bind = async (session: string, chat: Omit<BindInput, "session_durable_id">): Promise<string> => {
-    const binding = normalizeBindInput({ ...chat, session_durable_id: session })
-    if ("kind" in binding) throw new Error(JSON.stringify(binding))
-    const bound = await f.store.bind({ now: Date.now(), receipt: null, binding })
-    if (bound.kind !== "ok") throw new Error(JSON.stringify(bound))
-    return bound.binding.binding_id
-  }
-  return { f, wakes, run, bind }
+  return { f, wakes, run }
 }
 
 describe("thread_send through the session gateway", () => {
@@ -921,49 +993,6 @@ describe("thread_send through the session gateway", () => {
   })
 })
 
-describe("relay tools over the gateway store", () => {
-  test("#given the gateway bound a chat thread to session B #when B reports a milestone #then a connector reads it with the binding revision and a cursor and acks it", async () => {
-    const g = gatewayFixture()
-    const bindingId = await g.bind("dur-tui", { platform: "custom", account_id: "qa", chat_id: "c1", thread_id: "t1" })
-    const reported = await g.run(
-      "thread_report",
-      { binding_id: bindingId, kind: "milestone", text: "done step 1" },
-      "dur-tui",
-      "call-2",
-    )
-    expect(reported).toMatchObject({ kind: "ok", binding_id: bindingId, revision: 1, event: "milestone" })
-    const read = await g.run("thread_outbox", { binding_id: bindingId }, "connector", "call-3")
-    expect(read).toMatchObject({
-      kind: "ok",
-      rows: [{ event: "milestone", text: "done step 1", revision: 1, cursor: (reported as { cursor: number }).cursor }],
-    })
-    expect(
-      await g.run(
-        "thread_outbox_ack",
-        { binding_id: bindingId, cursor: (reported as { cursor: number }).cursor },
-        "connector",
-        "call-4",
-      ),
-    ).toMatchObject({ kind: "ok", changed: true })
-    expect(await g.run("thread_outbox", { binding_id: bindingId }, "connector", "call-5")).toMatchObject({
-      kind: "ok",
-      rows: [],
-    })
-  })
-
-  test("#given a binding of session B #when another session reports through it #then it is scope_denied and the outbox stays empty", async () => {
-    const g = gatewayFixture()
-    const bindingId = await g.bind("dur-tui", { platform: "discord", account_id: "bot", chat_id: "c9" })
-    expect(
-      await g.run("thread_report", { binding_id: bindingId, kind: "report", text: "not mine" }, "dur-host", "call-2"),
-    ).toMatchObject({ kind: "error", error: { code: "scope_denied" } })
-    expect(await g.run("thread_outbox", { binding_id: bindingId }, "connector", "call-3")).toMatchObject({
-      kind: "ok",
-      rows: [],
-    })
-  })
-})
-
 describe("tool receipts the store could not settle", () => {
   test("#given a side effect that ran while the store gave up recording its receipt #when the same key is retried #then the first call still returns its result and the retry is idempotency_uncertain, never in_progress and never a second side effect", async () => {
     const f = fixture()
@@ -1016,6 +1045,7 @@ describe("tool receipts the store could not settle", () => {
     const store: GatewayStore = {
       ...real,
       toolReceiptBegin: async (request) => {
+        if (request.inspect) return await real.toolReceiptBegin(request)
         const failure = failures.shift()
         if (failure !== undefined) throw failure
         return await real.toolReceiptBegin(request)
@@ -1041,7 +1071,7 @@ describe("tool receipts the store could not settle", () => {
       ...real,
       toolReceiptBegin: async (request) => {
         const admission = await real.toolReceiptBegin(request)
-        if (!dropReply) return admission
+        if (request.inspect || !dropReply) return admission
         // The worker committed the prepared receipt, then exited before its reply reached the caller.
         dropReply = false
         throw new Error("the gateway store worker exited (1)")
@@ -1081,8 +1111,10 @@ describe("tool receipts the store could not settle", () => {
       ...real,
       toolReceiptBegin: async (request) => {
         const mode = admissions.mode
+        if (request.inspect && mode !== "held") return await real.toolReceiptBegin(request)
         if (mode === "fail") throw new Error("the gateway store worker exited (1)")
         const admission = await real.toolReceiptBegin(request)
+        if (request.inspect && admission.kind === "accepted") return admission
         if (mode === "held") {
           const { promise, resolve } = Promise.withResolvers<void>()
           held.push(resolve)
@@ -1098,25 +1130,31 @@ describe("tool receipts the store could not settle", () => {
       { registerTool: (tool) => tools.push(tool) },
       { ...f, store, now: () => clock.now, callerSessionId: () => "caller", callerWorkspaceRoot: () => process.cwd() },
     )
-    const rename = async (key: string): Promise<ThreadToolResult> => {
-      const tool = tools.find((candidate) => candidate.name === "thread_rename") as {
+    const run = async (key: string, name: "thread_rename" | "thread_list"): Promise<ThreadToolResult> => {
+      const tool = tools.find((candidate) => candidate.name === name) as {
         execute: (...args: unknown[]) => Promise<{ details: { result: ThreadToolResult } }>
       }
       return (
         await tool.execute(
           `call-${key}`,
-          { thread: "dur-peer", name: "Renamed", idempotency_key: key },
+          name === "thread_list"
+            ? { idempotency_key: key }
+            : { thread: "dur-peer", name: "Renamed", idempotency_key: key },
           undefined,
           undefined,
           { sessionManager: { getSessionId: () => "caller" } },
         )
       ).details.result
     }
-    /** `count` calls whose admissions fail without a reply and without a receipt. */
+    const rename = (key: string) => run(key, "thread_rename")
+    /** Recovery slots are shared across operations. Fill them with failed list admissions, without 4,096 host lookups. */
     const failMany = async (prefix: string, count: number) => {
       admissions.mode = "fail"
       for (let index = 0; index < count; index++)
-        expect(await rename(`${prefix}-${index}`)).toMatchObject({ kind: "error", error: { code: "internal_error" } })
+        expect(await run(`${prefix}-${index}`, "thread_list")).toMatchObject({
+          kind: "error",
+          error: { code: "internal_error" },
+        })
       admissions.mode = "real"
     }
     return { admissions, rename, failMany, whenHeld, releaseHeld, dispose: surface.dispose }
@@ -1234,6 +1272,7 @@ describe("tool receipts the store could not settle", () => {
       ...real,
       toolReceiptBegin: async (request) => {
         const admission = await real.toolReceiptBegin(request)
+        if (request.inspect && admission.kind === "accepted") return admission
         // The second invocation's admission (in_progress, nothing written) never reaches it.
         if (++begins === 2) throw new Error("the gateway store worker exited (1)")
         return admission
@@ -1301,25 +1340,6 @@ describe("thread tools over a gateway store a newer omo build migrated", () => {
       } finally {
         db.close()
       }
-    },
-  )
-
-  test.each([
-    ["thread_outbox_ack", { binding_id: "bnd-1", cursor: 3, provider_message_id: "m-1" }],
-    ["thread_report", { kind: "milestone", text: "done step 1" }],
-    ["thread_outbox", { binding_id: "bnd-1", after_cursor: 0 }],
-  ] as const)(
-    "#given the agent dir's store is one schema version past this binary's #when the relay tool %s runs #then it answers gateway_schema_too_new naming both schemas and omo update",
-    async (name, args) => {
-      const n = newerStore(1)
-      const g = gatewayFixture(n.store)
-      expect(await g.run(name, args, "dur-host", "call-relay")).toMatchObject({
-        kind: "error",
-        error: {
-          code: "gateway_schema_too_new",
-          details: { gateway_schema: n.gateway, binary_schema: n.binary, update_command: "omo update" },
-        },
-      })
     },
   )
 })
@@ -1412,7 +1432,7 @@ describe("receipts stored before one field named a session (#14044 4a)", () => {
         kind: "ok",
         ...row,
         requested_skills: ["lead"],
-        deduplicated: false,
+        deduplicated: true,
         prompt: { delivery: { kind: "started", turn_id: "1" }, deduplicated: false },
       },
       list: { kind: "ok", threads: [row], scope: "workspace" },
@@ -1431,7 +1451,7 @@ describe("receipts stored before one field named a session (#14044 4a)", () => {
     expect(f.prompt).not.toHaveBeenCalled()
   })
 
-  test("#given receipts stored in the current shape #when the same keys are retried #then each replays byte-identical to what was stored", async () => {
+  test("#given current receipts #when replayed #then only the successful create's deduplication flag changes", async () => {
     // given: results a current build wrote, success and refusal alike
     const f = fixture()
     const row = {
@@ -1488,7 +1508,11 @@ describe("receipts stored before one field named a session (#14044 4a)", () => {
     for (const receipt of receipts) replayed.push(JSON.stringify(await run(receipt.operation, receipt.args, "caller")))
 
     // then
-    expect(replayed).toEqual(receipts.map((receipt) => JSON.stringify(receipt.result)))
+    expect(replayed).toEqual(
+      receipts.map(({ operation, result }) =>
+        JSON.stringify(operation === "thread_create" ? { ...result, deduplicated: true } : result),
+      ),
+    )
     expect(f.setSessionName).not.toHaveBeenCalled()
   })
 })
