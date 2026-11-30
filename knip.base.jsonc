@@ -27,7 +27,10 @@
   // The Electron conformance fixture's main process and preload import "electron", which the Electron binary running them
   // provides at run time (its CI job fetches one pinned release); scoped to those two files so an unlisted import elsewhere
   // still fails.
+  // The parity gate's scenario drivers: script/sdk-parity/conformance-run.ts loadScenarioRuns imports every module of runs/
+  // by path, so none is dead; a module some test also imports by name is reported as used anyway.
   "ignoreIssues": {
+    "script/sdk-parity/runs/*.ts": ["files"],
     "script/qa/computer/conformance/fixtures/electron/main.cjs": ["unlisted"],
     "script/qa/computer/conformance/fixtures/electron/preload.cjs": ["unlisted"],
   },

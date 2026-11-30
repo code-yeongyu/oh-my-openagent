@@ -22,6 +22,7 @@
         "scripts/qa/thread-tools/repeated-wake.mjs",
         "scripts/qa/thread-tools/run-all.mjs",
         "scripts/qa/thread-tools/sender-death.mjs",
+        "scripts/qa/thread-tools/stopped-shared-host-create.mjs",
         "scripts/qa/thread-tools/stopped-target.mjs",
         "scripts/qa/thread-tools/tui-to-tui.mjs",
         "{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",

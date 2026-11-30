@@ -109,7 +109,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Call devices.list; retry once the device is online.",
   },
   device_service_unavailable: {
-    namespaces: ["deviceService", "devices"],
+    namespaces: ["deviceService", "devices", "threads"],
     next_action: "Call deviceService.status, then retry.",
   },
   foreign_live_owner: {
@@ -242,6 +242,10 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["threads"],
     next_action: "Read details.partial for what was done, then call it again for the rest.",
   },
+  path_not_allowed: {
+    namespaces: ["config"],
+    next_action: "use a model-routing key or a typed engine setting",
+  },
   queue_full: {
     namespaces: ["threads"],
     next_action: "Wait for the target to read its queue (threads.wait), then send again.",
@@ -285,12 +289,16 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["account"],
     next_action: "The session ended; open it again with threads.create.",
   },
+  session_not_found: {
+    namespaces: ["config"],
+    next_action: "pass { session } as a session file path or id, or run inside a session",
+  },
   signed_in_elsewhere: {
     namespaces: ["devices"],
     next_action: "The target is signed in to another account; sign it out there, then call devices.enroll again.",
   },
   signed_out: {
-    namespaces: ["account", "deviceService", "devices", "sync"],
+    namespaces: ["account", "deviceService", "devices", "sync", "threads"],
     next_action: "Sign in (omo login), then retry.",
   },
   target_auth_failed: {

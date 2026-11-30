@@ -2,6 +2,9 @@
   "version": 1,
   "rows": {
     "account.devices": "P1b",
+    "config.check": "config file-system port",
+    "config.explain": "config file-system port",
+    "config.modelSwaps": "config file-system port",
     "devices.resolve": "T1a",
     "devices.enroll": "A1c",
     "sync.disable": "A2b",

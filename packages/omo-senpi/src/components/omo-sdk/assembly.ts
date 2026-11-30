@@ -6,7 +6,8 @@ import { agentGates } from "./root/agent-gate"
 import { boundaryRefusals } from "./root/authority"
 import { rootPrincipal } from "./root-principal"
 import { type CoreLoaders, LAUNCHER_NAMESPACES, type NamespaceServing } from "./root/members"
-import { shippedNamespaces } from "./root/shipped"
+import { rootStateDir, shippedNamespaces } from "./root/shipped"
+import { createOmoNativeProductConfig } from "../telemetry/product-identity"
 import type { RuntimeFileLoaders } from "./root/runtime-file"
 import { threadsServing } from "./thread-assembly"
 
@@ -62,8 +63,15 @@ const callerOrigin = (options: OmoSdkOptions, processEnv: Readonly<Record<string
 
 /** The root over this package's cores and the launcher-side cores the shipping entry supplies. Building it opens nothing. */
 export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly): OmoSdk {
-  return assemble(options, assembly, (env, cwd, principal) => [
-    threadsServing(options, env, cwd, principal, true, assembly),
+  // With no remote port of the caller's, the threads reach the account's other devices through the service stateDir names,
+  // signed in through this root's own access (#15689); the surface itself is built in the thread runtime file.
+  return assemble(options, assembly, ({ env, cwd, principal, access, stateDir }) => [
+    threadsServing(options, env, cwd, principal, true, assembly, {
+      version: createOmoNativeProductConfig().packageVersion,
+      origin: access.origin,
+      signedIn: access.signedIn,
+      stateDir,
+    }),
   ])
 }
 
@@ -76,11 +84,13 @@ export function assembleScriptOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAss
 }
 
 // The namespaces beside the shipped surface come in as a function, so the script root's bundle never reaches theirs.
-type MoreServings = (
-  env: Readonly<Record<string, string | undefined>>,
-  cwd: string,
-  principal: OmoPrincipal,
-) => readonly NamespaceServing[]
+type MoreServings = (at: {
+  readonly env: Readonly<Record<string, string | undefined>>
+  readonly cwd: string
+  readonly principal: OmoPrincipal
+  readonly access: ReturnType<typeof createAccountAccess>
+  readonly stateDir: ReturnType<typeof rootStateDir>
+}) => readonly NamespaceServing[]
 
 function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreServings): OmoSdk {
   const given = options.env ?? process.env
@@ -91,22 +101,28 @@ function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreSe
   assertLauncherCores(cores)
   const principal = rootPrincipal(options)
   const access = createAccountAccess({ ...(options.api === undefined ? {} : { api: options.api }), env, cwd, ports })
+  const stateDir = rootStateDir(env, options.env !== undefined, options.home)
   const shipped = shippedNamespaces({
     access,
     env,
-    envGiven: options.env !== undefined,
+    stateDir,
     cwd,
     ...(options.home === undefined ? {} : { home: options.home }),
     ...(ports.signInProcess === undefined ? {} : { signInProcess: ports.signInProcess }),
     ...(ports.deviceServiceStatus === undefined ? {} : { deviceServiceStatus: ports.deviceServiceStatus }),
-    ...(ports.fileSystem === undefined ? {} : { fileSystem: ports.fileSystem }),
     ...(ports.remoteTimers === undefined ? {} : { remoteTimers: ports.remoteTimers }),
     ...(ports.enroll === undefined ? {} : { enrollPorts: ports.enroll }),
     ...(assembly.loadEnrollRuntime === undefined ? {} : { loadEnrollRuntime: assembly.loadEnrollRuntime }),
     ...(ports.onUnexpected === undefined ? {} : { onUnexpected: ports.onUnexpected }),
+    ...(assembly.loadConfigRuntime === undefined ? {} : { loadConfigRuntime: assembly.loadConfigRuntime }),
+    configPorts: {
+      ...(ports.engineVersion === undefined ? {} : { engineVersion: ports.engineVersion }),
+      ...(ports.currentSession === undefined ? {} : { currentSession: ports.currentSession }),
+      ...(ports.fileSystem === undefined ? {} : { fileSystem: ports.fileSystem }),
+    },
   })
   const root = assembleRoot(
-    [shipped, ...more(env, cwd, principal)],
+    [shipped, ...more({ env, cwd, principal, access, stateDir })],
     cores,
     {
       env,
