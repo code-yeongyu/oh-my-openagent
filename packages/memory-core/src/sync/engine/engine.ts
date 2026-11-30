@@ -5,6 +5,7 @@
 // a stale base receives first and retries.
 
 import { claimAccount } from "./account-journal"
+import { CycleLog } from "./cycle-log"
 import { advance, applyVerified } from "./apply"
 import type { EngineDeps } from "./engine-deps"
 import { logCycleFailure, type SyncStage } from "./failure-cause"
@@ -50,6 +51,7 @@ export class SyncEngine {
   private readonly timers: EngineTimers
   private readonly stream: StreamState
   private readonly tracker: StatusTracker
+  private readonly cycleLog: CycleLog
   /** The next cycle settles a service freeze before it pushes: startup, a poll, a state event, or a stream event while frozen. */
   private settleNext = true
   /** The shown key of the items the last successful cycle held, mirrored for announcements. */
@@ -69,6 +71,7 @@ export class SyncEngine {
   constructor(private readonly deps: EngineDeps) {
     this.journal = new SyncJournal(deps.repo.gitDir)
     this.tracker = new StatusTracker(() => deps.clock.now())
+    this.cycleLog = new CycleLog(deps.log)
     this.timers = new EngineTimers(deps.clock, () => this.stopped)
     this.stream = new StreamState(this.timers, deps.log, () => this.settleAndRequest("always"), POLL_MS)
   }
@@ -307,7 +310,7 @@ export class SyncEngine {
     this.appliedMirror = (await journal.state()).applied
     this.cyclesRun += 1
     const rejectedItems = (await journal.state()).rejectedItems - before.rejectedItems
-    return { applied, refused, rejectedItems, pushed, snapshot, held: heldKeys }
+    return this.cycleLog.completed({ applied, refused, rejectedItems, pushed, snapshot, held: heldKeys })
   }
 }
 
