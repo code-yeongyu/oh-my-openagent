@@ -555,10 +555,9 @@ jobs:
         if: matrix.part == 'memory-core'
         run: |
           set -euo pipefail
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-          if ! procs="$(unshare -Upf --mount-proc --map-current-user -- sh -c 'ls /proc | grep -c "^[0-9]"')"; then
+          # InstaBox CI machines refuse a /proc mount inside an unprivileged user namespace, so root creates the PID
+          # namespace and the tests run in it as the runner user.
+          if ! procs="$(sudo unshare -pf --mount-proc -- sh -c 'ls /proc | grep -c "^[0-9]"')"; then
             echo "::error::cannot create an unprivileged PID namespace; memory-core's lock tests must not fall back to the host process table (omo #10199)"
             exit 1
           fi
@@ -567,7 +566,7 @@ jobs:
             exit 1
           fi
           echo "PID namespace ready ($procs processes visible)"
-          unshare -Upf --mount-proc --map-current-user -- env CI=1 bun test --timeout 20000 packages/memory-core
+          sudo unshare -pf --mount-proc -- sudo -u "$(id -un)" env CI=1 HOME="$HOME" PATH="$PATH" bun test --timeout 20000 packages/memory-core
 
       - name: Restore selected shard timing snapshot
         id: shard-timings
