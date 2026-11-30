@@ -65,7 +65,11 @@ const FORBIDDEN_RULES = [
   { name: "test file", matches: (path) => path.includes(".test.") },
 ]
 
-const MAX_UNPACKED_SIZE = 30 * 1024 * 1024
+// 31 MiB since 5.1.91: 5.1.90 shipped 29,303,131 B; dev added +2.48 MB of shipped SDK surface (omo-ai/sdk #15641 with
+// its declarations, the account, sign-in, config and custody runtime files of the A1 stack and #15449) after both SDK
+// bundles went fully minified, which leaves the release payload at ~30.2 MiB.
+const MAX_UNPACKED_MIB = 31
+const MAX_UNPACKED_SIZE = MAX_UNPACKED_MIB * 1024 * 1024
 
 const MAX_REPORTED_OFFENDERS = 50
 
@@ -156,7 +160,9 @@ if (paths.length > 0) {
   }
 
   if (unpackedSize >= MAX_UNPACKED_SIZE) {
-    errors.push(`unpacked size ${unpackedSize} bytes exceeds limit ${MAX_UNPACKED_SIZE} bytes (30 MB)`)
+    errors.push(
+      `unpacked size ${unpackedSize} bytes exceeds limit ${MAX_UNPACKED_SIZE} bytes (${MAX_UNPACKED_MIB} MiB)`,
+    )
   }
 }
 

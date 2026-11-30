@@ -142,7 +142,7 @@ The binary is self-contained. On first run it unpacks its runtime into `~/.omo/b
 The same OmO is published to npm as `omo-ai`:
 
 ```bash
-bun add -g omo-ai
+bun add -g --trust omo-ai
 # or
 npm i -g omo-ai
 ```
