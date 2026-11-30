@@ -79,7 +79,7 @@ describe("memory git exec win32 console suppression", () => {
         const captured = captureSpawns(() => closingChild())
         const { createNodeGitExec } = await import("./exec")
 
-        const result = await createNodeGitExec().run(["commit", "-m", "memory"], {
+        const result = await createNodeGitExec({ platform: "win32" }).run(["commit", "-m", "memory"], {
           cwd: tmpdir(),
           timeoutMs: 5_000,
         })

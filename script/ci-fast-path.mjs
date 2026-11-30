@@ -12,6 +12,8 @@ const releaseStateHeadRef = /^release\/v.+-source-state$/
 // pull request's own run as the release's platform validation), pushes and merge groups run macOS and Windows.
 // No changed path selects the platform matrix: the post-merge push to dev proves every OS.
 const fullMatrixLabel = "ci:full-matrix"
+// ci.yml's workflow_dispatch `platforms` input: every leg, or every leg except the Linux ones (#15542).
+const ciPlatforms = new Set(["all", "non-linux"])
 // The label costs macOS/Windows runners, so it is honored only for a diff that can change how a non-Linux runner
 // behaves, a diff too long to list (it may hide one), or an explicit reason line in the PR body. Anything else is
 // refused, never guessed from keywords.
@@ -42,6 +44,8 @@ const platformSensitivePrefixes = [
   "packages/omo-codex/src/install/",
   "packages/omo-native/",
   "packages/omo-codex/scripts/install-",
+  // Native process readers: win32 (kernel32) and darwin (libproc) branches that Linux CI never runs.
+  "packages/senpi-task/src/platform/",
   "script/qa/desktop/macos/",
   "script/qa/desktop/windows/",
 ]
@@ -143,9 +147,15 @@ export function classifyCiMode({
   body = "",
   changedFiles = 0,
   basePlatformGreen = false,
+  ref = "",
+  platforms = "all",
 }) {
-  // Queue commits never use generated-release push policy.
-  const classificationEvent = eventName === "merge_group" ? "pull_request" : eventName
+  if (!ciPlatforms.has(platforms))
+    throw new Error(`platforms must be one of ${[...ciPlatforms].join(", ")}, received ${platforms}`)
+  // Queue commits never use generated-release push policy. A dispatched run validates one exact commit for a release
+  // (publish.yml pins its source SHA that way, #15094), so it runs everything a push runs.
+  const classificationEvent =
+    eventName === "merge_group" ? "pull_request" : eventName === "workflow_dispatch" ? "push" : eventName
   const subject = headCommitMessage.split("\n", 1)[0] ?? ""
   // Provenance is machine-derived, never prose alone: an actual merge commit
   // (exactly two parents) whose subject matches the generated release shape.
@@ -173,17 +183,26 @@ export function classifyCiMode({
     diffAvailable &&
     changedPaths.length > 0 &&
     changedPaths.every(isReleaseStatePath)
+  // A dev push runs neither its Linux legs (the dev-postmerge/linux InstaBox run covers every landed head) nor its
+  // macOS/Windows legs: dev-pinned-platforms.yml dispatches those on a pinned dev head at a bounded cadence (#15542).
+  // Master pushes and release dispatches keep both.
+  const devPush = eventName === "push" && ref === "refs/heads/dev"
   const fullMatrix =
     eventName === "merge_group" ||
-    classificationEvent === "push" ||
+    (classificationEvent === "push" && !devPush) ||
     (releaseStateHeadRef.test(headRef) && !releaseStateOnGreenBase) ||
     labelHonored
+  const runHeavy = eventName === "merge_group" || !(generatedReleasePush || webOnly)
+  // A dispatch asking for the non-linux platforms (the scheduled pinned dev head) skips the Linux legs too.
+  const linuxLegs = !devPush && platforms !== "non-linux"
 
   return {
     generatedReleasePush,
     releaseStateOnGreenBase,
     webOnly,
-    runHeavy: eventName === "merge_group" || !(generatedReleasePush || webOnly),
+    runHeavy,
+    linuxLegs,
+    linuxHeavy: runHeavy && linuxLegs,
     fullMatrix,
     runtimeTouching,
     labelRefused: labelled && !fullMatrix,
@@ -217,6 +236,8 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     body: args.has("body-file") ? readFileSync(args.get("body-file"), "utf8") : "",
     changedFiles: Number(args.get("changed-files") ?? "0"),
     basePlatformGreen: parseBoolean(args.get("base-platform-green") ?? "false"),
+    ref: args.get("ref") ?? "",
+    platforms: args.get("platforms") || "all",
   })
   process.stdout.write(`${JSON.stringify(mode)}\n`)
 }

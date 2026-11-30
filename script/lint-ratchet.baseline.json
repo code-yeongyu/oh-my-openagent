@@ -2,6 +2,21 @@
   "bun-test.d.ts": {
     "typescript/no-explicit-any": 2
   },
+  "packages/account-core/src/credential-lock-held.test.ts": {
+    "omo-testing/no-flake-masking": 1
+  },
+  "packages/account-core/src/credential-lock-torn.test.ts": {
+    "omo-testing/no-flake-masking": 1
+  },
+  "packages/account-core/src/refresh-process.test.ts": {
+    "omo-testing/no-flake-masking": 3
+  },
+  "packages/account-core/src/session-machine-reconcile.test.ts": {
+    "omo-testing/no-flake-masking": 2
+  },
+  "packages/account-core/src/versioned-keystore.test.ts": {
+    "omo-testing/no-flake-masking": 1
+  },
   "packages/ast-grep-mcp/src/sg-runner.test.ts": {
     "omo-testing/no-flake-masking": 8
   },
@@ -29,9 +44,6 @@
   },
   "packages/claude-code-compat-core/src/features/claude-code-plugin-loader/mcp-server-loader.test.ts": {
     "omo-testing/no-module-mock": 1
-  },
-  "packages/claude-code-compat-core/src/features/claude-code-plugin-loader/scope-filter.test.ts": {
-    "omo-testing/no-module-mock": 2
   },
   "packages/device-service-core/test/local-api/conformance/runner.ts": {
     "omo-testing/no-flake-masking": 2
@@ -326,7 +338,7 @@
     "omo-testing/no-flake-masking": 2
   },
   "packages/memory-core/src/sync/engine/engine-converge.test.ts": {
-    "omo-testing/no-flake-masking": 5
+    "omo-testing/no-flake-masking": 1
   },
   "packages/memory-core/src/sync/engine/engine-crash.test.ts": {
     "omo-testing/no-flake-masking": 5
@@ -596,7 +608,7 @@
   },
   "packages/omo-native/test/packed-install.test.ts": {
     "omo-testing/no-flake-masking": 2,
-    "typescript/no-non-null-assertion": 6
+    "typescript/no-non-null-assertion": 4
   },
   "packages/omo-native/test/payload.test.ts": {
     "omo-testing/no-flake-masking": 1
@@ -674,23 +686,8 @@
   "packages/omo-opencode/src/cli/service-auth/commands-review.test.ts": {
     "omo-testing/no-flake-masking": 1
   },
-  "packages/omo-opencode/src/cli/service-auth/credential-lock-held.test.ts": {
-    "omo-testing/no-flake-masking": 1
-  },
-  "packages/omo-opencode/src/cli/service-auth/credential-lock-torn.test.ts": {
-    "omo-testing/no-flake-masking": 1
-  },
   "packages/omo-opencode/src/cli/service-auth/logout-outcomes.test.ts": {
     "omo-testing/no-flake-masking": 3
-  },
-  "packages/omo-opencode/src/cli/service-auth/refresh-process.test.ts": {
-    "omo-testing/no-flake-masking": 3
-  },
-  "packages/omo-opencode/src/cli/service-auth/session-machine-reconcile.test.ts": {
-    "omo-testing/no-flake-masking": 2
-  },
-  "packages/omo-opencode/src/cli/service-auth/versioned-keystore.test.ts": {
-    "omo-testing/no-flake-masking": 1
   },
   "packages/omo-opencode/src/cli/worktree-sweep/worktree-sweep.test.ts": {
     "omo-testing/no-flake-masking": 9,
@@ -698,9 +695,6 @@
   },
   "packages/omo-opencode/src/dependency-security.test.ts": {
     "omo-testing/no-flake-masking": 1
-  },
-  "packages/omo-opencode/src/features/background-agent/abort-with-timeout.test.ts": {
-    "omo-testing/no-module-mock": 1
   },
   "packages/omo-opencode/src/features/background-agent/default-message-staleness-timeout.test.ts": {
     "typescript/no-explicit-any": 1
@@ -716,7 +710,7 @@
   },
   "packages/omo-opencode/src/features/background-agent/manager.test.ts": {
     "omo-testing/no-fixed-sleep": 4,
-    "typescript/no-non-null-assertion": 16
+    "typescript/no-non-null-assertion": 14
   },
   "packages/omo-opencode/src/features/background-agent/manager.ts": {
     "typescript/no-non-null-assertion": 5
@@ -727,9 +721,6 @@
   "packages/omo-opencode/src/features/background-agent/session-idle-event-handler.test.ts": {
     "omo-testing/no-fixed-sleep": 7,
     "typescript/no-non-null-assertion": 12
-  },
-  "packages/omo-opencode/src/features/background-agent/session-status-classifier.test.ts": {
-    "omo-testing/no-module-mock": 1
   },
   "packages/omo-opencode/src/features/background-agent/spawner.test.ts": {
     "omo-testing/no-fixed-sleep": 8
@@ -796,7 +787,7 @@
     "omo-testing/no-module-mock": 1
   },
   "packages/omo-opencode/src/hooks/anthropic-context-window-limit-recovery/message-builder.test.ts": {
-    "omo-testing/no-module-mock": 6
+    "omo-testing/no-module-mock": 5
   },
   "packages/omo-opencode/src/hooks/anthropic-context-window-limit-recovery/recovery-deduplication.test.ts": {
     "omo-testing/no-module-mock": 2,
@@ -806,7 +797,7 @@
     "omo-testing/no-module-mock": 1
   },
   "packages/omo-opencode/src/hooks/anthropic-context-window-limit-recovery/tool-result-storage.test.ts": {
-    "omo-testing/no-module-mock": 4
+    "omo-testing/no-module-mock": 3
   },
   "packages/omo-opencode/src/hooks/atlas/background-task-retry.test.ts": {
     "omo-testing/no-module-mock": 1
@@ -871,7 +862,7 @@
     "omo-testing/no-module-mock": 2
   },
   "packages/omo-opencode/src/hooks/directory-readme-injector/injector.test.ts": {
-    "omo-testing/no-module-mock": 2
+    "omo-testing/no-module-mock": 1
   },
   "packages/omo-opencode/src/hooks/interactive-bash-session/interactive-bash-session-tracker.test.ts": {
     "omo-testing/no-module-mock": 1
@@ -884,21 +875,6 @@
   },
   "packages/omo-opencode/src/hooks/legacy-plugin-toast/auto-migrate.test.ts": {
     "omo-testing/no-module-mock": 2
-  },
-  "packages/omo-opencode/src/hooks/preemptive-compaction-degradation-monitor.regression.test.ts": {
-    "omo-testing/no-module-mock": 1
-  },
-  "packages/omo-opencode/src/hooks/preemptive-compaction.cache-write.test.ts": {
-    "omo-testing/no-module-mock": 1
-  },
-  "packages/omo-opencode/src/hooks/preemptive-compaction.context-limit-cache.test.ts": {
-    "omo-testing/no-module-mock": 1
-  },
-  "packages/omo-opencode/src/hooks/preemptive-compaction.degradation-monitor.test.ts": {
-    "omo-testing/no-module-mock": 1
-  },
-  "packages/omo-opencode/src/hooks/preemptive-compaction.test.ts": {
-    "omo-testing/no-module-mock": 1
   },
   "packages/omo-opencode/src/hooks/prometheus-md-only/index.test.ts": {
     "omo-testing/no-module-mock": 1
@@ -916,8 +892,7 @@
     "omo-testing/no-module-mock": 5
   },
   "packages/omo-opencode/src/hooks/runtime-fallback/index.test.ts": {
-    "omo-testing/no-fixed-sleep": 3,
-    "omo-testing/no-module-mock": 1
+    "omo-testing/no-fixed-sleep": 3
   },
   "packages/omo-opencode/src/hooks/session-notification.test.ts": {
     "omo-testing/no-fixed-sleep": 17
@@ -1033,22 +1008,22 @@
     "typescript/no-non-null-assertion": 1
   },
   "packages/omo-opencode/src/shared/tmux/tmux-utils/layout-runner.test.ts": {
-    "omo-testing/no-module-mock": 3
+    "omo-testing/no-module-mock": 2
   },
   "packages/omo-opencode/src/shared/tmux/tmux-utils/pane-close-runner.test.ts": {
-    "omo-testing/no-module-mock": 4
+    "omo-testing/no-module-mock": 3
   },
   "packages/omo-opencode/src/shared/tmux/tmux-utils/pane-dimensions.test.ts": {
     "omo-testing/no-module-mock": 2
   },
   "packages/omo-opencode/src/shared/tmux/tmux-utils/session-kill-runner.test.ts": {
-    "omo-testing/no-module-mock": 4
+    "omo-testing/no-module-mock": 3
   },
   "packages/omo-opencode/src/shared/tmux/tmux-utils/session-kill.test.ts": {
-    "omo-testing/no-module-mock": 4
+    "omo-testing/no-module-mock": 3
   },
   "packages/omo-opencode/src/shared/tmux/tmux-utils/stale-session-sweep-runtime.test.ts": {
-    "omo-testing/no-module-mock": 5
+    "omo-testing/no-module-mock": 4
   },
   "packages/omo-opencode/src/tools/delegate-task/builtin-categories.ts": {
     "typescript/no-non-null-assertion": 2
@@ -1102,15 +1077,6 @@
   },
   "packages/omo-opencode/src/tools/delegate-task/unstable-agent-timeout.test.ts": {
     "typescript/no-explicit-any": 1
-  },
-  "packages/omo-opencode/src/tools/delegate-task/zauc-mocks-subagent-resolver/subagent-resolver-agent-overrides.test.ts": {
-    "omo-testing/no-module-mock": 1
-  },
-  "packages/omo-opencode/src/tools/delegate-task/zauc-mocks-subagent-resolver/subagent-resolver-claude-code-agents-toggle.test.ts": {
-    "omo-testing/no-module-mock": 2
-  },
-  "packages/omo-opencode/src/tools/delegate-task/zauc-mocks-subagent-resolver/subagent-resolver.test.ts": {
-    "omo-testing/no-module-mock": 6
   },
   "packages/omo-opencode/src/tools/hashline-edit/formatter-trigger.test.ts": {
     "typescript/no-non-null-assertion": 4
@@ -1347,9 +1313,6 @@
   },
   "packages/omo-senpi/src/components/memory/index-selection.test.ts": {
     "omo-testing/no-flake-masking": 10
-  },
-  "packages/omo-senpi/src/components/memory/journal-wiring.test.ts": {
-    "omo-testing/no-flake-masking": 1
   },
   "packages/omo-senpi/src/components/memory/kibitzer/delivery-idle.test.ts": {
     "omo-testing/no-flake-masking": 1
@@ -1708,7 +1671,7 @@
     "omo-testing/no-module-mock": 1
   },
   "packages/omo-senpi/src/components/thread/component.test.ts": {
-    "omo-testing/no-flake-masking": 3
+    "omo-testing/no-flake-masking": 1
   },
   "packages/omo-senpi/src/components/thread/gateway/cross-process.test.ts": {
     "omo-testing/no-flake-masking": 1
@@ -1731,9 +1694,6 @@
   "packages/omo-senpi/src/components/thread/gateway/store-extension-session-paths.test.ts": {
     "omo-testing/no-flake-masking": 1
   },
-  "packages/omo-senpi/src/components/thread/gateway/store-extension-wake-marker.test.ts": {
-    "omo-testing/no-flake-masking": 3
-  },
   "packages/omo-senpi/src/components/thread/gateway/store-extensions-concurrency.test.ts": {
     "omo-testing/no-flake-masking": 2
   },
@@ -1741,18 +1701,12 @@
     "typescript/no-non-null-assertion": 3
   },
   "packages/omo-senpi/src/components/thread/published-endpoint.test.ts": {
-    "omo-testing/no-flake-masking": 21
-  },
-  "packages/omo-senpi/src/components/thread/question-closed-locally.test.ts": {
-    "omo-testing/no-flake-masking": 8
+    "omo-testing/no-flake-masking": 19
   },
   "packages/omo-senpi/src/components/thread/remote/relay-transport.test.ts": {
     "omo-testing/no-fixed-sleep": 2
   },
   "packages/omo-senpi/src/components/thread/remote/remote-anchor-e2e.test.ts": {
-    "omo-testing/no-flake-masking": 1
-  },
-  "packages/omo-senpi/src/components/thread/sdk.test.ts": {
     "omo-testing/no-flake-masking": 1
   },
   "packages/omo-senpi/src/components/thread/tools.test.ts": {
@@ -2143,9 +2097,6 @@
   "packages/utils/src/ast-grep/sg-probe-contract.test.ts": {
     "omo-testing/no-flake-masking": 1
   },
-  "packages/utils/src/ast-grep/sg-resolution.test.ts": {
-    "omo-testing/no-flake-masking": 1
-  },
   "packages/utils/src/contains-path.test.ts": {
     "omo-testing/no-module-mock": 1
   },
@@ -2183,7 +2134,7 @@
     "omo-testing/no-flake-masking": 3
   },
   "script/build-omo-binary.test.ts": {
-    "omo-testing/no-flake-masking": 5,
+    "omo-testing/no-flake-masking": 4,
     "typescript/no-non-null-assertion": 11
   },
   "script/build-omo-binary.ts": {
@@ -2225,9 +2176,6 @@
   "script/fixtures/senpi-hooks-state-error-runner.ts": {
     "omo-testing/no-module-mock": 1
   },
-  "script/fixtures/senpi-hooks-state-legacy-reader.ts": {
-    "omo-testing/no-module-mock": 2
-  },
   "script/gpt-mini-reference-audit.test.ts": {
     "omo-testing/no-flake-masking": 1
   },
@@ -2253,9 +2201,6 @@
     "omo-testing/no-flake-masking": 1
   },
   "script/latest-model-ids-audit.test.ts": {
-    "omo-testing/no-flake-masking": 1
-  },
-  "script/no-raw-tls-client.test.ts": {
     "omo-testing/no-flake-masking": 1
   },
   "script/omo-native-trust-mutations.test.ts": {
@@ -2317,7 +2262,7 @@
     "omo-testing/no-flake-masking": 3
   },
   "script/senpi-hooks-state.test.ts": {
-    "omo-testing/no-flake-masking": 2
+    "omo-testing/no-flake-masking": 1
   },
   "script/senpi-worker-compile.test.ts": {
     "omo-testing/no-flake-masking": 1
