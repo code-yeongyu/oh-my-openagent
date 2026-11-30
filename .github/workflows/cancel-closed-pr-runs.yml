@@ -1,0 +1,32 @@
+name: Cancel closed PR runs
+
+on:
+  # pull_request_target runs this repository's base copy of the script with a token that may cancel runs, for fork PRs
+  # too; nothing from the pull request's head is checked out.
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cancel:
+    name: Cancel runs of the closed pull request
+    runs-on: ubuntu-26.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/cancel-closed-pr-runs.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Cancel the pull request's queued and running runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: node .github/scripts/cancel-closed-pr-runs.mjs
