@@ -1,7 +1,8 @@
-import { expect, jest, test } from "bun:test"
+import { expect, jest, spyOn, test } from "bun:test"
 import { createServer, connect, Socket } from "node:net"
 import { once } from "node:events"
-import { attachDesktopSyncChannel } from "./channel"
+import { accountSourceFromSelection } from "../device-session/selected-account-source"
+import { attachDesktopSyncChannel, LISTENER_FAILED } from "./channel"
 
 async function pair() {
   const server = createServer()
@@ -188,6 +189,53 @@ test("an event for another child or an unknown reply id retires the channel", as
   }
 })
 
+test("main's refusal while signed out reads as signed out on the main thread, and the channel stays open", async () => {
+  let signedIn = false
+  const { channel, engine, peer } = await connected((packet, socket) => {
+    const op = (packet as { request?: { op?: string } }).request?.op
+    const reply = !signedIn
+      ? { id: packet.id, ok: false, reason: "refused" }
+      : {
+          id: packet.id,
+          ok: true,
+          value:
+            op === "descriptor"
+              ? {
+                  genesis: "unsupported",
+                  rpId: null,
+                  userName: null,
+                  serviceOrigin: "https://api.example.test",
+                  accountId: "account-1",
+                  serviceDeviceId: "device-1",
+                  syncPrincipalId: "principal-1",
+                  publicKeys: { signing: "signing-1", sealing: "sealing-1" },
+                  generation: "generation-1",
+                  incarnation: "incarnation-1",
+                }
+              : { handle: "handle-1" },
+        }
+    socket.write(`${JSON.stringify(reply)}\n`)
+  })
+  try {
+    const source = accountSourceFromSelection({
+      selection: async () => ({ kind: "desktop", channel }),
+      cli: () => {
+        throw new Error("the CLI credential source was constructed on a desktop host")
+      },
+    })
+    expect(await source()).toBeNull()
+    await expect(channel.request({ op: "descriptor" })).rejects.toMatchObject({ name: "DesktopSyncRefused" })
+    expect(channel.signal.aborted).toBe(false)
+    signedIn = true
+    const account = await source()
+    expect(account?.kind).toBe("desktop")
+  } finally {
+    channel.close()
+    engine.destroy()
+    peer.destroy()
+  }
+})
+
 test("delivers its own child's events and stops at 64 requests in flight", async () => {
   const { channel, engine, peer } = await connected(() => {})
   try {
@@ -207,6 +255,44 @@ test("delivers its own child's events and stops at 64 requests in flight", async
     channel.close()
     await Promise.all(inFlight)
   } finally {
+    engine.destroy()
+    peer.destroy()
+  }
+})
+
+test("a throwing event listener is reported and isolated: the channel and the other listeners keep going (#11797)", async () => {
+  const { channel, engine, peer } = await connected(() => {})
+  const warn = spyOn(process, "emitWarning").mockImplementation(() => undefined)
+  try {
+    // given one listener that throws a message carrying memory text, and one that records
+    const events: unknown[] = []
+    let next = Promise.withResolvers<void>()
+    channel.onEvent(() => {
+      throw new TypeError("memory text canary")
+    })
+    channel.onEvent((event) => {
+      events.push(event)
+      next.resolve()
+    })
+
+    // when two events arrive
+    const event = { event: "connected", child: "test-child", handle: "h", connected: true }
+    peer.write(`${JSON.stringify(event)}\n`)
+    await next.promise
+    next = Promise.withResolvers<void>()
+    peer.write(`${JSON.stringify({ ...event, connected: false })}\n`)
+    await next.promise
+
+    // then both reached the healthy listener, the channel is still open, and each failure was reported by class only
+    expect(events).toEqual([event, { ...event, connected: false }])
+    expect(channel.signal.aborted).toBe(false)
+    expect(warn.mock.calls).toEqual([
+      ["a memory sync desktop event listener threw (TypeError)", { code: LISTENER_FAILED }],
+      ["a memory sync desktop event listener threw (TypeError)", { code: LISTENER_FAILED }],
+    ])
+  } finally {
+    warn.mockRestore()
+    channel.close()
     engine.destroy()
     peer.destroy()
   }

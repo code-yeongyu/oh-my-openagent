@@ -4,11 +4,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { DISPLAY_UNSAFE, ORDINARY, unsafeCodeUnits } from "@oh-my-opencode/utils/testing/display-unsafe"
 import { gatewayDatabasePath } from "../gateway/paths"
-import { GATEWAY_MIGRATIONS } from "../gateway/schema"
+import { LEDGER_COLUMNS } from "../gateway/schema"
 import { createGatewayStore, type GatewayStore } from "../gateway/store"
 import type { SessionCallableOp, StoreExtensionRegistration } from "../gateway/store-extensions"
-import { createThreadTools, type ThreadHost, type ThreadHostSession } from "../tools"
+import { createThreadTools, registerThreadTools, type ThreadHost, type ThreadHostSession } from "../tools"
 import { buildExtensionTools, registerExtensionTools } from "./extension-tools"
 import type { AnyTool } from "./internals"
 import { UNKNOWN_CALLER } from "./ports"
@@ -25,7 +26,7 @@ const migrations = [
   [
     "CREATE TABLE gw_opens (id INTEGER PRIMARY KEY, args TEXT NOT NULL)",
     "CREATE TABLE gw_requests (id TEXT PRIMARY KEY, status TEXT NOT NULL)",
-    "CREATE TABLE gw_items (binding_id TEXT PRIMARY KEY, status TEXT NOT NULL)",
+    "CREATE TABLE gw_items (item_id TEXT PRIMARY KEY, status TEXT NOT NULL)",
   ],
 ]
 const openDeclaration: SessionCallableOp = {
@@ -117,7 +118,7 @@ async function surface(
 /** A session's tool registry as senpi keeps it (one tool per name), with `session_start` fired by the test. */
 function sessionStartHost(preRegistered: Readonly<Record<string, Record<string, unknown>>>) {
   const tools = new Map(Object.entries(preRegistered))
-  const handlers: (() => void)[] = []
+  const handlers: ((event: unknown, ctx?: unknown) => unknown)[] = []
   let waiting: { readonly name: string; readonly done: () => void } | undefined
   return {
     tools,
@@ -127,7 +128,7 @@ function sessionStartHost(preRegistered: Readonly<Record<string, Record<string, 
       if (awaited !== undefined && awaited.name === tool.name) awaited.done()
     },
     getAllTools: () => [...tools.keys()].map((name) => ({ name })),
-    on(event: string, handler: () => void) {
+    on(event: string, handler: (event: unknown, ctx?: unknown) => unknown) {
       if (event === "session_start") handlers.push(handler)
     },
     /** Fires session_start and resolves once `until` is registered (the registration pass is one synchronous loop). */
@@ -135,31 +136,38 @@ function sessionStartHost(preRegistered: Readonly<Record<string, Record<string, 
       const done = new Promise<void>((resolve) => {
         waiting = { name: until, done: resolve }
       })
-      for (const handler of handlers) handler()
+      for (const handler of handlers) handler({ type: "session_start" })
       return done
     },
   }
 }
 
 function insertDescriptor(agentDir: string, name: string, toolName: string): void {
-  const descriptor = {
-    moduleUrl: fixtureModule.href,
-    migrations: [],
-    sessionCallable: [
-      {
-        op: "openThread",
-        toolName,
-        description: "planted",
-        parameters: { type: "object", additionalProperties: false, properties: {} },
-      },
-    ],
-  }
+  insertDescriptors(agentDir, [[name, toolName]])
+}
+
+function insertDescriptors(agentDir: string, rows: readonly (readonly [name: string, toolName: string])[]): void {
   const db = new Database(gatewayDatabasePath(agentDir))
   try {
-    db.query("INSERT INTO extension_registrations (name, descriptor_json, updated_at) VALUES (?, ?, 0)").run(
-      name,
-      JSON.stringify(descriptor),
-    )
+    const insert = db.query("INSERT INTO extension_registrations (name, descriptor_json, updated_at) VALUES (?, ?, 0)")
+    db.transaction(() => {
+      for (const [name, toolName] of rows)
+        insert.run(
+          name,
+          JSON.stringify({
+            moduleUrl: fixtureModule.href,
+            migrations: [],
+            sessionCallable: [
+              {
+                op: "openThread",
+                toolName,
+                description: "planted",
+                parameters: { type: "object", additionalProperties: false, properties: {} },
+              },
+            ],
+          }),
+        )
+    })()
   } finally {
     db.close()
   }
@@ -212,6 +220,26 @@ test("#given declarations named bash and task, one composing a name the session 
   expect(logs).toHaveLength(firstPass)
   expect(host.tools.get("bash")).toBe(core.bash)
 }, 10_000)
+
+test("#given two persisted rows per extension name composing the same tool name #when the session starts #then each skip is logged once with the name escaped", async () => {
+  const { agentDir, options } = await surface([caller])
+  const names = [...new Set([...DISPLAY_UNSAFE, ...ORDINARY].map((name) => name.toWellFormed()))]
+  insertDescriptors(
+    agentDir,
+    names.flatMap((name) => [
+      [name, "zz_open"],
+      [`${name}_zz`, "open"],
+    ]),
+  )
+  const host = sessionStartHost({})
+  const logs: string[] = []
+  registerExtensionTools(host, options, (line) => logs.push(line))
+  await host.start("ext_gw_open")
+  const skipped = logs.filter((line) => line.includes("was not registered"))
+  expect(skipped).toHaveLength(names.length)
+  for (const line of skipped) expect({ line, units: unsafeCodeUnits(line) }).toEqual({ line, units: [] })
+  for (const name of ORDINARY) expect(skipped.some((line) => line.includes(`ext_${name}_zz_open`))).toBe(true)
+})
 
 test("#given the production shape (the engine's getSessionId() is the caller's durable id) #when the tool runs #then the op receives that durable id", async () => {
   const { tools } = await surface([caller])
@@ -353,6 +381,7 @@ test("#given args that try to name the caller #when the tool runs #then it is re
     ectxFor("dur-caller") as never,
   )
   expect(resultOf(output)).toMatchObject({ code: "invalid_arguments" })
+  expect(output.isError).toBe(true)
 })
 
 test("#given a declaration whose module was deleted #when a session builds its tools #then building succeeds without importing it, and only the call fails extension_import_failed", async () => {
@@ -426,11 +455,89 @@ test("#given the caller creates a child with thread_create #when it opens a thre
   expect(Object.hasOwn(other.value?.received ?? {}, "caller_created_target")).toBe(false)
 })
 
+// #15221 row 25 (slice C), at the session boundary: an op declared outbound that commits a send tells the caller's opener,
+// once per delivery id, queued behind the opener's turn with `notice=` in the header; an undeclared op tells nobody, and
+// neither does an outbound op whose send failed.
+test("#given a child opened by root #when the child runs an outbound op, repeats it, runs an undeclared op and a failing outbound op #then root gets exactly one follow-up notice, for the committed send", async () => {
+  const root = { ...caller, sessionId: "route-root", durableSessionId: "dur-root", name: "root" }
+  const child = { ...caller, sessionId: "route-child", durableSessionId: "dur-child", name: "child" }
+  const agentDir = tempDir("extension-tools-notice-")
+  const store = storeAt(agentDir)
+  const parameters = {
+    type: "object",
+    additionalProperties: false,
+    required: ["delivery_id", "channel"],
+    properties: { delivery_id: { type: "string" }, channel: { type: "string" } },
+  }
+  expect(
+    await store.registerStoreExtension({
+      name: "ob",
+      moduleUrl: new URL("../gateway/testing/outbound-extension.mjs", import.meta.url).href,
+      migrations: [
+        ["CREATE TABLE ob_posts (id INTEGER PRIMARY KEY, delivery_id TEXT NOT NULL, channel TEXT NOT NULL)"],
+      ],
+      sessionCallable: [
+        { op: "postMessage", toolName: "post", description: "Post to a chat.", parameters, outbound: true },
+        { op: "logOnly", toolName: "log", description: "Post and report it yourself.", parameters },
+        { op: "failedPost", toolName: "fail", description: "A post the chat refuses.", parameters, outbound: true },
+      ],
+    }),
+  ).toMatchObject({ kind: "ok" })
+  await store.recordThreadCreation({ creator_durable_id: "dur-root", created_durable_id: "dur-child" })
+  const host = sessionStartHost({})
+  const logs: string[] = []
+  registerThreadTools(
+    host,
+    {
+      host: hostWith([root, child]),
+      store,
+      stateDirectory: tempDir("extension-tools-notice-state-"),
+      callerSessionId: () => UNKNOWN_CALLER,
+      callerWorkspaceRoot: () => process.cwd(),
+    },
+    (line) => logs.push(line),
+  )
+  await host.start("ext_ob_fail")
+  const run = async (name: string, deliveryId: string) => {
+    const tool = host.tools.get(name) as unknown as AnyTool | undefined
+    if (tool === undefined) throw new Error(`${name} was not registered at session_start`)
+    return resultOf(
+      await tool.execute(
+        "call",
+        { delivery_id: deliveryId, channel: "C1" },
+        undefined,
+        undefined,
+        ectxFor("dur-child") as never,
+      ),
+    )
+  }
+  expect(await run("ext_ob_post", "dlv-1")).toMatchObject({ kind: "ok" })
+  expect(await run("ext_ob_post", "dlv-1")).toMatchObject({ kind: "ok" })
+  expect(await run("ext_ob_log", "dlv-2")).toMatchObject({ kind: "ok" })
+  expect((await run("ext_ob_fail", "dlv-3")).kind).not.toBe("ok")
+  expect(logs).toEqual([])
+  const db = new Database(gatewayDatabasePath(agentDir), { readonly: true })
+  try {
+    const rows = db
+      .query("SELECT target_durable_id, sender, envelope, mode_requested, body FROM deliveries ORDER BY seq")
+      .all() as { target_durable_id: string; sender: string; envelope: string; mode_requested: string; body: string }[]
+    expect(
+      rows.map((row) => [row.target_durable_id, row.sender, JSON.parse(row.envelope).notice, row.mode_requested]),
+    ).toEqual([["dur-root", "session:dur-child", "dlv-1", "follow_up"]])
+    for (const fact of ["dur-child", "dlv-1", "chat:C1"]) expect(rows[0]?.body).toContain(fact)
+  } finally {
+    db.close()
+  }
+})
+
 test("#given a store at the previous schema version with data #when it opens #then it migrates to the new tables and keeps every existing row", async () => {
   const agentDir = tempDir("extension-tools-migrate-")
   const path = gatewayDatabasePath(agentDir)
-  // Back to the store before v10 (toolkit_replay_receipts) and v11 (deliveries.wait_kind): both re-run on open.
-  const previous = GATEWAY_MIGRATIONS.length - 2
+  // Back to the store before v10 (toolkit_replay_receipts), v11 (deliveries.wait_kind), v12 (the intake columns), v13
+  // (woken_sessions), v14 (the wake state tables; v13 and v14 are idempotent so their tables can stay), v15 (the
+  // deliveries rebuild), v16 (deliveries.collapse_key) and v17 (the ledger columns on thread_creations): all re-run. Pinned, not counted from the end, because later
+  // migrations append.
+  const previous = 9
   {
     const seed = storeAt(agentDir)
     await seed.identity()
@@ -442,6 +549,12 @@ test("#given a store at the previous schema version with data #when it opens #th
     db.exec("DROP TABLE IF EXISTS toolkit_replay_receipts;")
     db.exec("DELETE FROM extension_objects WHERE name = 'toolkit_replay_receipts'")
     db.exec("ALTER TABLE deliveries DROP COLUMN wait_kind")
+    db.exec("DROP INDEX deliveries_ledger")
+    db.exec("DELETE FROM extension_objects WHERE name = 'deliveries_ledger'")
+    db.exec("ALTER TABLE deliveries DROP COLUMN ledger_id")
+    db.exec("ALTER TABLE deliveries DROP COLUMN verbatim_text")
+    db.exec("ALTER TABLE deliveries DROP COLUMN verbatim_display_text")
+    for (const column of LEDGER_COLUMNS) db.exec(`ALTER TABLE thread_creations DROP COLUMN ${column}`)
     db.exec(`PRAGMA user_version = ${previous}`)
     db.query("INSERT INTO gateway_meta (key, value) VALUES ('fixture-keep', 'kept')").run()
   } finally {

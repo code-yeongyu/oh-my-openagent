@@ -72,13 +72,13 @@ test("#given a skipped prewarm after late registration #when post-start events r
   const ctx = {
     sessionManager: {
       getSessionId: () => "skipped-session",
-      getEntries: () => [
-        {
+      entries: async function* () {
+        yield {
           type: "custom",
           customType: "prompt-cache-prewarm",
           data: { phase: "skipped", provider: "fixture", model: "fixture", reason },
-        },
-      ],
+        }
+      },
     },
   }
   await pi.dispatch("session_start", { type: "session_start" })
@@ -111,13 +111,13 @@ test("#given a warmed prewarm entry #when a post-start event reads it #then no w
   const ctx = {
     sessionManager: {
       getSessionId: () => "warmed-session",
-      getEntries: () => [
-        {
+      entries: async function* () {
+        yield {
           type: "custom",
           customType: "prompt-cache-prewarm",
           data: { phase: "warmed", provider: "fixture", model: "fixture" },
-        },
-      ],
+        }
+      },
     },
   }
   try {

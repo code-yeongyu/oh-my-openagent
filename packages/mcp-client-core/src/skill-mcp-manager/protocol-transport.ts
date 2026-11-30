@@ -3,6 +3,8 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js"
 import type { JSONRPCError, JSONRPCRequest, RequestId } from "@modelcontextprotocol/sdk/types.js"
 import { InitializeResultSchema, SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/sdk/types.js"
 import { log } from "../logger"
+import { HEADER_MISMATCH, HeaderMismatchRetry } from "./header-mismatch-retry"
+import type { ModernParameterHeaders } from "./parameter-headers"
 import { SKILL_MCP_DISCOVERY_TIMEOUT_MS } from "./timeouts"
 
 const modernVersion = "2026-07-28"
@@ -19,6 +21,7 @@ export function createProtocolTransport(
   transport: Transport,
   client?: Pick<Client, "getServerCapabilities" | "getServerVersion">,
   eraKey?: string,
+  parameterHeaders?: ModernParameterHeaders,
 ): Transport {
   let era: "probing" | "modern" | "legacy" | "failed" = "probing"
   let initialize: JSONRPCRequest | undefined
@@ -29,6 +32,18 @@ export function createProtocolTransport(
   const discoveryID = "skill-mcp-discover"
   const pending = new Map<RequestId, JSONRPCRequest>()
   const rejected = new Map<RequestId, JSONRPCRequest>()
+  // A connect that trusted the remembered legacy era, until its initialize result arrives.
+  let unconfirmedMemory = false
+
+  // A remembered connect that never got its initialize result (send failure, close, SDK timeout or
+  // cancellation) forgets the server, so the next connect probes discovery again (omo#11406).
+  function forgetUnconfirmedMemory(): void {
+    if (!unconfirmedMemory) return
+    unconfirmedMemory = false
+    if (eraKey) legacyServers.delete(eraKey)
+  }
+  const headerRetry =
+    parameterHeaders && new HeaderMismatchRetry(parameterHeaders, (request) => transport.send(withMetadata(request)))
 
   function failInitialization(error: unknown): void {
     if (!initialize) return
@@ -80,15 +95,18 @@ export function createProtocolTransport(
     async start() {
       transport.onclose = () => {
         clearTimeout(discoveryTimer)
+        forgetUnconfirmedMemory()
         pending.clear()
         rejected.clear()
         bridge.onclose?.()
       }
       transport.onerror = (error) => bridge.onerror?.(error)
       transport.onmessage = (message, extra) => {
+        if (headerRetry?.consume(message)) return
         if (initialize && "id" in message && message.id !== undefined && !("method" in message)) {
-          if (message.id === initialize.id && era === "legacy" && "error" in message && eraKey) {
-            legacyServers.delete(eraKey)
+          if (message.id === initialize.id && era === "legacy") {
+            if ("error" in message && eraKey) legacyServers.delete(eraKey)
+            unconfirmedMemory = false
           }
           if (message.id === discoveryID) {
             if (era !== "probing") return
@@ -139,6 +157,15 @@ export function createProtocolTransport(
               // local checks. Replace their contents without private SDK fields.
               const capabilities = client?.getServerCapabilities()
               const serverInfo = client?.getServerVersion()
+              // Fail closed if the SDK getters stop returning their live objects: rewriting a copy would
+              // silently leave the discovered capabilities in force (omo#11406).
+              if (
+                (capabilities && client?.getServerCapabilities() !== capabilities) ||
+                (serverInfo && client?.getServerVersion() !== serverInfo)
+              ) {
+                failFallback(new Error("MCP SDK no longer exposes live server state; legacy fallback cannot apply it."))
+                return
+              }
               if (capabilities) {
                 for (const key of Object.keys(capabilities)) Reflect.deleteProperty(capabilities, key)
                 Object.assign(capabilities, result.data.capabilities)
@@ -161,6 +188,15 @@ export function createProtocolTransport(
           }
           const request = pending.get(message.id)
           pending.delete(message.id)
+          if (
+            headerRetry &&
+            request?.method === "tools/call" &&
+            "error" in message &&
+            message.error.code === HEADER_MISMATCH
+          ) {
+            void headerRetry.retry(request, message, (answer) => bridge.onmessage?.(answer, extra))
+            return
+          }
           if (request && "error" in message && message.error.code === -32022) {
             if (era === "legacy") {
               void transport.send(request).catch((error: Error) => bridge.onerror?.(error))
@@ -193,6 +229,9 @@ export function createProtocolTransport(
               )
               return
             }
+            if (request.method === "tools/list") {
+              headerRetry?.filterListedTools(message, request.params?.cursor === undefined)
+            }
           }
         }
         bridge.onmessage?.(message, extra)
@@ -203,7 +242,13 @@ export function createProtocolTransport(
       if ("method" in message && message.method === "initialize" && "id" in message && !initialize) {
         initialize = message
         if (eraKey && legacyServers.has(eraKey)) {
-          await useLegacy()
+          unconfirmedMemory = true
+          try {
+            await useLegacy()
+          } catch (error) {
+            forgetUnconfirmedMemory()
+            throw error
+          }
           return
         }
         transport.setProtocolVersion?.(modernVersion)
@@ -225,6 +270,16 @@ export function createProtocolTransport(
           await useLegacy()
         }
         return
+      }
+      // The SDK cancels requests it timed out or aborted; their entries would otherwise stay for the
+      // connection's lifetime (omo#11406).
+      if ("method" in message && message.method === "notifications/cancelled") {
+        const requestId = message.params?.requestId
+        if (typeof requestId === "string" || typeof requestId === "number") {
+          pending.delete(requestId)
+          rejected.delete(requestId)
+          if (requestId === initialize?.id) forgetUnconfirmedMemory()
+        }
       }
       if (era === "failed" && fallbackError) {
         if ("method" in message && "id" in message) {
