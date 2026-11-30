@@ -1,22 +1,22 @@
 import { z } from "zod"
-import { DeviceSignInRefused, loginDevice } from "../omo-opencode/src/cli/service-auth/device-flow"
-import { DEVICE_INVITE } from "../omo-opencode/src/cli/service-auth/device-invite"
-import { pendingInviteKeysFile } from "../omo-opencode/src/cli/service-auth/device-invite-redeem"
+import { DeviceSignInRefused, loginDevice } from "../account-core/src/device-flow"
+import { DEVICE_INVITE } from "../account-core/src/device-invite"
+import { pendingInviteKeysFile } from "../account-core/src/device-invite-redeem"
 import {
   type InviteRedeemRefusal,
   type InviteSteps,
   inviteKeysStep,
   redeemInviteStep,
-} from "../omo-opencode/src/cli/service-auth/device-invite-sign-in"
-import { deviceName, devicePlatform } from "../omo-opencode/src/cli/service-auth/device-name"
-import { CredentialStoreError, KeychainLockedError } from "../omo-opencode/src/cli/service-auth/keystore"
-import { AccountsUnreachable, beginLogin } from "../omo-opencode/src/cli/service-auth/login-prelude"
+} from "../account-core/src/device-invite-sign-in"
+import { deviceName, devicePlatform } from "../account-core/src/device-name"
+import { CredentialStoreError, KeychainLockedError } from "../account-core/src/keystore"
+import { AccountsUnreachable, beginLogin } from "../account-core/src/login-prelude"
 import {
   MachineAlreadySignedIn,
   MachineCredentialUnreadable,
-} from "../omo-opencode/src/cli/service-auth/machine-device"
-import { advertisesMachineIdentity, readMachineDigest } from "../omo-opencode/src/cli/service-auth/machine-digest"
-import { ApiRefusal, type ListedDevice, RequestFailure } from "../omo-opencode/src/cli/service-auth/protocol"
+} from "../account-core/src/machine-device"
+import { advertisesMachineIdentity, readMachineDigest } from "../account-core/src/machine-digest"
+import { ApiRefusal, type ListedDevice, RequestFailure } from "../account-core/src/protocol"
 import { type Refusal, refusal, SIGN_IN_ROUTES, type SignInEvent } from "./account-sign-in-events"
 import { finishSignIn as finish, type SignInVerbDependencies } from "./account-sign-in-finish"
 import { ACCOUNT_EXIT } from "./account-show"

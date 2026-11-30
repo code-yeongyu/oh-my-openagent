@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import type { InviteMintBody, MintAnswer, MintRefusalCode } from "@oh-my-opencode/omo-opencode/service-auth"
+import type { InviteMintBody, MintAnswer, MintRefusalCode } from "@oh-my-opencode/account-core"
 import { type EnrollCode, type EnrollPorts, type EnrollTarget, enrollDevice } from "."
 import { INSTALL_LINE } from "./remote"
 

@@ -3,8 +3,8 @@ import { generateKeyPairSync } from "node:crypto"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { credentialId } from "../../../omo-opencode/src/cli/service-auth/keystore"
-import { grant } from "../../../omo-opencode/src/cli/service-auth/test-support"
+import { credentialId } from "../../../account-core/src/keystore"
+import { grant } from "../../../account-core/src/test-support"
 
 // The shipped root (runtime/omo-sdk/sdk.js) and its enroll file (runtime/omo-sdk/enroll.js) are two bundles with their own
 // copies of the service-auth error classes. A refusal the root's session throws reaches the enroll file's mint client

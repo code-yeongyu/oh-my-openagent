@@ -1,4 +1,4 @@
-import { ApiRefusal, type LiveDevice, renameDevice } from "@oh-my-opencode/omo-opencode/service-auth"
+import { ApiRefusal, type LiveDevice, renameDevice } from "@oh-my-opencode/account-core"
 import type { DeviceRow, RemoteClientDeps, RemoteFailure } from "../../remote"
 import { createDeviceConnection } from "../../remote/device-connection"
 import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
