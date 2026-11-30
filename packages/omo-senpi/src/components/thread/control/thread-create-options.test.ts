@@ -145,7 +145,7 @@ describe("thread_create with an approval mode (#13409): the creator may keep or 
       expect(frame?.["permissionPreset"]).toBe(opened)
     })
 
-  test("#given a preset this host does not run #when a creator asks for it #then unsupported names the supported modes and nothing is opened", async () => {
+  test("#given a preset this host does not run #when a creator asks for it #then the call is refused before anything is opened", async () => {
     const a = account()
     const { run } = surface({ ...a.remote, permissionPreset: () => "full-access" })
     expect(
@@ -154,17 +154,7 @@ describe("thread_create with an approval mode (#13409): the creator may keep or 
         device: "studio",
         permission_preset: "yolo",
       }),
-    ).toMatchObject({
-      kind: "error",
-      error: {
-        code: "unsupported",
-        details: {
-          reason: "preset_unsupported",
-          requested: "yolo",
-          supported: ["full-access", "workspace", "accept-edits", "auto", "read-only", "ask"],
-        },
-      },
-    })
+    ).toMatchObject({ kind: "error", error: { code: "invalid_arguments" } })
     expect(a.sent).toEqual([])
   })
 

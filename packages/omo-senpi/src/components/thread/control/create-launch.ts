@@ -1,5 +1,5 @@
 import type { ThreadCreateInput, ThreadToolResult } from "../contracts"
-import { FAP_PRESETS, isPermissionPreset, PERMISSION_PRESETS, presetWithin } from "../contracts/permission-presets"
+import { FAP_PRESETS, presetWithin } from "../contracts/permission-presets"
 import { refusal } from "../refusal-texts"
 import { failure, failureResult } from "../tools/internals"
 
@@ -36,14 +36,6 @@ export function createLaunch(
     profile = { ...profile, provider: value.model.slice(0, slash), modelId: value.model.slice(slash + 1) }
   }
   const asked = value.permission_preset
-  if (asked !== undefined && !isPermissionPreset(asked))
-    return failureResult(
-      refusal(
-        "control.launch_preset_unsupported",
-        { requested: JSON.stringify(asked) },
-        { reason: "preset_unsupported", requested: asked, supported: PERMISSION_PRESETS },
-      ),
-    )
   if (asked !== undefined && !presetWithin(asked, creator))
     return failureResult(
       refusal(
