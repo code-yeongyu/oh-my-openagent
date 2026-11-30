@@ -155,7 +155,12 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
           continue
         }
         followUpsWait = true
-        const claimedFollowUp = await options.store.claim({ now: now(), delivery_id: row.delivery_id, self, lane: "start" })
+        const claimedFollowUp = await options.store.claim({
+          now: now(),
+          delivery_id: row.delivery_id,
+          self,
+          lane: "start",
+        })
         if (claimedFollowUp.kind !== "claimed") continue
         options._test?.afterClaim?.(claimedFollowUp.row)
         if ((await admitClaimed(row, claimedFollowUp.row, { startTurn: reservedTurn })) === "stop") break

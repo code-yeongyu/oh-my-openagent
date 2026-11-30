@@ -23,6 +23,9 @@ type Lane = "start" | "steer" | "followUp"
 export class FakeSessionRuntime implements SessionRuntimePort {
   phaseValue: RuntimePhase = "idle"
   epoch = 0
+  private restoredThrough = 0
+  private readonly begunAt = new Set<number>()
+  private readonly turnListeners = new Set<() => void>()
   editorHold: "draft" | undefined = undefined
   /** senpi#7014: an idle session under these holds keeps a delivery as a held notice and answers `held`. */
   sessionHolds: readonly string[] = []
@@ -71,6 +74,9 @@ export class FakeSessionRuntime implements SessionRuntimePort {
     if (input.expected_turn_id !== undefined && input.expected_turn_id !== turnEpoch)
       return { kind: "turn_conflict", turn_epoch: turnEpoch }
     if (input.start_turn_epoch !== undefined) {
+      // As the engine: a number a run already took is refused, so no turn id is issued twice.
+      if (input.start_turn_epoch <= this.restoredThrough || this.begunAt.has(input.start_turn_epoch))
+        return { kind: "turn_conflict", turn_epoch: turnEpoch }
       if (this.isBusy() || this.sessionHolds.length > 0 || this.engineTurnCap !== undefined)
         return { kind: "busy", turn_epoch: turnEpoch }
       this.texts.set(id, input.text)
@@ -123,6 +129,7 @@ export class FakeSessionRuntime implements SessionRuntimePort {
   }
 
   restoreTurnEpoch = (epoch: number): void => {
+    this.restoredThrough = Math.max(this.restoredThrough, epoch)
     this.highWater = Math.max(this.highWater, epoch)
     this.epoch = Math.max(this.epoch, epoch)
   }
@@ -135,6 +142,12 @@ export class FakeSessionRuntime implements SessionRuntimePort {
   onEmitted(listener: (deliveryId: string) => void): () => void {
     this.emittedListeners.add(listener)
     return () => this.emittedListeners.delete(listener)
+  }
+
+  /** Called as each run begins, where the thread component records the turn (`noteTurnStarted` at `agent_start`). */
+  onTurnBegan(listener: () => void): () => void {
+    this.turnListeners.add(listener)
+    return () => this.turnListeners.delete(listener)
   }
 
   onIdle(listener: () => void): () => void {
@@ -243,7 +256,9 @@ export class FakeSessionRuntime implements SessionRuntimePort {
   private beginTurn(at?: number): void {
     this.epoch = at ?? Math.max(this.highWater, this.epoch, this.reservedThrough) + 1
     this.highWater = Math.max(this.highWater, this.epoch)
+    this.begunAt.add(this.epoch)
     this.phaseValue = "mid_turn"
+    for (const listener of this.turnListeners) listener()
   }
 
   private persist(id: string): void {

@@ -342,6 +342,7 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
     recordOutcome: (request) => call("record_outcome", request),
     refuseQueued: (request) => call("refuse_queued", request),
     holdQueued: (request) => call("hold_queued", request),
+    rereserveTurn: (request) => call("rereserve_turn", request),
     refuseReturned: (request) => call("refuse_returned", request),
     completeReceipt: (request) => call("complete_receipt", request),
     abandonReceipt: (request) => call("abandon_receipt", request),

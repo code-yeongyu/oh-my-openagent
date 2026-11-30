@@ -34,6 +34,23 @@ export function turnFloor(
 }
 
 /**
+ * The engine refused a follow-up's promised id because a run already took it (a run began before the store learned of
+ * it): the session's issued id is recorded and the follow-up is promised the next free id, in one transaction.
+ */
+export async function rereserveTurn(
+  ctx: StoreContext,
+  request: { readonly delivery_id: string; readonly target_durable_id: string; readonly issued: number },
+): Promise<number> {
+  return await transaction(ctx, "rereserve_turn", () => {
+    if (request.issued > 0)
+      write(ctx, NOTE_TURN_ISSUED_SQL, [request.target_durable_id, request.target_durable_id, request.issued])
+    const next = reserveTurn(ctx, request.target_durable_id)
+    write(ctx, "UPDATE deliveries SET reserved_turn_epoch = ? WHERE delivery_id = ?", [next, request.delivery_id])
+    return next
+  })
+}
+
+/**
  * A live receiver holds a follow-up in order behind its running turn or the question it waits on: the row does not
  * expire while it is held, and a receiver parked on a question names that wait, as a delivery it took in would. It writes
  * only when the wait changes or half the queued lifetime has passed, so repeated passes do not rewrite the row.
@@ -42,18 +59,21 @@ export async function holdQueued(
   ctx: StoreContext,
   request: { readonly now: number; readonly delivery_id: string; readonly wait_kind: "approval" | null },
 ): Promise<boolean> {
-  return await transaction(ctx, "hold_queued", () =>
-    write(
-      ctx,
-      "UPDATE deliveries SET expires_at = ?, wait_kind = ? WHERE delivery_id = ? AND state = 'queued' AND (wait_kind IS NOT ? OR expires_at < ?)",
-      [
-        request.now + QUEUED_TTL_MS,
-        request.wait_kind,
-        request.delivery_id,
-        request.wait_kind,
-        request.now + QUEUED_TTL_MS / 2,
-      ],
-    ) > 0,
+  return await transaction(
+    ctx,
+    "hold_queued",
+    () =>
+      write(
+        ctx,
+        "UPDATE deliveries SET expires_at = ?, wait_kind = ? WHERE delivery_id = ? AND state = 'queued' AND (wait_kind IS NOT ? OR expires_at <= ?)",
+        [
+          request.now + QUEUED_TTL_MS,
+          request.wait_kind,
+          request.delivery_id,
+          request.wait_kind,
+          request.now + QUEUED_TTL_MS / 2,
+        ],
+      ) > 0,
   )
 }
 

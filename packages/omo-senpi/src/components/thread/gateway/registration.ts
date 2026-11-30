@@ -335,9 +335,11 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
       else openQuestions.delete(id)
     },
     noteTurnStarted: () => {
-      void active?.drain.drain({ reason: "inbox" }).catch((error: unknown) =>
-        log(`thread gateway: recording the turn of ${active?.durableId ?? "a session"} failed: ${String(error)}`),
-      )
+      void active?.drain
+        .drain({ reason: "inbox" })
+        .catch((error: unknown) =>
+          log(`thread gateway: recording the turn of ${active?.durableId ?? "a session"} failed: ${String(error)}`),
+        )
     },
     stop: () =>
       serialized(async () => {

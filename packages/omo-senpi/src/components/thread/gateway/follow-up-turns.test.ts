@@ -106,3 +106,25 @@ test("#given a follow-up promised a turn #when the engine restarts before it sta
   after.beginUserTurn()
   expect(after.epoch).toBe(4)
 })
+
+test("#given a run that took a turn before the store recorded it #when a follow-up promised that turn starts #then it is promised the next free turn and opens it, so no turn id is issued twice", async () => {
+  // given
+  const { store, sessionPath, drainOf, followUp } = world()
+  const target = new FakeSessionRuntime(sessionPath, "B", "/tmp")
+  const drain = drainOf(target)
+  await drain.drain({ reason: "inbox" })
+  target.beginUserTurn()
+  target.endTurn()
+  const stale = await followUp("promised a taken turn")
+  expect(stale.turn).toBe("1")
+
+  // when
+  await drain.drain({ reason: "inbox" })
+
+  // then
+  expect(target.epoch).toBe(2)
+  expect((await store.deliveryView(stale.id))?.row).toMatchObject({
+    reserved_turn_epoch: 2,
+    mode_effective: "follow_up",
+  })
+})

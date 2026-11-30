@@ -53,6 +53,12 @@ export type GatewayStore = ExtensionFacade & {
     readonly delivery_id: string
     readonly wait_kind: "approval" | null
   }) => Promise<boolean>
+  /** The engine refused a follow-up's promised id as taken: record the issued id and promise the next free one. */
+  readonly rereserveTurn: (request: {
+    readonly delivery_id: string
+    readonly target_durable_id: string
+    readonly issued: number
+  }) => Promise<number>
   readonly refuseQueued: (request: {
     readonly now: number
     readonly delivery_id: string
