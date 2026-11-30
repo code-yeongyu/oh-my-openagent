@@ -67,7 +67,11 @@ export const SDK_RUNTIME_FILES = [
     // inputs/results +154, codes/code-sources/result +164), #15643 +157 (custody results +139, inputs +18), #14990 +2,521
     // (root/threads.ts +2,695, root/remote-failures.ts +871 new, principal-matrix/threads.ts +804), #15664 +501 (refusals
     // +223, allowlist +278), #15669 +1,721; #15661 and #15678 add 0 B.
-    ceiling: 644_750,
+    // 644,889 with the thread train #15166 (threads-t1: #14674 #14634 #14673 #14452) on train 15 4fc8468513: +139 B,
+    // measured (bun 1.4.4, node v24.22.3), per input (unminified bytesInOutput, sum +149): device-service-core
+    // device-service.ts +88 (the request field), thread/contracts/params.ts +78 (new parameter schema fields),
+    // remote/codes.ts -29, thread/errors.ts +12 (two registered thread error codes). LEAD r3-approved.
+    ceiling: 644_889,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -100,7 +104,18 @@ export const SDK_RUNTIME_FILES = [
     // 304,263 with T1a (#14990) on train 14 77e686892a (288,705), measured: +15,558 B, the same as on 4187d8e2dd,
     // LEAD-accepted, reached only through threads.* and devices.resolve (top 3 per input, all new: thread/remote/refusal-texts.ts
     // +7,921, thread/address/contract.ts +2,993, thread/address/refusal-texts.ts +2,361).
-    ceiling: 304_263,
+    // 316,480 with the thread train #15166 on train 15 4fc8468513: +12,217 B, the cars' own thread code behind the lazy
+    // boundary, measured (bun 1.4.4, node v24.22.3), per input (unminified bytesInOutput, sum +17,451): control/create.ts
+    // +6,775 (incl. the #14673 refusal's disk removal by exact durable id, regular files inside the sessions directory
+    // only), reader.ts +2,952, reader-file-window.ts +2,405 (new), omo-native thread-read-cursor.js +2,345 (new),
+    // control/operations.ts +1,032, call-budget/call-deadline.ts +804 (abort-aware withinCallBudget, reached through
+    // #14937's sdk-send.ts), paged-reader.ts -424, wake/closed-intake.ts +308, remote/refusal-texts.ts +296 (relay.busy_host,
+    // #15004's busy-host refusal in #14990's registry), control/close-located.ts +202, tools/read-ops.ts +140,
+    // lazy-live-surface.ts +126, control/local-session-host.ts +120, sdk-core/reads.ts +85, contracts/params.ts +78,
+    // control/local-control.ts +78, control/close-ladder.ts +42, tools/extension-tools.ts +36, gateway/engine.ts +18,
+    // senpi-task rpc-host/socket-auth.ts +15 (a bundler rename; source unchanged), errors.ts +12, sdk-core/controls.ts
+    // +6; no newly bundled package. LEAD r3-approved.
+    ceiling: 316_480,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
@@ -118,7 +133,9 @@ export const SDK_RUNTIME_FILES = [
     // 276,565 at omo train 2026-11-29 train 14, measured at the train head: +60 B net = +95 B #15529 (its shared home
     // resolver, utils/src/home-directory.ts +182 new, device-service-core/src/state-dir.ts -25, pre-minify; ruled) and
     // -35 B from the train commit that moves enroll/default-ports.ts off os.homedir onto userHomeDir().
-    ceiling: 276_565,
+    // 276,614 with the thread train #15166 on train 15 4fc8468513: +49 B, measured; the one input is device-service-core
+    // device-service.ts +88 unminified (the request field the root row also carries). LEAD r3-approved.
+    ceiling: 276_614,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },
