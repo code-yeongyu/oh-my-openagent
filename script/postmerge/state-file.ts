@@ -44,7 +44,9 @@ export function parseState(text: string): WatcherState {
     !everyValue(value["queuedAt"], isNumber) ||
     !Array.isArray(value["finished"]) ||
     !value["finished"].every(isFinished) ||
-    !everyValue(value["reported"], isString)
+    !everyValue(value["reported"], isString) ||
+    !(value["covered"] === undefined || everyValue(value["covered"], isString)) ||
+    !(value["pinned"] === undefined || (Array.isArray(value["pinned"]) && value["pinned"].every(isString)))
   ) {
     throw new Error("the watcher state file does not hold a watcher state")
   }
@@ -57,6 +59,9 @@ export function parseState(text: string): WatcherState {
     queuedAt: value["queuedAt"],
     finished: value["finished"],
     reported: value["reported"],
+    // A state written before coalescing (#15542) has neither field.
+    covered: value["covered"] ?? {},
+    pinned: value["pinned"] ?? [],
   }
 }
 
