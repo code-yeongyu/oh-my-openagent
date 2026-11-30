@@ -1,3 +1,4 @@
+import type { PermissionPreset } from "./permission-presets"
 import type { ThreadThinkingLevel } from "./results"
 
 // The thread tools' inputs as plain types (#15641): what each schema in ./params accepts, written out so a type-only
@@ -20,11 +21,7 @@ export type ThreadCreateInput = {
   skills?: string[]
   model?: string
   reasoning?: ThreadThinkingLevel
-  /**
-   * `never`, as the schema's static type has it: its union is mapped from PERMISSION_PRESETS, which loses the literal
-   * types. Kept equal to the schema here; widening it is a change of the schema's type, not of this mirror.
-   */
-  permission_preset?: never
+  permission_preset?: PermissionPreset
   prompt?: string
   delivery?: DeliveryMode
   idempotency_key?: string
