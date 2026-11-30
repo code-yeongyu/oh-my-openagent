@@ -12,6 +12,8 @@ import type { EngineDeps } from "./engine-deps"
 import { batchBudget, heldPrint } from "./held"
 import { acceptedKeys, rejectItem } from "./item-keys"
 import type { CycleRecord, SyncJournal } from "./journal"
+import { keptBackFiles } from "./kept-back"
+import type { KeptBackFile } from "./kept-back-copy"
 import { fsRefusal, readWorking, throughSymlink } from "./landing"
 import type { PendingItem } from "./outbox"
 import { diskLister, type ItemPaths, itemPaths, landingPath, scanWorkingTree } from "./working-tree"
@@ -35,19 +37,22 @@ async function markImported(journal: SyncJournal, digests: ReadonlySet<string>):
 }
 
 /**
- * Working files by item key (#12147), with a capture receipt for every symlink (never entered, so
- * this device never sends a key a symlink here would make it refuse), every file whose name the key
- * grammar refuses, and every key two files normalize to (neither is captured).
+ * Working files by item key (#12147), and the files kept back (#15912), each with a capture receipt: every symlink
+ * (never entered, so this device never sends a key a symlink here would make it refuse), every file whose name the
+ * key grammar refuses, and every key two files normalize to (neither is captured).
  */
-async function workingFiles(deps: EngineDeps, journal: SyncJournal): Promise<ItemPaths> {
+async function workingFiles(
+  deps: EngineDeps,
+  journal: SyncJournal,
+): Promise<{ readonly paths: ItemPaths; readonly keptBack: KeptBackFile[] }> {
   const tree = await scanWorkingTree(diskLister(deps.repo.root))
-  for (const link of tree.symlinks) await rejectItem(deps, journal, "capture", link, "symlink")
   const paths = itemPaths(tree.files)
-  for (const { path, rule } of paths.problems) await rejectItem(deps, journal, "capture", path, rule)
+  const keptBack = keptBackFiles(tree, paths)
+  for (const { path, rule } of keptBack) await rejectItem(deps, journal, "capture", path, rule)
   for (const [key, path] of paths.byKey) {
     if (path !== null && path !== key) deps.log?.(`sync.item.normalized side=capture len=${keyLength(path)}`)
   }
-  return paths
+  return { paths, keptBack }
 }
 
 /**
@@ -148,6 +153,8 @@ export interface CaptureHolds {
    * owed, so the space's state lands in the doc first and the next capture adopts the file insert-only.
    */
   readonly joining: ReadonlySet<string>
+  /** Working files whose name can never be an item, so they never leave this device (#15912). */
+  readonly keptBack: readonly KeptBackFile[]
 }
 
 /**
@@ -163,7 +170,7 @@ export async function capture(
 ): Promise<CaptureHolds> {
   await rewindQueued(deps, journal)
   const withheld = await adoptJournaled(deps, journal)
-  const files = await workingFiles(deps, journal)
+  const { paths: files, keptBack } = await workingFiles(deps, journal)
   // Resuming a cycle at merged: every render that landed is the base of any edit made since.
   if (resuming !== null) await adoptLandedRenders(deps, journal, resuming, files)
   const incoming = await verifiedIncomingKeys(journal)
@@ -205,7 +212,7 @@ export async function capture(
   } finally {
     await segment.discard()
   }
-  if (captured.length === 0) return { held, withheld, joining }
+  if (captured.length === 0) return { held, withheld, joining, keptBack }
   const pending = await journal.pending()
   const queued = new Set(pending.items.map((p) => p.digest))
   const fresh = captured.filter((c) => !queued.has(c.digest))
@@ -220,7 +227,7 @@ export async function capture(
   await deps.store.persist()
   await markImported(journal, new Set(captured.map((c) => c.digest)))
   deps.fault?.("persisted")
-  return { held, withheld, joining }
+  return { held, withheld, joining, keptBack }
 }
 
 /** Item keys the verified incoming batches carry, read once per capture (#13730 review L1). */

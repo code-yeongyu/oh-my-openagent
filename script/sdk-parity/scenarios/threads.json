@@ -259,12 +259,19 @@
           "port": "host",
           "op": "get_messages",
           "args": {
-            "thread": "t-1",
-            "max_bytes": 131072
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "truncated": false
+      }
     },
     {
       "id": "threads.read/older-page",
@@ -272,19 +279,56 @@
       "kind": "effect",
       "input": {
         "thread": "t-1",
-        "cursor": "c1"
+        "cursor": "dDFvOjkua3FqNjE6Njow"
       },
       "expect": [
         {
           "port": "host",
           "op": "get_messages",
           "args": {
-            "thread": "t-1",
-            "cursor": "c1"
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "items": [
+          {
+            "seq": 1,
+            "role": "user",
+            "content": "\"message 0\""
+          },
+          {
+            "seq": 2,
+            "role": "assistant",
+            "content": "\"message 1\""
+          },
+          {
+            "seq": 3,
+            "role": "user",
+            "content": "\"message 2\""
+          },
+          {
+            "seq": 4,
+            "role": "assistant",
+            "content": "\"message 3\""
+          },
+          {
+            "seq": 5,
+            "role": "user",
+            "content": "\"message 4\""
+          },
+          {
+            "seq": 6,
+            "role": "assistant",
+            "content": "\"message 5\""
+          }
+        ],
+        "truncated": false
+      }
     },
     {
       "id": "threads.read/budget",
@@ -299,12 +343,18 @@
           "port": "host",
           "op": "get_messages",
           "args": {
-            "thread": "t-1",
-            "max_bytes": 4096
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1"
+      }
     },
     {
       "id": "threads.read/all-scope",
@@ -317,17 +367,9 @@
       "expect": [
         {
           "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "all"
-          }
-        },
-        {
-          "port": "host",
           "op": "get_messages",
           "args": {
-            "thread": "t-1",
-            "max_bytes": 131072
+            "thread": "t-1"
           }
         }
       ],
@@ -343,22 +385,40 @@
       },
       "expect": [
         {
-          "port": "store",
-          "op": "idempotency_get",
-          "args": {
-            "key": "k1"
-          },
-          "result": {
-            "stored": true
-          }
-        },
-        {
           "port": "host",
           "op": "get_messages",
-          "count": 0
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
+          }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "source": "live_host"
+      },
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "max_bytes": 4096,
+            "idempotency_key": "k1"
+          },
+          "kind": "refusal",
+          "refusal": "idempotency_conflict",
+          "expect": [
+            {
+              "port": "host",
+              "op": "get_messages",
+              "count": 0
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "threads.read/limit",
@@ -373,24 +433,43 @@
           "port": "host",
           "op": "get_messages",
           "args": {
-            "thread": "t-1",
-            "max_bytes": 131072
+            "thread": "t-1"
           },
           "result": {
             "items": 9
           }
-        },
-        {
-          "port": "host",
-          "op": "get_messages",
-          "args": {
-            "thread": "t-1",
-            "limit": 5
-          },
-          "count": 0
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "items": [
+          {
+            "seq": 5,
+            "role": "user",
+            "content": "\"message 4\""
+          },
+          {
+            "seq": 6,
+            "role": "assistant",
+            "content": "\"message 5\""
+          },
+          {
+            "seq": 7,
+            "role": "user",
+            "content": "\"message 6\""
+          },
+          {
+            "seq": 8,
+            "role": "assistant",
+            "content": "\"message 7\""
+          },
+          {
+            "seq": 9,
+            "role": "user",
+            "content": "\"message 8\""
+          }
+        ]
+      }
     },
     {
       "id": "threads.read/missing",
@@ -416,17 +495,17 @@
       "refusal": "cursor_stale",
       "input": {
         "thread": "t-1",
-        "cursor": "c0"
+        "cursor": "dDFvOjkua3FqNjE6Njow"
       },
       "expect": [
         {
           "port": "host",
           "op": "get_messages",
           "args": {
-            "cursor": "c0"
+            "thread": "t-1"
           },
           "result": {
-            "revision_moved": true
+            "items": 10
           }
         }
       ],
@@ -456,7 +535,293 @@
       "kind": "refusal",
       "refusal": "scope_denied",
       "input": {
-        "thread": "elsewhere"
+        "thread": "lane t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.read/budget-not-positive",
+      "row": "threads.read",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "invalid": true,
+      "input": {
+        "thread": "t-1",
+        "max_bytes": 0
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.read/other-workspace-by-id",
+      "row": "threads.read",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ],
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.read/other-workspace-all-scope",
+      "row": "threads.read",
+      "kind": "effect",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ],
+      "input": {
+        "thread": "t-1",
+        "all_scope": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.read/newest-paged",
+      "row": "threads.read",
+      "kind": "effect",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "pages": true
+          }
+        }
+      ],
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_entries",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ],
+      "answer": {
+        "items": [
+          {
+            "seq": 1,
+            "id": "m0:0",
+            "role": "user",
+            "content": "\"message 0\""
+          },
+          {
+            "seq": 2,
+            "id": "m1:0",
+            "role": "assistant",
+            "content": "\"message 1\""
+          },
+          {
+            "seq": 3,
+            "id": "m2:0",
+            "role": "user",
+            "content": "\"message 2\""
+          },
+          {
+            "seq": 4,
+            "id": "m3:0",
+            "role": "assistant",
+            "content": "\"message 3\""
+          },
+          {
+            "seq": 5,
+            "id": "m4:0",
+            "role": "user",
+            "content": "\"message 4\""
+          },
+          {
+            "seq": 6,
+            "id": "m5:0",
+            "role": "assistant",
+            "content": "\"message 5\""
+          }
+        ],
+        "truncated": false
+      },
+      "target": "this_device"
+    },
+    {
+      "id": "threads.read/after",
+      "row": "threads.read",
+      "kind": "effect",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "pages": true
+          }
+        }
+      ],
+      "input": {
+        "thread": "t-1",
+        "after": "m3:0"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_entries",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ],
+      "answer": {
+        "items": [
+          {
+            "seq": 1,
+            "id": "m4:0",
+            "role": "user",
+            "content": "\"message 4\""
+          },
+          {
+            "seq": 2,
+            "id": "m5:0",
+            "role": "assistant",
+            "content": "\"message 5\""
+          }
+        ],
+        "truncated": false
+      },
+      "target": "this_device"
+    },
+    {
+      "id": "threads.read/after-unknown-item",
+      "row": "threads.read",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "pages": true
+          }
+        }
+      ],
+      "input": {
+        "thread": "t-1",
+        "after": "gone:0"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_entries",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.read/after-with-cursor",
+      "row": "threads.read",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "pages": true
+          }
+        }
+      ],
+      "input": {
+        "thread": "t-1",
+        "after": "m3:0",
+        "cursor": "dDFvOjkua3FqNjE6Njow"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_entries",
+          "count": 0
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.read/after-engine-unpaged",
+      "row": "threads.read",
+      "kind": "refusal",
+      "refusal": "unsupported",
+      "input": {
+        "thread": "t-1",
+        "after": "m3:0"
       },
       "expect": [
         {
@@ -6662,9 +7027,9 @@
           "port": "remote",
           "op": "sessions.read",
           "args": {
-            "thread": "studio/t-2",
-            "max_bytes": 131072
-          }
+            "thread": "studio/t-2"
+          },
+          "count": 2
         }
       ],
       "target": "other_device"

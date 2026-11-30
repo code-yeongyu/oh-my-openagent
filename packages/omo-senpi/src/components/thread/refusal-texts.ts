@@ -1,5 +1,10 @@
 import { THREAD_CLIENT_UNAVAILABLE, type ThreadErrorCode, threadToolFailure, type ThreadToolFailure } from "./errors"
 import type { RefusalTexts } from "./refusal-texts-table"
+import type { createReceipts } from "./control/receipts"
+import type { setModelOn } from "./control/set-model"
+import type { runKeyed } from "./control/keyed-run"
+import type { setThreadReasoning, unloadThread } from "./control/located-bodies"
+import type { archiveThread } from "./tools/archive-ops"
 
 // The one producer of a keyed refusal's sentence (#14951, design lane ruling): each refusal is TEMPLATE DATA with named
 // slots, so the same table renders the first answer, a receipt records the template id and slots the producer attached
@@ -28,12 +33,24 @@ export type GuidanceId = { [K in TextKey]: RefusalTexts[K] extends GuidanceText 
 // stay synchronous (a call site composes one rendered sentence into another). Each bundle's copy of this module keeps
 // its own installed table. The sidecar is named by its import-map alias in a non-literal import, as omo-ai/sdk names its
 // config runtime (#15737): each package maps the alias to the file it ships, and no bundle or module graph inlines or walks
-// the sidecar through this module.
+// the sidecar through this module. The receipt book and its record ship in the same sidecar (#15955): the receipt book a
+// call admits through (control/receipt-book.ts) is made by the sidecar's createReceipts once this load has run, and
+// thread_set_model's body runs there too (control/operations.ts setModelOn, #14997), as do the keyed path every call runs
+// (control/receipt-book.ts runKeyed) and the control bodies that locate their thread first (control/operations.ts, #14951).
 const SIDECAR = "#omo-thread-client-runtime"
-const importSidecar: (specifier: string) => Promise<{ readonly REFUSAL_TEXTS: RefusalTexts }> = (specifier) =>
-  import(specifier)
+type ThreadClientRuntime = {
+  readonly REFUSAL_TEXTS: RefusalTexts
+  readonly createReceipts: typeof createReceipts
+  readonly setModelOn: typeof setModelOn
+  readonly runKeyed: typeof runKeyed
+  readonly setThreadReasoning: typeof setThreadReasoning
+  readonly unloadThread: typeof unloadThread
+  readonly archiveThread: typeof archiveThread
+}
+const importSidecar: (specifier: string) => Promise<ThreadClientRuntime> = (specifier) => import(specifier)
 let installed: RefusalTexts | undefined
-let loading: Promise<void> | undefined
+let client: ThreadClientRuntime | undefined
+let loading: Promise<ThreadClientRuntime> | undefined
 
 /** Whether this bundle's templates are installed, so a call renders at once without awaiting loadRefusalTexts(). */
 export function refusalTextsLoaded(): boolean {
@@ -46,22 +63,30 @@ export function installRefusalTexts(texts: RefusalTexts): void {
 }
 
 /**
- * Loads the templates from the thread client sidecar once. A failed load is not kept, so the next call tries again, and it
- * rejects with THREAD_CLIENT_UNAVAILABLE alone: the import error names files, and every surface answers that code with
- * fixed text.
+ * Loads the thread client sidecar once. A failed load is not kept, so the next call tries again, and it rejects with
+ * THREAD_CLIENT_UNAVAILABLE alone: the import error names files, and every surface answers that code with fixed text.
  */
-export function loadRefusalTexts(): Promise<void> {
-  if (installed !== undefined) return Promise.resolve()
+export function loadThreadClient(): Promise<ThreadClientRuntime> {
+  if (client !== undefined) return Promise.resolve(client)
   loading ??= importSidecar(SIDECAR).then(
-    (runtime) => {
-      installRefusalTexts(runtime.REFUSAL_TEXTS)
-    },
+    (runtime) => (client = runtime),
     () => {
       loading = undefined
       throw new Error(THREAD_CLIENT_UNAVAILABLE)
     },
   )
   return loading
+}
+
+/** The thread client sidecar when loadThreadClient() has loaded it, so a call uses it at once. */
+export function loadedThreadClient(): ThreadClientRuntime | undefined {
+  return client
+}
+
+/** Loads the templates from the thread client sidecar once (loadThreadClient()). */
+export function loadRefusalTexts(): Promise<void> {
+  if (installed !== undefined) return Promise.resolve()
+  return loadThreadClient().then((runtime) => installRefusalTexts(runtime.REFUSAL_TEXTS))
 }
 
 function texts(): RefusalTexts {
@@ -91,7 +116,12 @@ export function guidance(id: GuidanceId, slots: Readonly<Record<string, string>>
 
 type Guided = { readonly field: string; readonly id: GuidanceId; readonly slots: Readonly<Record<string, string>> }
 // Each object whose `field` guidance() rendered, with the template and slots, out of band like a refusal's provenance.
-const GUIDED = new WeakMap<object, Guided>()
+// Process-wide like control/port.ts's refusal mark (#15955): the receipt book runs in the thread client sidecar, whose
+// copy of this module must read the marks the caller's copy made.
+const GUIDED = ((globalThis as Record<symbol, unknown>)[Symbol.for("omo.thread.guidance-marks.v1")] ??= new WeakMap<
+  object,
+  Guided
+>()) as WeakMap<object, Guided>
 
 /** `object` with `field` set to the guidance `id` renders, the template and slots kept for a receipt to record. */
 export function withGuidance<T extends object>(
@@ -124,7 +154,10 @@ export function refusal(
 
 // Each failure refusal() produced, with its template id and slots: out of band, so it never serialises into an answer, and
 // never recovered by parsing a sentence back (a slot value is caller input and can look like the template around it).
-const PROVENANCE = new WeakMap<object, { readonly id: RefusalId; readonly slots: Readonly<Record<string, string>> }>()
+// Process-wide, as GUIDED is (#15955).
+type Provenance = { readonly id: RefusalId; readonly slots: Readonly<Record<string, string>> }
+const PROVENANCE = ((globalThis as Record<symbol, unknown>)[Symbol.for("omo.thread.refusal-provenance.v1")] ??=
+  new WeakMap<object, Provenance>()) as WeakMap<object, Provenance>
 
 /** Where `failure` came from, when refusal() produced it; a failure built any other way has none. */
 export function provenanceOf(

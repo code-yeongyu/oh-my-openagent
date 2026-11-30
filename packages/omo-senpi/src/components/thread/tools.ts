@@ -43,7 +43,6 @@ import { createGatewayServices } from "./tools/gateway-services"
 import { listThreads, readThread, withBacklog } from "./tools/read-ops"
 import { withQueuedTurns } from "./tools/queued-turns"
 import { withParentage, withReadParentage } from "./tools/parentage"
-import { archiveThread } from "./tools/archive-ops"
 import { omoHarnesses } from "./tools/harnesses"
 import { threadToolPermission } from "./tools/local-permission"
 import { withThreadRenderers } from "./tools/render"
@@ -54,15 +53,14 @@ import { locateControl } from "./control/locate"
 import { notLiveAnswer } from "./control/not-live"
 import { createThread } from "./control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "./control/prompt-start"
-import { interruptThread, modelSwitchEffectId, NOT_LIVE, setModelOn } from "./control/operations"
-import { setThreadReasoning } from "./control/located-bodies"
+import { archiveThread, interruptThread, NOT_LIVE, setModelOn, setThreadReasoning } from "./control/operations"
 import { retractThread } from "./control/retract"
 import { renameThread } from "./control/rename"
 import { isHostTimeout } from "./tools/session-error"
 import { loadRefusalTexts, refusalTextsLoaded } from "./refusal-texts"
 import { thrown, type ThrownWording } from "./sdk-core/failures"
-import { runKeyed } from "./control/keyed-run"
-import { CANCELLED_BEFORE_START, createReceipts } from "./control/receipts"
+import { controlIdentity, controlRefusalOf } from "./control/port"
+import { CANCELLED_BEFORE_START, createReceipts, type Retrying, runKeyed } from "./control/receipt-book"
 import { registerExtensionTools, resolveCallerDurableId, type ExtensionToolHost } from "./tools/extension-tools"
 import { originateSubsessionNotice, type SubsessionNoticeDeps } from "./subsession-notice"
 import { createMonitorTargetResolver, installMonitorTargetResolution } from "./tools/monitor-target"
@@ -76,7 +74,10 @@ import {
 } from "./tools/ports"
 import { failure, hostView, metadata, output, type AnyTool, type ToolOutput } from "./tools/internals"
 
-export { RECEIPT_RECOVERY_MAX_KEYS } from "./control/receipts"
+export { RECEIPT_RECOVERY_MAX_KEYS } from "./control/receipt-recovery"
+/** #13426: read through a call, so a check after an await is not narrowed away by an earlier one. */
+const isCancelled = (signal: AbortSignal | undefined): boolean => signal?.aborted === true
+
 /** The tools that only read: their receipt is admitted up front and they own their result once started. */
 const readsOnly = (name: ThreadToolName): boolean =>
   name === "thread_read" || name === "thread_list" || name === "harnesses" || name === "devices"
@@ -548,7 +549,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
           if (located.kind === "error") return located.result
           if (located.kind === "not_live") return NOT_LIVE
           return await setModelOn(located.control, value.model, value.provider, {
-            effectId: modelSwitchEffectId(`session:${callerId}`, operationId),
+            effectKey: { principal: `session:${callerId}`, key: operationId },
           })
         },
         signal,

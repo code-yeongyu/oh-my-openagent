@@ -53,6 +53,6 @@ export function createLaunch(
  * first FAP preset the creator's mode allows. The creator's own mode stays the ceiling, so a creator that allows no FAP
  * preset (ask, or an unknown mode) keeps its own mode, as before.
  */
-export function defaultPreset(creator: string | undefined): string | undefined {
+function defaultPreset(creator: string | undefined): string | undefined {
   return FAP_PRESETS.find((preset) => presetWithin(preset, creator)) ?? creator
 }

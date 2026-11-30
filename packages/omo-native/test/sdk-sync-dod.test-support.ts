@@ -52,6 +52,7 @@ export function rootOver(context: () => Promise<SyncContext>, recovery: SyncCore
   const ports: SyncCorePorts = {
     context,
     engineStatus: async () => ({ kind: "no_engine" }),
+    keptBack: async () => [],
     ownership: { waiting: unused, waitingAt: unused, repoAt: unused, decide: unused },
     cwd: "/work",
     terminal: async () => ({ admitted: true }),

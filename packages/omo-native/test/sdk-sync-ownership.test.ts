@@ -86,6 +86,7 @@ function rootOver(
       return context
     },
     engineStatus: unused,
+    keptBack: unused,
     ownership: deviceOwnership(memory.root),
     cwd: memory.root,
     terminal: () => classifyTerminal(terminalPorts(options.terminal ?? virtualConsoleWorld()), TERMINAL_HOSTS),

@@ -1951,7 +1951,7 @@
       "id": "threads.read",
       "kind": "capability",
       "sdk": "threads.read",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1b"
       ],
@@ -1962,6 +1962,11 @@
           },
           "cursor": {
             "type": "string"
+          },
+          "after": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
           },
           "max_bytes": {
             "type": "integer",
@@ -2018,6 +2023,7 @@
           "reads": [
             "thread",
             "cursor",
+            "after",
             "max_bytes",
             "all_scope",
             "idempotency_key"
@@ -2028,8 +2034,33 @@
       "omitted": {},
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.read/newest",
+          "threads.read/older-page",
+          "threads.read/budget",
+          "threads.read/all-scope",
+          "threads.read/idempotent-repeat",
+          "threads.read/limit",
+          "threads.read/other-workspace-all-scope",
+          "threads.read/newest-paged",
+          "threads.read/after",
+          "threads.read/on-other-device"
+        ],
+        "refusal": [
+          "threads.read/missing",
+          "threads.read/stale-cursor",
+          "threads.read/bad-cursor",
+          "threads.read/other-workspace",
+          "threads.read/budget-not-positive",
+          "threads.read/other-workspace-by-id",
+          "threads.read/after-unknown-item",
+          "threads.read/after-with-cursor",
+          "threads.read/after-engine-unpaged",
+          "threads.read/read-refuses-connector",
+          "threads.read/read-refuses-service",
+          "threads.read/self-address-refuses-person",
+          "threads.read/self-address-refuses-script"
+        ]
       },
       "modules": []
     },
@@ -3314,10 +3345,10 @@
         "threads.read"
       ],
       "cells": [
-        "`threads.read({ thread, cursor?, max_bytes?, all_scope?, idempotency_key?, limit? })`: the bounded transcript projection",
+        "`threads.read({ thread, cursor?, after?, max_bytes?, all_scope?, idempotency_key?, limit? })`: the bounded transcript projection",
         "`omo thread read <t> [--all-scope] [--limit] [--max-bytes] [--cursor]`",
         "`thread_read` (plain branch)",
-        "partial: no `idempotency_key`; `--limit` is sliced in the CLI (`N/bin/lib/thread.js:92-95`)",
+        "yes",
         "None",
         "T1b"
       ]

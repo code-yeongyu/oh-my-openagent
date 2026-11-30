@@ -1,8 +1,14 @@
-// The desktop snapshot of a failing, frozen or held engine (or a pause carrying held files, #12284), and what a person is told about a freeze (rotation
+// The desktop snapshot of a failing, frozen, held or kept-back engine (or a pause carrying held files, #12284), and what a person is told about a freeze (rotation
 // on revoke, #12280: the engine reports a closed code; the words live here). It ships in the sync
 // sidecar: both statuses exist only while the engine runs, so the eager bundle carries none of it.
 
-import type { EngineStatus, SyncFailureCause, SyncFailureKind } from "@oh-my-opencode/memory-core/sync-engine"
+import {
+  describeKeptBack,
+  type EngineStatus,
+  keptBackReason,
+  type SyncFailureCause,
+  type SyncFailureKind,
+} from "@oh-my-opencode/memory-core/sync-engine"
 
 import type { DesktopFailureKind, MemoryRpcSync } from "./memory-rpc-sync"
 
@@ -10,6 +16,7 @@ type Frozen = Extract<EngineStatus, { readonly kind: "frozen" }>
 type Failing = Extract<EngineStatus, { readonly kind: "failing" }>
 type Paused = Extract<EngineStatus, { readonly kind: "paused" }>
 type Held = Extract<EngineStatus, { readonly kind: "held" }>
+type KeptBack = Extract<EngineStatus, { readonly kind: "kept_back" }>
 
 const ACTION: Partial<Record<Frozen["reason"], string>> = {
   waiting_recovery: "Run recovery again on this device.",
@@ -34,9 +41,12 @@ export function freezeFailure(status: Frozen): {
 /**
  * The desktop snapshot. Its schema accepts only the current literals, so a freeze is a failure of the "unknown"
  * kind. Held files are no failure (#12392): the state stays synced (or never synced) and an additive `held`
- * names them. A pause that carries held files keeps them as its "unknown" failure for an older desktop too.
+ * names them. A pause that carries held files keeps them as its "unknown" failure for an older desktop too. Files kept
+ * back by their name (#15912) are an "unknown" failure naming them, so no desktop shows them as synced, plus an
+ * additive `keptBack` for a desktop that renders them.
  */
-export function failureRpcSync(status: Failing | Frozen | Paused | Held): MemoryRpcSync {
+export function failureRpcSync(status: Failing | Frozen | Paused | Held | KeptBack): MemoryRpcSync {
+  if (status.kind === "kept_back") return keptBackRpcSync(status)
   if (status.kind === "held")
     return status.at === null
       ? { state: "never_synced", held: rpcHeld(status.held) }
@@ -53,6 +63,26 @@ export function failureRpcSync(status: Failing | Frozen | Paused | Held): Memory
       ? { state: "paused" }
       : { state: "paused", failure: rpcFailure(status.held), held: rpcHeld(status.held) }
   return { state: "failing", failure: rpcFailure(status) }
+}
+
+/** The TUI notice's failure for files kept back by their name (#15912). */
+export const keptBackFailure = (status: KeptBack) => ({ kind: "kept_back", ...describeKeptBack(status.files) })
+
+function keptBackRpcSync(status: KeptBack): MemoryRpcSync {
+  const { reason, action } = describeKeptBack(status.files)
+  const sinceISO = new Date(status.since).toISOString()
+  return {
+    state: "failing",
+    ...(status.at === null ? {} : { lastSyncedAtISO: new Date(status.at).toISOString() }),
+    failure: { kind: "unknown", reason, action, sinceISO, attempts: 1 },
+    keptBack: {
+      files: status.files.map(({ path, rule }) => ({ path, rule, reason: keptBackReason(rule) })),
+      reason,
+      action,
+      sinceISO,
+    },
+    ...(status.held === undefined ? {} : { held: rpcHeld(status.held) }),
+  }
 }
 
 function rpcHeld({ failure, since, attempts }: Held["held"]): NonNullable<MemoryRpcSync["held"]> {

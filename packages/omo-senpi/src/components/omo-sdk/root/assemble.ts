@@ -4,6 +4,7 @@ import { OMO_CODE_REGISTRY } from "../contract/codes"
 import { ROOT_CALL_ANSWERS } from "../contract/call-answers"
 import type { CoreContext, CoreLoaders, NamespaceServing } from "./members"
 import { notImplemented } from "./not-implemented"
+import { inputFirstRefusals } from "./authority"
 import { RUNTIME_FILE_UNAVAILABLE } from "./runtime-file"
 
 type Node = Record<string, unknown>
@@ -452,15 +453,19 @@ export function assembleRoot(
       void admission.finally(() => pending.delete(admission)).catch(() => undefined)
     },
   }
+  const inputFirst = inputFirstRefusals(context.principal)
   for (const key of Object.keys(ROOT_CALL_ANSWERS) as RootCallKey[]) {
     const refused = refusals.get(key)
     const serving = servings.find((candidate) => candidate.members[key] !== undefined)
     const member = serving?.members[key] ?? loaded(key, loads)
     // The order of answers (design 4.4): a disposed root first, then the principal's line, then the input, then
     // availability, then the port; an unbuilt call checks its input before it answers not_implemented.
+    const first = refused === undefined ? undefined : inputFirst.get(key)
     const call =
       refused !== undefined
-        ? refusing(key, refused, servings)
+        ? first === undefined
+          ? refusing(key, refused, servings)
+          : gated(key, first, refusing(key, refused, servings), servings)
         : member === undefined
           ? checked(key, notImplemented(key), servings, lifecycle)
           : serving?.legacy?.includes(key) === true

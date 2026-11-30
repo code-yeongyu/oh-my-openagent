@@ -267,11 +267,11 @@ describe("the census's wrong calls are refused with the corrected call (#15073)"
     if (outcome.kind !== "error") throw new Error("accepted")
     expect(outcome.error.message).toBe('This tool takes no field "timeout" Nothing was done.')
     expect(outcome.error.next_action).toBe(
-      'Call the tool again without "timeout"; it takes: thread, delivery_id, cursor, max_bytes, wait_ms, all_scope, idempotency_key.',
+      'Call the tool again without "timeout"; it takes: thread, delivery_id, cursor, after, max_bytes, wait_ms, all_scope, idempotency_key.',
     )
     expect(outcome.error.details).toEqual({
       field: "timeout",
-      accepted: ["thread", "delivery_id", "cursor", "max_bytes", "wait_ms", "all_scope", "idempotency_key"],
+      accepted: ["thread", "delivery_id", "cursor", "after", "max_bytes", "wait_ms", "all_scope", "idempotency_key"],
     })
   })
 })

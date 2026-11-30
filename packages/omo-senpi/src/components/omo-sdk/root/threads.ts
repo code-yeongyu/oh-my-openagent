@@ -154,7 +154,7 @@ const LIST = [
   "archived",
   "idempotency_key",
 ]
-const READ = ["thread", "max_bytes", "cursor", "all_scope", "limit", "idempotency_key"]
+const READ = ["thread", "max_bytes", "cursor", "after", "all_scope", "limit", "idempotency_key"]
 const SEND = ["thread", "message", "delivery", "expected_turn_id", "all_scope", "idempotency_key", "collapse_key"]
 /** The members only the compatibility facades reach: the thread facade's release, ledger and backlog controls. */
 export type FacadeControls = {
@@ -450,9 +450,12 @@ export function threadsNamespace(options: {
     "threads.list": async (input = {}) =>
       (await unbuilt("threads.list", input, LIST)) ??
       answered(await use(async (core) => onRoot((await core.list(input)) as result.ThreadListResult))),
-    "threads.read": async (input) =>
-      (await unbuilt("threads.read", input, READ)) ??
-      answered(await use(async (core) => onRoot((await core.read(input)) as result.ThreadReadResult))),
+    // A read whose core takes neither option, so the root honours signal and deadline_ms on its answer.
+    "threads.read": answeredInTime(
+      async (input: RootCallInput<"threads.read">) =>
+        (await unbuilt("threads.read", input, READ)) ??
+        answered(await use(async (core) => onRoot((await core.read(input)) as result.ThreadReadResult))),
+    ),
     // thread_read's wait and receipt branches, each the core's one body the tool runs (omo#14943 D2).
     "threads.readAfterWait": async (input) =>
       answered(

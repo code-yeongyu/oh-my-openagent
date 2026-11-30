@@ -4,6 +4,7 @@ import { testOmoSdk } from "../omo-sdk/sdk-root.test-support"
 import { THREAD_READ_DEFAULT_BYTES, THREAD_READ_MAX_BYTES } from "./contracts"
 import type { ThreadTranscriptEntry } from "./reader"
 import { ENGINE, createRemoteThreadFixture } from "./thread-remote-fixture"
+import { senpiContext, sessionEntries } from "./thread-remote-entries-fixture"
 
 // #14951 (slice T1b, B4): the root's thread reads, each the thread core's one body the tool runs, on this device
 // (dur-local) and on device b (dur-on-b): threads.receipt, threads.readAfterWait, threads.messages, the list filters and
@@ -198,5 +199,30 @@ describe("threads.read inputs", () => {
       kind: "error",
       error: { code: "idempotency_conflict" },
     })
+  })
+})
+
+describe("threads.read after an item id (#14951)", () => {
+  test("#given a thread on device b whose engine pages its entries #when the root reads after its oldest item id with limit 1 #then the one item right after it, marked truncated, and its id continues the read", async () => {
+    const entries = sessionEntries(BIG.slice(0, 20))
+    const engine = { ...ENGINE, messages: senpiContext(entries, String(entries.at(-1)?.["id"])) }
+    const a = account({ engine, entries: { entries, pages: 0 } })
+    const s = surface(a.remote, { engine })
+    const root = testOmoSdk({
+      agentDir: s.agentDir,
+      cwd: process.cwd(),
+      uid: 501,
+      user: "qa",
+      ports: { host: s.host, store: s.store, remote: a.remote },
+    })
+    type Items = { readonly items: readonly { readonly id?: string }[]; readonly truncated?: boolean }
+    const all = (await root.threads.read({ thread: "dur-on-b" })) as Items
+    const ids = all.items.map((item) => item.id)
+    expect(ids).toHaveLength(20)
+    const one = (await root.threads.read({ thread: "dur-on-b", after: ids[0], limit: 1 })) as Items
+    expect(one.items.map((item) => item.id)).toEqual([ids[1]])
+    expect(one.truncated).toBe(true)
+    const rest = (await root.threads.read({ thread: "dur-on-b", after: ids[1] })) as Items
+    expect(rest.items.map((item) => item.id)).toEqual(ids.slice(2))
   })
 })

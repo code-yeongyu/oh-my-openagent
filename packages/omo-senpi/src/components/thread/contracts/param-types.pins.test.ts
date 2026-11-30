@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test"
 import type { Static } from "typebox"
 
 import type * as Inputs from "./param-types"
-import type { threadToolParamSchemas, ThreadUnloadParams } from "./params"
+import type { threadToolParamSchemas } from "./params"
+import type { ThreadUnloadParams } from "./unload-params"
 import type { PermissionPreset } from "./permission-presets"
 
 // Exact two-way type equality: optional, readonly and literal differences all make it false, unlike mutual
