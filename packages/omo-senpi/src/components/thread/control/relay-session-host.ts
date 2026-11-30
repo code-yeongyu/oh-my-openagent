@@ -100,11 +100,7 @@ export function createRelaySessionHost(
    * does not list it, and the relay refuses one on the endpoint route (decision H1). The worktree a create made for it
    * stays too (#14397 review M1, #14623 review M5): the session may run in it.
    */
-  const unreachable = (
-    reason: string,
-    thread: string,
-    worktree: ThreadWorktree | undefined,
-  ): SessionOpenOutcome => {
+  const unreachable = (reason: string, thread: string, worktree: ThreadWorktree | undefined): SessionOpenOutcome => {
     const shown = escapeForDisplay(reason)
     const kept = worktree === undefined ? "" : ` The worktree ${worktree.path} made for it is still on that device.`
     return fail(
