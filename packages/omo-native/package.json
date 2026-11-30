@@ -11,6 +11,10 @@
       "types": "./bin/lib/remote-sdk.generated.d.ts",
       "default": "./bin/lib/remote-sdk.generated.js"
     },
+    "./sdk": {
+      "types": "./bin/lib/omo-sdk.generated.d.ts",
+      "default": "./bin/lib/omo-sdk.generated.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

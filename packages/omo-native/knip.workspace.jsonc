@@ -108,6 +108,8 @@
     "packages/omo-native/bin/lib/read-failure.d.ts": ["describeReadFailure"],
     // pre-existing at origin dev 4686e425b5: unused export(s) readInstalledVersion
     "packages/omo-native/bin/lib/self-update.js": ["readInstalledVersion"],
+    // #15641: omo-ai/sdk's export, which a consumer imports through package.json "./sdk"; test/sdk-script.test.ts runs it
+    "packages/omo-native/bin/lib/omo-sdk.generated.js": ["createOmoSdk"],
     // pre-existing at origin dev 4686e425b5: unused export(s) default
     "packages/omo-native/bin/lib/service-auth.generated.js": ["default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) API_KEY_TYPE_ACCEPTLIST

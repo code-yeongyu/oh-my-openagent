@@ -5,10 +5,18 @@ import {
   smuggledOptions,
 } from "../../omo-senpi/src/components/omo-sdk/smuggled-options.test-support"
 import { createOmoSdk } from "../sdk.ts"
+import type { createOmoSdk as PublishedCreateOmoSdk } from "../sdk-api.ts"
 
 const env = { OMO_SERVICE_API_URL: "https://accounts.example.test" }
 
+// Package contract (#15641): the runtime entry must satisfy the declaration omo-ai/sdk publishes for it.
+const satisfiesPublished: true = true satisfies (typeof createOmoSdk extends typeof PublishedCreateOmoSdk ? true : false)
+
 describe("omo-ai/sdk", () => {
+  test("#given the runtime entry #when compared with the published declaration #then it satisfies it", () => {
+    expect(satisfiesPublished).toBe(true)
+  })
+
   test("#given install.sdkRoot, a call no shipped entry serves and no matrix line names yet #when it runs #then the root refuses it by default, before its core", async () => {
     const sdk = createOmoSdk({ env, cwd: "/work" })
     expect(await sdk.install.sdkRoot()).toMatchObject({
