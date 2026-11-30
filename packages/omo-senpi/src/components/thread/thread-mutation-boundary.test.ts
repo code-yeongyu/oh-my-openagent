@@ -107,6 +107,9 @@ test.each(["get_protocol_info", "attach_session", "set_model"])(
     const frames: string[] = []
     const live = createLiveThreadSurface(undefined, {
       socket: "/synthetic/rpc.sock",
+      // The synthetic socket speaks the POSIX endpoint transport on every OS; left to the process's own, win32 would look
+      // for its `<socket>.secret` pipe record and never dial (the cancellation under test is transport-independent).
+      platform: "linux",
       exists: () => true,
       connect: () => {
         const socket = Object.assign(new EventEmitter(), {
