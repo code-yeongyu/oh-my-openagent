@@ -69,17 +69,10 @@ export const SDK_RUNTIME_FILES = [
     // +223, allowlist +278), #15669 +1,721; #15661 and #15678 add 0 B.
     // 644,904 with the device service client's endpoints() and unregisterEndpoints() (#15666): 644,750 -> 644,904, +154 B,
     // measured: the two members of connectDeviceService's object, which the root inlines through device-service-core.
-    // 604,188 at omo train 2026-11-30 train 17 (re-landed train 15 + its cars), measured at the train head; #15298 moves config to its own row (-47,762); +#14984 176, #15166 139, #15631 3,719, #15666 154, #15280 607, #15691 201, #15698 2,370 (each LEAD-ruled per input); #14998/#15660/#15717 0
-    // +1,360 B with A1c (#15560, #14523) on A1b c6eba86090 (610,223 -> 611,583): devices/index.ts +553 (rename's signal and
-    // deadline), account/sign-in.ts +360 and sign-in-process.ts +119 (onUserCode failure), access-failure.ts +320 and
-    // protocol-request.ts +207 (a 404 names its resource), shipped.ts +128, devices.ts +83, inputs/account.ts +48 (the
-    // rename name bound), protocol.ts +45, codes.ts +10.
-    // +6,001 B with A1b (#14996, design amendment 36), measured against t17 f67b70b8af built (604,222 -> 610,223) and
-    // LEAD-ruled per input: the sign-in boundary (root/account-sign-in.ts +3,517), the account namespace's declarations
-    // (root/account.ts +2,425), failure() moved to access-failure.ts (net +409 with access.ts), the keychain test-run guard
-    // beside the credential store's keychain code (+622) and the account file's loader (+363); the bodies are the account
-    // row's file. The train's top commit sets this ceiling.
-    ceiling: 604_188,
+    // 647,413 at omo train 2026-11-30 train 17 (train 15 re-landed + #15731 #15166 #15660 #15666 #15698), measured at the train head: train-15 644,750 + #15166 139 + #15666 154 + #15698 2,370 (each LEAD-ruled per input)
+    // 604,061 at omo train 2026-11-30 train 18a, measured: train 17 647,413 + #15298 -47,762 + #14984 +176 + #15631 +3,719 + #15280 +607 + the account exit surfaces (each LEAD-ruled); 79 B under the ruled sum
+    // 606,600 at omo train 2026-11-30 train 18b: 604,061 + #15737 +57 (shared-assembly callback) +133 (build-stamp path ace66c8625) + #15762 grant client +2,205 + #15691 +201 (each LEAD-ruled); measured
+    ceiling: 606_600,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -112,8 +105,13 @@ export const SDK_RUNTIME_FILES = [
     // 304,263 with T1a (#14990) on train 14 77e686892a (288,705), measured: +15,558 B, the same as on 4187d8e2dd,
     // LEAD-accepted, reached only through threads.* and devices.resolve (top 3 per input, all new: thread/remote/refusal-texts.ts
     // +7,921, thread/address/contract.ts +2,993, thread/address/refusal-texts.ts +2,361).
-    // 325,789 at omo train 2026-11-30 train 17 (re-landed train 15 + its cars), measured at the train head; #15166 +12,217, #15280 +4,023, #15691 +4,830, #15717 +241, #15660 +175, #15698 +44 (each LEAD-ruled; 4 B minifier difference)
-    ceiling: 325_789,
+    // 316,699 at train 17: train-15 304,263 + #15166 12,217 + #15660 175 + #15698 44 (each LEAD-ruled)
+    // 320,959 at train 18a: train 17 316,699 + #15280 +4,023 + #15717 +241 (LEAD-ruled; 4 B minifier difference)
+    // 327,291 with #15715 on dev b8b7f0d202 (320,959), measured: +6,332 B, the one receipt protocol the SDK controls now
+    // admit through, behind the lazy boundary (per input, pre-minify: thread/control/receipts.ts +5,618 new,
+    // thread/tools/thread-row.ts +2,129, thread/gateway/hash-args.ts +498 new, sdk-core/controls.ts +389); LEAD-ruled.
+    // 332,121 at train 18b: dev's 327,291 (with #15715) + #15691 +4,830 (LEAD-ruled); measured, exact
+    ceiling: 332_121,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
@@ -130,7 +128,8 @@ export const SDK_RUNTIME_FILES = [
     // row's own modules (omo-config-core loader and schema); the kept-module list is unchanged.
     // 265,591 at the merge of dev 41cf99f0b7 (train 15; bun 1.4.4, node 24.22.0): +113 B dev-brought through the row's
     // shared modules (omo-config-core, senpi-task model chains); the config core itself is unchanged.
-    // 265,613 at omo train 2026-11-30 train 17 (re-landed train 15 + its cars), measured at the train head; #15298 265,571 at its base + 42 B from the train (to the LEAD)
+    // 265,571 at train 18a: #15298's measured config row
+    // 265,613 at train 18b: 265,571 + 42 B from the merged stack (LEAD-ruled at train 17)
     ceiling: 265_613,
     staticSet: "omo-sdk-config-static-modules.json",
     packages: ["jsonc-parser", "zod"],
@@ -151,8 +150,10 @@ export const SDK_RUNTIME_FILES = [
     // -35 B from the train commit that moves enroll/default-ports.ts off os.homedir onto userHomeDir().
     // 276,719 with the device service client's endpoints() and unregisterEndpoints() (#15666): 276,565 -> 276,719, +154 B,
     // measured: the same two members, which the enroll body inlines through device-service-core.
-    // 290,346 at omo train 2026-11-30 train 17 (re-landed train 15 + its cars), measured at the train head; #15631 +13,578, #15666 +154, #15166 +49 (each LEAD-ruled)
-    ceiling: 290_346,
+    // 276,768 at train 17: train-15 276,565 + #15666 154 + #15166 49 (each LEAD-ruled)
+    // 290,697 at train 18a: train 17 276,768 + #15631 +13,578 (LEAD-ruled) + 351 B from #15631's later commits (to the LEAD)
+    // 294,236 at train 18b: 290,697 + #15762 +3,539 (LEAD-ruled)
+    ceiling: 294_236,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },
@@ -168,9 +169,10 @@ export const SDK_RUNTIME_FILES = [
     // pin. Its only node package is zod; the rest is the account core and the account view it shares with the root.
     // 345,754 on t17 f67b70b8af: +252 B base-brought, all contract/codes.ts (the code registry t17 grew, 12,134 -> 12,386).
     // 345,718 with A1b's account show reading home through the shared resolver (account-core calls/show.ts, -36 B).
-    // 346,046 with A1c (#15560, #14523) on A1b e92cfa62d7: +328 B, access-failure.ts (a 404 names its resource),
-    // protocol.ts and codes.ts (the refusal's resource field).
-    ceiling: 346_046,
+    // 346,670 on #15737's car 2e12b7c8be: +952 B, all #15762-brought (contract/codes.ts +1,041); A1b net -112.
+    // 335,753 with the review fixes on 7ec85ea539 (-10,917 B): the file no longer carries a default loader that imported
+    // itself, so its modules are no longer wrapped for lazy init; account.show gains background-setup.ts (+1,570).
+    ceiling: 335_753,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },

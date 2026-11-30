@@ -4,7 +4,7 @@ import type { AccountAccess } from "../access"
 import { type OmoResult, refused } from "../result"
 import type { OmoPrincipal, RootCallKey } from "../contract"
 import type { OmoFailure } from "../contract"
-import { type AccountRuntime, accountRuntime } from "./account-runtime-file"
+import type { AccountRuntime } from "./account-runtime-file"
 import type { MemberOf, NamespaceServing } from "./members"
 
 // The account calls of first-party design 6.4 that slice A1b serves on the root, each over its one body in the account
@@ -23,7 +23,6 @@ const CUSTODY_CALLS: Partial<Record<RootCallKey, CustodyCapability>> = {
 }
 
 const ACCOUNT_CALLS = [
-  "account.signInCheck",
   "account.signOut",
   "account.forget",
   "account.show",
@@ -62,7 +61,7 @@ export const fileCustodyLog =
  */
 export function rootCustodyLog(
   principal: OmoPrincipal,
-  load: (principal: CustodyPrincipal) => Promise<CustodyLog> = fileCustodyLog(accountRuntime(undefined, undefined)),
+  load: (principal: CustodyPrincipal) => Promise<CustodyLog>,
 ): CustodyLog {
   let log: Promise<CustodyLog> | undefined
   const loaded = () =>
@@ -105,15 +104,15 @@ export type AccountNamespaceOptions = {
   readonly env: Readonly<Record<string, string | undefined>>
   readonly cwd: string
   readonly store?: StorePort
-  /** How the call bodies load; the account runtime file (design amendment 36) unless a test passes its own. */
-  readonly load?: () => Promise<AccountRuntime | OmoFailure>
+  /** How the call bodies load: the root's one account runtime file loader (design amendment 36), or a test's own. */
+  readonly load: () => Promise<AccountRuntime | OmoFailure>
 }
 
 // A load that fails answers this, never the loader's own words or a module path (security design 6).
 const UNLOADED = refused("internal_error", "the account calls could not be loaded", "retry; report it if it repeats")
 
 export function accountNamespace(options: AccountNamespaceOptions): NamespaceServing {
-  const load = options.load ?? accountRuntime(undefined, undefined)
+  const { load } = options
   let bodies: Promise<NamespaceServing["members"] | OmoFailure> | undefined
   // A failed load is not kept: the next call tries again. The runtime file's own refusal reaches the caller as it is.
   const loaded = () =>

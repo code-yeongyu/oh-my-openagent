@@ -90,6 +90,18 @@
               }
             ]
           },
+          "grant": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "session": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,128}$"
+          },
+          "provider": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          },
           "onUserCode": {
             "x-callback": {
               "args": [
@@ -142,7 +154,10 @@
           "devices.enroll/replaces-the-machine-device",
           "devices.enroll/already-enrolled",
           "devices.enroll/enrolls-by-invite",
-          "devices.enroll/via-code"
+          "devices.enroll/via-code",
+          "devices.enroll/enrolls-under-a-grant",
+          "devices.enroll/grant-admitted-in-agent-session",
+          "devices.enroll/grant-without-provider"
         ],
         "refusal": [
           "devices.enroll/machine-exists",
@@ -187,7 +202,18 @@
           "devices.enroll/issuer-mismatch",
           "devices.enroll/invite-refused-in-agent-session",
           "devices.enroll/caller-relay-plan-required",
-          "devices.enroll/target-device-service-install-failed"
+          "devices.enroll/target-device-service-install-failed",
+          "devices.enroll/grant-unknown",
+          "devices.enroll/grant-revoked",
+          "devices.enroll/grant-expired",
+          "devices.enroll/grant-exhausted",
+          "devices.enroll/grant-name-prefix",
+          "devices.enroll/grant-provider",
+          "devices.enroll/enroll-grant-refuses-connector",
+          "devices.enroll/enroll-grant-refuses-session",
+          "devices.enroll/enroll-grant-refuses-service",
+          "devices.enroll/grant-without-session",
+          "devices.enroll/grant-session-not-the-callers"
         ]
       },
       "modules": []
@@ -340,8 +366,20 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "devices.revoke/revokes-another-device"
+        ],
+        "refusal": [
+          "devices.revoke/unknown-device",
+          "devices.revoke/prefix-shared",
+          "devices.revoke/this-device",
+          "devices.revoke/confirm-name-mismatch",
+          "devices.revoke/signed-out",
+          "devices.revoke/refused-in-agent-session",
+          "devices.revoke/revoke-refuses-connector",
+          "devices.revoke/revoke-refuses-session",
+          "devices.revoke/revoke-refuses-service"
+        ]
       },
       "modules": []
     }

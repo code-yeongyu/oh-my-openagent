@@ -23,13 +23,18 @@
   // relay-spec symbols it imports ported in spec-proto.ts); its exports are the upstream client's API.
   // The surface library inside the github and coding-agent-sessions skills, vendored byte for byte (sha256 per file in
   // its SOURCE.json).
-  "ignore": ["packages/shared-skills/skills/github/scripts/vendor/**", "packages/shared-skills/skills/coding-agent-sessions/scripts/vendor/**", "packages/shared-skills/upstreams/**", "packages/omo-senpi/vendor/**", "packages/gnome-window-rects-extension/extension.js", "packages/device-service-core/vendor/omo-5.1.66-decoder/**", "packages/device-service-core/src/local-api/**", "packages/omo-native/bin/lib/remote-sdk-types/**"],
+  "ignore": ["packages/shared-skills/skills/github/scripts/vendor/**", "packages/shared-skills/skills/coding-agent-sessions/scripts/vendor/**", "packages/shared-skills/upstreams/**", "packages/omo-senpi/vendor/**", "packages/gnome-window-rects-extension/extension.js", "packages/device-service-core/vendor/omo-5.1.66-decoder/**", "packages/device-service-core/src/local-api/**", "packages/omo-native/bin/lib/remote-sdk-types/**", "packages/omo-native/bin/lib/omo-sdk-types/**"],
   // The Electron conformance fixture's main process and preload import "electron", which the Electron binary running them
   // provides at run time (its CI job fetches one pinned release); scoped to those two files so an unlisted import elsewhere
   // still fails.
   // The parity gate's scenario drivers: script/sdk-parity/conformance-run.ts loadScenarioRuns imports every module of runs/
   // by path, so none is dead; a module some test also imports by name is reported as used anyway.
+  // The SDK root's generated runtime files are minified bundles: knip resolves a short local name the minifier reuses for a
+  // node:child_process import (A1b's enroll.js: execFile as `s`, also the enroll step reporter `s("reach")`) and reports
+  // each string passed to it as an unlisted binary. Only that issue type is ignored there; their exports and every other
+  // file's binaries stay checked.
   "ignoreIssues": {
+    "packages/omo-senpi/plugin/runtime/omo-sdk/*.js": ["binaries"],
     "script/sdk-parity/runs/*.ts": ["files"],
     "script/qa/computer/conformance/fixtures/electron/main.cjs": ["unlisted"],
     "script/qa/computer/conformance/fixtures/electron/preload.cjs": ["unlisted"],

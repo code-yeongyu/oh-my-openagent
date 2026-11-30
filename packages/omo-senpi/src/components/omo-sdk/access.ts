@@ -53,7 +53,7 @@ export type AccountAccess = {
 const resolveOrigin = (api: string | undefined, env: Env): string =>
   serviceOrigin(api ?? env["OMO_SERVICE_API_URL"] ?? DEFAULT_SERVICE_API)
 
-export { failure, SIGN_IN }
+export { failure }
 
 export function createAccountAccess(options: {
   readonly api?: string

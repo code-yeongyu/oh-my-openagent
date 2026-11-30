@@ -42,6 +42,8 @@ export type Trees = {
   readonly resolver: (ref: string) => Resolver
   /** Whether some non-test source file under packages/ imports the file at the head, by any edge form. */
   readonly isImported: (file: string) => boolean
+  /** Each file git reports as renamed between two revisions (`git diff -M`), by its new path, to its source path. */
+  readonly renameSources: (from: string, to: string) => ReadonlyMap<string, string>
   /** Objects this checkout lacks, each with the fetch that cures it; non-empty means the check cannot conclude. */
   readonly missing: () => readonly string[]
 }
@@ -197,12 +199,29 @@ export function gitTrees(
     importedAnswers.set(file, answer)
     return answer
   }
+  const renames = new Map<string, ReadonlyMap<string, string>>()
+  const renameSources = (from: string, to: string): ReadonlyMap<string, string> => {
+    const key = `${from}..${to}`
+    const known = renames.get(key)
+    if (known !== undefined) return known
+    const listing = git(["diff", "--name-status", "-M", from, to])
+    if (listing === undefined) missing.add(`the renames between ${from} and ${to} cannot be read: fetch both trees`)
+    const found = new Map(
+      lines(listing)
+        .map((line) => line.split("\t"))
+        .filter(([status]) => status?.startsWith("R") === true)
+        .map(([, source = "", file = ""]) => [file, source] as const),
+    )
+    renames.set(key, found)
+    return found
+  }
   return {
     base,
     read,
     list: (ref, directory) => [...revision(ref).files].filter((file) => file.startsWith(directory)).toSorted(),
     resolver,
     isImported,
+    renameSources,
     missing: () => [...missing],
   }
 }

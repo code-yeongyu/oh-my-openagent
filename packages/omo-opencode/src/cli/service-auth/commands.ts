@@ -69,11 +69,17 @@ export function accountsOrigin(options: Pick<Options, "accounts">, env: Record<s
   return serviceOrigin(options.accounts ?? env.OMO_SERVICE_ACCOUNTS_URL ?? DEFAULT_ACCOUNTS_ORIGIN)
 }
 
-async function run(
-  action: "login" | "logout" | "whoami",
-  options: Options,
-  hooks: ServiceAuthHooks = {},
-): Promise<void> {
+type ServiceAuthAction = "login" | "logout" | "whoami"
+
+/**
+ * #11065: a logout whose credential-store read failed is store-unavailable (exit 9, like omo account's native storage
+ * failures): the store was waited on exactly once, nothing was cleared, and the stored credentials were left as they
+ * were. Other actions and other errors exit 1. The SDK's exit projection for these verbs is checked against this.
+ */
+export const serviceAuthExit = (action: ServiceAuthAction, error: unknown): 1 | 9 =>
+  action === "logout" && error instanceof CredentialStoreError ? 9 : 1
+
+async function run(action: ServiceAuthAction, options: Options, hooks: ServiceAuthHooks = {}): Promise<void> {
   const controller = new AbortController()
   const cancel = () => controller.abort()
   process.once("SIGINT", cancel)
@@ -169,20 +175,19 @@ async function run(
     )
     noteDedicatedStore()
   } catch (error) {
-    // #11065: a logout whose credential-store read failed is store-unavailable (exit 9, like omo account's
-    // native storage failures): the store was waited on exactly once, nothing was cleared, and the stored
-    // credentials were left as they were. Other actions and other errors keep exit 1.
-    const storeUnavailable = action === "logout" && error instanceof CredentialStoreError
+    // The store-unavailable logout is decided before SignInError: CredentialStoreError extends SignInError, and its
+    // message would hide the #11065 guidance that nothing was cleared.
+    const exit = serviceAuthExit(action, error)
     console.error(
-      error instanceof SignInError
-        ? error.message
-        : controller.signal.aborted
-          ? "Sign-in cancelled."
-          : storeUnavailable
-            ? "OmO could not read the credential store. Stored credentials and device keys were left untouched; run omo logout again when the keyring answers."
+      exit === 9
+        ? "OmO could not read the credential store. Stored credentials and device keys were left untouched; run omo logout again when the keyring answers."
+        : error instanceof SignInError
+          ? error.message
+          : controller.signal.aborted
+            ? "Sign-in cancelled."
             : "OmO sign-in stopped on an unexpected error. Run the command again, and report it with /bug if it keeps failing.",
     )
-    process.exitCode = storeUnavailable ? 9 : 1
+    process.exitCode = exit
   } finally {
     process.removeListener("SIGINT", cancel)
     process.removeListener("SIGTERM", cancel)

@@ -10,7 +10,7 @@ import { createDeviceServiceApi, type DeviceServiceApi, type DeviceServiceStatus
 import { createDevicesApi, type DeviceListing } from "../devices"
 import type { EnrollPorts } from "../enroll"
 import type { UnexpectedPort } from "../unexpected-port"
-import { type AccountRuntime, accountRuntime } from "./account-runtime-file"
+import type { AccountRuntime } from "./account-runtime-file"
 import { type EnrollRuntime, enrollRuntime } from "./enroll-runtime-file"
 import type { MemberOf } from "./members"
 import type { OmoPrincipal } from "../contract"
@@ -54,22 +54,41 @@ function answeredInTime<T>(read: () => Promise<T>): (input?: unknown, options?: 
 // devices.enroll answers the root's shape: the enrolled device, or a refusal whose code is enroll's own, with the step it
 // stopped at and every step's receipt in details. The codes go to the caller's callback in the root's field names. The
 // enroll body is its own runtime file: a file that cannot load answers the loader's refusal before anything is reached.
+/** The agent session this process runs in, from the process environment: whether a 5.1 marker is set, and its id. */
+export type AgentSession = { readonly marked: boolean; readonly id: string | undefined }
+
+const invalid = (problem: string, message: string) =>
+  ({
+    kind: "error",
+    error: {
+      code: "invalid_arguments",
+      message,
+      next_action: OMO_CODE_REGISTRY.invalid_arguments.next_action,
+      details: { problem },
+    },
+  }) as const
+
+// A grant's spend is signed for the agent session that spends it (the LEAD's condition A on agent-skills#309). Under an
+// agent-session marker that is the process's own PI_SESSION_ID: a caller's session must equal it, and a marker with no id
+// spends nothing. With no marker (a person's or a script's root), the caller's session is signed as given, else the
+// process's PI_SESSION_ID if it has one. Either refusal comes before the enroll file loads, so nothing is reached.
 function devicesEnroll(
   load: ReturnType<typeof enrollRuntime>,
   ports: (defaults: Pick<EnrollRuntime, "defaultEnrollPorts">) => EnrollPorts,
+  agent: AgentSession,
 ): MemberOf<"devices.enroll"> {
   return async (input, options = {}) => {
-    const { onUserCode } = input
+    const { onUserCode, grant, provider } = input
     if (input.via !== "invite" && onUserCode === undefined)
-      return {
-        kind: "error",
-        error: {
-          code: "invalid_arguments",
-          message: "onUserCode is required unless via is invite.",
-          next_action: OMO_CODE_REGISTRY.invalid_arguments.next_action,
-          details: { problem: "missing_on_user_code" },
-        },
-      }
+      return invalid("missing_on_user_code", "onUserCode is required unless via is invite.")
+    let session = input.session
+    if (grant !== undefined && agent.marked) {
+      if (agent.id === undefined)
+        return invalid("missing_session", "A grant is spent for this agent session, and the process names none.")
+      if (session !== undefined && session !== agent.id)
+        return invalid("session_not_caller", "session must be the agent session this process runs in.")
+      session = agent.id
+    } else if (grant !== undefined) session ??= agent.id
     const loaded = await load()
     if ("kind" in loaded) return loaded
     const signal = waitSignal(options)
@@ -80,7 +99,13 @@ function devicesEnroll(
     }
     const outcome = await loaded.enrollDevice(
       input.via === "invite"
-        ? { ...common, via: "invite" }
+        ? {
+            ...common,
+            via: "invite",
+            ...(grant === undefined ? {} : { grant }),
+            ...(session === undefined ? {} : { session }),
+            ...(provider === undefined ? {} : { provider }),
+          }
         : {
             ...common,
             ...(input.replace === undefined ? {} : { replace: input.replace }),
@@ -134,10 +159,12 @@ export function shippedNamespaces(options: {
   readonly principal: OmoPrincipal
   readonly signIn?: InProcessSignIn
   readonly custody: CustodyLog
-  /** The account runtime file (design amendment 36): whoami's body and B4's table; the real file unless a test passes one. */
-  readonly accountFile?: () => Promise<AccountRuntime | OmoFailure>
+  /** The root's one account runtime file loader (design amendment 36): whoami's body and B4's table. */
+  readonly accountFile: () => Promise<AccountRuntime | OmoFailure>
+  /** The agent session this process runs in, read from the process environment, never from a caller. */
+  readonly agentSession?: AgentSession
 }): NamespaceServing {
-  const accountFile = options.accountFile ?? accountRuntime(undefined, options.onUnexpected)
+  const { accountFile } = options
   const account = createAccountApi(
     options.access,
     { process: options.signInProcess ?? launcherSignInProcess(options.env["OMO_BIN"]), env: options.env },
@@ -166,6 +193,7 @@ export function shippedNamespaces(options: {
         }),
         ...options.enrollPorts,
       }),
+    options.agentSession ?? { marked: false, id: undefined },
   )
   const config = configNamespace({
     cwd: options.cwd,
@@ -185,16 +213,18 @@ export function shippedNamespaces(options: {
         accountFile,
         ...(options.signIn === undefined ? {} : { inProcess: options.signIn }),
       }),
+      // A probe that the sign-in call exists (first-party design 6.4), as `omo account sign-in --check` is: it touches nothing.
+      "account.signInCheck": async () => ({ kind: "ok", value: { ready: true } }),
       "devices.list": devices.list,
       "devices.enroll": enroll,
       "devices.rename": (input: Parameters<typeof devices.rename>[0], callOptions?: CallOptions) => {
         const signal = callOptions === undefined ? undefined : waitSignal(callOptions)
         return devices.rename(input, signal === undefined ? {} : { signal })
       },
-      "devices.revoke": async (input) => {
+      "devices.revoke": async (input, callOptions = {}) => {
         const loaded = await loadEnroll()
         if ("kind" in loaded) return loaded
-        const answer = await loaded.devicesRevoke(options.access)(input)
+        const answer = await loaded.devicesRevoke(options.access)(input, waitSignal(callOptions))
         if (answer.kind === "ok") return answer
         const { error } = answer
         if ("next_action" in error) return { kind: "error", error }

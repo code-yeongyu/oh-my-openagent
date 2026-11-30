@@ -51,6 +51,12 @@ const OMO_SDK_CODES = [
   "target_omo_outdated",
   "issuer_mismatch",
   "target_device_service_install_failed",
+  "grant_unknown",
+  "grant_revoked",
+  "grant_expired",
+  "grant_exhausted",
+  "grant_name_prefix",
+  "grant_provider",
 ] as const satisfies readonly OmoErrorCode[]
 
 type Missing = Exclude<OmoErrorCode, (typeof OMO_SDK_CODES)[number]>

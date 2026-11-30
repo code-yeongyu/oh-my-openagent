@@ -1,7 +1,6 @@
 {
   "definition": "modules of runtime/omo-sdk/enroll.js that keep bytes in its output and are reached from the entry by static edges only, plus the node builtins a kept module imports; named by real path, layout-independent",
   "modules": [
-    "node:@oh-my-opencode/memory-core/sync-capabilities",
     "node:async_hooks",
     "node:buffer",
     "node:child_process",
@@ -13,7 +12,6 @@
     "node:path",
     "node:url",
     "node:util",
-    "node:zod",
     "node_modules/zod/v4/classic/errors.js",
     "node_modules/zod/v4/classic/parse.js",
     "node_modules/zod/v4/classic/schemas.js",
@@ -39,6 +37,7 @@
     "packages/account-core/src/device-invite-refusal.ts",
     "packages/account-core/src/device-invite.ts",
     "packages/account-core/src/devices.ts",
+    "packages/account-core/src/enrollment-grant.ts",
     "packages/account-core/src/keychain-helper/client.ts",
     "packages/account-core/src/keychain-helper/creator-handoff.ts",
     "packages/account-core/src/keychain-helper/darwin-store.ts",
@@ -130,6 +129,7 @@
     "packages/omo-senpi/src/components/omo-sdk/enroll/code-sign-in.ts",
     "packages/omo-senpi/src/components/omo-sdk/enroll/default-ports.ts",
     "packages/omo-senpi/src/components/omo-sdk/enroll/events.ts",
+    "packages/omo-senpi/src/components/omo-sdk/enroll/grant-revoke.ts",
     "packages/omo-senpi/src/components/omo-sdk/enroll/index.ts",
     "packages/omo-senpi/src/components/omo-sdk/enroll/invite-sign-in.ts",
     "packages/omo-senpi/src/components/omo-sdk/enroll/outcome.ts",

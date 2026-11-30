@@ -9,6 +9,7 @@ import {
   KeychainLockedError,
   SecretServiceUnavailableError,
 } from "@oh-my-opencode/account-core/keystore"
+import { serviceAuthExit } from "../../../../../omo-opencode/src/cli/service-auth/commands"
 import { ACCOUNT_EXIT, type AccountShowDependencies, accountStoreFailure } from "../../../../../omo-native/account-show"
 import { type AccountStoreDependencies, runAccountStore } from "../../../../../omo-native/account-store"
 import { failure as accessFailure } from "../access"
@@ -66,6 +67,15 @@ for (const route of ["account show", "account forget", "account store enable", "
     (_route, _name, error) => {
       const cli = accountStoreFailure(quiet as unknown as AccountShowDependencies, error)
       expect(exitOf(at(route), accessFailure(error))).toBe(cli)
+    },
+  )
+
+// omo login, logout and whoami decide their exit in the CLI's serviceAuthExit; logout's store failures exit 9 (#11065).
+for (const action of ["login", "logout", "whoami"] as const)
+  test.each(STORE_ERRORS.map((error) => [action, error.constructor.name, error] as const))(
+    "#given omo %s #when the store throws %s #then the root's answer exits as the CLI does",
+    (_action, _name, error) => {
+      expect(exitOf(at(action), accessFailure(error))).toBe(serviceAuthExit(action, error))
     },
   )
 

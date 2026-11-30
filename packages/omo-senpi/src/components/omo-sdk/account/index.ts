@@ -5,7 +5,7 @@ import type { AccountAccess } from "../access"
 import { failure, SIGN_IN } from "../access-failure"
 import type { OmoFailure } from "../contract"
 import { ok, refused } from "../result"
-import { type AccountRuntime, accountRuntime } from "../root/account-runtime-file"
+import type { AccountRuntime } from "../root/account-runtime-file"
 import { runSignIn } from "./sign-in"
 import type { AccountApi, SignInProcess } from "./types"
 
@@ -39,7 +39,7 @@ export function createAccountApi(
   access: AccountAccess,
   signIn: { readonly process: SignInProcess | undefined; readonly env: Readonly<Record<string, string | undefined>> },
   /** The account runtime file (design amendment 36), which carries whoami's body; the real file unless a test passes one. */
-  accountFile: () => Promise<Pick<AccountRuntime, "accountWhoami"> | OmoFailure> = accountRuntime(undefined, undefined),
+  accountFile: () => Promise<Pick<AccountRuntime, "accountWhoami"> | OmoFailure>,
 ): AccountApi {
   return {
     signIn: async (options) => {

@@ -53,8 +53,8 @@ describe("the account call bodies load lazily", () => {
     })
   })
 
-  test("#given a person root #when account.signInCheck runs #then the bodies load", async () => {
-    expect(await run(`{ kind: "person", uid: 501 }`, "account.signInCheck")).toMatchObject({ loaded: true })
+  test("#given a person root #when account.show runs #then the bodies load", async () => {
+    expect(await run(`{ kind: "person", uid: 501 }`, "account.show")).toMatchObject({ loaded: true })
   })
 })
 
@@ -111,11 +111,10 @@ describe("a failed load of the account call bodies", () => {
       attempts++
       if (attempts === 1) throw new Error(SECRET)
       return {
-        accountMembers: () =>
-          ({ "account.signInCheck": async () => ({ kind: "ok", value: { from: "bodies" } }) }) as never,
+        accountMembers: () => ({ "account.show": async () => ({ kind: "ok", value: { from: "bodies" } }) }) as never,
       }
     })
-    const check = namespace.members["account.signInCheck"] as (input: unknown) => Promise<unknown>
+    const check = namespace.members["account.show"] as (input: unknown) => Promise<unknown>
     const first = await check({})
     const second = await check({})
     expect({ attempts, first: (first as { kind: string }).kind, second }).toEqual({
@@ -175,6 +174,9 @@ describe("a failed load of the root's custody log", () => {
       access: {} as AccountAccess,
       env: {},
       cwd: "/work",
+      load: async () => {
+        throw new Error("a boundary refusal never loads the call bodies")
+      },
     })
     await expect(namespace.recordRefusal?.("account.signOut", "sender_not_allowed")).resolves.toBeUndefined()
   })

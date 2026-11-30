@@ -6,10 +6,12 @@ import type {
   ServiceInfo,
   ServiceStatus,
 } from "../../../remote/types"
+import type { AccountShown as CoreAccountShown } from "@oh-my-opencode/account-core/calls/show"
+import type { BackgroundSetup } from "@oh-my-opencode/device-service-core/device-service"
 import type { WhoAmI } from "../../account"
 import type { DeviceServiceStatus } from "../../device-service"
 import type { ListedDevice, LiveDevice } from "../../devices"
-import type { StepReceipt } from "../../enroll"
+import type { GrantSpent, StepReceipt } from "../../enroll"
 
 // What the account, devices, device service and sync calls answer as their `value`: the shipped omo SDK's and the remote
 // module's own types where one exists, otherwise the record the matching `omo` verb prints today with `--json`.
@@ -43,14 +45,25 @@ export type Forgotten = { readonly forgotten: true; readonly audit_unavailable?:
  */
 export type { StoreDisabled, StoreEnabled, StoreStatus } from "@oh-my-opencode/account-core/calls/store"
 
-/** `omo account show`: the record it prints (design lane ruling of 2026-11-26 on typed results); never a token or a key. */
-export type { AccountShown } from "@oh-my-opencode/account-core/calls/show"
+/**
+ * `omo account show`: the record it prints (design lane ruling of 2026-11-26 on typed results); never a token or a key.
+ * A signed-in device also reports its device service's background setup when one is on record, as the verb does.
+ */
+export type AccountShown = CoreAccountShown & { readonly deviceServiceSetup?: BackgroundSetup }
 
 export type Revoked = { readonly revoked: true; readonly device: { readonly id: string; readonly name: string } }
 
-/** `devices.enroll`: the new device as the account lists it, whether it was already enrolled, and each step's receipt. */
+/**
+ * `devices.enroll`: the new device as the account lists it, whether it was already enrolled, and each step's receipt.
+ * `device.grant` is the enrollment grant it was enrolled under and the session that spent it.
+ */
 export type Enrolled = {
-  readonly device: { readonly id: string; readonly name: string; readonly platform?: string }
+  readonly device: {
+    readonly id: string
+    readonly name: string
+    readonly platform?: string
+    readonly grant?: GrantSpent
+  }
   readonly already: boolean
   readonly api: string
   readonly steps: readonly StepReceipt[]
@@ -58,38 +71,11 @@ export type Enrolled = {
 
 export type Enabled = { readonly enabled: boolean }
 
-type Section<T> = ({ readonly ok: true } & T) | { readonly ok: false; readonly reason: string }
-
-/** `omo sync status --json` (N/sdk-sync-core.ts SyncStatusReport): ids, flags, times and counts, never key material. */
-export type SyncStatusReport = {
-  readonly account: string
-  readonly deviceId: string
-  readonly device: Section<{ readonly joined: boolean; readonly switch: "on" | "off" }>
-  readonly devices: Section<{
-    readonly list: readonly {
-      readonly id: string
-      readonly name: string
-      readonly syncing?: boolean
-      readonly lastSeenAt?: string
-      readonly current: boolean
-    }[]
-  }>
-  readonly pending: Section<{
-    readonly list: readonly { readonly id: string; readonly expiresAt: string; readonly answered: boolean }[]
-  }>
-  readonly engine:
-    | { readonly kind: "no_engine" }
-    | { readonly kind: "running" }
-    | { readonly kind: "unreadable"; readonly reason: string }
-}
-
-export type SyncDisabled = { readonly enabled: false }
-
-export type SyncApproved = { readonly approved: true; readonly device: string }
-
-export type PinRetired = { readonly retired: true }
-
-/** The memory repositories whose engine waits for the signed-in account's choice, with the files a use would upload. */
-export type OwnershipWaiting = { readonly waiting: readonly { readonly repo: string; readonly files: number }[] }
-
-export type OwnershipRecorded = { readonly recorded: "use" | "set_aside"; readonly repo: string }
+export type {
+  OwnershipRecorded,
+  OwnershipWaiting,
+  PinRetired,
+  SyncApproved,
+  SyncDisabled,
+  SyncStatusReport,
+} from "../../sync-types"
