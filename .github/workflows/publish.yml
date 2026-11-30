@@ -1056,8 +1056,10 @@ jobs:
           # log blocks into changes.md and packages/*/changes.md, and deleted the fragments; stage all of it.
           git add CHANGELOG.md changes changes.md packages/*/changes.md
 
-          # Versions, lockfiles and every committed bundle that embeds a version: the dispatch commit's stamp procedure,
-          # which the pinned landing step below repeats on the base branch (#15513).
+          # Versions and lockfiles: the dispatch commit's stamp procedure, which the pinned landing step below repeats on the
+          # base branch (#15513). Generated outputs are not tracked (#13192), so the stamp writes none. A release line
+          # that predates #13192 (a hotfix off an older tag) still tracks them: its stamp is made by that line's own
+          # procedure, and it is released by dispatching this workflow from that line's branch, never from dev.
           stamp_procedure="$(mktemp "$RUNNER_TEMP/release-state-stamp.XXXXXXXXXX")"
           git show "${GITHUB_SHA}:.github/scripts/release-state-stamp.sh" > "$stamp_procedure"
           # shellcheck source=/dev/null
