@@ -63,15 +63,22 @@ export async function push(
   withheld: ReadonlySet<string> = new Set(),
 ): Promise<PushOutcome> {
   let outcome: PushOutcome = "idle"
+  // Said once per hold (#12547): a key stuck last cycle (recordHeld) or already named in this push is not new.
+  const said = new Set((await journal.state()).held?.stuck ?? [])
   for (;;) {
-    const step = await pushOne(deps, journal, withheld)
+    const step = await pushOne(deps, journal, withheld, said)
     if (step === "idle") return outcome
     if (step === "stale") return "stale"
     outcome = "pushed"
   }
 }
 
-async function pushOne(deps: EngineDeps, journal: SyncJournal, withheld: ReadonlySet<string>): Promise<PushOutcome> {
+async function pushOne(
+  deps: EngineDeps,
+  journal: SyncJournal,
+  withheld: ReadonlySet<string>,
+  said: Set<string>,
+): Promise<PushOutcome> {
   const pending = await journal.pending()
   let out = pending.outgoing
   if (out !== null && deps.sealer.sealedBySelf !== undefined && !(await deps.sealer.sealedBySelf(out))) {
@@ -82,8 +89,11 @@ async function pushOne(deps: EngineDeps, journal: SyncJournal, withheld: Readonl
   if (out === null) {
     const plan = planBatches(pending.items, batchBudget(deps), withheld)
     // Only ops this device could not wind back are left here (#12284 review L4): never sent, always said.
-    for (const key of new Set(plan.held.map((item) => item.key)))
+    for (const key of new Set(plan.held.map((item) => item.key))) {
+      if (said.has(key)) continue
+      said.add(key)
       deps.log?.(`sync.item.held side=push len=${Buffer.byteLength(key, "utf8")}`)
+    }
     const first = plan.batches[0]
     // Nothing to send: pushCycle sweeps the outbox once the freeze is known.
     if (first === undefined) return "idle"
