@@ -104,13 +104,23 @@ function settingsPathIn(files: ConfigFiles, directory: string): string {
   return files.existsSync(jsonc) ? jsonc : join(directory, "settings.json")
 }
 
-function readEngineSettings(scope: EngineScope, location: EngineLocation): EngineSettingsFile {
-  const homeDir = userHomeDir(location.env)
-  const directory =
+export const locationHome = (location: EngineLocation): string => userHomeDir(location.env)
+
+export const agentDirOf = (location: EngineLocation): string =>
+  resolveAgentHome({ env: location.env, homeDir: locationHome(location) })
+
+/** The engine settings file of a scope, as the engine picks it: `settings.jsonc` when it exists, else `settings.json`. */
+export function engineSettingsPath(scope: EngineScope, location: EngineLocation): string {
+  return settingsPathIn(
+    location.files,
     scope === "global"
-      ? resolveAgentHome({ env: location.env, homeDir })
-      : findProjectSettingsDir(location.files, location.cwd, homeDir)
-  const path = settingsPathIn(location.files, directory)
+      ? agentDirOf(location)
+      : findProjectSettingsDir(location.files, location.cwd, locationHome(location)),
+  )
+}
+
+function readEngineSettings(scope: EngineScope, location: EngineLocation): EngineSettingsFile {
+  const path = engineSettingsPath(scope, location)
   if (!location.files.existsSync(path)) return { scope, exists: false, document: {} }
   const parsed = parseJsoncSafe<unknown>(location.files.readFileSync(path, "utf-8"))
   const data = parsed.errors.length === 0 ? parsed.data : undefined
@@ -161,7 +171,7 @@ export function isEngineSettingValue(key: EngineDefaultKey, value: unknown): boo
   return REVERT_POLICIES.some((policy) => policy === value)
 }
 
-const isChain = (value: unknown): value is readonly string[] =>
+export const isChain = (value: unknown): value is readonly string[] =>
   Array.isArray(value) && value.every((entry) => typeof entry === "string")
 
 /** Settings scopes replace the chain map wholesale; the resolved map then layers over the defaults per key. */

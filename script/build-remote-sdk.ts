@@ -33,7 +33,12 @@ export const OUTPUTS: readonly SdkOutput[] = [
   // 586,603 at train 17 (f67b70b8af), measured: #15737's export map +92 B and its config-runtime import map +115 B (the
   // remote bundle embeds omo-ai's package.json), the rest train 17's remote-source growth.
   // 586,705 at omo train 2026-11-30 train 18b: 586,603 + 102 B from dev's #15715 (thread idempotency core); LEAD-ruled
-  { name: "remote-sdk", entry: "remote-sdk.ts", api: "remote-sdk-api.ts", ceiling: 586_705 },
+  {
+    name: "remote-sdk",
+    entry: "remote-sdk.ts",
+    api: "remote-sdk-api.ts",
+    ceiling: 589_987,
+  } /* train 19: 586,705 + #15519 +940 + #14490 +2,210 + #15735 +54 + 78 B from #15794/#15725/dev (LEAD tolerance <100 B) */,
   // 1,256,607 at train 18 (#15762 f40497b4b6), measured: +8,261 B all train-brought, mostly #15762 enrollment grant and
   // device invite (enrollment-grant.ts +1,682, invite-sign-in.ts +1,324, codes.ts +1,041); #15737 adds 0 B to it.
   // 1,248,346 at train 17 (f67b70b8af), measured: the script entry with the config core loaded from the plugin/ the
@@ -44,7 +49,11 @@ export const OUTPUTS: readonly SdkOutput[] = [
     api: "sdk-api.ts",
     // 1,257,848 at omo train 2026-11-30 train 18b: #15737's 1,256,607 + 1,241 B from dev's #14661 (device-service download
     // stall bound + body-length check in device-service-core, which omo-ai/sdk inlines); LEAD-ruled
-    ceiling: 1_257_848,
+    // 1,260,950 with #15449 on train 18b (8a819db78a), measured with bun 1.4.4: +3,102 B, #15449's config namespace shell
+    // (the config.edit and config.revert call-table entries, input checks, refusal codes, config-write matrix line and
+    // call answers); edit and revert run in the externalised config runtime, so their code adds nothing here
+    // 1,261,351 at omo train 2026-11-30 train 19, measured = ruled exactly: 1,257,848 + #15745 +401 + #15449 +3,102 (LEAD-ruled)
+    ceiling: 1_261_351,
     external: ["#omo-sdk-config-runtime"],
     define: { OMO_SDK_SCRIPT_BUNDLE: "true" },
   },
