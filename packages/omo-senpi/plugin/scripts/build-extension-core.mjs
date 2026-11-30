@@ -1,13 +1,19 @@
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { builtinModules, createRequire } from "node:module"
+import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { attachBuildMarker, minifyBundle, normalizeBuiltinImports, toPortableBuildPath } from "./build-artifact.mjs"
 import { stageRuntimePersonas } from "./persona-artifacts.mjs"
-import { SDK_RUNTIME_FILES, sdkRuntimeOutputPaths } from "./runtime-files.mjs"
+import {
+  SDK_RUNTIME_CHUNK_FILE,
+  SDK_RUNTIME_CHUNKS,
+  SDK_RUNTIME_FILES,
+  sdkRuntimeOutputPaths,
+} from "./runtime-files.mjs"
 
 export function resolveBunExecutable(platform = process.platform) {
   return platform === "win32" ? "bun.exe" : "bun"
@@ -631,32 +637,134 @@ export function buildRuntimeFile(
  * digest of the build's defines and of every source any of the files is built from, so the same sources give the same
  * stamp (--check reproduces it) and a changed source gives a new one. The root compares it with what a loaded file
  * exports before using it. A first pass collects the sources; the second writes every file with the stamp.
+ *
+ * The files are ONE bun --splitting build (#15857): what two or more files share (the account core, the contract, zod)
+ * is emitted once, as chunks every file imports by a static relative import inside runtime/omo-sdk/, so no row loads a
+ * module through anything but its own file. Each chunk's name carries the build stamp, so a chunk of another build is
+ * never the file this build's files import: a mixed install fails to load, typed, and never runs mixed code. stamp.json
+ * lists the chunks; the installer, the freshness check and the payload check read that list.
  */
 export async function buildSdkRuntimeFiles(outputs, buildDefines, table = SDK_RUNTIME_FILES) {
-  const sources = new Set()
-  for (const row of table)
-    for (const input of await buildRuntimeFile(
-      row,
-      outputs[row.name],
-      { ...buildDefines, OMO_SDK_RUNTIME_STAMP: "" },
-      {
-        table,
-      },
-    ))
-      sources.add(input)
+  const unstamped = await buildSplitRuntimeFiles(outputs, { ...buildDefines, OMO_SDK_RUNTIME_STAMP: "" }, table, "")
+  const sources = new Set([...Object.values(unstamped.inputs).flat(), ...unstamped.chunkInputs])
   const stamp = await sourceStamp([...sources].sort(), buildDefines)
-  const inputs = {}
-  for (const row of table)
-    inputs[row.name] = await buildRuntimeFile(
-      row,
-      outputs[row.name],
-      { ...buildDefines, OMO_SDK_RUNTIME_STAMP: stamp },
-      {
-        table,
-      },
+  const built = await buildSplitRuntimeFiles(outputs, { ...buildDefines, OMO_SDK_RUNTIME_STAMP: stamp }, table, stamp)
+  await writeFile(sdkRuntimeStampPath(outputs), `${JSON.stringify({ stamp, chunks: built.chunks })}\n`)
+  return { ...built.inputs, [SDK_RUNTIME_CHUNKS.name]: built.chunkInputs }
+}
+
+// The bundler's chunk names (chunk-<content hash>.js), before the stamp is added to them.
+const BUNDLER_CHUNK = /^chunk-[a-z0-9]+\.js$/
+
+async function buildSplitRuntimeFiles(outputs, buildDefines, table, stamp) {
+  const outDir = dirname(Object.values(outputs)[0])
+  const work = await mkdtemp(join(tmpdir(), "omo-sdk-runtime-split-"))
+  try {
+    const entries = join(work, "entries")
+    const out = join(work, "out")
+    await mkdir(entries, { recursive: true })
+    // Each row is built through a one-line entry named for its output, so every file lands in one directory and the
+    // relative imports between them hold in the shipped runtime/omo-sdk/.
+    const wrappers = new Map()
+    for (const row of table) {
+      const wrapper = join(entries, `${basename(row.output, ".js")}.ts`)
+      await writeFile(
+        wrapper,
+        `export * from ${JSON.stringify(toPortableBuildPath(resolve(packageRoot, row.entry)))}\n`,
+      )
+      wrappers.set(basename(row.output), row)
+    }
+    const externals = [...OMO_SDK_EXTERNALS, ...table.map((row) => row.specifier)]
+    const metafile = join(work, "meta.json")
+    runBuildCommand(resolveBunExecutable(), [
+      "build",
+      ...[...wrappers.keys()].map((name) => join(entries, name.replace(/\.js$/, ".ts"))),
+      "--target",
+      "node",
+      "--format",
+      "esm",
+      "--splitting",
+      "--outdir",
+      out,
+      "--entry-naming",
+      "[name].[ext]",
+      "--chunk-naming",
+      "chunk-[hash].[ext]",
+      "--minify-syntax",
+      "--minify-whitespace",
+      // The names the files and chunks import from each other are minified here, together; terser, run per file
+      // below, must keep every name a file exports.
+      "--minify-identifiers",
+      `--metafile=${metafile}`,
+      ...Object.entries(buildDefines).flatMap(([name, value]) => ["--define", `${name}=${JSON.stringify(value)}`]),
+      ...externals.flatMap((specifier) => ["--external", specifier]),
+    ])
+    const meta = JSON.parse(await readFile(metafile, "utf8"))
+    const repoInputs = (inputs) =>
+      Object.keys(inputs ?? {}).filter((input) => !resolve(repoRoot, input).startsWith(entries))
+    const files = new Map(
+      Object.entries(meta.outputs).map(([key, output]) => [
+        basename(key),
+        {
+          key,
+          output,
+          inputs: repoInputs(output.inputs),
+          kept: repoInputs(output.inputs).filter((input) => (output.inputs[input]?.bytesInOutput ?? 0) > 0),
+        },
+      ]),
     )
-  await writeFile(sdkRuntimeStampPath(outputs), `${JSON.stringify({ stamp })}\n`)
-  return inputs
+    const chunkName = (name) => name.replace(/\.js$/, `-${stamp.slice(0, 16)}.js`)
+    const rename = new Map(
+      [...files.keys()].filter((name) => BUNDLER_CHUNK.test(name)).map((name) => [name, chunkName(name)]),
+    )
+    // The first pass only collects the sources the stamp digests; it writes nothing.
+    const write = stamp !== ""
+    if (write) {
+      await mkdir(outDir, { recursive: true })
+      for (const name of await readdir(outDir)) if (SDK_RUNTIME_CHUNK_FILE.test(name)) await rm(join(outDir, name))
+    }
+    for (const [name, { inputs }] of files) {
+      if (!write) continue
+      const path = join(out, name)
+      let text = await readFile(path, "utf8")
+      for (const [from, to] of rename) text = text.replaceAll(`./${from}`, `./${to}`)
+      await writeFile(path, text)
+      await normalizeBuiltinImports(path, builtinModuleNames)
+      await minifyBundle(path)
+      const finalName = rename.get(name) ?? name
+      const outputMeta = join(work, `${finalName}.meta.json`)
+      await writeFile(outputMeta, JSON.stringify({ inputs: Object.fromEntries(inputs.map((input) => [input, {}])) }))
+      const row = wrappers.get(name)
+      await attachBuildMarker({
+        output: path,
+        entry:
+          row === undefined ? resolve(pluginRoot, "runtime", "omo-sdk", finalName) : resolve(packageRoot, row.entry),
+        metafile: outputMeta,
+        buildDefines,
+        repoRoot,
+        buildSettings: digestSettingsFor(externals, builtinModuleNames),
+        buildScriptPath,
+      })
+      await writeFile(row === undefined ? join(outDir, finalName) : outputs[row.name], await readFile(path))
+    }
+    // A file's inputs are its own and those of every chunk it reaches by its static imports.
+    const reach = (name, seen = new Set()) => {
+      if (seen.has(name)) return seen
+      seen.add(name)
+      for (const edge of files.get(name)?.output.imports ?? [])
+        if (edge.kind !== "dynamic-import" && files.has(basename(edge.path))) reach(basename(edge.path), seen)
+      return seen
+    }
+    const inputs = {}
+    for (const [name, row] of wrappers)
+      inputs[row.name] = [...new Set([...reach(name)].flatMap((file) => files.get(file).inputs))].sort()
+    const chunks = [...rename.values()].sort()
+    // The modules that keep bytes in a chunk: the shared-chunks row's kept list (runtime-files.mjs SDK_RUNTIME_CHUNKS).
+    const chunkInputs = [...new Set([...rename.keys()].flatMap((name) => files.get(name).kept))].sort()
+    return { inputs, chunks, chunkInputs }
+  } finally {
+    await rm(work, { recursive: true, force: true })
+  }
 }
 
 /**

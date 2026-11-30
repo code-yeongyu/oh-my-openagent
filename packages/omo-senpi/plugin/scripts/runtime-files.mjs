@@ -231,3 +231,33 @@ export const RUNTIME_IMPORT_MAP = "package.json"
 /** Every row's output under one plugin output root, by row name. */
 export const sdkRuntimeOutputPaths = (root, table = SDK_RUNTIME_FILES) =>
   Object.fromEntries(table.map((row) => [row.name, join(root, ...row.output.split("/"))]))
+
+// The chunks the runtime files share (#15857): one bun --splitting build emits what two or more files use once, and each
+// file imports its chunks by a static relative import. A chunk is named for the bundler's content hash and the build
+// stamp, so a chunk of another build never has a name this build's files import. `ceiling` is the bytes of all chunks
+// together, `staticSet` the modules they keep. The list of a build's chunks is its stamp.json's `chunks`.
+export const SDK_RUNTIME_CHUNKS = {
+  name: "chunks",
+  // CEILING_PLACEHOLDER
+  ceiling: 1,
+  staticSet: "omo-sdk-chunks-static-modules.json",
+}
+
+export const SDK_RUNTIME_CHUNK_FILE = /^chunk-[a-z0-9]+-[A-Za-z0-9_-]{16}\.js$/
+
+/** The stamp file beside the runtime files, relative to the plugin root. */
+export const SDK_RUNTIME_STAMP = join("runtime", "omo-sdk", "stamp.json")
+
+/**
+ * The chunk files a build's stamp.json lists, relative to the plugin root and joined with `pathJoin` (`path.win32.join`
+ * on Windows). A name that is not a chunk name is refused: the list names files beside the runtime files, never a path.
+ */
+export function sdkRuntimeChunkPaths(stampText, pathJoin = join) {
+  const { chunks } = JSON.parse(stampText)
+  if (!Array.isArray(chunks)) throw new Error("stamp.json lists no chunks")
+  return chunks.map((name) => {
+    if (typeof name !== "string" || !SDK_RUNTIME_CHUNK_FILE.test(name))
+      throw new Error(`stamp.json names ${String(name)}`)
+    return pathJoin("runtime", "omo-sdk", name)
+  })
+}

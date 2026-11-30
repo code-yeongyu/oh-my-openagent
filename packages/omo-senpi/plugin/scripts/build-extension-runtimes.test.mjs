@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { spawn } from "node:child_process"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 import { createGatewayStore, gatewayStoreWorkerUrl } from "../../src/components/thread/gateway/store.ts"
@@ -18,10 +18,18 @@ import {
 } from "./build-extension-core.mjs"
 import { checkExtensionCurrent } from "./build-extension.mjs"
 import { sdkRuntimeFilesCurrent } from "./check-extension-current.mjs"
-import { runtimeArtifactPaths, SDK_RUNTIME_FILES, sdkRuntimeOutputPaths } from "./runtime-files.mjs"
+import {
+  runtimeArtifactPaths,
+  SDK_RUNTIME_CHUNKS,
+  SDK_RUNTIME_FILES,
+  sdkRuntimeChunkPaths,
+  sdkRuntimeOutputPaths,
+} from "./runtime-files.mjs"
 import {
   difference,
   normalizeModulePath,
+  sharedChunkModuleSet,
+  sharedChunkSetDefinition,
   STATIC_SET_PATH,
   staticModuleSet,
   staticSetDefinition,
@@ -236,6 +244,44 @@ const pinned = (row) => ({
 })
 
 describe("every SDK runtime file within its row's ceiling, shipping exactly its committed list", () => {
+  // #15857: the chunks the files share, together, against their own row: their bytes, and the modules they keep.
+  test("#given the built shared chunks #then they are within their row's ceiling and keep exactly its list", async () => {
+    const outputs = await sharedOutputs()
+    const dir = dirname(sdkFile(outputs, "root"))
+    const chunks = sdkRuntimeChunkPaths(readFileSync(join(dir, "stamp.json"), "utf8")).map((path) =>
+      join(dir, basename(path)),
+    )
+    const bytes = chunks.reduce((total, path) => total + Bun.file(path).size, 0)
+    const { definition, modules } = JSON.parse(readFileSync(staticSetPath(SDK_RUNTIME_CHUNKS), "utf8"))
+    const set = sharedChunkModuleSet(outputs.sdkRuntimeInputs[SDK_RUNTIME_CHUNKS.name])
+    expect({
+      chunks: chunks.length > 0,
+      overCeiling: bytes > SDK_RUNTIME_CHUNKS.ceiling ? `${bytes} bytes, over ${SDK_RUNTIME_CHUNKS.ceiling}` : null,
+      definition: definition === sharedChunkSetDefinition,
+      ...difference(set, modules),
+    }).toEqual({ chunks: true, overCeiling: null, definition: true, added: [], removed: [] })
+  })
+
+  // #15857, Windows: a built file reaches its chunks only by './' specifiers naming chunks its stamp.json lists, never a
+  // backslashed, absolute or file URL path that would not hold on another platform.
+  test("#given the built runtime files #then every relative import names a listed chunk by a './' specifier", async () => {
+    const outputs = await sharedOutputs()
+    const dir = dirname(sdkFile(outputs, "root"))
+    const listed = sdkRuntimeChunkPaths(readFileSync(join(dir, "stamp.json"), "utf8")).map((path) => basename(path))
+    const files = [
+      ...SDK_RUNTIME_FILES.map((row) => sdkFile(outputs, row.name)),
+      ...listed.map((name) => join(dir, name)),
+    ]
+    const offending = files.flatMap((file) =>
+      [...readFileSync(file, "utf8").matchAll(/(?:from|import)\s*\(?\s*["']([^"']*)["']/g)]
+        .map(([, specifier]) => specifier)
+        .filter((specifier) => /^[./\\]|^file:|^[A-Za-z]:/.test(specifier))
+        .filter((specifier) => !(specifier.startsWith("./") && listed.includes(specifier.slice(2))))
+        .map((specifier) => `${basename(file)}: ${specifier}`),
+    )
+    expect(offending).toEqual([])
+  })
+
   for (const row of SDK_RUNTIME_FILES)
     test(`#given the built ${row.name} runtime file #then it is within its row's ceiling and ships exactly its row's kept list`, async () => {
       const outputs = await sharedOutputs()

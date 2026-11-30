@@ -35,6 +35,8 @@ const REQUIRED_ARTIFACTS = [
   "plugin/runtime/thread-sdk/sdk.js",
   // Eval cells and seat tools import the omo SDK from the installed plugin root.
   "plugin/runtime/omo-sdk/sdk.js",
+  // The SDK runtime files' build stamp; it also lists the chunks the files share (#15857), each required below.
+  "plugin/runtime/omo-sdk/stamp.json",
   // omo doctor / omo setup classify task-category coverage through it (bin/lib/category-coverage.js).
   "plugin/runtime/category-coverage/index.js",
   // That bundle inlines the computer-use doctor, which reads the prelude assets from beside itself (#9193).
@@ -115,6 +117,26 @@ for (const artifact of REQUIRED_ARTIFACTS) {
   } else if (sizes.get(artifact) === 0) {
     // A build step that wrote nothing still leaves the path in the pack list.
     errors.push(`empty artifact: ${artifact}`)
+  }
+}
+
+// The chunks the SDK runtime files share (#15857) are named by their build, so the packed stamp.json lists them; each
+// one must be packed and non-empty, like a fixed artifact.
+const SDK_STAMP = "plugin/runtime/omo-sdk/stamp.json"
+const SDK_CHUNK_NAME = /^chunk-[a-z0-9]+-[A-Za-z0-9_-]{16}\.js$/
+if (pathSet.has(SDK_STAMP)) {
+  let chunks = []
+  try {
+    chunks = JSON.parse(readFileSync(resolve(pkgDir, SDK_STAMP), "utf8")).chunks
+  } catch (err) {
+    errors.push(`unreadable ${SDK_STAMP}: ${err.message}`)
+  }
+  if (!Array.isArray(chunks)) errors.push(`${SDK_STAMP} lists no chunks`)
+  for (const name of Array.isArray(chunks) ? chunks : []) {
+    const chunk = posix.join(posix.dirname(SDK_STAMP), String(name))
+    if (typeof name !== "string" || !SDK_CHUNK_NAME.test(name)) errors.push(`${SDK_STAMP} names ${String(name)}`)
+    else if (!pathSet.has(chunk)) errors.push(`missing artifact: ${chunk}`)
+    else if (sizes.get(chunk) === 0) errors.push(`empty artifact: ${chunk}`)
   }
 }
 
