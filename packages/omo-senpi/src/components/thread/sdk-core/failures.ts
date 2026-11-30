@@ -1,6 +1,8 @@
 import { TOOL_CALL_BUDGET_MS, withCallDeadline } from "../../call-budget/call-deadline"
 import { controlRefusalOf } from "../control/port"
 import { gatewaySchemaRefusal, threadToolFailure, type ThreadToolFailure } from "../errors"
+import { reportUnexpected, type UnexpectedPort, withUnexpectedLog } from "../../omo-sdk/unexpected-port"
+import { isIdentityRefusal } from "../tools/session-error"
 
 export type Failure = { readonly kind: "error"; readonly error: ThreadToolFailure }
 
@@ -19,45 +21,67 @@ export function fail(
  */
 export const THREAD_CLIENT_UNAVAILABLE = "thread_client_unavailable"
 
-/** The same mapping the tools apply to a thrown surface failure, so a script sees data, never a stack. */
-export function thrown(error: unknown): Failure {
+/** How a surface words the refusals a thrown failure maps to; the codes, fields and fixed text are the mapping's own. */
+export type ThrownWording = {
+  readonly hostUnavailable: string
+  readonly unsupported: (command: string) => string
+  readonly unsupportedNext: string
+  readonly unexpectedNext: string
+}
+
+/** The thread SDK's and the root's wording. */
+const SDK_WORDING: ThrownWording = {
+  hostUnavailable: "Retry when a host or terminal session is running.",
+  unsupported: (command) => `The target's endpoint does not accept ${command}.`,
+  unsupportedNext: "Use thread read to follow the session.",
+  unexpectedNext: "Run omo thread list and retry after checking the target.",
+}
+
+/** The one fixed text every thread surface answers for an unexpected exception (security ruling B8). */
+const UNEXPECTED_FAILURE_MESSAGE = "The thread operation failed unexpectedly."
+
+/**
+ * The ONE mapping of a thrown failure on every thread surface (B8, #14951). A known typed refusal keeps its approved
+ * fields: a control's own refusal, a gateway schema refusal, an rpc host refused for its identity (its code and the one
+ * fixed sentence the host check wrote for sessions, never a path), a host the surface names unavailable, a command an
+ * endpoint does not take. Anything else, whatever it is (an Error, its stack and causes, a string, an object), answers
+ * the fixed failure, and its value reaches only `onUnexpected`.
+ */
+export function thrown(error: unknown, onUnexpected?: UnexpectedPort, wording: ThrownWording = SDK_WORDING): Failure {
   // A control's typed refusal (another device's answer included) is the call's answer, as in the tools (#14755).
   const refusal = controlRefusalOf(error)
   if (refusal !== undefined) return { kind: "error", error: refusal }
   const schema = gatewaySchemaRefusal(error)
   if (schema !== undefined) return { kind: "error", error: schema }
-  const message = error instanceof Error ? error.message : String(error)
+  if (isIdentityRefusal(error))
+    return fail("internal_error", `Thread operation failed: ${error.code}: ${error.sessionText}`, wording.unexpectedNext)
+  // Only an Error the surface raised itself carries one of these prefixes; anything else is unexpected.
+  const message = error instanceof Error ? error.message : undefined
   if (message === THREAD_CLIENT_UNAVAILABLE)
     return fail(
       "internal_error",
       "The thread client of this omo installation could not be loaded.",
       "Reinstall omo, then call it again.",
     )
-  if (message.startsWith("host_unavailable:"))
+  if (message?.startsWith("host_unavailable:"))
     return fail(
       "host_unavailable",
       `The thread host is unavailable at ${message.slice("host_unavailable:".length)}.`,
-      "Retry when a host or terminal session is running.",
+      wording.hostUnavailable,
     )
-  if (message.startsWith("unsupported:"))
-    return fail(
-      "unsupported",
-      `The target's endpoint does not accept ${message.slice("unsupported:".length)}.`,
-      "Use thread read to follow the session.",
-      { command: message.slice("unsupported:".length) },
-    )
-  return fail(
-    "internal_error",
-    `Thread operation failed: ${message}`,
-    "Run omo thread list and retry after checking the target.",
-  )
+  if (message?.startsWith("unsupported:")) {
+    const command = message.slice("unsupported:".length)
+    return fail("unsupported", wording.unsupported(command), wording.unsupportedNext, { command })
+  }
+  // B8: the message and stack go to the logger port alone; the fixed text names the local file it wrote, if it did.
+  return fail("internal_error", withUnexpectedLog(UNEXPECTED_FAILURE_MESSAGE, reportUnexpected(onUnexpected, error)), wording.unexpectedNext)
 }
 
 // omo#14130: every SDK operation runs inside one tool-call budget, as an agent's thread tool call does (tools.ts).
-export async function guarded<T>(body: () => Promise<T>): Promise<T | Failure> {
+export async function guarded<T>(body: () => Promise<T>, onUnexpected?: UnexpectedPort): Promise<T | Failure> {
   try {
     return await withCallDeadline(Date.now() + TOOL_CALL_BUDGET_MS, body)
   } catch (error) {
-    return thrown(error)
+    return thrown(error, onUnexpected)
   }
 }

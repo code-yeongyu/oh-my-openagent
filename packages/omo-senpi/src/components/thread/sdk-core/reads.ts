@@ -7,7 +7,7 @@ import { UNKNOWN_CALLER } from "../tools/ports"
 import { withParentage, withReadParentage } from "../tools/parentage"
 import { listThreads, readThread, withBacklog } from "../tools/read-ops"
 import type { ThreadCoreContext } from "./context"
-import { type Failure, fail, guarded } from "./failures"
+import { type Failure, fail } from "./failures"
 import { unknownKeys } from "../contracts"
 import { isReadCursor } from "../../../../../omo-native/bin/lib/thread-read-cursor.js"
 import { invalidReadCursor } from "../reader"
@@ -44,7 +44,7 @@ const RESOLVE_KEYS = ["address", "all_scope", "workspace"] as const
 export function createReads(context: ThreadCoreContext) {
   const { options, surface, view } = context
   const list = (request: CoreListRequest = {}): Promise<ThreadToolResult> =>
-    guarded(
+    context.guard(
       async () =>
         unknownKeys(request, LIST_KEYS) ??
         withParentage(
@@ -59,7 +59,7 @@ export function createReads(context: ThreadCoreContext) {
         ),
     )
   const read = (request: CoreReadRequest): Promise<ThreadToolResult> =>
-    guarded(
+    context.guard(
       async () =>
         unknownKeys(request, READ_KEYS) ??
         (request.cursor !== undefined && !isReadCursor(request.cursor) ? invalidReadCursor() : undefined) ??
@@ -82,7 +82,7 @@ export function createReads(context: ThreadCoreContext) {
     request: Scoped & { readonly thread: string },
     principal: ResolvePrincipal = { kind: "script" },
   ): Promise<CoreLocateResult> =>
-    guarded(async () => {
+    context.guard(async () => {
       const refused = unknownKeys(request, LOCATE_KEYS)
       if (refused !== undefined) return refused
       const current = await view()
@@ -131,7 +131,7 @@ export function createReads(context: ThreadCoreContext) {
     request: CoreResolveRequest,
     principal: ResolvePrincipal = { kind: "script" },
   ): Promise<CoreResolveResult> =>
-    guarded(async () => {
+    context.guard(async () => {
       const refused = unknownKeys(request, RESOLVE_KEYS)
       if (refused !== undefined) return refused
       const book = toThreadAddressEntries(addressBook(surface, await view()))
