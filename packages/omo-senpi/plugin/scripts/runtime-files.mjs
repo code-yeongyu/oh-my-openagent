@@ -63,12 +63,11 @@ export const SDK_RUNTIME_FILES = [
     // 642,053 with T1a (#14990) on train 14 77e686892a (639,532), measured: +2,521 B, the same as on #14937's 4187d8e2dd,
     // LEAD-accepted: T1a's root boundary for threads.resolve and devices.resolve (top 3 per input: root/threads.ts +2,695,
     // root/remote-failures.ts +871 new, contract/principal-matrix/threads.ts +804); the resolution logic ships in threads.js.
-    // 644,926 with C1b (#14984) merged onto train 15's base ebbeef52cf, measured: that head regenerates to 644,750 B (its
-    // committed 642,053 predates its regeneration); C1b adds +176 B, all eager root code (approved by LEAD 01a21203), per input
-    // (metafile bytesInOutput): omo-sdk/assembly.ts +62, root/shipped.ts +66, config/index.ts +66 (config.status's injected
-    // file-system port), contract/codes.ts +14 (internal_error names the diagnostics namespace); threads.js and enroll.js equal
-    // the base.
-    ceiling: 644_926,
+    // 644,750 at omo train 2026-11-29 train 15, measured at the train head (each LEAD-ruled per input): #15601 +318 (custody
+    // inputs/results +154, codes/code-sources/result +164), #15643 +157 (custody results +139, inputs +18), #14990 +2,521
+    // (root/threads.ts +2,695, root/remote-failures.ts +871 new, principal-matrix/threads.ts +804), #15664 +501 (refusals
+    // +223, allowlist +278), #15669 +1,721; #15661 and #15678 add 0 B.
+    ceiling: 644_750,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
