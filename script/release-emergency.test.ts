@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { admitEmergency, buildEmergencySource, deltaRefusals, parsePrs } from "./release-emergency.mjs"
+import { admitEmergency, buildEmergencySource, deltaRefusals, type EmergencyPullRequest, parsePrs } from "./release-emergency.mjs"
 
 // Release contract (#15779): an emergency release ships only a published tag plus PRs dev already merged, built as base
 // tag + picks + the dispatch commit's release tooling, and the tagged child refuses any tree that is more than that plus a
@@ -13,7 +13,7 @@ import { admitEmergency, buildEmergencySource, deltaRefusals, parsePrs } from ".
 
 const SHA_A = "a".repeat(40)
 const SHA_B = "b".repeat(40)
-const merged = (mergeSha: string, mergedAt: string, base = "dev") => ({ merged: true, state: "closed", base, mergeSha, mergedAt })
+const merged = (mergeSha: string, mergedAt: string, base = "dev"): EmergencyPullRequest => ({ merged: true, state: "closed", base, mergeSha, mergedAt })
 
 const admissible = (overrides: Partial<Parameters<typeof admitEmergency>[0]> = {}) => ({
   base: "v5.1.89",
@@ -28,13 +28,13 @@ const admissible = (overrides: Partial<Parameters<typeof admitEmergency>[0]> = {
 
 describe("admitEmergency", () => {
   test("defaults the base to npm latest and resolves each PR to its merge commit in merge order", async () => {
-    const prs: Record<number, ReturnType<typeof merged>> = { 1: merged(SHA_A, "2026-11-30T10:00:00Z"), 2: merged(SHA_B, "2026-11-30T09:00:00Z") }
+    const prs: Record<number, EmergencyPullRequest> = { 1: merged(SHA_A, "2026-11-30T10:00:00Z"), 2: merged(SHA_B, "2026-11-30T09:00:00Z") }
     const result = await admitEmergency(admissible({ base: "", prs: "1,2", pullRequest: (n) => prs[n] ?? merged(SHA_A, "") }))
     expect(result).toEqual({ base: "v5.1.89", baseSha: SHA_A, picks: [{ number: 2, sha: SHA_B }, { number: 1, sha: SHA_A }], refusals: [] })
   })
 
   test("refuses an unpublished base and every PR dev does not have, all at once", async () => {
-    const answers: Record<number, ReturnType<typeof merged>> = {
+    const answers: Record<number, EmergencyPullRequest> = {
       1: { merged: false, state: "open", base: "dev", mergeSha: null, mergedAt: null },
       2: merged(SHA_B, "", "master"),
       3: merged(SHA_A, ""),
