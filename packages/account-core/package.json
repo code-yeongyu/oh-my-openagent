@@ -9,6 +9,10 @@
       "types": "./src/index.ts",
       "import": "./src/index.ts"
     },
+    "./live-device": {
+      "types": "./src/live-device.ts",
+      "import": "./src/live-device.ts"
+    },
     "./*": {
       "types": "./src/*.ts",
       "import": "./src/*.ts"
