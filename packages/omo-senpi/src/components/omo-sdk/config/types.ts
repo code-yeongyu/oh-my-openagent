@@ -18,3 +18,11 @@ export type ConfigStatus = {
 }
 
 export type ConfigApi = { readonly status: () => Promise<OmoResult<ConfigStatus>> }
+
+/** The files config.status reads; absent, the real file system. The same shape as omo-config-core's read file system. */
+export type ConfigFileSystemPort = {
+  readonly existsSync: (path: string) => boolean
+  readonly lstatSync?: (path: string) => { readonly isSymbolicLink: () => boolean }
+  readonly readFileSync: (path: string, encoding: "utf-8") => string
+  readonly realpathSync?: (path: string) => string
+}
