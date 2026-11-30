@@ -99,7 +99,7 @@ test("#given an explicit follow-up about to start its own turn #when a run begin
   const result = await drainWith(() => target.beginUserTurn()).drain({ reason: "start" })
 
   // then
-  expect(result.admitted).toEqual([])
+  expect(result.admitted).toEqual([{ delivery_id: id, kind: "queued" }])
   expect(target.enqueueCalls).toEqual([])
   expect((await row(id))?.state).toBe("queued")
 })

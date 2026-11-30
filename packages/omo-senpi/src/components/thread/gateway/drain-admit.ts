@@ -91,6 +91,8 @@ export function createClaimedAdmitter(deps: AdmitterDeps): ClaimedAdmitter {
     // A reserved follow-up the session cannot open alone now waits in the store for the next idle pass.
     if (result.kind === "busy") {
       await record(row, { kind: "requeue" })
+      deps.noticeQueued(row)
+      deps.admitted.push({ delivery_id: row.delivery_id, kind: "queued" })
       return "next"
     }
     if (result.kind === "turn_conflict") {

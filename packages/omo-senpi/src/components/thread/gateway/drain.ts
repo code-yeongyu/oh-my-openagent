@@ -145,11 +145,14 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
         if (followUpsWait || heldStart !== undefined || runtime.phase() !== "idle") {
           followUpsWait = true
           noticeQueued(row)
+          // Reported, so a sender sees its follow-up queued on a live session rather than offline.
+          admitted.push({ delivery_id: row.delivery_id, kind: "queued" })
           continue
         }
         followUpsWait = true
         const claimedFollowUp = await options.store.claim({ now: now(), delivery_id: row.delivery_id, self, lane: "start" })
         if (claimedFollowUp.kind !== "claimed") continue
+        options._test?.afterClaim?.(claimedFollowUp.row)
         if ((await admitClaimed(row, claimedFollowUp.row, { startTurn: reservedTurn })) === "stop") break
         continue
       }
