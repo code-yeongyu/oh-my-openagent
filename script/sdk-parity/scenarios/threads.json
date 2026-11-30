@@ -6510,7 +6510,8 @@
                 "reserved_turn_epoch": 8,
                 "turn_epoch": null,
                 "admission_kind": null,
-                "reason": null
+                "reason": null,
+                "sender": "cli:501"
               }
             ]
           }
@@ -6596,7 +6597,8 @@
                 "reserved_turn_epoch": 8,
                 "turn_epoch": null,
                 "admission_kind": null,
-                "reason": null
+                "reason": null,
+                "sender": "cli:501"
               }
             ]
           }
@@ -6680,7 +6682,8 @@
                 "reserved_turn_epoch": 8,
                 "turn_epoch": 8,
                 "admission_kind": "started",
-                "reason": null
+                "reason": null,
+                "sender": "cli:501"
               }
             ]
           }
@@ -6749,7 +6752,8 @@
                 "reserved_turn_epoch": 8,
                 "turn_epoch": null,
                 "admission_kind": null,
-                "reason": null
+                "reason": null,
+                "sender": "cli:501"
               }
             ]
           }
@@ -6801,7 +6805,8 @@
                 "reserved_turn_epoch": 8,
                 "turn_epoch": null,
                 "admission_kind": null,
-                "reason": null
+                "reason": null,
+                "sender": "cli:501"
               }
             ]
           }
@@ -6838,7 +6843,8 @@
                 "reserved_turn_epoch": 8,
                 "turn_epoch": null,
                 "admission_kind": null,
-                "reason": null
+                "reason": null,
+                "sender": "cli:501"
               }
             ]
           }
@@ -6882,7 +6888,8 @@
                 "reserved_turn_epoch": null,
                 "turn_epoch": 8,
                 "admission_kind": "steered",
-                "reason": null
+                "reason": null,
+                "sender": "cli:501"
               }
             ]
           }
@@ -6944,7 +6951,8 @@
                 "reserved_turn_epoch": 8,
                 "turn_epoch": null,
                 "admission_kind": null,
-                "reason": null
+                "reason": null,
+                "sender": "cli:501"
               }
             ]
           }
@@ -6954,6 +6962,51 @@
         "after_ms": 0
       },
       "expect": [
+        {
+          "port": "store",
+          "op": "refuse_queued",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.retract/other-sender",
+      "row": "threads.retract",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "t-1",
+        "turn_id": "8"
+      },
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "deliveries": [
+              {
+                "delivery_id": "d-1",
+                "target_durable_id": "t-1",
+                "state": "queued",
+                "mode_requested": "follow_up",
+                "reserved_turn_epoch": 8,
+                "turn_epoch": null,
+                "admission_kind": null,
+                "reason": null,
+                "sender": "session:another-thread"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "store",
+          "op": "list_deliveries",
+          "args": {
+            "target_durable_id": "t-1"
+          }
+        },
         {
           "port": "store",
           "op": "refuse_queued",

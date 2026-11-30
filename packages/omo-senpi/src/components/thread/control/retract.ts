@@ -30,12 +30,14 @@ function statusOf(row: DeliveryRow): RetractStatus {
 /**
  * Withdraws a follow-up that has not started its turn (#15871, FAP `thread_retract`). The retract and the receiver's
  * drain take a queued row by the same claim (`refuseQueued` refuses only a row still queued), so exactly one of them
- * gets it: a turn that started first answers `too_late` with its status.
+ * gets it: a turn that started first answers `too_late` with its status. Only the follow-up's own sender (`sender`, the
+ * row's sender principal: `session:<durable id>` or `cli:<uid>`) may withdraw it.
  */
 export async function retractQueuedTurn(
   store: Pick<GatewayStore, "list" | "refuseQueued" | "deliveryView" | "now">,
   thread: string,
   turnId: string,
+  sender: string,
   stop?: AbortSignal,
 ): Promise<ThreadToolResult> {
   const rows = await store.list({ target_durable_id: thread })
@@ -56,6 +58,13 @@ export async function retractQueuedTurn(
       `Thread ${thread} holds no follow-up promised turn ${turnId}.`,
       "Read the thread (tool.thread_read() in an eval cell): queued_turns lists the turns that can still be withdrawn.",
       { thread, turn_id: turnId },
+    )
+  if (row.sender !== sender)
+    return failure(
+      "scope_denied",
+      `Turn ${turnId} of thread ${thread} was queued by another sender; only its sender can withdraw it.`,
+      "Ask the session that sent it to withdraw it, or interrupt the turn once it starts.",
+      { thread, turn_id: turnId, reason: "not_sender" },
     )
   const answer = (retracted: boolean, latest: DeliveryRow) =>
     ({
@@ -79,8 +88,18 @@ export async function retractThread(
   current: ThreadHostView,
   value: ThreadRetractInput,
   callerId: string,
+  /** The caller's sender principal, as its own sends recorded it; undefined for a session with no known id. */
+  sender: string | undefined,
   stop?: AbortSignal,
 ): Promise<ThreadToolResult> {
+  if (sender === undefined)
+    return unacted(
+      failure(
+        "caller_context_missing",
+        "A retract needs the calling session's durable id: only a follow-up's sender can withdraw it.",
+        "Retry from a session that passes its execution context.",
+      ),
+    )
   const resolved = await resolve(
     { remote: options.remote, workspace: options.callerWorkspaceRoot(), book: sendBookFor(options, current) },
     value.thread,
@@ -96,5 +115,5 @@ export async function retractThread(
         { reason: "retract_remote_unsupported", thread: value.thread },
       ),
     )
-  return await retractQueuedTurn(options.store, resolved.id, value.turn_id, stop)
+  return await retractQueuedTurn(options.store, resolved.id, value.turn_id, sender, stop)
 }

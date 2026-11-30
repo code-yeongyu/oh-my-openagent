@@ -1527,7 +1527,8 @@
           "threads.retract/on-other-device",
           "threads.retract/control-refuses-connector",
           "threads.retract/control-refuses-service",
-          "threads.retract/cancelled"
+          "threads.retract/cancelled",
+          "threads.retract/other-sender"
         ]
       },
       "modules": [],

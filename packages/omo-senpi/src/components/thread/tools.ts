@@ -551,7 +551,14 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         id,
         args,
         ectx,
-        async (current, value, _operationId, callerId) => retractThread(options, current, value, callerId),
+        async (current, value, _operationId, callerId) =>
+          retractThread(
+            options,
+            current,
+            value,
+            callerId,
+            callerId === UNKNOWN_CALLER ? undefined : `session:${callerId}`,
+          ),
         signal,
       ),
   }

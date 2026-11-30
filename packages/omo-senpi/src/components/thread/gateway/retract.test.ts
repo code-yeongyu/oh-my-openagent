@@ -53,7 +53,7 @@ test("#given a queued follow-up #when it is retracted #then it is withdrawn and 
   const { store, target, drain, sent } = await busyWithFollowUp()
 
   // when
-  const answer = await retractQueuedTurn(store, "B", sent.turn)
+  const answer = await retractQueuedTurn(store, "B", sent.turn, "session:A")
   target.endTurn()
   await drain.drain({ reason: "idle" })
 
@@ -78,7 +78,7 @@ test("#given a follow-up whose turn already started #when it is retracted #then 
   expect(startedIds(target)).toEqual([sent.id])
 
   // when
-  const answer = await retractQueuedTurn(store, "B", sent.turn)
+  const answer = await retractQueuedTurn(store, "B", sent.turn, "session:A")
 
   // then
   expect(answer).toMatchObject({
@@ -96,10 +96,27 @@ test("#given a retract racing the drain that would start the follow-up #when bot
   target.endTurn()
 
   // when
-  const [answer] = await Promise.all([retractQueuedTurn(store, "B", sent.turn), drain.drain({ reason: "idle" })])
+  const [answer] = await Promise.all([
+    retractQueuedTurn(store, "B", sent.turn, "session:A"),
+    drain.drain({ reason: "idle" }),
+  ])
 
   // then: a withdrawn turn never starts, and a started one is never reported withdrawn
   const retracted = (answer as { readonly retracted?: boolean }).retracted
   expect(typeof retracted).toBe("boolean")
   expect(startedIds(target)).toEqual(retracted === true ? [] : [sent.id])
+})
+
+test("#given a follow-up another session sent #when a third session retracts it #then it is refused and the turn still starts", async () => {
+  // given
+  const { store, target, drain, sent } = await busyWithFollowUp()
+
+  // when
+  const answer = await retractQueuedTurn(store, "B", sent.turn, "session:C")
+  target.endTurn()
+  await drain.drain({ reason: "idle" })
+
+  // then
+  expect(answer).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { reason: "not_sender" } } })
+  expect(startedIds(target)).toEqual([sent.id])
 })

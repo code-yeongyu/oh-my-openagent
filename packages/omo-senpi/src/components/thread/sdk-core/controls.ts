@@ -200,7 +200,7 @@ export function createControls(context: ThreadCoreContext) {
     retract: async (request: ThreadRetractInput, stop?: AbortSignal): Promise<ThreadToolResult | StoppedAnswer> => {
       try {
         return await control("thread_retract", request, async (value) =>
-          retractThread(controls, await view(), value, UNKNOWN_CALLER, stop),
+          retractThread(controls, await view(), value, UNKNOWN_CALLER, principal, stop),
         )
       } catch (error) {
         if (error instanceof RetractStopped) return STOPPED
