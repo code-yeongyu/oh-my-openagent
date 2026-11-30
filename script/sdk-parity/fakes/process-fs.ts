@@ -143,6 +143,7 @@ export function configFilesPort(recorder: Recorder, roots: Roots): Required<Conf
         directories.add(current)
     },
     setMode: () => undefined,
+    secure: async () => undefined,
     createDurably: (path, content, mode) => {
       if (seeded(path) !== undefined) throw errno("EEXIST", named(path))
       recorder.record("fs", "write", { path: written(path) })

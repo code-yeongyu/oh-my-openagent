@@ -17,8 +17,8 @@ import {
 import { dirname, join } from "node:path"
 
 import type { OmoResult } from ".."
-import { currentUserSid } from "@oh-my-opencode/device-service-core/src/local-api/dacl.ts"
-import { verifyExactDacl } from "@oh-my-opencode/device-service-core/src/release/windows-dacl.ts"
+import { currentUserSid } from "../../../../../device-service-core/src/local-api/dacl"
+import { verifyExactDacl } from "../../../../../device-service-core/src/release/windows-dacl"
 import { configSandbox, type ConfigSandbox, errorOf, LAUNCH, valueOf } from "./config-sandbox.test-support"
 import { NODE_CONFIG_FILES } from "./files"
 
