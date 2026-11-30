@@ -1,7 +1,6 @@
 import { deviceLabel, formatAddress, type AddressRefusal } from "@oh-my-opencode/thread-address-core"
 import type { ThreadAddressError, ThreadCandidate } from "../addressing"
 import { threadToolFailure, type ThreadErrorCode, type ThreadToolFailure } from "../errors"
-import { carryProvenance, refusal as textRefusal } from "../refusal-texts"
 
 /** A refusal as the thread tools answer it: a taxonomy code, the message, the recovery step and the details. */
 export type ThreadRefusal = ThreadAddressError & { readonly details?: Readonly<Record<string, unknown>> }
@@ -20,58 +19,69 @@ export const refusal = (
   details?: Readonly<Record<string, unknown>>,
 ): ThreadRefusal => ({ kind: "error", ...threadToolFailure(code, message, next, details) })
 
-export const asRefusal = (failure: ThreadToolFailure): ThreadRefusal =>
-  carryProvenance(failure, { kind: "error", ...failure })
+/** A failure as a tool result carries it (`{ kind: "error", error }`): remote-ops.ts and holder.ts answer this shape. */
+export type Failed = { readonly kind: "error"; readonly error: ThreadToolFailure }
+
+export const failed = (
+  code: ThreadErrorCode,
+  message: string,
+  next: string,
+  details?: Readonly<Record<string, unknown>>,
+): Failed => ({ kind: "error", error: threadToolFailure(code, message, next, details) })
+
+export const asRefusal = (failure: ThreadToolFailure): ThreadRefusal => ({ kind: "error", ...failure })
 
 /** A refusal as the failure a tool result carries (`{ kind: "error", error }`). */
 export function asFailure(refused: ThreadRefusal): ThreadToolFailure {
   const { kind: _kind, candidates: _candidates, ...failure } = refused
-  // The template the refusal came from travels with it, so a receipt records it by reference (#15021).
-  return carryProvenance(refused, failure)
+  return failure
 }
+
+const LIST_ALL = "call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell)"
+const RETRY_LIST =
+  "Retry the call; call thread_list (tool.thread_list() in an eval cell) to see which devices answered."
 
 const labels = (ids: readonly string[], names: readonly string[]): string =>
   ids.map((id, index) => deviceLabel({ id, name: names[index] ?? "" })).join(", ")
-
-/** A failure refusal() produced, as the thread tools answer it. */
-const asThreadRefusal = (failure: ThreadToolFailure): ThreadRefusal =>
-  carryProvenance(failure, { kind: "error", ...failure })
 
 /** The core's plain refusal, worded for the thread tools; `thread` is the address part that missed, when one did. */
 export function toolRefusal(core: AddressRefusal, thread?: string, answered?: readonly string[]): ThreadRefusal {
   const details = core.details
   switch (core.reason) {
     case "no_device":
-      return asThreadRefusal(textRefusal("address.no_device", { typed: core.typed }, details))
+      return refusal(
+        "not_found",
+        `No device named ${core.typed} is signed in to this account.`,
+        `Pass a device name or id from candidates, or ${LIST_ALL}.`,
+        details,
+      )
     case "devices_share_name":
-      return asThreadRefusal(
-        textRefusal(
-          "address.devices_share_name",
-          {
-            count: String(core.details.candidates.length),
-            online: core.details.candidates.every((row) => row.online) ? "online " : "",
-            typed: core.typed,
-          },
-          details,
-        ),
+      return refusal(
+        "ambiguous_target",
+        `${core.details.candidates.length} ${core.details.candidates.every((row) => row.online) ? "online " : ""}devices are named ${core.typed}; none was picked.`,
+        "Pass the device id from candidates.",
+        details,
       )
     case "devices_share_prefix":
-      return asThreadRefusal(
-        textRefusal(
-          "address.devices_share_prefix",
-          { count: String(core.details.candidates.length), typed: core.typed },
-          details,
-        ),
+      return refusal(
+        "ambiguous_target",
+        `${core.details.candidates.length} devices have an id starting ${core.typed}; none was picked.`,
+        "Pass more of the device id, or its name.",
+        details,
       )
     case "device_offline":
-      return asThreadRefusal(textRefusal("address.device_offline", { typed: core.typed }, details))
+      return refusal(
+        "device_offline",
+        `Device ${core.typed} is offline.`,
+        "Retry when that device is online; nothing was queued.",
+        details,
+      )
     case "listing_incomplete":
-      return asThreadRefusal(
-        textRefusal(
-          "address.listing_incomplete",
-          { devices: labels(core.details.devices, core.details.device_names) },
-          details,
-        ),
+      return refusal(
+        "host_unavailable",
+        `Nothing matched on the devices that answered; ${labels(core.details.devices, core.details.device_names)} did not answer this listing round.`,
+        RETRY_LIST,
+        details,
       )
     case "device_unanswered": {
       const slow: string[] = []
@@ -96,52 +106,34 @@ export function toolRefusal(core: AddressRefusal, thread?: string, answered?: re
         answered === undefined || answered.length === 0
           ? retry
           : `${retry} If the session should be on a device that answered, its file is not where that device looks for sessions.`
-      return asThreadRefusal(
-        textRefusal(
-          "address.device_unanswered",
-          {
-            answered: answered === undefined || answered.length === 0 ? "" : ` (${answered.join(", ")})`,
-            target: thread === undefined ? "it" : `session ${thread}`,
-            outcomes: outcomes.join(", and "),
-            retry: next,
-          },
-          { ...details, ...(thread === undefined ? {} : { thread }), ...(answered === undefined ? {} : { answered }) },
-        ),
+      return refusal(
+        "host_unavailable",
+        `No device that answered${answered === undefined || answered.length === 0 ? "" : ` (${answered.join(", ")})`} holds ${thread === undefined ? "it" : `session ${thread}`}; ${outcomes.join(", and ")}.`,
+        next,
+        { ...details, ...(thread === undefined ? {} : { thread }), ...(answered === undefined ? {} : { answered }) },
       )
     }
     case "remote_unavailable":
-      return asThreadRefusal(
-        textRefusal(
-          "address.remote_unavailable",
-          {
-            device: deviceLabel({ id: core.details.device, name: core.details.device_name }),
-            thread: core.details.thread,
-          },
-          details,
-        ),
+      return refusal(
+        "host_unavailable",
+        `This device has no connection to the account's other devices, so ${deviceLabel({ id: core.details.device, name: core.details.device_name })} could not be asked for ${core.details.thread}.`,
+        "Retry from a session whose device service is set up, or send to another thread as a normal send.",
+        details,
       )
     case "wake_unavailable":
     case "lookup_unavailable":
-      return asThreadRefusal(
-        textRefusal(
-          core.reason === "wake_unavailable" ? "address.wake_unavailable" : "address.lookup_unavailable",
-          {
-            device: deviceLabel({ id: core.details.device, name: core.details.device_name }),
-            thread: core.details.thread,
-          },
-          details,
-        ),
+      return refusal(
+        "host_unavailable",
+        `${deviceLabel({ id: core.details.device, name: core.details.device_name })} does not list ${core.details.thread}, and ${core.reason === "wake_unavailable" ? "this device's service cannot carry a wake, so it does not probe" : "this device's service cannot make the single probe that would tell"}, so whether it still holds that session is unknown.`,
+        "Retry when the device service is reachable, or send to another thread as a normal send.",
+        details,
       )
     case "no_thread_on_device":
-      return asThreadRefusal(
-        textRefusal(
-          "address.no_thread_on_device",
-          {
-            device: deviceLabel({ id: core.details.device, name: core.details.device_name }),
-            thread: core.details.thread,
-          },
-          details,
-        ),
+      return refusal(
+        "not_found",
+        `No thread ${core.details.thread} on ${deviceLabel({ id: core.details.device, name: core.details.device_name })}.`,
+        `Pass a thread that device holds, or ${LIST_ALL}.`,
+        details,
       )
   }
 }

@@ -16,15 +16,3 @@
 # (the durable-id lookup of a session handle). Code, not a credential (#14937).
 eb9dbcd93d533f57a14f2560814fa54ce63dafb3:packages/omo-native/bin/lib/service-auth.generated.js:generic-api-key:129
 eb9dbcd93d533f57a14f2560814fa54ce63dafb3:packages/omo-native/bin/lib/remote-sdk.generated.js:generic-api-key:65
-# Train 14's bundle regeneration commits (963c8a6a14, fcb7fb27bd), flagged by a commit-range scan (origin/dev..HEAD) of
-# #14990 stacked on train 14; each proven false (generic-api-key on minified generated bundles): `keyed=<name>===void 0` is
-# the bundler-local name above; `defaultApiKey:"phc_..."` is the PostHog project's public ingestion key that dev ships in
-# its bundles and in src/components/telemetry/product-identity.ts; `e.isAttributeKey=e.sanitizeAttributes=void 0` is a
-# minified assignment in the OTLP bundle. Code and a public client key, not credentials (#14990).
-963c8a6a14cad1531d91e81a1cc8965452f01aa2:packages/omo-native/bin/lib/service-auth.generated.js:generic-api-key:134
-963c8a6a14cad1531d91e81a1cc8965452f01aa2:packages/omo-senpi/plugin/extensions/omo-feedback.js:generic-api-key:2
-963c8a6a14cad1531d91e81a1cc8965452f01aa2:packages/omo-senpi/plugin/extensions/omo.js:generic-api-key:2
-fcb7fb27bd3fa34853efd746b62097b6308a604f:packages/omo-native/bin/lib/service-auth.generated.js:generic-api-key:134
-fcb7fb27bd3fa34853efd746b62097b6308a604f:packages/omo-senpi/plugin/extensions/omo-feedback.js:generic-api-key:2
-fcb7fb27bd3fa34853efd746b62097b6308a604f:packages/omo-senpi/plugin/extensions/omo-telemetry-otlp.js:generic-api-key:2
-fcb7fb27bd3fa34853efd746b62097b6308a604f:packages/omo-senpi/plugin/extensions/omo.js:generic-api-key:2

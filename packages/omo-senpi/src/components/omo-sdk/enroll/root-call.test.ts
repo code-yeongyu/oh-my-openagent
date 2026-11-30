@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { sshTarget } from ".."
+import { createOmoSdk, sshTarget } from ".."
 import { assembleOmoSdk } from "../assembly"
 import { RUNTIME_FILE_UNAVAILABLE } from "../root/runtime-file"
-import { testOmoSdk } from "../sdk-root.test-support"
 import type { UserCode } from "../contract/results/custody"
 import type { EnrollPorts, TargetExecOptions, TargetExecResult } from "."
 import { SIGN_IN_EXITED } from "./remote"
@@ -55,7 +54,7 @@ const ports: Partial<Omit<EnrollPorts, "origin">> = {
   clock: { now: () => 0, sleep: async () => undefined },
 }
 const sdk = () =>
-  testOmoSdk({ env: { OMO_SERVICE_API_URL: ORIGIN }, ports: { desktopLaunch: () => false, enroll: ports } })
+  createOmoSdk({ env: { OMO_SERVICE_API_URL: ORIGIN }, ports: { desktopLaunch: () => false, enroll: ports } })
 
 describe("devices.enroll on the root", () => {
   test("#given a box object #when enrolled through the root #then enroll drives that same object, the code reaches onUserCode in the root's fields and the answer is the device with its receipts", async () => {

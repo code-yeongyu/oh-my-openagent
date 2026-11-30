@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 
-import { resolve } from "../address"
+import { resolveAddress } from "../address"
 import type { ThreadSendResult } from "../contracts"
 import { inSendResultOrder } from "../contracts/send-result-order"
 import type { GatewayDeliveryMode, GatewayDeliverySuccess } from "../gateway/types"
@@ -59,7 +59,7 @@ export function createSend(context: ThreadCoreContext) {
       const routed = await sendThread(
         controls,
         pipeline,
-        resolve,
+        resolveAddress,
         current,
         {
           thread: request.thread,

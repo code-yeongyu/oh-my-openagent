@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import type { OmoPrincipal } from "../contract"
-import { testOmoSdk } from "../sdk-root.test-support"
+import { createOmoSdk } from ".."
 import { isPrincipal } from "../contract/validate"
 import { rootPrincipal } from "../root-principal"
 import { assembleThreadFacade } from "../thread-assembly"
@@ -14,7 +14,7 @@ describe("a root for a Windows account", () => {
   const sid = "S-1-5-21-1004336348-1177238915-682003330-1001"
   test("#given a script principal named by its account SID #when either root is built #then it is that principal", async () => {
     expect(rootPrincipal({ principal: { kind: "script", sid } })).toEqual({ kind: "script", sid })
-    const root = testOmoSdk({ env: {}, cwd: tmpdir(), principal: { kind: "script", sid } } as never)
+    const root = createOmoSdk({ env: {}, cwd: tmpdir(), principal: { kind: "script", sid } } as never)
     await root.dispose()
     expect(() => assembleThreadFacade({ env: {}, cwd: tmpdir(), uid: sid } as never)).not.toThrow()
   })
@@ -28,7 +28,7 @@ describe("a root for a Windows account", () => {
 // before any thread core is built. A script's root serves them.
 const cells: readonly {
   readonly principal: OmoPrincipal
-  readonly call: (root: ReturnType<typeof testOmoSdk>) => Promise<unknown>
+  readonly call: (root: ReturnType<typeof createOmoSdk>) => Promise<unknown>
 }[] = [
   { principal: { kind: "session", session_id: "session-1" }, call: (root) => root.threads.read({ thread: "dur-1" }) },
   { principal: { kind: "connector", binding: "binding-1" }, call: (root) => root.threads.create({ name: "lane" }) },
@@ -38,7 +38,7 @@ describe("thread cells by principal", () => {
   for (const { principal, call } of cells)
     test(`#given a ${principal.kind} root #when it makes a thread call the matrix allows it #then that cell answers not_implemented`, async () => {
       const agentDir = join(tmpdir(), `principals-${principal.kind}-absent`)
-      const root = testOmoSdk({ env: {}, cwd: tmpdir(), principal, agentDir } as never)
+      const root = createOmoSdk({ env: {}, cwd: tmpdir(), principal, agentDir } as never)
       expect(await call(root)).toMatchObject({
         kind: "error",
         error: { code: "not_implemented" },
@@ -48,7 +48,7 @@ describe("thread cells by principal", () => {
 
   test("#given a script root over an empty agent dir #when it lists threads #then the thread core answers", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "principals-script-"))
-    const root = testOmoSdk({ env: { OMO_CODING_AGENT_DIR: agentDir }, cwd: tmpdir(), agentDir } as never)
+    const root = createOmoSdk({ env: { OMO_CODING_AGENT_DIR: agentDir }, cwd: tmpdir(), agentDir } as never)
     const listed = await root.threads.list({})
     expect(listed.kind === "error" ? listed.error.code : listed.kind).not.toBe("not_implemented")
     await root.dispose()
@@ -100,7 +100,7 @@ describe("a root built for a value that is not one of the five principals", () =
   })
   for (const principal of invalid)
     test(`#given ${JSON.stringify(principal)} #when either root is built #then it throws a TypeError`, () => {
-      expect(() => testOmoSdk({ env: {}, cwd: tmpdir(), principal } as never)).toThrow(TypeError)
+      expect(() => createOmoSdk({ env: {}, cwd: tmpdir(), principal } as never)).toThrow(TypeError)
       expect(() => assembleThreadFacade({ env: {}, cwd: tmpdir(), principal } as never)).toThrow(TypeError)
     })
 })
@@ -111,7 +111,7 @@ describe("a root built for a value that is not one of the five principals", () =
 describe("a session root that names an account service origin", () => {
   const session = { kind: "session", session_id: "session-1" } as const
   const whoami = async (options: Record<string, unknown>) => {
-    const root = testOmoSdk({
+    const root = createOmoSdk({
       cwd: tmpdir(),
       principal: session,
       ports: {
