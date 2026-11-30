@@ -769,6 +769,88 @@
       "modules": []
     },
     {
+      "id": "threads.resume",
+      "kind": "capability",
+      "sdk": "threads.resume",
+      "today": "yes",
+      "slices": [
+        "T1b"
+      ],
+      "input": {
+        "properties": {
+          "thread": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resume": {
+            "type": "boolean",
+            "const": true
+          },
+          "all_scope": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "thread"
+        ]
+      },
+      "cli": [
+        {
+          "edition": "native",
+          "via": "launcher",
+          "route": [
+            "thread",
+            "resume"
+          ],
+          "flags": {
+            "--all-scope": "all_scope=true",
+            "--json": "render"
+          },
+          "positionals": {
+            "t": "thread"
+          },
+          "values": []
+        }
+      ],
+      "tool": [
+        {
+          "name": "thread_create",
+          "branch": "resume",
+          "when": {
+            "present": [
+              "thread"
+            ],
+            "absent": []
+          },
+          "reads": [
+            "thread",
+            "resume",
+            "all_scope"
+          ]
+        }
+      ],
+      "planned": {},
+      "omitted": {},
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "threads.resume/interrupted-run",
+          "threads.resume/all-scope"
+        ],
+        "refusal": [
+          "threads.resume/out-of-workspace",
+          "threads.resume/missing",
+          "threads.resume/on-other-device",
+          "threads.resume/control-refuses-connector",
+          "threads.resume/control-refuses-service"
+        ]
+      },
+      "modules": [],
+      "note": "contract row 30 (#15221): thread_create({ thread, resume: true }) is the alias form. tool-check ties when.present to the call's required inputs, so the branch names thread and resume stays an optional marker",
+      "addressScope": "this_device",
+      "addressReason": "a resume lifts an interrupted run's hold on the engine that holds it. On another device it is refused unsupported (guard_support_unproven) until the relay proves the receiving engine enforces the guard (#15274)"
+    },
+    {
       "id": "threads.entries",
       "kind": "capability",
       "sdk": "threads.entries",

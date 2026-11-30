@@ -11,13 +11,16 @@ export const HOST_LINES: readonly MatrixLine[] = [
   {
     section: "4.3",
     capability:
-      "`daemon.status`, `diagnostics.run`, `install.version`, `config.status`, `engine.schedule.list`, `engine.models.list`, `engine.packages.list` (reads)",
+      "`daemon.status`, `diagnostics.run`, `install.version`, `config.status`, `config.explain`, `config.check`, `config.modelSwaps`, `engine.schedule.list`, `engine.models.list`, `engine.packages.list` (reads)",
     slug: "host-read",
     rows: [
       "daemon.status",
       "diagnostics.run",
       "install.version",
       "config.status",
+      "config.explain",
+      "config.check",
+      "config.modelSwaps",
       "engine.schedule.list",
       "engine.models.list",
       "engine.packages.list",

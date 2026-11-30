@@ -1,6 +1,6 @@
 import type { AccessPorts } from "./access-types"
 import type { AccountApi, SignInProcess } from "./account/types"
-import type { ConfigApi } from "./config/types"
+import type { ConfigApi, ConfigPorts } from "./config/types"
 import type { Endpoint, OmoPrincipal, OmoSdkRoot } from "./contract"
 import type { DeviceServiceApi, DeviceServiceStatusPort } from "./device-service/types"
 import type { DeviceListing, DevicesApi } from "./devices/types"
@@ -8,6 +8,7 @@ import type { EnrollPorts } from "./enroll"
 import type { ThreadNamespaceOptions, ThreadPorts } from "./root/threads"
 
 export type OmoSdkPorts = AccessPorts &
+  ConfigPorts &
   ThreadPorts & {
     readonly deviceServiceStatus?: DeviceServiceStatusPort
     /** The clock of devices.list's device-service client; absent, real timers. */
