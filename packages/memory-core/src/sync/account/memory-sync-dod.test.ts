@@ -4,7 +4,7 @@ import { join } from "node:path"
 
 import { awaitWithinTestBudget } from "../../../../../test-support/test-deadline"
 import { LOCAL_DEBOUNCE_MS, POLL_MS } from "../engine/engine"
-import { GIT_TEST_TIMEOUT, ManualClock } from "../engine/engine-harness.test-support.ts"
+import { ManualClock } from "../engine/engine-harness.test-support.ts"
 import { removeWorldStateDirs } from "../recovery/testing/world.test-support.ts"
 import { twoMembers } from "./testing/two-members.test-support.ts"
 
@@ -24,9 +24,7 @@ async function connectedPair(name: string) {
   const clock = new ManualClock()
   const lines = new Map<string, string[]>()
   const connected = new Map<string, () => void>()
-  const streams = ["a", "b"].map(
-    (label) => new Promise<void>((resolve) => connected.set(label, resolve)),
-  )
+  const streams = ["a", "b"].map((label) => new Promise<void>((resolve) => connected.set(label, resolve)))
   const [a, b] = await twoMembers(name, cleanup, {
     stream: true,
     clock,
@@ -53,11 +51,7 @@ test(
     expect((await b.sync.status()).kind).toBe("synced")
     const startedAt = clock.now()
 
-    const deliver = async (
-      from: typeof a,
-      to: typeof b,
-      text: string,
-    ): Promise<void> => {
+    const deliver = async (from: typeof a, to: typeof b, text: string): Promise<void> => {
       const cyclesBefore = to.sync.engine.cyclesRun
       const sent = from.sync.engine.nextCycle()
       const received = to.sync.engine.nextCycle()
@@ -84,7 +78,6 @@ test(
     expect((await a.sync.status()).kind).toBe("synced")
     expect((await b.sync.status()).kind).toBe("synced")
   },
-  GIT_TEST_TIMEOUT * 3,
 )
 
 test("#given an entry the receiver refuses #when it pulls #then its engine reports paused at that entry", async () => {

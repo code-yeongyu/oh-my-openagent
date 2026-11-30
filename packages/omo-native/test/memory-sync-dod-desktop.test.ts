@@ -123,7 +123,7 @@ test("#given a member signed in fresh through the desktop app, its account on th
   const desktop = await engineOver("desktop", resolved, paths.repo)
 
   const ownerPins = await pinnedDir(world)
-await pairingOf(server, world.owner).setDeviceSync(world.owner.principal.id, true)
+  await pairingOf(server, world.owner).setDeviceSync(world.owner.principal.id, true)
   const cli = await memberEngine(
     server,
     world,
