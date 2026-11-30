@@ -731,7 +731,11 @@ function refusingAdmission(refusal: { readonly kind: "refused"; readonly reason:
 
 describe("an admission refused engine_capability_missing that names its cause", () => {
   const refusing = (detail: string | undefined) =>
-    refusingAdmission({ kind: "refused", reason: "engine_capability_missing", ...(detail === undefined ? {} : { detail }) })
+    refusingAdmission({
+      kind: "refused",
+      reason: "engine_capability_missing",
+      ...(detail === undefined ? {} : { detail }),
+    })
 
   test("#given b refuses the admission naming attach_required #when a message is sent #then it answers host_unavailable naming the cause", async () => {
     const relay = refusing("attach_required")
