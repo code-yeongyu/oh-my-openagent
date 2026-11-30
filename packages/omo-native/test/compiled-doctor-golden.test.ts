@@ -35,6 +35,9 @@ function quiet(install: Install): Record<string, unknown> {
   return {
     env: { PATH: install.emptyBin, HOME: install.home, OMO_MEMORY_HOME: install.memory },
     homeDir: install.home,
+    // The report is pinned for one platform, not for the OS the suite runs on: the daemon section differs on win32
+    // (#15784), and that branch has its own pins (daemon.test.ts, diagnostics-root-report.test.ts).
+    platform: "linux",
     computerUseLines: async () => [],
     coverageLines: async () => [],
     keychainHelperLines: () => [],
