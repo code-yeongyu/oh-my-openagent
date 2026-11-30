@@ -1,5 +1,7 @@
 import { z } from "zod"
-import { DeviceSignInRefused, loginDevice } from "../account-core/src/device-flow"
+import { serviceAccountsOpen } from "../account-core/src/accounts-gate"
+import { accountSignIn } from "../account-core/src/calls/sign-in"
+import { accountSignInCheck } from "../account-core/src/calls/sign-out"
 import { DEVICE_INVITE } from "../account-core/src/device-invite"
 import { pendingInviteKeysFile } from "../account-core/src/device-invite-redeem"
 import {
@@ -8,12 +10,10 @@ import {
   inviteKeysStep,
   redeemInviteStep,
 } from "../account-core/src/device-invite-sign-in"
-import { deviceName, devicePlatform } from "../account-core/src/device-name"
 import { CredentialStoreError, KeychainLockedError } from "../account-core/src/keystore"
-import { AccountsUnreachable, beginLogin } from "../account-core/src/login-prelude"
+import { AccountsUnreachable } from "../account-core/src/login-prelude"
 import { MachineAlreadySignedIn, MachineCredentialUnreadable } from "../account-core/src/machine-device"
-import { advertisesMachineIdentity, readMachineDigest } from "../account-core/src/machine-digest"
-import { ApiRefusal, type ListedDevice, RequestFailure } from "../account-core/src/protocol"
+import { ApiRefusal, RequestFailure } from "../account-core/src/protocol"
 import { type Refusal, refusal, SIGN_IN_ROUTES, type SignInEvent } from "./account-sign-in-events"
 import { finishSignIn as finish, type SignInVerbDependencies } from "./account-sign-in-finish"
 import { ACCOUNT_EXIT } from "./account-show"
@@ -32,7 +32,15 @@ const USAGE =
 
 const deviceNameSchema = z.string().trim().min(1).max(128)
 const optionsSchema = z.union([
-  z.object({ deviceName: deviceNameSchema.optional(), replace: z.boolean().optional() }).strict(),
+  z
+    .object({
+      deviceName: deviceNameSchema.optional(),
+      replace: z.boolean().optional(),
+      // Set by the omo SDK root that started this verb and writes the call's custody records itself, so one sign-in is
+      // recorded once. A program of the same user could set it; it could equally write the owner-only log itself.
+      custodyRecordedByCaller: z.literal(true).optional(),
+    })
+    .strict(),
   z.object({ via: z.literal("invite"), step: z.literal("keys"), deviceName: deviceNameSchema.optional() }).strict(),
   z
     .object({
@@ -65,8 +73,6 @@ async function readOptions(flags: readonly string[], readStdin: () => Promise<st
 const finishSignIn = async (dependencies: SignInVerbDependencies, replacedDeviceId?: string): Promise<number> =>
   (await finish(dependencies, replacedDeviceId)) ? ACCOUNT_EXIT.ok : ACCOUNT_EXIT.failed
 
-const view = (devices: readonly ListedDevice[]) => devices.map((device) => ({ id: device.id, name: device.name }))
-
 /** The refusals every route shares: this machine's state, its credential store and the service being reachable. */
 function preconditionRefusal(error: unknown): Refusal | undefined {
   if (error instanceof MachineAlreadySignedIn)
@@ -92,45 +98,6 @@ const internalRefusal = (error: unknown): Refusal =>
   refusal("internal_error", "the sign-in failed", "retry; report it if it repeats", {
     name: error instanceof Error ? error.name : typeof error,
   })
-
-function refusalOf(error: unknown, limitDevices: readonly ListedDevice[] | undefined): Refusal {
-  const shared = preconditionRefusal(error)
-  if (shared !== undefined) return shared
-  if (error instanceof DeviceSignInRefused) {
-    switch (error.code) {
-      case "approval_denied":
-        return refusal("approval_denied", "the sign-in was denied", "start a new sign-in if that was a mistake")
-      case "approval_expired":
-        return refusal("approval_expired", "the code expired before it was approved", "start a new sign-in")
-      case "device_limit":
-        return refusal(
-          "device_limit",
-          "the account has reached its device limit",
-          "remove a device the account no longer uses, then sign in again",
-          { devices: view(limitDevices ?? []) },
-        )
-      case "replace_unsupported":
-      case "replace_mismatch":
-        return refusal(
-          "machine_exists",
-          "this machine's earlier device was not replaced",
-          "start a new sign-in and approve replacing this machine's earlier device",
-          { reason: error.code },
-        )
-    }
-  }
-  if (error instanceof ApiRefusal && error.code === "machine_exists")
-    return refusal(
-      "machine_exists",
-      "this machine already has a device on the account",
-      "sign in again with replace, or remove that device first",
-      {
-        ...(error.machineDevice.deviceId === undefined ? {} : { deviceId: error.machineDevice.deviceId }),
-        ...(error.machineDevice.deviceName === undefined ? {} : { deviceName: error.machineDevice.deviceName }),
-      },
-    )
-  return internalRefusal(error)
-}
 
 // The invite route's redeem answers (#14368) in this verb's words; the invite is in none of them.
 function redeemRefusal(refused: InviteRedeemRefusal): Refusal {
@@ -209,50 +176,71 @@ async function redeemInvite(
   return refused === undefined ? finishSignIn(dependencies) : refuse(dependencies, redeemRefusal(refused))
 }
 
+// The device-code route: account.signIn's body (account-core calls/sign-in.ts), which writes its custody records unless
+// the program that started this verb records the call.
 async function signInWithCode(
   dependencies: SignInVerbDependencies,
-  options: { readonly replace: boolean; readonly name?: string },
+  options: { readonly replace: boolean; readonly name?: string; readonly custodyRecordedByCaller?: true },
 ): Promise<number> {
   const emit = (event: SignInEvent): void => dependencies.output(JSON.stringify(event))
-  const { session, api } = dependencies
-  let limitDevices: readonly ListedDevice[] | undefined
-  let replacedDeviceId: string | undefined
-  try {
-    const health = await beginLogin(session, dependencies.deviceService, api)
-    const digest = advertisesMachineIdentity(health)
-      ? await (dependencies.machineDigest ?? readMachineDigest)()
-      : undefined
-    const result = await loginDevice(session, {
-      name: options.name ?? deviceName(),
-      platform: devicePlatform(),
-      ...(digest === undefined ? {} : { machineDigest: digest }),
+  const signedIn = await accountSignIn(
+    {
+      api: dependencies.api,
+      session: dependencies.session,
+      store: dependencies.store,
+      ...(dependencies.deviceService === undefined ? {} : { deviceService: dependencies.deviceService }),
+      accountsOpen: serviceAccountsOpen(),
+      setUpDeviceService: () =>
+        dependencies.setUpDeviceService().catch((error: unknown) => {
+          dependencies.error(
+            `the device service setup failed (${error instanceof Error ? error.message : String(error)})`,
+          )
+          return "not_on" as const
+        }),
+      ...(dependencies.machineDigest === undefined ? {} : { machineDigest: dependencies.machineDigest }),
       ...(dependencies.now === undefined ? {} : { now: dependencies.now }),
       ...(dependencies.sleep === undefined ? {} : { sleep: dependencies.sleep }),
-      show: (code) => emit({ event: "code", ...code }),
+      ...(dependencies.custody === undefined || options.custodyRecordedByCaller === true
+        ? {}
+        : { custody: dependencies.custody }),
+    },
+    {
+      method: "device_code",
+      ...(options.name === undefined ? {} : { deviceName: options.name }),
+      onUserCode: (code) => emit({ event: "code", ...code }),
       // The SDK never removes a device to make room: the list goes back to the caller with the refusal.
-      chooseDevice: async (devices) => {
-        limitDevices = devices
-        return null
-      },
       replaceDevice: async () => options.replace,
+    },
+  )
+  if (signedIn.kind === "ok") {
+    const { api, device, replacedDeviceId, deviceService } = signedIn.value
+    emit({
+      event: "signed_in",
+      api,
+      device,
+      ...(replacedDeviceId === undefined ? {} : { replacedDeviceId }),
+      deviceService: deviceService === "not_run" ? "not_on" : deviceService,
     })
-    replacedDeviceId = result.replacedDeviceId
-  } catch (error) {
-    const refused = refusalOf(error, limitDevices)
-    if (refused.code === "internal_error") dependencies.error(error instanceof Error ? error.message : String(error))
-    emit(refused)
-    return refused.code === "already_signed_in" || refused.code === "machine_exists"
-      ? ACCOUNT_EXIT.conflict
-      : ACCOUNT_EXIT.failed
+    return ACCOUNT_EXIT.ok
   }
-  return finishSignIn(dependencies, replacedDeviceId)
+  if (signedIn.code === "accounts_closed") {
+    dependencies.error(USAGE)
+    return ACCOUNT_EXIT.invalid
+  }
+  if (signedIn.code === "cancelled")
+    return refuse(dependencies, refusal("internal_error", "the sign-in was cancelled", "start a new sign-in"))
+  const { code, message, next_action, details, cause } = signedIn
+  if (code === "internal_error" && cause !== undefined)
+    dependencies.error(cause instanceof Error ? cause.message : String(cause))
+  return refuse(dependencies, refusal(code, message, next_action, details))
 }
 
 export async function runSignInVerb(dependencies: SignInVerbDependencies, flags: readonly string[]): Promise<number> {
   // A probe for a program that drives this verb (enroll): it answers that the verb exists, the routes it takes, and
   // touches nothing.
   if (flags.length === 1 && flags[0] === "--check") {
-    dependencies.output(JSON.stringify({ event: "ready", via: [...SIGN_IN_ROUTES] } satisfies SignInEvent))
+    if (accountSignInCheck().ready)
+      dependencies.output(JSON.stringify({ event: "ready", via: [...SIGN_IN_ROUTES] } satisfies SignInEvent))
     return ACCOUNT_EXIT.ok
   }
   const options = await readOptions(flags, dependencies.readStdin)
@@ -265,5 +253,8 @@ export async function runSignInVerb(dependencies: SignInVerbDependencies, flags:
   return signInWithCode(dependencies, {
     replace: options.replace === true,
     ...(options.deviceName === undefined ? {} : { name: options.deviceName }),
+    ...(options.custodyRecordedByCaller === undefined
+      ? {}
+      : { custodyRecordedByCaller: options.custodyRecordedByCaller }),
   })
 }
