@@ -164,6 +164,7 @@ function existingDirectory(
 }
 
 function chooseDirectory(derived: DerivedIdentity, memoryRoot: string, probe: DirectoryProbe): SlugIdentity {
+  if (derived.legacy.id === derived.id) return derived
   return existingDirectory(derived, join(memoryRoot, AGENTS_DIRNAME), probe) ?? derived
 }
 
