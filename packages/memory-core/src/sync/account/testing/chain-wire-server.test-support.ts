@@ -167,12 +167,10 @@ export function startChainWireServer(
       if (freeze.isRevokedDevice(device)) return freeze.revokedRefusal()
       const routed = freeze.route(req.method, path, device)
       if (routed !== null) return routed
+      // omo-service gates the ciphertext routes on consent; keyring appends (a recovery's rotation) are not gated.
       if (
         options.requireConsent &&
-        (path.includes("/batches") ||
-          path.includes("/uploads") ||
-          path.includes("/objects") ||
-          (path === "/v1/sync/keys" && req.method === "PUT")) &&
+        (path.includes("/batches") || path.includes("/uploads") || path.includes("/objects")) &&
         !(accountConsent && deviceConsent.get(device) === true)
       )
         return refusal(403, "sync_disabled")
@@ -201,6 +199,19 @@ export function startChainWireServer(
       }
       if (req.method === "GET" && path === "/v1/sync/keys")
         return Response.json({ entries: chain.filter((e) => e.kind === "keyring") })
+      if (req.method === "GET" && path === "/v1/sync/recovery-wraps")
+        return Response.json({
+          wraps: chain
+            .filter((e): e is KeyringEntry => e.kind === "keyring")
+            .flatMap((e) =>
+              e.wraps
+                .filter((wrap) => wrap.id.startsWith("recovery:"))
+                .map((wrap) => ({
+                  record: { seq: e.seq, digest: e.digest, keyring_link: e.keyring_link },
+                  entry: wrap,
+                })),
+            ),
+        })
       if (req.method === "GET" && path === "/v1/sync/batches") {
         return Response.json({
           entries: chain
@@ -354,8 +365,11 @@ export function startChainWireServer(
         else deviceConsent.set(decodeURIComponent(path.split("/")[3] ?? ""), enabled)
         return Response.json({ enabled: true })
       }
-      if (req.method === "PUT" && path === "/v1/sync/keys") {
+      // A recovery join is a keyring append authored by the recovery key it names, as omo-service admits it.
+      const recoveryJoin = req.method === "POST" && path === "/v1/sync/recovery/join"
+      if ((req.method === "PUT" && path === "/v1/sync/keys") || recoveryJoin) {
         const request = (await req.json()) as KeyringAppendRequest
+        const credential = request.record["credential_id"]
         keyAppends += 1
         const parked = hold
         if (parked !== null) {
@@ -384,7 +398,9 @@ export function startChainWireServer(
           kind: "keyring",
           account,
           epoch: request.record.epoch,
-          author,
+          author: recoveryJoin
+            ? { kind: "recovery", credential_id: typeof credential === "string" ? credential : "" }
+            : author,
           body: request.record,
           digest,
           link: request.link,
