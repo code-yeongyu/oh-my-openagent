@@ -233,7 +233,24 @@ async function collectSyncStatus(
     readPending(context),
     engine(),
   ])
-  return { account: context.account, deviceId: context.serviceDeviceId, device, devices, pending, engine: engineRead }
+  return {
+    account: context.account,
+    deviceId: context.serviceDeviceId,
+    device,
+    devices: devices.ok ? { ok: true, list: devices.list.map((row) => ownRowTruth(row, device)) } : devices,
+    pending,
+    engine: engineRead,
+  }
+}
+
+/**
+ * The service's `syncing` is a device's switch, which turns on when a join starts and is not proof of membership
+ * (#15647). For this device the local state knows better: one that has not joined, or whose switch is off, is not
+ * syncing whatever the service says. Every other row is the service's word.
+ */
+function ownRowTruth(row: StatusDevice, device: SyncStatusReport["device"]): StatusDevice {
+  if (!row.current || !device.ok || (device.joined && device.switch === "on")) return row
+  return { ...row, syncing: false }
 }
 
 const UNEXPECTED = "omo sync: the operation failed"

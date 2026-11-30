@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdir, readdir } from "node:fs/promises"
 
 import type { AccountHttp, PairingHttp, PendingApproval } from "../../memory-core/src/sync/account/index.ts"
+import { syncPinFiles } from "../../memory-core/src/sync/account/device-switch.ts"
 import { trustAnchorDir, trustAnchorKey } from "../../memory-core/src/sync/device-retire.ts"
 import { createInMemoryDeviceKeyring } from "../../memory-core/src/sync/keyring-port"
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
@@ -99,6 +100,35 @@ describe("sync.status on the omo SDK root", () => {
       },
     })
   })
+
+  test.each([
+    ["has not joined", { joined: false, off: false }, { ok: true, joined: false, switch: "on" }],
+    ["turned its switch off", { joined: true, off: true }, { ok: true, joined: true, switch: "off" }],
+  ] as const)(
+    "#given the service reports this device as syncing #when it %s #then its row is not syncing, and another device's row keeps the service's word (#15647)",
+    async (_name, local, device) => {
+      const ctx = await context({ disabled: [] }, { joined: local.joined })
+      if (local.off) await syncPinFiles(ctx.pinDir).markOff("acct")
+      const other: LiveDevice = { id: "dev_other", name: "desk", syncing: true, current: false }
+      const answer = await rootOver({
+        context: async () => ({ ...ctx, listDevices: async () => [...DEVICES, other] }),
+        engineStatus: engine,
+      }).sync.status({})
+      expect(answer).toMatchObject({
+        kind: "ok",
+        value: {
+          device,
+          devices: {
+            ok: true,
+            list: [
+              { id: "dev_svc", syncing: false, current: true },
+              { id: "dev_other", syncing: true, current: false },
+            ],
+          },
+        },
+      })
+    },
+  )
 
   test("#given a device that is not signed in #when sync.status runs #then it answers signed_out in the sign-in's own words and reads no engine", async () => {
     let engineReads = 0
