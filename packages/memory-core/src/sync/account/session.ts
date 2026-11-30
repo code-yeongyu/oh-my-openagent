@@ -25,6 +25,8 @@ export type AccountSessionOutcome =
 
 interface AccountSessionShared {
   readonly account: string
+  /** The service's id for this device's sign-in; a turn-off is this device's (device-switch.ts). */
+  readonly serviceDeviceId: string
   readonly keyring: DeviceKeyring
   /** Where this device keeps its trust pins (one per account), outside every memory repository. */
   readonly pinDir: string
@@ -62,7 +64,8 @@ export type AccountSessionOptions = AccountSessionShared &
 export async function openAccountSession(options: AccountSessionOptions): Promise<AccountSessionOutcome> {
   if (options.spaceId.length !== 16) throw new TypeError("openAccountSession: a space id is 16 bytes")
   // A device whose sync was turned off (device-switch.ts) stays idle before the pin or the network is read.
-  if (await isDeviceSyncOff(options.pinDir, options.account)) return { ok: false, reason: "sync_off" }
+  if (await isDeviceSyncOff(options.pinDir, options.account, options.serviceDeviceId))
+    return { ok: false, reason: "sync_off" }
   const pin = await loadTrustAnchor(options.pinDir, options.account)
   if (!pin.ok) return { ok: false, reason: pin.reason }
   const http =

@@ -191,6 +191,7 @@ export interface DeviceOptions {
   /** Use the production item store over the #10203 device (Loro) instead of the line-set fake. */
   readonly realStore?: boolean
   readonly onStatusChange?: () => void
+  readonly onServiceRefused?: () => void
   readonly log?: SyncLog
   /** The account session's freeze settler (rotation on revoke). */
   readonly freeze?: FreezeSettler
@@ -258,6 +259,7 @@ async function setupDevice(
       random: () => 0,
       ...(options.batchBytes === undefined ? {} : { batchBytes: options.batchBytes }),
       ...(options.onStatusChange === undefined ? {} : { onStatusChange: options.onStatusChange }),
+      ...(options.onServiceRefused === undefined ? {} : { onServiceRefused: options.onServiceRefused }),
       ...(options.log === undefined ? {} : { log: options.log }),
       ...(options.freeze === undefined ? {} : { freeze: options.freeze }),
       ...(f === undefined ? {} : { fault: f }),

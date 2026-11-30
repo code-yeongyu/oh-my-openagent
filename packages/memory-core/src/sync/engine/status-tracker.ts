@@ -55,6 +55,11 @@ export class StatusTracker {
     return this.failing?.failure.kind === "client_update_required"
   }
 
+  /** Whether the service refused the latest cycle (#14150), shown or not. */
+  serviceRefused(): boolean {
+    return this.failing?.failure.kind === "service_refused"
+  }
+
   succeeded(): void {
     this.failing = null
     this.shown = null

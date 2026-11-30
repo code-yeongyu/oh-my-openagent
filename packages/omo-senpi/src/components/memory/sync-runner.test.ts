@@ -450,11 +450,13 @@ async function switchableDevice(onStatusChange?: (repo: string) => void) {
   const closed: string[] = []
   const lines: string[] = []
   const engineChanges: (() => void)[] = []
+  const engineRefusals: (() => void)[] = []
   const runner = createSyncRunner({
     logger: { info: (m: string) => lines.push(m), warn: () => undefined, error: () => undefined },
     resolveSession: async () => ({ ...session, turnedOff: async () => off }),
     open: async (o: OpenDeviceSyncOptions): Promise<DeviceSync> => {
       if (o.onStatusChange !== undefined) engineChanges.push(o.onStatusChange)
+      if (o.onServiceRefused !== undefined) engineRefusals.push(o.onServiceRefused)
       return {
         engine: { start: () => undefined } as unknown as DeviceSync["engine"],
         status: async (): Promise<EngineStatus> => ({ kind: "never_synced" }),
@@ -482,8 +484,37 @@ async function switchableDevice(onStatusChange?: (repo: string) => void) {
     engineStatusChanged: () => {
       for (const changed of engineChanges) changed()
     },
+    engineRefused: () => {
+      for (const refused of engineRefusals) refused()
+    },
   }
 }
+
+test("#given a running engine already showing a refusal #when the service refuses it again after another OmO process turned this device off #then it goes idle and that is reported (#14150)", async () => {
+  const reported = Promise.withResolvers<string>()
+  const d = await switchableDevice((repo) => reported.resolve(repo))
+  d.turnOff()
+  d.engineRefused()
+  expect(await reported.promise).toBe(d.paths.repo)
+  expect(d.closed).toEqual([d.paths.repo])
+  expect(await d.runner.status(d.paths.repo)).toBeNull()
+  await d.runner.release(d.paths.repo)
+})
+
+test("#given a turned-off device whose engine reports a status change and a refusal for the same cycle #when both arrive #then the engine closes once", async () => {
+  const reported: string[] = []
+  const both = Promise.withResolvers<void>()
+  const d = await switchableDevice((repo) => {
+    reported.push(repo)
+    if (reported.length === 2) both.resolve()
+  })
+  d.turnOff()
+  d.engineStatusChanged()
+  d.engineRefused()
+  await both.promise
+  expect(d.closed).toEqual([d.paths.repo])
+  await d.runner.release(d.paths.repo)
+})
 
 test("#given a running engine #when this device's sync is turned off and the runner is told #then the engine closes, the repo reads as not syncing and its session still releases", async () => {
   const d = await switchableDevice()
