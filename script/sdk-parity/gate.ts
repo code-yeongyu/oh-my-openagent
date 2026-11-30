@@ -113,6 +113,14 @@ export function parseRowDeclarations(
 // cli entry, each tool binding, which input fields exist and which are required, plus its kind, today
 // value, surfaces, projection and modules. Any change there under an unresolved entry fails. Everything else (a named
 // field's type, enum, nested schema, scenario ids, notes) is CONTRACT ANNOTATION: its change alone makes a candidate.
+function readFields(parameters: DiscoveredTool["parameters"], reads: readonly string[]): DiscoveredTool["parameters"] {
+  const kept = new Set(reads)
+  return {
+    properties: Object.fromEntries(Object.entries(parameters.properties ?? {}).filter(([name]) => kept.has(name))),
+    required: (parameters.required ?? []).filter((name) => kept.has(name)),
+  }
+}
+
 function descriptorOf(row: Row): string {
   const shape = [
     ...Object.keys(row.input.properties).map((name) => `field ${name}`),
@@ -156,6 +164,19 @@ export function gateReport(
   const unresolved = new Set(input.head.unresolved.map((entry) => entry.id))
   const initialization = input.base.rows === undefined
   const baseRows = new Map((input.base.rows ?? []).map((row) => [row.id, row]))
+  const baseUnresolved = new Set((input.base.unresolved ?? []).map((entry) => entry.id))
+  // The native verbs of the rows this pull request resolves (new at the head, or unresolved at the merge base): a usage
+  // block may gain one of them without its block's capability being judged changed (presentation.ts). Each such row
+  // still has to be named on its Row-Cleared line below.
+  const newVerbs = new Set(
+    initialization
+      ? []
+      : input.head.rows
+          .filter((row) => !unresolved.has(row.id) && (!baseRows.has(row.id) || baseUnresolved.has(row.id)))
+          .flatMap((row) =>
+            row.cli.filter((entry) => entry.edition === "native").map((entry) => entry.route.join(" ")),
+          ),
+  )
   const flagged = new Set<string>()
   const presentation: string[] = []
   const presentationRows: string[] = []
@@ -210,9 +231,12 @@ export function gateReport(
       flagged.add(row.id)
     }
     for (const entry of row.tool) {
-      const [a, b] = [input.base.tools, input.head.tools].map(
-        (tools) => tools.find((tool) => tool.name === entry.name)?.parameters,
-      )
+      // A binding is held to the fields it reads (tool-check.ts): a field only another branch reads belongs to that
+      // branch's row, so it moves this row's contract no more than another tool's field would.
+      const [a, b] = [input.base.tools, input.head.tools].map((tools) => {
+        const parameters = tools.find((tool) => tool.name === entry.name)?.parameters
+        return parameters === undefined ? undefined : readFields(parameters, entry.reads)
+      })
       const moved = a !== undefined && b !== undefined ? schemaDifferences(a, b, entry.name) : []
       if (moved.length > 0) {
         failures.push(
@@ -257,7 +281,7 @@ export function gateReport(
     }
     if (unresolved.has(scenario.capability) || !baseRows.has(scenario.capability) || initialization) {
       const matched = new Set<string>()
-      const notPresentation = presentationProblems(scenario, before, after, added, input.goldens, matched)
+      const notPresentation = presentationProblems(scenario, before, after, added, input.goldens, matched, newVerbs)
       if (notPresentation.length === 0) {
         presentation.push(scenario.id)
         presentationRows.push(`${scenario.id}#presentation=${[...matched].toSorted().join("+")}`)
@@ -359,7 +383,6 @@ export function gateReport(
     if (id.includes("#")) failures.push(`${id}: an id may not carry '#', which separates the printed marks`)
   const parsedRows = parseRowDeclarations(input.body, rowIds)
   failures.push(...parsedRows.problems)
-  const baseUnresolved = new Set((input.base.unresolved ?? []).map((entry) => entry.id))
   for (const id of parsedRows.rows)
     if (unresolved.has(id))
       failures.push(
