@@ -34,7 +34,7 @@ import {
 } from "./sdk-sync-approve"
 import { runItInAnAdmittedTerminal } from "./admitted-terminals"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
-import { type AccountMembers, accountMembers, type RowSync, rowSync } from "./sync-status-membership"
+import { type AccountMembers, accountMembers, type RowSync, rowSync } from "../memory-core/src/sync/account/device-membership.ts"
 
 // The sync namespace of the omo SDK root (first-party design 6.6, slice A2b): one body per call, which `omo sync`
 // renders. Every failure message is this core's, the sign-in's or the account service's own product text; a lower

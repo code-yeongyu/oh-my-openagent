@@ -1,4 +1,5 @@
 import type { DeviceKeyring } from "@oh-my-opencode/memory-core/keyring"
+import type { DeviceSyncReader } from "./sync-rpc-devices"
 import type {
   AccountHttp,
   PairingHttp,
@@ -140,6 +141,8 @@ export interface SyncRpcOptions {
   readonly clock?: CeremonyClock
   /** Releases recovery-phrase key creation (amendment A1); absent means off. */
   readonly phraseGate?: PhraseGate
+  /** Proves each listed device's membership for the devices RPC (#15907); the verified chain walk by default. */
+  readonly deviceSync?: DeviceSyncReader
   /** Receives one warning each time the status read's unavailable cause changes. */
   readonly warn?: (message: string, fields: Record<string, unknown>) => void
 }

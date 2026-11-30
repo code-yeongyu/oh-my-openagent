@@ -2,6 +2,7 @@ import { boundedServiceFloor } from "@oh-my-opencode/memory-core/sync-account-po
 import { z } from "zod"
 import { syncRpcHandlerFailure, syncRpcUntrusted, type SyncRpcVerb } from "./sync-rpc-contract"
 import { createSyncRpcCoordinator } from "./sync-rpc-coordinator"
+import { readDeviceSync, withProvenSync } from "./sync-rpc-devices"
 import { syncErrorFields } from "./sync-rpc-operation"
 import type { SyncRpcContext, SyncRpcOptions } from "./sync-rpc-ports"
 
@@ -93,9 +94,17 @@ export function createSyncRpcDispatcher(options: SyncRpcOptions) {
               })),
             }))
           case "devices":
-            return await coordinator.read(context, async (ports) => ({
-              devices: z.array(device).parse(await ports.devices()),
-            }))
+            return await coordinator.read(context, async (ports, account) => {
+              const rows = z.array(device).parse(await ports.devices())
+              const read = await (options.deviceSync ?? readDeviceSync)({
+                account: account.descriptor.accountId,
+                serviceDeviceId: account.descriptor.serviceDeviceId,
+                pinDir: options.pinDir,
+                keyring: ports.keyring,
+                chain: ports.chain,
+              })
+              return { devices: withProvenSync(rows, read) }
+            })
         }
       } catch (error) {
         options.warn?.(`memory sync ${verb} unavailable`, {
