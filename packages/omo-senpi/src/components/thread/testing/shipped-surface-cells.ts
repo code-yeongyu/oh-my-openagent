@@ -149,7 +149,11 @@ const ISO = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g
 
 /** Paths, the ids a run draws and the times it reads become placeholders; the fixture's own ids stay. */
 export function normalize(answer: unknown, cwd: string): unknown {
+  // In JSON text a Windows cwd's backslashes are escaped, so the escaped form is replaced first (on POSIX it is the cwd
+  // itself); the raw form covers a value that carries the path unescaped.
   const text = JSON.stringify(answer ?? null)
+    .split(JSON.stringify(cwd).slice(1, -1))
+    .join("<cwd>")
     .split(cwd)
     .join("<cwd>")
     // A whole string value equal to the directory's name only: a key (a string followed by a colon) or a longer value

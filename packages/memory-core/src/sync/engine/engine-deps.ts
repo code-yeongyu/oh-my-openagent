@@ -60,6 +60,12 @@ export interface EngineDeps {
   readonly log?: SyncLog
   /** Called when the failure status() shows appears, changes kind or clears. */
   readonly onStatusChange?: () => void
+  /**
+   * Called after every cycle the sync service refused (a 4xx other than the sign-in or the client floor), whether or
+   * not the shown status changed: a refusal can repeat one already shown, so a device that another OmO process turned
+   * off would otherwise keep cycling against it (#14150).
+   */
+  readonly onServiceRefused?: () => void
   /** The plaintext bound per pushed batch; defaults to MAX_BATCH_BYTES. */
   readonly batchBytes?: number
   readonly random?: () => number

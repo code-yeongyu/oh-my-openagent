@@ -9,9 +9,11 @@ import { createGatewayHarness, type GatewayHarness } from "../gateway/testing/ha
 import { createCarrier, type Carrier, type CarrierEvent } from "./carrier"
 import { connectCarrierHost } from "./carrier-connection"
 import {
+  ASKED_AT_TURN_END,
   BACKGROUND,
   FINISHED,
   HOST_STAMPED,
+  OPEN_QUESTION,
   PARKED_APPROVAL,
   STALLED,
   STOPPED,
@@ -374,8 +376,9 @@ describe("the carrier lifts, reads finished, and hands back", () => {
 })
 
 // #15279: which engine human wait keeps a queued delivery from the session. The engine's HumanWait kind is a closed union
-// (senpi session-lifecycle-types.ts): a person's question, approval or interrupted run (a person's Stop the engine holds
-// admissions under) blocks; the engine's own goal waits and a stalled turn do not (a delivery is the input that ends
+// (senpi session-lifecycle-types.ts): a person's approval or interrupted run (a person's Stop the engine holds admissions
+// under) blocks, and so does a question while its prompt is open; the engine's own goal waits, a stalled turn and a turn
+// that ended asking its owner (a question wait with no prompt, relay#1554) do not (a delivery is the input that ends
 // them); a kind this table does not know blocks (fail closed).
 const humanWait = (...kinds: readonly string[]) => ({
   ...STALLED,
@@ -390,7 +393,7 @@ describe("which engine waits keep a queued delivery from the session (#15279)", 
     ["goal_paused", "open"],
     ["goal_blocked", "open"],
     ["stalled", "open"],
-    ["question", "waiting"],
+    ["question", "open"],
     ["approval", "waiting"],
     ["interrupted_run", "waiting"],
     ["a_kind_the_engine_adds_later", "waiting"],
@@ -411,7 +414,10 @@ describe("which engine waits keep a queued delivery from the session (#15279)", 
 
   test("#given a goal wait beside a person's question #when a queued row wakes it #then the question blocks and only it is recorded", async () => {
     const { fake, store, carrier, path } = await setup()
-    fake.setSnapshot(path("s1"), humanWait("goal_paused", "question"))
+    fake.setSnapshot(path("s1"), {
+      ...humanWait("goal_paused", "question"),
+      pendingQuestions: [{ method: "question", requestId: "q-1" }],
+    })
     expect(await carrier.wake("s1")).toMatchObject({ kind: "waiting" })
     expect(await store.sessionWait.read({ durable_id: "s1" })).toMatchObject({ hold_kinds: ["question"] })
   })
@@ -472,6 +478,32 @@ describe("waiting for a person (A3.2.6)", () => {
     expect(sent(fake, "close_session")).toEqual([])
     expect(await store.sessionWait.read({ durable_id: "s1" })).toMatchObject({ wait: "waiting" })
     expect(await store.woken.list()).toEqual([])
+  })
+
+  test("#given a question tool still open #when a row from another device wakes the session #then it waits for the person and no wake is sent", async () => {
+    const { fake, store, carrier, file, intakeRow } = await setup({
+      remoteWake: () => true,
+      admitIntake: async () => "admitted",
+    })
+    fake.setSnapshot(file("t"), OPEN_QUESTION)
+    await intakeRow("t", "d-remote")
+    expect(await carrier.wake("t")).toEqual({ kind: "waiting" })
+    expect(sent(fake, "wake")).toEqual([])
+    expect(await store.sessionWait.read({ durable_id: "t" })).toMatchObject({ wait: "waiting" })
+  })
+
+  // #15171: a turn that ended asking its owner a question opens no prompt; the engine starts a turn for a peer's
+  // message there, so the carrier must send the wake that runs the drain, or the row waits for a turn nothing starts.
+  test("#given a session whose last turn ended asking its owner a question #when a row from another device wakes it #then the engine's wake is sent and no person's wait is stored", async () => {
+    const { fake, store, carrier, file, intakeRow } = await setup({
+      remoteWake: () => true,
+      admitIntake: async () => "admitted",
+    })
+    fake.setSnapshot(file("t"), ASKED_AT_TURN_END)
+    await intakeRow("t", "d-remote")
+    expect(await carrier.wake("t")).toMatchObject({ kind: "open" })
+    expect(sent(fake, "wake")).toHaveLength(1)
+    expect(await store.sessionWait.read({ durable_id: "t" })).toBeNull()
   })
 })
 

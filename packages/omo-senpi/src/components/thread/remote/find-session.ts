@@ -138,25 +138,44 @@ const refusal = (
   result: { kind: "error", error: threadToolFailure(code, message, next, details) },
 })
 
-/** What the device holding a not-live row says of its session (`find_session`), or `unknown` when it cannot say. */
-export type HolderView = "running" | "on_disk" | "absent" | "unknown"
+/**
+ * What the device holding a not-live row says of its session (`find_session`): `unknown` when its engine cannot say (it
+ * predates the lookup), `silent` when it did not answer (no answer in time, or no route to the engine it named), which
+ * proves neither that the session stopped nor that it runs (#15004).
+ */
+export type HolderView = "running" | "on_disk" | "absent" | "unknown" | "silent"
 
 /**
  * The holder's own answer for a row this surface reads as not live, asked before any send path is chosen (#14184): the
  * listing and this surface's closed mark lag a reopen made elsewhere (#14179 review L4), and a wake of a session the
- * holder holds no file for waits out its deadline. An engine without the lookup, or one that does not answer, is
- * `unknown`, which the send treats as on disk: an ended row is woken when this device can, anything else is
- * `not_resumable`.
+ * holder holds no file for waits out its deadline. An engine without the lookup is `unknown`, which the send treats as
+ * on disk: an ended row is woken when this device can, anything else is `not_resumable`. A holder that does not answer
+ * (refused `route_unlisted` or timed out) is `silent`: a busy host, answered `host_unavailable` with a retry (#15004).
+ * An authoritative refusal (access ended or refused, or a refusal not known to allow another engine) is that failure.
  */
 export async function holderView(
   remote: RemoteThreadSurface,
   row: RemoteSessionRow,
 ): Promise<HolderView | ReturnType<typeof endpointOutcomeFailure>> {
   // find_session looks a session up by its durable id; a row without one cannot be looked up.
-  const thread = row.durable_id ?? ""
+  return await deviceHolderView(remote, row.device, row.durable_id ?? "", rowStatus(row) === "live")
+}
+
+/** What `device` says of the session it would hold under `thread` (a durable id), by the same lookup as `holderView`. */
+export async function deviceHolderView(
+  remote: RemoteThreadSurface,
+  device: string,
+  thread: string,
+  listedLive = false,
+): Promise<HolderView | ReturnType<typeof endpointOutcomeFailure>> {
   if (thread === "") return "unknown"
-  const { outcome } = await findSession(remote, row.device, thread, rowStatus(row) === "live")
-  if (outcome.kind !== "ok") return terminalRefusal(outcome) ? endpointOutcomeFailure(outcome, row.device) : "unknown"
+  const { outcome } = await findSession(remote, device, thread, listedLive)
+  if (outcome.kind !== "ok") {
+    // An authoritative refusal (access ended or refused, or one not known to allow another engine) is the answer; it is
+    // checked first because isNonAnswer counts every refusal but an unsupported lookup.
+    if (terminalRefusal(outcome)) return endpointOutcomeFailure(outcome, device)
+    return isNonAnswer(outcome) ? "silent" : "unknown"
+  }
   const data = replyData(outcome.response)
   const found = recordOf(data["found"])
   if (found !== undefined) return found["open"] === true ? "running" : "on_disk"
