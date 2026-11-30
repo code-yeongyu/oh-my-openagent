@@ -36,49 +36,46 @@ async function connectedPair(name: string) {
   return { a, b, clock, lines, streams }
 }
 
-test(
-  "#given two signed-in members on the event stream #when each writes a memory #then the other applies it within 5 s of virtual time, woken by the event and never by the poll",
-  async () => {
-    const { a, b, clock, lines, streams } = await connectedPair("acct-dod-both-ways")
-    expect([await a.sync.status(), await b.sync.status()]).toEqual([{ kind: "never_synced" }, { kind: "never_synced" }])
+test("#given two signed-in members on the event stream #when each writes a memory #then the other applies it within 5 s of virtual time, woken by the event and never by the poll", async () => {
+  const { a, b, clock, lines, streams } = await connectedPair("acct-dod-both-ways")
+  expect([await a.sync.status(), await b.sync.status()]).toEqual([{ kind: "never_synced" }, { kind: "never_synced" }])
 
-    const started = [a.sync.engine.nextCycle(), b.sync.engine.nextCycle()]
-    a.sync.engine.start()
-    b.sync.engine.start()
-    await awaitWithinTestBudget(Promise.all(started), "both start cycles")
-    await awaitWithinTestBudget(Promise.all(streams), "both event streams connected")
-    expect((await a.sync.status()).kind).toBe("synced")
-    expect((await b.sync.status()).kind).toBe("synced")
-    const startedAt = clock.now()
+  const started = [a.sync.engine.nextCycle(), b.sync.engine.nextCycle()]
+  a.sync.engine.start()
+  b.sync.engine.start()
+  await awaitWithinTestBudget(Promise.all(started), "both start cycles")
+  await awaitWithinTestBudget(Promise.all(streams), "both event streams connected")
+  expect((await a.sync.status()).kind).toBe("synced")
+  expect((await b.sync.status()).kind).toBe("synced")
+  const startedAt = clock.now()
 
-    const deliver = async (from: typeof a, to: typeof b, text: string): Promise<void> => {
-      const cyclesBefore = to.sync.engine.cyclesRun
-      const sent = from.sync.engine.nextCycle()
-      const received = to.sync.engine.nextCycle()
-      await writeFile(join(from.repo, "note.md"), text)
-      from.sync.notifyLocalCommit()
-      clock.advance(LOCAL_DEBOUNCE_MS)
-      await awaitWithinTestBudget(sent, "the sender's push after its debounce")
-      await awaitWithinTestBudget(received, "the receiver's event-woken cycle")
-      expect(await readFile(join(to.repo, "note.md"), "utf8")).toBe(text)
-      expect(to.sync.engine.cyclesRun).toBe(cyclesBefore + 1)
-    }
+  const deliver = async (from: typeof a, to: typeof b, text: string): Promise<void> => {
+    const cyclesBefore = to.sync.engine.cyclesRun
+    const sent = from.sync.engine.nextCycle()
+    const received = to.sync.engine.nextCycle()
+    await writeFile(join(from.repo, "note.md"), text)
+    from.sync.notifyLocalCommit()
+    clock.advance(LOCAL_DEBOUNCE_MS)
+    await awaitWithinTestBudget(sent, "the sender's push after its debounce")
+    await awaitWithinTestBudget(received, "the receiver's event-woken cycle")
+    expect(await readFile(join(to.repo, "note.md"), "utf8")).toBe(text)
+    expect(to.sync.engine.cyclesRun).toBe(cyclesBefore + 1)
+  }
 
-    const head = "---\ndescription: synced\n---\n"
-    await deliver(a, b, `${head}written on the owner\n`)
-    await deliver(b, a, `${head}written on the owner\nanswered on the second device\n`)
+  const head = "---\ndescription: synced\n---\n"
+  await deliver(a, b, `${head}written on the owner\n`)
+  await deliver(b, a, `${head}written on the owner\nanswered on the second device\n`)
 
-    const elapsed = clock.now() - startedAt
-    expect(elapsed).toBeLessThanOrEqual(DELIVERY_BUDGET_MS)
-    expect(elapsed).toBeLessThan(POLL_MS)
-    for (const label of ["a", "b"])
-      expect((lines.get(label) ?? []).filter((line) => line.startsWith("sync event stream"))).toEqual([
-        "sync event stream connected",
-      ])
-    expect((await a.sync.status()).kind).toBe("synced")
-    expect((await b.sync.status()).kind).toBe("synced")
-  },
-)
+  const elapsed = clock.now() - startedAt
+  expect(elapsed).toBeLessThanOrEqual(DELIVERY_BUDGET_MS)
+  expect(elapsed).toBeLessThan(POLL_MS)
+  for (const label of ["a", "b"])
+    expect((lines.get(label) ?? []).filter((line) => line.startsWith("sync event stream"))).toEqual([
+      "sync event stream connected",
+    ])
+  expect((await a.sync.status()).kind).toBe("synced")
+  expect((await b.sync.status()).kind).toBe("synced")
+})
 
 test("#given an entry the receiver refuses #when it pulls #then its engine reports paused at that entry", async () => {
   const [a, b, server] = await twoMembers("acct-dod-paused", cleanup)
