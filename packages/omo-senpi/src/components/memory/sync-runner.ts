@@ -18,7 +18,7 @@ import type {
 } from "@oh-my-opencode/memory-core/sync-engine"
 
 import type { ComponentLogger } from "../../extension/types"
-import { isSyncConfigError, SYNC_CONFIG_INVALID } from "./sync-config-error"
+import { isSyncConfigError, SYNC_CONFIG_INVALID, type SyncConfigVariable } from "./sync-config-error"
 import { isSyncSessionDeferred } from "./sync-session-deferred"
 import { raceDeadline } from "./sync-deadline"
 import {
@@ -36,6 +36,9 @@ export const SYNC_IDLE_NO_DEVICE_SESSION = "sync idle: no device session"
 export const SYNC_CLOSE_WAIT_EXCEEDED = "sync-close-wait-exceeded"
 const CLOSE_WAIT_MS = 10_000
 
+/** The warning a release logs when its engine did not upload this session's changes within the shutdown bound (#15646). */
+export const SYNC_SHUTDOWN_FLUSH_EXCEEDED = "sync-shutdown-flush-exceeded"
+
 /** The status of a repo whose sync engine could not be loaded (the packaged sidecar is missing or broken). */
 export const SYNC_UNAVAILABLE = "sync-unavailable"
 
@@ -49,7 +52,7 @@ export { SYNC_CONFIG_INVALID } from "./sync-config-error"
 /** The status of a repo whose sync is off because a configuration value the user set is invalid. */
 export interface SyncConfigInvalidStatus {
   readonly kind: typeof SYNC_CONFIG_INVALID
-  readonly variable: string
+  readonly variable: SyncConfigVariable
   readonly reason: string
 }
 
@@ -181,7 +184,13 @@ export interface SyncRunner {
     settings: { readonly enabled: boolean },
     space?: SyncSpaceInputs,
   ): Promise<void>
-  release(repo: string): Promise<void>
+  /**
+   * Drops one session's hold on the repo; the last one closes its engine after uploading any local commit it has not
+   * pushed yet (#15646). With `flushWithinMs` the release returns by then at the latest: an engine still uploading is
+   * logged as SYNC_SHUTDOWN_FLUSH_EXCEEDED and keeps going while the process lives; what it does not finish uploads on
+   * the next start.
+   */
+  release(repo: string, options?: { readonly flushWithinMs?: number }): Promise<void>
   /**
    * Closes the engine of every repo whose device was turned off (#14093), reports each as a status change, and keeps
    * the repo held but idle, so its sessions release normally; sync starts again on the first bind after it is turned
@@ -236,7 +245,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
   // Memory sync was turned off on this device under a running engine (the desktop's Turn off, or `omo sync
   // disable` in any OmO process here): the engine stops like one whose sign-in ended. Answers whether it stopped
   // one; never rejects.
-  const idleIfTurnedOff = async (repo: string): Promise<boolean> => {
+  const checkTurnedOff = async (repo: string): Promise<boolean> => {
     const held = repos.get(repo)
     if (held === undefined) return false
     try {
@@ -254,6 +263,24 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
       return false
     }
   }
+  // One check per repo at a time: one failed cycle can report a status change and a refusal together (#14150).
+  const turningOff = new Map<string, Promise<boolean>>()
+  const idleIfTurnedOff = (repo: string): Promise<boolean> => {
+    const pending = turningOff.get(repo)
+    if (pending !== undefined) return pending
+    const check = checkTurnedOff(repo).finally(() => turningOff.delete(repo))
+    turningOff.set(repo, check)
+    return check
+  }
+  // Reports the repo's status after a turned-off check; `onlyIfStopped` reports nothing when the engine kept running.
+  const recheckThenReport = (identity: string, repo: string, onlyIfStopped: boolean): void =>
+    void idleIfTurnedOff(repo)
+      .then((stopped) => {
+        if (stopped || !onlyIfStopped) options.onStatusChange?.(repo)
+      })
+      .catch((error: unknown) =>
+        logger.warn("memory sync: the status listener failed", { identity, error: String(error) }),
+      )
 
   const start = async (
     identity: string,
@@ -322,20 +349,16 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
       session,
       // A failed cycle comes at warn so it shows where the person and a harness look; routine lines stay at info.
       log: (line, level) => (level === "warn" ? logger.warn(line, { identity }) : logger.info(line, { identity })),
-      // After this device is turned off by another OmO process, the first thing its running engine reports is a
-      // status change (the service starts refusing it): go idle first, so readers see a device that does not sync
-      // instead of a failure.
+      // After this device is turned off by another OmO process, the service refuses its running engine: on that
+      // refusal (a repeat of a refusal already shown is no status change, #14150) and on any status change, check
+      // the switch and go idle first, so readers see a device that does not sync instead of a failure.
       ...(session.turnedOff === undefined
         ? options.onStatusChange === undefined
           ? {}
           : { onStatusChange: () => options.onStatusChange?.(paths.repo) }
         : {
-            onStatusChange: () =>
-              void idleIfTurnedOff(paths.repo)
-                .then(() => options.onStatusChange?.(paths.repo))
-                .catch((error: unknown) =>
-                  logger.warn("memory sync: the status listener failed", { identity, error: String(error) }),
-                ),
+            onStatusChange: () => recheckThenReport(identity, paths.repo, false),
+            onServiceRefused: () => recheckThenReport(identity, paths.repo, true),
           }),
     })
     if (device === null) {
@@ -414,7 +437,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
       repos.set(paths.repo, launched)
       await launched.ready
     },
-    async release(repo) {
+    async release(repo, releaseOptions) {
       const held = repos.get(repo)
       if (held === undefined) return
       held.users -= 1
@@ -424,15 +447,20 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
         const running = await held.ready
         if (running === null || !("device" in running)) return
         running.unwatch()
-        await running.device.close()
+        await running.device.close({ flushLocal: true })
       })()
       const settled = done.catch(() => undefined)
       closing.set(repo, settled)
-      try {
-        await done
-      } finally {
+      void settled.then(() => {
         if (closing.get(repo) === settled) closing.delete(repo)
-      }
+      })
+      const withinMs = releaseOptions?.flushWithinMs
+      if (withinMs === undefined) return done
+      if ((await raceDeadline(done, withinMs, timers)) === "timeout")
+        logger.warn(
+          "memory sync: this session's memory changes were not uploaded before it ended; they upload while OmO keeps running, or the next time it starts on this device",
+          { identity: held.identity, code: SYNC_SHUTDOWN_FLUSH_EXCEEDED },
+        )
     },
     async idleTurnedOff() {
       await Promise.all(

@@ -27,7 +27,7 @@ test("#given a service that gates reads on the device switch #when the enrolled 
   expect(r.exit).toBe(0)
   expect(r.out).toContain("Your memory is recovered on this device and memory sync is on.")
   expect(service.state).toEqual({ account: true, device: true })
-  expect(await isDeviceSyncOff(pinDir, account)).toBe(false)
+  expect(await isDeviceSyncOff(pinDir, account, "svc-fresh")).toBe(false)
   expect(service.pull()).toBe(200)
 })
 

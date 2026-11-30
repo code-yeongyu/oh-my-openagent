@@ -24,8 +24,9 @@ export async function remoteReady(remote: RemoteThreadSurface): Promise<Failure 
       "host_unavailable",
       "This device's device service is not reachable.",
       "Install or start the device service, then retry.",
-      // No device service at all is "not set up" (no state); a service that answers with a failure is an outage.
-      status.details?.["reason"] === "service_not_installed"
+      // No device service at all (none, or a setup that failed) is "not set up" (no state); a service that answers with a
+      // failure is an outage.
+      status.details?.["reason"] === "service_not_installed" || status.details?.["reason"] === "service_setup_failed"
         ? { reason: status.message }
         : { reason: status.message, state: "unreachable" },
     )
