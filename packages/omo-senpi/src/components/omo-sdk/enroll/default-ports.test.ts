@@ -72,6 +72,17 @@ describe("defaultEnrollPorts spendGrant", () => {
       blockedReason: () => undefined,
       signal: new AbortController().signal,
       close: () => undefined,
+      // A1b's account accessors: spending a grant reads none of them, so each throws if it is ever reached.
+      store: () => {
+        throw new Error("the grant spend read the credential store")
+      },
+      session: () => {
+        throw new Error("the grant spend opened the CLI session")
+      },
+      account: () => {
+        throw new Error("the grant spend opened the account session")
+      },
+      cliAccount: false,
       signedIn: async (read) => ({
         kind: "ok",
         value: await read({

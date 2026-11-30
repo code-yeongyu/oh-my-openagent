@@ -9,10 +9,14 @@ import { ADAPTER_RULES } from "./remote-import-guard-rules"
 // pinned by full sha and committed as data (remote-import-guard-account-moves.json; a later commit records a file that
 // joined the layer after the first move, the LEAD's ruling on #14998 r3). The gate fails when a commit is absent, git
 // disagrees with its pairs, or a commit does not descend from the one recorded before it.
-// A base row naming a layer a moved file left admits the layer it moved to ONLY while every new file of that layer is one
-// of those moves, equal to its source with module specifiers blanked, each changed specifier naming the same module
-// (remote-import-guard-move-identity.ts), at its move commit or between the merge base and HEAD (movedIdentity). Any other new file fails, except a test or a non-code file that no non-test
-// source file imports by any edge form: one no adapter can reach.
+// A base row naming a layer a moved file left admits the layer it moved to ONLY while every new file of that layer that a
+// move could have produced is one of those moves, equal to its source with module specifiers blanked, each changed
+// specifier naming the same module (remote-import-guard-move-identity.ts), at its move commit or between the merge base
+// and HEAD (movedIdentity). A file present at the ledger's last move must be a recorded move. A file the layer gains after
+// the last move is a later commit's addition (A1b's account calls) unless git reports it as a rename from a layer a move
+// left: that is a move the ledger does not record, and it fails until the ledger records it (review of 7ec85ea539, H4).
+// Any other new file fails, except a test or a non-code file that no non-test source file imports by any edge form: one
+// no adapter can reach.
 
 export type MoveCommit = { readonly commit: string; readonly pairs: Readonly<Record<string, string>> }
 /** The recorded moves, oldest first. */
@@ -146,10 +150,23 @@ export function movedFileReport(set: MoveSet, trees: Trees): MovedFileReport {
   const problems: string[] = []
   const hops: string[] = []
   const exempt: string[] = []
+  // A file the layer gains after the last recorded move is an ordinary later commit's (A1b's account calls), as a later
+  // edit of a moved file is, unless git reports it as renamed from a layer a move left since that move.
+  const lastMove = set.moves.at(-1)?.commit
+  const leftLayers = Object.keys(movedLayerRenames(set))
   for (const layer of new Set(Object.values(movedLayerRenames(set)))) {
+    const atLastMove = new Set(lastMove === undefined ? [] : trees.list(lastMove, layer))
     for (const file of trees.list("HEAD", layer)) {
       if (trees.read(trees.base, file) !== undefined) continue
       const moved = origin.get(file)
+      if (moved === undefined && lastMove !== undefined && !atLastMove.has(file)) {
+        const source = trees.renameSources(lastMove, "HEAD").get(file)
+        if (source !== undefined && leftLayers.some((left) => source.startsWith(left)))
+          problems.push(
+            `${file} is renamed from ${source} after the last recorded move ${lastMove.slice(0, 10)}, and the move ledger does not record it`,
+          )
+        continue
+      }
       if (moved === undefined) {
         const reachable = (CODE.test(file) && !ADAPTER_RULES.testFile(file)) || trees.isImported(file)
         if (reachable) problems.push(`${file} is new in ${layer} and is not one of the files moved by ${movedBy(set)}`)

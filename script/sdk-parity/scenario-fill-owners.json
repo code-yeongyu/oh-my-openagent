@@ -5,6 +5,7 @@
     "config.check": "config file-system port",
     "config.explain": "config file-system port",
     "config.modelSwaps": "config file-system port",
+    "devices.rename": "A1c",
     "devices.resolve": "T1a",
     "devices.enroll": "A1c",
     "sync.disable": "A2b",

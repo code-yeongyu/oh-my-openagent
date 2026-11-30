@@ -56,7 +56,9 @@ const SignedIn = Type.Object(
     api: Text,
     device: Device,
     replaced_device: Type.Optional(Text),
-    device_service: Type.Enum(["on", "kept_off", "not_on", "background"]),
+    device_service: Type.Enum(["on", "kept_off", "not_on", "background", "not_run"]),
+    // A custody record could not be written (security design 8.2), as on account.signOut, forget and store.
+    audit_unavailable: Type.Optional(Type.Literal(true)),
   },
   closed,
 )

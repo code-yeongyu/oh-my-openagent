@@ -26,8 +26,14 @@ export const AccountStoreEnable = None
 export const AccountStoreDisable = Type.Object({ discard: Type.Optional(Type.Boolean()) })
 
 export const DevicesList = None
-/** The name's bound is the one the sign-in applies (#14523, slice A1c); today the service decides. */
-export const DevicesRename = Type.Object({ id: Id, name: Id })
+/**
+ * The name's bound is the one `omo account sign-in` applies to a device name, 1 to 128 characters with something besides
+ * whitespace (#14523, slice A1c); the member sends it trimmed, as the sign-in does.
+ */
+export const DevicesRename = Type.Object({
+  id: Id,
+  name: Type.String({ minLength: 1, maxLength: 128, pattern: "\\S" }),
+})
 /** The target is a live object (a unibox box, a Doriterm machine, `sshTarget(...)`): any value, kept by identity. */
 export const DevicesEnroll = Type.Object({
   target: Type.Unsafe<EnrollTarget>({

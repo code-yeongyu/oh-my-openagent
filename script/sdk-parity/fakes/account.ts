@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto"
 import { ApiRefusal, type Credentials, RequestFailure } from "@oh-my-opencode/account-core"
 
-import type { AccessPorts } from "../../../packages/omo-senpi/src/components/omo-sdk/access"
+import type { AccountAccessPorts } from "../../../packages/omo-senpi/src/components/omo-sdk/access"
 import type { Recorder } from "./recorder"
 
 // The account ports (credentialStore, session) over one recorder. The session port is the account service's HTTP
@@ -12,6 +12,8 @@ import type { Recorder } from "./recorder"
 // A stated stimulus becomes the service's own answer: a device list, `{ error: { status, code } }` an ApiRefusal,
 // `{ error: "request_failed" }` a RequestFailure. With no stated list the account holds the scenario table's roster
 // (laptop, desktop, mini), and a revoke the fake answered leaves it, so a read-back sees the device gone.
+// `"pending"` is no answer until the request's signal aborts, and a request whose signal has already aborted is never
+// sent.
 
 const SIGNED_IN_DEVICE = { id: "dev-1", name: "laptop" } as const
 // A device token names its issuer, account and device, and the device holds a real Ed25519 key, so a mint signs.
@@ -51,6 +53,12 @@ function thrown(result: unknown): Error | undefined {
   return new Error(`fake session: unreadable stimulus ${JSON.stringify(result)}`)
 }
 
+function pending(signal: AbortSignal | null | undefined, op: string): Promise<never> {
+  if (signal === undefined || signal === null)
+    return Promise.reject(new Error(`fake session: a pending ${op} needs the request's signal to end it`))
+  return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }))
+}
+
 const listed = (devices: readonly object[]) => ({
   devices: devices.map((device) => ({ current: false, revokedAt: null, ...device })),
 })
@@ -81,7 +89,10 @@ function operation(path: string, init: RequestInit): { op: string; args: Record<
   throw new Error(`fake session: ${method} ${path} is not an account operation this fake knows`)
 }
 
-export function accountPorts(recorder: Recorder, options: { readonly desktopLaunch?: boolean } = {}): AccessPorts {
+export function accountPorts(
+  recorder: Recorder,
+  options: { readonly desktopLaunch?: boolean } = {},
+): AccountAccessPorts {
   const revoked = new Set<unknown>()
   return {
     desktopLaunch: () => options.desktopLaunch === true,
@@ -97,7 +108,9 @@ export function accountPorts(recorder: Recorder, options: { readonly desktopLaun
       accessToken: async () => ACCESS_TOKEN,
       request: async (path, init) => {
         const { op, args } = operation(path, init)
+        init.signal?.throwIfAborted()
         const { result } = recorder.record("session", op, args)
+        if (result === "pending") return await pending(init.signal, op)
         const failure = thrown(result)
         if (failure !== undefined) throw failure
         if (op === "devices.list")
