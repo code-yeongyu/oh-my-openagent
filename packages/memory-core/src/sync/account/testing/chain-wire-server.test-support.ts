@@ -159,8 +159,10 @@ export function startChainWireServer(
         capabilities: req.headers.get("omo-sync-capabilities"),
         version: req.headers.get("omo-contract-version"),
       })
-      // The service's client floor for a phrase account (#13691), on every request: a client that drops the
-      // contract headers fails every test that drives it through this server.
+      // The service's client floor for a phrase account (#13691), on every `/v1/sync/` request (FLOORED_ROUTE_PREFIX,
+      // as the service floors it): a sync client that drops the contract headers fails every test that drives it
+      // through this server. `/v1/me`, `/v1/me/events` and `/v1/devices` are not floored here; the request-log and
+      // omo-native assertions cover their headers (#13710).
       if (missesSyncContract(path, req.headers)) return refusal(426, "client_update_required")
       const token = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "")
       const device = devices.get(token) ?? ""
