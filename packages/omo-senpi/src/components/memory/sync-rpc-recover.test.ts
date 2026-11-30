@@ -92,9 +92,10 @@ for (const [reason, answer] of refusalCases) {
   })
 }
 
-test("#given a valid phrase this account never enrolled #when the real words window path answers #then RPC recover refuses history-incomplete", async () => {
+test("#given a valid phrase this account never enrolled, typed at every re-ask #when the real words window path answers #then RPC recover refuses history-incomplete", async () => {
   const world = await enrolledWorld()
-  const rpc = await recoverHarness({ world, main: (device) => fakeMain(device, [phraseWords(99).join(" ")]) })
+  const wrong = phraseWords(99).join(" ")
+  const rpc = await recoverHarness({ world, main: (device) => fakeMain(device, [wrong, wrong, wrong]) })
   expect(await rpc.call("recover", { method: "phrase" })).toEqual({
     kind: "recover_refused",
     code: "history-incomplete",
@@ -185,8 +186,7 @@ test("#given desktop main begins for real and replies to finish with the canary 
       return async (op, data) => (op === "recoverFinish" ? planted : real(op, data))
     },
   })
-  const answer = Object(await rpc.call("recover", { method: "phrase" }))
-  expect(answer.kind).toBe("recover_refused")
+  expect(await rpc.call("recover", { method: "phrase" })).toEqual({ kind: "recover_refused", code: "key-mismatch" })
   expect(plantedHits([...rpc.engineSinks(), ...consoleLines, ...outbound])).toEqual([])
 })
 
