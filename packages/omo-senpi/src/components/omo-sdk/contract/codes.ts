@@ -109,7 +109,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Call devices.list; retry once the device is online.",
   },
   device_service_unavailable: {
-    namespaces: ["deviceService", "devices"],
+    namespaces: ["deviceService", "devices", "threads"],
     next_action: "Call deviceService.status, then retry.",
   },
   foreign_live_owner: {
@@ -298,7 +298,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "The target is signed in to another account; sign it out there, then call devices.enroll again.",
   },
   signed_out: {
-    namespaces: ["account", "deviceService", "devices", "sync"],
+    namespaces: ["account", "deviceService", "devices", "sync", "threads"],
     next_action: "Sign in (omo login), then retry.",
   },
   target_auth_failed: {
@@ -401,6 +401,34 @@ export const OMO_CODE_REGISTRY = {
   target_omo_outdated: {
     namespaces: ["devices"],
     next_action: "The target's omo takes no device invite; update omo there, or call devices.enroll with via code.",
+  },
+  grant_unknown: {
+    namespaces: ["devices"],
+    next_action:
+      "The account has no such enrollment grant; the person mints one on the account page, then call devices.enroll with it.",
+  },
+  grant_revoked: {
+    namespaces: ["devices"],
+    next_action: "The person revoked this enrollment grant; they mint a new one, then call devices.enroll with it.",
+  },
+  grant_expired: {
+    namespaces: ["devices"],
+    next_action: "This enrollment grant expired; the person mints a new one, then call devices.enroll with it.",
+  },
+  grant_exhausted: {
+    namespaces: ["devices"],
+    next_action:
+      "This enrollment grant enrolled all its devices (details.used of details.limit); the person mints a new one, then call devices.enroll with it.",
+  },
+  grant_name_prefix: {
+    namespaces: ["devices"],
+    next_action:
+      "Call devices.enroll again with a deviceName that starts with details.namePrefix, or with none (the prefix is then applied).",
+  },
+  grant_provider: {
+    namespaces: ["devices"],
+    next_action:
+      "This enrollment grant is for another box provider; call devices.enroll with the provider it names, or the person mints one for this provider.",
   },
 } as const satisfies Readonly<Record<string, CodeEntry>>
 

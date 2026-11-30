@@ -7,7 +7,7 @@ import { threadRow } from "../tools/thread-row"
 import { listedStates } from "../tools/thread-state"
 import { hostCountsFor } from "./listing-liveness"
 import { type AliasRegistry, type RemoteDevice, type RemoteSessionRow, type RemoteThreadSurface } from "./ports"
-import { remoteNotSetUp } from "./address-book"
+import { relayNotSetUp } from "./address-book"
 import { readAccount } from "../address/account"
 import type { WorktreeRequest } from "../worktree/thread-worktree"
 import { placeFolder } from "./create-folder"
@@ -228,7 +228,7 @@ export async function listAcross(
   const status = remoteReady(remote)
   const ready = await status
   if ("kind" in ready) {
-    const notSetUp = ready.error.code === "host_unavailable" && remoteNotSetUp(ready.error.details?.["state"])
+    const notSetUp = relayNotSetUp(ready.error)
     const listed = !allScope && notSetUp ? local : { ...local, remote_unavailable: ready.error.code }
     // The registry is asked only while the account's other devices can be reached (#12833): not while the device service is
     // not connected, nor on a plan without a relay (plan_required). A row's missing alias is then unknown, never "holds none" (#13923).
