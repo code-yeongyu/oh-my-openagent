@@ -19,6 +19,7 @@ import { createInMemoryDeviceKeyring } from "../../../packages/memory-core/src/s
 import type { LiveDevice } from "../../../packages/omo-opencode/src/cli/service-auth/devices"
 import { SignInError } from "../../../packages/omo-opencode/src/cli/service-auth/protocol"
 import { memoryRepoAt, type OwnershipPort, type SyncCorePorts } from "../../../packages/omo-native/sdk-sync-core"
+import type { RecoveryResult } from "../../../packages/omo-native/sdk-sync-recover"
 import type { Admitted, Refused } from "../../../packages/omo-senpi/src/components/omo-sdk/terminal-check/check"
 import type { Recorder } from "./recorder"
 
@@ -178,6 +179,12 @@ export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
       return reason === undefined
         ? ADMITTED
         : { admitted: false, code: "terminal_not_admitted", step: reason === "agent_marker" ? 2 : 1, reason }
+    },
+    // The recovery engine is memory-core's (#14464, with its own world tests): a scenario states its outcome through the
+    // result of session/sync.recover; the default is a full recovery with sync on.
+    recovery: async () => {
+      const { result } = recorder.record("session", "sync.recover")
+      return { outcome: (result ?? { ok: true, state: "recovered", sync: "on" }) as RecoveryResult["outcome"] }
     },
   }
 }

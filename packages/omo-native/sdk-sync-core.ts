@@ -22,6 +22,8 @@ import { type SyncContext, signedInSyncContext } from "./sync-context"
 import { classifyTerminal, type Refused } from "../omo-senpi/src/components/omo-sdk/terminal-check/check"
 import { TERMINAL_HOSTS } from "../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
 import { realTerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/os/index"
+import { deviceRecovery, type RecoveryPort, type RecoveryResult } from "./sdk-sync-recover"
+import { runItInAnAdmittedTerminal } from "./admitted-terminals"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
 
 // The sync namespace of the omo SDK root (first-party design 6.6, slice A2b): one body per call, which `omo sync`
@@ -49,8 +51,12 @@ export interface SyncCorePorts {
   readonly ownership: OwnershipPort
   /** The root's working directory, against which a relative repo resolves. */
   readonly cwd: string
-  /** The terminal check of security design 5.2, steps 1 to 3, for this process (terminal-check/check.ts). */
+  /**
+   * The terminal check of security design 5.2, steps 1 to 3, for this process (terminal-check/check.ts). The CLI's port
+   * applies the rollout hold of section 10 (terminal-hold.ts) on top; an SDK root's port is the check alone.
+   */
   readonly terminal: () => Promise<TerminalAdmission>
+  readonly recovery: RecoveryPort
 }
 
 export const memoryRepoAt = async (memoryRoot: string, path: string): Promise<string | null> => {
@@ -286,6 +292,97 @@ async function answered<T>(signal: AbortSignal | undefined, run: () => Promise<A
   ])
 }
 
+// The 'phrase' line (security design 4.2): a person, only where the 5.2 check admits the terminal; otherwise refused before
+// anything secret exists. A check that throws admits nothing and answers without the exception's text.
+export type TerminalAdmission = { readonly admitted: true } | Refused
+
+async function admitted(ports: SyncCorePorts): Promise<OmoFailure | null> {
+  let terminal: TerminalAdmission
+  try {
+    terminal = await ports.terminal()
+  } catch (error) {
+    return failure(error, undefined)
+  }
+  if (terminal.admitted) return null
+  return fail("sender_not_allowed", "This needs you at a terminal this device admits.", {
+    reason: terminal.reason,
+    step: terminal.step,
+    ...(terminal.holder_class === undefined ? {} : { holder_class: terminal.holder_class }),
+  })
+}
+
+// A refusal with this call's own next step for the person, where the registry's text would be generic.
+const refuse = (
+  code: keyof typeof OMO_CODE_REGISTRY,
+  message: string,
+  next_action: string,
+  details?: Readonly<Record<string, unknown>>,
+): OmoFailure => ({
+  kind: "error",
+  error: { code, message, next_action, ...(details === undefined ? {} : { details }) },
+})
+
+export type SyncOffReason = "signed_out" | "network" | "server_refused" | "read_failed"
+
+// Why a recovered device's sync switches failed, as a closed class: an error's own text can carry the server's, and a
+// custody answer never depends on how an error class writes its message.
+const syncOffReason = (error: unknown): SyncOffReason => {
+  if (error instanceof SignInError) return "signed_out"
+  if (error instanceof RequestFailure) return "network"
+  if (error instanceof AccountHttpError) return error.status >= 500 ? "network" : "server_refused"
+  if (error instanceof ApiRefusal) return "server_refused"
+  return "read_failed"
+}
+
+function recovered({ outcome, switchError, heldWrites }: RecoveryResult): Answer<{
+  readonly recovered: true
+  readonly sync: "on" | "off"
+  readonly writable: boolean
+  readonly sync_reason?: SyncOffReason
+}> {
+  if (outcome.ok) {
+    // #15423: a read-only join keeps its write hold, so sync stays off until a re-run finishes the rotation.
+    if (outcome.state === "joined-read-only") return ok({ recovered: true, sync: "off", writable: false })
+    if (outcome.sync === "on") return ok({ recovered: true, sync: "on", writable: true })
+    return ok({ recovered: true, sync: "off", writable: true, sync_reason: syncOffReason(switchError) })
+  }
+  // Every refusal names the engine's own reason (a closed union) in details.recovery, so a renderer keeps #15424's one
+  // cause-and-next-step line per reason; a write hold on record is flagged, never described from its contents.
+  const engine = { recovery: outcome.reason, ...(heldWrites === true ? { held_writes: true } : {}) }
+  switch (outcome.reason) {
+    case "cancelled":
+      return refuse(
+        "cancelled",
+        "Recovery was cancelled. Nothing changed.",
+        "Call sync.recover again when you are ready.",
+        engine,
+      )
+    case "no-recovery-key":
+      return refuse(
+        "not_found",
+        "This account has no recovery phrase.",
+        "Recover with your passkey in the OmO desktop app, or approve this device from one that already syncs (sync.enable here, sync.approve there).",
+        { reason: "no_recovery_phrase", ...engine },
+      )
+    case "already-member":
+      return refuse(
+        "conflict",
+        "This device is already part of your memory sync; recovering does not apply.",
+        "Call sync.enable instead of recovering.",
+        { reason: "already_member", ...engine },
+      )
+    case "history-incomplete":
+      return refuse(
+        "conflict",
+        "That recovery phrase matches none this account enrolled. Nothing was stored.",
+        "Check that it is this account's phrase and call sync.recover again, or approve this device from one that already syncs.",
+        { reason: "history_incomplete", ...engine },
+      )
+    default:
+      return fail("service_refused", "Recovery did not complete. Nothing secret was stored.", engine)
+  }
+}
+
 const notAMemoryRepository = (): OmoFailure =>
   fail("not_found", "That path is not one of this device's memory repositories. Nothing was recorded.")
 
@@ -316,8 +413,7 @@ async function target(
 // (Windows; macOS until its identity reader lands) that use is unavailable there, not that they did something wrong.
 // A holder the list does not admit (an unlisted emulator, a multiplexer, a remote login) learns which terminals do (the
 // security owner's ruling on #15644): the admitted emulators of each platform, or the desktop app.
-const ADMITTED_TERMINALS =
-  "Run omo sync ownership use yourself in Alacritty, kitty, GNOME Terminal or xterm on this machine (on macOS: Terminal or Ghostty), not over ssh or inside tmux or screen, or use the desktop app."
+const ADMITTED_TERMINALS = runItInAnAdmittedTerminal("omo sync ownership use")
 
 function terminalRefused(terminal: Refused): OmoFailure {
   const unsupported = terminal.reason === "platform_unsupported"
@@ -395,11 +491,31 @@ async function decided(
 }
 
 export type SyncCore = Required<
-  Pick<NamespaceCore<"sync">, "status" | "disable" | "ownership.list" | "ownership.setAside" | "ownership.use">
+  Pick<
+    NamespaceCore<"sync">,
+    "status" | "disable" | "recover" | "ownership.list" | "ownership.setAside" | "ownership.use"
+  >
 >
 
 export function createSyncCore(ports: SyncCorePorts): SyncCore {
   return {
+    // Security design 5.1 and 5.2: the terminal check runs before the signed-in context, confirm or the phrase terminal;
+    // the phrase is typed at that terminal (the recovery port's), never passed in or answered.
+    recover: async ({ confirm }, options) => {
+      const refused = await admitted(ports)
+      if (refused !== null) return refused
+      const signal = waitSignal(options)
+      const context = await answered(signal, async () => ok(await ports.context()))
+      if (context.kind === "error") return context
+      const account = (await context.value.accountEmail?.().catch(() => undefined)) ?? context.value.account
+      if (!(await confirm({ account }))) return fail("cancelled", "Recovery was cancelled. Nothing changed.")
+      if (signal?.aborted === true) return stopped(signal)
+      try {
+        return recovered(await ports.recovery(context.value))
+      } catch (error) {
+        return failure(error, undefined)
+      }
+    },
     status: (_input, options) => {
       const signal = waitSignal(options)
       return answered(signal, async () => ok(await collectSyncStatus(await ports.context(), ports.engineStatus)))
@@ -461,6 +577,5 @@ export const deviceSyncCore = (root: CoreContext): SyncCore =>
     ownership: deviceOwnership(resolveMemoryRoot({ ...root.env }, root.cwd)),
     cwd: root.cwd,
     terminal: async () => classifyTerminal(await realTerminalPorts(root.env), TERMINAL_HOSTS),
-  }) // What a terminal port answers: the 5.2 check's admission or refusal. The CLI's port may also admit a held terminal
-// (terminal-hold.ts); nothing here reads where an admitted terminal leads.
-export type TerminalAdmission = { readonly admitted: true } | Refused
+    recovery: deviceRecovery(),
+  })

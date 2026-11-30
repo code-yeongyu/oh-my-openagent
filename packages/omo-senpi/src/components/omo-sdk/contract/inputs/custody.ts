@@ -58,7 +58,10 @@ export const SyncEnable = Type.Object({
   signal: Signal,
 })
 export const SyncRecover = Type.Object({
-  confirm: callback<() => boolean | Promise<boolean>>({ args: [], answer: Type.Boolean() }),
+  confirm: callback<(question: { readonly account: string }) => boolean | Promise<boolean>>({
+    args: [Type.Object({ account: Type.String() })],
+    answer: Type.Boolean(),
+  }),
   signal: Signal,
 })
 
