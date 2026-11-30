@@ -159,6 +159,7 @@ function canaryHost(fault: boolean): ThreadHost {
     socket: `/tmp/${CANARIES.socketSecret}.sock`,
     listSessions: fault ? reject : async () => [],
     listView: fault ? reject : async () => ({ sessions: [], hosts: [], disk: [] }),
+    capabilities: fault ? reject : async () => [],
     openSession: reject,
     getMessages: reject,
     getState: reject,
@@ -788,6 +789,7 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     reason: NO_THREAD,
   },
   "threads.list": { kinds: { script: ["not_implemented", "ok"], person: ["not_implemented", "ok"] }, scanned: true },
+  "threads.harnesses": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
   "threads.locate": {
     kinds: { script: ["not_found"], person: ["not_found"], session: ["not_found"] },
     scanned: false,

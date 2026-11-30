@@ -130,6 +130,7 @@ describe("one field names a session (#14044 4a)", () => {
       thread_set_model: await run("thread_set_model", { thread, model: "openai/gpt-x" }),
       thread_set_reasoning: await run("thread_set_reasoning", { thread, level: "high" }),
       thread_archive: await run("thread_archive", { thread }),
+      harnesses: await run("harnesses", {}),
       thread_close: await run("thread_close", { thread }),
       thread_create: await run("thread_create", { name: "fresh" }),
     }

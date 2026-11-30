@@ -23,6 +23,7 @@ const NEVER_CHANGES_ANOTHER_DEVICE: ReadonlySet<string> = new Set([
   "thread_outbox",
   "thread_outbox_ack",
   "thread_answer",
+  "harnesses",
 ])
 
 const ADDRESSED: ReadonlySet<string> = new Set([
