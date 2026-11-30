@@ -7,6 +7,7 @@ import {
   type ThreadCreateInput,
   type ThreadInterruptInput,
   type ThreadRenameInput,
+  type ThreadRetractInput,
   type ThreadSetModelInput,
   type ThreadSetReasoningInput,
   type ThreadArchiveInput,
@@ -21,6 +22,7 @@ import { handOverThreadOp, setThreadMetadataOp } from "../control/ledger-ops"
 import { locateControl } from "../control/locate"
 import { answered, interruptThread, NOT_LIVE, setModelOn } from "../control/operations"
 import { setThreadReasoning, unloadThread } from "../control/located-bodies"
+import { retractThread } from "../control/retract"
 import { closeLocated, holderPort } from "../remote/lazy-ops"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
 import type { Retrying } from "../control/receipts"
@@ -62,6 +64,7 @@ function missingText(request: Readonly<Record<string, unknown>>, fields: readonl
 type ControlName =
   | "thread_create"
   | "thread_interrupt"
+  | "thread_retract"
   | "thread_close"
   | "thread_rename"
   | "thread_set_model"
@@ -71,6 +74,19 @@ type ControlName =
 
 // Each control's parameter schema: the tool's, and the SDK's unload, which no tool takes.
 const SCHEMAS = { ...threadToolParamSchemas, thread_unload: ThreadUnloadParams } as const
+
+// The controls whose rows declare the SDK's receipt_expires_at projection (rows/threads.json `projection`); retract's
+// row, built before the projection came back, declares none.
+const EXPIRY_PROJECTED: ReadonlySet<ControlName> = new Set([
+  "thread_create",
+  "thread_interrupt",
+  "thread_close",
+  "thread_rename",
+  "thread_set_model",
+  "thread_set_reasoning",
+  "thread_archive",
+  "thread_unload",
+])
 
 /**
  * The session controls of the agent tools (thread_create, thread_interrupt, thread_close, thread_rename,
@@ -96,7 +112,7 @@ export function createControls(context: ThreadCoreContext) {
       const value = parsed.value as I
       return await context.keyed(name, value, value.idempotency_key, (key, retrying) => body(value, key, retrying), {
         ...(stop === undefined ? {} : { stop }),
-        expiry: true,
+        expiry: EXPIRY_PROJECTED.has(name),
       })
     })
   }
@@ -193,6 +209,12 @@ export function createControls(context: ThreadCoreContext) {
         if (found.kind === "not_live") return NOT_LIVE
         return await interruptThread(found.control, value.turn_id)
       }),
+    // FAP thread_retract (#15871): the tool's body, so the SDK and the tool withdraw the same queued follow-up the same way.
+    // `stop` is the omo SDK root's signal and deadline: one that fires before the refusal is written answers `stopped`.
+    retract: (request: ThreadRetractInput, stop?: AbortSignal) =>
+      control("thread_retract", request, stop, async (value) =>
+        retractThread(controls, await view(), value, UNKNOWN_CALLER, principal, stop),
+      ),
     close: (request: ThreadCloseInput, stop?: AbortSignal) =>
       control("thread_close", request, stop, async (value) => {
         // mine limits a close to the caller's own threads; a script acts as itself, opened none, and has no such set.

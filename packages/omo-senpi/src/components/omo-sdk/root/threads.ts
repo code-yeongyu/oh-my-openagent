@@ -370,6 +370,9 @@ export function threadsNamespace(options: {
       controlled<result.ThreadResumeResult>(options, async (core, stop) => core.resume(input, stop)),
     "threads.interrupt": async (input, options = {}) =>
       controlled<result.ThreadInterruptResult>(options, async (core, stop) => core.interrupt(input, stop)),
+    // As for resume: a stop before the refusal was written changed nothing and answers cancelled or timeout.
+    "threads.retract": async (input, options = {}) =>
+      controlled<result.ThreadRetractResult>(options, async (core, stop) => core.retract(input, stop)),
     "threads.close": async (input = {}, options = {}) =>
       controlled<result.ThreadCloseResult>(options, async (core, stop) => core.close(input, stop)),
     "threads.unload": async (input, options = {}) =>

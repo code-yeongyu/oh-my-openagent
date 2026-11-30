@@ -24,6 +24,7 @@ const HONOURED = new Set<string>([
   "threads.follow",
   "threads.sendAndFollow",
   "threads.resume",
+  "threads.retract",
   // The thread core's controls (sdk-core/controls.ts over control/keyed-run.ts), #14951.
   "threads.interrupt",
   "threads.close",
