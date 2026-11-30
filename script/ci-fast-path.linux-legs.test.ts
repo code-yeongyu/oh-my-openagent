@@ -1,8 +1,9 @@
 /// <reference types="bun-types" />
 
-// Config contract (#15542): which ci.yml runs keep their Linux legs. A dev push and the scheduled non-linux dispatch drop
-// them (the post-merge InstaBox run covers every landed dev head); pull requests, merge groups, master pushes and release
-// dispatches keep them, so required checks and the release proof never lose a leg.
+// Config contract (#15542): which ci.yml runs keep their Linux and macOS/Windows legs. A dev push drops both (the
+// post-merge InstaBox run covers Linux for every landed dev head, the scheduled pinned dispatch covers macOS/Windows);
+// that dispatch drops only Linux. Merge groups, master pushes and release dispatches keep everything, so required checks
+// and the release proof never lose a leg.
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
@@ -17,18 +18,37 @@ const base = {
 
 describe("ci-mode linux legs", () => {
   test.each([
-    { eventName: "push", ref: "refs/heads/dev", platforms: "all", linuxLegs: false },
-    { eventName: "push", ref: "refs/heads/master", platforms: "all", linuxLegs: true },
-    { eventName: "pull_request", ref: "refs/pull/1/merge", platforms: "all", linuxLegs: true },
-    { eventName: "merge_group", ref: "refs/heads/gh-readonly-queue/dev/pr-1", platforms: "all", linuxLegs: true },
-    { eventName: "workflow_dispatch", ref: "refs/heads/release-ci/abc-1-1", platforms: "all", linuxLegs: true },
-    { eventName: "workflow_dispatch", ref: "refs/heads/dev-platforms/abc", platforms: "non-linux", linuxLegs: false },
+    { eventName: "push", ref: "refs/heads/dev", platforms: "all", linuxLegs: false, fullMatrix: false },
+    { eventName: "push", ref: "refs/heads/master", platforms: "all", linuxLegs: true, fullMatrix: true },
+    { eventName: "pull_request", ref: "refs/pull/1/merge", platforms: "all", linuxLegs: true, fullMatrix: false },
+    {
+      eventName: "merge_group",
+      ref: "refs/heads/gh-readonly-queue/dev/pr-1",
+      platforms: "all",
+      linuxLegs: true,
+      fullMatrix: true,
+    },
+    {
+      eventName: "workflow_dispatch",
+      ref: "refs/heads/release-ci/abc-1-1",
+      platforms: "all",
+      linuxLegs: true,
+      fullMatrix: true,
+    },
+    {
+      eventName: "workflow_dispatch",
+      ref: "refs/heads/dev-platforms/abc",
+      platforms: "non-linux",
+      linuxLegs: false,
+      fullMatrix: true,
+    },
   ] as const)(
-    "#given $eventName on $ref with platforms=$platforms #then linuxLegs is $linuxLegs",
-    ({ eventName, ref, platforms, linuxLegs }) => {
+    "#given $eventName on $ref with platforms=$platforms #then linuxLegs is $linuxLegs and fullMatrix is $fullMatrix",
+    ({ eventName, ref, platforms, linuxLegs, fullMatrix }) => {
       const mode = classifyCiMode({ ...base, eventName, ref, platforms })
       expect(mode.linuxLegs).toBe(linuxLegs)
       expect(mode.linuxHeavy).toBe(linuxLegs && mode.runHeavy)
+      expect(mode.fullMatrix).toBe(fullMatrix)
     },
   )
 
