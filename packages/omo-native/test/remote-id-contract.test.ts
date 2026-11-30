@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test"
-import { existsSync, watch } from "node:fs"
+import { describe, expect, spyOn, test } from "bun:test"
+import { existsSync, readdirSync, statSync } from "node:fs"
+import { Server } from "node:net"
 import { dirname } from "node:path"
 import { awaitWithinTestBudget } from "../../../test-support/test-deadline"
 import { connectDeviceService } from "../../device-service-core/src/index.ts"
@@ -76,6 +77,52 @@ async function owner(duplicate: false | "other" | "self" = false) {
   })
   owners.push(fake)
   return fake
+}
+
+type CloseSeen = { called?: number; fired?: number }
+
+// The endpoint server's close, observed without changing it (#15681): when close() was called on the server listening at
+// `socket`, when its callback fired, and `closed`, which settles once that callback has run. remote-attach removes the
+// endpoint's directory synchronously inside the callback, so after `closed` the removal has happened or never will.
+// (fs.watch on the shared OS tmpdir resolved only on an event seen after the removal, which macOS FSEvents/kqueue
+// coalescing can fold away.)
+function observeServerClose(socket: string): {
+  readonly seen: CloseSeen
+  readonly closed: Promise<void>
+  readonly restore: () => void
+} {
+  const seen: CloseSeen = {}
+  const { promise: closed, resolve } = Promise.withResolvers<void>()
+  const close = Server.prototype.close
+  const spy = spyOn(Server.prototype, "close").mockImplementation(function (
+    this: Server,
+    callback?: (error?: Error) => void,
+  ) {
+    if (this.address() !== socket) return close.call(this, callback)
+    seen.called = performance.now()
+    return close.call(this, (error?: Error) => {
+      seen.fired = performance.now()
+      try {
+        callback?.(error)
+      } finally {
+        resolve()
+      }
+    })
+  })
+  return { seen, closed, restore: () => spy.mockRestore() }
+}
+
+// What a wait-out leaves to read: whether the endpoint still exists, and what its server did since the service closed.
+function closeDiagnostics(endpoint: string, closedAt: number, close: CloseSeen): string {
+  const after = (at?: number) => (at === undefined ? "never" : `${(at - closedAt).toFixed(1)} ms after the close`)
+  let left: string
+  try {
+    const entries = readdirSync(endpoint).join(", ")
+    left = `still exists (${statSync(endpoint).isDirectory() ? "a directory" : "a file"} holding [${entries}])`
+  } catch (error) {
+    left = existsSync(endpoint) ? `still exists (${String(error)})` : "is gone"
+  }
+  return `the attach endpoint ${endpoint} ${left}; server.close called: ${after(close.called)}, its callback fired: ${after(close.fired)}`
 }
 
 describe("#13010 remote CLI session identity", () => {
@@ -170,16 +217,18 @@ describe("#13010 remote CLI session identity", () => {
         const endpoint = dirname(socket)
         expect(existsSync(endpoint)).toBe(true)
         // Closing the service ends the attach (#13414 4c-2: the client's attach owns the endpoint), and the attach's end
-        // removes the endpoint's directory: watched from its parent before the close, so the removal is not missed.
-        const removed = new Promise<void>((resolve) => {
-          const watcher = watch(dirname(endpoint), () => {
-            if (existsSync(endpoint)) return
-            watcher.close()
-            resolve()
+        // removes the endpoint's directory.
+        const close = observeServerClose(socket)
+        try {
+          const closedAt = performance.now()
+          service.close()
+          await awaitWithinTestBudget(close.closed, "the attach endpoint server's close").catch((error: unknown) => {
+            const reason = error instanceof Error ? error.message : String(error)
+            throw new Error(`${reason}: ${closeDiagnostics(endpoint, closedAt, close.seen)}`)
           })
-        })
-        service.close()
-        await awaitWithinTestBudget(removed, "the attach endpoint's removal")
+        } finally {
+          close.restore()
+        }
         expect(existsSync(endpoint)).toBe(false)
       } finally {
         service.close()

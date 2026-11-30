@@ -26,6 +26,7 @@ const HONOURED = new Set<string>([
   "threads.aliases.resolve",
   "threads.aliases.set",
   "threads.aliases.clear",
+  "devices.enroll",
   "devices.resolve",
   "deviceService.status",
   "deviceService.info",
@@ -36,6 +37,13 @@ const HONOURED = new Set<string>([
   "deviceService.wake",
   "deviceService.setWake",
   "deviceService.bootstrap",
+  "sync.status",
+  "sync.disable",
+  "sync.ownership.list",
+  "sync.ownership.setAside",
+  "sync.ownership.use",
+  "sync.recover",
+  "sync.enable",
 ])
 
 export type Cancellation = "honoured" | "gap"

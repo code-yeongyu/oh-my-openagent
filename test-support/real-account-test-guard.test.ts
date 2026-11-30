@@ -1,8 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { createConnection, createServer } from "node:net"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, sep } from "node:path"
 import { guardSecrets } from "./credential-store-test-guard"
 import { createDeviceServiceGuard } from "./device-service-test-guard"
 import { credentialStoreGuard, deviceServiceGuard, guardedStateDir } from "./real-account-test-guard.preload"
@@ -81,6 +90,67 @@ describe("device-service test guard routes", () => {
     expect(() => fetch("http://localhost/", { unix: socket })).toThrow(/real device service/)
     expect(deviceServiceGuard.takeViolations()).toHaveLength(2)
   })
+})
+
+// Platform contract (#15584): on win32 an AF_UNIX socket file exists but lstat refuses it with EACCES. The guard
+// resolves it through its directory: a fake outside the state dir is allowed, the state dir is still refused by every
+// route to it, and no other lstat failure (nor EACCES on another platform) is swallowed.
+describe("device-service test guard over a socket file lstat refuses", () => {
+  const refusal = (code: string) => (path: string) => {
+    if (path.endsWith(".sock")) throw Object.assign(new Error(`${code}: lstat '${path}'`), { code, syscall: "lstat" })
+    return lstatSync(path)
+  }
+  // An 8.3 short name is a distinct spelling of the long directory that only realpath expands.
+  const withShortName = (short: string, long: string) => {
+    const expand = (path: string) =>
+      path === short || path.startsWith(short + sep) ? long + path.slice(short.length) : path
+    return {
+      existsSync: (path: string) => existsSync(expand(path)),
+      realpathSync: (path: string) => realpathSync(expand(path)),
+    }
+  }
+  const world = () => {
+    const base = realDir()
+    const state = join(base, "device-service-state")
+    mkdirSync(state)
+    writeFileSync(join(state, "service.sock"), "")
+    const fakeDir = realDir()
+    const fake = join(fakeDir, "t-0123456789abcdef.sock")
+    writeFileSync(fake, "")
+    const linked = join(realDir(), "linked-state")
+    symlinkSync(state, linked)
+    const short = join(base, "DEVICE~1")
+    return { state, fake, linked, short }
+  }
+
+  test("#given win32 EACCES on socket files #when a fake outside the state dir and every route into the state dir are checked #then only the state dir is refused", () => {
+    const { state, fake, linked, short } = world()
+    const guard = createDeviceServiceGuard(state, {
+      platform: "win32",
+      lstatSync: refusal("EACCES"),
+      ...withShortName(short, state),
+    })
+
+    expect(() => guard.check([{ path: fake }])).not.toThrow()
+    for (const route of [join(state, "service.sock"), join(linked, "service.sock"), join(short, "service.sock")])
+      expect(() => guard.check([{ path: route }])).toThrow(/real device service/)
+    expect(guard.takeViolations()).toHaveLength(3)
+  })
+
+  test.each([
+    ["another lstat error on win32", "win32", "EPERM"],
+    ["EACCES on linux", "linux", "EACCES"],
+  ] as const)(
+    "#given %s #when a socket path is checked #then the lstat error is thrown, not read as a socket",
+    (_, platform, code) => {
+      const { state, fake } = world()
+      const guard = createDeviceServiceGuard(state, { platform, lstatSync: refusal(code) })
+
+      expect(() => guard.check([{ path: fake }])).toThrow(new RegExp(`^${code}:`))
+      expect(() => guard.check([{ path: join(state, "service.sock") }])).toThrow(new RegExp(`^${code}:`))
+      expect(guard.takeViolations()).toEqual([])
+    },
+  )
 })
 
 describe("device-service test guard", () => {

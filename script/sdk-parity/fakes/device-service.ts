@@ -20,7 +20,8 @@ import type { Recorder } from "./recorder"
 // the request's type as the operation. The scenario's given state picks the service: `running` (the default world),
 // `absent` (no owner: the state dir holds no socket), `silent` (the owner never completes its handshake; the call ends
 // at the clock's deadline) or `signed_out` (the owner refuses the listing with the local API's signed_out, through its
-// intercept: the device service holds no sign-in, a declared answer of devices.list since omo#14881).
+// intercept: the device service holds no sign-in, a declared answer of devices.list since omo#14881). A given `status` is
+// the state the running owner reports in its status (default the world's `connected`).
 
 export type DeviceServiceState = "running" | "absent" | "silent" | "signed_out"
 
@@ -30,6 +31,11 @@ export type DeviceServiceFake = {
   readonly start: () => Promise<void>
   readonly stop: () => Promise<void>
 }
+
+const withStatus = (world: ReturnType<typeof defaultWorld>, state: unknown): ReturnType<typeof defaultWorld> =>
+  typeof state === "string"
+    ? { ...world, status: { ...world.status, state: state as typeof world.status.state } }
+    : world
 
 export function deviceServicePort(recorder: Recorder, needed: boolean): DeviceServiceFake {
   const stateDir = mkdtempSync(join(tmpdir(), "la-"))
@@ -43,7 +49,7 @@ export function deviceServicePort(recorder: Recorder, needed: boolean): DeviceSe
       if (!needed || service === "absent" || owner !== undefined) return
       owner = await startFakeOwner({
         stateDir,
-        world: defaultWorld(),
+        world: withStatus(defaultWorld(), recorder.given("deviceService")["status"]),
         now: clock.now,
         ...(service === "signed_out"
           ? {

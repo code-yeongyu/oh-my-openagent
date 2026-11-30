@@ -40,13 +40,17 @@ export type ThreadSdkOptions = ThreadCoreOptions
  * The SDK's boundary check: a script that calls `createThreadSdk()` with no options, or without one of the four fields
  * every operation reads, gets a TypeError naming the missing fields instead of a property read deep inside.
  */
+// `uid` is the OS account: a POSIX uid, or on Windows the account SID, which the root's principal check validates.
+const isAccountId = (value: unknown): boolean =>
+  typeof value === "number" || (typeof value === "string" && value !== "")
+
 export function assertThreadSdkOptions(options: unknown): asserts options is ThreadSdkOptions {
   const given = typeof options === "object" && options !== null ? (options as Record<string, unknown>) : {}
   const missing = [
     ...(["agentDir", "cwd", "user"] as const).filter(
       (field) => typeof given[field] !== "string" || (given[field] as string).length === 0,
     ),
-    ...(typeof given["uid"] === "number" ? [] : ["uid"]),
+    ...(isAccountId(given["uid"]) ? [] : ["uid"]),
   ]
   if (missing.length > 0)
     throw new TypeError(`createThreadSdk needs { agentDir, cwd, uid, user }; missing or invalid: ${missing.join(", ")}`)
@@ -171,7 +175,7 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
     uid,
     user,
     ...(env === undefined ? {} : { env }),
-    principal: { kind: "script", uid },
+    principal: typeof uid === "number" ? { kind: "script", uid } : { kind: "script", sid: uid },
     threads: {
       ...(provenanceWorkspaces === undefined ? {} : { provenanceWorkspaces }),
       ...(engineStatusAll === undefined ? {} : { engineStatusAll }),
@@ -225,7 +229,8 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
     locate: async (request) => {
       const located = await threads.locate(request)
       return located.kind === "ok"
-        ? { kind: "ok", thread: located.located }
+        ? // The facade is a script principal's root: its located thread carries the endpoint and the session file path.
+          { kind: "ok", thread: located.located as LocatedThread }
         : { kind: "error", error: threadToolFailureOf(located) }
     },
     create: async (request) => {

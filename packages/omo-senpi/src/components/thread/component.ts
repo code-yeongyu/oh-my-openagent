@@ -391,6 +391,17 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
           () => "unknown",
         )
       }
+      // omo#15650: the tools' host ensure is the running wake's (the carrier's engine ensure), so a terminal session's first
+      // thread_create starts the operator host instead of answering host_unavailable. A sidecar that fails to load
+      // ensures nothing, and the call answers as it would without a host.
+      let hostEnsureBuilt: Promise<() => Promise<void>> | undefined
+      const ensureOperatorHost = async (): Promise<void> => {
+        hostEnsureBuilt ??= wakeRuntime().then((module) => module.operatorHostEnsure(wakeOptions, agentDir))
+        await hostEnsureBuilt.then(
+          (ensure) => ensure(),
+          () => undefined,
+        )
+      }
       const tools = registerThreadTools(
         pi,
         {
@@ -402,7 +413,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
           onProvenanceWarning,
           diskSessions: options.diskSessions,
           sessionsDirectory,
-          ensureHost: options.ensureHost,
+          ensureHost: options.ensureHost ?? ensureOperatorHost,
           sameDeviceWake,
           callerSessionId: options.callerSessionId ?? (() => UNKNOWN_CALLER),
           callerWorkspaceRoot,
@@ -527,11 +538,13 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
           )
         const durableId = durableIdOf(eventCtx)
         if (closedOnRequest(event) && durableId !== undefined)
-          await settleGracefulClose(store, durableId, returnedAtClose(eventCtx)).catch((error: unknown) =>
-            ctx.logger.warn(
-              `thread gateway: the graceful close's unread messages were not answered: ${error instanceof Error ? error.message : String(error)}`,
-            ),
-          )
+          await returnedAtClose(eventCtx)
+            .then((returned) => settleGracefulClose(store, durableId, returned))
+            .catch((error: unknown) =>
+              ctx.logger.warn(
+                `thread gateway: the graceful close's unread messages were not answered: ${error instanceof Error ? error.message : String(error)}`,
+              ),
+            )
         if (options.store === undefined) await store.dispose().catch(() => undefined)
         // The surface this component built holds the device-service connection a thread tool opened; left open it keeps
         // the engine alive after its last session ends (#14054: `omo -p` never exited). A later call reconnects lazily.

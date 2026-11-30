@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { baselineProblems, PIN_PATH } from "./baseline"
+import { type Baseline, baselineProblems, PIN_PATH } from "./baseline"
 import { conformanceProblems, type EffectEvidence } from "./conformance"
 import { runEffectScenarios, type ScenarioRun } from "./conformance-run"
 import { expectationProblems, type ObservedCall, portProblems, type TableScenario } from "./expectation"
@@ -193,6 +193,50 @@ describe("negative controls: goldens, evidence and the first closure (7.6)", () 
     )
   })
 
+  // #15584 (iii): a fixture's sandbox is fresh per run, so an answer naming a path under it is stable only once the sandbox
+  // is redacted. On Windows the path has backslashes, which a match against the answer's JSON text misses.
+  test.each([
+    [
+      "windows",
+      (id: string) => `C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\omo-test-run-X\\sdk-parity-fakes-${id}`,
+      "\\",
+    ],
+    ["posix", (id: string) => `/tmp/omo-test-run-X/sdk-parity-fakes-${id}`, "/"],
+  ] as const)(
+    "#given a %s sandbox fresh per run #when the answer names a path under it #then both runs' answers compare equal",
+    async (_form, sandboxOf, separator) => {
+      const runs: string[] = []
+      const steady: ScenarioRun = {
+        scenario: { ...scenario("by-id", undefined), answer: { value: { thread: "t1" } } },
+        setup: () => {
+          const sandbox = sandboxOf(crypto.randomUUID())
+          runs.push(sandbox)
+          const calls: ObservedCall[] = []
+          return {
+            sandbox,
+            calls: () => calls,
+            root: {
+              threads: {
+                locate: (input: unknown) => {
+                  calls.push({
+                    port: "host",
+                    op: "listSessions",
+                    args: { allScope: Reflect.get(Object(input), "all_scope") === true },
+                  })
+                  return { kind: "ok", value: { thread: "t1", located: { cwd: `${sandbox}${separator}home` } } }
+                },
+              },
+            },
+          }
+        },
+      }
+      const [record] = await runEffectScenarios(builtRows, [steady])
+      expect(runs).toHaveLength(2)
+      expect(runs[0]).not.toBe(runs[1])
+      expect(record?.unstableAnswer).toBeUndefined()
+    },
+  )
+
   test("#given an evidence record #then it must state its given state (a producer cannot leave it absent)", async () => {
     const [record] = await runEffectScenarios(builtRows, [pair[0] as ScenarioRun])
     if (record === undefined) throw new Error("no record")
@@ -278,12 +322,15 @@ describe("negative controls: goldens, evidence and the first closure (7.6)", () 
   })
 
   test("#given the initializing pull request (the base has no record) #then the original, its pin and the manifest are admitted together", async () => {
+    // At initialization the manifest is the original itself and no row it lists has run evidence yet.
+    const initial = JSON.parse(original) as Baseline
+    const listed = new Set(initial.entries.map((entry) => entry.id))
     const state = {
       rows,
       originalText: original,
       pinText: text(PIN_PATH),
-      unresolved,
-      evidence: await headEvidence(),
+      unresolved: initial,
+      evidence: (await headEvidence()).filter((record) => !listed.has(record.row)),
       context: CONTEXT,
       atBase: { originalText: undefined, pinText: undefined, unresolved: undefined },
     }

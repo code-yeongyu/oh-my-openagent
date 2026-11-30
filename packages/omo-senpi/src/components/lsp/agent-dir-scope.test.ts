@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 
 import { defaultCommentCheckerCacheDir } from "../comment-checker/resolver"
 import { scopeLspDaemonToAgentDir } from "./daemon-scope"
 
 // #15470 / #15471: an engine run from its own agent directory under agentDirOnly keeps its LSP daemon and its
 // comment-checker cache under that agent directory; without the switch both stay in the user's shared locations.
-const agentDir = "/profiles/dori/agent"
+// explicitAgentDir resolves the configured dir, so the fixture is absolute on this platform (drive-qualified on Windows).
+const agentDir = resolve("/profiles/dori/agent")
 const home = "/home/owner"
 
 describe("agent-directory scope of the engine's helpers", () => {

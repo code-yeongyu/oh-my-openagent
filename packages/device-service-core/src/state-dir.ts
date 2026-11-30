@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from "node:fs"
-import { homedir } from "node:os"
 import { dirname, join, posix, win32 } from "node:path"
+
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -10,6 +11,8 @@ export const DEVICE_SERVICE_STATE_DIR_ENV = "OMO_DEVICE_SERVICE_STATE_DIR"
 // Maintained by the device service's install-service beside the default state dir: {"v":1,"state_dir":"<absolute>"}.
 const LOCATION_FILE = "device-service.location.json"
 
+// `platform` decides the layout and which strings count as absolute; the dir itself is joined with the host's path
+// module, because this host's filesystem opens it (the discovery file is read here, and the endpoint lives under it).
 const isAbsoluteOn = (platform: NodeJS.Platform, path: string): boolean =>
   (platform === "win32" ? win32 : posix).isAbsolute(path)
 
@@ -54,10 +57,10 @@ function discoveredStateDir(platform: NodeJS.Platform, defaultDir: string): stri
 export function deviceServiceStateDir(
   platform: NodeJS.Platform = process.platform,
   env: Env = process.env,
-  // The environment's home first (#15214's rule), the OS's record of it only when the environment names none:
-  // os.homedir() keeps the home it read at process start and ignores a later HOME change, so a process that moved its
-  // HOME (a hermetic test, a sandbox) would otherwise still reach the account's real device service.
-  home: string = envHome(platform, env) ?? homedir(),
+  // The environment's home first (#15214's rule), the user's home (#15526's resolver) only when the environment names
+  // none: os.homedir() keeps the home it read at process start and ignores a later HOME change, so a process that moved
+  // its HOME (a hermetic test, a sandbox) would otherwise still reach the account's real device service.
+  home: string = envHome(platform, env) ?? userHomeDir(),
 ): string {
   // A home is given, so the default always resolves.
   return deviceServiceStateDirIn(platform, env, home) ?? join(home, ".omo", "device-service")

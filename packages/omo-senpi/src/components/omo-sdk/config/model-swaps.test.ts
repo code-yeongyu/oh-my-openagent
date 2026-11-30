@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs"
 import { join, relative } from "node:path"
 
+import { NODE_CONFIG_FILES } from "./files"
 import {
   assistantTurn,
   configSandbox,
@@ -97,6 +98,28 @@ describe("config.modelSwaps", () => {
     for (const answer of answers.slice(0, 3)) expect(answer).toEqual(missing)
     expect(valueOf(await sandbox.config().modelSwaps({ session: inside })).swaps).toHaveLength(3)
     expect(JSON.stringify(answers[3])).not.toContain("quota_swap")
+  })
+
+  test("#given the production file-system port #when its stats are read #then it supplies both lstatSync and realpathSync", () => {
+    expect(typeof NODE_CONFIG_FILES.lstatSync).toBe("function")
+    expect(typeof NODE_CONFIG_FILES.realpathSync).toBe("function")
+  })
+
+  test("#given a symlink inside the sessions tree that points to a valid record outside it #when it is read through the default port #then it answers exactly as a missing record does", async () => {
+    sandbox = configSandbox()
+    const inside = sandbox.session(record)
+    const outsideDir = join(sandbox.root, "escape")
+    mkdirSync(outsideDir, { recursive: true })
+    const outside = join(outsideDir, "copy.jsonl")
+    writeFileSync(outside, await Bun.file(inside).text())
+    const link = join(sandbox.agentDir, "sessions", "--work-project--", "2026-11-09T12-00-00-000Z_0199link-test.jsonl")
+    symlinkSync(outside, link)
+    const missing = await sandbox.config().modelSwaps({ session: join(sandbox.agentDir, "sessions", "missing.jsonl") })
+
+    const throughLink = await sandbox.config().modelSwaps({ session: link })
+
+    expect(errorOf(missing).code).toBe("session_not_found")
+    expect(throughLink).toEqual(missing)
   })
 
   test("#given a record naming credential-shaped models #when it is read #then those ids are withheld", async () => {

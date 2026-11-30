@@ -7,7 +7,7 @@
 import { dirname, join } from "node:path"
 
 import { mkdir, rm, stat, writeFile } from "../../fs/resilient"
-import { trustAnchorKey } from "../device-retire.ts"
+import { trustAnchorDir, trustAnchorKey } from "../device-retire.ts"
 import type { SyncOperationOptions } from "../operation-authority.ts"
 import { pairingOperation } from "./operation-ports.ts"
 import type { PairingHttp } from "./pairing-http.ts"
@@ -15,10 +15,9 @@ import type { PairingHttp } from "./pairing-http.ts"
 /** One mark per account, beside the trust pins and named like them, outside every memory repository. */
 const offMark = (pinDir: string, account: string): string => join(pinDir, "sync-off", trustAnchorKey(account))
 
-/** Whether memory sync is turned off on this device for the account. */
-export const isDeviceSyncOff = async (pinDir: string, account: string): Promise<boolean> => {
+const exists = async (path: string): Promise<boolean> => {
   try {
-    await stat(offMark(pinDir, account))
+    await stat(path)
     return true
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return false
@@ -26,12 +25,35 @@ export const isDeviceSyncOff = async (pinDir: string, account: string): Promise<
   }
 }
 
+/** Whether memory sync is turned off on this device for the account. */
+export const isDeviceSyncOff = (pinDir: string, account: string): Promise<boolean> => exists(offMark(pinDir, account))
+
+/** The pin directory's per-account files the device switch and the sync status read and write. */
+export interface SyncPinFiles {
+  /** Whether this device holds the account's trust pin, so it has joined the account's memory. */
+  readonly joined: (account: string) => Promise<boolean>
+  readonly isOff: (account: string) => Promise<boolean>
+  readonly markOff: (account: string) => Promise<void>
+}
+
+export const syncPinFiles = (pinDir: string): SyncPinFiles => ({
+  joined: (account) => exists(trustAnchorDir(pinDir, account)),
+  isOff: (account) => isDeviceSyncOff(pinDir, account),
+  markOff: async (account) => {
+    const mark = offMark(pinDir, account)
+    await mkdir(dirname(mark), { recursive: true, mode: 0o700 })
+    await writeFile(mark, "", { mode: 0o600 })
+  },
+})
+
 export interface DeviceSwitchInput extends SyncOperationOptions {
   readonly account: string
   readonly serviceDeviceId: string
   /** Where this device keeps its trust pins (one per account); the local half of the switch lives beside them. */
   readonly pinDir: string
   readonly pairing: PairingHttp
+  /** The pin directory's files; this device's own files under `pinDir` unless given. */
+  readonly files?: SyncPinFiles
 }
 
 /**
@@ -61,8 +83,6 @@ export async function disableSync(input: DeviceSwitchInput): Promise<DisableOutc
   if (!off.ok) return { kind: "refused", code: off.code }
   // The service has turned the switch off, so the local half always follows: the mark only keeps this device idle,
   // which is right whoever is signed in by now.
-  const mark = offMark(input.pinDir, input.account)
-  await mkdir(dirname(mark), { recursive: true, mode: 0o700 })
-  await writeFile(mark, "", { mode: 0o600 })
+  await (input.files ?? syncPinFiles(input.pinDir)).markOff(input.account)
   return { kind: "off" }
 }

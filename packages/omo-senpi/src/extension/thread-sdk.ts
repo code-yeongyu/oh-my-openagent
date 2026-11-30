@@ -23,6 +23,8 @@ export type {
   RpcSessionStream,
   RpcSessionTarget,
 } from "../components/thread/rpc-session"
+// `omo thread` names its `cli:<id>` principal with the same account derivation the SDK root uses (a uid, or a Windows SID).
+export { processAccountId } from "../components/process-account"
 // `omo host status --all` stamps each terminal row's `last_activity_at` with the same reader `omo thread list` uses.
 export { readSessionFacts } from "../components/thread/session-facts"
 

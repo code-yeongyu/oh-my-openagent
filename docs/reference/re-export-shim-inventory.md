@@ -10,7 +10,7 @@ Generated command:
 git ls-files packages/omo-opencode/src packages/omo-codex/src | grep '\.ts$' | sort | xargs awk 'FNR==1 && /^export (\*|\{).*from ["'"'"']@oh-my-opencode\// { print FILENAME }'
 ```
 
-Snapshot date: 2026-08-31. Total shim exports found: 227.
+Snapshot date: 2026-08-31. Total shim exports found: 230.
 
 ## Aggregate By Target Package
 
@@ -20,12 +20,12 @@ Snapshot date: 2026-08-31. Total shim exports found: 227.
 | `@oh-my-opencode/boulder-state` | 1 |
 | `@oh-my-opencode/claude-code-compat-core` | 14 |
 | `@oh-my-opencode/delegate-core` | 1 |
-| `@oh-my-opencode/hashline-core` | 6 |
+| `@oh-my-opencode/hashline-core` | 10 |
 | `@oh-my-opencode/mcp-client-core` | 21 |
 | `@oh-my-opencode/model-core` | 6 |
 | `@oh-my-opencode/omo-codex` | 41 |
 | `@oh-my-opencode/openclaw-core` | 22 |
-| `@oh-my-opencode/rules-engine` | 5 |
+| `@oh-my-opencode/rules-engine` | 4 |
 | `@oh-my-opencode/skills-loader-core` | 30 |
 | `@oh-my-opencode/team-core` | 37 |
 | `@oh-my-opencode/tmux-core` | 4 |
@@ -185,7 +185,6 @@ Snapshot date: 2026-08-31. Total shim exports found: 227.
 | `packages/omo-opencode/src/hooks/directory-agents-injector/injector.ts` | `@oh-my-opencode/agents-md-core` |
 | `packages/omo-opencode/src/hooks/rules-injector/parser.ts` | `@oh-my-opencode/rules-engine` |
 | `packages/omo-opencode/src/hooks/rules-injector/project-root-finder.ts` | `@oh-my-opencode/rules-engine` |
-| `packages/omo-opencode/src/hooks/rules-injector/rule-distance.ts` | `@oh-my-opencode/rules-engine` |
 | `packages/omo-opencode/src/hooks/rules-injector/rule-scan-cache.ts` | `@oh-my-opencode/rules-engine` |
 | `packages/omo-opencode/src/openclaw/daemon.ts` | `@oh-my-opencode/openclaw-core` |
 | `packages/omo-opencode/src/openclaw/index.ts` | `@oh-my-opencode/openclaw-core` |
@@ -254,12 +253,16 @@ Snapshot date: 2026-08-31. Total shim exports found: 227.
 | `packages/omo-opencode/src/shared/zip-entry-listing/python-zip-entry-listing.ts` | `@oh-my-opencode/utils` |
 | `packages/omo-opencode/src/shared/zip-entry-listing/read-zip-symlink-target.ts` | `@oh-my-opencode/utils` |
 | `packages/omo-opencode/src/shared/zip-entry-listing/tar-zip-entry-listing.ts` | `@oh-my-opencode/utils` |
+| `packages/omo-opencode/src/tools/hashline-edit/diff-utils.ts` | `@oh-my-opencode/hashline-core` |
 | `packages/omo-opencode/src/tools/hashline-edit/edit-deduplication.ts` | `@oh-my-opencode/hashline-core` |
+| `packages/omo-opencode/src/tools/hashline-edit/edit-operations.ts` | `@oh-my-opencode/hashline-core` |
 | `packages/omo-opencode/src/tools/hashline-edit/edit-ordering.ts` | `@oh-my-opencode/hashline-core` |
 | `packages/omo-opencode/src/tools/hashline-edit/file-text-canonicalization.ts` | `@oh-my-opencode/hashline-core` |
+| `packages/omo-opencode/src/tools/hashline-edit/hash-computation.ts` | `@oh-my-opencode/hashline-core` |
 | `packages/omo-opencode/src/tools/hashline-edit/hashline-chunk-formatter.ts` | `@oh-my-opencode/hashline-core` |
 | `packages/omo-opencode/src/tools/hashline-edit/hashline-edit-diff.ts` | `@oh-my-opencode/hashline-core` |
 | `packages/omo-opencode/src/tools/hashline-edit/normalize-edits.ts` | `@oh-my-opencode/hashline-core` |
+| `packages/omo-opencode/src/tools/hashline-edit/validation.ts` | `@oh-my-opencode/hashline-core` |
 | `packages/omo-opencode/src/tools/skill/scope-priority.ts` | `@oh-my-opencode/skills-loader-core` |
 | `packages/omo-opencode/src/tools/skill/skill-matcher.ts` | `@oh-my-opencode/skills-loader-core` |
 

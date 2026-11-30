@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import { deviceServiceStateDirIn } from "@oh-my-opencode/device-service-core/state-dir"
 
@@ -76,7 +76,7 @@ const parseChoice = (raw: string | undefined): TransportChoice => {
  * `HOME` (a service unit, `env -i`) still reaches the OS home's device service. A given env never falls back to it.
  */
 export function pickProcessTransport(deps: PickTransportDeps = BUNDLED): Promise<MachineHubTransport> {
-  return pickTransport(process.env, { ...deps, home: deps.home ?? homedir() })
+  return pickTransport(process.env, { ...deps, home: deps.home ?? userHomeDir() })
 }
 
 /**

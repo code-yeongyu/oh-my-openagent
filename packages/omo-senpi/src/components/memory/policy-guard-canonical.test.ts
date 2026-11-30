@@ -23,20 +23,26 @@ afterEach(() => {
 
 test("#given a memory root written with a short name the native realpath expands #when another identity is read by its long name #then the policy denies it (#15251)", async () => {
   // Windows keeps an 8.3 name (RUNNER~1) in the JS realpath and expands it in the native one, which is what senpi
-  // canonicalizes request paths with. The native realpath is faked to do that expansion on this host.
+  // canonicalizes request paths with. The native realpath is faked to do that expansion for one short name that no
+  // real temp path contains (a Windows runner's own temp dir already sits under C:\Users\RUNNER~1), on either separator.
   const base = nodeRealpathSync(mkdtempSync(join(tmpdir(), "omo-policy-short-")))
   roots.push(base)
-  const memoryRoot = join(base, "RUNNER~1", "memory")
+  const memoryRoot = join(base, "OMOMEM~1", "memory")
   mkdirSync(join(memoryRoot, "agents", "late-id", "repo"), { recursive: true })
   const realNative = memoryFs.realpathSync.native
+  // senpi hands the policy natively canonical paths, so the request is built from the native form of the base too.
+  const nativeBase = String(realNative(base))
   const expand = spyOn(memoryFs.realpathSync, "native").mockImplementation(((path: string) =>
-    String(realNative(path)).replace(/\/RUNNER~1(?=\/|$)/, "/runneradmin")) as typeof memoryFs.realpathSync.native)
+    String(realNative(path)).replace(
+      /([\\/])OMOMEM~1(?=[\\/]|$)/,
+      "$1omo-memory-long",
+    )) as typeof memoryFs.realpathSync.native)
   try {
     const pi = new PolicyCapturingFakeExtensionAPI()
     registerMemoryFilesystemPolicy(pi, () => undefined, memoryRoot)
     const [policy] = pi.filesystemPolicies
     if (policy === undefined) throw new Error("no policy registered")
-    const target = join(base, "runneradmin", "memory", "agents", "late-id", "repo", "system", "persona.md")
+    const target = join(nativeBase, "omo-memory-long", "memory", "agents", "late-id", "repo", "system", "persona.md")
 
     const decision = await policy.check({ operation: "read", canonicalPath: target, toolName: "read" })
 

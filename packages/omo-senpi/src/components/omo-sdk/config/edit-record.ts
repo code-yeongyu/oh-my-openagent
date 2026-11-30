@@ -1,10 +1,9 @@
 import { randomBytes } from "node:crypto"
 import { join } from "node:path"
 
-import type { ConfigContext } from "."
 import { agentDirOf, isRecord } from "./engine"
-import { type EditFile, isEditFile } from "./edit-target"
-import type { ConfigFiles } from "./files"
+import { type EditContext, type EditFiles, isEditFile } from "./edit-target"
+import type { EditFile } from "./types"
 
 const RECEIPT_ID = /^[0-9a-f]{32}$/
 const SHA256 = /^[0-9a-f]{64}$/
@@ -32,13 +31,13 @@ export type EditRecord = {
 
 export const newReceiptId = (): string => randomBytes(16).toString("hex")
 
-const recordsDirectory = (context: ConfigContext): string => join(agentDirOf(context), "omo-sdk", "config-edits")
+const recordsDirectory = (context: EditContext): string => join(agentDirOf(context), "omo-sdk", "config-edits")
 
-function assertRealDirectory(files: ConfigFiles, path: string): void {
+function assertRealDirectory(files: EditFiles, path: string): void {
   if (files.entry(path)?.kind !== "directory") throw new Error("the config edit records directory is not a directory")
 }
 
-export function writeEditRecord(context: ConfigContext, record: EditRecord): void {
+export function writeEditRecord(context: EditContext, record: EditRecord): void {
   const { files } = context
   const directory = recordsDirectory(context)
   files.makeDirectory(directory, 0o700)
@@ -74,7 +73,7 @@ function isEditRecord(value: unknown, id: string): value is EditRecord {
 }
 
 /** The record for a receipt id, or undefined for a malformed id or a missing, symlinked or unreadable record. */
-export function readEditRecord(context: ConfigContext, id: unknown): EditRecord | undefined {
+export function readEditRecord(context: EditContext, id: unknown): EditRecord | undefined {
   if (!isString(id) || !RECEIPT_ID.test(id)) return undefined
   const path = join(recordsDirectory(context), `${id}.json`)
   if (context.files.entry(path)?.kind !== "file") return undefined

@@ -1,8 +1,8 @@
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
 import { isModelId, type RoutingKey, shownModel, shownVersion } from "./allowlist"
-import { ENGINE_BEHAVIOURS, type EngineView, fallbackChainFor } from "./engine"
-import type { ModelSwaps } from "./model-swaps"
+import { ENGINE_BEHAVIOURS, fallbackChainFor } from "./engine"
+import type { EngineView, ModelSwaps, PolicyFinding } from "./types"
 
 const CURATED_AGENTS: readonly string[] = ["explore", "librarian", "plan-consultant", "plan-reviewer"]
 const CURATED_AGENT_KEYS: readonly RoutingKey[] = ["model", "models"]
@@ -10,28 +10,6 @@ const DEEP_CATEGORIES = ["deep-low", "deep-high"] as const
 const UNSPECIFIED_CATEGORIES = ["unspecified-low", "unspecified-high"] as const
 const BULK_ROUTING_ENTRIES = 3
 const MODEL_KEYS = ["model", "models", "fallback_models"] as const
-
-export type PolicyRule =
-  | "quota_swap"
-  | "curated_agent_model"
-  | "deep_low_changed"
-  | "deep_family"
-  | "unspecified_openai"
-  | "bulk_routing_rewrite"
-  | "speculative_compaction"
-  | "compaction_off_still_summarizes"
-  | "speculative_fraction_no_effect"
-  | "engine_fallback"
-
-/** A finding names only allowlisted paths and shape-gated model ids; its text is otherwise fixed. */
-export type PolicyFinding = {
-  readonly rule: PolicyRule
-  readonly severity: "block" | "warn"
-  readonly path: string
-  readonly message: string
-  readonly next_action: string
-  readonly details?: Readonly<Record<string, unknown>>
-}
 
 export type RoutingChange = {
   readonly kind: "categories" | "agents"

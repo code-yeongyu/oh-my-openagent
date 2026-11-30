@@ -18,7 +18,7 @@ const defaultTargetDir =
   process.env.OMO_OMOWRIGHT_TARGET ?? join(scriptDir, "skills", "browser", "runtime", "omowright")
 
 // LICENSE is omowright's own MIT text, copied verbatim so the notice ships beside the bundle (omowright#290).
-export const STAGED_FILES = Object.freeze(["index.js", "page-bundle.js", "LICENSE"])
+const STAGED_FILES = Object.freeze(["index.js", "page-bundle.js", "LICENSE"])
 
 async function sha256(path) {
   return createHash("sha256")

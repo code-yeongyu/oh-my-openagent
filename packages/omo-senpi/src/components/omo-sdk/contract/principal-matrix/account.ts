@@ -10,13 +10,14 @@ export const ACCOUNT_DEVICES_ROW =
 export const ACCOUNT_LINES: readonly MatrixLine[] = [
   {
     section: "4.2",
-    capability: "`devices.list`, `account.whoami`, `sync.status` (reads)",
-    docRow: "`devices.list`, `account.whoami`, `deviceService.status`, `control()`, `wake()`, `sync.status` (reads)",
+    capability: "`devices.list`, `account.whoami`, `sync.status`, `sync.ownership.list` (reads)",
+    docRow:
+      "`devices.list`, `account.whoami`, `deviceService.status`, `control()`, `wake()`, `sync.status`, `sync.ownership.list` (reads)",
     slug: "account-read",
-    rows: ["devices.list", "account.whoami", "sync.status"],
+    rows: ["devices.list", "account.whoami", "sync.status", "sync.ownership.list"],
     cells: columns({
       people: allow(),
-      session: allow(`through the SDK in an eval cell; sync.status ${CREDENTIAL_CHECK}`),
+      session: allow(`through the SDK in an eval cell; sync.status and sync.ownership.list ${CREDENTIAL_CHECK}`),
       connector: refuse("sender_not_allowed", { note: "new" }),
       service: refuse("sender_not_allowed", { note: "the service column allows the service reads only" }),
     }),
@@ -24,7 +25,8 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
   {
     section: "4.2",
     capability: "`deviceService.status`, `control()`, `wake()` (reads)",
-    docRow: "`devices.list`, `account.whoami`, `deviceService.status`, `control()`, `wake()`, `sync.status` (reads)",
+    docRow:
+      "`devices.list`, `account.whoami`, `deviceService.status`, `control()`, `wake()`, `sync.status`, `sync.ownership.list` (reads)",
     slug: "service-read",
     rows: ["deviceService.status", "deviceService.info", "deviceService.control", "deviceService.wake"],
     cells: columns({ people: allow(), session: allow(CREDENTIAL_CHECK), connector: allow(), service: allow() }),
@@ -85,7 +87,42 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
       "`devices.revoke` (never this device; an ambiguous name or prefix revokes nothing; the name as confirmation)",
     slug: "revoke",
     rows: ["devices.revoke"],
-    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+    cells: columns({
+      people: allow("refused under an agent-session marker (5.1), before anything is read"),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
+  },
+  // devices.enroll per route: an agent-session marker (5.1) refuses each before anything is read (root/agent-gate.ts
+  // conditions each line on its route). The first line, with no input, also holds every principal's cell for both routes
+  // at the boundary; the invite line states its own. The invite route's grant-admitted cell arrives with the grant input
+  // in the next pull request.
+  {
+    section: "4.2",
+    capability: "`devices.enroll` (signs another machine into this account; its codes reach a callback a person reads)",
+    slug: "enroll",
+    rows: ["devices.enroll"],
+    cells: columns({
+      people: allow("via code (the default): refused under an agent-session marker (5.1), before anything is read"),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
+  },
+  {
+    section: "4.2",
+    capability: '`devices.enroll` with `via: "invite"`',
+    docRow: "`devices.enroll` (signs another machine into this account; its codes reach a callback a person reads)",
+    slug: "enroll-invite",
+    rows: ["devices.enroll"],
+    input: { via: "invite" },
+    cells: columns({
+      people: allow("via invite: refused under an agent-session marker (5.1), before anything is read"),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
   },
   {
     section: "4.2",
@@ -164,10 +201,25 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.2",
-    capability: "`sync.approve`, `sync.disable`, `sync.retirePin`",
+    capability: "`sync.approve`, `sync.disable`, `sync.retirePin`, `sync.ownership.setAside`",
     slug: "sync-change",
-    rows: ["sync.approve", "sync.disable", "sync.retirePin"],
+    rows: ["sync.approve", "sync.disable", "sync.retirePin", "sync.ownership.setAside"],
     cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+  },
+  {
+    section: "4.2",
+    capability:
+      "`sync.ownership.use` (uploads memory this device holds to the signed-in account, across an account boundary)",
+    slug: "ownership-use",
+    rows: ["sync.ownership.use"],
+    cells: columns({
+      people: allow(
+        "person only, admitted terminal (5.2), checked before any memory file is read; not available where 5.2 admits no terminal (Windows, and macOS until its identity reader lands)",
+      ),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
   },
   {
     section: "4.2",

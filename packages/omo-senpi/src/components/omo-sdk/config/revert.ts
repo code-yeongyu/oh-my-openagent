@@ -2,12 +2,17 @@ import { dirname } from "node:path"
 
 import { ok, type OmoResult, refused } from "../result"
 import type { ConfigContext } from "."
-import { isDesktopStore, notEditableHere, sha256, symlinkRefused, type EditReceipt } from "./edit"
+import { isDesktopStore, notEditableHere, sha256, symlinkRefused } from "./edit"
 import { type EditRecord, readEditRecord } from "./edit-record"
-import { crossesSymlink, removeFileDurably, replaceFileDurably, underTargetLock } from "./edit-target"
-import type { ConfigFiles } from "./files"
-
-export type RevertResult = { readonly reverted: true; readonly sha256: string }
+import {
+  crossesSymlink,
+  editContext,
+  type EditFiles,
+  removeFileDurably,
+  replaceFileDurably,
+  underTargetLock,
+} from "./edit-target"
+import type { EditReceipt, RevertResult } from "./types"
 
 const changedSinceEdit = <T>(record: EditRecord, actual: string | null): OmoResult<T> =>
   refused(
@@ -18,7 +23,7 @@ const changedSinceEdit = <T>(record: EditRecord, actual: string | null): OmoResu
   )
 
 /** Steps 3 to 6, under the same lock the edit took: every check runs before the one write. */
-function restore(files: ConfigFiles, record: EditRecord): OmoResult<RevertResult> {
+function restore(files: EditFiles, record: EditRecord): OmoResult<RevertResult> {
   const entry = files.entry(record.target)
   if (entry?.kind === "symlink") return symlinkRefused()
   if (entry === undefined || entry.kind !== "file") return changedSinceEdit(record, null)
@@ -51,9 +56,10 @@ function restore(files: ConfigFiles, record: EditRecord): OmoResult<RevertResult
 }
 
 export async function revertConfig(
-  context: ConfigContext,
+  configContext: ConfigContext,
   receipt: EditReceipt | undefined,
 ): Promise<OmoResult<RevertResult>> {
+  const context = editContext(configContext)
   const record = readEditRecord(context, receipt?.id)
   if (record === undefined || receipt === undefined)
     return refused(

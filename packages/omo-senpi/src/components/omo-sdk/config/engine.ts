@@ -1,13 +1,14 @@
 import { existsSync, readFileSync } from "node:fs"
 import { createRequire } from "node:module"
-import { homedir, userInfo } from "node:os"
+import { userInfo } from "node:os"
 import { dirname, join, normalize, resolve } from "node:path"
 
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { resolveAgentHome } from "@oh-my-opencode/senpi-task/agent-home"
 import { parseJsoncSafe } from "@oh-my-opencode/utils"
 
 import { ENGINE_DEFAULT_FALLBACK_CHAINS } from "./engine-fallback-chains"
-import type { ConfigFiles } from "./files"
+import type { ConfigFiles, EngineView, FallbackRevertPolicy } from "./types"
 
 /**
  * The engine version the two behaviour notes below were read at. The runtime bundles inline everything except Node
@@ -26,7 +27,7 @@ const ENGINE_CONFIG_DIR_NAME = ".omo"
 /** The engine's `MAX_PARENT_CONFIG_SEARCH_DEPTH` (`nearest-parent-config.js`). */
 const MAX_PARENT_SEARCH_DEPTH = 100
 
-export const REVERT_POLICIES = ["cooldown-expiry", "never"] as const
+const REVERT_POLICIES = ["cooldown-expiry", "never"] as const satisfies readonly FallbackRevertPolicy[]
 
 /** The typed engine settings the SDK reports, with the engine's defaults; a default's type is the setting's type. */
 export const ENGINE_DEFAULTS = {
@@ -39,7 +40,7 @@ export const ENGINE_DEFAULTS = {
   "compaction.keepRecentTokens": 20_000,
   "retry.modelFallback": true,
   "retry.fallbackRevertPolicy": "cooldown-expiry",
-} as const satisfies Readonly<Record<string, boolean | number | (typeof REVERT_POLICIES)[number]>>
+} as const satisfies Readonly<Record<string, boolean | number | FallbackRevertPolicy>>
 
 export type EngineDefaultKey = keyof typeof ENGINE_DEFAULTS
 
@@ -73,7 +74,7 @@ const ACCOUNT_HOME_DIR = accountHomeDir()
 
 function isDirectory(files: ConfigFiles, path: string): boolean {
   try {
-    return files.lstatSync(path).isDirectory()
+    return files.lstatSync?.(path).isDirectory() ?? false
   } catch {
     return false
   }
@@ -103,7 +104,7 @@ function settingsPathIn(files: ConfigFiles, directory: string): string {
   return files.existsSync(jsonc) ? jsonc : join(directory, "settings.json")
 }
 
-export const locationHome = (location: EngineLocation): string => location.env["HOME"] ?? homedir()
+export const locationHome = (location: EngineLocation): string => userHomeDir(location.env)
 
 export const agentDirOf = (location: EngineLocation): string =>
   resolveAgentHome({ env: location.env, homeDir: locationHome(location) })
@@ -178,25 +179,6 @@ export function resolvedChains(global: Doc, project: Doc): Readonly<Record<strin
   const configured = valueAt(project, ["retry", "fallbackChains"]) ?? valueAt(global, ["retry", "fallbackChains"])
   if (!isRecord(configured) || !Object.values(configured).every(isChain)) return { ...ENGINE_DEFAULT_FALLBACK_CHAINS }
   return { ...ENGINE_DEFAULT_FALLBACK_CHAINS, ...(configured as Record<string, readonly string[]>) }
-}
-
-export type EngineView = {
-  readonly compaction: {
-    readonly enabled: boolean
-    readonly speculativeEnabled: boolean
-    readonly speculativeFraction: number
-    readonly speculativeCooldownMs: number
-    readonly idleCompactionEnabled: boolean
-    readonly reserveTokens: number
-    readonly keepRecentTokens: number
-  }
-  readonly retry: {
-    readonly modelFallback: boolean
-    readonly fallbackRevertPolicy: (typeof REVERT_POLICIES)[number]
-    /** Keyed by model id; inside the SDK every chain, before the status answer gates the ids. */
-    readonly fallbackChains: Readonly<Record<string, readonly string[]>>
-  }
-  readonly readAtEngineVersion: string
 }
 
 /** The effective engine settings: per key, project over global over the default, a mistyped value as the default. */

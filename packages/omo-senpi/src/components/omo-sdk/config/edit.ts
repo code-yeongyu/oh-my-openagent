@@ -14,35 +14,19 @@ import type { ConfigContext } from "."
 import { type AllowedPath, allowedPath, pathNotAllowed, segmentsOf, shapedValue } from "./allowlist"
 import { ENGINE_DEFAULTS, type EngineDefaultKey, isChain, isEngineSettingValue, isRecord, valueAt } from "./engine"
 import { newReceiptId, writeEditRecord } from "./edit-record"
-import { crossesSymlink, type EditFile, type EditTarget, editTarget, isEditFile, underTargetLock } from "./edit-target"
-import type { ConfigFiles } from "./files"
+import {
+  crossesSymlink,
+  type EditContext,
+  editContext,
+  type EditFiles,
+  type EditTarget,
+  editTarget,
+  isEditFile,
+  underTargetLock,
+} from "./edit-target"
 import { checkPolicy, overlayFileSystem } from "./policy"
-import type { PolicyFinding, PolicyRule } from "./policy-rules"
 import { byKind } from "./status"
-
-export type { EditFile } from "./edit-target"
-
-export type EditOptions = {
-  readonly file: EditFile
-  /** Allowlisted paths: `categories.<name>.<key>` / `agents.<name>.<key>` for an omo file, `engine:<key>` for an engine file. */
-  readonly edits: readonly { readonly path: string; readonly value: unknown }[]
-  /** Block rules the caller has confirmed with the user; any other block finding refuses the edit. */
-  readonly acknowledge?: readonly PolicyRule[]
-}
-
-/** What an edit did, by digest and allowlisted path; it names no file path. Pass it back to `config.revert`. */
-export type EditReceipt = {
-  readonly id: string
-  readonly file: EditFile
-  readonly before_sha256: string
-  readonly after_sha256: string
-  readonly changed_paths: readonly string[]
-  readonly findings: readonly PolicyFinding[]
-  /** Whether the edit created the file; a revert then removes it. */
-  readonly created: boolean
-}
-
-export type EditResult = { readonly receipt: EditReceipt }
+import type { EditFile, EditOptions, EditReceipt, EditResult, PolicyFinding } from "./types"
 
 type ParsedEdit = { readonly allowed: AllowedPath; readonly value: unknown }
 
@@ -104,13 +88,13 @@ const unusedWriterCall = (): never => {
   throw new Error("the config writer made a call the SDK's edit does not use")
 }
 
-const isSymlinkIn = (files: ConfigFiles) => (path: string) => ({
+const isSymlinkIn = (files: EditFiles) => (path: string) => ({
   isSymbolicLink: () => files.entry(path)?.kind === "symlink",
 })
 
 /** The writer `updateOmoConfig` itself, run against memory: it reads the planned bytes and keeps what it writes. */
 function editedInMemory(
-  files: ConfigFiles,
+  files: EditFiles,
   target: EditTarget,
   beforeText: string | undefined,
   edits: readonly ParsedEdit[],
@@ -212,7 +196,7 @@ function changedPaths(before: string, after: string, edits: readonly ParsedEdit[
 
 /** Steps 1 to 3: read and digest the file, compute and validate the edited file, check policy. Writes nothing. */
 function planEdit(
-  context: ConfigContext,
+  context: EditContext,
   target: EditTarget,
   edits: readonly ParsedEdit[],
   acknowledge: readonly unknown[],
@@ -262,7 +246,7 @@ function planEdit(
 }
 
 /** The real file system for `updateOmoConfig`, with synced writes and renames, and a read that must match the plan. */
-function durableFileSystem(files: ConfigFiles, target: EditTarget, plan: Plan): OmoConfigWriteFileSystem {
+function durableFileSystem(files: EditFiles, target: EditTarget, plan: Plan): OmoConfigWriteFileSystem {
   const expected = plan.existed ? plan.before.toString("utf-8") : undefined
   return {
     copyFileSync: unusedWriterCall,
@@ -289,7 +273,7 @@ function durableFileSystem(files: ConfigFiles, target: EditTarget, plan: Plan): 
 }
 
 function writeEdit(
-  context: ConfigContext,
+  context: EditContext,
   target: EditTarget,
   edits: readonly ParsedEdit[],
   plan: Plan,
@@ -331,7 +315,8 @@ function writeEdit(
   return ok({ receipt })
 }
 
-export async function editConfig(context: ConfigContext, options: EditOptions): Promise<OmoResult<EditResult>> {
+export async function editConfig(configContext: ConfigContext, options: EditOptions): Promise<OmoResult<EditResult>> {
+  const context = editContext(configContext)
   const { file } = options
   if (!isEditFile(file) || isDesktopStore(context, file)) return notEditableHere()
   const parsed = parseEdits(file, options.edits)

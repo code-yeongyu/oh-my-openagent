@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { createOmoSdk, type OmoResult, type OmoSdkPorts } from ".."
+import type { OmoResult, OmoSdkPorts } from ".."
+import { testOmoSdk } from "../sdk-root.test-support"
 import { ENGINE_READ_AT_VERSION } from "./engine"
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -46,7 +47,7 @@ export function configSandbox() {
       )
     },
     config(options: { readonly env?: Env; readonly ports?: OmoSdkPorts } = {}) {
-      return createOmoSdk({
+      return testOmoSdk({
         env: { ...env, ...options.env },
         cwd: project,
         ports: { engineVersion: () => ENGINE_READ_AT_VERSION, ...options.ports },

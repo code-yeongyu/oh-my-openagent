@@ -1,5 +1,5 @@
 import { afterEach } from "bun:test"
-import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs"
+import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, type Stats } from "node:fs"
 import net from "node:net"
 import { basename, dirname, join, resolve, sep } from "node:path"
 
@@ -34,30 +34,64 @@ const LOOPBACK: ReadonlySet<unknown> = new Set([undefined, "127.0.0.1", "localho
 // and it can never sit under the state dir, so it is already canonical and compares literally (#15547).
 const WINDOWS_PIPE = /^[\\/]{2}[.?][\\/]pipe[\\/]/i
 
-// The real path when it exists (the socket, else its directory), so a symlinked route to the state dir compares equal.
-const canonical = (path: string): string => {
-  if (WINDOWS_PIPE.test(path)) return path
-  const absolute = resolve(path)
-  if (existsSync(absolute)) {
-    const entry = lstatSync(absolute)
-    // Bun on macOS cannot realpath a Unix socket. Resolve its directory, following a leaf link first.
-    if (entry.isSymbolicLink()) return canonical(resolve(realpathSync(dirname(absolute)), readlinkSync(absolute)))
-    if (entry.isSocket()) return join(realpathSync(dirname(absolute)), basename(absolute))
-  }
-  for (const candidate of [absolute, dirname(absolute)])
-    if (existsSync(candidate)) {
-      const real = realpathSync(candidate)
-      return candidate === absolute ? real : join(real, absolute.slice(candidate.length + 1))
-    }
-  return absolute
+/** The platform and filesystem calls the guard resolves paths with. Production uses the real ones; a test injects a
+ * platform's behaviour (win32's lstat refusal, an 8.3 short name realpath expands) that this machine cannot produce. */
+export type GuardHost = {
+  readonly platform: NodeJS.Platform
+  readonly existsSync: (path: string) => boolean
+  readonly lstatSync: (path: string) => Pick<Stats, "isSymbolicLink" | "isSocket">
+  readonly realpathSync: (path: string) => string
+  readonly readlinkSync: (path: string) => string
+}
+
+const REAL_HOST: GuardHost = {
+  platform: process.platform,
+  existsSync: (path) => existsSync(path),
+  lstatSync: (path) => lstatSync(path),
+  realpathSync: (path) => realpathSync(path),
+  readlinkSync: (path) => readlinkSync(path),
 }
 
 const field = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined
 
-export function createDeviceServiceGuard(realStateDir: string): DeviceServiceGuard {
+// The real path when it exists (the socket, else its directory), so a symlinked route to the state dir compares equal.
+const canonicalOn = (host: GuardHost) => {
+  // A Windows AF_UNIX socket file is a reparse point that lstat refuses with EACCES although it exists: undefined, so
+  // the caller resolves it as the socket it is. Any other lstat failure still throws.
+  const entryOf = (path: string) => {
+    try {
+      return host.lstatSync(path)
+    } catch (error) {
+      if (host.platform === "win32" && field(error, "code") === "EACCES") return undefined
+      throw error
+    }
+  }
+  const canonical = (path: string): string => {
+    if (WINDOWS_PIPE.test(path)) return path
+    const absolute = resolve(path)
+    if (host.existsSync(absolute)) {
+      const entry = entryOf(absolute)
+      const realDir = () => host.realpathSync(dirname(absolute))
+      // Bun on macOS cannot realpath a Unix socket. Resolve its directory, following a leaf link first.
+      if (entry?.isSymbolicLink()) return canonical(resolve(realDir(), host.readlinkSync(absolute)))
+      if (entry === undefined || entry.isSocket()) return join(realDir(), basename(absolute))
+    }
+    for (const candidate of [absolute, dirname(absolute)])
+      if (host.existsSync(candidate)) {
+        const real = host.realpathSync(candidate)
+        return candidate === absolute ? real : join(real, absolute.slice(candidate.length + 1))
+      }
+    return absolute
+  }
+  return canonical
+}
+
+export function createDeviceServiceGuard(realStateDir: string, options: Partial<GuardHost> = {}): DeviceServiceGuard {
+  const host: GuardHost = { ...REAL_HOST, ...options }
+  const canonical = canonicalOn(host)
   const root = canonical(realStateDir)
-  const port = existsSync(root) ? portOf(root) : undefined
+  const port = host.existsSync(root) ? portOf(root) : undefined
   const violations: string[] = []
   const target = (args: readonly unknown[]): string | undefined => {
     // net.createConnection hands Socket#connect its normalized arguments as one array: [options, callback].

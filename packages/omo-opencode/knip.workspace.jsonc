@@ -12,7 +12,6 @@
         "src/cli/index.ts",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
-        "src/cli/service-auth/test-support.ts",
         "src/features/team-mode/team-tasklist/test-support.ts",
         "src/hooks/runtime-fallback/test-timeout-clock.test-support.ts",
         "src/tools/skill/zauc-mocks-skill-tools/test-support.ts",
@@ -139,16 +138,12 @@
         "src/cli/install-codex/toml-section-editor.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/cli/install-codex/types.ts",
-        // a child-process fixture: refresh-process.test.ts runs it under a scratch HOME, nothing imports it (#12978)
-        "src/cli/service-auth/account-home.fixture.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/cli/service-auth/accounts-closed.fixture.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/cli/service-auth/cli-keystore.fixture.ts",
         // a --preload fixture: closed-device-login.test.ts runs it in a launcher child, nothing imports it (#12639)
         "src/cli/service-auth/closed-device-login.fixture.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "src/cli/service-auth/refresh-child.fixture.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/features/claude-code-agent-loader/agent-definitions-loader.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -349,7 +344,7 @@
         "src/tools/hashline-edit/hashline-edit-diff.ts",
       ],
       // pre-existing at origin dev 4686e425b5: executables this package runs that it does not declare
-      "ignoreBinaries": ["dbus-run-session", "gdbus", "nonexistent-binary-that-does-not-exist-12345", "sips"],
+      "ignoreBinaries": ["gdbus", "nonexistent-binary-that-does-not-exist-12345", "sips"],
       "ignoreIssues": {
         // pre-existing at origin dev 4686e425b5: imports of undeclared packages @code-yeongyu/comment-checker
         "src/cli/doctor/checks/dependencies.ts": ["unlisted"],
@@ -377,8 +372,6 @@
     "packages/omo-opencode/src/cli/mcp-oauth/index.ts": ["login", "logout", "status"],
     // pre-existing at origin dev 4686e425b5: unused export(s) resolveRunAgent, resolveRunModel, createServerConnection, resolveSession, createJsonOutputManager, executeOnCompleteHook, createEventState, processEvents
     "packages/omo-opencode/src/cli/run/index.ts": ["resolveRunAgent", "resolveRunModel", "createServerConnection", "resolveSession", "createJsonOutputManager", "executeOnCompleteHook", "createEventState", "processEvents"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) platformSchema
-    "packages/omo-opencode/src/cli/service-auth/protocol.ts": ["platformSchema"],
     // pre-existing at origin dev 4686e425b5: unused export(s) expandHome
     "packages/omo-opencode/src/cli/worktree-sweep/classify.ts": ["expandHome"],
     // pre-existing at origin dev 4686e425b5: unused export(s) runGit
@@ -443,14 +436,8 @@
     "packages/omo-opencode/src/hooks/ralph-loop/index.ts": ["readState", "writeState"],
     // pre-existing at origin dev 4686e425b5: unused export(s) getStateFilePath
     "packages/omo-opencode/src/hooks/ralph-loop/storage.ts": ["getStateFilePath"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) GITHUB_INSTRUCTIONS_PATTERN, OPENCODE_USER_RULE_DIRS, PROJECT_MARKERS, PROJECT_RULE_FILES, PROJECT_RULE_SUBDIRS, RULE_EXTENSIONS, USER_RULE_DIR
-    "packages/omo-opencode/src/hooks/rules-injector/constants.ts": ["GITHUB_INSTRUCTIONS_PATTERN", "OPENCODE_USER_RULE_DIRS", "PROJECT_MARKERS", "PROJECT_RULE_FILES", "PROJECT_RULE_SUBDIRS", "RULE_EXTENSIONS", "USER_RULE_DIR"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) calculateDistance
-    "packages/omo-opencode/src/hooks/rules-injector/finder.ts": ["calculateDistance"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) calculateDistance, findProjectRoot, findRuleFiles
-    "packages/omo-opencode/src/hooks/rules-injector/index.ts": ["calculateDistance", "findProjectRoot", "findRuleFiles"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) calculateDistance
-    "packages/omo-opencode/src/hooks/rules-injector/rule-distance.ts": ["calculateDistance"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) findProjectRoot, findRuleFiles
+    "packages/omo-opencode/src/hooks/rules-injector/index.ts": ["findProjectRoot", "findRuleFiles"],
     // pre-existing at origin dev 4686e425b5: unused export(s) safeRealpathSync
     "packages/omo-opencode/src/hooks/rules-injector/rule-file-scanner.ts": ["safeRealpathSync"],
     // pre-existing at origin dev 4686e425b5: unused export(s) HOOK_NAME
@@ -493,18 +480,8 @@
     "packages/omo-opencode/src/tools/delegate-task/index.ts": ["resolveCategoryConfig", "buildSystemContent", "buildTaskPrompt"],
     // pre-existing at origin dev 4686e425b5: unused export(s) resolveCategoryConfig
     "packages/omo-opencode/src/tools/delegate-task/tools.ts": ["resolveCategoryConfig"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) NIBBLE_STR, HASHLINE_DICT, HASHLINE_REF_PATTERN, HASHLINE_OUTPUT_PATTERN
-    "packages/omo-opencode/src/tools/hashline-edit/constants.ts": ["NIBBLE_STR", "HASHLINE_DICT", "HASHLINE_REF_PATTERN", "HASHLINE_OUTPUT_PATTERN"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) toHashlineContent
-    "packages/omo-opencode/src/tools/hashline-edit/diff-utils.ts": ["toHashlineContent"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) applyHashlineEdits
-    "packages/omo-opencode/src/tools/hashline-edit/edit-operations.ts": ["applyHashlineEdits"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) computeLegacyLineHash, formatHashLine, formatHashLines, streamHashLinesFromUtf8, streamHashLinesFromLines
-    "packages/omo-opencode/src/tools/hashline-edit/hash-computation.ts": ["computeLegacyLineHash", "formatHashLine", "formatHashLines", "streamHashLinesFromUtf8", "streamHashLinesFromLines"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) computeLineHash, formatHashLine, formatHashLines, streamHashLinesFromLines, streamHashLinesFromUtf8, parseLineRef, validateLineRef, NIBBLE_STR, HASHLINE_DICT, HASHLINE_REF_PATTERN and 2 more
-    "packages/omo-opencode/src/tools/hashline-edit/index.ts": ["computeLineHash", "formatHashLine", "formatHashLines", "streamHashLinesFromLines", "streamHashLinesFromUtf8", "parseLineRef", "validateLineRef", "NIBBLE_STR", "HASHLINE_DICT", "HASHLINE_REF_PATTERN", "HASHLINE_OUTPUT_PATTERN", "applyHashlineEdits"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) parseLineRef, validateLineRef, validateLineRefs, normalizeLineRef
-    "packages/omo-opencode/src/tools/hashline-edit/validation.ts": ["parseLineRef", "validateLineRef", "validateLineRefs", "normalizeLineRef"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) computeLineHash
+    "packages/omo-opencode/src/tools/hashline-edit/index.ts": ["computeLineHash"],
     // pre-existing at origin dev 4686e425b5: unused export(s) startTmuxCheck, createTeamSendMessageTool
     "packages/omo-opencode/src/tools/index.ts": ["startTmuxCheck", "createTeamSendMessageTool"],
     // pre-existing at origin dev 4686e425b5: unused export(s) readSessionTranscript

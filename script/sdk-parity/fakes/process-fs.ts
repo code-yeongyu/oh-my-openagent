@@ -1,4 +1,4 @@
-import type { ConfigFiles } from "../../../packages/omo-senpi/src/components/omo-sdk/config/files"
+import type { ConfigFiles } from "../../../packages/omo-senpi/src/components/omo-sdk/config/types"
 import type { Recorder } from "./recorder"
 
 // The process and file-system ports of a launcher-side core (slice C1b's diagnostics), over one recorder: process.spawn
@@ -73,7 +73,7 @@ type FakeEntry =
 
 const errno = (code: string, path: string): Error => Object.assign(new Error(`${code}: ${path}`), { code })
 
-export function configFilesPort(recorder: Recorder, roots: Roots): ConfigFiles {
+export function configFilesPort(recorder: Recorder, roots: Roots): Required<ConfigFiles> {
   const named = namedIn(roots)
   const written = (path: string): string =>
     named(path)

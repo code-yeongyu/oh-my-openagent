@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { DeviceRef, LocalRequest, Status } from "../../../src/local-api/protocol.ts"
 import { assertNever } from "../../../src/local-api/validate-fields.ts"
+import { compareVersions } from "../../../src/release/version.ts"
 import { deliveryHandler } from "./fake-owner-deliveries.ts"
 import { sessionHandler } from "./fake-owner-sessions.ts"
 import { type Conn, eventOf, ok, type Outcome, type OwnerState, refuse } from "./fake-owner-state.ts"
@@ -10,7 +11,6 @@ import { type Conn, eventOf, ok, type Outcome, type OwnerState, refuse } from ".
 export const UNSERVED_REQUEST_TYPES: readonly string[] = [
   "control.remote_commands.get",
   "control.remote_commands.set",
-  "endpoints.list",
   "machine.batch",
   "machine.batch_part",
   "machine.cancel",
@@ -76,6 +76,11 @@ export const dispatch = (state: OwnerState, conn: Conn, request: LocalRequest): 
       if (!("agent_dir" in request)) return refuse("unsupported", "this test owner registers agent dirs only")
       state.endpoints.delete(request.agent_dir)
       return ok()
+    // docs/local-api.md: relay daemon 0.1.35 (#1266) added the list; an older service does not know the request type.
+    case "endpoints.list":
+      if (compareVersions(state.world.service_version, "0.1.35") < 0)
+        return refuse("unknown_type", "this version defines no such request")
+      return ok({ agent_dirs: [...state.endpoints].toSorted() })
     case "devices.list":
       return ok({ devices: state.world.devices })
     case "enforcement.report": {

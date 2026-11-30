@@ -16,6 +16,7 @@ import { configFilesPort, type FakeFsPort, type FakeProcessPort, fsPort, process
 import { createRecorder, type Recorder } from "./recorder"
 import { remotePort } from "./remote"
 import { storePort } from "./store"
+import { targetPort } from "./target"
 
 // One setup for every slice's scenario drivers: the scenario's fakes over one recorder, and the real omo SDK root built
 // over them (assembleOmoSdk, the scenario's principal and root options) in a temp home and agent dir of its own. A
@@ -79,7 +80,9 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
   const agentDir = join(home, ".omo", "agent")
   const remote = remotePort(recorder)
   const usesDeviceService =
-    scenario.row === "devices.list" || (scenario.given ?? []).some((entry) => entry.port === "deviceService")
+    scenario.row === "devices.list" ||
+    scenario.row === "devices.enroll" ||
+    (scenario.given ?? []).some((entry) => entry.port === "deviceService")
   const deviceService = deviceServicePort(recorder, usesDeviceService)
   const fakes: ScenarioFakes = {
     recorder,
@@ -109,10 +112,23 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
       remote: remote.remote,
       now: () => FIXED_NOW,
       remoteTimers: deviceService.clock,
-      configFiles: configFilesPort(recorder, { home, agentDir }),
+      fileSystem: configFilesPort(recorder, { home, agentDir }),
+      // devices.enroll waits on the same virtual clock, so a scenario's abort fires during its waits.
+      enroll: {
+        clock: {
+          now: deviceService.clock.now,
+          sleep: async (ms: number) => deviceService.clock.advance(ms),
+        },
+      },
     },
   }
-  const root = assembleOmoSdk(sdkOptions, options.cores === undefined ? {} : { cores: options.cores(fakes) })
+  // A scenario run inside an agent session states the 5.1 marker through the `process` given's `terminal`; the root's
+  // agent gate reads it from the process environment the public entry passes, never from a caller option.
+  const markerEnv = recorder.given("process")["terminal"] === "agent_marker" ? { PI_CODING_AGENT: "1" } : {}
+  const root = assembleOmoSdk(sdkOptions, {
+    markerEnv,
+    ...(options.cores === undefined ? {} : { cores: options.cores(fakes) }),
+  })
   if (recorder.given("session")["closed"] === true) root.close()
   const begin = async (): Promise<void> => {
     mkdirSync(agentDir, { recursive: true })
@@ -127,6 +143,7 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
     root: callScoped(root, begin, end),
     calls: recorder.calls,
     sandbox: scenarioRoot,
+    live: { target: targetPort(recorder) },
     ...(usesDeviceService ? { after: (ms: number, fire: () => void) => deviceService.clock.after(ms, fire) } : {}),
   }
 }

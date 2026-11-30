@@ -1,30 +1,12 @@
-import { homedir } from "node:os"
 import { isAbsolute, join, relative, resolve } from "node:path"
 
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { resolveAgentHome } from "@oh-my-opencode/senpi-task/agent-home"
 import { findDiskSessions } from "../../thread/address-book"
 import { type JsonRecord, parseSessionLines } from "../../thread/session-facts"
 import type { ConfigContext } from "."
 import { isModelId } from "./allowlist"
-import type { ConfigFiles } from "./files"
-
-/** A model swap; a model id that is missing or fails the SDK's model-id shape is `null`. */
-export type ModelSwap = {
-  readonly time: string | null
-  readonly reason: "fallback" | "fallback-revert"
-  readonly from: string | null
-  readonly to: string | null
-}
-
-export type ModelSwaps = {
-  /** The first `model_change` with no reason, else the first assistant turn's model. */
-  readonly launchModel: string | null
-  readonly currentModel: string | null
-  readonly swaps: readonly ModelSwap[]
-  readonly turnsPerModel: Readonly<Record<string, number>>
-  /** The last model change was a fallback that has not been reverted. */
-  readonly fallbackWindowOpen: boolean
-}
+import type { ConfigFiles, ModelSwap, ModelSwaps } from "./types"
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/
 
@@ -33,7 +15,7 @@ const shown = (model: string | null | undefined): string | null => (isModelId(mo
 
 const isFile = (files: ConfigFiles, path: string): boolean => {
   try {
-    return files.lstatSync(path).isFile()
+    return files.lstatSync?.(path).isFile() ?? false
   } catch {
     return false
   }
@@ -41,7 +23,7 @@ const isFile = (files: ConfigFiles, path: string): boolean => {
 
 const realPath = (files: ConfigFiles, path: string): string | undefined => {
   try {
-    return files.realpathSync(path)
+    return files.realpathSync?.(path)
   } catch {
     return undefined
   }
@@ -52,7 +34,7 @@ const realPath = (files: ConfigFiles, path: string): string | undefined => {
  * does, so the call cannot tell a caller whether some other file exists or parse it.
  */
 function resolveSessionFile(reference: string, context: ConfigContext): string | undefined {
-  const agentDir = resolveAgentHome({ env: context.env, homeDir: context.env["HOME"] ?? homedir() })
+  const agentDir = resolveAgentHome({ env: context.env, homeDir: userHomeDir(context.env) })
   const sessions = join(agentDir, "sessions")
   const looksLikePath = reference.endsWith(".jsonl") || isAbsolute(reference) || /[\\/]/.test(reference)
   if (!looksLikePath) return findDiskSessions(sessions, reference, { id_only: true })[0]?.session_path

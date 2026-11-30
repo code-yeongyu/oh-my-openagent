@@ -111,12 +111,13 @@ describe("principals of slice P1a-s (#14949)", () => {
 
   test("#given the root #then it has the five principals of section 3, each with its id, and no call takes one", () => {
     expect([...PRINCIPAL_KINDS]).toEqual(["person", "script", "connector", "session", "service"])
+    // A person or a script is its OS account: the POSIX uid, or on Windows the account SID (#15571, owner and LEAD ruling).
     expect(PRINCIPAL_ID).toEqual({
-      person: "uid",
-      script: "uid",
-      connector: "binding",
-      session: "session_id",
-      service: undefined,
+      person: ["uid", "sid"],
+      script: ["uid", "sid"],
+      connector: ["binding"],
+      session: ["session_id"],
+      service: [],
     })
     expect(principalInputProblems(calls)).toEqual([])
   })
