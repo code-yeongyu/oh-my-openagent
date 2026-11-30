@@ -100,13 +100,24 @@ function devicesEnroll(
   }
 }
 
+/**
+ * The root's one device-service state dir rule, the fleet SDK transport picker's (#13597): every member that reaches the
+ * device service (deviceService.status, devices.list, the threads' remote surface) reads the same one. A root given an
+ * environment reaches the service that environment names (its state dir, else its home), never this process's own home;
+ * one given neither env nor home reads this process's home; one with an env and no home has no device service (#15214).
+ */
+export const rootStateDir = (env: Env, envGiven: boolean, home: string | undefined) => (): string | undefined =>
+  !envGiven && home === undefined
+    ? deviceServiceStateDir(process.platform, env, userHomeDir())
+    : deviceServiceStateDirIn(process.platform, env, home)
+
 // The four namespaces the omo SDK shipped (OMO_SDK_ROOT), served by the root as they are: the shipped surface is the
 // root itself, extended, so these members keep their signatures, results and close().
 export function shippedNamespaces(options: {
   readonly access: AccountAccess
   readonly env: Env
-  /** Whether the caller gave the root an environment; one built with neither env nor home reads this process's home. */
-  readonly envGiven: boolean
+  /** The root's device-service state dir (rootStateDir); undefined when the root has no device service. */
+  readonly stateDir: () => string | undefined
   readonly cwd: string
   readonly home?: string
   readonly signInProcess?: SignInProcess
@@ -122,13 +133,7 @@ export function shippedNamespaces(options: {
     process: options.signInProcess ?? launcherSignInProcess(options.env["OMO_BIN"]),
     env: options.env,
   })
-  // The state dir rule the fleet SDK's transport picker uses (#13597): status and devices.list read the same service. A
-  // root given an environment reaches the service that environment names (its state dir, else its home), never this
-  // process's own home; one with neither has no device service and refuses with no_home (#15214).
-  const stateDir = () =>
-    !options.envGiven && options.home === undefined
-      ? deviceServiceStateDir(process.platform, options.env, userHomeDir())
-      : deviceServiceStateDirIn(process.platform, options.env, options.home)
+  const { stateDir } = options
   const devices = createDevicesApi(options.access, {
     stateDir,
     ...(options.remoteTimers === undefined ? {} : { timers: options.remoteTimers }),
