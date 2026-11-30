@@ -24,7 +24,8 @@ import { realConfirmPorts } from "../terminal-check/os/confirm-ports"
 import { realTerminalPorts } from "../terminal-check/os/index"
 
 // account.credentials.handOver over this device's real terminal (security design 5.2), loaded only after the root's
-// boundary admits the principal. The controlling terminal is opened once, for steps 4 and 5, and closed whatever happens.
+// boundary admits the principal. The controlling terminal is opened once steps 1-3 admit it, for steps 4 and 5, and
+// closed whatever happens: a terminal the check refuses is never put into raw mode and none of its keystrokes are read.
 // No peer verifier exists yet (no code-signing allowlist has been ruled), so a peer destination is refused before the
 // store is read; the core's peer order is in place for when one is.
 
@@ -110,8 +111,7 @@ export async function custodyHandOver(options: {
     return answerOf({ kind: "refused", code: "peer_not_admitted", reason: "no_peer_verifier" })
   }
   const seams = options.terminal ?? realSeams(options.env)
-  const terminal = seams.open()
-  const confirmPorts = terminal?.ports
+  let terminal: ReturnType<TerminalSeams["open"]> | undefined
   // The terminal check's own admission and confirmation are kept as it issued them: showOnce accepts only the very
   // confirmation confirmCode returned, so the core is handed a copy shaped for its destination record.
   let admission: Admitted | undefined
@@ -123,21 +123,23 @@ export async function custodyHandOver(options: {
       classify: async () => {
         const classified = await classifyTerminal(await seams.ports(), seams.hosts)
         if (!classified.admitted) return classified
-        if (confirmPorts === undefined) return refusedAt(1)
+        terminal = seams.open()
+        if (terminal === null) return refusedAt(1)
         admission = classified
         return { admitted: true, destination: deliveredTo(classified.destination) }
       },
       confirm: async (admitted) => {
-        if (confirmPorts === undefined || admission === undefined) return refusedAt(4)
-        const confirmed = await confirmCode(admission, confirmPorts)
+        const open = terminal
+        if (!open || admission === undefined) return refusedAt(4)
+        const confirmed = await confirmCode(admission, open.ports)
         if (!confirmed.admitted) return confirmed
         confirmation = confirmed
         return { ...admitted, confirmed: true }
       },
-      show: async (_confirmed, render) =>
-        confirmPorts === undefined || confirmation === undefined
-          ? "closed"
-          : showOnce(confirmation, confirmPorts, render),
+      show: async (_confirmed, render) => {
+        const open = terminal
+        return !open || confirmation === undefined ? "closed" : showOnce(confirmation, open.ports, render)
+      },
     },
     peer: { open: async () => ({ verified: false, reason: "no_peer_verifier" }) },
     read: () => options.store.read(),

@@ -67,6 +67,52 @@ describe("the custody row's hand-over", () => {
     expect(records).toEqual(["began account.credentials.handOver", "ended ok"])
   })
 
+  test("#given a terminal the check refuses #then the controlling terminal is never opened and the store never read", async () => {
+    const records: string[] = []
+    let opened = 0
+    const answer = await custodyHandOver({
+      env: {},
+      store: {
+        read: async () => {
+          throw new Error("a refused terminal never reads the store")
+        },
+      },
+      custody: recordingCustody(records),
+      input: { what: "stored_credential", destination: { kind: "terminal" } },
+      terminal: {
+        ports: async () => terminalPorts(listedEmulatorWorld()),
+        hosts: { ...TERMINAL_HOSTS, admitted: [] },
+        open: () => {
+          opened += 1
+          return null
+        },
+      },
+    })
+    expect(answer).toMatchObject({ kind: "error", error: { code: "sender_not_allowed" } })
+    expect(opened).toBe(0)
+    expect(records).toEqual(["refused account.credentials.handOver terminal_not_admitted"])
+  })
+
+  test("#given an admitted terminal and no controlling terminal to open #then it refuses at step 1 and reads nothing", async () => {
+    const records: string[] = []
+    const answer = await custodyHandOver({
+      env: {},
+      store: {
+        read: async () => {
+          throw new Error("no terminal, no store read")
+        },
+      },
+      custody: recordingCustody(records),
+      input: { what: "stored_credential", destination: { kind: "terminal" } },
+      terminal: { ports: async () => terminalPorts(listedEmulatorWorld()), hosts: HOSTS, open: () => null },
+    })
+    expect(answer).toMatchObject({
+      kind: "error",
+      error: { code: "sender_not_allowed", details: { step: 1, reason: "no_controlling_terminal" } },
+    })
+    expect(records).toEqual(["refused account.credentials.handOver terminal_not_admitted"])
+  })
+
   test("#given a peer destination #then it is refused no_peer_verifier and no seam or port is touched", async () => {
     const calls: string[] = []
     const answer = await custodyHandOver({

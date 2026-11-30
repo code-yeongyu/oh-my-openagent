@@ -130,6 +130,33 @@ describe("account.credentials.handOver's body", () => {
     expect(w.order.join("\n")).not.toContain("canary")
   })
 
+  test.each([
+    ["a terminal", toTerminal],
+    ["a verified peer", { what: "access_token", destination: { kind: "peer", pid: 77, started_at: "boot:1:77" } }],
+  ] as const)(
+    "#given %s and a terminal record that cannot be written after the delivery #then the answer is the delivery and no failed record is written",
+    async (_name, input) => {
+      const w = world({})
+      const ended: string[] = []
+      const deps: HandOverDependencies = {
+        ...w.deps,
+        custody: {
+          ...w.deps.custody,
+          begin: async () => ({
+            recorded: true,
+            end: async (outcome) => {
+              ended.push(outcome)
+              if (outcome === "ok") throw new Error("the log's disk is full")
+              return true
+            },
+          }),
+        },
+      }
+      expect(await accountHandOver(deps, input)).toMatchObject({ kind: "ok", value: { delivered: true } })
+      expect(ended).toEqual(["ok"])
+    },
+  )
+
   test("#given a terminal the check refuses #then nothing is logged as started and the store is never read", async () => {
     const w = world({ classify: "refused" })
     const answer = await accountHandOver(w.deps, toTerminal)

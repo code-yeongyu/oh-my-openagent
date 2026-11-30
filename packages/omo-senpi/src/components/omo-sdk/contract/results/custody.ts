@@ -50,7 +50,15 @@ const ProviderCredentialDelivered = Type.Object(
   closed,
 )
 
-const Adopted = Type.Object({ device: Device, storage: Type.Enum(["omo", "login"]) }, closed)
+const Adopted = Type.Object(
+  {
+    device: Device,
+    storage: Type.Enum(["omo", "login"]),
+    // A custody record could not be written (security design 8.2), as on account.signIn and account.signOut.
+    audit_unavailable: Type.Optional(Type.Literal(true)),
+  },
+  closed,
+)
 
 const SignedIn = Type.Object(
   {

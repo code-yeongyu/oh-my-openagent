@@ -105,6 +105,7 @@ async function toTerminal(
   deps: HandOverDependencies,
   what: HandOverInput["what"],
 ): Promise<CallOutcome<HandedOver, HandOverRefusal>> {
+  let delivered: HandedOver
   const classified = await deps.terminal.classify()
   if (!classified.admitted) {
     await deps.custody.refused(CAPABILITY, classified.code).catch(() => false)
@@ -125,12 +126,14 @@ async function toTerminal(
     }
     const record = recordOf(what, stored)
     await deps.terminal.show(confirmed, (write) => write(record))
-    await operation.end("ok")
-    return ok(handedOver(stored, confirmed.destination))
+    delivered = handedOver(stored, confirmed.destination)
   } catch (error) {
     await operation.end("failed", "not_delivered")
     throw error
   }
+  // Past the delivery, a terminal record that cannot be written never turns it into "not delivered": the value was shown.
+  await operation.end("ok").catch(() => false)
+  return ok(delivered)
 }
 
 async function toPeer(
@@ -138,6 +141,7 @@ async function toPeer(
   what: HandOverInput["what"],
   peer: { readonly pid: number; readonly started_at: string },
 ): Promise<CallOutcome<HandedOver, HandOverRefusal>> {
+  let delivered: HandedOver
   const channel = await deps.peer.open(peer)
   if (!channel.verified) {
     await deps.custody.refused(CAPABILITY, "peer_not_admitted").catch(() => false)
@@ -152,12 +156,13 @@ async function toPeer(
       return refusedWith({ code: "signed_out" as const })
     }
     await channel.write(recordOf(what, stored))
-    await operation.end("ok")
-    return ok(handedOver(stored, channel.identity))
+    delivered = handedOver(stored, channel.identity)
   } catch (error) {
     await operation.end("failed", "not_delivered")
     throw error
   }
+  await operation.end("ok").catch(() => false)
+  return ok(delivered)
 }
 
 export function accountHandOver(
