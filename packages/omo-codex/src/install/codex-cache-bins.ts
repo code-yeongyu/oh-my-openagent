@@ -1,10 +1,11 @@
 import { chmod, lstat, mkdir, readFile, readdir, readlink, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path"
-import { hasCommandShimHeader, windowsCommandShim } from "./codex-cache-command-shim"
+import { windowsCommandShim } from "./codex-cache-command-shim"
 import { removeDanglingManagedComponentBins } from "./codex-cache-dangling-bins"
 import { isNodeErrorWithCode, isPlainRecord } from "./codex-cache-fs"
 import { removeLegacyCodexComponentBins } from "./codex-cache-legacy-bins"
-import { hasRuntimeWrapperHeader, posixRuntimeWrapper, windowsRuntimeWrapper } from "./codex-cache-runtime-wrapper"
+import { isGeneratedCommandShimFile, isGeneratedRuntimeWrapperFile } from "./codex-generated-bin-guard"
+import { posixRuntimeWrapper, windowsRuntimeWrapper } from "./codex-cache-runtime-wrapper"
 
 type LinkPlatform = NodeJS.Platform
 
@@ -225,19 +226,9 @@ async function removeGeneratedRuntimeWrapper(path: string): Promise<void> {
   try {
     const entry = await lstat(path)
     if (!entry.isFile() && !entry.isSymbolicLink()) return
-    const content = await readGeneratedWrapperContent(path)
-    if (hasRuntimeWrapperHeader(content)) await rm(path, { force: true })
+    if (await isGeneratedRuntimeWrapperFile(path)) await rm(path, { force: true })
   } catch (error) {
     if (isNodeErrorWithCode(error) && error.code === "ENOENT") return
-    throw error
-  }
-}
-
-async function readGeneratedWrapperContent(path: string): Promise<string> {
-  try {
-    return await readFile(path, "utf8")
-  } catch (error) {
-    if (isNodeErrorWithCode(error) && (error.code === "ENOENT" || error.code === "EISDIR")) return ""
     throw error
   }
 }
@@ -247,8 +238,7 @@ async function existingNonRuntimeWrapper(path: string): Promise<boolean> {
     const stat = await lstat(path)
     if (stat.isSymbolicLink()) return false
     if (!stat.isFile()) return true
-    const content = await readFile(path, "utf8")
-    return !hasRuntimeWrapperHeader(content)
+    return !(await isGeneratedRuntimeWrapperFile(path))
   } catch (error) {
     if (isNodeErrorWithCode(error) && error.code === "ENOENT") return false
     throw error
@@ -259,8 +249,7 @@ async function existingNonShim(path: string): Promise<boolean> {
   try {
     const stat = await lstat(path)
     if (!stat.isFile()) return true
-    const content = await readFile(path, "utf8")
-    if (hasCommandShimHeader(content)) return false
+    if (await isGeneratedCommandShimFile(path)) return false
     throw new Error(`${path} already exists and is not a generated command shim`)
   } catch (error) {
     if (isNodeErrorWithCode(error) && error.code === "ENOENT") return false

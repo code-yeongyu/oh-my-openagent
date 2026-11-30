@@ -1,6 +1,6 @@
 import { lstat, readFile, readdir, readlink, rm, stat } from "node:fs/promises"
 import { dirname, isAbsolute, join, resolve } from "node:path"
-import { COMMAND_SHIM_MARKER } from "./codex-cache-command-shim"
+import { isGeneratedCommandShimFile } from "./codex-generated-bin-guard"
 import { isNodeErrorWithCode } from "./codex-cache-fs"
 
 type LinkPlatform = NodeJS.Platform
@@ -45,8 +45,8 @@ async function removeDanglingGeneratedCommandShim(linkPath: string): Promise<voi
   try {
     const linkStat = await lstat(linkPath)
     if (!linkStat.isFile()) return
+    if (!(await isGeneratedCommandShimFile(linkPath))) return
     const content = await readFile(linkPath, "utf8")
-    if (!content.includes(COMMAND_SHIM_MARKER)) return
     const target = extractCommandShimTarget(content)
     if (target !== null && !(await isFileSystemEntry(target)) && isManagedComponentBinTarget(target))
       await rm(linkPath, { force: true })

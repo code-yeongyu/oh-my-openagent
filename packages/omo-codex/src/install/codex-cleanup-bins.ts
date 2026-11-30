@@ -1,10 +1,9 @@
-import { lstat, readFile, readdir, readlink, rm } from "node:fs/promises"
+import { lstat, readdir, readlink, rm } from "node:fs/promises"
 import { dirname, isAbsolute, join, resolve } from "node:path"
-import { hasCommandShimHeader } from "./codex-cache-command-shim"
 import { isManagedComponentBinTarget } from "./codex-cache-dangling-bins"
 import { isNodeErrorWithCode } from "./codex-cache-fs"
 import { isLegacyCodexBinTarget, LEGACY_CODEX_COMPONENT_BIN_NAMES } from "./codex-cache-legacy-bins"
-import { hasRuntimeWrapperHeader } from "./codex-cache-runtime-wrapper"
+import { isGeneratedCommandShimFile, isGeneratedRuntimeWrapperFile } from "./codex-generated-bin-guard"
 
 type LinkPlatform = NodeJS.Platform
 
@@ -89,6 +88,5 @@ async function isManagedCodexBin(linkPath: string, platform: LinkPlatform, binNa
   }
 
   if (!entryStat.isFile()) return false
-  const content = await readFile(linkPath, "utf8")
-  return hasRuntimeWrapperHeader(content) || hasCommandShimHeader(content)
+  return (await isGeneratedRuntimeWrapperFile(linkPath)) || (await isGeneratedCommandShimFile(linkPath))
 }
