@@ -1,6 +1,6 @@
 import type { ThreadErrorCode, ThreadToolFailure } from "../errors"
 import type { ReceiptOutcome } from "../gateway/types"
-import type { ThreadWorktree } from "../worktree/thread-worktree"
+import type { ThreadWorktree } from "../worktree/worktree-types"
 import type { ThreadActivity, ThreadModel, ThreadState } from "./state"
 
 export { THREAD_ACTIVITIES, THREAD_STATES, type ThreadActivity, type ThreadModel, type ThreadState } from "./state"
@@ -482,7 +482,7 @@ export type ThreadSetMetadataResult =
   (ThreadLedgerSpread & { readonly kind: "ok"; readonly thread: string }) | ThreadDataError
 
 export type ThreadToolResult =
-  | import("../control/resume").ResumeAnswer
+  | import("../control/resume-types").ResumeAnswer
   | ThreadHandOverResult
   | ThreadSetMetadataResult
   | ThreadCreateResult
