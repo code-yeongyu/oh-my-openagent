@@ -69,7 +69,12 @@ export const machineDeviceSchema = z.object({ deviceId: nonempty.optional(), dev
 export type MachineDevice = z.infer<typeof machineDeviceSchema>
 /** #14032: a replace sign-in whose approved device is not this computer's (terminal: start a new sign-in). */
 export const replaceMismatchSchema = z.object({ reason: z.literal("replace_mismatch") })
-export type RefusalContext = { readonly machineDevice?: MachineDevice; readonly replaceMismatch?: boolean }
+export type RefusalContext = {
+  readonly machineDevice?: MachineDevice
+  readonly replaceMismatch?: boolean
+  /** The envelope's code and detail as the service sent them, for a caller that reads its own route's answers. */
+  readonly wire?: { readonly code: string; readonly detail: unknown }
+}
 export const deviceListSchema = z.object({
   devices: z.array(z.object({ id: nonempty, name: nonempty, revokedAt: timestamp.nullable() })),
 })
@@ -205,10 +210,42 @@ export class ApiRefusal extends SignInError {
   get replaceMismatch(): boolean {
     return this.#context.replaceMismatch === true
   }
+  get wire(): RefusalContext["wire"] {
+    return this.#context.wire
+  }
+  get retryAfter(): string | null {
+    return this.#retryAfter
+  }
   retryDelay(now: number, fallback: number): number {
     const raw = this.#retryAfter
     const delay = raw === null ? Number.NaN : /^\d+$/.test(raw) ? Number(raw) * 1000 : Date.parse(raw) - now
     return Math.min(60_000, Math.max(fallback, Number.isFinite(delay) ? delay : fallback))
+  }
+}
+
+/**
+ * A caught service error as plain data, for code that holds a session another bundle built (the SDK's enroll file reads
+ * the root's session, whose classes are not its own): a typed refusal's status, the service's code as sent, its detail
+ * and a numeric retry-after; a request that got no typed answer has only its response status and no code. Anything
+ * else is undefined.
+ */
+export type ServiceRefusal = {
+  readonly status: number | undefined
+  readonly code: string | undefined
+  readonly detail: unknown
+  readonly retryAfterSeconds: number | undefined
+}
+
+export function serviceRefusal(error: unknown): ServiceRefusal | undefined {
+  if (error instanceof RequestFailure)
+    return { status: error.responseStatus, code: undefined, detail: undefined, retryAfterSeconds: undefined }
+  if (!(error instanceof ApiRefusal)) return undefined
+  const retry = error.retryAfter
+  return {
+    status: error.status,
+    code: error.wire?.code ?? error.code,
+    detail: error.wire?.detail,
+    retryAfterSeconds: retry !== null && /^\d+$/.test(retry) ? Number(retry) : undefined,
   }
 }
 
