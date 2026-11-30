@@ -37,7 +37,8 @@ export const OUTPUTS: readonly SdkOutput[] = [
     name: "remote-sdk",
     entry: "remote-sdk.ts",
     api: "remote-sdk-api.ts",
-    ceiling: 589_987,
+    // 590,254 at train 20, measured = ruled: 589,987 + A1b +65 + (C) +65 + A1d +65 + #15805 +72 (import-map lines; LEAD-approved)
+    ceiling: 590_254,
   } /* train 19: 586,705 + #15519 +940 + #14490 +2,210 + #15735 +54 + 78 B from #15794/#15725/dev (LEAD tolerance <100 B) */,
   // 1,256,607 at train 18 (#15762 f40497b4b6), measured: +8,261 B all train-brought, mostly #15762 enrollment grant and
   // device invite (enrollment-grant.ts +1,682, invite-sign-in.ts +1,324, codes.ts +1,041); #15737 adds 0 B to it.
@@ -53,9 +54,15 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // (the config.edit and config.revert call-table entries, input checks, refusal codes, config-write matrix line and
     // call answers); edit and revert run in the externalised config runtime, so their code adds nothing here
     // 1,261,351 at omo train 2026-11-30 train 19, measured = ruled exactly: 1,257,848 + #15745 +401 + #15449 +3,102 (LEAD-ruled)
-    // 1,262,468 with #15819, measured +1,117 (the absolute-path git resolver; LEAD-approved +1,100, within tolerance)
-    ceiling: 1_262_468,
-    external: ["#omo-sdk-config-runtime"],
+    // 1,280,322 at omo train 2026-11-30 train 20, measured: 1,261,351 + A1b +111,935 + A1c +2,231 + (C) -102,530 (sign-in graph
+    // externalised) + A1d +1,321 + #13660 +73 + #15805 -105 + #15702 +4,896 + #15709 +1,150 (LEAD-approved)
+    ceiling: 1_280_322,
+    external: [
+      "#omo-sdk-account-runtime",
+      "#omo-sdk-config-runtime",
+      "#omo-sdk-custody-runtime",
+      "#omo-sdk-sign-in-runtime",
+    ],
     define: { OMO_SDK_SCRIPT_BUNDLE: "true" },
   },
 ]
