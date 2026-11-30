@@ -23,6 +23,14 @@ export { CrashInjected, type EngineFault, INBOUND_POINTS, OUTBOUND_POINTS } from
 export type { SyncFailure, SyncFailureKind } from "./failure"
 export type { CycleReport, EngineStatus, Failing, HeldShown } from "./engine-types"
 
+/** A cycle asked of an engine after stop(): it touches neither the repository nor the service. */
+export class SyncEngineStoppedError extends Error {
+  override readonly name = "SyncEngineStoppedError"
+  constructor() {
+    super("the sync engine is stopped; no cycle starts after stop()")
+  }
+}
+
 export const POLL_MS = 10_000
 export const LOCAL_DEBOUNCE_MS = 300
 /** While the service's client floor refuses this build, no trigger starts a cycle; one recheck runs after this long (#14483). */
@@ -46,6 +54,14 @@ export class SyncEngine {
   private stopped = false
   private eventHead = 0
   private appliedMirror = 0
+  /**
+   * HEAD as the last SUCCESSFUL cycle captured it, read under the writer lock so no local commit lands between the
+   * capture and the read. A stop compares it with HEAD to find a local commit no cycle has uploaded yet (#15646). A
+   * cycle whose push failed never adopts its capture, so the commit it captured still counts as owed.
+   */
+  private capturedHead: string | null = null
+  /** The HEAD the running cycle captured, adopted when it succeeds. */
+  private nextCapturedHead: string | null = null
   private waiters: { readonly resolve: (report: CycleReport) => void; readonly reject: (error: unknown) => void }[] = []
   private unsubscribe: (() => void) | null = null
   private readonly timers: EngineTimers
@@ -121,14 +137,45 @@ export class SyncEngine {
     this.request("recheck")
   }
 
-  async stop(): Promise<void> {
+  /**
+   * Stops the engine: no trigger starts a cycle after this, and a running cycle is awaited. With `flushLocal`, local
+   * work no cycle has pushed yet - a commit whose debounce had not fired, a request made during the last cycle, or a
+   * HEAD past the last capture (its watch event not delivered yet) - gets one final cycle first, so a session that
+   * writes memory and ends at once still uploads it (#15646). A final cycle that fails leaves the work journaled for
+   * the next start and says so.
+   */
+  async stop(options?: { readonly flushLocal?: boolean }): Promise<void> {
     this.unsubscribe?.()
     this.unsubscribe = null
+    const requested = this.timers.armed("debounce") || this.rerun
     this.timers.cancelAll()
     this.stopped = true
     this.rerun = false
     this.rerunOnEvent = false
     while (this.running !== null) await this.running.catch(() => undefined)
+    if (options?.flushLocal !== true || !(requested || (await this.localWorkOwed()))) return
+    const uploaded = await this.runCycle().then(
+      async () => !(await this.localWorkOwed()),
+      () => false,
+    )
+    if (!uploaded)
+      this.deps.log?.(
+        "sync: local changes were not uploaded before sync stopped; they upload the next time sync starts on this device",
+        "warn",
+      )
+  }
+
+  /**
+   * Local work no successful cycle has uploaded: ops still in the outbox (a capture whose push failed, a frozen or held
+   * push), or a HEAD past the last successful capture. Before any cycle succeeded nothing is known to be uploaded. An
+   * unreadable HEAD cannot prove the capture current, so it counts as moved.
+   */
+  private async localWorkOwed(): Promise<boolean> {
+    if (this.capturedHead === null) return true
+    const pending = await this.journal.pending()
+    if (pending.items.length > 0 || pending.outgoing !== null) return true
+    const head = await this.deps.repo.head().catch(() => null)
+    return head !== this.capturedHead
   }
 
   notifyLocalCommit(): void {
@@ -142,6 +189,8 @@ export class SyncEngine {
   }
 
   runCycle(): Promise<CycleReport> {
+    // A cycle admitted before stop() still runs and stop() waits for it; one asked for after stop() is never admitted.
+    if (this.stopped) return Promise.reject(new SyncEngineStoppedError())
     const previous = this.running ?? Promise.resolve(null)
     let keyAtStart: string | null = null
     const run = previous
@@ -156,6 +205,7 @@ export class SyncEngine {
       (report) => {
         this.tracker.succeeded()
         this.heldKey = this.nextHeldKey
+        this.capturedHead = this.nextCapturedHead
         this.announceIfChanged(keyAtStart)
         for (const w of waiters) w.resolve(report)
         if (this.running === run) this.running = null
@@ -274,6 +324,7 @@ export class SyncEngine {
           this.stage = "capture"
           holds = await capture(deps, journal)
         }
+        this.nextCapturedHead = await deps.repo.head()
         return appliedNow
       })
       applied += done.batches

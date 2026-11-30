@@ -190,7 +190,7 @@ function sessionSender(options: ThreadToolSurfaceOptions, id: string): GatewaySe
  * excludes its caller from an id prefix and passes the senders its reply allowance approved; a script's sets neither. A
  * registered exact id (`PUBLISHED_SEND_VIEW`) skips the address book; the engine validates its one endpoint.
  */
-async function locate(
+export async function locate(
   options: ThreadToolSurfaceOptions,
   resolve: SendResolver,
   current: ThreadHostView,

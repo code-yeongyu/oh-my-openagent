@@ -10,7 +10,8 @@ import {
   SessionEnded,
   SignInError,
   serviceOrigin,
-} from "@oh-my-opencode/omo-opencode/service-auth"
+  serviceRefusal,
+} from "@oh-my-opencode/account-core"
 import { launchCarriedPrivateTable } from "../memory/desktop-sync/launchClassification"
 import { DEFAULT_SERVICE_API } from "../memory/device-session/account-source"
 import { cliCredentialStore, openCliSession } from "../memory/device-session/cli-session"
@@ -124,7 +125,8 @@ export function createAccountAccess(options: {
         const credentials = await openStore().read()
         if (credentials === null) return refused("signed_out", "this device is not signed in", SIGN_IN)
         const device = { id: credentials.device.id, name: credentials.device.name }
-        return ok(await read({ device, session: openSession() }))
+        const withSigningKey = <T>(use: (signingPrivateKey: string) => T): T => use(credentials.signingPrivateKey)
+        return ok(await read({ device, session: openSession(), withSigningKey, refusalOf: serviceRefusal }))
       } catch (error) {
         return failure(error)
       }
