@@ -62,6 +62,13 @@ export const BUILTIN_SKILL_NAMES = Object.freeze([
   "visual-qa",
   "visualize",
 ] as const)
+/**
+ * Skill names the pipeline still accepts from clients that shipped them (retired builtins). The collector's
+ * re-pins are additive: a value a previous pin accepted stays accepted while any released client can emit it,
+ * so retired names leave this list only with a deliberate pin change.
+ */
+export const RETIRED_SKILL_NAMES = Object.freeze(["dag-library", "git-master"] as const)
+const PIPELINE_SKILL_NAMES = Object.freeze([...BUILTIN_SKILL_NAMES, ...RETIRED_SKILL_NAMES])
 export const COMPUTER_USE_ACTIVATION_SOURCES = Object.freeze([
   "tool_call",
   "command_on",
@@ -162,7 +169,7 @@ export const OMO_NATIVE_EVENT_SCHEMAS = Object.freeze({
   session_summary: SESSION_SUMMARY_SCHEMA,
   skill_loaded: Object.freeze({
     $session_id: STRING_PROPERTY,
-    skill_name: enumProperty(BUILTIN_SKILL_NAMES),
+    skill_name: enumProperty(PIPELINE_SKILL_NAMES),
   }),
   delegation_started: Object.freeze({
     $session_id: STRING_PROPERTY,
