@@ -341,8 +341,13 @@ export type ThreadReadResult =
       readonly device?: string
       /** Set when the read asked to wait (`wait_ms`): how the wait ended, read before the transcript. */
       readonly wait?: ThreadWaitOutcome
+      /** The newest turn's FAP structured result, on a thread created with `json_schema` once that turn ended (`tools/structured-turn.ts`). */
+      readonly turn?: ThreadStructuredTurn
     }
   | ThreadDataError
+
+/** What a turn of a thread created with `json_schema` answered: the JSON value that satisfies it, or why none was read. */
+export type ThreadStructuredTurn = { readonly structured_output: unknown } | { readonly structured_error: string }
 
 /**
  * A `thread_read` wait (#13417). `settled`: a turn end was observed (`turn_id`), or the thread showed no run for the

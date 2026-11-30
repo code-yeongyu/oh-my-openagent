@@ -1,9 +1,18 @@
 import type { ThreadCreateInput, ThreadToolResult } from "../contracts"
+import { THREAD_MESSAGE_MAX_BYTES } from "../contracts/fields"
 import { presetWithin } from "../contracts/permission-presets"
 import { failure } from "../tools/internals"
 
-/** The engine launch profile a create names: senpi's `open_session` fields, applied only when it creates the session. */
-export type LaunchProfile = { readonly provider?: string; readonly modelId?: string; readonly thinkingLevel?: string }
+/**
+ * The launch profile a create names, applied only when it creates the session: senpi's `open_session` fields, and the
+ * `json_schema` its turns answer, which rides on the open's context (`structured-output.ts`).
+ */
+export type LaunchProfile = {
+  readonly provider?: string
+  readonly modelId?: string
+  readonly thinkingLevel?: string
+  readonly jsonSchema?: Readonly<Record<string, unknown>>
+}
 
 /**
  * The new thread's launch options from a thread_create call (#13409, #13410), checked before anything is opened: the
@@ -16,7 +25,9 @@ export function createLaunch(
   value: ThreadCreateInput,
   creator: string | undefined,
 ): ThreadToolResult | { readonly permissionPreset?: string; readonly profile: LaunchProfile } {
-  const named = (["model", "reasoning", "permission_preset"] as const).filter((key) => value[key] !== undefined)
+  const named = (["model", "reasoning", "permission_preset", "json_schema"] as const).filter(
+    (key) => value[key] !== undefined,
+  )
   if (value.thread !== undefined && named.length > 0)
     return failure(
       "invalid_arguments",
@@ -30,7 +41,18 @@ export function createLaunch(
       "delivery names how prompt is delivered; no prompt was given.",
       "Pass prompt, or drop delivery.",
     )
-  let profile: LaunchProfile = value.reasoning === undefined ? {} : { thinkingLevel: value.reasoning }
+  const schemaBytes = value.json_schema === undefined ? 0 : Buffer.byteLength(JSON.stringify(value.json_schema), "utf8")
+  if (schemaBytes > THREAD_MESSAGE_MAX_BYTES)
+    return failure(
+      "invalid_arguments",
+      `json_schema is ${schemaBytes} bytes as JSON; the limit is ${THREAD_MESSAGE_MAX_BYTES}. Nothing was created.`,
+      "Pass a smaller schema: it is sent with every turn.",
+      { field: "json_schema", bytes: schemaBytes, limit: THREAD_MESSAGE_MAX_BYTES },
+    )
+  let profile: LaunchProfile = {
+    ...(value.reasoning === undefined ? {} : { thinkingLevel: value.reasoning }),
+    ...(value.json_schema === undefined ? {} : { jsonSchema: value.json_schema }),
+  }
   if (value.model !== undefined) {
     const slash = value.model.indexOf("/")
     if (slash <= 0 || slash === value.model.length - 1)

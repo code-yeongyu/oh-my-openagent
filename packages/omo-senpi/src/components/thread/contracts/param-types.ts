@@ -22,6 +22,7 @@ export type ThreadCreateInput = {
   model?: string
   reasoning?: ThreadThinkingLevel
   permission_preset?: PermissionPreset
+  json_schema?: { [key: string]: unknown }
   prompt?: string
   delivery?: DeliveryMode
   idempotency_key?: string

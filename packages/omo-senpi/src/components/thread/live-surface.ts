@@ -1101,7 +1101,7 @@ export function createLiveThreadSurface(
       // goes straight to `closing` and every later call answers `session_closing`.
       // `initialSkills` rides on the open_session context (`initial-skills.ts`), never as a wire field; `cwd`,
       // `sessionPath`, `forkFrom` and `permissionPreset` (the mode the session starts in, #12884) are wire fields.
-      const { initialSkills, refuseApprovals, openedBy, metadata, name, ...openParams } = params
+      const { initialSkills, refuseApprovals, openedBy, metadata, jsonSchema, name, ...openParams } = params
       const result = dataRecord(
         await callFrame(
           legacy,
@@ -1109,7 +1109,7 @@ export function createLiveThreadSurface(
           {
             ...openParams,
             retain_on_disconnect: true,
-            ...openContext(initialSkills, openedBy, metadata, refuseApprovals),
+            ...openContext(initialSkills, openedBy, metadata, refuseApprovals, jsonSchema),
           },
           undefined,
           undefined,
@@ -1140,6 +1140,7 @@ export { reopenParkedRow } from "./remote/reopen-parked"
 export { holderPort } from "./remote/holder-retire"
 export { closeLocated } from "./control/close-located"
 export { resolve, resolveAddress } from "./address"
+export { checkStructured } from "./structured-check"
 // thread_create's folder and worktree code (#13450): the local open and the worktree request another device sends.
 export { discardOpenedWorktree, openLocally } from "./control/local-open"
 export { answerWorktreeRequest } from "./worktree/worktree-rpc"
