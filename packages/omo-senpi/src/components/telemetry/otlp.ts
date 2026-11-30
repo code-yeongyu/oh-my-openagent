@@ -7,7 +7,7 @@ import type {
 } from "@oh-my-opencode/telemetry-core"
 import { createLazyPostHogTransportFactory, type PostHogRuntime } from "./lazy-posthog"
 import { platform } from "node:os"
-import { isOtlpEvent } from "./otlp-projection"
+import { isOtlpEvent } from "./otlp-events"
 
 export type TransportInput = {
   readonly env: TelemetryEnv

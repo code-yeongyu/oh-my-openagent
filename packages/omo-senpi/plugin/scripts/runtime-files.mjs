@@ -72,7 +72,9 @@ export const SDK_RUNTIME_FILES = [
     // 647,413 at omo train 2026-11-30 train 17 (train 15 re-landed + #15731 #15166 #15660 #15666 #15698), measured at the train head: train-15 644,750 + #15166 139 + #15666 154 + #15698 2,370 (each LEAD-ruled per input)
     // 604,061 at omo train 2026-11-30 train 18a, measured: train 17 647,413 + #15298 -47,762 + #14984 +176 + #15631 +3,719 + #15280 +607 + the account exit surfaces (each LEAD-ruled); 79 B under the ruled sum
     // 606,600 at omo train 2026-11-30 train 18b: 604,061 + #15737 +57 (shared-assembly callback) +133 (build-stamp path ace66c8625) + #15762 grant client +2,205 + #15691 +201 (each LEAD-ruled); measured
-    ceiling: 606_600,
+    // 606,812 for #15811 (dual-send dedupe): the additive re-pin's omo.native_delivered mark plus the legacy
+    // vocabulary kept for pin additivity measure +212 B (linux/amd64, bun 1.4.4).
+    ceiling: 606_812,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -153,7 +155,8 @@ export const SDK_RUNTIME_FILES = [
     // 276,768 at train 17: train-15 276,565 + #15666 154 + #15166 49 (each LEAD-ruled)
     // 290,697 at train 18a: train 17 276,768 + #15631 +13,578 (LEAD-ruled) + 351 B from #15631's later commits (to the LEAD)
     // 294,236 at train 18b: 290,697 + #15762 +3,539 (LEAD-ruled)
-    ceiling: 294_236,
+    // 294,448 for #15811 (dual-send dedupe): same additive re-pin growth, +212 B measured.
+    ceiling: 294_448,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },

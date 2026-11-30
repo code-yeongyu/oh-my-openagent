@@ -194,10 +194,10 @@ const builtExtensionPath = join(packageRoot, "plugin", "extensions", "omo.js")
 // Dual-send native-delivery mark (#15811): the mark itself lives in the OTLP sidecar (omo-telemetry-otlp.js); the
 // shared transport wiring and the legacy vocabulary retention (claude-fable-5-5 next to 5-2 in the model lists so
 // the collector re-pin stays additive over every id a released client emits, plus the retired skill names the
-// pipeline still accepts) measure omo.js +671 B and omo-feedback.js +663 B against a clean same-head dev rebuild,
-// omo-telemetry-otlp.js +325 B, with the projection module kept sidecar-only. This branch's canonical build measures
-// 1,581,880 B (the same-head dev base rebuilds to 1,581,209 B; darwin/arm64, bun 1.4.5, re-measured on linux by CI);
-// budget = measured + 4 KiB (lead rule) = 1,585,760.
+// pipeline still accepts) measure omo.js +343 B and omo-feedback.js +663 B against a clean same-head dev rebuild,
+// omo-telemetry-otlp.js +325 B, with the projection module kept sidecar-only. With isOtlpEvent back on the lean otlp-events module (the split-telemetry audit), this branch's canonical build
+// measures 1,581,552 B (the same-head dev base rebuilds to 1,581,209 B; darwin/arm64, bun 1.4.5, re-measured on linux
+// by CI); budget = measured + 4 KiB (lead rule) = 1,585,760.
 const BUDGET_BYTES = bundleBudget.omoJsBytes
 
 describe("omo-senpi bundle size budget", () => {
