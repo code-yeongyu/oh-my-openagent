@@ -59,7 +59,9 @@ const without = (input: Readonly<Record<string, unknown>>, field: string): Recor
 
 // An optional input changes behaviour only if a scenario that passes it has a partner whose input is the same without
 // it, either being an effect or a refusal (a field can lift a refusal or cause one), and whose kind or expectations
-// differ. A required input, or one every form that has it requires, pairs with none.
+// differ, or whose stated answers differ (conformance.ts's design lane ruling: an effect is a different trace or a
+// different answer, as a budget that only bounds what is answered). A required input, or one every form that has it
+// requires, pairs with none.
 function coverageProblems(
   row: Row,
   scenarios: readonly TableScenario[],
@@ -91,7 +93,10 @@ function coverageProblems(
             !(field in partner.input) &&
             canonical(partner.input) === rest &&
             (partner.kind !== scenario.kind ||
-              canonical(withoutResult(partner.expect)) !== canonical(withoutResult(scenario.expect))),
+              canonical(withoutResult(partner.expect)) !== canonical(withoutResult(scenario.expect)) ||
+              (partner.answer !== undefined &&
+                scenario.answer !== undefined &&
+                canonical(partner.answer) !== canonical(scenario.answer))),
         )
       })
     if (!paired) problems.push(`row ${row.id}: input ${field} has no scenario pair that differs in ${field} alone`)

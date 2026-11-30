@@ -48,6 +48,9 @@ function fullCore(overrides: Readonly<Record<string, unknown>> = {}): Record<str
       [
         "list",
         "read",
+        "readAfterWait",
+        "receipt",
+        "messages",
         "send",
         "locate",
         "resolveForSession",
@@ -578,6 +581,9 @@ const MEMBER_INPUTS: Readonly<Record<string, unknown>> = {
   "threads.extensions.register": { name: "probe", moduleUrl: "file:///probe/extension.js" },
   "threads.extensions.call": { name: "probe", op: "ping", args: {} },
   "threads.read": { thread: "t" },
+  "threads.readAfterWait": { thread: "t", wait_ms: 1 },
+  "threads.receipt": { thread: "t", delivery_id: "d" },
+  "threads.messages": { thread: "t" },
   "threads.send": { thread: "t", message: "m" },
   "threads.locate": { thread: "t" },
   "threads.resume": { thread: "t" },
@@ -597,8 +603,8 @@ describe("a thread core that cannot be built from a loaded file", () => {
   }
   const members = Object.keys(namespace(() => Promise.resolve(throwingRuntime)).members)
 
-  test("#given the namespace #then it serves the sixteen thread members this boundary covers", () => {
-    expect(members).toHaveLength(16)
+  test("#given the namespace #then it serves the nineteen thread members this boundary covers", () => {
+    expect(members).toHaveLength(19)
   })
 
   for (const member of members)
@@ -866,7 +872,7 @@ describe("a core's refusal and the root's refusal are told apart for every membe
   const members = Object.keys(namespace(() => Promise.resolve(refusingRuntime([]))).members)
 
   test("#given the members the namespace serves #then the pair below covers every one of them", () => {
-    expect(members.length).toBe(16)
+    expect(members.length).toBe(19)
   })
 
   for (const member of members) {

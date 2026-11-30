@@ -982,6 +982,25 @@
       "target": "this_device"
     },
     {
+      "id": "threads.messages/budget-not-positive",
+      "row": "threads.messages",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "invalid": true,
+      "input": {
+        "thread": "t-1",
+        "max_bytes": 0
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
       "id": "threads.messages/missing",
       "row": "threads.messages",
       "kind": "refusal",

@@ -1706,6 +1706,7 @@
         ],
         "refusal": [
           "threads.messages/missing",
+          "threads.messages/budget-not-positive",
           "threads.messages/messages-refuses-session",
           "threads.messages/messages-refuses-connector",
           "threads.messages/messages-refuses-service"
@@ -3066,7 +3067,7 @@
         "`threads.messages({ thread })`: the engine's message list",
         "`omo host session read <ref> --messages`",
         "none",
-        "**no**",
+        "yes",
         "Tool omitted: same reason. CLI planned (T3)",
         "T1b"
       ]
