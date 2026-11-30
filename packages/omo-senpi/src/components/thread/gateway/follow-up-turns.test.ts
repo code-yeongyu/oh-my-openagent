@@ -157,5 +157,6 @@ test("#given follow-ups and auto sends queued interleaved for a session that is 
       last: { lane: "start", delivery_id: promise.id },
     })
   }
-  expect(Number(f1.turn)).toBeGreaterThan(firstTurn)
+  // Promised ids are skipped by ordinary runs, so the wake's turn took a fresh one: no turn id is shared.
+  expect(new Set([firstTurn, Number(f1.turn), Number(f2.turn)]).size).toBe(3)
 })
