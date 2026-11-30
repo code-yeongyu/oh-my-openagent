@@ -12,6 +12,8 @@ import type { CustodyCapability, CustodyLog } from "@oh-my-opencode/account-core
 import { accountForget } from "@oh-my-opencode/account-core/calls/forget"
 import { InvalidCredentialState } from "@oh-my-opencode/account-core/keystore"
 import { accountShow, type SyncState } from "@oh-my-opencode/account-core/calls/show"
+import { readBackgroundSetup } from "@oh-my-opencode/device-service-core"
+import { deviceServiceStateDir } from "@oh-my-opencode/device-service-core/state-dir"
 import { accountSignOut } from "@oh-my-opencode/account-core/calls/sign-out"
 import { resolveMemoryRoot, syncPinDir } from "@oh-my-opencode/memory-core/sync-device-retire"
 import { loadTrustAnchor } from "@oh-my-opencode/memory-core/sync-trust-pin-read"
@@ -158,9 +160,13 @@ export function accountMembers(options: AccountNamespaceOptions): NamespaceServi
           return failed("credential_store_unavailable", "The stored sign-in could not be read.", {
             reason: "unreadable_credential",
           })
-        return shown.kind === "ok"
-          ? shown
-          : failed("invalid_arguments", "account must name an account id.", { field: "account" })
+        if (shown.kind !== "ok")
+          return failed("invalid_arguments", "account must name an account id.", { field: "account" })
+        // As omo account show prints it: a signed-in device also reports how its device service's background setup went.
+        const setup = shown.value.signedIn
+          ? readBackgroundSetup(deviceServiceStateDir(process.platform, options.env))
+          : undefined
+        return setup === undefined ? shown : { kind: "ok", value: { ...shown.value, deviceServiceSetup: setup } }
       }),
     "account.store.status": () => answer(access, async () => ({ kind: "ok", value: storeStatus(store) })),
     "account.store.enable": () =>

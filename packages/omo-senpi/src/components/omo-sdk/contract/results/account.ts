@@ -6,6 +6,8 @@ import type {
   ServiceInfo,
   ServiceStatus,
 } from "../../../remote/types"
+import type { AccountShown as CoreAccountShown } from "@oh-my-opencode/account-core/calls/show"
+import type { BackgroundSetup } from "@oh-my-opencode/device-service-core/device-service"
 import type { WhoAmI } from "../../account"
 import type { DeviceServiceStatus } from "../../device-service"
 import type { ListedDevice, LiveDevice } from "../../devices"
@@ -43,8 +45,11 @@ export type Forgotten = { readonly forgotten: true; readonly audit_unavailable?:
  */
 export type { StoreDisabled, StoreEnabled, StoreStatus } from "@oh-my-opencode/account-core/calls/store"
 
-/** `omo account show`: the record it prints (design lane ruling of 2026-11-26 on typed results); never a token or a key. */
-export type { AccountShown } from "@oh-my-opencode/account-core/calls/show"
+/**
+ * `omo account show`: the record it prints (design lane ruling of 2026-11-26 on typed results); never a token or a key.
+ * A signed-in device also reports its device service's background setup when one is on record, as the verb does.
+ */
+export type AccountShown = CoreAccountShown & { readonly deviceServiceSetup?: BackgroundSetup }
 
 export type Revoked = { readonly revoked: true; readonly device: { readonly id: string; readonly name: string } }
 

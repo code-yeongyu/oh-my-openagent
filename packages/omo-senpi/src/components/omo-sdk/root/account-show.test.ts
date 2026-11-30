@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { KeychainLockedError } from "@oh-my-opencode/account-core"
+import { readBackgroundSetup, recordBackgroundSetup } from "@oh-my-opencode/device-service-core"
 import { InvalidCredentialState } from "@oh-my-opencode/account-core/keystore"
 import { assembleOmoSdk } from "../assembly"
 
@@ -29,14 +30,14 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
-function rootWith(read: () => Promise<unknown>, desktopLaunch = false) {
+function rootWith(read: () => Promise<unknown>, desktopLaunch = false, env: Readonly<Record<string, string>> = {}) {
   const cwd = mkdtempSync(join(tmpdir(), "omo-sdk-show-"))
   dirs.push(cwd)
   const reads: number[] = []
   const sdk = assembleOmoSdk(
     {
       principal: { kind: "script", uid: 501 },
-      env: { OMO_SERVICE_API_URL: "https://api.example.test", OMO_MEMORY_DIR: join(cwd, "memory") },
+      env: { OMO_SERVICE_API_URL: "https://api.example.test", OMO_MEMORY_DIR: join(cwd, "memory"), ...env },
       cwd,
       ports: {
         desktopLaunch: () => desktopLaunch,
@@ -94,6 +95,27 @@ describe("account.show on the root", () => {
       },
     })
     for (const canary of Object.values(CANARY)) expect(JSON.stringify(shown)).not.toContain(canary)
+  })
+
+  // M1 of the review at 7ec85ea539: omo account show adds the device service's background setup for a signed-in device
+  // (omo-native account-show.ts); the root answers the same record through the same reader.
+  test("#given a stored sign-in and a background setup on record #when shown #then the answer carries it as the verb prints it", async () => {
+    const stateDir = mkdtempSync(join(tmpdir(), "omo-sdk-show-setup-"))
+    dirs.push(stateDir)
+    recordBackgroundSetup(stateDir, { state: "started", pid: process.pid })
+    const { sdk } = rootWith(async () => stored, false, { OMO_DEVICE_SERVICE_STATE_DIR: stateDir })
+    const setup = readBackgroundSetup(stateDir)
+    expect(setup).toMatchObject({ state: "in_progress" })
+    expect(await sdk.account.show()).toEqual({
+      kind: "ok",
+      value: {
+        signedIn: true,
+        device: { id: "dev-1", name: "laptop" },
+        refreshState: "ok",
+        storage: "keyring",
+        deviceServiceSetup: setup,
+      },
+    })
   })
 
   test("#given no stored sign-in #when shown #then it answers signed out", async () => {
