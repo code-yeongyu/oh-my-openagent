@@ -98,6 +98,7 @@ step "remove stale self-package tests" bun run script/remove-stale-self-package-
 # mirrors: senpi-eq / Build generated files
 # mirrors: senpi-tests-linux / Build generated files
 # mirrors: omo-ai-payload-check / Build generated files
+# mirrors: typecheck / Build generated files
 step "build generated" bun script/build-generated.ts || finish
 
 group 1

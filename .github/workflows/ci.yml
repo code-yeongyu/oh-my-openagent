@@ -1137,7 +1137,8 @@ jobs:
   typecheck:
     needs: [ci-mode]
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
-    timeout-minutes: 3
+    # Three minutes plus the generated build (about a minute on a hosted runner).
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
 
@@ -1177,6 +1178,12 @@ jobs:
             console.log(`@types/node declared ${declared}, resolved ${found}`);
             if (found !== declared) process.exit(1);
           '
+
+      # The packages' typecheck resolves omo-ai/remote and omo-ai/sdk to their generated declarations, which are build
+      # outputs that git no longer tracks (#13192).
+      - name: Build generated files
+        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        run: bun script/build-generated.ts
 
       - name: Type check
         if: needs.ci-mode.outputs.linux_heavy == 'true'

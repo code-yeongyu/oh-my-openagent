@@ -119,6 +119,7 @@ const READERS: ReadonlyArray<readonly [workflow: string, job: string, builder: s
     "Build generated files",
     ["Build the Senpi plugin", "Run omo fused-path equivalence (EQ.omo E21-E24)"],
   ],
+  ["ci.yml", "typecheck", "Build generated files", ["Type check", "Lint", "Dead-code check (knip)"]],
   ["ci.yml", "omo-ai-payload-check", "Build native payload inputs", ["Build omo-native"]],
   [
     "ci.yml",
@@ -239,7 +240,6 @@ const READS_NOTHING: Readonly<Record<string, string>> = {
   "ci.yml macos-test-2-status": NO_READER,
   "ci.yml macos-codex-status": NO_READER,
   "ci.yml macos-senpi-status": NO_READER,
-  "ci.yml typecheck": NO_READER,
   "ci.yml build": NO_READER,
   "ci.yml auto-commit-schema": NO_READER,
   "ci.yml draft-release": NO_READER,
