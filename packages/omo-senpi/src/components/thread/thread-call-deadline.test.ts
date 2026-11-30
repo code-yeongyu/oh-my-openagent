@@ -102,6 +102,8 @@ async function onVirtualClock<T>(
 function liveHostSurface(silent: ReturnType<typeof silentHost>) {
   const live = createLiveThreadSurface(undefined, {
     socket: "/synthetic/rpc.sock",
+    // The fake dials unix-style paths; on win32 the surface would resolve a named pipe from `<socket>.secret` instead.
+    platform: "linux",
     exists: () => true,
     registry: async () => [
       {
