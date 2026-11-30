@@ -208,6 +208,10 @@ describe("config-migration public subpath", () => {
         import: "./src/config-migration/index.ts",
         types: "./src/config-migration/index.ts",
       },
+      "./service-auth/live-device": {
+        import: "./src/cli/service-auth/live-device.ts",
+        types: "./src/cli/service-auth/live-device.ts",
+      },
       "./binary-downloader": {
         import: "./src/shared/binary-downloader.ts",
         types: "./src/shared/binary-downloader.ts",

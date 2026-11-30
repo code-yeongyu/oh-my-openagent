@@ -9,6 +9,10 @@
       "types": "./src/config-migration/index.ts",
       "import": "./src/config-migration/index.ts"
     },
+    "./service-auth/live-device": {
+      "types": "./src/cli/service-auth/live-device.ts",
+      "import": "./src/cli/service-auth/live-device.ts"
+    },
     "./binary-downloader": {
       "types": "./src/shared/binary-downloader.ts",
       "import": "./src/shared/binary-downloader.ts"

@@ -34,6 +34,8 @@ export interface SyncContext {
   readonly authority: SyncOperationAuthority
   /** The account's live devices, through the same read `omo account devices` uses. */
   readonly listDevices?: () => Promise<readonly LiveDevice[]>
+  /** The signed-in account's email (#13265), or undefined when the service does not say. */
+  readonly accountEmail?: () => Promise<string | undefined>
   /** The pin directory's files; this device's own files under `pinDir` unless given. */
   readonly files?: SyncPinFiles
 }
@@ -162,5 +164,6 @@ export async function signedInSyncContext(options: SyncContextOptions): Promise<
     pairing: createPairingHttp(http),
     authority,
     listDevices: () => listLiveDevices({ accessToken: token, request: session.request }),
+    accountEmail: () => session.accountEmail(),
   }
 }

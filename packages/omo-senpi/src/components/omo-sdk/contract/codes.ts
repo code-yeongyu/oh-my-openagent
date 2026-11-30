@@ -54,12 +54,17 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Name the thread: self is an address only a session can use.",
   },
   cancelled: {
-    namespaces: ["devices", "threads"],
+    namespaces: ["devices", "sync", "threads"],
     next_action: "Call it again if it is still wanted.",
   },
   chain_count_limit: {
     namespaces: ["threads"],
     next_action: "End the chain; it is longer than the delivery chain limit.",
+  },
+  conflict: {
+    namespaces: ["sync"],
+    next_action:
+      "The device's or the account's state does not allow this; details.reason says which, and the message what to do.",
   },
   count_changed: {
     namespaces: ["sync"],

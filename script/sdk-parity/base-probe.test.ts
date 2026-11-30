@@ -14,8 +14,10 @@ import { allRows, loadDomainFiles, REPO_ROOT } from "./registry"
 
 const file = (path: string): string => readFileSync(join(REPO_ROOT, path), "utf8")
 const unresolved = JSON.parse(file(UNRESOLVED_PATH)) as Baseline
+const rows = allRows(loadDomainFiles())
+// The head's own run evidence, so a row the head built (cleared from unresolved.json) holds here as in the gate.
 const head = {
-  rows: allRows(loadDomainFiles()),
+  rows,
   originalText: file(ORIGINAL_PATH),
   pinText: file(PIN_PATH),
   unresolved,
