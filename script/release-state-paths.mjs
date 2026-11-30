@@ -44,6 +44,8 @@ const LINUX_VERIFIED_GENERATED_PATHS = [
   /^packages\/omo-senpi\/plugin\/runtime\/(?:agent-toolkit-sdk|bunshin-ts|omo-sdk|thread-sdk)\/sdk\.js$/,
   /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/(?:threads|config)\.js$/,
   /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/enroll\.js$/,
+  // The build stamp those files carry, written beside them for omo-ai/sdk's script root (#15737); build-extension --check.
+  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/stamp\.json$/,
   /^packages\/omo-senpi\/plugin\/runtime\/rollback-migrate\.js$/,
   /^packages\/omo-codex\/scripts\/install-dist\/install-local\.mjs$/,
   /^packages\/omo-native\/bin\/lib\/service-auth\.generated\.js$/,

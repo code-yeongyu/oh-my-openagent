@@ -6,6 +6,9 @@
   "bin": {
     "omo": "bin/omo.js"
   },
+  "imports": {
+    "#omo-sdk-config-runtime": "./plugin/runtime/omo-sdk/config.js"
+  },
   "exports": {
     "./remote": {
       "types": "./bin/lib/remote-sdk.generated.d.ts",
