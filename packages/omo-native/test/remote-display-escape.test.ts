@@ -50,7 +50,7 @@ function verbLines(value: string): string[] {
   return [
     ...openedLines(value),
     ...receipts(value).flatMap((sent) => sendLines(value, sent)),
-    ...modelLines(value, value),
+    ...modelLines(value, { model: value }),
     ...interruptLines(value, interrupted(value)),
     ...closeLines(value, { closed: false, dropped_deliveries: [value] }),
   ]

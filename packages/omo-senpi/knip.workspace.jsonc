@@ -712,8 +712,6 @@
     "packages/omo-senpi/src/components/memory/sandbox-platform.ts": ["classifyBwrapSmoke", "probeBwrapUsability"],
     // pre-existing at origin dev 4686e425b5: unused export(s) IDENTITY
     "packages/omo-senpi/src/components/memory/skills-usage.test-support.ts": ["IDENTITY"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) MEMORY_STATUS_MAX_WIDTH
-    "packages/omo-senpi/src/components/memory/status.ts": ["MEMORY_STATUS_MAX_WIDTH"],
     // pre-existing at origin dev 4686e425b5: unused export(s) noAccountSession
     "packages/omo-senpi/src/components/memory/sync-runner.ts": ["noAccountSession"],
     // pre-existing at origin dev 4686e425b5: unused export(s) parseNumstat

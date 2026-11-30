@@ -489,6 +489,7 @@
     "packages/account-core/src/accounts-gate.ts",
     "packages/account-core/src/calls/custody-lock.ts",
     "packages/account-core/src/calls/custody-log.ts",
+    "packages/account-core/src/calls/custody-owner-only.ts",
     "packages/account-core/src/calls/custody-recovery.ts",
     "packages/account-core/src/calls/forget.ts",
     "packages/account-core/src/calls/outcome.ts",
