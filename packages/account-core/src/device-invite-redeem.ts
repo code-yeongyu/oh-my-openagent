@@ -2,8 +2,10 @@ import { lstat, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import {
   makeDir,
+  type OwnerOnlyPass,
   platformSecure,
   type SecureFile,
+  windowsOwnerOnly,
   writeSecretFile,
 } from "@oh-my-opencode/device-service-core/owner-only"
 import { z } from "zod"
@@ -38,21 +40,36 @@ export function pendingInviteKeysFile(
   api: string,
   home: string = accountHome(),
   secure: SecureFile = platformSecure,
+  pass: OwnerOnlyPass | undefined = secure === platformSecure ? windowsOwnerOnly : undefined,
 ): PendingInviteKeys {
   const dir = join(home, ".omo", "device-invite")
   const path = join(dir, `${sha256Hex(api).slice(0, 32)}.json`)
+  // Where a verified owner-only pass exists (Windows), the dir and the file go through it together, in one PowerShell
+  // process, instead of one secure call each (four PowerShell starts per call, #15784); elsewhere `secure` per entry.
+  const withDir = (run: OwnerOnlyPass, file: string, kind: "dir" | "file") =>
+    run([
+      { path: dir, kind: "dir" },
+      { path: file, kind },
+    ]).then(() => undefined)
   return {
     async write(keys) {
-      await secure(dir, "dir", makeDir(dir))
-      await writeSecretFile(path, JSON.stringify(keys), secure)
+      if (pass === undefined) {
+        await secure(dir, "dir", makeDir(dir))
+        await writeSecretFile(path, JSON.stringify(keys), secure)
+        return
+      }
+      makeDir(dir)
+      await writeSecretFile(path, JSON.stringify(keys), (file, kind) => withDir(pass, file, kind))
     },
     async read() {
       if ((await lstat(path).catch(() => null)) === null) return null
       // A file an older build wrote carries only the ACL it inherited (#15784): it is re-secured in place before its
       // keys are read, and one that cannot be secured (another owner, a link) is removed, so the keys step runs again.
       try {
-        await secure(dir, "dir", "existing")
-        await secure(path, "file", "existing")
+        if (pass === undefined) {
+          await secure(dir, "dir", "existing")
+          await secure(path, "file", "existing")
+        } else await withDir(pass, path, "file")
       } catch {
         await rm(path, { force: true })
         return null
