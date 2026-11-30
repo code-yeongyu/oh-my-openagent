@@ -6,7 +6,7 @@
       // omo-ai/sdk's bundle leaves the config core's and the account calls' imports to the package's own import map: they
       // resolve to the plugin/runtime/omo-sdk/config.js (#15737) and account.js (A1b) the published package ships, never
       // in a checkout
-      "ignoreUnresolved": ["#omo-sdk-account-runtime", "#omo-sdk-config-runtime"],
+      "ignoreUnresolved": ["#omo-sdk-account-runtime", "#omo-sdk-config-runtime", "#omo-sdk-sign-in-runtime"],
       // knip's default entry patterns (an explicit "entry" replaces them), files run by path from package.json scripts or CI
       // workflows, and the test, config and helper files plugins report with exports unchecked: listing them export-checks
       // them too (script/knip-entry-exports.test.ts probes every knip entry and fails on one that is missing).

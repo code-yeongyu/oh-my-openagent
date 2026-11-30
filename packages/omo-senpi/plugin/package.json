@@ -15,6 +15,7 @@
     "#omo-wake-runtime": "./extensions/omo-wake.js",
     "#omo-sdk-enroll-runtime": "./runtime/omo-sdk/enroll.js",
     "#omo-sdk-account-runtime": "./runtime/omo-sdk/account.js",
+    "#omo-sdk-sign-in-runtime": "./runtime/omo-sdk/sign-in.js",
     "#omo-sdk-threads-runtime": "./runtime/omo-sdk/threads.js",
     "#omo-sdk-config-runtime": "./runtime/omo-sdk/config.js",
     "#omo-memory-memfs-runtime": "./extensions/omo-memory-memfs.js",

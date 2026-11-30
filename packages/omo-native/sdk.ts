@@ -4,14 +4,35 @@ import { assembleScriptOmoSdk } from "../omo-senpi/src/components/omo-sdk/assemb
 import { publicOptions } from "../omo-senpi/src/components/omo-sdk/public-options.ts"
 import type { OmoSdk, PublicOmoSdkOptions } from "../omo-senpi/src/components/omo-sdk/options.ts"
 import { installCore } from "./bin/lib/sdk-install.js"
-import { loadPluginAccountRuntime, loadPluginConfigRuntime } from "./sdk-config-runtime.ts"
+import { type RuntimeFileExports, runtimeFileAccess } from "../omo-senpi/src/components/omo-sdk/root/runtime-file.ts"
+import type { InProcessSignIn } from "../omo-senpi/src/components/omo-sdk/root/account-sign-in.ts"
+import { loadPluginAccountRuntime, loadPluginConfigRuntime, loadPluginSignInRuntime } from "./sdk-config-runtime.ts"
 
 export type * from "../omo-senpi/src/components/omo-sdk/index.ts"
 
-// Set by script/build-remote-sdk.ts: the published bundle loads the config core (#15737) and the account calls (A1b)
-// from the package's plugin/.
+// Set by script/build-remote-sdk.ts: the published bundle loads the config core (#15737), the account calls (A1b) and the
+// in-process sign-in from the package's plugin/.
 declare const OMO_SDK_SCRIPT_BUNDLE: boolean | undefined
 const bundled = typeof OMO_SDK_SCRIPT_BUNDLE === "boolean" && OMO_SDK_SCRIPT_BUNDLE
+
+// The bundle's sign-in is the plugin's sign-in file under the root's stamp check: a file that is missing or from another
+// build answers the root's typed refusal (internal_error, details.file signIn) and the sign-in never runs.
+const pluginSignIn = (): InProcessSignIn => {
+  const [load] = runtimeFileAccess(
+    "signIn",
+    "sign-in",
+    loadPluginSignInRuntime,
+    (file) =>
+      typeof file["signInInLauncher"] === "function"
+        ? (file as unknown as RuntimeFileExports["signIn"])
+        : "it has no signInInLauncher function",
+    undefined,
+  )
+  return async (api, request, custody) => {
+    const file = await load()
+    return "kind" in file ? file : file.signInInLauncher(api, request, custody)
+  }
+}
 
 export function createOmoSdk(options: PublicOmoSdkOptions = {}): OmoSdk {
   return assembleScriptOmoSdk(publicOptions(options), {
@@ -21,6 +42,11 @@ export function createOmoSdk(options: PublicOmoSdkOptions = {}): OmoSdk {
       install: async () => installCore(),
       sync: async (context) => (await import("./sdk-sync-core")).deviceSyncCore(context),
     },
-    signIn: async (api, request, custody) => (await import("./account-cli.ts")).signInInLauncher(api, request, custody),
+    // Spelled out, not `bundled`: the build folds this expression from its define, so the source branch and the launcher's
+    // sign-in graph behind its import never reach the bundle.
+    signIn:
+      typeof OMO_SDK_SCRIPT_BUNDLE === "boolean" && OMO_SDK_SCRIPT_BUNDLE
+        ? pluginSignIn()
+        : async (api, request, custody) => (await import("./account-cli.ts")).signInInLauncher(api, request, custody),
   })
 }

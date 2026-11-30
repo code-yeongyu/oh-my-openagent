@@ -176,6 +176,16 @@ export const SDK_RUNTIME_FILES = [
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },
+  {
+    name: "signIn",
+    entry: "src/components/omo-sdk/account/sign-in-runtime-entry.ts",
+    output: "runtime/omo-sdk/sign-in.js",
+    specifier: "#omo-sdk-sign-in-runtime",
+    lazy: true,
+    ceiling: 1,
+    staticSet: "omo-sdk-sign-in-static-modules.json",
+    packages: [],
+  },
 ]
 
 export const runtimeArtifactPaths = (table = SDK_RUNTIME_FILES) => table.map((row) => join(...row.output.split("/")))
