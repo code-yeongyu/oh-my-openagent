@@ -72,6 +72,8 @@ export function remotePort(recorder: Recorder): {
         ...device,
       }))
     : []
+  // This device's own service (#15689): `signed_out` is a device not signed in, `unreachable` a service that cannot answer.
+  const service = given["service"]
   const fixture = createRemoteThreadFixture()
   const { remote } = fixture.account({
     rows: [row, ...hereRows],
@@ -81,6 +83,8 @@ export function remotePort(recorder: Recorder): {
     ...(given["devicesFail"] === true ? { devicesFail: true } : {}),
     // `listingFails: true`: the account listing (sessions.list) fails, as a device service that cannot read it does.
     ...(given["listingFails"] === true ? { failSessionsList: true } : {}),
+    ...(service === "signed_out" ? { plan: "signed_out" } : {}),
+    ...(service === "unreachable" ? { selfDevice: "throws" as const } : {}),
   })
   const label = (device: unknown): string => (device === STUDIO.id ? STUDIO.label : String(device))
   const address = (device: unknown, session: unknown): string => `${label(device)}/${String(session)}`

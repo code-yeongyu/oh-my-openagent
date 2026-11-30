@@ -187,13 +187,16 @@ export const readFailureFromError = (error: unknown): RemoteFailure => {
 
 /**
  * Exit codes (B1): 0 ok, 1 a typed refusal, 3 unavailable (host_unavailable, relay_requires_paid_plan, the
- * device service not installed, a device that does not answer or cannot be reached), 4 session_ended, 124 timeout, 130
+ * device service not installed or not reachable, this device signed out, a device that does not answer or cannot be
+ * reached), 4 session_ended, 124 timeout, 130
  * cancelled. 2 (usage) is the CLI's own, never a failure.
  */
 export const exitCodeOf = (failure: RemoteFailure | undefined): 0 | 1 | 3 | 4 | 124 | 130 => {
   if (failure === undefined) return 0
   switch (failure.code) {
     case "host_unavailable":
+    case "device_service_unavailable":
+    case "signed_out":
     case "relay_requires_paid_plan":
     case "host_not_answering":
     case "no_transport":

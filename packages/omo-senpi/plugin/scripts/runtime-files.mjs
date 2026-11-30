@@ -69,14 +69,15 @@ export const SDK_RUNTIME_FILES = [
     // +223, allowlist +278), #15669 +1,721; #15661 and #15678 add 0 B.
     // 644,904 with the device service client's endpoints() and unregisterEndpoints() (#15666): 644,750 -> 644,904, +154 B,
     // measured: the two members of connectDeviceService's object, which the root inlines through device-service-core.
-    // +6,005 B with A1b (#14996, design amendment 36), measured against t17 589691637f built (651,949 -> 657,954) and
+    // 604,188 at omo train 2026-11-30 train 17 (re-landed train 15 + its cars), measured at the train head; #15298 moves config to its own row (-47,762); +#14984 176, #15166 139, #15631 3,719, #15666 154, #15280 607, #15691 201, #15698 2,370 (each LEAD-ruled per input); #14998/#15660/#15717 0
+    // +6,005 B with A1b (#14996, design amendment 36), MEASURE_ON_F67 and
     // LEAD-ruled per input: the sign-in boundary (root/account-sign-in.ts +3,517), the account namespace's declarations
     // (root/account.ts +2,425), failure() moved to access-failure.ts (net +409 with access.ts), the keychain test-run guard
     // beside the credential store's keychain code (+622) and the account file's loader (+363); the bodies are the account
     // row's file. The train's top commit sets this ceiling.
-    ceiling: 644_904,
+    ceiling: 604_188,
     staticSet: "omo-sdk-static-modules.json",
-    packages: ["jsonc-parser", "typebox", "zod"],
+    packages: ["typebox", "zod"],
   },
   {
     name: "threads",
@@ -107,9 +108,28 @@ export const SDK_RUNTIME_FILES = [
     // 304,263 with T1a (#14990) on train 14 77e686892a (288,705), measured: +15,558 B, the same as on 4187d8e2dd,
     // LEAD-accepted, reached only through threads.* and devices.resolve (top 3 per input, all new: thread/remote/refusal-texts.ts
     // +7,921, thread/address/contract.ts +2,993, thread/address/refusal-texts.ts +2,361).
-    ceiling: 304_263,
+    // 325,789 at omo train 2026-11-30 train 17 (re-landed train 15 + its cars), measured at the train head; #15166 +12,217, #15280 +4,023, #15691 +4,830, #15717 +241, #15660 +175, #15698 +44 (each LEAD-ruled; 4 B minifier difference)
+    ceiling: 325_789,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
+  },
+  {
+    name: "config",
+    entry: "src/components/omo-sdk/config/runtime-entry.ts",
+    output: "runtime/omo-sdk/config.js",
+    specifier: "#omo-sdk-config-runtime",
+    lazy: true,
+    // 265,333 at its first build (#15298 on #15610 31080e9837), measured with bun 1.4.4 and node 24.22.0: the config core
+    // (config.status, explain, check and modelSwaps) with the omo-config-core loader and schema, model-core's routing and
+    // catalog reads, senpi-task's category and agent model chains, jsonc-parser and zod.
+    // 265,478 on dev 3b4d876693 (bun 1.4.4, node 24.22.0): +145 B over the first build, from dev's newer versions of the
+    // row's own modules (omo-config-core loader and schema); the kept-module list is unchanged.
+    // 265,591 at the merge of dev 41cf99f0b7 (train 15; bun 1.4.4, node 24.22.0): +113 B dev-brought through the row's
+    // shared modules (omo-config-core, senpi-task model chains); the config core itself is unchanged.
+    // 265,613 at omo train 2026-11-30 train 17 (re-landed train 15 + its cars), measured at the train head; #15298 265,571 at its base + 42 B from the train (to the LEAD)
+    ceiling: 265_613,
+    staticSet: "omo-sdk-config-static-modules.json",
+    packages: ["jsonc-parser", "zod"],
   },
   {
     name: "enroll",
@@ -127,7 +147,8 @@ export const SDK_RUNTIME_FILES = [
     // -35 B from the train commit that moves enroll/default-ports.ts off os.homedir onto userHomeDir().
     // 276,719 with the device service client's endpoints() and unregisterEndpoints() (#15666): 276,565 -> 276,719, +154 B,
     // measured: the same two members, which the enroll body inlines through device-service-core.
-    ceiling: 276_719,
+    // 290,346 at omo train 2026-11-30 train 17 (re-landed train 15 + its cars), measured at the train head; #15631 +13,578, #15666 +154, #15166 +49 (each LEAD-ruled)
+    ceiling: 290_346,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },

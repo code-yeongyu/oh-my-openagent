@@ -2,7 +2,7 @@ import type { CustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
 import type { StorePort } from "@oh-my-opencode/account-core/calls/store"
 import type { AccountAccessPorts } from "./access"
 import type { AccountApi, SignInProcess } from "./account/types"
-import type { ConfigApi, ConfigFileSystemPort } from "./config/types"
+import type { ConfigApi, ConfigPorts } from "./config/types"
 import type { Endpoint, OmoPrincipal, OmoSdkRoot } from "./contract"
 import type { DeviceServiceApi, DeviceServiceStatusPort } from "./device-service/types"
 import type { DeviceListing, DevicesApi } from "./devices/types"
@@ -10,6 +10,7 @@ import type { EnrollPorts } from "./enroll"
 import type { ThreadNamespaceOptions, ThreadPorts } from "./root/threads"
 
 export type OmoSdkPorts = AccountAccessPorts &
+  ConfigPorts &
   ThreadPorts & {
     readonly deviceServiceStatus?: DeviceServiceStatusPort
     /** The clock of devices.list's device-service client; absent, real timers. */
@@ -18,8 +19,6 @@ export type OmoSdkPorts = AccountAccessPorts &
     readonly enroll?: Partial<Omit<EnrollPorts, "origin">>
     /** Runs `omo account sign-in`; absent, the omo launcher this engine was started from (`OMO_BIN`). */
     readonly signInProcess?: SignInProcess
-    /** The files `config.status` reads; absent, the real file system. */
-    readonly fileSystem?: ConfigFileSystemPort
     /** OmO's own keychain as `account.store.*` reads and switches it; absent, the account core over the keychain helper. */
     readonly accountStore?: StorePort
     /** The custody log the custody-bearing account calls write (security design 8.2); absent, this user's account home's. */

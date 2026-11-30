@@ -1,7 +1,7 @@
 import type { AccountAccess } from "../access"
 import { createAccountApi, type SignInProcess } from "../account"
 import { launcherSignInProcess } from "../account/sign-in-process"
-import { type ConfigFileSystemPort, createConfigApi } from "../config"
+import type { ConfigPorts } from "../config"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { deviceServiceStateDir, deviceServiceStateDirIn } from "@oh-my-opencode/device-service-core/state-dir"
 import type { CallOptions, OmoFailure } from "../contract"
@@ -12,12 +12,13 @@ import type { EnrollPorts } from "../enroll"
 import type { UnexpectedPort } from "../unexpected-port"
 import { type AccountRuntime, accountRuntime } from "./account-runtime-file"
 import { type EnrollRuntime, enrollRuntime } from "./enroll-runtime-file"
-import type { RuntimeFileLoaders } from "./runtime-file"
 import type { MemberOf } from "./members"
 import type { OmoPrincipal } from "../contract"
 import { accountSignIn, type InProcessSignIn } from "./account-sign-in"
+import { configNamespace } from "./config"
 import type { NamespaceServing } from "./members"
 import type { CustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
+import type { RuntimeFileLoaders } from "./runtime-file"
 import { stoppedBy, waitSignal } from "./wait-signal"
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -102,19 +103,31 @@ function devicesEnroll(
   }
 }
 
+/**
+ * The root's one device-service state dir rule, the fleet SDK transport picker's (#13597): every member that reaches the
+ * device service (deviceService.status, devices.list, the threads' remote surface) reads the same one. A root given an
+ * environment reaches the service that environment names (its state dir, else its home), never this process's own home;
+ * one given neither env nor home reads this process's home; one with an env and no home has no device service (#15214).
+ */
+export const rootStateDir = (env: Env, envGiven: boolean, home: string | undefined) => (): string | undefined =>
+  !envGiven && home === undefined
+    ? deviceServiceStateDir(process.platform, env, userHomeDir())
+    : deviceServiceStateDirIn(process.platform, env, home)
+
 // The four namespaces the omo SDK shipped (OMO_SDK_ROOT), served by the root as they are: the shipped surface is the
 // root itself, extended, so these members keep their signatures, results and close().
 export function shippedNamespaces(options: {
   readonly access: AccountAccess
   readonly env: Env
-  /** Whether the caller gave the root an environment; one built with neither env nor home reads this process's home. */
-  readonly envGiven: boolean
+  /** The root's device-service state dir (rootStateDir); undefined when the root has no device service. */
+  readonly stateDir: () => string | undefined
   readonly cwd: string
   readonly home?: string
   readonly signInProcess?: SignInProcess
   readonly deviceServiceStatus?: DeviceServiceStatusPort
-  readonly fileSystem?: ConfigFileSystemPort
   readonly remoteTimers?: DeviceListing["timers"]
+  readonly configPorts?: ConfigPorts
+  readonly loadConfigRuntime?: RuntimeFileLoaders["loadConfigRuntime"]
   readonly enrollPorts?: Partial<Omit<EnrollPorts, "origin">>
   readonly loadEnrollRuntime?: RuntimeFileLoaders["loadEnrollRuntime"]
   readonly onUnexpected?: UnexpectedPort
@@ -130,13 +143,7 @@ export function shippedNamespaces(options: {
     { process: options.signInProcess ?? launcherSignInProcess(options.env["OMO_BIN"]), env: options.env },
     accountFile,
   )
-  // The state dir rule the fleet SDK's transport picker uses (#13597): status and devices.list read the same service. A
-  // root given an environment reaches the service that environment names (its state dir, else its home), never this
-  // process's own home; one with neither has no device service and refuses with no_home (#15214).
-  const stateDir = () =>
-    !options.envGiven && options.home === undefined
-      ? deviceServiceStateDir(process.platform, options.env, userHomeDir())
-      : deviceServiceStateDirIn(process.platform, options.env, options.home)
+  const { stateDir } = options
   const devices = createDevicesApi(options.access, {
     stateDir,
     ...(options.remoteTimers === undefined ? {} : { timers: options.remoteTimers }),
@@ -160,10 +167,12 @@ export function shippedNamespaces(options: {
         ...options.enrollPorts,
       }),
   )
-  const config = createConfigApi({
+  const config = configNamespace({
     cwd: options.cwd,
     env: options.env,
-    ...(options.fileSystem === undefined ? {} : { fileSystem: options.fileSystem }),
+    ...(options.configPorts === undefined ? {} : { ports: options.configPorts }),
+    ...(options.onUnexpected === undefined ? {} : { onUnexpected: options.onUnexpected }),
+    ...(options.loadConfigRuntime === undefined ? {} : { loadConfigRuntime: options.loadConfigRuntime }),
   })
   return {
     members: {
@@ -190,6 +199,9 @@ export function shippedNamespaces(options: {
       },
       "deviceService.status": serviceStatus(deviceService),
       "config.status": config.status,
+      "config.explain": config.explain,
+      "config.check": config.check,
+      "config.modelSwaps": config.modelSwaps,
     },
     legacy: ["account.signIn"],
     close: options.access.close,

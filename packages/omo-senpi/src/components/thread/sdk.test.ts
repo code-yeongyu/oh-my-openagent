@@ -352,11 +352,15 @@ describe("thread SDK: a send with no remote surface resolves through the address
     },
   )
 
-  test("#given no remote surface #when the CLI sends to <other device>/<id> #then the address module's typed refusal answers and nothing is written", async () => {
+  // #15691: the device it names cannot be looked at, which is that cause, never a not_found that hides the device.
+  test("#given no remote surface #when the CLI sends to <other device>/<id> #then the address module's typed refusal names that device and nothing is written", async () => {
     const { sdk, store } = fixture({ sessions: [hexSession] })
     expect(await sdk.send({ thread: `b7c41e09d2a64f1e/${HEX}`, text: "ping" })).toMatchObject({
       kind: "error",
-      error: { code: "not_found", details: { kind: "thread" } },
+      error: {
+        code: "device_service_unavailable",
+        details: { reason: "no_device_service", device: "b7c41e09d2a64f1e" },
+      },
     })
     expect(await store.list()).toEqual([])
   })
