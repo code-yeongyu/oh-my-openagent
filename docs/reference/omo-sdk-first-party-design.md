@@ -421,7 +421,7 @@ Both editions register `login`, `logout` and `whoami` over the same core (`C/cli
 
 | Capability and SDK inputs | CLI today | Tool | SDK today | Adapter | Slice |
 |---|---|---|---|---|---|
-| `config.status()` | `omo doctor` (its `WARN config:` lines); `omo telemetry status` (the telemetry switch alone) | none | yes | Tool planned only if #14366 asks for one | shipped |
+| `config.status()` | `omo doctor` (its `WARN config:` lines) | none | yes | CLI planned only if #14366 asks for a verb | shipped |
 | `config.explain({ path })`, `config.check({ edits?, session? })`, `config.modelSwaps({ session? })`: allowlisted routing and typed engine settings only, by scope, never a file path; refusals `path_not_allowed` and `session_not_found` | none | none | yes | CLI and tool planned only if #14366 asks for a verb or a tool | shipped |
 | `config.edit({ file, edits, acknowledge? })`, `config.revert({ receipt })`: allowlisted keys of one omo or engine settings file the SDK resolves, with a backup and a private edit record; a revert restores the file byte for byte while it is still as the edit left it | `omo telemetry off|on` (the one key `telemetry.enabled` in the user file, #15899) | none | yes | Tool, and a general CLI verb, planned only if #14366 asks for them | shipped |
 | `daemon.run({ policy?, pinned? })`: one operation that ensures the operator daemon and then warms it; a refused or failed warm is reported in the value and the run still succeeds, as today | `omo daemon run [--no-upgrade] [--pinned] [--json]` | none | partial: `warmDaemon` only | Tool omitted: host lifecycle of the machine the calling session runs on; a session that stops or hands over its own host ends its own call | C1a |
