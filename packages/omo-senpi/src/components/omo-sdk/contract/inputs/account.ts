@@ -35,7 +35,17 @@ export const DevicesEnroll = Type.Object({
   }),
   deviceName: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
   replace: Type.Optional(Type.Boolean()),
-  onUserCode: callback<(code: UserCode) => void | Promise<void>>({ args: [UserCodeShape], answer: Nothing }),
+  /** `code` (the default) needs onUserCode; `invite` (#14368) signs the target in with a device invite and takes none. */
+  via: Type.Optional(Type.Union([Type.Literal("code"), Type.Literal("invite")])),
+  /** A person's enrollment grant id (agent-skills#309), via invite only: the invite is spent inside the grant's bounds. */
+  grant: Type.Optional(Type.String({ pattern: "^[A-Za-z0-9_-]{1,64}$" })),
+  /** The spending agent session's id, signed into the spend; absent, this process's PI_SESSION_ID. */
+  session: Type.Optional(Type.String({ pattern: "^[A-Za-z0-9_-]{8,128}$" })),
+  /** The box provider the grant names, e.g. `instabox`. */
+  provider: Type.Optional(Type.String({ pattern: "^[a-z][a-z0-9-]{0,31}$" })),
+  onUserCode: Type.Optional(
+    callback<(code: UserCode) => void | Promise<void>>({ args: [UserCodeShape], answer: Nothing }),
+  ),
 })
 export const DevicesResolve = Type.Object({ device: Id })
 export const DevicesRevoke = Type.Object({

@@ -1,6 +1,8 @@
 name: Platform red tracker
 
-# Pull requests run Linux only (#13802), so a macOS/Windows regression first shows on the dev push run.
+# Pull requests run Linux only (#13802), so a macOS/Windows regression first shows on a dev run: the dev push run of a
+# workflow that keeps its platform legs, or for CI the scheduled pinned run on dev-platforms/<sha> (#15542), which
+# names the merge range since the last green run.
 # When a macOS/Windows job of such a run fails, this files ONE open `ci:platform-red` issue, or comments on the open
 # one, naming for each failed job the merge whose run first turned it red (a later merge only inherits the red).
 # publish.yml refuses to cut a release while that issue is open, so any green dev push run re-checks the issue and
@@ -9,7 +11,7 @@ on:
   workflow_run:
     workflows: [CI, Computer conformance fixtures, Computer engine, Desktop engine, Desktop Windows QA, Engine trust helper, get.omo.dev CI, Git job helper]
     types: [completed]
-    branches: [dev]
+    branches: [dev, "dev-platforms/**"]
 
 permissions:
   actions: read
@@ -19,7 +21,9 @@ permissions:
 jobs:
   # No concurrency group anywhere: GitHub would cancel a pending run, losing its failed jobs and merged PR.
   detect:
-    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'failure'
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' && (github.event.workflow_run.event == 'push' ||
+      (github.event.workflow_run.event == 'workflow_dispatch' && startsWith(github.event.workflow_run.head_branch, 'dev-platforms/')))
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
@@ -77,14 +81,19 @@ jobs:
           RUN_URL: ${{ github.event.workflow_run.html_url }}
           RUN_NAME: ${{ github.event.workflow_run.name }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           FAILED: ${{ needs.detect.outputs.failed }}
           INTRODUCED: ${{ needs.detect.outputs.introduced }}
         run: |
           set -euo pipefail
-          merged="$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/pulls" --jq '[.[] | select(.merged_at != null) | "#\(.number)"] | join(", ")')"
           body="$RUNNER_TEMP/platform-red.md"
+          merged=""
+          [[ "${HEAD_BRANCH:-}" == dev-platforms/* ]] ||
+            merged="$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/pulls" --jq '[.[] | select(.merged_at != null) | "#\(.number)"] | join(", ")')"
           {
-            if [ "$INTRODUCED" = true ]; then
+            if [[ "${HEAD_BRANCH:-}" == dev-platforms/* ]]; then
+              echo "A macOS/Windows job is red on the pinned \`dev\` run at \`$HEAD_SHA\`; each job below names the merge range that holds the cause."
+            elif [ "$INTRODUCED" = true ]; then
               echo "A macOS/Windows job turned red on \`dev\` after merging ${merged:-a direct push} at \`$HEAD_SHA\`."
             else
               echo "A macOS/Windows job is still red on \`dev\` after merging ${merged:-a direct push} at \`$HEAD_SHA\`; that merge did not turn it red."
@@ -96,7 +105,7 @@ jobs:
             echo
             echo "$FAILED"
             echo
-            echo "Pull requests run Linux only (#13802), so a dev push run is the first platform signal for a change."
+            echo "Pull requests run Linux only (#13802), so a dev run is the first platform signal for a change."
             echo "Fix it in a pull request that says \`Fixes #<this issue>\`; releases are refused while this issue is open."
           } > "$body"
           oldest_open() { gh issue list --label ci:platform-red --state open --json number --jq 'map(.number) | min // empty'; }
@@ -137,7 +146,9 @@ jobs:
       checks: read
       contents: read
       issues: write
-    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.event == 'push' ||
+      (github.event.workflow_run.event == 'workflow_dispatch' && startsWith(github.event.workflow_run.head_branch, 'dev-platforms/')))
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -162,3 +173,4 @@ jobs:
             - After `${{ github.event.workflow_run.name }}` passed on `dev` at `${{ github.event.workflow_run.head_sha }}`, checks every job of the open `ci:platform-red` issue on its own workflow's latest dev push run.
           JOB_SUMMARY_NEXT: If the issue stayed open, the step log names the job that is still red, skipped its tests, or has not re-run since its red commit.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+

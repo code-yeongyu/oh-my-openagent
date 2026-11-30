@@ -72,6 +72,7 @@ export const ALLOWLIST: readonly AllowlistEntry[] = [
     count: 1,
     bundles: [
       "packages/omo-codex/scripts/install-dist/install-local.mjs",
+      "packages/omo-native/bin/lib/omo-sdk.generated.js",
       "packages/omo-native/bin/lib/service-auth.generated.js",
       "packages/omo-senpi/plugin/extensions/omo.js",
     ],

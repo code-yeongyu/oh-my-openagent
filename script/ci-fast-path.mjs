@@ -183,16 +183,18 @@ export function classifyCiMode({
     diffAvailable &&
     changedPaths.length > 0 &&
     changedPaths.every(isReleaseStatePath)
+  // A dev push runs neither its Linux legs (the dev-postmerge/linux InstaBox run covers every landed head) nor its
+  // macOS/Windows legs: dev-pinned-platforms.yml dispatches those on a pinned dev head at a bounded cadence (#15542).
+  // Master pushes and release dispatches keep both.
+  const devPush = eventName === "push" && ref === "refs/heads/dev"
   const fullMatrix =
     eventName === "merge_group" ||
-    classificationEvent === "push" ||
+    (classificationEvent === "push" && !devPush) ||
     (releaseStateHeadRef.test(headRef) && !releaseStateOnGreenBase) ||
     labelHonored
   const runHeavy = eventName === "merge_group" || !(generatedReleasePush || webOnly)
-  // Every landed dev head runs the Linux legs after merge on InstaBox and reports them as the dev-postmerge/linux commit
-  // status at its own SHA (#15542), so a dev push skips them here. A dispatch asking for the non-linux platforms (the
-  // scheduled pinned head of dev-pinned-platforms.yml) skips them too. Master pushes and release dispatches keep them.
-  const linuxLegs = !(eventName === "push" && ref === "refs/heads/dev") && platforms !== "non-linux"
+  // A dispatch asking for the non-linux platforms (the scheduled pinned dev head) skips the Linux legs too.
+  const linuxLegs = !devPush && platforms !== "non-linux"
 
   return {
     generatedReleasePush,

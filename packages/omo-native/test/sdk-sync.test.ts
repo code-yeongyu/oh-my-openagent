@@ -2,13 +2,18 @@ import { describe, expect, test } from "bun:test"
 import { mkdir, readdir } from "node:fs/promises"
 
 import type { AccountHttp, PairingHttp, PendingApproval } from "../../memory-core/src/sync/account/index.ts"
-import { trustAnchorDir, trustAnchorKey } from "../../memory-core/src/sync/device-retire.ts"
+import {
+  retireSyncDevice,
+  trustAnchorDir,
+  trustAnchorKey,
+  trustAnchorRoot,
+} from "../../memory-core/src/sync/device-retire.ts"
 import { createInMemoryDeviceKeyring } from "../../memory-core/src/sync/keyring-port"
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
-import type { LiveDevice } from "../../omo-opencode/src/cli/service-auth/devices"
-import { ApiRefusal, RequestFailure, SignInError } from "../../omo-opencode/src/cli/service-auth/protocol"
-import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
+import type { LiveDevice } from "../../account-core/src/devices"
+import { ApiRefusal, RequestFailure, SignInError } from "../../account-core/src/protocol"
+import { temporaryHome } from "../../account-core/src/test-support"
 import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
 import type { SyncContext } from "../sync-context"
 
@@ -62,14 +67,18 @@ async function context(
   }
 }
 
-const noOwnership: Pick<SyncCorePorts, "ownership" | "cwd" | "terminal"> = {
+const noOwnership: Pick<SyncCorePorts, "ownership" | "cwd" | "terminal" | "recovery"> = {
   ownership: { waiting: unused, waitingAt: unused, repoAt: unused, decide: unused },
   cwd: "/work",
   terminal: unused,
+  recovery: unused,
 }
 
-function rootOver(given: Pick<SyncCorePorts, "context" | "engineStatus">, principal?: OmoPrincipal) {
-  const ports: SyncCorePorts = { ...noOwnership, ...given }
+function rootOver(
+  given: Pick<SyncCorePorts, "context" | "engineStatus"> & Partial<Pick<SyncCorePorts, "retiring">>,
+  principal?: OmoPrincipal,
+) {
+  const ports: SyncCorePorts = { ...noOwnership, retiring: unused, ...given, enabling: unused }
   return assembleOmoSdk(
     {
       env: { OMO_SERVICE_API_URL: "https://accounts.example.test" },
@@ -81,6 +90,25 @@ function rootOver(given: Pick<SyncCorePorts, "context" | "engineStatus">, princi
 }
 
 const engine: SyncCorePorts["engineStatus"] = async () => ({ kind: "no_engine" })
+
+const NOT_A_PERSON = [
+  { kind: "session", session_id: "sess-1" },
+  { kind: "connector", binding: "binding-1" },
+  { kind: "service" },
+] as const
+
+// sync.retirePin over memory-core's one retirement seam (#12280), on a real pin directory: the desktop calls it when it
+// discards its own sealed session, so it needs no signed-in context.
+async function pinned(account: string | null) {
+  const pinDir = await temporaryHome()
+  if (account !== null) await mkdir(trustAnchorDir(pinDir, account), { recursive: true })
+  const retiring: SyncCorePorts["retiring"] = (named) => retireSyncDevice({ pinDir, account: named })
+  const signedOut: SyncCorePorts["context"] = async () => {
+    throw new SignInError("Not signed in. Run omo login first.")
+  }
+  const anchors = () => readdir(trustAnchorRoot(pinDir)).catch(() => [] as string[])
+  return { retiring, signedOut, anchors }
+}
 
 describe("sync.status on the omo SDK root", () => {
   test("#given a joined, signed-in device #when sync.status runs #then it answers the report omo sync status --json prints", async () => {
@@ -255,17 +283,70 @@ describe("sync.disable on the omo SDK root", () => {
     expect(JSON.stringify(answer)).not.toContain("lower-layer-detail-7f3a")
   })
 
-  for (const principal of [
-    { kind: "session", session_id: "sess-1" },
-    { kind: "connector", binding: "binding-1" },
-    { kind: "service" },
-  ] as const) {
+  for (const principal of NOT_A_PERSON) {
     test(`#given a ${principal.kind} root #when sync.disable runs #then it is refused before the service is asked`, async () => {
       const calls: Calls = { disabled: [] }
       const ctx = await context(calls)
       const answer = await rootOver({ context: async () => ctx, engineStatus: engine }, principal).sync.disable({})
       expect(answer).toMatchObject({ kind: "error", error: { code: "sender_not_allowed" } })
       expect(calls.disabled).toEqual([])
+    })
+  }
+})
+
+describe("sync.retirePin on the omo SDK root", () => {
+  test("#given a signed-out device holding the account's pin #when sync.retirePin runs #then the pin is set aside, never deleted", async () => {
+    const { retiring, signedOut, anchors } = await pinned("acct")
+    const answer = await rootOver({ context: signedOut, engineStatus: engine, retiring }).sync.retirePin({
+      account: "acct",
+    })
+    expect(answer).toEqual({ kind: "ok", value: { retired: true } })
+    const left = await anchors()
+    expect(left).toHaveLength(1)
+    expect(left[0]).toStartWith(`${trustAnchorKey("acct")}.retired-`)
+  })
+
+  test("#given no pin for the account #when sync.retirePin runs #then it answers retired and creates nothing", async () => {
+    const { retiring, signedOut, anchors } = await pinned(null)
+    const answer = await rootOver({ context: signedOut, engineStatus: engine, retiring }).sync.retirePin({
+      account: "acct",
+    })
+    expect(answer).toEqual({ kind: "ok", value: { retired: true } })
+    expect(await anchors()).toEqual([])
+  })
+
+  test("#given a signal that already fired #when sync.retirePin runs #then it answers cancelled and the pin stays", async () => {
+    const { retiring, signedOut, anchors } = await pinned("acct")
+    const controller = new AbortController()
+    controller.abort()
+    const answer = await rootOver({ context: signedOut, engineStatus: engine, retiring }).sync.retirePin(
+      { account: "acct" },
+      { signal: controller.signal },
+    )
+    expect(answer).toMatchObject({ kind: "error", error: { code: "cancelled" } })
+    expect(await anchors()).toEqual([trustAnchorKey("acct")])
+  })
+
+  test("#given the pin cannot be set aside #when sync.retirePin runs #then it answers internal_error without the exception's text", async () => {
+    const answer = await rootOver({
+      context: unused,
+      engineStatus: engine,
+      retiring: async () => {
+        throw new Error("lower-layer-detail-9c1e")
+      },
+    }).sync.retirePin({ account: "acct" })
+    expect(answer).toMatchObject({ kind: "error", error: { code: "internal_error" } })
+    expect(JSON.stringify(answer)).not.toContain("lower-layer-detail-9c1e")
+  })
+
+  for (const principal of NOT_A_PERSON) {
+    test(`#given a ${principal.kind} root #when sync.retirePin runs #then it is refused and the pin stays`, async () => {
+      const { retiring, signedOut, anchors } = await pinned("acct")
+      const answer = await rootOver({ context: signedOut, engineStatus: engine, retiring }, principal).sync.retirePin({
+        account: "acct",
+      })
+      expect(answer).toMatchObject({ kind: "error", error: { code: "sender_not_allowed" } })
+      expect(await anchors()).toEqual([trustAnchorKey("acct")])
     })
   }
 })
