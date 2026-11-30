@@ -10,7 +10,7 @@ import { join } from "node:path"
 import { JsoncEditRefusal, setJsoncMember } from "./jsonc-edit.js"
 import { parseJsonc } from "./jsonc.js"
 
-export const TELEMETRY_USAGE = [
+const TELEMETRY_USAGE = [
   "usage: omo telemetry <off|on|status>",
   "",
   "  off     turn telemetry off in every OmO product (writes telemetry.enabled: false to ~/.omo/omo.jsonc)",
