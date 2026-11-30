@@ -72,7 +72,9 @@ async function bundle(output: SdkOutput): Promise<string> {
   const text = `${HEADER}${await built.text()}`
   const size = Buffer.byteLength(text)
   if (size > output.ceiling)
-    throw new Error(`${output.name} bundle is ${size} bytes, over its ${output.ceiling}-byte ceiling in script/build-remote-sdk.ts`)
+    throw new Error(
+      `${output.name} bundle is ${size} bytes, over its ${output.ceiling}-byte ceiling in script/build-remote-sdk.ts`,
+    )
   return text
 }
 
