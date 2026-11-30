@@ -12,7 +12,9 @@ import {
 import { ACCOUNT_EXIT, type AccountShowDependencies, accountStoreFailure } from "../../../../../omo-native/account-show"
 import { type AccountStoreDependencies, runAccountStore } from "../../../../../omo-native/account-store"
 import { failure as accessFailure } from "../access"
-import { exitOf, type SurfaceExits } from "."
+import { OMO_CODE_REGISTRY } from "../contract/codes"
+import { decidedCodes, exitOf, type SurfaceExits } from "."
+import { accountSurfaceExits } from "./account"
 import { SURFACE_EXITS } from "./surfaces"
 
 // Design 4.4 for the account verbs (slice A1b): each account surface projects a failure to the exit its verb prints
@@ -79,4 +81,14 @@ test("#given account store with a malformed verb #then the root's invalid_argume
   const cli = await runAccountStore(quiet as unknown as AccountStoreDependencies, ["enable", "--bogus"])
   expect(cli).toBe(ACCOUNT_EXIT.invalid)
   expect(exitOf(at("account store enable"), failure("invalid_arguments"))).toBe(cli)
+})
+
+// A code registered after the account surfaces were written is decided on each of them, with the exit its verb prints
+// for an unruled failure (1): the surfaces are built from the registry, not from a list that stops at today's codes.
+test("#given a code registered later #when the account surfaces are built #then every one decides it and exits 1 on it", () => {
+  const later = "a_code_registered_later"
+  const surfaces = accountSurfaceExits([...Object.keys(OMO_CODE_REGISTRY), later])
+  expect(
+    Object.entries(surfaces).map(([route, surface]) => [route, decidedCodes(surface).has(later), exitOf(surface, failure(later))]),
+  ).toEqual(Object.keys(surfaces).map((route) => [route, true, 1]))
 })
