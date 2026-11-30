@@ -210,7 +210,7 @@ test("#given a service that gates reads on the device switch #when RPC recover s
   const rpc = await recoverHarness({ world, gate, pinDir, main: (device) => fakeMain(device, [ENROLLED.join(" ")]) })
   expect(await rpc.call("recover", { method: "phrase" })).toEqual({ kind: "recovered", sync: "on" })
   expect(gate.state).toEqual({ account: true, device: true })
-  expect(await isDeviceSyncOff(pinDir, world.account)).toBe(false)
+  expect(await isDeviceSyncOff(pinDir, world.account, "svc-fresh")).toBe(false)
   expect(rpc.resumes()).toBe(1)
   expect(gate.pull()).toBe(200)
 })

@@ -44,7 +44,7 @@ export const phraseWords = (fill: number): ReadonlyArray<string> => {
 export const ENROLLED = phraseWords(17)
 
 /** Every rendering of the enrolled phrase a leak could take: words, the joined phrase and the entropy encodings. */
-export const CANARIES: ReadonlyArray<string> = (() => {
+const CANARIES: ReadonlyArray<string> = (() => {
   const entropy = Buffer.alloc(32, 17)
   return [
     ...new Set(ENROLLED.filter((word) => word.length >= 4)),

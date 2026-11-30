@@ -64,7 +64,7 @@ export function recoverRefusalCode(reason: EngineReason): SyncRecoverRefusal | "
 
 const refusal = (code: SyncRecoverRefusal): SyncRecoverResponse => ({ kind: "recover_refused", code })
 
-export function recoverResponse(outcome: RecoverSyncOutcome): SyncRecoverResponse {
+function recoverResponse(outcome: RecoverSyncOutcome): SyncRecoverResponse {
   if (outcome.ok)
     return {
       // #15423: a read-only join keeps its write hold, so its switches stay untouched and sync stays off.
