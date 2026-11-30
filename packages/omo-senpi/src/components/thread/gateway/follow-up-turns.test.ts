@@ -126,13 +126,9 @@ test("#given a run that took a turn before the store recorded it #when a follow-
   expect((await store.deliveryView(stale.id))?.row).toMatchObject({ reserved_turn_epoch: 2, admission_kind: "started" })
 })
 
-test("#given a busy session holding follow-ups and auto sends interleaved #when it goes idle #then every auto send joins one first turn and each follow-up then opens its own turn in order (#15871 steer-all ruling)", async () => {
-  // given
+test("#given follow-ups and auto sends queued interleaved for a session that is not running #when it wakes #then every auto send joins one first turn and each follow-up then opens its own turn in order (#15871 steer-all ruling)", async () => {
+  // given: nothing drains while the sends arrive, so every row waits in the store for the wake
   const { h, sessionPath, drainOf, followUp } = world()
-  const target = new FakeSessionRuntime(sessionPath, "B", "/tmp")
-  const drain = drainOf(target)
-  target.beginUserTurn()
-  await drain.drain({ reason: "inbox" })
   const auto = async (text: string) => {
     const result = await h
       .get("A")
@@ -144,26 +140,22 @@ test("#given a busy session holding follow-ups and auto sends interleaved #when 
   const a1 = await auto("first auto")
   const f2 = await followUp("second follow-up")
   const a2 = await auto("second auto")
-  await drain.drain({ reason: "inbox" })
+  const target = new FakeSessionRuntime(sessionPath, "B", "/tmp")
+  const drain = drainOf(target)
 
   // when
-  target.endTurn()
-  await drain.drain({ reason: "idle" })
+  await drain.drain({ reason: "start" })
 
-  // then
+  // then: one turn carries both auto sends, and no follow-up joined it
   const firstTurn = target.epoch
   expect(target.enqueueCalls.map((call) => call.delivery_id).toSorted()).toEqual([a1, a2].toSorted())
-  target.endTurn()
-  await drain.drain({ reason: "idle" })
-  expect({ epoch: target.epoch, last: target.enqueueCalls.at(-1) }).toEqual({
-    epoch: Number(f1.turn),
-    last: { lane: "start", delivery_id: f1.id },
-  })
-  target.endTurn()
-  await drain.drain({ reason: "idle" })
-  expect({ epoch: target.epoch, last: target.enqueueCalls.at(-1) }).toEqual({
-    epoch: Number(f2.turn),
-    last: { lane: "start", delivery_id: f2.id },
-  })
+  for (const promise of [f1, f2]) {
+    target.endTurn()
+    await drain.drain({ reason: "idle" })
+    expect({ epoch: target.epoch, last: target.enqueueCalls.at(-1) }).toEqual({
+      epoch: Number(promise.turn),
+      last: { lane: "start", delivery_id: promise.id },
+    })
+  }
   expect(Number(f1.turn)).toBeGreaterThan(firstTurn)
 })

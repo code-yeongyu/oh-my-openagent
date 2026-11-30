@@ -525,7 +525,7 @@ describe("thread_create whose first prompt the thread admitted to its queue", ()
   // A create that waited for the start would hold the call for this long and miss the test's own timeout.
   const LONG_WAIT_MS = 60_000
 
-  test("#given the live thread here runs a turn #when thread_create opens it with a follow_up prompt #then ok at once, the prompt held for its own turn and enqueued nowhere yet (#15871)", async () => {
+  test("#given the live thread here runs a turn #when thread_create opens it with a follow_up prompt #then ok at once, the prompt queued and taken once", async () => {
     const a = account()
     const { run, enqueuedRequests } = surface(a.remote, { firstPromptWaitMs: LONG_WAIT_MS, localDrainsIn: "mid_turn" })
     const result = (await run("thread_create", {
@@ -537,7 +537,7 @@ describe("thread_create whose first prompt the thread admitted to its queue", ()
     }
     expect(result).toMatchObject({ kind: "ok", deduplicated: true, prompt: { delivery: { kind: "queued" } } })
     expect(result.prompt?.delivery?.waiting_on).toBeUndefined()
-    expect(enqueuedRequests("dur-local")).toHaveLength(0)
+    expect(enqueuedRequests("dur-local")).toHaveLength(1)
   })
 
   test("#given the live thread here waits on a question #when thread_create opens it with a prompt #then ok at once, the prompt queued waiting on that approval", async () => {
