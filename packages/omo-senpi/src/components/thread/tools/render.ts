@@ -187,6 +187,18 @@ function resultView(name: ThreadToolName, result: ThreadToolResult, args: Args):
         headline: `${r.archived === true ? "archived" : "unarchived"} ${target}`,
         details: device(r),
       }
+    case "devices": {
+      const rows = (r.devices ?? []) as readonly { readonly name?: string; readonly state?: string }[]
+      return {
+        tone: "success",
+        headline: `devices: ${rows.map((row) => `${text(row.name)} (${text(row.state)})`).join(", ")}`,
+        details: typeof r.relay_error === "string" ? [`relay: ${r.relay_error}`] : [],
+      }
+    }
+    case "harnesses": {
+      const rows = (r.harnesses ?? []) as readonly { readonly id?: string }[]
+      return { tone: "success", headline: `harnesses: ${rows.map((row) => text(row.id)).join(", ")}`, details: [] }
+    }
   }
 }
 

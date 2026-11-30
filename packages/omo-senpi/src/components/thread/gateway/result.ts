@@ -79,6 +79,8 @@ export function resultFromRow(
   /** A woken session's own wait (#13037 A2.6, A2.11), read from the store: it is reported before the admission kind. */
   sessionWait?: DeliveryWait,
 ): GatewayDeliveryResult {
+  // A follow-up's receipt names the turn it was promised (#15871) for as long as it waits.
+  const promised = row.reserved_turn_epoch == null ? {} : { turn_id: String(row.reserved_turn_epoch) }
   const base = {
     kind: "ok" as const,
     thread_id: row.target_durable_id,
@@ -95,6 +97,7 @@ export function resultFromRow(
         kind: "queued",
         queue_position: Math.max(queuePosition, 1),
         waiting_on: waitWithNext(sessionWait, row.target_durable_id),
+        ...promised,
       },
     }
   if (row.state === "admitted" || row.state === "applied") {
@@ -103,7 +106,10 @@ export function resultFromRow(
     }
     const wait = admittedWait(row)
     const waiting: { readonly waiting_on?: DeliveryWait } = wait === undefined ? {} : { waiting_on: wait }
-    return { ...base, delivery: { kind: "queued", queue_position: Math.max(queuePosition, 1), ...waiting } }
+    return {
+      ...base,
+      delivery: { kind: "queued", queue_position: Math.max(queuePosition, 1), ...waiting, ...promised },
+    }
   }
   if (row.state === "refused") {
     const mapped = REFUSAL_CODES[row.reason ?? ""] ?? {
@@ -131,8 +137,15 @@ export function resultFromRow(
       ),
     }
   }
+  // A follow-up a live receiver holds in order names what the receiver waits on (#15871), as an admitted one does.
+  const held = offline ? undefined : admittedWait(row)
   return {
     ...base,
-    delivery: { kind: offline ? "queued_offline" : "queued", queue_position: Math.max(queuePosition, 1) },
+    delivery: {
+      kind: offline ? "queued_offline" : "queued",
+      queue_position: Math.max(queuePosition, 1),
+      ...(held === undefined ? {} : { waiting_on: held }),
+      ...promised,
+    },
   }
 }

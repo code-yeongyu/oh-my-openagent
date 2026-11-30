@@ -5,7 +5,8 @@
 // The sidecar bundles its own copy of `#senpi-private-fds`, and evaluating that module captures the table (it removes
 // SENPI_PRIVATE_FDS from the environment). It is imported only when claimInheritedDesktopSync runs, so importing the
 // sidecar captures nothing: an entry that claims at boot reads the gate first and passes its engine's own `take`
-// (bootClaim.ts).
+// (bootClaim.ts). The claim imports it through privateFdsCapture.ts, which first puts back a table registration
+// deferred off process.env (#12057).
 
 import type { Duplex } from "node:stream"
 import { attachDesktopSyncChannel } from "./channel"
@@ -43,6 +44,6 @@ export async function claimDesktopSync(options: {
 
 /** The engine's own claim: senpi's inherited descriptor and the framed desktop channel. */
 export async function claimInheritedDesktopSync(): Promise<MemorySyncSelection> {
-  const { takeInheritedPrivateChannel } = await import("#senpi-private-fds")
+  const { takeInheritedPrivateChannel } = await import("./privateFdsCapture")
   return claimDesktopSync({ take: takeInheritedPrivateChannel, attach: attachDesktopSyncChannel })
 }

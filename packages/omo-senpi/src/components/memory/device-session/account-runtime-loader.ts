@@ -4,7 +4,8 @@
 // from the `#omo-device-account-runtime` sidecar: once a launch declared memory-sync, a Worker spawns, or a sync resolves.
 // senpi's CLI entry captures the private-descriptor table onto a global symbol before any extension loads (senpi#4749),
 // so the launch is classified from that captured table instead of a bundled copy of senpi's capture module; only the
-// sidecar's claim bundles `#senpi-private-fds`, and it reads the same global.
+// sidecar's claim bundles `#senpi-private-fds`, and it reads the same global. When no host CLI captured the table,
+// registration moves it off process.env until that claim captures it (#12057).
 
 import { isMainThread } from "node:worker_threads"
 import { provideSessionWorkerData } from "@code-yeongyu/senpi/session-worker-data"
@@ -14,7 +15,7 @@ import {
   MEMORY_SYNC_WORKER_DATA,
   selectHostMemorySyncSource,
 } from "../desktop-sync/hostSelection"
-import { launchCarriedPrivateTable } from "../desktop-sync/launchClassification"
+import { deferUncapturedPrivateTable, launchCarriedPrivateTable } from "../desktop-sync/launchClassification"
 import { SyncSidecarUnavailableError } from "../sync-runner"
 import type { DeviceAccountSource } from "./account-source"
 import type * as AccountRuntime from "./account-runtime"
@@ -61,6 +62,7 @@ export function selectedDeviceAccountSource(
     }))
   let selection: () => Promise<MemorySyncSelection>
   if (isMainThread) {
+    deferUncapturedPrivateTable()
     const provided = globalThis as ProvidedHostGlobal
     const host =
       provided[PROVIDED_HOST_KEY] ??

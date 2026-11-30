@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 
-import type { ThreadToolResult } from "../contracts"
+import type { ThreadToolAnswer, ThreadToolResult } from "../contracts"
 import type { ThreadErrorCode, ThreadToolFailure } from "../errors"
 import { type GuidanceId, guidanceOf, provenanceOf, type RefusalId, replayRefusal } from "../refusal-texts"
 import { parseThreadLinkUrl, threadLink } from "../thread-link"
@@ -175,7 +175,7 @@ export function rerunsOnRepeat(operation: string, record: unknown): boolean {
 }
 
 /** The record a receipt stores for `result`, given the call's own input. */
-export function encodeResult(operation: string, result: ThreadToolResult, input: unknown): unknown {
+export function encodeResult(operation: string, result: ThreadToolAnswer, input: unknown): unknown {
   if (RERUN_ON_REPEAT.has(operation) && result.kind !== "error") return { kind: result.kind }
   const leaves = inputLeaves(input)
   if (result.kind === "error") return { kind: "error", error: encodeRefusal(result.error, leaves) }
