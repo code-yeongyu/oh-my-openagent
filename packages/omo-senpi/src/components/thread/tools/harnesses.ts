@@ -4,7 +4,7 @@ import type { ThreadHost } from "./ports"
 
 declare const OMO_SENPI_PACKAGE_VERSION: string
 
-export const OMO_HARNESS_ID = "omo"
+const OMO_HARNESS_ID = "omo"
 
 // Each value is what omo's thread tools do today: steer through the gateway's `steer`/`auto` lanes, resume by opening an
 // existing thread, every FAP preset and reasoning level thread_create takes, skills handed over in the new session's
