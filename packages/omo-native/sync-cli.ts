@@ -41,6 +41,7 @@ import {
 import { deviceEnable, systemClock } from "./sdk-sync-enable"
 import { deviceRecovery } from "./sdk-sync-recover"
 import { deviceApprove } from "./sdk-sync-approve"
+import { deviceKeptBack } from "./sdk-sync-kept-back"
 
 export const EXIT_UNSUPPORTED_HERE = 2
 
@@ -69,6 +70,8 @@ export interface SyncCommandDependencies {
   readonly engineStatus?: () => Promise<EngineSyncRead>
   /** The memories waiting for an account choice; this device's memory root by default. */
   readonly ownership?: OwnershipPort
+  /** The memory files kept back by their name for `omo sync status` (#15912); this device's memory root by default. */
+  readonly keptBack?: SyncCorePorts["keptBack"]
 }
 
 const CANCELLED = "Turning on memory sync was cancelled. Nothing was saved."
@@ -195,10 +198,13 @@ const heldTerminal =
 
 const syncPorts = (dependencies: SyncCommandDependencies): SyncCorePorts => {
   const env = dependencies.env ?? process.env
+  const memoryRoot = resolveMemoryRoot({ ...env }, process.cwd())
+  const ownership = dependencies.ownership ?? deviceOwnership(memoryRoot)
   return {
     context: dependencies.context,
     engineStatus: dependencies.engineStatus ?? (() => readEngineSyncStatus(dependencies.env)),
-    ownership: dependencies.ownership ?? deviceOwnership(resolveMemoryRoot({ ...env }, process.cwd())),
+    keptBack: dependencies.keptBack ?? deviceKeptBack(memoryRoot, ownership.repoAt),
+    ownership,
     cwd: process.cwd(),
     retiring: deviceRetiring(env, process.cwd()),
     terminal: heldTerminal(

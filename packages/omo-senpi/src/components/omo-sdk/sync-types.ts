@@ -27,7 +27,36 @@ export type SyncStatusReport = {
     | { readonly kind: "no_engine" }
     | { readonly kind: "running" }
     | { readonly kind: "unreadable"; readonly reason: string }
+  /**
+   * Memory files this device never syncs because of their name (#15912), per memory repository: each file's
+   * repo-relative path, its rule as a closed code and that rule as one sentence.
+   */
+  readonly keptBack: Section<{
+    readonly list: readonly {
+      readonly repo: string
+      readonly files: readonly { readonly path: string; readonly rule: SyncKeptBackRule; readonly reason: string }[]
+    }[]
+  }>
 }
+
+/** Why a memory file is kept back (memory-core's KeptBackRule; `omo sync status` type-checks the two against each other). */
+export type SyncKeptBackRule =
+  | "empty"
+  | "too-long"
+  | "backslash"
+  | "forbidden-code-point"
+  | "not-nfc"
+  | "absolute"
+  | "drive-prefix"
+  | "bad-segment"
+  | "repository-metadata"
+  | "segment-too-long"
+  | "reserved-character"
+  | "trailing-dot-or-space"
+  | "reserved-device-name"
+  | "git-executable"
+  | "symlink"
+  | "ambiguous-normalization"
 
 export type SyncDisabled = { readonly enabled: false }
 
