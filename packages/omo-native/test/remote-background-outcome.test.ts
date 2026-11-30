@@ -1,0 +1,174 @@
+import { describe, expect, test } from "bun:test"
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+
+import { readBackgroundSetup, recordBackgroundSetup } from "../../device-service-core/src/index.ts"
+import type { CredentialStore } from "../../omo-opencode/src/cli/service-auth/keystore"
+import { grant, privateKeys } from "../../omo-opencode/src/cli/service-auth/test-support"
+import { createDeviceServiceApi } from "../../omo-senpi/src/components/omo-sdk/device-service"
+import { showAccount } from "../account-show"
+import { REMOTE_EXIT } from "../remote-cli"
+import { AFTER_LOGIN_FLAG } from "../remote-verbs"
+import { owners, privateDir, run, SIGNED_IN, testBootstrap, useRemoteCliCleanup } from "./remote-cli-harness"
+import { startFakeOwner } from "../../device-service-core/test/local-api/conformance/fake-owner.ts"
+import { defaultWorld } from "../../device-service-core/test/local-api/conformance/world.ts"
+
+useRemoteCliCleanup()
+
+// omo#15672: the enable `omo login` hands to a detached child records how it ended in the device-service state dir, and
+// the status reads report a failed one as setup_failed with its code and the next step, never as merely not installed.
+const RAW_OUTPUT = "install-service: register_failed: org.freedesktop.PolicyKit1 not provided by any .service files"
+
+const failingInstall = testBootstrap({
+  install: async () => ({
+    ok: false,
+    state: "service_degraded",
+    reason: "register_failed",
+    action: `The OmO device service could not be installed (${RAW_OUTPUT}). Try again; if it keeps failing, report it with /bug.`,
+  }),
+})
+
+const recordFile = (stateDir: string) => join(stateDir, "background-setup.json")
+
+const exitedPid = async (): Promise<number> => {
+  const child = Bun.spawn(["true"])
+  await child.exited
+  return child.pid
+}
+
+async function accountShown(stateDir: string): Promise<Record<string, unknown>> {
+  const store: CredentialStore = {
+    read: async () => ({ ...grant, ...privateKeys }),
+    readAuthoritative: async () => ({ ...grant, ...privateKeys }),
+    write: async () => {},
+    clear: async () => {},
+  }
+  const lines: string[] = []
+  await showAccount(
+    {
+      api: "https://synthetic.example",
+      store,
+      pinDir: () => "",
+      deviceServiceSetup: () => readBackgroundSetup(stateDir),
+      output: (line) => lines.push(line),
+      error: () => {},
+    },
+    [],
+  )
+  return JSON.parse(lines[0] ?? "null")
+}
+
+async function runningOwnerDir(): Promise<string> {
+  const owner = await startFakeOwner({ stateDir: privateDir(), world: defaultWorld() })
+  owners.push(owner)
+  return owner.stateDir
+}
+
+describe("the background enable's outcome", () => {
+  test("a failed background install reads back from omo remote status --json as setup_failed with its code and next step", async () => {
+    const stateDir = privateDir()
+    const enable = await run(["enable", AFTER_LOGIN_FLAG], stateDir, SIGNED_IN, failingInstall)
+    expect(enable.code).toBe(REMOTE_EXIT.unavailable)
+
+    const status = await run(["status", "--json"], stateDir)
+    expect(status.code).toBe(REMOTE_EXIT.unavailable)
+    expect(JSON.parse(status.out.join(""))).toMatchObject({
+      kind: "error",
+      code: "host_unavailable",
+      next_action: "Run omo remote enable.",
+      details: {
+        reason: "service_setup_failed",
+        setup: { state: "setup_failed", code: "service_degraded", reason: "register_failed" },
+      },
+    })
+    expect(status.out.join("")).not.toContain("PolicyKit1")
+  })
+
+  test("the record is owner-only and holds the code and the fixed message, never the installer's output", async () => {
+    const stateDir = privateDir()
+    await run(["enable", AFTER_LOGIN_FLAG], stateDir, SIGNED_IN, failingInstall)
+    const raw = readFileSync(recordFile(stateDir), "utf8")
+    expect(JSON.parse(raw)).toEqual({
+      v: 1,
+      state: "failed",
+      code: "service_degraded",
+      reason: "register_failed",
+      message: "The OmO device service could not be installed or started on this device.",
+      at_ms: expect.any(Number),
+    })
+    expect(raw).not.toContain("PolicyKit1")
+    if (process.platform !== "win32") expect(statSync(recordFile(stateDir)).mode & 0o777).toBe(0o600)
+  })
+
+  test("omo account show and the SDK's deviceService.status report the same failed setup", async () => {
+    const stateDir = privateDir()
+    await run(["enable", AFTER_LOGIN_FLAG], stateDir, SIGNED_IN, failingInstall)
+    const setup = readBackgroundSetup(stateDir)
+    expect(setup).toMatchObject({ state: "setup_failed", code: "service_degraded", next: "Run omo remote enable." })
+
+    expect((await accountShown(stateDir))["deviceServiceSetup"]).toEqual(setup)
+    const sdk = await createDeviceServiceApi({ stateDir: () => stateDir }).status()
+    expect(sdk).toMatchObject({ kind: "ok", value: { state: "setup_failed", connected: false, device: null, setup } })
+  })
+
+  test("a background run that throws records internal_error", async () => {
+    const stateDir = privateDir()
+    const throwing = testBootstrap({
+      install: async () => {
+        throw new Error("boom with output that must not be kept")
+      },
+    })
+    const enable = await run(["enable", AFTER_LOGIN_FLAG], stateDir, SIGNED_IN, throwing)
+    expect(enable.code).not.toBe(REMOTE_EXIT.ok)
+    expect(readBackgroundSetup(stateDir)).toMatchObject({ state: "setup_failed", code: "internal_error" })
+    expect(readFileSync(recordFile(stateDir), "utf8")).not.toContain("boom")
+  })
+
+  test("the record says started, with this process's pid, while the background run is still installing", async () => {
+    const stateDir = privateDir()
+    let during: unknown
+    const observing = testBootstrap({
+      install: async () => {
+        during = { file: JSON.parse(readFileSync(recordFile(stateDir), "utf8")), read: readBackgroundSetup(stateDir) }
+        return { ok: false, state: "service_degraded", action: "" }
+      },
+    })
+    await run(["enable", AFTER_LOGIN_FLAG], stateDir, SIGNED_IN, observing)
+    expect(during).toMatchObject({
+      file: { state: "started", pid: process.pid },
+      read: { state: "in_progress" },
+    })
+  })
+
+  test("a started record whose process is gone reads as interrupted, and the status reads stay not installed", async () => {
+    const stateDir = privateDir()
+    recordBackgroundSetup(stateDir, { state: "started", pid: await exitedPid() })
+    expect(readBackgroundSetup(stateDir)).toMatchObject({ state: "interrupted", next: "Run omo remote enable." })
+
+    const status = await run(["status", "--json"], stateDir)
+    expect(JSON.parse(status.out.join(""))).toMatchObject({ details: { reason: "service_not_installed" } })
+    const sdk = await createDeviceServiceApi({ stateDir: () => stateDir }).status()
+    expect(sdk).toEqual({ kind: "ok", value: { state: "not_running", connected: false, device: null } })
+  })
+
+  test.each([
+    ["the background enable", [AFTER_LOGIN_FLAG], true],
+    ["an enable the user runs", ["--json"], false],
+  ] as const)("a later successful run of %s clears a failed record", async (_who, flags, keepsRecord) => {
+    const stateDir = await runningOwnerDir()
+    recordBackgroundSetup(stateDir, { state: "failed", code: "service_degraded", reason: "register_failed" })
+    const enable = await run(["enable", ...flags], stateDir)
+    expect(enable.code).toBe(REMOTE_EXIT.ok)
+    expect(readBackgroundSetup(stateDir)).toBeUndefined()
+    expect(existsSync(recordFile(stateDir))).toBe(keepsRecord)
+    if (keepsRecord)
+      expect(JSON.parse(readFileSync(recordFile(stateDir), "utf8"))).toMatchObject({ state: "succeeded" })
+  })
+
+  test("a device whose service holds an identity has no setup to report, whatever the record says", () => {
+    const stateDir = privateDir()
+    recordBackgroundSetup(stateDir, { state: "failed", code: "service_degraded" })
+    writeFileSync(join(stateDir, "device-identity.json"), "{}")
+    expect(readBackgroundSetup(stateDir)).toBeUndefined()
+  })
+})

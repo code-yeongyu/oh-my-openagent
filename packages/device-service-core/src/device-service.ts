@@ -4,6 +4,7 @@ import { SOCKET_FILE } from "./local-api/access.ts"
 import { connectLocalApi, type ConnectOptions, type LocalApiClient } from "./local-api/client.ts"
 import { ENDPOINT_FILE } from "./local-api/transport.ts"
 import { connectLocalBackground } from "./background-transport.ts"
+import { DEVICE_IDENTITY_FILE, processAlive } from "./background-setup.ts"
 import { markNotSent, NotSentError, olderThanWakeMinimum } from "./not-sent-error.ts"
 import type { ListingResult, ListingRevision } from "./local-api/client-assembly.ts"
 import type {
@@ -138,6 +139,13 @@ export type { AttachEnd, CommandResult, RemoteAttach, RemoteAttachEvent } from "
 export { UnsettledCommandError } from "./unsettled-command.ts"
 
 export { DEVICE_SERVICE_STATE_DIR_ENV, deviceServiceStateDir } from "./state-dir.ts"
+export {
+  type BackgroundSetup,
+  clearBackgroundSetup,
+  readBackgroundSetup,
+  recordBackgroundSetup,
+  type SetupFailureCode,
+} from "./background-setup.ts"
 // The clock seam, here too so a local-only caller takes it without the package barrel (which reaches the release fetch).
 export { realTimers, type Timers } from "./timers.ts"
 
@@ -161,15 +169,6 @@ const readRecord = (path: string): Record<string, unknown> | undefined => {
   }
 }
 
-const processAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM"
-  }
-}
-
 /**
  * Why a state dir has no service endpoint (#14172), read from the files the service keeps there (relayd docs
  * device-service.md, "State directory"):
@@ -180,7 +179,7 @@ const processAlive = (pid: number): boolean => {
  *   does not bring it back.
  */
 export function deviceServiceAbsence(stateDir: string, nowMs: number): "not_installed" | "restarting" | "not_running" {
-  if (!existsSync(join(stateDir, "device-identity.json"))) return "not_installed"
+  if (!existsSync(join(stateDir, DEVICE_IDENTITY_FILE))) return "not_installed"
   const update = readRecord(join(stateDir, "update", "update.json"))
   if (
     update !== undefined &&
