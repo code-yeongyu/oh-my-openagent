@@ -325,8 +325,20 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "devices.revoke/revokes-another-device"
+        ],
+        "refusal": [
+          "devices.revoke/unknown-device",
+          "devices.revoke/prefix-shared",
+          "devices.revoke/this-device",
+          "devices.revoke/confirm-name-mismatch",
+          "devices.revoke/signed-out",
+          "devices.revoke/refused-in-agent-session",
+          "devices.revoke/revoke-refuses-connector",
+          "devices.revoke/revoke-refuses-session",
+          "devices.revoke/revoke-refuses-service"
+        ]
       },
       "modules": []
     }
