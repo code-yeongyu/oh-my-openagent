@@ -191,6 +191,11 @@ const builtExtensionPath = join(packageRoot, "plugin", "extensions", "omo.js")
 // T1a (#14990) on train 14 77e686892a (omo.js 1,559,562 B, budget 1,561,184): the regen measures 1,561,102 B (+1,540,
 // T1a's own, the same as on 4187d8e2dd; linux/amd64, node 24.22 + bun 1.4.4); the budget moves by T1a's own bytes (lead
 // ruling for T1a's rows): 1,561,184 + 1,540 = 1,562,724.
+// Dual-send native-delivery mark (#15811): the mark itself lives in the OTLP sidecar (omo-telemetry-otlp.js +113 B);
+// the shared transport wiring adds +455 B to omo.js and +451 B to omo-feedback.js, with the projection module kept
+// sidecar-only. This branch's canonical build measures 1,581,664 B (a clean rebuild of the same head's dev base
+// measures 1,581,209 B, so the change's own share is +455 B; darwin/arm64, bun 1.4.5, re-measured on linux by CI);
+// budget = measured + 4 KiB (lead rule) = 1,585,760.
 const BUDGET_BYTES = bundleBudget.omoJsBytes
 
 describe("omo-senpi bundle size budget", () => {

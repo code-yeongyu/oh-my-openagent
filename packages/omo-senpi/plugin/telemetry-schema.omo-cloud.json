@@ -737,6 +737,11 @@
         "required": false,
         "posthog_name": "custom_category_count"
       },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
+      },
       "omo.source": {
         "type": "string",
         "values": [
@@ -792,6 +797,11 @@
         ],
         "required": false,
         "posthog_name": "host_platform"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.source": {
         "type": "string",
@@ -885,6 +895,11 @@
         "required": false,
         "posthog_name": "host_platform"
       },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
+      },
       "session.id": {
         "type": "string",
         "pattern": "^[0-9a-f]{64}$",
@@ -923,6 +938,11 @@
         ],
         "required": false,
         "posthog_name": "host_platform"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.permission": {
         "type": "string",
@@ -964,6 +984,11 @@
         "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
         "required": false,
         "posthog_name": "day_utc"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.start_trigger": {
         "type": "string",
@@ -1179,6 +1204,11 @@
         ],
         "required": false,
         "posthog_name": "model_source"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.output_tokens": {
         "type": "number",
@@ -1407,6 +1437,11 @@
         "required": false,
         "posthog_name": "name"
       },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
+      },
       "session.id": {
         "type": "string",
         "pattern": "^[0-9a-f]{64}$",
@@ -1430,6 +1465,11 @@
         ],
         "required": false,
         "posthog_name": "feature"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "session.id": {
         "type": "string",
@@ -1528,6 +1568,11 @@
         ],
         "required": false,
         "posthog_name": "model_id"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.next_reply_usd": {
         "type": "number",
@@ -1712,6 +1757,11 @@
         ],
         "required": false,
         "posthog_name": "model_top"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.nudge_gap_ms_median": {
         "type": "number",
@@ -1977,6 +2027,11 @@
         "required": false,
         "posthog_name": "modeled_wallclock_saved_ms"
       },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
+      },
       "omo.non_eval_joined_calls": {
         "type": "number",
         "min": 0,
@@ -2063,6 +2118,11 @@
         ],
         "required": false,
         "posthog_name": "detection"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.process_kind": {
         "type": "string",
@@ -2213,6 +2273,11 @@
         ],
         "required": false,
         "posthog_name": "keyword_variant"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.prompt.is_real_user": {
         "type": "boolean",
@@ -2410,6 +2475,11 @@
         "max": 1000000000,
         "required": false,
         "posthog_name": "model_count"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.provider_count": {
         "type": "number",
@@ -2959,6 +3029,11 @@
         "required": false,
         "posthog_name": "model_count"
       },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
+      },
       "omo.other_cost_usd": {
         "type": "number",
         "min": 0,
@@ -3098,6 +3173,11 @@
         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
         "required": true,
         "posthog_name": "event_id"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.skill_name": {
         "type": "string",
@@ -3403,6 +3483,11 @@
         ],
         "required": true,
         "posthog_name": "model_id"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.provider": {
         "type": "string",
@@ -3943,5 +4028,5 @@
       }
     }
   },
-  "sha256": "e31d6f4706953a833c852adc91fa29da43fe6024929ad84f6831eb94b73f9ce0"
+  "sha256": "f5c10f6e3da1a375c4fab7fef50fd1c4c8c333f5ed4f960388cc9e42aaba7bee"
 }
