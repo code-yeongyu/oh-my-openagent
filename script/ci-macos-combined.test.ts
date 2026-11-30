@@ -66,7 +66,7 @@ describe("combined macOS CI execution contract (#9974)", () => {
       expect(combined.needs).toEqual(["ci-mode"])
       expect(combined["runs-on"]).toBe("macos-latest")
       expect(combined.if).toBe(
-        "needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'",
+        `needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true' && (needs.ci-mode.outputs.only_job == '' || needs.ci-mode.outputs.only_job == '${id}')`,
       )
       const install = combined.steps.find((step) => step.id === "install")
       expect(install?.run).toBe("bun install --frozen-lockfile\nbun run script/remove-stale-self-package-tests.ts\n")

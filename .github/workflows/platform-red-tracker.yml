@@ -173,3 +173,4 @@ jobs:
             - After `${{ github.event.workflow_run.name }}` passed on `dev` at `${{ github.event.workflow_run.head_sha }}`, checks every job of the open `ci:platform-red` issue on its own workflow's latest dev push run.
           JOB_SUMMARY_NEXT: If the issue stayed open, the step log names the job that is still red, skipped its tests, or has not re-run since its red commit.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+

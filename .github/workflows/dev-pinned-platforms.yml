@@ -79,3 +79,46 @@ jobs:
             - The Linux legs of every landed dev head are the dev-postmerge/linux commit status (#15542).
           JOB_SUMMARY_NEXT: Read the decision JSON in the dispatch step; a dispatched run is linked above.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  # Re-runs each red macOS/Windows leg of a pinned dev run alone on midpoint merges until one merge is named on the
+  # ci:platform-red issue (#15542). Each scheduled call advances every bisect one step; script/platform-red-bisect.mjs is
+  # idempotent, and the group keeps two calls from racing.
+  bisect:
+    if: vars.DEV_PINNED_PLATFORMS == 'on'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    concurrency:
+      group: platform-bisect
+      cancel-in-progress: false
+    permissions:
+      actions: write
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: dev
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            script/platform-red-bisect.mjs
+            script/platform-red-bisect-plan.mjs
+            .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Advance the pinned-run bisects
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node script/platform-red-bisect.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Dev pinned platforms - bisect
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Starts a bisect for each newly red leg of a recent pinned dev run, advances finished steps and names the merge on the ci:platform-red issue.
+          JOB_SUMMARY_NEXT: If this failed, the next scheduled call resumes every bisect; read the step log for the failing gh call.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
