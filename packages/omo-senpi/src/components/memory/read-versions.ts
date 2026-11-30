@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { memoryContentVersion } from "@oh-my-opencode/memory-core"
@@ -92,5 +92,5 @@ function readPath(raw: string, cwd = process.cwd()): string | undefined {
       return undefined
     }
   }
-  return path.startsWith("~/") ? resolve(homedir(), path.slice(2)) : resolve(cwd, path)
+  return path.startsWith("~/") ? resolve(userHomeDir(), path.slice(2)) : resolve(cwd, path)
 }

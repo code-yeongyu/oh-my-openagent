@@ -219,7 +219,6 @@ function createMemoryTool(
         if (result.commit !== undefined) options.onCommit?.(result.commit)
         if (call.stopped) return okResult(result.message)
         return okResult(result.message, await writeNoticeFor(context, result.commit, options))
-
       }
       const outcome = await boundMemoryCall(runWrite, {
         command: params.command,
