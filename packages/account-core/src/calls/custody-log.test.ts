@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import type { OwnerOnlyEntry } from "@oh-my-opencode/device-service-core/owner-only"
 import { OWNER_ONLY_MARKER, OWNER_ONLY_MARKER_MAX_AGE_MS } from "./custody-owner-only"
 import { dirname, join } from "node:path"
@@ -252,6 +252,26 @@ describe("the custody log's owner-only pass", () => {
     await write(home, { pass })
     await write(home, { pass, now: () => Date.now() + OWNER_ONLY_MARKER_MAX_AGE_MS + 60_000 })
     expect(passes.length).toBe(4)
+  })
+
+  test("#given a marker or a directory that is a link to a valid one #when a record is written #then it counts as no marker and the pass runs again", async () => {
+    const home = await temporaryHome()
+    const { passes, pass } = counted()
+    await write(home, { pass })
+    const marker = markerOf(home)
+    const elsewhere = join(home, "elsewhere-marker")
+    writeFileSync(elsewhere, readFileSync(marker, "utf8"))
+    rmSync(marker)
+    symlinkSync(elsewhere, marker)
+    await write(home, { pass })
+    expect(passes.length).toBe(2)
+
+    const dir = join(custodyLogPath(home), "..")
+    const real = `${dir}-real`
+    renameSync(dir, real)
+    symlinkSync(real, dir, process.platform === "win32" ? "junction" : "dir")
+    await write(home, { pass })
+    expect(passes.length).toBe(3)
   })
 
   test("#given a pass that fails #when two records are written #then both are written, no marker is left and one warning names the directory", async () => {

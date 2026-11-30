@@ -1,6 +1,6 @@
-import { lstat, readFile, rm, writeFile } from "node:fs/promises"
+import { lstat, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { userInfo } from "node:os"
-import { join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import type { OwnerOnlyEntry, OwnerOnlyPass } from "@oh-my-opencode/device-service-core/owner-only"
 
 // The custody log's owner-only protection on Windows (#15784), where mode bits restrict nothing. The verified pass (the
@@ -31,9 +31,28 @@ const identityOf = async (path: string): Promise<string | undefined> => {
   }
 }
 
-const readMarker = async (dir: string): Promise<Marker | undefined> => {
+const samePath = (a: string, b: string): boolean =>
+  process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b
+
+// The directory and its marker are judged without following a link: a symbolic link, or a directory whose real path is not
+// its parent's plus its own name (a Windows junction or other reparse point, which lstat reports as a directory), counts
+// as no marker, so the directory is verified again instead.
+const plainEntry = async (path: string, kind: "dir" | "file"): Promise<boolean> => {
   try {
-    const value: unknown = JSON.parse(await readFile(join(dir, OWNER_ONLY_MARKER), "utf8"))
+    const entry = await lstat(path)
+    if (entry.isSymbolicLink()) return false
+    if (kind === "file") return entry.isFile()
+    return entry.isDirectory() && samePath(await realpath(path), join(await realpath(dirname(path)), basename(path)))
+  } catch {
+    return false
+  }
+}
+
+const readMarker = async (dir: string): Promise<Marker | undefined> => {
+  const path = join(dir, OWNER_ONLY_MARKER)
+  if (!(await plainEntry(dir, "dir")) || !(await plainEntry(path, "file"))) return undefined
+  try {
+    const value: unknown = JSON.parse(await readFile(path, "utf8"))
     if (typeof value !== "object" || value === null) return undefined
     const { dir: id, sid, account, at } = value as Record<string, unknown>
     return typeof id === "string" && typeof sid === "string" && typeof account === "string" && typeof at === "string"
@@ -62,6 +81,9 @@ export function custodyOwnerOnly(options: {
     const marker = await readMarker(dir)
     if (marker === undefined) return false
     const age = now() - Date.parse(marker.at)
+    // This process matches the marker by account name (DOMAIN\user), because node cannot read the SID without starting
+    // PowerShell. That is enough: any mismatch, or any doubt about the marker, falls back to a full verified pass, which
+    // reads the SID itself and records it in the new marker.
     return (
       marker.dir === (await identityOf(dir)) &&
       marker.account.toLowerCase() === account().toLowerCase() &&
