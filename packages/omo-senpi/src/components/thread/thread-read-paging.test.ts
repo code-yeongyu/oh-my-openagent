@@ -66,16 +66,22 @@ function pagingAccount(entries: ThreadTranscriptEntry[], leaf?: string) {
     },
   }
   const run = (args: JsonObject) => fixture.surface(remote, {}).run("thread_read", { thread: "dur-on-b", ...args })
-  // `pages: false`: this device's engine answers get_messages only (its items carry no id).
-  const localAt = (at: string | null, args: JsonObject, pages = true) =>
-    fixture
-      .surface(remote, {
+  // `pages: false`: this device's engine answers get_messages only (its items carry no id). One surface per leaf, as
+  // one engine host serves every read of a session, so a walk's pages reuse the entries the first read kept.
+  const locals = new Map<string, ReturnType<typeof fixture.surface>>()
+  const localAt = (at: string | null, args: JsonObject, pages = true) => {
+    const key = `${at}\u0000${pages}`
+    const local =
+      locals.get(key) ??
+      fixture.surface(remote, {
         sessions: [LOCAL],
         engine: { ...ENGINE, messages: senpiContext(log.entries, at) },
         // This device's engine pages the same session file: the same entries, the same leaf.
         ...(pages ? { entries: { entries: log.entries, pages: 0, leaf: at } } : {}),
       })
-      .run("thread_read", { thread: "dur-local", ...args })
+    locals.set(key, local)
+    return local.run("thread_read", { thread: "dur-local", ...args })
+  }
   const reads = () =>
     replies.filter((reply) => reply.rpc["type"] === "get_entries" || reply.rpc["type"] === "get_messages")
   return { run, localAt, log, reads }
