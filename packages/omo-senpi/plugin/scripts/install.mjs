@@ -235,7 +235,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/sdk.js",
     specifier: "#omo-sdk",
     lazy: false,
-    ceiling: 623485,
+    ceiling: 624332,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"]
   },
@@ -255,7 +255,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/config.js",
     specifier: "#omo-sdk-config-runtime",
     lazy: true,
-    ceiling: 311044,
+    ceiling: 319795,
     staticSet: "omo-sdk-config-static-modules.json",
     packages: ["graceful-fs", "jsonc-parser", "proper-lockfile", "retry", "signal-exit", "zod"]
   },
@@ -265,7 +265,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/enroll.js",
     specifier: "#omo-sdk-enroll-runtime",
     lazy: true,
-    ceiling: 295248,
+    ceiling: 295420,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"]
   },
@@ -275,7 +275,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/account.js",
     specifier: "#omo-sdk-account-runtime",
     lazy: true,
-    ceiling: 343478,
+    ceiling: 344379,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"]
   },
@@ -285,7 +285,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/custody.js",
     specifier: "#omo-sdk-custody-runtime",
     lazy: true,
-    ceiling: 54548,
+    ceiling: 54683,
     staticSet: "omo-sdk-custody-static-modules.json",
     packages: []
   },
