@@ -110,6 +110,7 @@ No default profiles ship. A profile exists only when you write one under `profil
   "device_service": { "enabled": true }, // the device service start-up bootstrap (Native harness), enabled by default
   "operator_alerts": {}, // alerts when a session keeps ending its runs with an error (Native harness)
   "disabled_skills": [], // skill names hidden on every harness, unioned across layers
+  "enabled_skills": [],  // the only skills a run lists, whatever their source; layers narrow (Native harness)
   "exclude_models": [], // models no category, agent, profile or task pin may run, unioned across layers (Native harness)
   "keyword_detector": {}, // which prompt keywords switch on a mode (OpenCode and Native harnesses)
   "[opencode]": {},     // OpenCode plugin config, freeform (see configuration.md)
@@ -125,7 +126,7 @@ Source: `packages/omo-config-core/src/schema/config.ts`.
 
 ### Harness blocks
 
-`[opencode]` is a freeform record: it carries the full OpenCode plugin configuration documented in [`docs/reference/configuration.md`](./configuration.md) (background tasks, tmux, hooks, skills, and every other plugin key), and the strict schema does not validate its contents. `[native]` and `[codex]` are typed blocks accepting the shared base keys (`categories`, `agents`, `git_master`, `task`, `teams`, `models`, `model_profiles`, `model_profile`, `memory`, `telemetry`, `disabled_skills`, `exclude_models`, `keyword_detector`), so a harness-specific override stays schema-checked.
+`[opencode]` is a freeform record: it carries the full OpenCode plugin configuration documented in [`docs/reference/configuration.md`](./configuration.md) (background tasks, tmux, hooks, skills, and every other plugin key), and the strict schema does not validate its contents. `[native]` and `[codex]` are typed blocks accepting the shared base keys (`categories`, `agents`, `git_master`, `task`, `teams`, `models`, `model_profiles`, `model_profile`, `memory`, `telemetry`, `disabled_skills`, `enabled_skills`, `exclude_models`, `keyword_detector`), so a harness-specific override stays schema-checked.
 
 `[senpi]` is the legacy spelling of `[native]`, kept working for one release line. It is canonicalized to `[native]` when the config is read, so a config that cannot be rewritten still applies every value it sets, and the startup migration rewrites the key in the file once, naming it in a notice. When a file carries both blocks, `[native]` wins and the ignored `[senpi]` block is reported as a deprecation diagnostic.
 
@@ -139,6 +140,21 @@ The one supported way to turn a skill off. A name listed here is absent from the
   "disabled_skills": ["frontend", "visual-qa"]
 }
 ```
+
+### `enabled_skills` (Native harness)
+
+An allow-list: when any layer sets it, a run lists only the skills it names, whatever contributes them. That covers OmO's bundled skills, the skills a feature contributes (`computer-use`, `x-search`), skills from the user's or project's skill directories, and skills another extension contributes (senpi's `bun`). OmO hands the list to senpi, which applies it to the final skill set. A skill a later release adds therefore stays hidden until it is named. Every layer and block that sets the list narrows it (their intersection), so a project cannot widen what the user file allows. `disabled_skills` still removes names from it. Names go through the same aliases as `disabled_skills` (`git-master` is `git`).
+
+An assistant embedded with its own agent directory (`contextFiles.agentDirOnly`) seeds it in that directory's `omo.jsonc`, which is its user layer:
+
+```jsonc
+// <agent dir>/omo.jsonc
+{
+  "enabled_skills": ["sending-messages", "when-to-ask-the-owner", "your-computer"]
+}
+```
+
+The list takes effect with a senpi that applies it (senpi#7777); an older senpi ignores it, and OmO then still contributes only the bundled skills the list names.
 
 ### `exclude_models` (Native harness)
 
@@ -246,15 +262,15 @@ for scope and symlink rules.
 
 ### `git_master` (Native harness)
 
-The optional `git_master` block controls how the `git-master` skill runs git in Senpi (`schema/git-master.ts`). When the agent works with the skill — reading it in the main session or loading it into a task child via `load_skills` — omo adds a mandatory "GIT COMMAND PREFIX" section and prefixes every `git` command in the skill's bash blocks with `git_env_prefix`, so your own git hooks can tell git-master is acting (for example, a hook that checks `GIT_MASTER`). The prefix always uses the bash form (`GIT_MASTER=1 git ...`), because Senpi's bash tool runs bash (Git Bash on Windows) whatever your login shell is. It also appends a commit-attribution directive: the co-author trailer by default, plus the body footer when you opt in.
+The optional `git_master` block controls how the `git` skill (formerly `git-master`, still accepted as an alias) runs git in Senpi (`schema/git-master.ts`). When the agent works with the skill — reading it in the main session or loading it into a task child via `load_skills` — omo adds a mandatory "GIT COMMAND PREFIX" section and prefixes every `git` command in the skill's bash blocks with `git_env_prefix`, so your own git hooks can tell git-master is acting (for example, a hook that checks `GIT_MASTER`). The prefix always uses the bash form (`GIT_MASTER=1 git ...`), because Senpi's bash tool runs bash (Git Bash on Windows) whatever your login shell is. It also appends a commit-attribution directive: the co-author trailer by default, plus the body footer when you opt in.
 
-Commit identity: commits omo causes in your repository carry your own git `user.name` / `user.email` as author and committer. By default git-master also adds `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>` once per commit, which GitHub shows as a co-author; set `include_co_authored_by: false` to leave it out.
+Commit identity: commits omo causes in your repository carry your own git `user.name` / `user.email` as author and committer. By default the git skill also adds `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>` once per commit, which GitHub shows as a co-author; set `include_co_authored_by: false` to leave it out.
 
 | Field | Type | Default | Notes |
 |-------|------|---------|-------|
 | `commit_footer` | boolean \| string | `false` | Opt in to the "Ultraworked with [omo](https://github.com/code-yeongyu/oh-my-openagent)" footer in the commit body. A string replaces the builtin footer text. |
-| `include_co_authored_by` | boolean | `true` | Adds `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>` to every commit git-master writes. It goes through `git -c trailer.ifexists=addIfDifferent commit --trailer`, so a commit message that already carries it (an amend or a reworded commit) keeps a single copy; after a squash git-master rewrites the joined message once so it keeps one. Needs git 2.32 or newer (`git commit --trailer`). `false` leaves it out. |
-| `git_env_prefix` | string | `"GIT_MASTER=1"` | Space-separated `NAME=value` assignments (letters, digits, `_`, `-`) put before every git command git-master runs. `""` turns the prefix off. Same key and default as the OpenCode plugin's `git_master.git_env_prefix`. |
+| `include_co_authored_by` | boolean | `true` | Adds `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>` to every commit the git skill writes. It goes through `git -c trailer.ifexists=addIfDifferent commit --trailer`, so a commit message that already carries it (an amend or a reworded commit) keeps a single copy; after a squash git-master rewrites the joined message once so it keeps one. Needs git 2.32 or newer (`git commit --trailer`). `false` leaves it out. |
+| `git_env_prefix` | string | `"GIT_MASTER=1"` | Space-separated `NAME=value` assignments (letters, digits, `_`, `-`) that the skill tells the model to run git with: chained as `.env({ ...process.env, ... })` onto `Bun.$` in an eval cell, or as a prefix on a shell line. `""` turns the prefix off. Same key and default as the OpenCode plugin's `git_master.git_env_prefix`. |
 
 To opt in to the body footer:
 

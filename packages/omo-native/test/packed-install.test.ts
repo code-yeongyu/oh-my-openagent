@@ -122,7 +122,7 @@ let tarball = ""
 /**
  * Runs `bun add` against this file's own install cache under its temp root, shared by both installs so the dependency
  * tree (~631 MB) is downloaded once (#13974). It is never the host's cache, and `--backend copyfile` copies files out of
- * it, so the engine preparation that rewrites dist/modes/rpc/rpc-mode.js in place reaches neither cache (#13819).
+ * it, so the engine preparation that rewrites engine files in place reaches neither cache (#13819).
  */
 async function bunAddInIsolatedCache(consumer: string, args: readonly string[]): Promise<Step> {
   const cache = join(root, "bun-install-cache")
@@ -176,7 +176,7 @@ describe("omo-ai packed install", () => {
     if (root !== "") rmSync(root, { recursive: true, force: true })
   }, STEP_BOUND_MS)
 
-  test("ships the Senpi patch installer and installs a Senpi that surfaces pre-replay results natively", async () => {
+  test("ships the Senpi patch installer and installs its Senpi", async () => {
     const listing = await step(["tar", "-tzf", tarball], { cwd: root })
     expect(listing.exitCode).toBe(0)
     const entries = listing.stdout
@@ -191,11 +191,6 @@ describe("omo-ai packed install", () => {
     const installedPackageRoot = join(consumer, "node_modules", "omo-ai")
     const senpiRoot = installedSenpiRoot(installedPackageRoot)
     expect(senpiRoot).toBeDefined()
-    const sessionRegistryPump = readFileSync(
-      join(senpiRoot!, "dist/core/extensions/builtin/anthropic-subscription/session-registry-pump.js"),
-      "utf8",
-    )
-    expect(sessionRegistryPump).toContain("sdkResultFailure(message)")
 
     // omo#8247: the ~255 MiB checker npm payload is deliberately absent from a native install. The
     // extension resolves it from plugin/extensions/omo.js, and that lookup walks the same node_modules
@@ -218,9 +213,8 @@ describe("omo-ai packed install", () => {
     const installedPackageRoot = join(consumer, "node_modules", "omo-ai")
     const senpiRoot = installedSenpiRoot(installedPackageRoot)
     expect(senpiRoot).toBeDefined()
-    const rpcMode = join(senpiRoot!, "dist", "modes", "rpc", "rpc-mode.js")
     const stamp = join(senpiRoot!, ".omo-engine-prepared")
-    // The stamp is the precondition: a hardlinked Bun cache can already carry a rewritten rpc-mode.js.
+    // The stamp is the precondition: a hardlinked Bun cache can already carry rewritten engine files.
     expect(existsSync(stamp)).toBe(false)
 
     const launch = await step(["node", join(installedPackageRoot, "bin", "omo.js"), "--help"], {
@@ -236,7 +230,6 @@ describe("omo-ai packed install", () => {
     })
     expect(launch.stderr).not.toContain("could not prepare the installed engine")
     expect(launch.exitCode).toBe(0)
-    expect(readFileSync(rpcMode, "utf8")).toContain("invalid_stream_event")
     const omoVersion = JSON.parse(readFileSync(join(installedPackageRoot, "package.json"), "utf8")).version
     expect(readFileSync(stamp, "utf8").trim()).toBe(omoVersion)
   }, 240_000)

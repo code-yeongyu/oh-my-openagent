@@ -132,7 +132,7 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
     const preview = isRecord(payload) && payload.preview === true
     const systemPrompt = readSystemPrompt(payload)
     if (systemPrompt === undefined) return undefined
-    const session = readPromptSession(eventCtx)
+    const session = await readPromptSession(eventCtx)
     if (session === undefined) return undefined
     const context = options.resolveContext(session.id)
     if (context === undefined) return undefined
@@ -250,7 +250,7 @@ function readSystemPrompt(payload: unknown): string | undefined {
   return typeof payload.systemPrompt === "string" ? payload.systemPrompt : undefined
 }
 
-function readPromptSession(eventCtx: unknown): MemoryPromptSession | undefined {
+async function readPromptSession(eventCtx: unknown): Promise<MemoryPromptSession | undefined> {
   if (!isRecord(eventCtx)) return undefined
   const manager = isRecord(eventCtx.sessionManager) ? eventCtx.sessionManager : undefined
   if (manager === undefined) return undefined
@@ -258,7 +258,7 @@ function readPromptSession(eventCtx: unknown): MemoryPromptSession | undefined {
   const getBranch = manager.getBranch
   if (typeof getSessionId !== "function" || typeof getBranch !== "function") return undefined
   const id = Reflect.apply(getSessionId, manager, [])
-  const branch = Reflect.apply(getBranch, manager, [])
+  const branch: unknown = await Reflect.apply(getBranch, manager, [])
   if (typeof id !== "string" || id.length === 0 || !Array.isArray(branch)) return undefined
   return { id, compactedMessageCount: countCompactedMessages(branch), branch }
 }

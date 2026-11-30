@@ -9,6 +9,7 @@ import { fakeHostTransport } from "../../../../senpi-task/src/runners/rpc-host/_
 import { createLiveThreadSurface, resolveThreadSocket, THREAD_SOCKET_ENV_NAMES } from "./live-surface"
 import type { ThreadHost } from "./tools"
 import { testBudgetSignal } from "../../../../../test-support/test-deadline"
+import { shortTempDir } from "../../../test-support/short-tmp"
 
 /** An engine that cannot enumerate endpoints: the surface reaches the legacy socket alone. */
 const NO_ENUMERATION = async () => undefined
@@ -24,7 +25,7 @@ async function withRpc(
   exercise: (surface: ThreadHost, frames: Array<Record<string, unknown>>) => Promise<void>,
   preamble: (requestId: string) => Array<Record<string, unknown>> = () => [],
 ): Promise<void> {
-  const directory = mkdtempSync("/tmp/thread-rpc-")
+  const directory = shortTempDir("thread-rpc-")
   const socketPath = join(directory, "rpc.sock")
   const frames: Array<Record<string, unknown>> = []
   const sockets = new Set<Socket>()
@@ -312,21 +313,22 @@ describe("live thread frame decoding", () => {
 })
 
 describe("live thread create with initial skills", () => {
-  test("#given initial skills #when a session is opened #then they ride on the open_session context and never as a wire field", async () => {
+  test("#given initial skills and refuseApprovals #when a session is opened #then both ride on the open_session context and never as wire fields (#14649)", async () => {
     await withRpc(
       (frame) =>
         frame.type === "open_session"
           ? { success: true, data: { sessionId: "rpc-new", state: { sessionId: "rpc-new", cwd: "/w" } } }
           : { success: true, data: { sessions: [] } },
       async (surface, frames) => {
-        await surface.openSession({ cwd: "/w", initialSkills: ["gateway-lead"] })
+        await surface.openSession({ cwd: "/w", initialSkills: ["gateway-lead"], refuseApprovals: true })
         const open = frames.find((frame) => frame.type === "open_session")
         expect(open).toMatchObject({
           cwd: "/w",
           retain_on_disconnect: true,
-          context: { initial_skills: JSON.stringify(["gateway-lead"]) },
+          context: { initial_skills: JSON.stringify(["gateway-lead"]), approvals: "refuse" },
         })
         expect(open).not.toHaveProperty("initialSkills")
+        expect(open).not.toHaveProperty("refuseApprovals")
       },
     )
   })

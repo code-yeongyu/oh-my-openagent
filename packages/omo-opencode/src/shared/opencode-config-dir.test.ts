@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test"
 import * as fs from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, resolve, win32 } from "node:path"
 import {
   getOpenCodeConfigDir,
@@ -60,7 +60,7 @@ describe("opencode-config-dir", () => {
       const result = getOpenCodeConfigDir({ binary: "opencode", version: "1.0.200" })
 
       // then returns default ~/.config/opencode
-      expect(result).toBe(join(homedir(), ".config", "opencode"))
+      expect(result).toBe(join(userHomeDir(), ".config", "opencode"))
     })
 
     test("falls back to default when env var is empty string", () => {
@@ -73,7 +73,7 @@ describe("opencode-config-dir", () => {
       const result = getOpenCodeConfigDir({ binary: "opencode", version: "1.0.200" })
 
       // then returns default ~/.config/opencode
-      expect(result).toBe(join(homedir(), ".config", "opencode"))
+      expect(result).toBe(join(userHomeDir(), ".config", "opencode"))
     })
 
     test("falls back to default when env var is whitespace only", () => {
@@ -86,7 +86,7 @@ describe("opencode-config-dir", () => {
       const result = getOpenCodeConfigDir({ binary: "opencode", version: "1.0.200" })
 
       // then returns default ~/.config/opencode
-      expect(result).toBe(join(homedir(), ".config", "opencode"))
+      expect(result).toBe(join(userHomeDir(), ".config", "opencode"))
     })
 
     test("resolves relative path to absolute path", () => {
@@ -150,7 +150,7 @@ describe("opencode-config-dir", () => {
 
     test("deduplicates when OPENCODE_CONFIG_DIR equals the default XDG path", () => {
       // given OPENCODE_CONFIG_DIR points to the same path as the XDG default
-      const defaultDir = join(homedir(), ".config", "opencode")
+      const defaultDir = join(userHomeDir(), ".config", "opencode")
       process.env.OPENCODE_CONFIG_DIR = defaultDir
       delete process.env.XDG_CONFIG_HOME
       Object.defineProperty(process, "platform", { value: "linux" })
@@ -213,7 +213,7 @@ describe("opencode-config-dir", () => {
         const result = getOpenCodeConfigDir({ binary: "opencode", version: "1.0.200" })
 
         // then returns ~/.config/opencode
-        expect(result).toBe(join(homedir(), ".config", "opencode"))
+        expect(result).toBe(join(userHomeDir(), ".config", "opencode"))
       })
 
       test("returns $XDG_CONFIG_HOME/opencode on Linux when XDG_CONFIG_HOME is set", () => {
@@ -239,7 +239,7 @@ describe("opencode-config-dir", () => {
         const result = getOpenCodeConfigDir({ binary: "opencode", version: "1.0.200" })
 
         // then returns ~/.config/opencode
-        expect(result).toBe(join(homedir(), ".config", "opencode"))
+        expect(result).toBe(join(userHomeDir(), ".config", "opencode"))
       })
 
       test("returns ~/.config/opencode on Windows by default", () => {
@@ -253,7 +253,7 @@ describe("opencode-config-dir", () => {
         const result = getOpenCodeConfigDir({ binary: "opencode", version: "1.0.200", checkExisting: false })
 
         // then returns ~/.config/opencode (cross-platform default)
-        expect(result).toBe(join(homedir(), ".config", "opencode"))
+        expect(result).toBe(join(userHomeDir(), ".config", "opencode"))
       })
 
       test("returns ~/.config/opencode on Windows even when APPDATA is set (#2502)", () => {
@@ -268,7 +268,7 @@ describe("opencode-config-dir", () => {
         const result = getOpenCodeConfigDir({ binary: "opencode", version: "1.0.200", checkExisting: false })
 
         // then returns ~/.config/opencode (ignores APPDATA entirely for CLI)
-        expect(result).toBe(join(homedir(), ".config", "opencode"))
+        expect(result).toBe(join(userHomeDir(), ".config", "opencode"))
       })
     })
 
@@ -282,7 +282,7 @@ describe("opencode-config-dir", () => {
         const result = getOpenCodeConfigDir({ binary: "opencode-desktop", version: "1.0.200", checkExisting: false })
 
         // then returns ~/.config/ai.opencode.desktop
-        expect(result).toBe(join(homedir(), ".config", TAURI_APP_IDENTIFIER))
+        expect(result).toBe(join(userHomeDir(), ".config", TAURI_APP_IDENTIFIER))
       })
 
       test("returns ~/Library/Application Support/ai.opencode.desktop on macOS", () => {
@@ -293,7 +293,7 @@ describe("opencode-config-dir", () => {
         const result = getOpenCodeConfigDir({ binary: "opencode-desktop", version: "1.0.200", checkExisting: false })
 
         // then returns ~/Library/Application Support/ai.opencode.desktop
-        expect(result).toBe(join(homedir(), "Library", "Application Support", TAURI_APP_IDENTIFIER))
+        expect(result).toBe(join(userHomeDir(), "Library", "Application Support", TAURI_APP_IDENTIFIER))
       })
 
       test("returns %APPDATA%/ai.opencode.desktop on Windows", () => {
@@ -323,7 +323,7 @@ describe("opencode-config-dir", () => {
         })
 
         // then returns path with ai.opencode.desktop.dev
-        expect(result).toBe(join(homedir(), ".config", TAURI_APP_IDENTIFIER_DEV))
+        expect(result).toBe(join(userHomeDir(), ".config", TAURI_APP_IDENTIFIER_DEV))
       })
 
       test("returns ai.opencode.desktop.dev on macOS for dev build", () => {
@@ -334,7 +334,7 @@ describe("opencode-config-dir", () => {
         const result = getOpenCodeConfigDir({ binary: "opencode-desktop", version: "1.0.0-dev", checkExisting: false })
 
         // then returns path with ai.opencode.desktop.dev
-        expect(result).toBe(join(homedir(), "Library", "Application Support", TAURI_APP_IDENTIFIER_DEV))
+        expect(result).toBe(join(userHomeDir(), "Library", "Application Support", TAURI_APP_IDENTIFIER_DEV))
       })
     })
   })
@@ -346,7 +346,7 @@ describe("opencode-config-dir", () => {
       delete process.env.OPENCODE_CONFIG_DIR
 
       const paths = getOpenCodeConfigPaths({ binary: "opencode", version: "1.0.200" })
-      const expectedDir = join(homedir(), ".config", "opencode")
+      const expectedDir = join(userHomeDir(), ".config", "opencode")
 
       expect(paths).toEqual({
         configDir: expectedDir,
@@ -360,7 +360,7 @@ describe("opencode-config-dir", () => {
       Object.defineProperty(process, "platform", { value: "darwin" })
 
       const paths = getOpenCodeConfigPaths({ binary: "opencode-desktop", version: "1.0.200", checkExisting: false })
-      const expectedDir = join(homedir(), "Library", "Application Support", TAURI_APP_IDENTIFIER)
+      const expectedDir = join(userHomeDir(), "Library", "Application Support", TAURI_APP_IDENTIFIER)
 
       expect(paths).toEqual({
         configDir: expectedDir,
