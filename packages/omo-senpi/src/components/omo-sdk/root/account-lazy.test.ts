@@ -187,3 +187,42 @@ describe("a failed load of the root's custody log", () => {
     await expect(namespace.recordRefusal?.("account.signOut", "sender_not_allowed")).resolves.toBeUndefined()
   })
 })
+
+// Security design 5.2, #15784: the hand-over reads the store at its last step. A store that cannot open (no OS credential
+// store for a node script on macOS or Windows) never stops a terminal refusal, and when it is read it answers, not throws.
+describe("the hand-over opens the store only when it reads it", () => {
+  const unopenable = () => {
+    throw new Error("canary-no-credential-store")
+  }
+
+  function handOverWith(custodyHandOver: (options: { store: { read: () => unknown } }) => Promise<unknown>) {
+    const custody: CustodyLog = { begin: async () => ({ recorded: true, end: async () => true }), refused: async () => true }
+    const namespace = accountNamespace({
+      custody,
+      access: { blockedReason: () => undefined, store: unopenable } as unknown as AccountAccess,
+      env: {},
+      cwd: "/work",
+      load: async () => {
+        throw new Error("the hand-over never loads the account call bodies")
+      },
+      loadCustody: async () => ({ custodyHandOver }) as never,
+    })
+    return namespace.members["account.credentials.handOver"] as (input: unknown) => Promise<unknown>
+  }
+
+  test("#given a store that cannot open and no admitted terminal #when the hand-over runs #then it answers the terminal refusal", async () => {
+    const refusedAtTerminal = { kind: "error", error: { code: "sender_not_allowed" } }
+    const handOver = handOverWith(async () => refusedAtTerminal)
+
+    expect(await handOver({ what: "stored_credential", destination: { kind: "terminal" } })).toEqual(refusedAtTerminal)
+  })
+
+  test("#given a store that cannot open #when the hand-over reads it #then the call answers a failure and does not throw", async () => {
+    const handOver = handOverWith(async ({ store }) => store.read())
+
+    const answer = await handOver({ what: "stored_credential", destination: { kind: "terminal" } })
+
+    expect(answer).toMatchObject({ kind: "error" })
+    expect(JSON.stringify(answer)).not.toContain("canary-no-credential-store")
+  })
+})
