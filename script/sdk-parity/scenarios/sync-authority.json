@@ -10,8 +10,10 @@
       "row": "sync.enable",
       "kind": "effect",
       "input": {
-        "onCode": "$callback",
-        "confirm": "$callback"
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
       },
       "expect": [
         {
@@ -25,7 +27,9 @@
       "row": "sync.recover",
       "kind": "effect",
       "input": {
-        "confirm": "$callback"
+        "confirm": {
+          "$callback": true
+        }
       },
       "expect": [
         {
@@ -73,8 +77,10 @@
       "id": "sync.enable/phrase-refuses-connector",
       "row": "sync.enable",
       "input": {
-        "onCode": "$callback",
-        "confirm": "$callback"
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
       },
       "principal": {
         "kind": "connector",
@@ -94,8 +100,10 @@
       "id": "sync.enable/phrase-refuses-session",
       "row": "sync.enable",
       "input": {
-        "onCode": "$callback",
-        "confirm": "$callback"
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
       },
       "principal": {
         "kind": "session",
@@ -115,8 +123,10 @@
       "id": "sync.enable/phrase-refuses-service",
       "row": "sync.enable",
       "input": {
-        "onCode": "$callback",
-        "confirm": "$callback"
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
       },
       "principal": {
         "kind": "service"
@@ -135,7 +145,9 @@
       "id": "sync.recover/phrase-refuses-connector",
       "row": "sync.recover",
       "input": {
-        "confirm": "$callback"
+        "confirm": {
+          "$callback": true
+        }
       },
       "principal": {
         "kind": "connector",
@@ -155,7 +167,9 @@
       "id": "sync.recover/phrase-refuses-session",
       "row": "sync.recover",
       "input": {
-        "confirm": "$callback"
+        "confirm": {
+          "$callback": true
+        }
       },
       "principal": {
         "kind": "session",
@@ -175,7 +189,9 @@
       "id": "sync.recover/phrase-refuses-service",
       "row": "sync.recover",
       "input": {
-        "confirm": "$callback"
+        "confirm": {
+          "$callback": true
+        }
       },
       "principal": {
         "kind": "service"
@@ -347,6 +363,153 @@
       "row": "sync.retirePin",
       "input": {
         "account": "x-account"
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.list/account-read-refuses-connector",
+      "row": "sync.ownership.list",
+      "input": {},
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "list",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.list/account-read-refuses-service",
+      "row": "sync.ownership.list",
+      "input": {},
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "list",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.setAside/sync-change-refuses-connector",
+      "row": "sync.ownership.setAside",
+      "input": {},
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.setAside/sync-change-refuses-session",
+      "row": "sync.ownership.setAside",
+      "input": {},
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.setAside/sync-change-refuses-service",
+      "row": "sync.ownership.setAside",
+      "input": {},
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.use/ownership-use-refuses-connector",
+      "row": "sync.ownership.use",
+      "input": {
+        "files": 3
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.use/ownership-use-refuses-session",
+      "row": "sync.ownership.use",
+      "input": {
+        "files": 3
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.ownership.use/ownership-use-refuses-service",
+      "row": "sync.ownership.use",
+      "input": {
+        "files": 3
       },
       "principal": {
         "kind": "service"

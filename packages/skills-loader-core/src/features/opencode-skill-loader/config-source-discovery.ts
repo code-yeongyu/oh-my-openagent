@@ -1,5 +1,5 @@
 import * as fs from "node:fs/promises"
-import { homedir } from "os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { dirname, extname, isAbsolute, join, relative } from "path"
 import picomatch from "picomatch"
 import type { SkillsConfig } from "../../types"
@@ -33,11 +33,11 @@ function isHttpUrl(path: string): boolean {
 
 function toAbsolutePath(path: string, configDir: string): string {
   if (path === "~") {
-    return homedir()
+    return userHomeDir()
   }
 
   if (path.startsWith("~/")) {
-    return join(homedir(), path.slice(2))
+    return join(userHomeDir(), path.slice(2))
   }
 
   if (isAbsolute(path)) {

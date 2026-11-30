@@ -14,11 +14,7 @@ interface InjectionResult {
   contextLength: number
 }
 
-export function injectPendingContext(
-  collector: ContextCollector,
-  sessionID: string,
-  parts: OutputPart[],
-): InjectionResult {
+function injectPendingContext(collector: ContextCollector, sessionID: string, parts: OutputPart[]): InjectionResult {
   if (!collector.hasPending(sessionID)) {
     return { injected: false, contextLength: 0 }
   }

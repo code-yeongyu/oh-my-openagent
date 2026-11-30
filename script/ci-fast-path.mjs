@@ -12,6 +12,8 @@ const releaseStateHeadRef = /^release\/v.+-source-state$/
 // pull request's own run as the release's platform validation), pushes and merge groups run macOS and Windows.
 // No changed path selects the platform matrix: the post-merge push to dev proves every OS.
 const fullMatrixLabel = "ci:full-matrix"
+// ci.yml's workflow_dispatch `platforms` input: every leg, or every leg except the Linux ones (#15542).
+const ciPlatforms = new Set(["all", "non-linux"])
 // The label costs macOS/Windows runners, so it is honored only for a diff that can change how a non-Linux runner
 // behaves, a diff too long to list (it may hide one), or an explicit reason line in the PR body. Anything else is
 // refused, never guessed from keywords.
@@ -42,6 +44,8 @@ const platformSensitivePrefixes = [
   "packages/omo-codex/src/install/",
   "packages/omo-native/",
   "packages/omo-codex/scripts/install-",
+  // Native process readers: win32 (kernel32) and darwin (libproc) branches that Linux CI never runs.
+  "packages/senpi-task/src/platform/",
   "script/qa/desktop/macos/",
   "script/qa/desktop/windows/",
 ]
@@ -143,7 +147,11 @@ export function classifyCiMode({
   body = "",
   changedFiles = 0,
   basePlatformGreen = false,
+  ref = "",
+  platforms = "all",
 }) {
+  if (!ciPlatforms.has(platforms))
+    throw new Error(`platforms must be one of ${[...ciPlatforms].join(", ")}, received ${platforms}`)
   // Queue commits never use generated-release push policy. A dispatched run validates one exact commit for a release
   // (publish.yml pins its source SHA that way, #15094), so it runs everything a push runs.
   const classificationEvent =
@@ -180,12 +188,19 @@ export function classifyCiMode({
     classificationEvent === "push" ||
     (releaseStateHeadRef.test(headRef) && !releaseStateOnGreenBase) ||
     labelHonored
+  const runHeavy = eventName === "merge_group" || !(generatedReleasePush || webOnly)
+  // Every landed dev head runs the Linux legs after merge on InstaBox and reports them as the dev-postmerge/linux commit
+  // status at its own SHA (#15542), so a dev push skips them here. A dispatch asking for the non-linux platforms (the
+  // scheduled pinned head of dev-pinned-platforms.yml) skips them too. Master pushes and release dispatches keep them.
+  const linuxLegs = !(eventName === "push" && ref === "refs/heads/dev") && platforms !== "non-linux"
 
   return {
     generatedReleasePush,
     releaseStateOnGreenBase,
     webOnly,
-    runHeavy: eventName === "merge_group" || !(generatedReleasePush || webOnly),
+    runHeavy,
+    linuxLegs,
+    linuxHeavy: runHeavy && linuxLegs,
     fullMatrix,
     runtimeTouching,
     labelRefused: labelled && !fullMatrix,
@@ -219,6 +234,8 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     body: args.has("body-file") ? readFileSync(args.get("body-file"), "utf8") : "",
     changedFiles: Number(args.get("changed-files") ?? "0"),
     basePlatformGreen: parseBoolean(args.get("base-platform-green") ?? "false"),
+    ref: args.get("ref") ?? "",
+    platforms: args.get("platforms") || "all",
   })
   process.stdout.write(`${JSON.stringify(mode)}\n`)
 }

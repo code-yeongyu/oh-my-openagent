@@ -46,8 +46,6 @@
     "packages/telemetry-core/src/day-claim.ts": ["getTelemetryDayClaimFilePath"],
     // pre-existing at origin dev 4686e425b5: unused export(s) createBootId
     "packages/telemetry-core/src/otel-providers.ts": ["createBootId"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) otelOsType, otelHostArch
-    "packages/telemetry-core/src/otel-resource.ts": ["otelOsType", "otelHostArch"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_OTLP_ENDPOINT
     "packages/telemetry-core/src/otlp-config.ts": [],
     // pre-existing at origin dev 4686e425b5: unused export(s) hexToBytes, keyValues

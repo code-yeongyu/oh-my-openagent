@@ -188,6 +188,9 @@ const builtExtensionPath = join(packageRoot, "plugin", "extensions", "omo.js")
 // measures 1,537,619 B (+10,870; linux/amd64, node 24.22 + bun 1.4.4); budget = measured + 4 KiB (lead rule) = 1,541,715.
 // Thread train 4 (8 members) on dev abfb5be796 (dev omo.js 1,540,734 B, ceiling 1,541,715): the train-top regen
 // measures 1,541,622 B (+888; linux/amd64, node 24.22 + bun 1.4.4); budget = measured + 4 KiB (lead rule) = 1,545,718.
+// T1a (#14990) on train 14 77e686892a (omo.js 1,559,562 B, budget 1,561,184): the regen measures 1,561,102 B (+1,540,
+// T1a's own, the same as on 4187d8e2dd; linux/amd64, node 24.22 + bun 1.4.4); the budget moves by T1a's own bytes (lead
+// ruling for T1a's rows): 1,561,184 + 1,540 = 1,562,724.
 const BUDGET_BYTES = bundleBudget.omoJsBytes
 
 describe("omo-senpi bundle size budget", () => {
@@ -197,6 +200,20 @@ describe("omo-senpi bundle size budget", () => {
     // A trip here means the bundle grew past budget: split, lazy-load, or trim a dependency.
     // Never raise this ceiling to the failing value.
     expect(bytes).toBeLessThanOrEqual(BUDGET_BYTES)
+  })
+})
+
+// The agent-facing thread SDK runtime (runtime/thread-sdk/sdk.js) bundles the thread core and the root contract, so it
+// grows with every thread or contract change; omo train 2026-11-29 train 15 set its ceiling at the measured 439,870 B
+// (linux/amd64, node 24.22 + bun 1.4.4; LEAD ruling) so it can no longer grow unseen. Train 17 (2026-11-30) re-measured
+// 452,579 B: #15166 +12,490, #15660 +175, #15698 +44 (each LEAD-ruled). A trip here means a per-input
+// table and a ruling, never a raise to the failing value.
+const builtThreadSdkPath = join(packageRoot, "plugin", "runtime", "thread-sdk", "sdk.js")
+
+describe("omo-senpi thread SDK runtime size budget", () => {
+  it("#given the built thread SDK runtime #when its byte size is measured #then it stays within its ceiling", () => {
+    expect(existsSync(builtThreadSdkPath), `missing built thread SDK at ${builtThreadSdkPath}`).toBe(true)
+    expect(statSync(builtThreadSdkPath).size).toBeLessThanOrEqual(bundleBudget.threadSdkBytes)
   })
 })
 

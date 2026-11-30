@@ -2,6 +2,9 @@ import { syncRequestHeaders } from "@oh-my-opencode/memory-core/sync-capabilitie
 import { z } from "zod"
 import { jsonRequest } from "./protocol"
 import type { Session } from "./session"
+import type { LiveDevice } from "./live-device"
+
+export type { LiveDevice }
 
 // The account's devices as `GET /v1/devices` lists them, read with this device's sign-in. One reader for every caller:
 // the account machine interface (`omo-native/account-devices.ts`) and the shipped omo SDK.
@@ -25,20 +28,6 @@ const listedSchema = z.object({
 })
 type Listed = z.infer<typeof listedSchema>["devices"][number]
 
-/** A device the account still lists as signed in; `current` is the device whose token made the request. */
-export type LiveDevice = {
-  readonly id: string
-  readonly name: string
-  readonly kind?: string
-  readonly platform?: string
-  readonly createdAt?: string
-  readonly lastSeenAt?: string
-  readonly machineBound?: boolean
-  /** Whether the device takes part in the account's memory sync; absent when the service is older than the field. */
-  readonly syncing?: boolean
-  readonly current: boolean
-}
-
 const live = (device: Listed): LiveDevice => ({
   id: device.id,
   name: device.name,
@@ -58,6 +47,13 @@ export async function listLiveDevices(session: Pick<Session, "accessToken" | "re
     .parse(body)
     .devices.filter((device) => device.revokedAt === null)
     .map(live)
+}
+
+/** Whether the account lists this device id as revoked (the live list drops such rows). */
+export async function isDeviceRevoked(session: Pick<Session, "accessToken" | "request">, id: string): Promise<boolean> {
+  const access = await session.accessToken()
+  const body = await session.request("/v1/devices", { headers: syncRequestHeaders(access) })
+  return listedSchema.parse(body).devices.some((device) => device.id === id && device.revokedAt !== null)
 }
 
 /**

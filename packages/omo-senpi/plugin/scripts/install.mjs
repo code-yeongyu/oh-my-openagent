@@ -3,25 +3,32 @@
 
 // packages/omo-senpi/src/install/cli-local.ts
 import { existsSync as existsSync3, readFileSync } from "fs";
-import { dirname as dirname5, join as join6, resolve as resolve5 } from "path";
+import { dirname as dirname5, join as join7, resolve as resolve5 } from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 
 // packages/omo-senpi/src/install/install-senpi.ts
 import { execFile } from "node:child_process";
 import { existsSync as existsSync2 } from "node:fs";
-import { homedir as homedir3 } from "node:os";
-import { dirname as dirname4, join as join5, resolve as resolve4 } from "node:path";
+
+// packages/utils/src/home-directory.ts
+import { homedir } from "node:os";
+function userHomeDir(env = process.env, platform = process.platform) {
+  const fromEnv = platform === "win32" ? env["USERPROFILE"] : env["HOME"];
+  return fromEnv ? fromEnv : homedir();
+}
+
+// packages/omo-senpi/src/install/install-senpi.ts
+import { dirname as dirname4, join as join6, resolve as resolve4 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 // packages/senpi-task/src/agent-home.ts
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 var AGENT_DIR_ENV_NAMES = ["OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"];
 var AGENT_HOME_SENTINEL = "settings.json";
 function resolveAgentHome(options) {
-  const { env, homeDir = homedir(), exists = existsSync } = options;
+  const { env, homeDir = userHomeDir(), exists = existsSync } = options;
   for (const name of AGENT_DIR_ENV_NAMES) {
     const configured = env[name]?.trim();
     if (configured)
@@ -92,17 +99,16 @@ function launcherCmdOwnership(path, io = { readPrefix }) {
 
 // packages/omo-senpi/src/install/local-launcher.ts
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { homedir as homedir2 } from "node:os";
 import { dirname, join as join2, resolve as resolve2 } from "node:path";
 
 // packages/omo-native/bin/lib/brand-logo.generated.js
 var OMO_BRAND_LOGO = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPgogIDxwYXRoIGZpbGw9IiNGNEY0RjQiIGQ9Ik01MTIuMDAgMTAwLjUwIEM1OTEuMTMgMTAwLjUwIDY5Ny42NiAxMDIuMzcgNzQ5LjM5IDEwNi4yNyBDODAxLjExIDExMC4xNyA4MDIuMzUgMTE1Ljg0IDgyMi4zNSAxMjMuOTAgQzg0Mi4zNCAxMzEuOTYgODU2LjQwIDE0MS42OCA4NjkuMzYgMTU0LjY0IEM4ODIuMzIgMTY3LjYwIDg5Mi4wNCAxODEuNjYgOTAwLjEwIDIwMS42NSBDOTA4LjE2IDIyMS42NSA5MTMuODMgMjIyLjg5IDkxNy43MyAyNzQuNjEgQzkyMS42MyAzMjYuMzQgOTIzLjUwIDQzMi44NyA5MjMuNTAgNTEyLjAwIEM5MjMuNTAgNTkxLjEzIDkyMS42MyA2OTcuNjYgOTE3LjczIDc0OS4zOSBDOTEzLjgzIDgwMS4xMSA5MDguMTYgODAyLjM1IDkwMC4xMCA4MjIuMzUgQzg5Mi4wNCA4NDIuMzQgODgyLjMyIDg1Ni40MCA4NjkuMzYgODY5LjM2IEM4NTYuNDAgODgyLjMyIDg0Mi4zNCA4OTIuMDQgODIyLjM1IDkwMC4xMCBDODAyLjM1IDkwOC4xNiA4MDEuMTEgOTEzLjgzIDc0OS4zOSA5MTcuNzMgQzY5Ny42NiA5MjEuNjMgNTkxLjEzIDkyMy41MCA1MTIuMDAgOTIzLjUwIEM0MzIuODcgOTIzLjUwIDMyNi4zNCA5MjEuNjMgMjc0LjYxIDkxNy43MyBDMjIyLjg5IDkxMy44MyAyMjEuNjUgOTA4LjE2IDIwMS42NSA5MDAuMTAgQzE4MS42NiA4OTIuMDQgMTY3LjYwIDg4Mi4zMiAxNTQuNjQgODY5LjM2IEMxNDEuNjggODU2LjQwIDEzMS45NiA4NDIuMzQgMTIzLjkwIDgyMi4zNSBDMTE1Ljg0IDgwMi4zNSAxMTAuMTcgODAxLjExIDEwNi4yNyA3NDkuMzkgQzEwMi4zNyA2OTcuNjYgMTAwLjUwIDU5MS4xMyAxMDAuNTAgNTEyLjAwIEMxMDAuNTAgNDMyLjg3IDEwMi4zNyAzMjYuMzQgMTA2LjI3IDI3NC42MSBDMTEwLjE3IDIyMi44OSAxMTUuODQgMjIxLjY1IDEyMy45MCAyMDEuNjUgQzEzMS45NiAxODEuNjYgMTQxLjY4IDE2Ny42MCAxNTQuNjQgMTU0LjY0IEMxNjcuNjAgMTQxLjY4IDE4MS42NiAxMzEuOTYgMjAxLjY1IDEyMy45MCBDMjIxLjY1IDExNS44NCAyMjIuODkgMTEwLjE3IDI3NC42MSAxMDYuMjcgQzMyNi4zNCAxMDIuMzcgNDMyLjg3IDEwMC41MCA1MTIuMDAgMTAwLjUwWiIvPgogIDxnIHRyYW5zZm9ybT0ic2NhbGUoMC41KSI+CiAgICA8ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgwLjAwMDAwMCwyMDQ4LjAwMDAwMCkgc2NhbGUoMC4wNTAwMDAsLTAuMDUwMDAwKSI+CiAgICAgIDxwYXRoIGZpbGw9IiMwNDE2MTciIGZpbGwtcnVsZT0iZXZlbm9kZCIgZD0iTTkyNzAgMzIxNjcgYy0zMDkgLTY0IC00NTYgLTE1MiAtNjIxIC0zNzMgLTU2MiAtNzQ4IC03NzYgLTI2ODkKLTU0NyAtNDk4NCAxMTggLTExODcgMzI1IC0yNjAwIDU3MCAtMzg5MCAxNDMgLTc1MyAxNTIgLTY1MyAtMTI4IC0xMzgwIC00MDMKLTEwNDUgLTY0MyAtMTg3MyAtODEyIC0yODAwIC04NTMgLTQ2ODkgMTk3OSAtNzk4NiA3ODU4IC05MTQ4IDExNDAgLTIyNSAyNTE0Ci0zOTcgMzIwMiAtNDAwIGwzNjEgLTIgNzkgNTUgYzI2NCAxODIgMjEwIDY0MiAtMTExIDk0MiAtMzg3IDM2MiAtOTUwIDUzMgotMjgwMSA4NDUgLTMwMDQgNTA3IC00MjQ5IDk2NSAtNTUyMCAyMDMwIC0xMzU4IDExMzggLTIwMTIgMjg3OCAtMTgwOSA0ODEwCjU0NSA1MTk1IDY2MTcgODcyNiAxMzUyOSA3ODY2IDU1MDYgLTY4NCA5NDgwIC00MjU1IDk0ODAgLTg1MTggMCAtMjYwNyAtMTQ2MgotNDUyMiAtNDE1NyAtNTQ0OCAtOTI3IC0zMTggLTE1MzQgLTQ1OSAtMzIwMyAtNzQwIC0xODUxIC0zMTMgLTI0MTQgLTQ4MwotMjgwMSAtODQ1IC0zMjEgLTMwMCAtMzc1IC03NjAgLTExMSAtOTQyIGw3OSAtNTUgMzYxIDIgYzY4OCAzIDIwNjIgMTc1IDMyMDIKNDAwIDU4NzkgMTE2MiA4NzExIDQ0NTkgNzg1OCA5MTQ4IC0xNjkgOTI3IC00MDkgMTc1NSAtODEyIDI4MDAgLTI4MCA3MjcKLTI3MSA2MjcgLTEyOCAxMzgwIDI0NSAxMjkwIDQ1MiAyNzAzIDU3MCAzODkwIDI3MSAyNzIwIC03NyA0ODYxIC04NTUgNTI1OQotNzU4IDM4OCAtMjMxMCAtMjM4IC01MDIxIC0yMDI0IC04NjggLTU3MSAtNzY0IC01NTcgLTE0ODkgLTIxMSAtMzI3MSAxNTU4Ci02NzU1IDE1NTggLTEwMDI2IDAgLTcyNSAtMzQ2IC02MjEgLTM2MCAtMTQ4OSAyMTEgLTIzNzEgMTU2MiAtMzk1OSAyMjc4Ci00NzA4IDIxMjJ6IG00MTMyIC0zMzQ1IGMxNzUgLTE3NSAxMjQgLTI2OCAtNDA5IC03MzkgLTEwMjggLTkxMCAtMTk5NSAtMjA1MwotMjcxMyAtMzIwOSAtOTcgLTE1NiAtMjAwIC0zMTggLTIyOCAtMzU5IC0yMjEgLTMyMSAtNjQ2IC03NiAtNDY5IDI3MCAxNTMKMzAxIDg4MyAxMzM0IDEzODggMTk2NSA1NzggNzIzIDE0NjYgMTYxNCAyMDI5IDIwMzUgMTkxIDE0MiAyODggMTUxIDQwMiAzN3oKbTE0NTA3IC0xIGM0OTYgLTM0MSAxNDgyIC0xMzIzIDIwODAgLTIwNzEgNTA1IC02MzEgMTIzNSAtMTY2NCAxMzg4IC0xOTY1CjE3NyAtMzQ2IC0yNDggLTU5MSAtNDY5IC0yNzAgLTI4IDQxIC0xMzEgMjAzIC0yMjggMzU5IC03MTggMTE1NiAtMTY4NSAyMjk5Ci0yNzEzIDMyMDkgLTUzNSA0NzMgLTU4NSA1NjQgLTQwNyA3NDIgMTAwIDEwMCAxOTkgOTkgMzQ5IC00eiBNMTk5MTAgMjUzMDggYy00MDM5IC0yMDUgLTcyMTIgLTE2NjYgLTkwODYgLTQxODQgLTE4NDAgLTI0NzMgLTE3NTMKLTU3OTQgMTk2IC03NTQwIDExNjEgLTEwNDAgMjQ0NyAtMTUxOCA1NDIwIC0yMDE1IDEzNzQgLTIyOSAxOTk4IC0zODAgMjQ1NgotNTkxIDc1NCAtMzQ4IDExNjMgLTEwMDAgMTAzMyAtMTY1MCAtMTAgLTQ5IC0xIC03MiA0NyAtMTI0IGw2MCAtNjQgNDQ0IDAKNDQ0IDAgNjAgNjQgYzQ4IDUyIDU3IDc1IDQ3IDEyNCAtMTMwIDY1MCAyNzkgMTMwMiAxMDMzIDE2NTAgNDU4IDIxMSAxMDgyCjM2MiAyNDU2IDU5MSAyOTczIDQ5NyA0MjU5IDk3NSA1NDIwIDIwMTUgMjA4NCAxODY2IDIwMjYgNTM3NCAtMTMxIDc5NTYKLTIwNjMgMjQ2OSAtNTk5NSAzOTY2IC05ODk5IDM3Njh6IG0tNDY0NCAtNDM3NCBjMTM1NiAtMzYwIDIyNzIgLTE5MDkgMTk5OAotMzM3OCAtNDI2IC0yMjc4IC0yODU2IC0zMTQ0IC00NDI0IC0xNTc2IC0xNDk3IDE0OTYgLTkyNCA0MjE4IDEwMzEgNDg5OSAzOTMKMTM3IDk5NiAxNjEgMTM5NSA1NXogbTExNDgwIDM1IGMxNDkxIC0yNjEgMjUwNCAtMTkyMSAyMTU0IC0zNTMyIC00ODcgLTIyNDcKLTMxMDggLTMwMjQgLTQ1MjUgLTEzNDEgLTE3MTkgMjA0MiAtMTI5IDUzMTAgMjM3MSA0ODczeiBtLTY5NDggLTI5ODAgYzE3MgotNDAgMzQxIC0xMzMgNDk1IC0yNzMgOTUgLTg2IDE0MyAtMTE2IDE4NyAtMTE2IDQ0IDAgOTIgMzAgMTg3IDExNiA3MTggNjUwCjE3MTYgMTg4IDE4NTQgLTg2MCAzNSAtMjY3IDE4IC05NjggLTI1IC0xMDQ4IC0xMTkgLTIxOSAtMzUwIC0yNTEgLTQ5MSAtNjgKLTY4IDg5IC03MyAxMjQgLTg1IDY3MCAtMTMgNjIzIC0yNSA2NzUgLTIwMCA4MzggLTIxMiAxOTggLTUxNiAxOTkgLTczNSAyCi0xODAgLTE2MSAtMTkyIC0yMTIgLTIwNSAtODQwIC0xMiAtNTQ2IC0xNyAtNTgxIC04NSAtNjcwIC0xMjIgLTE1OSAtMzA4Ci0xNTkgLTQzMCAwIC02OCA4OSAtNzMgMTI0IC04NSA2NzAgLTEzIDYyOCAtMjUgNjc5IC0yMDUgODQwIC0yMTkgMTk3IC01MjMKMTk2IC03MzUgLTIgLTE3NSAtMTYzIC0xODcgLTIxNSAtMjAwIC04MzggLTEyIC01NDYgLTE3IC01ODEgLTg1IC02NzAgLTE0MQotMTgzIC0zNzIgLTE1MSAtNDkxIDY4IC03NCAxMzYgLTU0IDEwMzkgMzAgMTMzMiAxNzAgNTk0IDc1OCA5NzggMTMwNCA4NDl6IE0xNDM0MCAyMDI5MCBjLTE4NTggLTM3MiAtMjIzMCAtMzIyOCAtNTQ2IC00MTkxIDEyODAgLTczMiAyNzg2IDMzOAoyNzg2IDE5ODEgMCAxMzkxIC0xMDY4IDI0NDUgLTIyNDAgMjIxMHogTTI1OTkwIDIwMjkxIGMtMTczMyAtMzQzIC0yMjA4IC0yOTgxIC03MzIgLTQwNjkgMTI4NyAtOTQ5IDI5ODEgMTA4CjI5ODIgMTg2MCAwIDEzOTIgLTEwNzAgMjQ0MyAtMjI1MCAyMjA5eiIvPgogICAgPC9nPgogIDwvZz4KPC9zdmc+Cg==";
 
 // packages/omo-senpi/src/install/local-launcher.ts
-function localLauncherPath(homeDir = homedir2()) {
+function localLauncherPath(homeDir = userHomeDir()) {
   return join2(homeDir, ".local", "bin", "omo");
 }
-function localLauncherCmdPath(homeDir = homedir2()) {
+function localLauncherCmdPath(homeDir = userHomeDir()) {
   return join2(homeDir, ".local", "bin", "omo.cmd");
 }
 function releaseChannel(version) {
@@ -189,7 +195,7 @@ function installLocalLauncher(options) {
   }
   return path;
 }
-function uninstallLocalLauncher(homeDir = homedir2()) {
+function uninstallLocalLauncher(homeDir = userHomeDir()) {
   const path = resolve2(localLauncherPath(homeDir));
   if (launcherOwnership(path).kind !== "owned")
     return false;
@@ -204,7 +210,7 @@ function uninstallLocalLauncher(homeDir = homedir2()) {
 import { createHash } from "node:crypto";
 import { constants as constants2 } from "node:fs";
 import { access as access2, readFile as readFile2, stat } from "node:fs/promises";
-import { dirname as dirname3, join as join4 } from "node:path";
+import { dirname as dirname3, join as join5 } from "node:path";
 
 // packages/memory-core/src/personas/manifest.ts
 var PERSONA_ASSET_FILENAMES = {
@@ -220,13 +226,50 @@ var PERSONA_ASSET_FILES = [
   PERSONA_ASSET_FILENAMES.kibitzer
 ];
 
+// packages/omo-senpi/plugin/scripts/runtime-files.mjs
+import { join as join3 } from "node:path";
+var SDK_RUNTIME_FILES = [
+  {
+    name: "root",
+    entry: "src/extension/omo-sdk.ts",
+    output: "runtime/omo-sdk/sdk.js",
+    specifier: "#omo-sdk",
+    lazy: false,
+    ceiling: 647413,
+    staticSet: "omo-sdk-static-modules.json",
+    packages: ["jsonc-parser", "typebox", "zod"]
+  },
+  {
+    name: "threads",
+    entry: "src/components/thread/sdk-core/runtime-entry.ts",
+    output: "runtime/omo-sdk/threads.js",
+    specifier: "#omo-sdk-threads-runtime",
+    lazy: true,
+    ceiling: 316699,
+    staticSet: "omo-sdk-threads-static-modules.json",
+    packages: ["typebox"]
+  },
+  {
+    name: "enroll",
+    entry: "src/components/omo-sdk/enroll/runtime-entry.ts",
+    output: "runtime/omo-sdk/enroll.js",
+    specifier: "#omo-sdk-enroll-runtime",
+    lazy: true,
+    ceiling: 276768,
+    staticSet: "omo-sdk-enroll-static-modules.json",
+    packages: ["zod"]
+  }
+];
+var runtimeArtifactPaths = (table = SDK_RUNTIME_FILES) => table.map((row) => join3(...row.output.split("/")));
+var RUNTIME_IMPORT_MAP = "package.json";
+
 // packages/omo-senpi/src/install/senpi-settings.ts
 import { constants } from "node:fs";
 import { access, copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { basename, dirname as dirname2, join as join3, resolve as resolve3 } from "node:path";
+import { basename, dirname as dirname2, join as join4, resolve as resolve3 } from "node:path";
 var OMO_SENPI_PACKAGE_NAME = "@code-yeongyu/omo-senpi";
 var GENERATED_PLUGIN_BASENAME = /^omo-senpi-cli-plugin-[A-Za-z0-9]{6}$/;
-var LEGACY_BUILTIN_SHADOW_PACKAGES = [join3("packages", "pi-goal"), join3("packages", "pi-webfetch")];
+var LEGACY_BUILTIN_SHADOW_PACKAGES = [join4("packages", "pi-goal"), join4("packages", "pi-webfetch")];
 async function readSettings(settingsPath) {
   let raw;
   try {
@@ -304,7 +347,7 @@ function isRecord(value) {
 async function readPackageName(packagePath) {
   let raw;
   try {
-    raw = await readFile(join3(packagePath, "package.json"), "utf8");
+    raw = await readFile(join4(packagePath, "package.json"), "utf8");
   } catch (error) {
     if (isErrno(error, "ENOENT") || isErrno(error, "ENOTDIR"))
       return;
@@ -336,92 +379,94 @@ function isErrno(error, code) {
 
 // packages/omo-senpi/src/install/plugin-artifacts.ts
 var REQUIRED_PLUGIN_ARTIFACTS = [
-  join4("extensions", "omo.js"),
-  join4("extensions", "omo-task.js"),
-  join4("extensions", "omo-computer-use.js"),
-  join4("extensions", "omo-memory-doctor.js"),
-  join4("extensions", "omo-memory-memfs.js"),
-  join4("extensions", "omo-memory-palace.js"),
-  join4("extensions", "omo-device-account.js"),
-  join4("extensions", "omo-memory-commands.js"),
-  join4("extensions", "omo-session-history.js"),
-  join4("extensions", "omo-recall-store.js"),
-  join4("extensions", "omo-device-service.js"),
-  join4("extensions", "omo-telemetry-posthog.js"),
-  join4("extensions", "omo-telemetry-otlp.js"),
-  join4("extensions", "omo-memory-sync.js"),
-  join4("extensions", "loro_wasm_bg.wasm"),
-  join4("extensions", "CaseFolding.txt"),
-  join4("extensions", "omo-thread-client.js"),
-  join4("extensions", "omo-wake.js"),
-  join4("extensions", "omo-telemetry-recovery.js"),
-  join4("extensions", "omo-feedback.js"),
-  join4("extensions", "omo-desktop-toolkit.js"),
-  join4("extensions", "omo-claim-receipt.js"),
-  join4("extensions", "assets.generated.json"),
-  join4("extensions", "omo-member.js"),
-  join4("extensions", "memory-run-supervisor.mjs"),
-  join4("extensions", "gateway-store-worker.mjs"),
-  join4("extensions", "omo-computer-run-worker.mjs"),
-  join4("extensions", "quickjs.wasm"),
-  ...PERSONA_ASSET_FILES.map((filename) => join4("extensions", filename)),
-  join4("skills", "ast-grep", "SKILL.md"),
-  join4("skills", "browser", "SKILL.md"),
-  join4("skills", "browser", "runtime", "omowright", "index.js"),
-  join4("skills", "browser", "runtime", "omowright", "page-bundle.js"),
-  join4("skills", "coding-agent-sessions", "SKILL.md"),
-  join4("skills", "debugging", "SKILL.md"),
-  join4("skills", "frontend", "SKILL.md"),
-  join4("skills", "git", "SKILL.md"),
-  join4("skills", "github", "SKILL.md"),
-  join4("skills", "init-deep", "SKILL.md"),
-  join4("skills", "lsp-setup", "SKILL.md"),
-  join4("skills", "programming", "SKILL.md"),
-  join4("skills", "refactor", "SKILL.md"),
-  join4("skills", "remove-ai-slops", "SKILL.md"),
-  join4("skills", "review-work", "SKILL.md"),
-  join4("skills", "ultimate-browsing", "SKILL.md"),
-  join4("skills", "ultrawork", "SKILL.md"),
-  join4("skills", "ulw-execute", "SKILL.md"),
-  join4("skills", "ulw-loop", "SKILL.md"),
-  join4("skills", "ulw-plan", "SKILL.md"),
-  join4("skills", "ulw-research", "SKILL.md"),
-  join4("skills", "visual-qa", "SKILL.md"),
-  join4("skills-conditional", "x-search", "SKILL.md"),
-  join4("runtime", "agent-toolkit-sdk", "sdk.js"),
-  join4("runtime", "bunshin-ts", "sdk.js"),
-  join4("runtime", "omo-sdk", "sdk.js"),
-  join4("runtime", "thread-sdk", "sdk.js"),
-  join4("runtime", "ast-grep-mcp", "cli.js"),
-  join4("runtime", "lsp-daemon", "dist", "cli.js"),
-  join4("runtime", "lsp-daemon", "dist", "index.js"),
-  join4("runtime", "lsp-daemon", "dist", "index.d.ts"),
-  join4("runtime", "lsp-daemon", "dist", "daemon-client.js"),
-  join4("runtime", "lsp-daemon", "dist", "daemon-client.d.ts"),
-  join4("runtime", "lsp-daemon", "dist", "package.json"),
-  join4("runtime", "lsp-daemon", "dist", ".omo-runtime-manifest.json"),
-  join4("scripts", "install.mjs"),
+  join5("extensions", "omo.js"),
+  join5("extensions", "omo-task.js"),
+  join5("extensions", "omo-computer-use.js"),
+  join5("extensions", "omo-memory-doctor.js"),
+  join5("extensions", "omo-memory-memfs.js"),
+  join5("extensions", "omo-memory-palace.js"),
+  join5("extensions", "omo-device-account.js"),
+  join5("extensions", "omo-memory-commands.js"),
+  join5("extensions", "omo-session-history.js"),
+  join5("extensions", "omo-recall-store.js"),
+  join5("extensions", "omo-device-service.js"),
+  join5("extensions", "omo-telemetry-posthog.js"),
+  join5("extensions", "omo-telemetry-otlp.js"),
+  join5("extensions", "omo-memory-sync.js"),
+  join5("extensions", "omo-memory-sync-rpc.js"),
+  join5("extensions", "loro_wasm_bg.wasm"),
+  join5("extensions", "CaseFolding.txt"),
+  join5("extensions", "omo-thread-client.js"),
+  join5("extensions", "omo-wake.js"),
+  join5("extensions", "omo-telemetry-recovery.js"),
+  join5("extensions", "omo-feedback.js"),
+  join5("extensions", "omo-desktop-toolkit.js"),
+  join5("extensions", "omo-claim-receipt.js"),
+  join5("extensions", "assets.generated.json"),
+  join5("extensions", "omo-member.js"),
+  join5("extensions", "memory-run-supervisor.mjs"),
+  join5("extensions", "gateway-store-worker.mjs"),
+  join5("extensions", "omo-computer-run-worker.mjs"),
+  join5("extensions", "quickjs.wasm"),
+  ...PERSONA_ASSET_FILES.map((filename) => join5("extensions", filename)),
+  join5("skills", "ast-grep", "SKILL.md"),
+  join5("skills", "browser", "SKILL.md"),
+  join5("skills", "browser", "runtime", "omowright", "index.js"),
+  join5("skills", "browser", "runtime", "omowright", "page-bundle.js"),
+  join5("skills", "coding-agent-sessions", "SKILL.md"),
+  join5("skills", "debugging", "SKILL.md"),
+  join5("skills", "frontend", "SKILL.md"),
+  join5("skills", "git", "SKILL.md"),
+  join5("skills", "github", "SKILL.md"),
+  join5("skills", "init-deep", "SKILL.md"),
+  join5("skills", "lsp-setup", "SKILL.md"),
+  join5("skills", "programming", "SKILL.md"),
+  join5("skills", "refactor", "SKILL.md"),
+  join5("skills", "remove-ai-slops", "SKILL.md"),
+  join5("skills", "review-work", "SKILL.md"),
+  join5("skills", "ultimate-browsing", "SKILL.md"),
+  join5("skills", "ultrawork", "SKILL.md"),
+  join5("skills", "ulw-execute", "SKILL.md"),
+  join5("skills", "ulw-loop", "SKILL.md"),
+  join5("skills", "ulw-plan", "SKILL.md"),
+  join5("skills", "ulw-research", "SKILL.md"),
+  join5("skills", "visual-qa", "SKILL.md"),
+  join5("skills-conditional", "x-search", "SKILL.md"),
+  join5("runtime", "agent-toolkit-sdk", "sdk.js"),
+  join5("runtime", "bunshin-ts", "sdk.js"),
+  ...runtimeArtifactPaths(),
+  RUNTIME_IMPORT_MAP,
+  join5("runtime", "thread-sdk", "sdk.js"),
+  join5("runtime", "ast-grep-mcp", "cli.js"),
+  join5("runtime", "lsp-daemon", "dist", "cli.js"),
+  join5("runtime", "lsp-daemon", "dist", "index.js"),
+  join5("runtime", "lsp-daemon", "dist", "index.d.ts"),
+  join5("runtime", "lsp-daemon", "dist", "daemon-client.js"),
+  join5("runtime", "lsp-daemon", "dist", "daemon-client.d.ts"),
+  join5("runtime", "lsp-daemon", "dist", "package.json"),
+  join5("runtime", "lsp-daemon", "dist", ".omo-runtime-manifest.json"),
+  join5("scripts", "install.mjs"),
   "daemon-launch-spec.json"
 ];
 async function ensurePluginArtifacts(context) {
   if (context.allowBuild) {
-    await context.runCommand("node", [join4(context.pluginPath, "scripts", "build-extension.mjs")], {
+    await context.runCommand("node", [join5(context.pluginPath, "scripts", "build-extension.mjs")], {
       cwd: context.repoRoot
     });
-    await context.runCommand("node", [join4("packages", "omo-codex", "plugin", "scripts", "materialize-shared-upstreams.mjs")], { cwd: context.repoRoot });
-    await context.runCommand("node", [join4(context.pluginPath, "scripts", "sync-skills.mjs")], {
+    await context.runCommand("node", [join5("packages", "omo-codex", "plugin", "scripts", "materialize-shared-upstreams.mjs")], { cwd: context.repoRoot });
+    await context.runCommand("node", [join5(context.pluginPath, "scripts", "sync-skills.mjs")], {
       cwd: context.repoRoot
     });
-    await context.runCommand("node", [join4(context.pluginPath, "scripts", "build-install.mjs")], {
+    await context.runCommand("node", [join5(context.pluginPath, "scripts", "build-install.mjs")], {
       cwd: context.repoRoot
     });
-    await context.runCommand("node", [join4(context.pluginPath, "scripts", "stage-lsp-daemon-runtime.mjs")], {
+    await context.runCommand("node", [join5(context.pluginPath, "scripts", "stage-lsp-daemon-runtime.mjs")], {
       cwd: context.repoRoot
     });
-    await context.runCommand("node", [join4(context.pluginPath, "scripts", "stage-ast-grep-mcp-runtime.mjs")], {
+    await context.runCommand("node", [join5(context.pluginPath, "scripts", "stage-ast-grep-mcp-runtime.mjs")], {
       cwd: context.repoRoot
     });
-    await context.runCommand("node", [join4(context.pluginPath, "scripts", "stage-x-search-skill.mjs")], {
+    await context.runCommand("node", [join5(context.pluginPath, "scripts", "stage-x-search-skill.mjs")], {
       cwd: context.repoRoot
     });
   }
@@ -432,14 +477,14 @@ async function ensurePluginArtifacts(context) {
 }
 async function hasMissingPluginArtifact(pluginPath) {
   for (const artifact of REQUIRED_PLUGIN_ARTIFACTS) {
-    if (!await fileExists2(join4(pluginPath, artifact)))
+    if (!await fileExists2(join5(pluginPath, artifact)))
       return true;
   }
   return false;
 }
 async function verifyAstGrepRuntimeIntegrity(pluginPath, platform) {
-  const runtimeEntry = join4(pluginPath, "runtime", "ast-grep-mcp", "cli.js");
-  const manifestPath = join4(dirname3(runtimeEntry), "manifest.json");
+  const runtimeEntry = join5(pluginPath, "runtime", "ast-grep-mcp", "cli.js");
+  const manifestPath = join5(dirname3(runtimeEntry), "manifest.json");
   let runtimeStat;
   try {
     runtimeStat = await stat(runtimeEntry);
@@ -514,7 +559,7 @@ async function runSenpiInstaller(options = {}) {
   const backupPath = await writeSettingsAtomically(context.settingsPath, settings);
   const launcherPath = installLocalLauncher({
     pluginPath: context.pluginPath,
-    senpiCliPath: join5(context.repoRoot, "packages", "coding-agent", "dist", "cli.js"),
+    senpiCliPath: join6(context.repoRoot, "packages", "coding-agent", "dist", "cli.js"),
     homeDir: context.homeDir,
     platform: context.platform
   });
@@ -556,15 +601,15 @@ function resolveInstallContext(options) {
   const env = options.env ?? process.env;
   const allowBuild = options.pluginPath === undefined;
   const repoRoot = resolve4(options.repoRoot ?? (allowBuild ? findRepoRoot(dirname4(fileURLToPath(import.meta.url))) : dirname4(resolve4(options.pluginPath))));
-  const homeDir = options.homeDir ?? env.HOME ?? homedir3();
+  const homeDir = options.homeDir ?? env.HOME ?? userHomeDir();
   const agentDir = resolve4(options.agentDir ?? resolveAgentHome({ env, homeDir }));
-  const pluginPath = resolve4(options.pluginPath ?? join5(repoRoot, "packages", "omo-senpi", "plugin"));
+  const pluginPath = resolve4(options.pluginPath ?? join6(repoRoot, "packages", "omo-senpi", "plugin"));
   return {
     env,
     repoRoot,
     agentDir,
     homeDir,
-    settingsPath: join5(agentDir, "settings.json"),
+    settingsPath: join6(agentDir, "settings.json"),
     pluginPath,
     platform: options.platform ?? process.platform,
     allowBuild,
@@ -581,7 +626,7 @@ async function defaultRunCommand(command, args, options) {
 function findRepoRoot(importerDir) {
   let current = importerDir;
   for (let depth = 0;depth <= 7; depth += 1) {
-    if (fileExistsSync(join5(current, "packages", "omo-senpi", "plugin", "package.json")))
+    if (fileExistsSync(join6(current, "packages", "omo-senpi", "plugin", "package.json")))
       return current;
     current = resolve4(current, "..");
   }
@@ -641,13 +686,13 @@ function printJson(result) {
 function resolvePackagedPluginPath(importerUrl) {
   const scriptDir = dirname5(fileURLToPath2(importerUrl));
   const candidate = resolve5(scriptDir, "..");
-  const manifestPath = join6(candidate, "package.json");
+  const manifestPath = join7(candidate, "package.json");
   if (!existsSync3(manifestPath))
     return;
   const parsed = JSON.parse(readFileSync(manifestPath, "utf8"));
   if (!isRecord2(parsed) || parsed.name !== "@code-yeongyu/omo-senpi")
     return;
-  if (!existsSync3(join6(candidate, "extensions", "omo.js")))
+  if (!existsSync3(join7(candidate, "extensions", "omo.js")))
     return;
   return candidate;
 }
