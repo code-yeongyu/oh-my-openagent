@@ -28,7 +28,7 @@ export const ThreadsRead = Type.Object({
 })
 
 export const ThreadsReadAfterWait = Type.Object({
-  ...Type.Omit(ThreadReadParams, ["delivery_id", "wait_ms"]).properties,
+  ...Type.Omit(ThreadReadParams, ["delivery_id", "wait_ms", "after"]).properties,
   ...Type.Required(Type.Pick(ThreadReadParams, ["wait_ms"])).properties,
 })
 

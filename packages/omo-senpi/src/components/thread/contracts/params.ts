@@ -71,6 +71,14 @@ export const ThreadReadParams = Type.Object({
         "Omit for the newest messages; pass next_cursor for another page. After message_too_large on a file tail, pass error.details.next_cursor to scan from the beginning, at most 1 MiB per call. Recovery skips records larger than the scan window or max_bytes; follow next_cursor even on empty pages. A changed transcript returns cursor_stale.",
     }),
   ),
+  after: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 256,
+      description:
+        "An item id from an earlier read: return only the items newer than it, oldest first (a truncated answer continues with after set to its last id). Item ids are stable across reads; seq is not. Not with cursor.",
+    }),
+  ),
   max_bytes: Type.Optional(
     Type.Integer({
       minimum: 1,
