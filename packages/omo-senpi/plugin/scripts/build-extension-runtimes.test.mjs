@@ -604,6 +604,7 @@ describe("thread SDK runtime", () => {
       "locate",
       "read",
       "rename",
+      "resume",
       "send",
       "set_model",
     ])

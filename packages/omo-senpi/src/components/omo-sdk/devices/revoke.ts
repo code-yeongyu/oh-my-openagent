@@ -6,9 +6,11 @@ import type { MemberOf } from "../root/members"
 // `devices.revoke` (first-party design 4.2): signs ANOTHER device of the account out. The device is an id, a name or a
 // unique id prefix, resolved by the one device resolver over a fresh list, every row read as online (a revoke reaches a
 // device whatever its last-seen time); an ambiguity revokes nothing, this device is never revoked, confirm_name must equal
-// the device's current name, and the revoke counts only once the account no longer lists the device.
+// the device's current name, and the revoke counts only once the account no longer lists the device. The caller's signal
+// and deadline_ms are honoured up to the DELETE: before the listing and again before the DELETE they answer cancelled or
+// timeout with nothing revoked; a DELETE already sent is waited for, so the answer says what the account did.
 
-type Refused = "not_found" | "ambiguous_target" | "invalid_arguments" | "internal_error"
+type Refused = "not_found" | "ambiguous_target" | "invalid_arguments" | "internal_error" | "cancelled" | "timeout"
 type Member = MemberOf<"devices.revoke">
 type Answer = Awaited<ReturnType<Member>>
 type MemberError = Extract<Answer, { readonly kind: "error" }>["error"]
@@ -29,11 +31,20 @@ const refuse = (code: Refused, reason: string, details: Readonly<Record<string, 
   error: { code, message: `devices.revoke: ${reason}`, details },
 })
 
-export function devicesRevoke(access: AccountAccess): (input: Parameters<Member>[0]) => Promise<RevokeAnswer> {
-  return async ({ device, confirm_name: confirmName }) => {
-    const answer = await revokeListed<AddressRefusal>(
+const stopped = (signal: AbortSignal): RevokeAnswer =>
+  signal.reason instanceof DOMException && signal.reason.name === "TimeoutError"
+    ? refuse("timeout", "the deadline passed before the device was revoked; nothing was revoked", {})
+    : refuse("cancelled", "cancelled before the device was revoked; nothing was revoked", {})
+
+export function devicesRevoke(
+  access: AccountAccess,
+): (input: Parameters<Member>[0], signal?: AbortSignal) => Promise<RevokeAnswer> {
+  return async ({ device, confirm_name: confirmName }, signal) => {
+    if (signal?.aborted === true) return stopped(signal)
+    const answer = await revokeListed<AddressRefusal | { readonly stopped: AbortSignal }>(
       access,
       (listed, here) => {
+        if (signal?.aborted === true) return { refusal: { stopped: signal } }
         const rows = listed.map((row) => ({ id: row.id, name: row.name, online: true }))
         const resolved = resolveDevice({ here, devices: rows }, device, { online: false })
         return resolved.kind === "refusal" ? { refusal: resolved.refusal } : { id: resolved.device.id }
@@ -43,6 +54,7 @@ export function devicesRevoke(access: AccountAccess): (input: Parameters<Member>
     if (answer.kind === "error") return answer
     if ("refusal" in answer.value) {
       const { refusal } = answer.value
+      if ("stopped" in refusal) return stopped(refusal.stopped)
       return refuse(refusal.code === "ambiguous_target" ? refusal.code : "not_found", refusal.reason, refusal.details)
     }
     const { outcome } = answer.value

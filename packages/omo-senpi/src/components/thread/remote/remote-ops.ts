@@ -16,16 +16,29 @@ export async function remoteAvailable(remote: RemoteThreadSurface): Promise<Fail
   return "kind" in ready ? ready : undefined
 }
 
-/** remoteAvailable, and on a connected relay this device's account id, read in the same status round. */
+// A relay state that is neither connected nor one of the typed causes below: what turns it back on.
+const RELAY_STATE_NEXT: Readonly<Record<string, string>> = {
+  disabled: "Turn remote sessions on (omo remote enable), then retry.",
+  not_configured: "Set up remote sessions on this device (omo remote bootstrap), then retry.",
+  keychain_locked: "Unlock the system keychain, then retry.",
+  update_required: "Update omo and its device service, then retry.",
+}
+
+/**
+ * remoteAvailable, and on a connected relay this device's account id, read in the same status round. A refusal names
+ * its cause (#15689): no device service that answers is device_service_unavailable, a signed-out device signed_out, a
+ * plan without the relay relay_requires_paid_plan; any other relay state is host_unavailable naming that state.
+ */
 export async function remoteReady(remote: RemoteThreadSurface): Promise<Failure | { readonly here: string | null }> {
   const status = await accountState(remote.client)
   if ("kind" in status)
     return fail(
-      "host_unavailable",
+      "device_service_unavailable",
       "This device's device service is not reachable.",
       "Install or start the device service, then retry.",
-      // No device service at all is "not set up" (no state); a service that answers with a failure is an outage.
-      status.details?.["reason"] === "service_not_installed"
+      // No device service at all (none, or a setup that failed) is "not set up" (no state); a service that answers with a
+      // failure is an outage.
+      status.details?.["reason"] === "service_not_installed" || status.details?.["reason"] === "service_setup_failed"
         ? { reason: status.message }
         : { reason: status.message, state: "unreachable" },
     )
@@ -36,11 +49,18 @@ export async function remoteReady(remote: RemoteThreadSurface): Promise<Failure 
       "Reaching sessions on other devices needs a paid plan; this account's plan has no relay.",
       "Upgrade the plan to use other devices, or work with threads on this device.",
     )
+  if (state === "signed_out" || state === "sign_in_required")
+    return fail(
+      "signed_out",
+      `This device is not signed in to the account (${state}), so its device service reaches no other device.`,
+      "Sign in (omo login), then retry.",
+      { state },
+    )
   if (state !== "connected")
     return fail(
       "host_unavailable",
       `Other devices are not reachable from this device right now (${state}).`,
-      "Sign in, turn remote sessions on, or wait for the device service to connect, then retry.",
+      RELAY_STATE_NEXT[state] ?? "Wait for the device service to connect, then retry.",
       { state },
     )
   return { here: status.here }
