@@ -18,6 +18,7 @@ export { SESSION_ROW_STATES } from "./local-api/protocol.js";
 export type { AttachEnd, CommandResult, RemoteAttach, RemoteAttachEvent } from "./remote-attach.js";
 export { UnsettledCommandError } from "./unsettled-command.js";
 export { DEVICE_SERVICE_STATE_DIR_ENV, deviceServiceStateDir } from "./state-dir.js";
+export { type BackgroundSetup, clearBackgroundSetup, readBackgroundSetup, recordBackgroundSetup, type SetupFailureCode, } from "./background-setup.js";
 export { realTimers, type Timers } from "./timers.js";
 /** The file a running service publishes in its state dir: the socket on POSIX, the port file on Windows. */
 export declare function deviceServiceEndpointPath(stateDir: string, platform?: NodeJS.Platform): string;
@@ -60,6 +61,10 @@ export type DeviceService = {
     /** Hands the signed-in device and its keys (base64 PKCS#8 DER) to the service; never logged or echoed. */
     readonly adopt: (credential: DeviceCredential) => Promise<DeviceRef>;
     readonly registerEndpoints: (agentDir: string) => Promise<void>;
+    /** omo#15665: withdraws one registered agent dir; the directory itself is never touched. */
+    readonly unregisterEndpoints: (agentDir: string) => Promise<void>;
+    /** omo#15665: the registered agent dirs (`endpoints.list`, 0.1.35+); an older service answers `unknown_type`. */
+    readonly endpoints: () => Promise<readonly string[]>;
     /** The service forgets the device and reports signed_out; it keeps running. */
     readonly forget: () => Promise<void>;
     readonly thisDevice: () => Promise<DeviceRef | null>;
@@ -117,6 +122,8 @@ export type DeviceService = {
  * session.locate round trip toward a host that names it (decision 0018 amendment 2026-11-06, relay daemon #698).
  */
 export type EndpointCommandOptions = {
+    /** Starts the write after endpoint discovery. A caller can admit or cancel it without a lookup-to-send race. */
+    readonly dispatch?: <T>(write: () => Promise<T>) => Promise<T>;
     readonly locate?: boolean;
     /** The endpoint key an earlier command's result named: sent to as is, so no `session.endpoints` lookup runs. */
     readonly endpoint?: string;

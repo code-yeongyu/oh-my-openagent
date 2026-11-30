@@ -30,15 +30,16 @@ type SdkOutput = {
   readonly define?: Readonly<Record<string, string>>
 }
 const OUTPUTS: readonly SdkOutput[] = [
-  // 586,488 at train 17 (589691637f), measured: #15737's export map +92 B, the rest train 17's remote-source growth.
-  { name: "remote-sdk", entry: "remote-sdk.ts", api: "remote-sdk-api.ts", ceiling: 586_488 },
-  // 1,336,374 at train 17, measured: 1,309,740 for #15737's script entry, +26,634 B from train 17's enroll, invite,
-  // account-core, background-setup and thread-address-core growth; none from #15737.
+  // 586,603 at train 17 (f67b70b8af), measured: #15737's export map +92 B and its config-runtime import map +115 B (the
+  // remote bundle embeds omo-ai's package.json), the rest train 17's remote-source growth.
+  { name: "remote-sdk", entry: "remote-sdk.ts", api: "remote-sdk-api.ts", ceiling: 586_603 },
+  // 1,248,346 at train 17 (f67b70b8af), measured: the script entry with the config core loaded from the plugin/ the
+  // package ships (#15737) instead of inlined; train 17's enroll, invite, account-core and thread-address-core growth in.
   {
     name: "omo-sdk",
     entry: "sdk.ts",
     api: "sdk-api.ts",
-    ceiling: 1_336_374,
+    ceiling: 1_248_346,
     external: ["#omo-sdk-config-runtime"],
     define: { OMO_SDK_SCRIPT_BUNDLE: "true" },
   },

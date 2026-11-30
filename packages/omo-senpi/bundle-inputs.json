@@ -934,6 +934,7 @@
     "packages/omo-senpi/plugin/runtime/omo-sdk/config.js",
     "packages/omo-senpi/plugin/runtime/omo-sdk/enroll.js",
     "packages/omo-senpi/plugin/runtime/omo-sdk/sdk.js",
+    "packages/omo-senpi/plugin/runtime/omo-sdk/stamp.json",
     "packages/omo-senpi/plugin/runtime/omo-sdk/threads.js",
     "packages/omo-senpi/plugin/runtime/rollback-migrate.js",
     "packages/omo-senpi/plugin/runtime/thread-sdk/sdk.js",

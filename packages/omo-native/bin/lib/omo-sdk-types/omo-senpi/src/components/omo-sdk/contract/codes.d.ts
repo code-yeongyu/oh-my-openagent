@@ -93,7 +93,7 @@ export declare const OMO_CODE_REGISTRY: {
         readonly next_action: "Call devices.list; retry once the device is online.";
     };
     readonly device_service_unavailable: {
-        readonly namespaces: readonly ["deviceService", "devices"];
+        readonly namespaces: readonly ["deviceService", "devices", "threads"];
         readonly next_action: "Call deviceService.status, then retry.";
     };
     readonly foreign_live_owner: {
@@ -133,7 +133,7 @@ export declare const OMO_CODE_REGISTRY: {
         readonly next_action: "Read the target's current state before repeating; it may have run.";
     };
     readonly internal_error: {
-        readonly namespaces: readonly ["account", "devices", "threads"];
+        readonly namespaces: readonly ["account", "devices", "diagnostics", "threads"];
         readonly next_action: "Retry; if it fails again, report it with the details.";
     };
     readonly invalid_arguments: {
@@ -209,12 +209,16 @@ export declare const OMO_CODE_REGISTRY: {
         readonly namespaces: readonly ["threads"];
         readonly next_action: "Read details.partial for what was done, then call it again for the rest.";
     };
+    readonly path_not_allowed: {
+        readonly namespaces: readonly ["config"];
+        readonly next_action: "use a model-routing key or a typed engine setting";
+    };
     readonly queue_full: {
         readonly namespaces: readonly ["threads"];
         readonly next_action: "Wait for the target to read its queue (threads.wait), then send again.";
     };
     readonly relay_requires_paid_plan: {
-        readonly namespaces: readonly ["threads"];
+        readonly namespaces: readonly ["devices", "threads"];
         readonly next_action: "The account's plan has no relay; upgrade it, then call deviceService.status.";
     };
     readonly scope_denied: {
@@ -237,12 +241,16 @@ export declare const OMO_CODE_REGISTRY: {
         readonly namespaces: readonly ["account"];
         readonly next_action: "The session ended; open it again with threads.create.";
     };
+    readonly session_not_found: {
+        readonly namespaces: readonly ["config"];
+        readonly next_action: "pass { session } as a session file path or id, or run inside a session";
+    };
     readonly signed_in_elsewhere: {
         readonly namespaces: readonly ["devices"];
         readonly next_action: "The target is signed in to another account; sign it out there, then call devices.enroll again.";
     };
     readonly signed_out: {
-        readonly namespaces: readonly ["account", "deviceService", "devices", "sync"];
+        readonly namespaces: readonly ["account", "deviceService", "devices", "sync", "threads"];
         readonly next_action: "Sign in (omo login), then retry.";
     };
     readonly target_auth_failed: {
@@ -292,6 +300,54 @@ export declare const OMO_CODE_REGISTRY: {
     readonly unsupported: {
         readonly namespaces: readonly ["account", "daemon", "deviceService", "engine", "install", "threads"];
         readonly next_action: "Update omo and the device service, or use the alternative details.reason names.";
+    };
+    readonly access_not_open: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "The account's access to OmO is not open yet; call devices.enroll again once it is.";
+    };
+    readonly clock_skew: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "A clock is off from the service's (details name which); set it, then call devices.enroll again.";
+    };
+    readonly email_unverified: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "Verify the account's email address, then call devices.enroll again with via invite.";
+    };
+    readonly invite_refused: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "The service refused the device invite; call devices.enroll again for a new one.";
+    };
+    readonly issuer_mismatch: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "The target's OmO service is not the one this account's invite was minted for; point the target at this account's service, then call devices.enroll again.";
+    };
+    readonly invites_off: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "Device invites are turned off for this account; turn them on, or call devices.enroll with via code.";
+    };
+    readonly invites_unavailable: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "The account service takes no device invites; call devices.enroll with via code.";
+    };
+    readonly key_known: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "The account already knows the target's new key; call devices.enroll again.";
+    };
+    readonly not_a_machine_device: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "Only a signed-in CLI or desktop device invites a machine; call devices.enroll from one.";
+    };
+    readonly rate_limited: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "This device minted too many invites; wait details.retryAfterSeconds, then call devices.enroll again.";
+    };
+    readonly target_device_service_install_failed: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "The target signed in but its device service did not install or is held closed (details.state); run omo remote enable on the target to see why, fix it, then call devices.enroll again.";
+    };
+    readonly target_omo_outdated: {
+        readonly namespaces: readonly ["devices"];
+        readonly next_action: "The target's omo takes no device invite; update omo there, or call devices.enroll with via code.";
     };
 };
 /**
