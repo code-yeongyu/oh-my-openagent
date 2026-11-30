@@ -264,3 +264,61 @@ test("a regular file at a received key's path still lands with its working text"
     await rm(root, { recursive: true, force: true })
   }
 })
+
+// #15784: each call on the opened leaf is a thread-pool round trip that a capture pays per key (13x slower on
+// Windows when the read looped to a zero-byte end), so a file that did not change is read in one call.
+for (const [label, bytes] of [
+  ["a small file", 10],
+  ["a file larger than one read chunk", 200_000],
+] as const) {
+  test(`reading ${label} takes one read call, and returns it whole (#15784)`, async () => {
+    const root = await mkdtemp(join(tmpdir(), "omo-sync-landing-"))
+    const probe = await open(join(root, "probe"), "w")
+    const handlePrototype = Object.getPrototypeOf(probe) as Record<"read", (...args: unknown[]) => unknown>
+    await probe.close()
+    const reads = spyOn(handlePrototype, "read")
+    try {
+      // given
+      const text = "y".repeat(bytes)
+      await writeFile(join(root, "note.md"), text)
+      reads.mockClear()
+
+      // when
+      const read = await readWorking(root, "note.md")
+
+      // then
+      expect(read).toBe(text)
+      expect(reads).toHaveBeenCalledTimes(1)
+    } finally {
+      reads.mockRestore()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+}
+
+test("a file that grew after its size was read is still read whole (#15784)", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-sync-landing-"))
+  const probe = await open(join(root, "probe"), "w")
+  const handlePrototype = Object.getPrototypeOf(probe) as Record<"stat", (...args: unknown[]) => unknown>
+  await probe.close()
+  const original = handlePrototype.stat
+  // The size fstat reports is older than the file: it reads 3 bytes of a file that now holds 70,000.
+  const stat = spyOn(handlePrototype, "stat").mockImplementation(async function (this: unknown, ...args: unknown[]) {
+    const info = (await original.apply(this, args)) as { size: number }
+    return Object.assign(Object.create(Object.getPrototypeOf(info)), info, { size: 3 })
+  })
+  try {
+    // given
+    const text = "z".repeat(70_000)
+    await writeFile(join(root, "note.md"), text)
+
+    // when
+    const read = await readWorking(root, "note.md")
+
+    // then
+    expect(read).toBe(text)
+  } finally {
+    stat.mockRestore()
+    await rm(root, { recursive: true, force: true })
+  }
+})
