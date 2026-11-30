@@ -1,7 +1,7 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs"
 
 import type { ThreadStructuredTurn, ThreadToolResult } from "../contracts"
-import { STRUCTURED_OUTPUT_ENTRY } from "../structured-output"
+import { STRUCTURED_OUTPUT_ENTRY } from "../structured-output-entries"
 import { sendAddressBook } from "./internals"
 import type { ThreadHostView, ThreadToolSurfaceOptions } from "./ports"
 

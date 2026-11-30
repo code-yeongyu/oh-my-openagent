@@ -1,7 +1,7 @@
 import type { SenpiExtensionAPI } from "../../extension/types"
 import type { ExtensionFacade } from "./gateway/store-extension-facade"
 import { INITIAL_SKILLS_CONTEXT_KEY } from "./initial-skills"
-import { JSON_SCHEMA_CONTEXT_KEY } from "./structured-output"
+import { JSON_SCHEMA_CONTEXT_KEY } from "./structured-output-entries"
 
 /**
  * The hosting device's half of the creation record (#15221 row 25). thread_create puts its opener on the

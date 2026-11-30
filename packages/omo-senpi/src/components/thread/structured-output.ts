@@ -1,5 +1,11 @@
-import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
-import type { StructuredTurn } from "./structured-check"
+import type { SenpiExtensionAPI } from "../../extension/types"
+import { checkStructured } from "./structured-check"
+import {
+  JSON_SCHEMA_CONTEXT_KEY,
+  JSON_SCHEMA_ENTRY,
+  STRUCTURED_OUTPUT_ASK,
+  STRUCTURED_OUTPUT_ENTRY,
+} from "./structured-output-entries"
 
 /**
  * `thread_create` with `json_schema` (FAP `structured_output: "prompted"`): the schema rides on the `open_session`
@@ -8,12 +14,6 @@ import type { StructuredTurn } from "./structured-check"
  * read from its answer as an `omo-structured-output` entry right after it, which thread_read reports as the turn's
  * `structured_output` or `structured_error` (`tools/structured-turn.ts`).
  */
-export const JSON_SCHEMA_CONTEXT_KEY = "json_schema"
-export const JSON_SCHEMA_ENTRY = "omo-json-schema"
-export const STRUCTURED_OUTPUT_ENTRY = "omo-structured-output"
-export const STRUCTURED_OUTPUT_ASK =
-  "Answer with one JSON value that satisfies this schema, in a fenced json block at the end of your reply:"
-
 type JsonSchema = Readonly<Record<string, unknown>>
 
 function schemaFrom(value: unknown): JsonSchema | undefined {
@@ -58,7 +58,7 @@ function finalAnswer(event: unknown): { readonly text: string } | { readonly mis
   return text.trim() === "" ? { missing: "the turn's answer has no text" } : { text }
 }
 
-export function registerStructuredOutput(pi: SenpiExtensionAPI, ctx: ComponentContext): void {
+export function registerStructuredOutput(pi: SenpiExtensionAPI): void {
   let schema: JsonSchema | undefined
   pi.on("session_start", async (_event, eventCtx) => {
     const persisted = await persistedSchema(eventCtx)
@@ -78,19 +78,12 @@ export function registerStructuredOutput(pi: SenpiExtensionAPI, ctx: ComponentCo
     },
     { previewSafe: true },
   )
-  pi.on("agent_end", async (event) => {
+  pi.on("agent_end", (event) => {
     if (schema === undefined) return
     const answer = finalAnswer(event)
-    let turn: StructuredTurn
-    if ("missing" in answer) turn = { structured_error: answer.missing }
-    else
-      try {
-        turn = (await import("#omo-thread-client-runtime")).checkStructured(answer.text, schema)
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error)
-        ctx.logger.warn(`thread: the structured output checker did not load: ${reason}`)
-        turn = { structured_error: `the structured output checker did not load: ${reason}` }
-      }
-    pi.appendEntry?.(STRUCTURED_OUTPUT_ENTRY, turn)
+    pi.appendEntry?.(
+      STRUCTURED_OUTPUT_ENTRY,
+      "missing" in answer ? { structured_error: answer.missing } : checkStructured(answer.text, schema),
+    )
   })
 }

@@ -5,12 +5,8 @@ import { join } from "node:path"
 
 import type { ThreadToolResult } from "./contracts"
 import { createGatewayStore, type GatewayStore } from "./gateway/store"
-import {
-  JSON_SCHEMA_CONTEXT_KEY,
-  JSON_SCHEMA_ENTRY,
-  STRUCTURED_OUTPUT_ASK,
-  registerStructuredOutput,
-} from "./structured-output"
+import { registerStructuredOutput } from "./structured-output"
+import { JSON_SCHEMA_CONTEXT_KEY, JSON_SCHEMA_ENTRY, STRUCTURED_OUTPUT_ASK } from "./structured-output-entries"
 import { createRemoteThreadFixture } from "./thread-remote-fixture"
 import { createThreadTools, type ThreadHost } from "./tools"
 
@@ -79,7 +75,7 @@ function sessionSide(context: Record<string, string>, entries: unknown[] = []) {
       entries.push({ type: "custom", customType, data })
     },
   }
-  registerStructuredOutput(pi as never, { logger: { warn() {}, info() {}, error() {}, debug() {} } } as never)
+  registerStructuredOutput(pi as never)
   const fire = async (event: string, payload: unknown) => {
     let last: unknown
     for (const handler of handlers.get(event) ?? [])

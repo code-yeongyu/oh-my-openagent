@@ -11,7 +11,7 @@ import { THREAD_WORKTREE_RPC } from "./worktree/worktree-rpc-name"
  */
 export function registerCreateReceivers(pi: SenpiExtensionAPI, ctx: ComponentContext): void {
   registerInitialSkills(pi, ctx)
-  registerStructuredOutput(pi, ctx)
+  registerStructuredOutput(pi)
   pi.rpc?.handle?.(THREAD_WORKTREE_RPC, async (data) =>
     (await import("#omo-thread-client-runtime")).answerWorktreeRequest(data, defaultWorktreeRoot()),
   )
