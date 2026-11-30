@@ -44,7 +44,10 @@ export const OUTPUTS: readonly SdkOutput[] = [
     api: "sdk-api.ts",
     // 1,257,848 at omo train 2026-11-30 train 18b: #15737's 1,256,607 + 1,241 B from dev's #14661 (device-service download
     // stall bound + body-length check in device-service-core, which omo-ai/sdk inlines); LEAD-ruled
-    ceiling: 1_257_848,
+    // 1,258,171 for #15811 (dual-send dedupe): the sdk inlines the telemetry schema artifacts, and the additive re-pin
+    // (the omo.native_delivered mark on every event plus the legacy vocabulary kept for pin additivity) measures +323 B
+    // (linux/amd64, bun 1.4.4).
+    ceiling: 1_258_171,
     external: ["#omo-sdk-config-runtime"],
     define: { OMO_SDK_SCRIPT_BUNDLE: "true" },
   },
