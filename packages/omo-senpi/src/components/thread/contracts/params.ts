@@ -100,6 +100,15 @@ export const ThreadSendParams = Type.Object({
   all_scope: AllScope,
 })
 
+export const ThreadRetractParams = Type.Object({
+  thread: ThreadAddress,
+  turn_id: Type.String({
+    description: "The queued follow-up turn to withdraw, as thread_send answered it (delivery.turn_id) or thread_read lists it.",
+  }),
+  all_scope: AllScope,
+  idempotency_key: IdempotencyKey,
+})
+
 export const ThreadInterruptParams = Type.Object({
   thread: ThreadAddress,
   turn_id: Type.Optional(
@@ -261,6 +270,7 @@ export type {
   ThreadListInput,
   ThreadReadInput,
   ThreadRenameInput,
+  ThreadRetractInput,
   ThreadSendInput,
   ThreadSetModelInput,
   ThreadSetReasoningInput,
@@ -273,6 +283,7 @@ export const threadToolParamSchemas = {
   thread_read: ThreadReadParams,
   thread_send: ThreadSendParams,
   thread_interrupt: ThreadInterruptParams,
+  thread_retract: ThreadRetractParams,
   thread_close: ThreadCloseParams,
   thread_handoff: ThreadHandoffParams,
   thread_rename: ThreadRenameParams,

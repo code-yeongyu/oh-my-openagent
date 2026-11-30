@@ -155,6 +155,10 @@ function resultView(name: ThreadToolName, result: ThreadToolResult, args: Args):
         typeof args.thread === "string" ? "opened" : typeof args.fork_from === "string" ? "forked" : "created"
       return { tone, headline: `${verb} ${title}`, details }
     }
+    case "thread_retract":
+      return r.retracted === true
+        ? { tone: "success", headline: `withdrew turn ${String(r.turn_id)} from ${target}`, details: device(r) }
+        : { tone: "muted", headline: `turn ${String(r.turn_id)} of ${target} already ${String(r.status)}`, details: device(r) }
     case "thread_interrupt": {
       const turn = typeof r.turn_id === "string" ? ` (turn ${short(r.turn_id)})` : ""
       return r.interrupted === true
