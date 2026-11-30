@@ -4,7 +4,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "./agent-dir.js"
 import { join, resolve } from "node:path"
 import { parseJsonc } from "./jsonc.js"
 import { describeReadFailure } from "./read-failure.js"
@@ -243,7 +243,7 @@ function readSkills(configDirs, notices, skipped) {
 }
 
 export function planOpencodeAssets(options = {}) {
-  const home = options.home ?? homedir()
+  const home = options.home ?? userHomeDir()
   const env = options.env ?? process.env
   const sources = opencodeConfigSources(home, env)
   const notices = []

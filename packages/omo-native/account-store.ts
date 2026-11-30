@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "../utils/src/home-directory"
 import { credentialId } from "../omo-opencode/src/cli/service-auth/keystore"
 import { withCredentialLock } from "../omo-opencode/src/cli/service-auth/credential-lock"
 import type { HelperAccess } from "../omo-opencode/src/cli/service-auth/keychain-helper/access"
@@ -104,6 +104,6 @@ export const accountStoreDependencies = (
   platform: process.platform,
   state: () => dedicatedStoreState(),
   access: helperAccess,
-  desktopInstalled: () => desktopRuntimeCandidates(homedir()).some(({ app }) => existsSync(app)),
+  desktopInstalled: () => desktopRuntimeCandidates(userHomeDir()).some(({ app }) => existsSync(app)),
   ...io,
 })
