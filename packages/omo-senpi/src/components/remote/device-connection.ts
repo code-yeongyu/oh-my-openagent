@@ -5,6 +5,7 @@ import {
   deviceServiceEndpointPath,
   deviceServiceAbsence,
   deviceServiceStateDir,
+  readBackgroundSetup,
   realTimers,
   type DeviceService,
   type DeviceRow as WireDeviceRow,
@@ -144,6 +145,24 @@ export function createDeviceConnection({
     return outcome
   }
 
+  // A setup `omo login` handed to the background that failed is reported as such, with its code and next step (omo#15672).
+  const notInstalled = (): RemoteFailure => {
+    const setup = readBackgroundSetup(stateDir)
+    return setup?.state === "setup_failed"
+      ? remoteFailure(
+          "host_unavailable",
+          `Setting up the device service on this device failed: ${setup.message} (${[setup.code, setup.reason].filter(Boolean).join(", ")})`,
+          setup.next,
+          { details: { reason: "service_setup_failed", setup } },
+        )
+      : remoteFailure(
+          "host_unavailable",
+          "The device service is not installed on this device.",
+          nextActionFor("host_unavailable"),
+          { details: { reason: "service_not_installed" } },
+        )
+  }
+
   const member = async <T>(
     opts: Opts | undefined,
     defaultMs: number,
@@ -153,18 +172,7 @@ export function createDeviceConnection({
   ): R<T> => {
     try {
       const svc = await connected(opts)
-      if (svc === "not_installed")
-        return (
-          absent?.() ??
-          remoteFailure(
-            "host_unavailable",
-            "The device service is not installed on this device.",
-            nextActionFor("host_unavailable"),
-            {
-              details: { reason: "service_not_installed" },
-            },
-          )
-        )
+      if (svc === "not_installed") return absent?.() ?? notInstalled()
       if (svc.kind === "error") return svc
       return await withinDeadline(timers, opts, defaultMs, mutating, () => body(svc.value))
     } catch (error) {
