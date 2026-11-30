@@ -3,7 +3,6 @@ import type { Static } from "typebox"
 
 import type * as Inputs from "./param-types"
 import type { threadToolParamSchemas } from "./params"
-import type { PermissionPreset } from "./permission-presets"
 
 // Exact two-way type equality: optional, readonly and literal differences all make it false, unlike mutual
 // assignability. A pin that is false makes its `true` row a type error, so drift fails the package typecheck.
@@ -26,15 +25,15 @@ const pins: [
   Exact<Inputs.ThreadToolName, keyof Schemas>,
 ] = [true, true, true, true, true, true, true, true, true, true, true, true]
 
-/** thread_create's preset is exactly senpi's modes as PERMISSION_PRESETS lists them; a mapped union read as never (#15765). */
-const presetPin: Exact<NonNullable<Static<Schemas["thread_create"]>["permission_preset"]>, PermissionPreset> = true
+/** thread_create's preset is any name: the body answers one this host does not offer as unsupported (FAP host table). */
+const presetPin: Exact<NonNullable<Static<Schemas["thread_create"]>["permission_preset"]>, string> = true
 
 describe("the thread tools' plain input types", () => {
   test("#given each tool's schema #when its plain input type is compared with the schema's static type #then they are exactly equal", () => {
     expect(pins.every((row) => row)).toBe(true)
   })
 
-  test("#given thread_create's permission_preset schema #when its static type is compared with PERMISSION_PRESETS #then it is exactly the six modes", () => {
+  test("#given thread_create's permission_preset schema #when its static type is read #then it is a plain string the body checks", () => {
     expect(presetPin).toBe(true)
   })
 })

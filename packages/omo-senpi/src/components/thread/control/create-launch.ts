@@ -1,5 +1,5 @@
 import type { ThreadCreateInput, ThreadToolResult } from "../contracts"
-import { FAP_PRESETS, presetWithin } from "../contracts/permission-presets"
+import { FAP_PRESETS, isPermissionPreset, PERMISSION_PRESETS, presetWithin } from "../contracts/permission-presets"
 import { failure } from "../tools/internals"
 
 /** The engine launch profile a create names: senpi's `open_session` fields, applied only when it creates the session. */
@@ -43,6 +43,13 @@ export function createLaunch(
     profile = { ...profile, provider: value.model.slice(0, slash), modelId: value.model.slice(slash + 1) }
   }
   const asked = value.permission_preset
+  if (asked !== undefined && !isPermissionPreset(asked))
+    return failure(
+      "unsupported",
+      `permission_preset ${JSON.stringify(asked)} is not a mode this host runs.`,
+      "Pass one of the supported modes, or leave permission_preset unset.",
+      { reason: "preset_unsupported", requested: asked, supported: PERMISSION_PRESETS },
+    )
   if (asked !== undefined && !presetWithin(asked, creator))
     return failure(
       "scope_denied",

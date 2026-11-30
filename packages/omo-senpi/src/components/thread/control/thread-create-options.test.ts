@@ -145,6 +145,29 @@ describe("thread_create with an approval mode (#13409): the creator may keep or 
       expect(frame?.["permissionPreset"]).toBe(opened)
     })
 
+  test("#given a preset this host does not run #when a creator asks for it #then unsupported names the supported modes and nothing is opened", async () => {
+    const a = account()
+    const { run } = surface({ ...a.remote, permissionPreset: () => "full-access" })
+    expect(
+      await run("thread_create", {
+        name: "thread-create-options-unknown",
+        device: "studio",
+        permission_preset: "yolo",
+      }),
+    ).toMatchObject({
+      kind: "error",
+      error: {
+        code: "unsupported",
+        details: {
+          reason: "preset_unsupported",
+          requested: "yolo",
+          supported: ["full-access", "workspace", "accept-edits", "auto", "read-only", "ask"],
+        },
+      },
+    })
+    expect(a.sent).toEqual([])
+  })
+
   test("#given a creator in workspace #when it asks for read-only here #then this device's open names read-only", async () => {
     const a = account()
     const { run, openSession } = surface({ ...a.remote, permissionPreset: () => "workspace" })

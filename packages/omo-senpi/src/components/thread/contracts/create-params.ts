@@ -101,22 +101,13 @@ export const ThreadCreateParams = Type.Object({
     ),
   ),
   permission_preset: Type.Optional(
-    // Spelled out, not mapped from PERMISSION_PRESETS: a mapped array loses the literal types, so the field's static
-    // type read as never (#15765). ./param-types.pins.test.ts holds this union equal to PermissionPreset.
-    Type.Union(
-      [
-        Type.Literal("full-access"),
-        Type.Literal("workspace"),
-        Type.Literal("accept-edits"),
-        Type.Literal("auto"),
-        Type.Literal("read-only"),
-        Type.Literal("ask"),
-      ],
-      {
-        description:
-          "Approval mode the new thread runs in: this session's own mode or one that allows less (full-access > workspace > accept-edits > read-only > ask; auto sits between full-access and ask only). A wider mode refuses the create with scope_denied. Default: full-access when this session's mode allows it, else the first of auto, accept-edits, read-only it allows, else this session's own mode. Only for a new thread.",
-      },
-    ),
+    // Any name reaches the body (FAP host table): one this host does not offer answers unsupported with
+    // details.supported, not a schema refusal.
+    Type.String({
+      minLength: 1,
+      description:
+        "Approval mode the new thread runs in: one of full-access, workspace, accept-edits, auto, read-only, ask; another name answers unsupported with the supported list. It is this session's own mode or one that allows less (full-access > workspace > accept-edits > read-only > ask; auto sits between full-access and ask only); a wider mode refuses the create with scope_denied. Default: full-access when this session's mode allows it, else the first of auto, accept-edits, read-only it allows, else this session's own mode. Only for a new thread.",
+    }),
   ),
   prompt: Type.Optional(
     Type.String({
