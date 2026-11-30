@@ -67,7 +67,7 @@ export const BUILTIN_SKILL_NAMES = Object.freeze([
  * re-pins are additive: a value a previous pin accepted stays accepted while any released client can emit it,
  * so retired names leave this list only with a deliberate pin change.
  */
-export const RETIRED_SKILL_NAMES = Object.freeze(["dag-library", "git-master"] as const)
+const RETIRED_SKILL_NAMES = Object.freeze(["dag-library", "git-master"] as const)
 const PIPELINE_SKILL_NAMES = Object.freeze([...BUILTIN_SKILL_NAMES, ...RETIRED_SKILL_NAMES])
 export const COMPUTER_USE_ACTIVATION_SOURCES = Object.freeze([
   "tool_call",
