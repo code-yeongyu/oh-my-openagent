@@ -2099,6 +2099,46 @@
       ]
     },
     {
+      "id": "threads.resume/control-refuses-connector",
+      "row": "threads.resume",
+      "input": {
+        "thread": "studio"
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "change": "B5",
+      "expect": [
+        {
+          "port": "host",
+          "op": "resume_session",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.resume/control-refuses-service",
+      "row": "threads.resume",
+      "input": {
+        "thread": "studio"
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "resume_session",
+          "count": 0
+        }
+      ]
+    },
+    {
       "id": "threads.resolve/resolve-refuses-connector",
       "row": "threads.resolve",
       "input": {

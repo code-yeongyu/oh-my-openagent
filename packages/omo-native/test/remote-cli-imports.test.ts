@@ -12,7 +12,7 @@ const NATIVE = join(import.meta.dir, "..")
 
 const OFFENDERS: readonly string[] = [
   // 4c-1 leaves these: `enable` and the session verbs still run on their own connection.
-  "remote-entry.ts -> ../omo-opencode/src/cli/service-auth/keystore",
+  "remote-entry.ts -> ../account-core/src/keystore",
   "remote-entry.ts -> ./account-show",
   "remote-entry.ts -> ./bin/lib/agent-dir.js",
   "remote-entry.ts -> ./device-service-handoff",

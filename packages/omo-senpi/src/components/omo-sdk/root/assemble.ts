@@ -155,6 +155,7 @@ export type InputShape = {
   readonly described: ReadonlySet<string>
   readonly anyValue: ReadonlySet<string>
   readonly cloned: ReadonlySet<string>
+  readonly kept: ReadonlySet<string>
 }
 
 // The any-value fields whose member clones the value with structuredClone (the store's extension facade does): the
@@ -163,6 +164,13 @@ export type InputShape = {
 const CLONED_AT: Partial<Record<RootCallKey, readonly string[]>> = {
   "threads.extensions.call": ["args"],
   "threads.extensions.register": ["sessionCallable[].parameters.*"],
+}
+
+// The any-value fields that are a live object kept by identity: the boundary never reads into one, because the object is
+// the caller's handle on something else (devices.enroll's target is a box or a machine, whose accessors may throw by
+// design), and the member drives that very object (contract/inputs/account.ts).
+const KEPT_AT: Partial<Record<RootCallKey, readonly string[]>> = {
+  "devices.enroll": ["target"],
 }
 
 function copyFields(
@@ -192,6 +200,7 @@ function copyFields(
 // unknown key, which the schema or the call refuses by name, or a shipped convention such as deviceService.status's
 // first-argument signal); where the schema describes an object or array it must be plain or an array.
 function copyValue(value: unknown, path: string, shape: InputShape, ancestors: Set<object>, depth: number): unknown {
+  if (shape.kept.has(path)) return value
   if (shape.cloned.has(path)) return structuredClone(value)
   if (shape.anyValue.has(path)) return copyFree(value, ancestors, depth)
   if (typeof value !== "object" || value === null) return value
@@ -280,7 +289,7 @@ export async function inputShape(key: RootCallKey): Promise<InputShape> {
   const described = new Set<string>()
   const anyValue = new Set<string>()
   collectShape(ROOT_CALLS[key].input, "", described, anyValue)
-  const shape = { described, anyValue, cloned: new Set(CLONED_AT[key] ?? []) }
+  const shape = { described, anyValue, cloned: new Set(CLONED_AT[key] ?? []), kept: new Set(KEPT_AT[key] ?? []) }
   shapes.set(key, shape)
   return shape
 }

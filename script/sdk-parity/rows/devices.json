@@ -78,6 +78,18 @@
           "replace": {
             "type": "boolean"
           },
+          "via": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "code"
+              },
+              {
+                "type": "string",
+                "const": "invite"
+              }
+            ]
+          },
           "onUserCode": {
             "x-callback": {
               "args": [
@@ -112,7 +124,6 @@
           }
         },
         "required": [
-          "onUserCode",
           "target"
         ]
       },
@@ -129,7 +140,9 @@
           "devices.enroll/enrolls-signed-out-machine",
           "devices.enroll/names-the-new-device",
           "devices.enroll/replaces-the-machine-device",
-          "devices.enroll/already-enrolled"
+          "devices.enroll/already-enrolled",
+          "devices.enroll/enrolls-by-invite",
+          "devices.enroll/via-code"
         ],
         "refusal": [
           "devices.enroll/machine-exists",
@@ -156,7 +169,25 @@
           "devices.enroll/not-a-machine",
           "devices.enroll/enroll-refuses-connector",
           "devices.enroll/enroll-refuses-session",
-          "devices.enroll/enroll-refuses-service"
+          "devices.enroll/enroll-refuses-service",
+          "devices.enroll/enroll-invite-refuses-connector",
+          "devices.enroll/enroll-invite-refuses-session",
+          "devices.enroll/enroll-invite-refuses-service",
+          "devices.enroll/no-code-callback",
+          "devices.enroll/invites-unavailable",
+          "devices.enroll/invites-off",
+          "devices.enroll/email-unverified",
+          "devices.enroll/invite-rate-limited",
+          "devices.enroll/key-known",
+          "devices.enroll/not-a-machine-device",
+          "devices.enroll/access-not-open",
+          "devices.enroll/mint-clock-skew",
+          "devices.enroll/invite-refused",
+          "devices.enroll/target-omo-outdated",
+          "devices.enroll/issuer-mismatch",
+          "devices.enroll/invite-refused-in-agent-session",
+          "devices.enroll/caller-relay-plan-required",
+          "devices.enroll/target-device-service-install-failed"
         ]
       },
       "modules": []
@@ -251,7 +282,7 @@
       "id": "devices.revoke",
       "kind": "capability",
       "sdk": "devices.revoke",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "A1c"
       ],
@@ -356,7 +387,7 @@
         "`devices.revoke({ device, confirm_name })`: by id, name or unique prefix; an ambiguity revokes nothing; never this device",
         "`omo account devices revoke <id>`",
         "none",
-        "**no** (#14364 keeps it as its last step)",
+        "yes",
         "Tool omitted: it destroys a sign-in and is the person's decision",
         "A1c"
       ]

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { Credentials } from "@oh-my-opencode/omo-opencode/service-auth"
+import type { Credentials } from "@oh-my-opencode/account-core"
 import { type OmoResult, type OmoSdkPorts } from "."
 import { testOmoSdk } from "./sdk-root.test-support"
 

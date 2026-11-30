@@ -85,6 +85,8 @@
         "script/release-state-paths.mjs",
         "script/release-version.mjs",
         "script/remove-stale-self-package-tests.ts",
+        // the SDK parity gate's scenario drivers: conformance-run.ts imports every module of runs/ by path
+        "script/sdk-parity/runs/*.ts",
         "script/senpi-worker-compile.ts",
         "script/stamp-release-changelog.ts",
         "script/stats.ts",
@@ -322,6 +324,8 @@
     "script/retired-agent-names.test.ts": ["GOVERNED_SURFACES"],
     // pre-existing at origin dev 4686e425b5: unused export(s) ROOT_TEST_SERIAL_QUARANTINE
     "script/root-test-serial-quarantine.ts": ["ROOT_TEST_SERIAL_QUARANTINE"],
+    // scenario-driver entry: conformance-run.ts loadScenarioRuns reads each runs/ module's runs export by path
+    "script/sdk-parity/runs/diagnostics.ts": ["runs"],
     // pre-existing at origin dev 4686e425b5: unused export(s) runStats
     "script/stats.ts": ["runStats"],
     // added on dev after the last merge (origin dev 2b5831715e): unused export(s) keyAssignments

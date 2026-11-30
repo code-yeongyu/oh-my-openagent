@@ -1,5 +1,10 @@
 import { syncRequestHeaders } from "@oh-my-opencode/memory-core/sync-capabilities"
-import { isDeviceRevoked, listLiveDevices } from "@oh-my-opencode/omo-opencode/service-auth"
+import {
+  isDeviceRevoked,
+  type LiveDevice,
+  listLiveDevices,
+  revokeDevice,
+} from "@oh-my-opencode/account-core"
 import { z } from "zod"
 import type { AccountAccess } from "../access"
 import { type OmoResult, refused } from "../result"
@@ -25,6 +30,23 @@ export const liveDevices = (access: AccountAccess) => () => access.signedIn(({ s
 
 export const deviceRevoked = (access: AccountAccess, id: string) =>
   access.signedIn(({ session }) => isDeviceRevoked(session, id))
+
+/**
+ * devices.revoke's account side (for the enroll file, so the root never carries it): a fresh listing for `pick` to resolve
+ * the caller's reference against, then the revoke of the device it picks, decided on that listing and read back.
+ */
+export const revokeListed = <Refusal>(
+  access: AccountAccess,
+  pick: (listed: readonly LiveDevice[], here: string) => { readonly id: string } | { readonly refusal: Refusal },
+  confirmName: string,
+) =>
+  access.signedIn(async ({ device, session, refusalOf }) => {
+    const listed = await listLiveDevices(session)
+    const picked = pick(listed, device.id)
+    if ("refusal" in picked) return picked
+    const target = { id: picked.id, thisDeviceId: device.id, confirmName, listed }
+    return { outcome: await revokeDevice(session, target, refusalOf) }
+  })
 
 export function createAccountApi(
   access: AccountAccess,
