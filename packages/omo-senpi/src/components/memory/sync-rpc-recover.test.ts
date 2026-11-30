@@ -149,7 +149,15 @@ test("#given desktop main replies with the canary in every field of begin #when 
     main: () => async (op) =>
       op === "recoverAbort"
         ? { op, handle: PLANTED }
-        : { op: "recoverBegin", ok: true, handle: PLANTED, credentialId: PLANTED, sealing_public_key: PLANTED, signing_public_key: PLANTED, extra: PLANTED },
+        : {
+            op: "recoverBegin",
+            ok: true,
+            handle: PLANTED,
+            credentialId: PLANTED,
+            sealing_public_key: PLANTED,
+            signing_public_key: PLANTED,
+            extra: PLANTED,
+          },
   })
   expect(await rpc.call("recover", { method: "phrase" })).toEqual({ kind: "recover_refused", code: "unavailable" })
   expect(plantedHits([...rpc.engineSinks(), ...consoleLines, ...outbound])).toEqual([])
@@ -157,7 +165,19 @@ test("#given desktop main replies with the canary in every field of begin #when 
 
 test("#given desktop main begins for real and replies to finish with the canary in every field #when the RPC recover runs #then no answer, warning, log or written file holds it", async () => {
   const world = await enrolledWorld()
-  const planted = { op: "recoverFinish", ok: true, credentialId: PLANTED, deviceWrap: { epoch: 1, id: PLANTED, wrap: PLANTED }, join: { body: { kind: "recovery-join", account: PLANTED, note: PLANTED }, digest: PLANTED, link: PLANTED, keyringLink: PLANTED, recordSig: PLANTED } }
+  const planted = {
+    op: "recoverFinish",
+    ok: true,
+    credentialId: PLANTED,
+    deviceWrap: { epoch: 1, id: PLANTED, wrap: PLANTED },
+    join: {
+      body: { kind: "recovery-join", account: PLANTED, note: PLANTED },
+      digest: PLANTED,
+      link: PLANTED,
+      keyringLink: PLANTED,
+      recordSig: PLANTED,
+    },
+  }
   const rpc = await recoverHarness({
     world,
     main: (device) => {
@@ -171,14 +191,27 @@ test("#given desktop main begins for real and replies to finish with the canary 
 })
 
 const serviceFailures = [
-  ["a read that throws an error carrying the canary", { listKeys: async () => Promise.reject(Object.assign(new Error(PLANTED), { code: PLANTED })) }],
-  ["a refusal whose service code is the canary", { listKeys: async () => Promise.reject(new AccountHttpError(PLANTED, 409)) }],
-  ["an outage whose service code is the canary", { listKeys: async () => Promise.reject(new AccountHttpError(PLANTED, 503)) }],
+  [
+    "a read that throws an error carrying the canary",
+    { listKeys: async () => Promise.reject(Object.assign(new Error(PLANTED), { code: PLANTED })) },
+  ],
+  [
+    "a refusal whose service code is the canary",
+    { listKeys: async () => Promise.reject(new AccountHttpError(PLANTED, 409)) },
+  ],
+  [
+    "an outage whose service code is the canary",
+    { listKeys: async () => Promise.reject(new AccountHttpError(PLANTED, 503)) },
+  ],
 ] as const
 
 for (const [label, chain] of serviceFailures)
   test(`#given ${label} #when the RPC recover runs #then the answer is closed and no sink holds the service's text`, async () => {
-    const rpc = await recoverHarness({ world: await enrolledWorld(), chain, main: (device) => fakeMain(device, [ENROLLED.join(" ")]) })
+    const rpc = await recoverHarness({
+      world: await enrolledWorld(),
+      chain,
+      main: (device) => fakeMain(device, [ENROLLED.join(" ")]),
+    })
     const answer = JSON.stringify(await rpc.call("recover", { method: "phrase" }))
     expect(answer).toMatch(/"kind":"(recover_refused|unavailable|refused)"/u)
     expect(plantedHits([...rpc.engineSinks(), ...consoleLines, ...outbound])).toEqual([])

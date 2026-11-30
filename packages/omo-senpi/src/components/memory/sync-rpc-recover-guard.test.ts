@@ -33,11 +33,18 @@ const unguarded = [
 
 for (const [label, flags] of unguarded)
   test(`#given ${label} #when features, recover and status are asked #then recover is absent and refused surface-unavailable before any bridge request, and sync still answers`, async () => {
-    const rpc = await recoverHarness({ world: await enrolledWorld(), flags, main: (d) => fakeMain(d, [ENROLLED.join(" ")]) })
+    const rpc = await recoverHarness({
+      world: await enrolledWorld(),
+      flags,
+      main: (d) => fakeMain(d, [ENROLLED.join(" ")]),
+    })
     expect(await features(rpc)).toEqual(expect.arrayContaining(["enable-method", "acknowledge", "disable"]))
     expect(await features(rpc)).not.toContain("recover")
     const before = rpc.operations()
-    expect(await rpc.call("recover", { method: "phrase" })).toEqual({ kind: "recover_refused", code: "surface-unavailable" })
+    expect(await rpc.call("recover", { method: "phrase" })).toEqual({
+      kind: "recover_refused",
+      code: "surface-unavailable",
+    })
     expect(rpc.operations()).toBe(before)
     expect(rpc.frames).toEqual([])
     expect(rpc.gate.state).toEqual({ account: false, device: false })
@@ -66,7 +73,11 @@ test("#given a garbled ceremonyIntent #when the private channel's descriptor sch
 })
 
 test("#given the guarded desktop descriptor #when features and recover are asked #then recover is listed and the device recovers with sync on", async () => {
-  const rpc = await recoverHarness({ world: await enrolledWorld(), flags: GUARDED, main: (d) => fakeMain(d, [ENROLLED.join(" ")]) })
+  const rpc = await recoverHarness({
+    world: await enrolledWorld(),
+    flags: GUARDED,
+    main: (d) => fakeMain(d, [ENROLLED.join(" ")]),
+  })
   expect(await features(rpc)).toContain("recover")
   expect(await rpc.call("recover", { method: "phrase" })).toEqual({ kind: "recovered", sync: "on" })
   expect(rpc.resumes()).toBe(1)
@@ -78,7 +89,9 @@ test("#given a call with no RPC context or a disconnected one #when recover is a
   expect(await rpc.callWithoutContext("recover", { method: "phrase" })).toEqual(untrusted)
   const gone = new AbortController()
   gone.abort()
-  expect(await rpc.call("recover", { method: "phrase" }, { ...context("desktop"), disconnectSignal: gone.signal })).toEqual(untrusted)
+  expect(
+    await rpc.call("recover", { method: "phrase" }, { ...context("desktop"), disconnectSignal: gone.signal }),
+  ).toEqual(untrusted)
   expect(rpc.operations()).toBe(0)
   expect(rpc.frames).toEqual([])
   expect(rpc.gate.state).toEqual({ account: false, device: false })

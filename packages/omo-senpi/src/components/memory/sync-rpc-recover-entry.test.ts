@@ -15,7 +15,14 @@ import {
 import type { SyncOperationOptions } from "../../../../memory-core/src/sync/operation-authority"
 import { createSyncRpcClaims } from "./sync-rpc-claims"
 import type { SyncRpcAuthority } from "./sync-rpc-ports"
-import { CLI, ENROLLED, enrolledWorld, fakeMain, recoverHarness, removeRecoverRoots } from "./sync-rpc-recover.test-support"
+import {
+  CLI,
+  ENROLLED,
+  enrolledWorld,
+  fakeMain,
+  recoverHarness,
+  removeRecoverRoots,
+} from "./sync-rpc-recover.test-support"
 
 afterAll(() => {
   removeWorldStateDirs()

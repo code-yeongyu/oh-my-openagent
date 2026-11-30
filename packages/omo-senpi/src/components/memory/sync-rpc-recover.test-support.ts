@@ -200,28 +200,28 @@ export async function recoverHarness(input: {
     forOperation: async () => {
       operations += 1
       return {
-      keyring: device.keyring,
-      chain: { ...createAccountHttp(OFFLINE), ...transportFor(input.world, device), ...input.chain },
-      pairing: {
-        ...createPairingHttp(OFFLINE),
-        setAccountSync: gate.setAccountSync,
-        setDeviceSync: gate.setDeviceSync,
-      },
-      devices: async () => [],
-      close: async () => undefined,
-      recovery: (report) =>
-        desktopRecoveryBridge(
-          {
-            request: async ({ op, data }) => {
-              frames.push(JSON.stringify({ op, data }))
-              const reply = await serve(op, data)
-              frames.push(JSON.stringify(reply))
-              return reply
+        keyring: device.keyring,
+        chain: { ...createAccountHttp(OFFLINE), ...transportFor(input.world, device), ...input.chain },
+        pairing: {
+          ...createPairingHttp(OFFLINE),
+          setAccountSync: gate.setAccountSync,
+          setDeviceSync: gate.setDeviceSync,
+        },
+        devices: async () => [],
+        close: async () => undefined,
+        recovery: (report) =>
+          desktopRecoveryBridge(
+            {
+              request: async ({ op, data }) => {
+                frames.push(JSON.stringify({ op, data }))
+                const reply = await serve(op, data)
+                frames.push(JSON.stringify(reply))
+                return reply
+              },
             },
-          },
-          input.prfSupported ?? false,
-          report,
-        ),
+            input.prfSupported ?? false,
+            report,
+          ),
       }
     },
   }
