@@ -39,6 +39,10 @@ export interface WatcherState {
   readonly queuedAt: Readonly<Record<string, number>>
   readonly finished: readonly Finished[]
   readonly reported: Readonly<Record<string, string>>
+  // A landed head that never started is covered by the newest queued head (it contains it) and takes that head's verdict.
+  readonly covered: Readonly<Record<string, string>>
+  // Requested heads (a release pin names them) always run their own parts.
+  readonly pinned: readonly string[]
 }
 
 export const emptyState = (parts: number): WatcherState => ({
@@ -50,6 +54,8 @@ export const emptyState = (parts: number): WatcherState => ({
   queuedAt: {},
   finished: [],
   reported: {},
+  covered: {},
+  pinned: [],
 })
 
 const finishedKept = 200
@@ -63,6 +69,34 @@ export function enqueueLanded(state: WatcherState, head: string, landed: readonl
   const work = fresh.flatMap((sha) => Array.from({ length: state.parts }, (_, index) => ({ sha, part: index + 1 })))
   const queuedAt = { ...state.queuedAt, ...Object.fromEntries(fresh.map((sha) => [sha, now])) }
   return { ...state, lastSeen: head, queue: [...state.queue, ...work], queuedAt }
+}
+
+export function pin(state: WatcherState, requested: readonly string[]): WatcherState {
+  return { ...state, pinned: [...new Set([...state.pinned, ...requested])] }
+}
+
+/**
+ * Runs only the newest queued head: every other queued head that has not started a part and is not pinned is covered by
+ * `newest` and settles with its verdict, so a burst of merges costs one whole run instead of one per merge.
+ */
+export function coalesce(state: WatcherState, newest: string): WatcherState {
+  if (!(newest in state.queuedAt)) return state
+  const started = new Set([...state.running.map((run) => run.sha), ...Object.keys(state.results)])
+  const superseded = Object.keys(state.queuedAt).filter(
+    (sha) => sha !== newest && !started.has(sha) && !state.pinned.includes(sha),
+  )
+  if (superseded.length === 0) return state
+  const gone = new Set(superseded)
+  const covered = Object.fromEntries([
+    ...Object.entries(state.covered).map(([sha, by]) => [sha, gone.has(by) ? newest : by]),
+    ...superseded.map((sha) => [sha, newest]),
+  ])
+  return {
+    ...state,
+    queue: state.queue.filter((work) => !gone.has(work.sha)),
+    queuedAt: Object.fromEntries(Object.entries(state.queuedAt).filter(([sha]) => !gone.has(sha))),
+    covered,
+  }
 }
 
 export function assignBoxes(
@@ -110,10 +144,19 @@ export function settle(
   now: number,
 ): WatcherState {
   const queuedAt = state.queuedAt[sha] ?? now
-  const finished = [...state.finished, { sha, ...outcome, queuedAt, at: now }].slice(-finishedKept)
+  const coveredHere = Object.keys(state.covered).filter((older) => state.covered[older] === sha)
+  const coveredFinished = coveredHere.map((older) => ({
+    sha: older,
+    ...outcome,
+    description: `covered by ${sha.slice(0, 10)}: ${outcome.description}`,
+    queuedAt,
+    at: now,
+  }))
+  const finished = [...state.finished, ...coveredFinished, { sha, ...outcome, queuedAt, at: now }].slice(-finishedKept)
+  const covered = Object.fromEntries(Object.entries(state.covered).filter(([, by]) => by !== sha))
   const { [sha]: _results, ...results } = state.results
   const { [sha]: _queuedAt, ...pendingQueuedAt } = state.queuedAt
-  const kept = new Set([...Object.keys(pendingQueuedAt), ...finished.map((done) => done.sha)])
+  const kept = new Set([...Object.keys(pendingQueuedAt), ...Object.keys(covered), ...finished.map((done) => done.sha)])
   const reported = Object.fromEntries(Object.entries(state.reported).filter(([key]) => kept.has(key)))
   return {
     ...state,
@@ -123,6 +166,8 @@ export function settle(
     queuedAt: pendingQueuedAt,
     finished,
     reported,
+    covered,
+    pinned: state.pinned.filter((pinnedSha) => pinnedSha !== sha),
   }
 }
 
@@ -148,6 +193,12 @@ export function unreportedStatuses(state: WatcherState): readonly DesiredStatus[
       sha,
       state: "pending" as const,
       description: pendingDescription(state, sha),
+      targetUrl: null,
+    })),
+    ...Object.entries(state.covered).map(([sha, by]) => ({
+      sha,
+      state: "pending" as const,
+      description: `superseded: covered by the run of ${by.slice(0, 10)}`,
       targetUrl: null,
     })),
     ...state.finished.map((done) => ({

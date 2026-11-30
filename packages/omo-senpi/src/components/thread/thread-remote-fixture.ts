@@ -378,8 +378,8 @@ export function createRemoteThreadFixture() {
       retiredOnB?: readonly string[]
       /**
        * #14394: b's engine takes an open_session, but b's route never lists the session it made (a Desktop host whose
-       * sessions the service does not route): every session command to it is refused (`unlistedReason`), while an
-       * endpoint command (the open's own path) still reaches the engine that holds it.
+       * sessions the service does not route): every session command to it is refused (`unlistedReason`), and the
+       * endpoint route (the open's own path) carries no record that names it (relay decision H1, #15393).
        */
       openUnrouted?: boolean
       /**
@@ -393,10 +393,7 @@ export function createRemoteThreadFixture() {
        * it made, unnamed, from then on.
        */
       openLosesReply?: number
-      /**
-       * With openLosesReply: b's route never lists the session the lost open made (as openUnrouted): b's engine holds it
-       * under its own routing id, which only its endpoint `list_sessions` names, and an endpoint unload by it ends it.
-       */
+      /** With openLosesReply: b's route never lists the session the lost open made (as openUnrouted). */
       lostUnrouted?: boolean
       /** With openLosesReply: b's engine makes the session under its own id, not the one the open asked for. */
       ignoresDurableSessionId?: boolean
@@ -508,10 +505,6 @@ export function createRemoteThreadFixture() {
     // b's engine's retirement store (senpi retire_session): durable id -> retiredAt.
     const retiredOnB = new Map((options.retiredOnB ?? []).map((id) => [id, B_RETIRED_AT] as const))
     // b's engine's run and its unwritten deliveries (omo#14234); an interrupting unload ends the one and hands back the other.
-    // The sessions b's engine holds that b's route does not list (openUnrouted), by the engine's routing id.
-    const unrouted = new Set<string>()
-    // Routing id -> durable id of the sessions b's engine holds unrouted (lostUnrouted).
-    const held = new Map<string, string>()
     // The sessions b's engine made for opens whose reply was lost (openLosesReply), as b lists them.
     const made: RemoteSessionRow[] = []
     // Every id a lost open made a session under: its file stays on b after the session ends (senpi unloads only a
@@ -605,21 +598,6 @@ export function createRemoteThreadFixture() {
             ...(options.ignoresDurableSessionId === true ? [] : ["durable_session_id"]),
           ],
         })
-      }
-      // b's engine's own session list names the sessions it holds unrouted by their routing ids (#14569).
-      if (rpc["type"] === "list_sessions" && attachedTo === undefined)
-        return ok({
-          sessions: [...held]
-            .filter(([handle]) => unrouted.has(handle))
-            .map(([sessionId, durableSessionId]) => ({ sessionId, durableSessionId })),
-        })
-      // An endpoint unload (no attach) of a session b's engine holds unrouted ends it there (#14394's rollback path).
-      if (rpc["type"] === "unload_session" && attachedTo === undefined && unrouted.delete(String(rpc["sessionId"]))) {
-        // An ended session leaves b's listing.
-        const durable = held.get(String(rpc["sessionId"]))
-        const at = made.findIndex((row) => row.durable_id === durable)
-        if (at >= 0) made.splice(at, 1)
-        return ok({ outcome: "unloaded" })
       }
       if (rpc["type"] === "unload_session" && attachedTo !== undefined) {
         if (options.unloadReason !== undefined)
@@ -734,10 +712,7 @@ export function createRemoteThreadFixture() {
         const asked = rpc["durableSessionId"]
         const id = options.ignoresDurableSessionId !== true && typeof asked === "string" ? asked : "dur-made-on-b"
         makeSession(id)
-        if (options.lostUnrouted === true) {
-          unrouted.add(`rpc-lost-${id}`)
-          held.set(`rpc-lost-${id}`, id)
-        } else {
+        if (options.lostUnrouted !== true) {
           live.add(`rk-${id}`)
           live.add(id)
         }
@@ -765,8 +740,8 @@ export function createRemoteThreadFixture() {
           lagging = options.routeLag
           lagged = key
         }
-        if (options.openUnrouted === true) unrouted.add("rpc-9")
-        else for (const id of options.relayKeyOnly === true ? [key] : [opened, key]) live.add(id)
+        if (options.openUnrouted !== true)
+          for (const id of options.relayKeyOnly === true ? [key] : [opened, key]) live.add(id)
         return ok(options.openData ?? { sessionId: "rpc-9", state: { durableSessionId: opened } })
       }
       if (rpc["type"] === "get_state" && stateOutcomes.length > 0) return stateOutcomes.shift() as RemoteCommandOutcome
@@ -1020,6 +995,9 @@ export function createRemoteThreadFixture() {
             ...(endpoint === undefined ? {} : { endpoint }),
             ...(endpointOptions?.waitMs === undefined ? {} : { waitMs: endpointOptions.waitMs }),
           })
+          // Relay decision H1 (#15393, #13880): the engine-facing sessionId comes from the route only, so the relay refuses an
+          // endpoint record that names one before any engine sees it.
+          if ("sessionId" in rpc) return { kind: "refused", reason: "malformed" }
           const engines = options.engines
           if (engines !== undefined && rpc["type"] === "find_session") {
             if (engines.timingOut?.includes(endpoint ?? "")) return { kind: "uncertain", reason: "reply_lost" }
