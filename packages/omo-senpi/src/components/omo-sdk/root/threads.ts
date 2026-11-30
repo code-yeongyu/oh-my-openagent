@@ -17,7 +17,7 @@ import type { RuntimeFileLoaders } from "./runtime-file"
 import type { SessionResolution } from "../../thread/sdk-core/resolution"
 import { mayReadThreads } from "./refusal-candidates"
 import { answered, isFailure, threadCoreAccess } from "./thread-runtime-file"
-import { stoppedBy, waitSignal } from "./wait-signal"
+import { answeredInTime, stoppedBy, waitSignal } from "./wait-signal"
 
 /** The thread options of design 4.1: the facade's own options of the same meaning. */
 export type ThreadNamespaceOptions = {
@@ -294,6 +294,22 @@ export function threadsNamespace(options: {
           }
         }),
       ),
+    // A host or relay read whose core takes no signal is raced (ROOT_RACED_CALLS); one that throws can carry what its
+    // connection held, so it answers fixed text (ruling B8).
+    "threads.harnesses": answeredInTime(async () => {
+      try {
+        return answered(await use(async (core) => onRoot((await core.harnesses()) as result.ThreadHarnessesResult)))
+      } catch {
+        return UNEXPECTED
+      }
+    }),
+    "threads.devices": answeredInTime(async () => {
+      try {
+        return answered(await use(async (core) => onRoot((await core.devices()) as result.ThreadDevicesResult)))
+      } catch {
+        return UNEXPECTED
+      }
+    }),
     "threads.create": async (input) => {
       if (typeof input?.prompt === "object") return notImplemented("threads.create")() as Promise<OmoFailure>
       const runtime = await runtimeOf()
@@ -323,6 +339,19 @@ export function threadsNamespace(options: {
     },
     "threads.interrupt": async (input) =>
       answered(await use(async (core) => onRoot((await core.interrupt(input)) as result.ThreadInterruptResult))),
+    // As for resume: a stop before the refusal was written changed nothing and answers cancelled or timeout.
+    "threads.retract": async (input, options = {}) => {
+      const stop = waitSignal(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => {
+          const answer = await core.retract(input, stop)
+          return answer.kind === "stopped"
+            ? stoppedBy(stop as AbortSignal)
+            : onRoot(answer as result.ThreadRetractResult)
+        }),
+      )
+    },
     "threads.close": async (input = {}) =>
       answered(await use(async (core) => onRoot((await core.close(input)) as result.ThreadCloseResult))),
     "threads.rename": async (input = {}) =>

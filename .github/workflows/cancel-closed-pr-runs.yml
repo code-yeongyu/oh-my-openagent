@@ -20,7 +20,8 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            .github/scripts/cancel-closed-pr-runs.mjs
+            script/cancel-closed-pr-runs.mjs
+            .github/scripts/write-job-summary.sh
           sparse-checkout-cone-mode: false
 
       - name: Cancel the pull request's queued and running runs
@@ -29,4 +30,16 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-        run: node .github/scripts/cancel-closed-pr-runs.mjs
+        run: node script/cancel-closed-pr-runs.mjs
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Cancel closed PR runs
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Pull request: `#${{ github.event.pull_request.number }}` (closed).
+            - Cancels that pull request's queued and running pull_request runs; the cancel step's log names each run.
+          JOB_SUMMARY_NEXT: A red job only means some run could not be cancelled; it finishes on its own.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

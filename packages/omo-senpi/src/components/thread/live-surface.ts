@@ -1139,6 +1139,7 @@ export { resumeAddress } from "./control/resume"
 export { reopenParkedRow } from "./remote/reopen-parked"
 export { holderPort } from "./remote/holder-retire"
 export { closeLocated } from "./control/close-located"
+export { omoDevices } from "./tools/devices"
 export { resolve, resolveAddress } from "./address"
 // thread_create's folder and worktree code (#13450): the local open and the worktree request another device sends.
 export { discardOpenedWorktree, openLocally } from "./control/local-open"
