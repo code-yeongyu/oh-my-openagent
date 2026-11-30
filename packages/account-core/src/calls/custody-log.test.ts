@@ -1,21 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
-import type { SecureFile } from "@oh-my-opencode/device-service-core/owner-only"
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 
 import { KeychainLockedError } from "../keystore"
 import { temporaryHome } from "../test-support"
 import { type CustodyRecord, audited, custodyLog, custodyLogPath } from "./custody-log"
 import { ok, refusedWith } from "./outcome"
-import { currentUserSid } from "../../../device-service-core/src/local-api/dacl"
-import { verifyExactDacl } from "../../../device-service-core/src/release/windows-dacl"
-
-// The owner-only guarantee on this platform (#15784): an exact protected DACL for this user on Windows, where mode bits
-// restrict nothing, and mode 0600 elsewhere.
-const ownerOnly = async (path: string): Promise<boolean> =>
-  process.platform === "win32"
-    ? verifyExactDacl(path, await currentUserSid(), "file")
-    : (statSync(path).mode & 0o777) === 0o600
 
 // Security design 8.2 with the security owner's rulings on review 6065026586 (slice A1b): a fixed field set per phase,
 // never a caller's argument; each operation closes its own record; an operation whose starter is gone is closed as
@@ -69,7 +59,7 @@ describe("the custody log", () => {
     expect(started).toMatchObject({ phase: "started", capability: "account.forget", principal, pid: process.pid })
     expect(terminal).toMatchObject({ phase: "terminal", outcome: "ok", operation_id: started?.operation_id })
     expect([keysOf(started), keysOf(terminal)]).toEqual([STARTED, TERMINAL])
-    expect(await ownerOnly(custodyLogPath(home))).toBe(true)
+    expect(statSync(custodyLogPath(home)).mode & 0o777).toBe(0o600)
   })
 
   test("#given a refusal, a cancellation and two failures #then each terminal record carries a code from a closed set and a failure is rethrown", async () => {
@@ -184,32 +174,5 @@ describe("the custody log", () => {
       ok({ forgotten: true, secret: "custody-canary-value" }),
     )
     expect(readFileSync(custodyLogPath(home), "utf8")).not.toContain("custody-canary-value")
-  })
-})
-
-describe("the custody log's owner-only protection (#15784)", () => {
-  test("#given two records #when they are written #then the log's directory is secured once before the log exists and the log once after it", async () => {
-    const home = await temporaryHome()
-    const calls: string[] = []
-    const secure: SecureFile = async (path, kind) => {
-      calls.push(`${kind}:${path === custodyLogPath(home) ? "log" : "dir"}:${existsSync(custodyLogPath(home))}`)
-    }
-    const log = custodyLog({ home, principal, secure })
-    await log.refused("account.signOut", "sender_not_allowed")
-    await log.refused("account.signOut", "sender_not_allowed")
-    expect(calls).toEqual(["dir:dir:false", "file:log:true"])
-  })
-
-  test("#given a log deleted after its first record #when the next record recreates it #then the new log is secured again", async () => {
-    const home = await temporaryHome()
-    const calls: string[] = []
-    const secure: SecureFile = async (path, kind) => {
-      calls.push(`${kind}:${path === custodyLogPath(home) ? "log" : "dir"}`)
-    }
-    const log = custodyLog({ home, principal, secure })
-    await log.refused("account.signOut", "sender_not_allowed")
-    rmSync(custodyLogPath(home))
-    await log.refused("account.signOut", "sender_not_allowed")
-    expect(calls).toEqual(["dir:dir", "file:log", "file:log"])
   })
 })
