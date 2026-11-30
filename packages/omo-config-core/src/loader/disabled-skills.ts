@@ -13,8 +13,21 @@ function toRecord(value: unknown): Record<string, unknown> | undefined {
   return value as Record<string, unknown>
 }
 
-function namesAt(record: Record<string, unknown> | undefined): readonly string[] {
-  const value = record?.["disabled_skills"]
+type UnionedListKey = "disabled_skills" | "exclude_models"
+
+function listAt(
+  record: Record<string, unknown> | undefined,
+  key: UnionedListKey | "enabled_skills",
+): readonly string[] | undefined {
+  const value = record?.[key]
+  if (!Array.isArray(value)) return undefined
+  return value
+    .filter((entry): entry is string => typeof entry === "string" && entry.trim() !== "")
+    .map((name) => name.trim())
+}
+
+function namesAt(record: Record<string, unknown> | undefined, key: UnionedListKey): readonly string[] {
+  const value = record?.[key]
   if (!Array.isArray(value)) return []
   return value.filter((entry): entry is string => typeof entry === "string" && entry.trim() !== "")
 }
@@ -29,7 +42,10 @@ function harnessBlockKeys(harness: string): readonly string[] {
   return [harnessBlockKey(canonical), ...legacy]
 }
 
-function scopesOf(config: Record<string, unknown>, harness: string | undefined): readonly (Record<string, unknown> | undefined)[] {
+function scopesOf(
+  config: Record<string, unknown>,
+  harness: string | undefined,
+): readonly (Record<string, unknown> | undefined)[] {
   if (harness === undefined) return [config]
   return [config, ...harnessBlockKeys(harness).map((key) => toRecord(config[key]))]
 }
@@ -42,17 +58,54 @@ function scopesOf(config: Record<string, unknown>, harness: string | undefined):
  * The shared base, the `[harness]` block, and the selected profile's copies of both all count.
  */
 export function collectDisabledSkills(options: CollectDisabledSkillsOptions): readonly string[] {
+  return collectUnionedList("disabled_skills", options)
+}
+
+/**
+ * The `exclude_models` denylist across every loaded layer, unioned by the same rule as
+ * `disabled_skills`: a project layer cannot let back in a model the user layer keeps out.
+ */
+export function collectExcludedModels(options: CollectDisabledSkillsOptions): readonly string[] {
+  return collectUnionedList("exclude_models", options)
+}
+
+/**
+ * The skill allow-list (`enabled_skills`, #15613) across every loaded layer, or undefined when no layer sets it.
+ * Unlike the denylist it is an INTERSECTION: every scope that sets it (shared base, `[harness]` block, profile, in
+ * any layer) can only narrow what is listed, so a project cannot widen what the user file allows.
+ */
+export function collectEnabledSkills(options: CollectDisabledSkillsOptions): readonly string[] | undefined {
+  let allowed: readonly string[] | undefined
+  for (const layer of options.layers) {
+    const config = toRecord(layer.config)
+    if (config === undefined) continue
+    const profile =
+      options.profile === undefined ? undefined : toRecord(toRecord(config["profiles"])?.[options.profile])
+    for (const scope of [
+      ...scopesOf(config, options.harness),
+      ...(profile === undefined ? [] : scopesOf(profile, options.harness)),
+    ]) {
+      const names = listAt(scope, "enabled_skills")
+      if (names === undefined) continue
+      allowed = allowed === undefined ? [...new Set(names)] : allowed.filter((name) => names.includes(name))
+    }
+  }
+  return allowed
+}
+
+function collectUnionedList(key: UnionedListKey, options: CollectDisabledSkillsOptions): readonly string[] {
   const names = new Set<string>()
   for (const layer of options.layers) {
     const config = toRecord(layer.config)
     if (config === undefined) continue
-    const profile = options.profile === undefined ? undefined : toRecord(toRecord(config["profiles"])?.[options.profile])
+    const profile =
+      options.profile === undefined ? undefined : toRecord(toRecord(config["profiles"])?.[options.profile])
     const scopes = [
       ...scopesOf(config, options.harness),
       ...(profile === undefined ? [] : scopesOf(profile, options.harness)),
     ]
     for (const scope of scopes) {
-      for (const name of namesAt(scope)) names.add(name.trim())
+      for (const name of namesAt(scope, key)) names.add(name.trim())
     }
   }
   return [...names]

@@ -2,20 +2,17 @@
 
 import { describe, expect, test } from "bun:test"
 import { realpathSync } from "node:fs"
-import { dirname } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { pathToFileURL } from "node:url"
 
 import { CATEGORY_FALLBACK_CHAINS } from "../../../../senpi-task/src/category/fallback-chains"
+import { senpiPackageRoot } from "../../../test-support/senpi-package-root"
 import { BUILTIN_MODEL_PROFILES } from "./builtin-profiles"
 
 // Same registry as packages/omo-native/test/provider-map-registry.test.ts: the `@earendil-works/pi-ai`
 // the pinned senpi itself resolves (bundled inside it or installed beside it), not a checked-in
 // snapshot that can drift from the pin.
-const senpiEntryPath = fileURLToPath(import.meta.resolve("@code-yeongyu/senpi"))
-const senpiPackageRoot = realpathSync(dirname(dirname(senpiEntryPath)))
-const providerRegistryUrl = pathToFileURL(
-  Bun.resolveSync("@earendil-works/pi-ai/providers/all", senpiPackageRoot),
-).href
+const senpiRoot = realpathSync(senpiPackageRoot())
+const providerRegistryUrl = pathToFileURL(Bun.resolveSync("@earendil-works/pi-ai/providers/all", senpiRoot)).href
 const { builtinProviders } = (await import(providerRegistryUrl)) as {
   builtinProviders(): Array<{ id: string }>
 }
@@ -61,7 +58,9 @@ function chainProviderIds(): readonly string[] {
 describe("native chain provider ids", () => {
   test("#given builtin profiles and senpi-task category chains #when each provider id is checked against the pinned engine registry #then every id is a builtinProviders() id or an allow-listed alias", () => {
     const engineIds = new Set(builtinProviders().map(({ id }) => id))
-    const unknown = chainProviderIds().filter((id) => !engineIds.has(id) && !Object.hasOwn(CHAIN_PROVIDER_ID_ALLOWLIST, id))
+    const unknown = chainProviderIds().filter(
+      (id) => !engineIds.has(id) && !Object.hasOwn(CHAIN_PROVIDER_ID_ALLOWLIST, id),
+    )
     expect(unknown).toEqual([])
   })
 

@@ -2,13 +2,14 @@ import type { ToolDefinition } from "@code-yeongyu/senpi"
 
 import { lintDagDefinitionNodes } from "./dag-lint"
 import { loadSenpiBarrel } from "../../../../senpi-task/src/lazy/senpi-barrel"
-import { DagManagerError, type DagRunId } from "@oh-my-opencode/senpi-task/dag"
+import { DagManagerError, heldTriggerNotice, type DagRunId } from "@oh-my-opencode/senpi-task/dag"
 // The per-node control verbs are not on the package's dag barrel; the runtime already reaches the
 // scheduler module by path for the same reason, and both resolve to the same source file, so the
 // instanceof check below stays sound.
 import { DagNodeControlError } from "../../../../senpi-task/src/dag/scheduler"
-import { quietNodesNotice } from "./dag-quiet-nodes"
+import { awaitingRevivalNotice, quietNodesNotice } from "./dag-quiet-nodes"
 import { amendAction, retryAction, sendAction } from "./dag-tool-control"
+import { guideAction } from "./dag-tool-guide"
 import {
   failure,
   invalidNodeTargets,
@@ -75,7 +76,10 @@ function requireRunId(params: DagToolInput): string | undefined {
 async function startAction(deps: DagToolDeps, params: DagToolInput): Promise<DagToolResult> {
   const input = params.definition
   if (input === undefined) {
-    return failure("invalid_definition", "action=start requires a definition. Provide definition.key, definition.name, and definition.nodes.")
+    return failure(
+      "invalid_definition",
+      "action=start requires a definition. Provide definition.key, definition.name, and definition.nodes.",
+    )
   }
   const nodeErrors = validateNodeTargets(input.nodes)
   if (nodeErrors.length > 0) return invalidNodeTargets(nodeErrors)
@@ -125,7 +129,7 @@ async function waitAction(deps: DagToolDeps, params: DagToolInput, runId: string
   // the eval SDK and dag library rely on.
   if (params.detach !== false && !TERMINAL_RUN_STATUSES.has(snapshot.status)) {
     return toolResult(
-      `Detached from dag run ${runId} (${snapshot.status}, ${snapshot.counts.completed}/${snapshot.counts.total} nodes complete). The session is woken as each node completes and again when the run settles; use action=snapshot for a midpoint peek or action=wait with detach=false to block until settle.${quietNodesNotice(snapshot.nodes, Date.now())}`,
+      `Detached from dag run ${runId} (${snapshot.status}, ${snapshot.counts.completed}/${snapshot.counts.total} nodes complete). The session is woken as each node completes and again when the run settles; use action=snapshot for a midpoint peek or action=wait with detach=false to block until settle.${quietNodesNotice(snapshot.nodes, Date.now())}${awaitingRevivalNotice(snapshot.nodes, deps.childRecord)}`,
       {
         kind: "detached",
         run_id: runId,
@@ -134,7 +138,7 @@ async function waitAction(deps: DagToolDeps, params: DagToolInput, runId: string
     )
   }
   const result = await deps.wait(runId as DagRunId, parentSessionId)
-  return toolResult(`Dag run ${runId} finished with status ${result.status}.`, {
+  return toolResult(`Dag run ${runId} finished with status ${result.status}.${stopNotice(result.snapshot)}`, {
     kind: "waited",
     run_id: runId,
     result,
@@ -153,6 +157,13 @@ async function cancelAction(deps: DagToolDeps, runId: string, reason?: string): 
   })
 }
 
+// A settled run that still owns a live child owes a stop (#11381): every answer that shows the run says so.
+function stopNotice(snapshot: { readonly outstandingStop?: { readonly liveTaskIds: readonly string[] } }): string {
+  const owed = snapshot.outstandingStop
+  if (owed === undefined) return ""
+  return ` Its stop is outstanding: child ${owed.liveTaskIds.join(", ")} is still live; cancel the run again.`
+}
+
 export async function runDagTool(deps: DagToolDeps, params: DagToolInput): Promise<DagToolResult> {
   try {
     if (params.action === "start") return await startAction(deps, params)
@@ -165,30 +176,59 @@ export async function runDagTool(deps: DagToolDeps, params: DagToolInput): Promi
       case "attach": {
         const handle = deps.manager.attach(runId as DagRunId, deps.parentSessionId())
         const snapshot = handle.snapshot()
-        return toolResult(`Attached to dag run ${runId} (${snapshot.status}).`, {
-          kind: "attached",
-          run_id: runId,
-          snapshot,
-        })
+        return toolResult(
+          `Attached to dag run ${runId} (${snapshot.status}).${stopNotice(snapshot)}${heldTriggerNotice(snapshot.nodes)}`,
+          {
+            kind: "attached",
+            run_id: runId,
+            snapshot,
+          },
+        )
       }
       case "snapshot": {
         const snapshot = deps.manager.snapshot(runId as DagRunId, deps.parentSessionId())
-        return toolResult(`Dag run ${runId} is ${snapshot.status} (${snapshot.counts.completed}/${snapshot.counts.total} nodes complete).${quietNodesNotice(snapshot.nodes, Date.now())}`, {
-          kind: "snapshot",
-          run_id: runId,
-          snapshot,
-        })
+        return toolResult(
+          `Dag run ${runId} is ${snapshot.status} (${snapshot.counts.completed}/${snapshot.counts.total} nodes complete).${stopNotice(snapshot)}${heldTriggerNotice(snapshot.nodes)}${quietNodesNotice(snapshot.nodes, Date.now())}${awaitingRevivalNotice(snapshot.nodes, deps.childRecord)}`,
+          {
+            kind: "snapshot",
+            run_id: runId,
+            snapshot,
+          },
+        )
       }
       case "wait":
         return await waitAction(deps, params, runId)
       case "cancel":
         return await cancelAction(deps, runId, params.reason)
+      case "cancel_node": {
+        deps.manager.snapshot(runId as DagRunId, deps.parentSessionId())
+        if (params.node_id === undefined || params.node_id.trim().length === 0)
+          return failure("invalid_arguments", "cancel_node requires node_id.")
+        if (deps.cancelNode === undefined)
+          return failure("node_not_continuable", "Paused child cancellation is not available in this session.")
+        const nodeId = params.node_id.trim()
+        await deps.cancelNode(runId as DagRunId, nodeId)
+        return toolResult(`Cancelled dag node ${nodeId}.`, {
+          kind: "node_cancelled",
+          run_id: runId,
+          node_id: nodeId,
+          snapshot: deps.manager.snapshot(runId as DagRunId, deps.parentSessionId()),
+        })
+      }
       case "retry":
         return await retryAction(deps, params, runId)
+      case "guide":
+        return await guideAction(deps, params, runId as DagRunId)
       case "send":
         return await sendAction(deps, params, runId)
       case "amend":
         return await amendAction(deps, params, runId)
+      case "resume": {
+        const snapshot = deps.manager.snapshot(runId as DagRunId, deps.parentSessionId())
+        return snapshot.pause?.reason === "user_stop"
+          ? failure("run_paused_by_user", "Only the user's Resume on the parent session may restart this run.")
+          : failure("invalid_arguments", "Use the parent session Resume control.")
+      }
     }
   } catch (error) {
     if (error instanceof DagManagerError) return fromManagerError(error)

@@ -4,32 +4,28 @@ import {
   awaitingInputDetails,
   createChildProgress,
   type ManagedChildEvent,
-  type TaskManager,
   type TaskRecord,
 } from "@oh-my-opencode/senpi-task"
 import {
   createDagFileStore,
-  createDagLeaseWatch,
+  createDagOwnerResumeFence,
   createDagManager,
-  createDagRecovery,
   createDagWaitSurface,
+  DAG_UNATTACHED_NODES_PAUSE_REASON,
   type DagDefinition,
   type DagFileStore,
   type DagLeaseWatchOptions,
   type DagNodeSpawnPolicy,
   type DagManager,
-  type DagNodeId,
-  type DagRecoveryOutcome,
   type DagRunEvent,
   type DagRunId,
   type DagRunRecordV1,
   type DagRunSnapshot,
-  type DagScheduler,
-  type OwnedStartResult,
 } from "@oh-my-opencode/senpi-task/dag"
 
 import type { IdleInjectionCoordinator } from "../../extension/idle-injection-coordinator"
 import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
+import { admissionTaskManager } from "./dag-admission-task-manager"
 import { resolveDagForkSource } from "./dag-fork-source"
 import { scheduleDagRetentionSweep, type DagRetentionSweepOptions } from "./dag-retention-sweep"
 import { createDagRpcBridge, type DagBridgeTimers } from "./dag-rpc-bridge"
@@ -38,23 +34,29 @@ import { createDagStatusUi, type DagStatusUiTimers } from "./dag-status-ui"
 import { createDagWake } from "./dag-wake"
 import { createDagWakeSource } from "./dag-wake-source"
 import type { TaskEngine } from "./engine"
-import {
-  createDagScheduler,
-  observeDagSchedulers,
-  reenterDagRun,
-  type DagNodeSendResult,
-  type DagRunReentry,
-} from "../../../../senpi-task/src/dag/scheduler"
+import { observeDagSchedulers, type DagNodeSendResult } from "../../../../senpi-task/src/dag/scheduler"
 import { createDagSkillMaterializer } from "../../../../senpi-task/src/dag/skills"
+import { endedChildClosure, type PausedNodeHoldPort } from "./dag-paused-cancel"
+import { createDagRuntimeControls } from "./dag-runtime-controls"
+import { createDagSchedulerRegistry, type OwnedScheduler } from "./dag-scheduler-registry"
+import { createDagRecoverySweeps } from "./dag-recovery-sweeps"
+import { createRuntimeDagRecovery } from "./dag-runtime-recovery"
+import { createDagRunCancel } from "./dag-run-cancel"
+import { createShutdownPause } from "./dag-runtime-shutdown"
+import { registerDagPauseSource } from "./dag-runtime-pause-wiring"
+import { createDagRunReservations } from "../../../../senpi-task/src/dag/run-acquisition"
+import type { PausedChildRecoveryPort } from "../../../../senpi-task/src/dag/paused-child-recovery"
+import type { DagGuidanceDelivery } from "./dag-run-pause-source"
+import { ownerLiveness } from "../../../../senpi-task/src/dag/run-lease"
 
 const EVENT_PAGE_SIZE = 1000
 const TERMINAL_RUN_STATUSES = new Set(["completed", "failed", "cancelled"])
-const SCHEDULABLE_RUN_STATUSES = new Set(["pending", "running"])
 type DagRuntimeManager = Omit<DagManager, "attach"> & {
   readonly attach: ReturnType<typeof createDagWaitSurface>["attach"]
 }
 
 export interface DagRuntime {
+  readonly cancelNode: (runId: DagRunId, nodeId: string) => Promise<void>
   readonly manager: DagRuntimeManager
   readonly wait: ReturnType<typeof createDagWaitSurface>["wait"]
   readonly cancel: (runId: DagRunId, reason?: string) => Promise<void>
@@ -68,16 +70,22 @@ export interface DagRuntime {
   readonly send: (runId: DagRunId, nodeId: string, message: string) => Promise<DagNodeSendResult>
   /** Applies an edited definition to the SAME run and resumes it under a NEW scheduler. */
   readonly amend: (runId: DagRunId, definition: DagDefinition) => Promise<DagRunSnapshot>
+  readonly guide: ReturnType<typeof createDagRuntimeControls>["guide"]
   readonly taskRecord: (taskId: string) => TaskRecord | undefined
   attach(event?: unknown): Promise<void>
   sync(): void
   detach(): void
+  /** Restates the current `omo.dag.updated` snapshot for a client that reattached. */
+  resend(): void
   /** Retires live schedulers without cancelling them, then persists the pause. Await before teardown. */
   pauseForShutdown(): Promise<void>
   dispose(): void
 }
 
 export interface DagRuntimeDeps {
+  readonly pausedGuidance?: DagGuidanceDelivery
+  readonly pausedChildren?: PausedChildRecoveryPort
+  readonly pausedNodeHoldPort?: PausedNodeHoldPort
   readonly pi: SenpiExtensionAPI
   readonly engine: TaskEngine
   readonly logger: ComponentLogger
@@ -89,11 +97,6 @@ export interface DagRuntimeDeps {
   readonly leaseWatch?: DagLeaseWatchOptions
   /** Scheduler for the retention sweep; production defers it off the session-start path. */
   readonly retentionSweep?: DagRetentionSweepOptions
-}
-
-type RecoveryScope = {
-  readonly sessionId: string
-  readonly forkSourceSessionId?: string
 }
 
 export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
@@ -108,12 +111,12 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
   scheduleDagRetentionSweep(baseStore, deps)
   const runListeners = new Map<DagRunId, Set<(event: DagRunEvent) => void>>()
   const deliveredSeq = new Map<DagRunId, number>()
-  const schedulers = new Map<DagRunId, { readonly scheduler: DagScheduler; running?: Promise<DagRunRecordV1> }>()
+  const schedulers = new Map<DagRunId, OwnedScheduler>()
   const stoppedAdmissions = new Set<DagRunId>()
+  const reservations = createDagRunReservations()
   const recoveryTaskSubscriptions = new Map<string, () => void>()
   const activityTaskSubscriptions = new Map<string, () => void>()
-  const leaseWatch = createDagLeaseWatch(deps.leaseWatch ?? {})
-  const leaseWatches = new Map<DagRunId, () => void>()
+  const liveness = ownerLiveness(deps.leaseWatch ?? {})
   let mutationListener = (): void => undefined
   let durableEventListener = (_event: DagRunEvent): void => undefined
   let activeSessionId: string | undefined
@@ -133,12 +136,10 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
   const coreManager = createDagManager({
     store,
     materializeSkills,
+    ownedTasks: deps.engine.manager,
     ...(dagSettings === undefined ? {} : { settings: dagSettings }),
   })
-  const taskManager = admissionTaskManager(
-    deps.engine.manager,
-    (runId) => stoppedAdmissions.has(runId),
-  )
+  const taskManager = admissionTaskManager(deps.engine.manager, (runId) => stoppedAdmissions.has(runId))
   // Every scheduler this runtime builds - first run, re-entry after retry, re-entry after amend -
   // shares one option set so a resumed run keeps the same execution mode, spawn policy, and skill
   // materialization the original admission had.
@@ -156,6 +157,9 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
     ...(deps.engine.ancestry === undefined ? {} : { ancestry: deps.engine.ancestry }),
     ...(deps.nodeSpawnPolicy === undefined ? {} : { nodeSpawnPolicy: deps.nodeSpawnPolicy }),
     ...(dagSettings?.subscriber_ring === undefined ? {} : { subscriberRing: dagSettings.subscriber_ring }),
+    // The same probe and (required) reservations as recovery and the registry, revive watchers included.
+    ...liveness,
+    reservations,
   }
 
   const subscribe = (runId: DagRunId, listener: (event: DagRunEvent) => void): (() => void) => {
@@ -168,7 +172,30 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
     }
   }
 
+  // omo#10782 item 5: a workflow run that completes tells the engine, so the session's next `done` reads
+  // completion kind "run". The engine ignores it outside an open epoch. A host fault here must never reach the
+  // scheduler's event fan-out.
+  // The mark is taken on the scheduler subscription, ahead of the shared delivery de-duplication: a recovered run's
+  // checkpoint delivers its events on the durable path first, so `deliveredSeq` already holds the completion when
+  // the scheduler's copy arrives. Scheduler subscribers only see events appended after they subscribe, so an old
+  // completion is never replayed into a mark (the durable path replays the whole log and must not mark).
+  const markedCompletionSeq = new Map<DagRunId, number>()
+  const markRunCompleted = (runId: DagRunId): void => {
+    try {
+      deps.pi.lifecycle?.markRunCompleted({ runId })
+    } catch (error) {
+      deps.logger.warn("omo-senpi dag could not tell the engine a run completed", {
+        runId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
   const publishSchedulerEvent = (event: DagRunEvent): void => {
+    if (event.type === "dag.run.completed" && (markedCompletionSeq.get(event.runId) ?? 0) < event.seq) {
+      markedCompletionSeq.set(event.runId, event.seq)
+      markRunCompleted(event.runId)
+    }
     if ((deliveredSeq.get(event.runId) ?? 0) >= event.seq) return
     deliveredSeq.set(event.runId, event.seq)
     deliverDurableEvent(durableEventListener, event)
@@ -177,112 +204,70 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
   const stopObservingSchedulers = observeDagSchedulers(taskManager, (scheduler) => {
     scheduler.subscribe(publishSchedulerEvent)
   })
+  const stopFencingResumes = deps.engine.registerOwnerResumeFence(
+    createDagOwnerResumeFence({
+      store,
+      heldTriggers: { ...schedulerOptions, taskManager: deps.engine.manager },
+      // A held scheduler's cancel, or a cancel of a run no scheduler here holds (in flight on its reservation).
+      cancelling: (runId) =>
+        schedulers.get(runId)?.scheduler.cancelling() === true || reservations.inFlight(runId) === "cancel",
+    }),
+  )
 
-  const controller = (runId: DagRunId, parentSessionId: string): { readonly scheduler: DagScheduler; running?: Promise<DagRunRecordV1> } => {
-    const existing = schedulers.get(runId)
-    if (existing !== undefined) return existing
-    const initialRecord = coreManager.record(runId, parentSessionId)
-    const scheduler = createDagScheduler({ ...schedulerOptions, initialRecord })
-    const created: { readonly scheduler: DagScheduler; running?: Promise<DagRunRecordV1> } = { scheduler }
-    schedulers.set(runId, created)
-    return created
-  }
+  const childClosure = deps.pausedNodeHoldPort ?? endedChildClosure(deps.engine.manager)
+  const { holdsRun, ensureScheduled, adoptReentry, adoptInstalled } = createDagSchedulerRegistry({
+    schedulers,
+    store,
+    schedulerOptions,
+    logger: deps.logger,
+    isProcessAlive: liveness.isProcessAlive,
+    reservations,
+    recover: (sessionId) => sweeps.recover({ sessionId }),
+    closure: childClosure,
+  })
 
-  const ensureScheduled = (runId: DagRunId, parentSessionId: string): void => {
-    const initialRecord = coreManager.record(runId, parentSessionId)
-    if (!SCHEDULABLE_RUN_STATUSES.has(initialRecord.status)) return
-    const owned = controller(runId, parentSessionId)
-    if (owned.running !== undefined) return
-    const running = owned.scheduler.run()
-      .then(async (record) => {
-        await owned.scheduler.whenIdle()
-        return record
-      })
-      .finally(() => schedulers.delete(runId))
-    owned.running = running
-    void running.catch((error: unknown) => {
-      deps.logger.error("omo-senpi dag scheduler failed", {
-        runId,
-        error: error instanceof Error ? error.message : String(error),
-      })
-    })
-  }
-
+  const cancelRun = createDagRunCancel({
+    store,
+    schedulerOptions,
+    schedulers,
+    reservations,
+    holders: { taskManager: deps.engine.manager, hostPid: process.pid, ...liveness },
+    holdsRun,
+  })
   const cancel = async (runId: DagRunId, reason?: string): Promise<void> => {
     const sessionId = deps.engine.runtime.sessionId() ?? ""
-    const record = coreManager.record(runId, sessionId)
-    if (TERMINAL_RUN_STATUSES.has(record.status)) return
-    await controller(runId, sessionId).scheduler.cancel(runId, reason)
+    // Only who may cancel is checked here; whether there is anything to cancel is decided inside the
+    // run's reservation (`dag-run-cancel.ts`), after any re-entry or installation in flight (#15125).
+    coreManager.record(runId, sessionId)
+    // A user-stopped run then lets the parent's fence for the run go.
+    const record = await cancelRun(runId, sessionId, reason)
+    if (record === undefined || record.status !== "paused" || record.pause?.reason !== "user_stop") return
+    const runRef = { kind: "dag" as const, id: runId }
+    await deps.engine.runPause?.forgetRun(record.parentSessionId, runRef)
+    deps.engine.runtime.releaseRunFence(runRef)
   }
 
-  /**
-   * The single re-entry seam for the control verbs. The settled scheduler deleted itself from
-   * `schedulers` on settle, so the fresh instance the verb built must be re-registered here or the
-   * next cancel/wait would silently build a THIRD scheduler over a live run. The admission latch is
-   * cleared for the same reason it must be cleared at all: only recovery's shutdown pause ever sets
-   * it, it lives in this closure so it outlives every scheduler, and nothing else ever deletes it -
-   * a retry after a pause+resume in the SAME process would otherwise hang forever on the
-   * never-resolving admission promise instead of starting a child.
-   */
-  const adoptReentry = (runId: DagRunId, reentry: DagRunReentry): void => {
-    const owned: { readonly scheduler: DagScheduler; running?: Promise<DagRunRecordV1> } = { scheduler: reentry.scheduler }
-    schedulers.set(runId, owned)
-    const running = reentry.run
-      .then(async (record) => {
-        await reentry.scheduler.whenIdle()
-        return record
-      })
-      .finally(() => {
-        if (schedulers.get(runId) === owned) schedulers.delete(runId)
-      })
-    owned.running = running
-    void running.catch((error: unknown) => {
-      deps.logger.error("omo-senpi dag scheduler failed", {
-        runId,
-        error: error instanceof Error ? error.message : String(error),
-      })
-    })
-  }
-
+  // The admission latch is cleared on every re-entry: only recovery's shutdown pause ever sets it, it
+  // lives in this closure so it outlives every scheduler, and nothing else ever deletes it - a retry
+  // after a pause+resume in the SAME process would otherwise hang forever on the never-resolving
+  // admission promise instead of starting a child.
   const clearAdmissionLatch = (runId: DagRunId): void => {
     stoppedAdmissions.delete(runId)
   }
 
-  const retry = async (
-    runId: DagRunId,
-    nodeIds?: readonly string[],
-    options?: { readonly prompt?: string },
-  ): Promise<DagRunSnapshot> => {
-    const sessionId = deps.engine.runtime.sessionId() ?? ""
-    coreManager.record(runId, sessionId)
-    clearAdmissionLatch(runId)
-    const scheduler = controller(runId, sessionId).scheduler
-    // Node ids arrive as untrusted tool JSON; the engine's branded id is a compile-time tag over the
-    // same string, and the engine itself rejects an id no node carries.
-    const targets = nodeIds as readonly DagNodeId[] | undefined
-    const reentry = options?.prompt === undefined
-      ? scheduler.retryNode(runId, targets)
-      : scheduler.retryNode(runId, targets, { prompt: options.prompt })
-    adoptReentry(runId, reentry)
-    return coreManager.snapshot(runId, sessionId)
-  }
+  const { retry, send, amend, guide, cancelNode } = createDagRuntimeControls({
+    coreManager,
+    schedulerOptions,
+    schedulers,
+    reservations,
+    holdsRun,
+    closure: childClosure,
+    clearAdmissionLatch,
+    adoptReentry,
+    sessionId: () => deps.engine.runtime.sessionId() ?? "",
+  })
 
-  const send = async (runId: DagRunId, nodeId: string, message: string): Promise<DagNodeSendResult> => {
-    const sessionId = deps.engine.runtime.sessionId() ?? ""
-    coreManager.record(runId, sessionId)
-    return await controller(runId, sessionId).scheduler.sendToNode(runId, nodeId as DagNodeId, message)
-  }
-
-  const amend = async (runId: DagRunId, definition: DagDefinition): Promise<DagRunSnapshot> => {
-    const sessionId = deps.engine.runtime.sessionId() ?? ""
-    const amended = await coreManager.amend({ runId, definition, parentSessionId: sessionId })
-    clearAdmissionLatch(runId)
-    schedulers.delete(runId)
-    adoptReentry(runId, reenterDagRun({ ...schedulerOptions, initialRecord: amended }))
-    return coreManager.snapshot(runId, sessionId)
-  }
-
-  const waitSurface = createDagWaitSurface({ store, subscribe, cancel })
+  const waitSurface = createDagWaitSurface({ store, subscribe, cancel, ownedTasks: taskManager })
   const wait = async (runId: DagRunId, parentSessionId: string) => {
     const result = await waitSurface.wait(runId, parentSessionId)
     const owned = schedulers.get(runId)
@@ -293,7 +278,10 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
     ...coreManager,
     async start(params) {
       const result = await coreManager.start(params)
-      ensureScheduled(result.snapshot.runId, params.parentSessionId)
+      // A reused run left `running` by a scheduler this runtime does not hold is recovery's: the
+      // claim takes it only when its lease holder is gone.
+      if (!ensureScheduled(result.snapshot.runId, params.parentSessionId))
+        await sweeps.recover({ sessionId: params.parentSessionId })
       return result
     },
     attach: waitSurface.attach,
@@ -304,11 +292,12 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
     history: (params: Parameters<typeof manager.history>[0]) => manager.history(params),
   }
   const bridge = createDagRpcBridge(deps.pi, {
-    liveRuns: () => runsForActiveSession(manager, deps.engine).map((summary) => ({
-      runId: summary.runId,
-      status: summary.status,
-      subscribe: (listener) => subscribe(summary.runId, listener),
-    })),
+    liveRuns: () =>
+      runsForActiveSession(manager, deps.engine).map((summary) => ({
+        runId: summary.runId,
+        status: summary.status,
+        subscribe: (listener) => subscribe(summary.runId, listener),
+      })),
     runSnapshots: () => snapshotsForActiveSession(manager, deps.engine),
     parentSessionId: () => deps.engine.runtime.sessionId(),
     logger: deps.logger,
@@ -321,6 +310,7 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
     manager: queryManager,
     runtime: deps.engine.runtime,
     logger: deps.logger,
+    childRecord: (taskId) => deps.engine.manager.get(taskId),
     ...(deps.statusUiTimers === undefined ? {} : { timers: deps.statusUiTimers }),
   })
 
@@ -330,8 +320,13 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
       for (const summary of manager.list(activeSessionId)) {
         if (TERMINAL_RUN_STATUSES.has(summary.status)) continue
         for (const node of manager.record(summary.runId, activeSessionId).nodes) {
-          if (node.taskId !== undefined && node.state !== "completed" && node.state !== "failed" &&
-            node.state !== "cancelled" && node.state !== "skipped") {
+          if (
+            node.taskId !== undefined &&
+            node.state !== "completed" &&
+            node.state !== "failed" &&
+            node.state !== "cancelled" &&
+            node.state !== "skipped"
+          ) {
             wanted.set(node.taskId, { runId: summary.runId, nodeId: node.id })
           }
         }
@@ -361,37 +356,45 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
         Date.now,
         { awaitingInput: awaitingInputDetails(record) !== undefined },
       )
-      activityTaskSubscriptions.set(taskId, deps.engine.manager.subscribeChild(taskId, (event: ManagedChildEvent) => {
-        if (!progress.accept(event)) return
-        const details = progress.details()
-        const activity: Parameters<typeof bridge.publishActivity>[0] = {
-          schemaVersion: 1,
-          runId: owner.runId,
-          nodeId: owner.nodeId,
-          taskId,
-          at: new Date().toISOString(),
-          activity: details.progress.activity,
-          ...(details.currentTool === undefined ? {} : { currentTool: details.currentTool }),
-          ...(details.lastAssistantLine === undefined ? {} : { lastAssistantLine: details.lastAssistantLine }),
-          turns: details.turns,
-          ...(details.toolCalls === undefined ? {} : { toolCalls: details.toolCalls }),
-        }
-        bridge.publishActivity(activity)
-        statusUi.onActivity({
-          ...activity,
-          activity: activity.currentTool ?? activity.lastAssistantLine ?? activity.activity,
-        })
-      }))
+      activityTaskSubscriptions.set(
+        taskId,
+        deps.engine.manager.subscribeChild(taskId, (event: ManagedChildEvent) => {
+          if (!progress.accept(event)) return
+          const details = progress.details()
+          const activity: Parameters<typeof bridge.publishActivity>[0] = {
+            schemaVersion: 1,
+            runId: owner.runId,
+            nodeId: owner.nodeId,
+            taskId,
+            at: new Date().toISOString(),
+            activity: details.progress.activity,
+            ...(details.currentTool === undefined ? {} : { currentTool: details.currentTool }),
+            ...(details.lastAssistantLine === undefined ? {} : { lastAssistantLine: details.lastAssistantLine }),
+            turns: details.turns,
+            ...(details.toolCalls === undefined ? {} : { toolCalls: details.toolCalls }),
+          }
+          bridge.publishActivity(activity)
+          statusUi.onActivity({
+            ...activity,
+            activity: activity.currentTool ?? activity.lastAssistantLine ?? activity.activity,
+          })
+        }),
+      )
     }
   }
-  const wakeSource = createDagWakeSource({ pi: deps.pi, manager: queryManager, sessionId: () => deps.engine.runtime.sessionId() })
-  const wake = deps.coordinator === undefined
-    ? undefined
-    : createDagWake({
-      coordinator: deps.coordinator,
-      parentState: () => deps.engine.runtime.parentState(),
-      getReceiverModel: () => deps.engine.runtime.parentModel(),
-    })
+  const wakeSource = createDagWakeSource({
+    pi: deps.pi,
+    manager: queryManager,
+    sessionId: () => deps.engine.runtime.sessionId(),
+  })
+  const wake =
+    deps.coordinator === undefined
+      ? undefined
+      : createDagWake({
+          coordinator: deps.coordinator,
+          parentState: () => deps.engine.runtime.parentState(),
+          getReceiverModel: () => deps.engine.runtime.parentModel(),
+        })
   const terminalWakeSeq = new Map<DagRunId, number>()
   const pausedWakeSeq = new Map<DagRunId, number>()
 
@@ -418,10 +421,16 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
   const onEvent = (event: DagRunEvent): void => {
     if (event.type === "dag.run.started") wakeSource.onRunStart(event.runId)
     if (event.type === "dag.run.paused") {
+      if (event.reason === DAG_UNATTACHED_NODES_PAUSE_REASON) {
+        deps.logger.error("omo-senpi dag run parked: its scheduler holds none of the children its nodes record", {
+          runId: event.runId,
+        })
+      }
       notifyPaused(event)
       return
     }
-    if (event.type !== "dag.run.completed" && event.type !== "dag.run.failed" && event.type !== "dag.run.cancelled") return
+    if (event.type !== "dag.run.completed" && event.type !== "dag.run.failed" && event.type !== "dag.run.cancelled")
+      return
     wakeSource.onRunTerminal(event.runId)
     if ((terminalWakeSeq.get(event.runId) ?? 0) >= event.seq) return
     terminalWakeSeq.set(event.runId, event.seq)
@@ -439,24 +448,25 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
     )
   }
 
-  const recovery = createDagRecovery({
-    store,
-    taskManager,
-    ...(deps.leaseWatch?.isProcessAlive === undefined ? {} : { isProcessAlive: deps.leaseWatch.isProcessAlive }),
-    // A holder pid equal to our own says nothing about liveness (a process can always signal itself);
-    // what fences the claim is whether THIS runtime still schedules the run. A disposed predecessor
-    // runtime in the same process (saved-session reopen, #8006) keeps its own map, so it never fences.
-    isRunHeldInProcess: (runId) => schedulers.has(runId),
-    ...(deps.engine.ancestry === undefined ? {} : { ancestry: deps.engine.ancestry }),
-    ...(deps.nodeSpawnPolicy === undefined ? {} : { nodeSpawnPolicy: deps.nodeSpawnPolicy }),
-    ...(dagSettings?.subscriber_ring === undefined ? {} : { subscriberRing: dagSettings.subscriber_ring }),
-    stopAdmission: (runId) => stoppedAdmissions.add(runId),
-    reattach: (runId, taskId) => {
-      const key = `${runId}\0${taskId}`
-      if (recoveryTaskSubscriptions.has(key)) return
-      recoveryTaskSubscriptions.set(key, deps.engine.manager.subscribeChild(taskId, () => mutationListener()))
+  const recovery = createRuntimeDagRecovery(
+    deps.engine,
+    {
+      store,
+      taskManager,
+      ...(deps.pausedChildren === undefined ? {} : { pausedChildren: deps.pausedChildren }),
+      ...liveness,
+      // A holder pid equal to our own says nothing about liveness (a process can always signal itself);
+      // what fences the claim is whether THIS runtime still schedules the run. A disposed predecessor
+      // runtime in the same process (saved-session reopen, #8006) keeps its own map, so it never fences.
+      isRunHeldInProcess: holdsRun,
+      reservations,
+      ...(deps.nodeSpawnPolicy === undefined ? {} : { nodeSpawnPolicy: deps.nodeSpawnPolicy }),
+      ...(dagSettings?.subscriber_ring === undefined ? {} : { subscriberRing: dagSettings.subscriber_ring }),
+      stopAdmission: (runId) => stoppedAdmissions.add(runId),
     },
-  })
+    recoveryTaskSubscriptions,
+    () => mutationListener(),
+  )
 
   durableEventListener = onEvent
   mutationListener = () => {
@@ -466,62 +476,49 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
     statusUi.scheduleSync()
   }
 
-  const cancelLeaseWatches = (): void => {
-    for (const cancel of leaseWatches.values()) cancel()
-    leaseWatches.clear()
-    leaseWatch.dispose()
-  }
-
-  // A run paused for the predecessor host's shutdown is often still "held" when this host resumes
-  // the session: the old process is draining while the new one starts. Recovery runs once per
-  // session_start, so without this watch that skip was final and the run stayed paused forever.
-  const watchLiveLease = (scope: RecoveryScope, outcome: DagRecoveryOutcome & { readonly holderPid: number }): void => {
-    if (leaseWatches.has(outcome.runId)) return
-    // A live_lease naming our own pid means a scheduler in this runtime still holds the run (same-runtime
-    // pause + re-attach). A watch on our own pid could only fire once this process is gone, and the
-    // "resuming once that pid is gone" it would log could never come true.
-    if (outcome.holderPid === process.pid) return
-    deps.logger.warn("omo-senpi DAG run stays paused while its previous host exits; resuming once that pid is gone", {
-      runId: outcome.runId,
-      holderPid: outcome.holderPid,
-      sessionId: scope.sessionId,
-    })
-    leaseWatches.set(outcome.runId, leaseWatch.watch(outcome.holderPid, () => {
-      leaseWatches.delete(outcome.runId)
-      if (activeSessionId !== scope.sessionId) return
-      void recoverPausedRuns(scope).then(mutationListener).catch((error: unknown) => {
-        deps.logger.error("omo-senpi DAG deferred recovery failed", {
-          runId: outcome.runId,
-          error: error instanceof Error ? error.message : String(error),
-        })
-      })
-    }))
-  }
-
-  const recoverPausedRuns = async (scope: RecoveryScope): Promise<void> => {
-    let outcomes: readonly DagRecoveryOutcome[]
-    try {
-      outcomes = await recovery.resumePausedRuns(scope.sessionId, scope.forkSourceSessionId)
-    } finally {
-      clearSubscriptions(recoveryTaskSubscriptions)
-    }
-    for (const outcome of outcomes) {
-      if (outcome.kind === "skipped" && outcome.reason === "live_lease" && outcome.holderPid !== undefined) {
-        watchLiveLease(scope, { ...outcome, holderPid: outcome.holderPid })
+  const sweeps = createDagRecoverySweeps({
+    leaseWatch: deps.leaseWatch ?? {},
+    logger: deps.logger,
+    install: async (scope) => {
+      try {
+        return await recovery.installPausedRuns(scope.sessionId, adoptInstalled, scope.forkSourceSessionId)
+      } finally {
+        clearSubscriptions(recoveryTaskSubscriptions)
       }
-    }
-    for (const run of manager.list(scope.sessionId)) ensureScheduled(run.runId, scope.sessionId)
-  }
+    },
+    // A run recovery left to a live holder stays `running` and unheld here, which ensureScheduled refuses.
+    afterSweep: (sessionId) => {
+      for (const run of manager.list(sessionId)) ensureScheduled(run.runId, sessionId)
+    },
+    activeSessionId: () => activeSessionId,
+    onRecovered: () => mutationListener(),
+  })
 
+  const unregisterPauseSource = registerDagPauseSource({
+    deps,
+    coreManager,
+    store,
+    schedulerOptions,
+    schedulers,
+    reservations,
+    stoppedAdmissions,
+    clearAdmissionLatch,
+    recovery,
+    adoptInstalled,
+    cancelRun,
+  })
   const runtime: DagRuntime = {
+    cancelNode,
     manager,
     wait,
     cancel,
     retry,
     send,
     amend,
+    guide,
     taskRecord: (taskId) => deps.engine.manager.get(taskId),
     async attach(event) {
+      sweeps.open()
       activeSessionId = deps.engine.runtime.sessionId()
       durableEventListener = onEvent
       wake?.onSessionStart(activeSessionId)
@@ -538,7 +535,7 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
             reason: forkSource.diagnostic,
           })
         }
-        await recoverPausedRuns({
+        await sweeps.recover({
           sessionId,
           ...(forkSource.kind === "source" ? { forkSourceSessionId: forkSource.sessionId } : {}),
         })
@@ -556,44 +553,34 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
       bridge.notifyStoreMutation()
       statusUi.scheduleSync()
     },
+    resend() {
+      bridge.resend()
+    },
     detach() {
       durableEventListener = () => undefined
       const detachedListeners = new Map([...runListeners].map(([runId, listeners]) => [runId, new Set(listeners)]))
-      const stopping = [...schedulers].map(([runId, owned]) =>
-        owned.scheduler.cancel(runId, "runtime detached"),
-      )
+      const stopping = [...schedulers].map(([runId, owned]) => owned.scheduler.cancel(runId, "runtime detached"))
       void Promise.allSettled(stopping).then(() => removeListeners(runListeners, detachedListeners))
-      cancelLeaseWatches()
+      sweeps.cancelWatches()
       clearSubscriptions(recoveryTaskSubscriptions)
       clearSubscriptions(activityTaskSubscriptions)
       bridge.detach()
       activeSessionId = undefined
       statusUi.dispose()
     },
-    async pauseForShutdown() {
-      cancelLeaseWatches()
-      // #8020: a committed shutdown RETIRES the schedulers instead of cancelling them (that is what
-      // `detach` does, and doing it here is what used to destroy a run on every session switch).
-      // The frontier loop must have exited before the pause is persisted, otherwise a late admission
-      // or settlement writes over the paused checkpoint. Retirement also drops the run from
-      // `schedulers`, so the #8029 in-process probe (`isRunHeldInProcess`) reports it unheld and a
-      // later recovery in this SAME process can reclaim it instead of skipping on a live lease.
-      const retiring = [...schedulers]
-      await Promise.all(retiring.map(([, owned]) => owned.scheduler.suspend()))
-      // Retiring the run makes `ensureScheduled`'s UNGUARDED `.finally(delete)` fire early, so it is
-      // drained here: otherwise it could land after a later control verb re-registered the same runId
-      // and evict that live controller. No assertion isolates this line - it closes a window this
-      // retirement itself opens, rather than fixing an observable behaviour of its own.
-      await Promise.allSettled(retiring.map(([, owned]) => owned.running))
-      for (const [runId, owned] of retiring) {
-        if (schedulers.get(runId) === owned) schedulers.delete(runId)
-      }
-      const sessionId = activeSessionId ?? deps.engine.runtime.sessionId()
-      if (sessionId !== undefined) recovery.pauseRunsForShutdown(sessionId)
-    },
+    pauseForShutdown: createShutdownPause({
+      sweeps,
+      reservations,
+      schedulers,
+      recovery,
+      sessionId: () => activeSessionId ?? deps.engine.runtime.sessionId(),
+      sessionRuns: (sessionId) => manager.list(sessionId).map((run) => run.runId),
+    }),
     dispose() {
+      unregisterPauseSource?.()
       stopObservingSchedulers()
-      cancelLeaseWatches()
+      stopFencingResumes()
+      sweeps.cancelWatches()
       bridge.dispose()
       activeSessionId = undefined
       statusUi.dispose()
@@ -604,28 +591,6 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
     },
   }
   return runtime
-}
-
-function admissionTaskManager(
-  manager: TaskManager,
-  admissionStopped: (runId: DagRunId) => boolean,
-): TaskManager {
-  return new Proxy(manager, {
-    get(target, property) {
-      if (property === "startOwned") {
-        return (spec: Parameters<TaskManager["startOwned"]>[0], owner: Parameters<TaskManager["startOwned"]>[1]) => {
-          if (admissionStopped(owner.runId)) return stoppedAdmission()
-          return target.startOwned({ ...spec, run_in_background: false }, owner)
-        }
-      }
-      const value: unknown = Reflect.get(target, property, target)
-      return typeof value === "function" ? value.bind(target) : value
-    },
-  })
-}
-
-function stoppedAdmission(): Promise<OwnedStartResult> {
-  return new Promise<OwnedStartResult>(() => undefined)
 }
 
 function removeListeners(

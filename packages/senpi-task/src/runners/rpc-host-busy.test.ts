@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
 import { RunnerError } from "./in-process/runner-error"
-import type { FakeHost } from "./rpc-host/__fixtures__/fake-host"
 import { HostUnavailableError } from "./rpc-host/daemon"
 import { HostSessionClient } from "./rpc-host/session-client"
 import type { HostSessionOpenInput } from "./rpc-host/session-transport"
 import { isHostSessionHandle, type HostSessionChannel } from "./rpc-host"
 import { childSpec, ensuredDaemon, fakeFallbackRunner, hostRunnerHarness, stubChannel } from "./rpc-host.test-support"
+import { type FakeHost } from "./rpc-host/__fixtures__/fake-host"
+import { FAKE_HOST_KEY_ROOT } from "./rpc-host/__fixtures__/fake-host-key-root"
 
 const { fakeHost, runnerOver, runnerWithout, release } = hostRunnerHarness()
 const opened: HostSessionClient[] = []
@@ -30,6 +31,7 @@ function timedOutChannel(paths: string[]): HostSessionChannel {
 
 function realClient(host: FakeHost): HostSessionClient {
   const client = new HostSessionClient({
+    keyRoot: FAKE_HOST_KEY_ROOT,
     socketPath: host.socketPath,
     ports: { probeProtocolInfo: () => host.probeProtocolInfo() },
   })
@@ -50,14 +52,19 @@ describe("RpcHostRunner busy host (omo#9067)", () => {
       fallback,
       now: () => clock,
       admissionWaitMs: 1_000,
-      sleep: async (ms) => { clock += ms },
-      shardResolver: () => { throw new Error("a recorded child must not derive a new endpoint") },
+      sleep: async (ms) => {
+        clock += ms
+      },
+      shardResolver: () => {
+        throw new Error("a recorded child must not derive a new endpoint")
+      },
       ensureDaemon: async (input) => {
         ensured.push(input.socket)
         return ensuredDaemon(input.socket ?? "/tmp/rpc.sock")
       },
       createClient: (socketPath) => {
         const client = new HostSessionClient({
+          keyRoot: FAKE_HOST_KEY_ROOT,
           socketPath,
           ports: {
             probeProtocolInfo: async (path) => {
@@ -76,7 +83,8 @@ describe("RpcHostRunner busy host (omo#9067)", () => {
     })
 
     // when
-    const failure = await runner.start(childSpec({ hostSocket: socket, resumeSessionPath: "/tmp/recorded.jsonl" }))
+    const failure = await runner
+      .start(childSpec({ hostSocket: socket, resumeSessionPath: "/tmp/recorded.jsonl" }))
       .catch((error: unknown) => error)
 
     // then
@@ -194,8 +202,7 @@ describe("RpcHostRunner busy host (omo#9067)", () => {
     const host = await fakeHost()
     const runner = runnerOver(host, {
       fallback,
-      ensureDaemon: () =>
-        Promise.reject(new HostUnavailableError("host_unreachable", { fallbackAllowed: false })),
+      ensureDaemon: () => Promise.reject(new HostUnavailableError("host_unreachable", { fallbackAllowed: false })),
       sleep: (ms) => {
         waits.push(ms)
         return Promise.resolve()
@@ -245,12 +252,15 @@ describe("HostSessionClient silent probe (omo#9067)", () => {
   test("#given a daemon that accepts connections but does not answer its probe #when a child opens #then the open reports host_busy, not host_unreachable", async () => {
     // given
     const client = new HostSessionClient({
+      keyRoot: FAKE_HOST_KEY_ROOT,
       socketPath: "/tmp/omo-9067-busy.sock",
       ports: { probeProtocolInfo: () => Promise.resolve(undefined), socketAccepts: () => Promise.resolve(true) },
     })
 
     // when
-    const failure = await client.open({ sessionPath: "/tmp/omo-9067/s.jsonl", cwd: "/tmp" } as HostSessionOpenInput).catch((error: unknown) => error)
+    const failure = await client
+      .open({ sessionPath: "/tmp/omo-9067/s.jsonl", cwd: "/tmp" } as HostSessionOpenInput)
+      .catch((error: unknown) => error)
 
     // then
     expect(failure instanceof HostUnavailableError ? failure.reason : undefined).toBe("host_busy")
@@ -259,12 +269,15 @@ describe("HostSessionClient silent probe (omo#9067)", () => {
   test("#given a daemon socket that refuses #when a child opens #then the open still reports host_unreachable", async () => {
     // given
     const client = new HostSessionClient({
+      keyRoot: FAKE_HOST_KEY_ROOT,
       socketPath: "/tmp/omo-9067-dead.sock",
       ports: { probeProtocolInfo: () => Promise.resolve(undefined), socketAccepts: () => Promise.resolve(false) },
     })
 
     // when
-    const failure = await client.open({ sessionPath: "/tmp/omo-9067/s.jsonl", cwd: "/tmp" } as HostSessionOpenInput).catch((error: unknown) => error)
+    const failure = await client
+      .open({ sessionPath: "/tmp/omo-9067/s.jsonl", cwd: "/tmp" } as HostSessionOpenInput)
+      .catch((error: unknown) => error)
 
     // then
     expect(failure instanceof HostUnavailableError ? failure.reason : undefined).toBe("host_unreachable")

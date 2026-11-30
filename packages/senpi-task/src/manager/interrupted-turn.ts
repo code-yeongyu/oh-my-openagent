@@ -1,5 +1,11 @@
 import { open } from "node:fs/promises"
 
+import {
+  readLifecyclePendingWork,
+  type PendingAsyncWork,
+  type PendingWorkEvidence,
+} from "../runners/pending-async-work"
+
 const INITIAL_TAIL_BYTES = 64 * 1024
 
 const BOOKKEEPING_CUSTOM_TYPES = new Set([
@@ -10,10 +16,7 @@ const BOOKKEEPING_CUSTOM_TYPES = new Set([
   "rpc_effect",
 ])
 
-export async function sessionTailNeedsContinuation(
-  sessionPath: string,
-  ignoredUserPrompt?: string,
-): Promise<boolean> {
+export async function sessionTailNeedsContinuation(sessionPath: string, ignoredUserPrompt?: string): Promise<boolean> {
   try {
     return tailNeedsContinuation(await readConversationTail(sessionPath), ignoredUserPrompt)
   } catch {
@@ -24,26 +27,15 @@ export async function sessionTailNeedsContinuation(
 // Why a re-joined IDLE session cannot continue on its own (senpi#3266): its last turn ENDED on an
 // abort, or it never answered at all. `undefined` means the transcript leaves nothing blocking - a
 // completed turn, or nothing readable enough to accuse (a torn or missing tail never flags).
-export async function sessionTailContinuationBlocker(sessionPath: string): Promise<"aborted" | "unfinished" | undefined> {
+export async function sessionTailContinuationBlocker(
+  sessionPath: string,
+): Promise<"aborted" | "unfinished" | undefined> {
   try {
     const tail = await readConversationTail(sessionPath)
     if (tail === undefined) return undefined
     const last = tail.lastMessage
     if (!messageNeedsContinuation(last)) return undefined
     return last.role === "assistant" && last.stopReason === "aborted" ? "aborted" : "unfinished"
-  } catch {
-    return undefined
-  }
-}
-
-/**
- * The final answer of a turn that already ENDED in the transcript: the last conversation message is
- * an assistant reply that stopped normally with text and no pending tool call. A child whose turn
- * finished while no parent was attached never delivers that end again, so a revival reads it here.
- */
-export async function sessionTailFinishedText(sessionPath: string): Promise<string | undefined> {
-  try {
-    return tailFinishedText(await readConversationTail(sessionPath))
   } catch {
     return undefined
   }
@@ -60,7 +52,10 @@ function tailFinishedText(tail: ConversationTail | undefined): string | undefine
   if (last === undefined || last.role !== "assistant" || last.stopReason !== "stop") return undefined
   if (messageNeedsContinuation(last) || !Array.isArray(last.content)) return undefined
   const text = last.content
-    .filter((part): part is { type: "text"; text: string } => isRecord(part) && part.type === "text" && typeof part.text === "string")
+    .filter(
+      (part): part is { type: "text"; text: string } =>
+        isRecord(part) && part.type === "text" && typeof part.text === "string",
+    )
     .map((part) => part.text)
     .join("")
   return text.length > 0 ? text : undefined
@@ -78,6 +73,7 @@ function messageNeedsContinuation(message: SessionMessageEntry["message"]): bool
 type TailVerdict =
   | { readonly kind: "message"; readonly message: SessionMessageEntry["message"]; readonly entryId?: string }
   | { readonly kind: "end"; readonly event: Record<string, unknown> }
+  | { readonly kind: "lifecycle"; readonly work: PendingAsyncWork | undefined }
   | { readonly kind: "skip" }
   | { readonly kind: "stop" }
 
@@ -86,24 +82,38 @@ export type ConversationTail = {
   readonly turnUser?: SessionMessageEntry["message"]
   readonly entryId?: string
   readonly endEvent?: Record<string, unknown>
+  // omo#10487: what the engine's durable `session-lifecycle` records written AFTER the last message say
+  // about the child's own async work. Work any of them names as pending makes that message a turn held
+  // on the work, an interim note, never the child's answer.
+  readonly workEvidence: PendingWorkEvidence
 }
 
 export async function sessionTailReconciliation(
   sessionPath: string,
   ignoredUserPrompts: readonly string[] = [],
-): Promise<(ConversationTail & { readonly finishedText?: string; readonly needsContinuation: boolean; readonly endsAtIgnoredUserPrompt: boolean }) | undefined> {
+): Promise<
+  | (ConversationTail & {
+      readonly finishedText?: string
+      readonly needsContinuation: boolean
+      readonly endsAtIgnoredUserPrompt: boolean
+    })
+  | undefined
+> {
   try {
     const tail = await readConversationTail(sessionPath)
     if (tail === undefined) return undefined
     return {
       ...tail,
       finishedText: tailFinishedText(tail),
-      needsContinuation: tailNeedsContinuation(tail) && ignoredUserPrompts.every(prompt => tailNeedsContinuation(tail, prompt)),
-      endsAtIgnoredUserPrompt: tail.lastMessage.role === "user" &&
-        ignoredUserPrompts.some(prompt => isIgnoredUserPrompt(tail.lastMessage, prompt)),
+      needsContinuation:
+        tailNeedsContinuation(tail) && ignoredUserPrompts.every((prompt) => tailNeedsContinuation(tail, prompt)),
+      endsAtIgnoredUserPrompt:
+        tail.lastMessage.role === "user" &&
+        ignoredUserPrompts.some((prompt) => isIgnoredUserPrompt(tail.lastMessage, prompt)),
     }
   } catch (error) {
-    if (error instanceof SyntaxError || (error instanceof Error && "code" in error && error.code === "ENOENT")) return undefined
+    if (error instanceof SyntaxError || (error instanceof Error && "code" in error && error.code === "ENOENT"))
+      return undefined
     throw error
   }
 }
@@ -128,6 +138,8 @@ async function readConversationTail(sessionPath: string): Promise<ConversationTa
     let lastMessage: SessionMessageEntry["message"] | undefined
     let entryId: string | undefined
     let endEvent: Record<string, unknown> | undefined
+    let workEvidence: PendingWorkEvidence = "unrecorded"
+    const held = (): { readonly workEvidence: PendingWorkEvidence } => ({ workEvidence })
     for (;;) {
       const start = size - bytes
       const buffer = Buffer.allocUnsafe(bytes)
@@ -142,22 +154,24 @@ async function readConversationTail(sessionPath: string): Promise<ConversationTa
         if (line.length === 0) continue
         const verdict = classifyRecord(line)
         if (verdict.kind === "end" && endEvent === undefined) endEvent = verdict.event
+        if (verdict.kind === "lifecycle" && lastMessage === undefined && typeof workEvidence === "string")
+          workEvidence = verdict.work ?? "none-pending"
         if (verdict.kind === "message") {
           if (lastMessage === undefined) {
             lastMessage = verdict.message
             entryId = verdict.entryId
-            if (!messageNeedsContinuation(lastMessage)) return { lastMessage, entryId, endEvent }
+            if (!messageNeedsContinuation(lastMessage)) return { lastMessage, entryId, endEvent, ...held() }
           }
           if (verdict.message.role === "user") {
-            return { lastMessage, turnUser: verdict.message, entryId, endEvent }
+            return { lastMessage, turnUser: verdict.message, entryId, endEvent, ...held() }
           }
           if (verdict.message.role === "assistant" && !messageNeedsContinuation(verdict.message)) {
-            return { lastMessage, entryId, endEvent }
+            return { lastMessage, entryId, endEvent, ...held() }
           }
         }
         if (verdict.kind === "stop" && lastMessage === undefined) return undefined
       }
-      if (start === 0) return lastMessage === undefined ? undefined : { lastMessage, entryId, endEvent }
+      if (start === 0) return lastMessage === undefined ? undefined : { lastMessage, entryId, endEvent, ...held() }
       processedTailLines = complete.length
       bytes = Math.min(size, bytes * 2)
     }
@@ -168,14 +182,19 @@ async function readConversationTail(sessionPath: string): Promise<ConversationTa
 
 function classifyRecord(line: string): TailVerdict {
   const parsed: unknown = JSON.parse(line)
-  if (isSessionMessageEntry(parsed)) return {
-    kind: "message", message: parsed.message,
-    ...(typeof parsed.id === "string" ? { entryId: parsed.id } : {}),
-  }
+  if (isSessionMessageEntry(parsed))
+    return {
+      kind: "message",
+      message: parsed.message,
+      ...(typeof parsed.id === "string" ? { entryId: parsed.id } : {}),
+    }
   if (isRecord(parsed) && parsed.type === "agent_end") return { kind: "end", event: parsed }
   if (isRecord(parsed) && parsed.type === "custom" && isRecord(parsed.data) && parsed.data.type === "agent_end") {
     return { kind: "end", event: parsed.data }
   }
+  // The engine's own lifecycle record (senpi's LifecycleLedger) rides the session file after a turn ends.
+  if (isRecord(parsed) && parsed.type === "custom" && parsed.customType === "session-lifecycle")
+    return { kind: "lifecycle", work: readLifecyclePendingWork(parsed.data) ?? undefined }
   if (isNamedBookkeepingEntry(parsed)) return { kind: "skip" }
   return { kind: "stop" }
 }

@@ -10,6 +10,7 @@ node_modules/
 
 # Build output
 dist/
+packages/oh-my-openagent-wrapper/oh-my-opencode.schema.json
 .vitest/
 packages/omo-codex/plugin/skills/
 
@@ -17,6 +18,9 @@ packages/omo-codex/plugin/skills/
 packages/*/bin/oh-my-opencode
 packages/*/bin/oh-my-opencode.exe
 packages/*/bin/*.map
+# The keychain helper is built and signed by the release lane (#11262), never committed.
+packages/*/bin/omo-keychain
+packages/omo-native/bin/darwin/
 
 # IDE
 .idea/
@@ -46,8 +50,6 @@ test-injection/
 notepad.md
 oauth-success.html
 *.bun-build
-.dori-sync/
-.dori/
 .playwright-mcp/
 
 # Debugging / session artifacts (skill workspace residue)

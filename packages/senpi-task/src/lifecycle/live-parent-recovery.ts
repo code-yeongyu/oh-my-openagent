@@ -1,11 +1,13 @@
 import { log } from "@oh-my-opencode/utils"
 import type { TaskRecord } from "../state"
-import type { LifecycleContext } from "./context"
-import { retriesStopped } from "./deferred-revival"
+import { claimantAlive, type LifecycleContext } from "./context"
+import { observeRecordOwners } from "./owner-process"
+import { retriesStopped, stopAwareRetryContext } from "./deferred-revival"
 import { PERMANENT_REVIVAL_REASONS } from "./deferred-revival-reasons"
 import { isHostSessionRecord } from "./host-session"
 import type { IdleReclaimerTimer, LifecycleDeps } from "./port"
 import { reconcileScopedRevival } from "./reconcile-revival"
+import { awaitsLiveParentRecovery, revivalObligation } from "./revival-pending"
 import { isSuspendedResidency } from "./revival-selection"
 import { newestSessionPath } from "./session-path"
 import { suspendHandle } from "./shutdown"
@@ -20,7 +22,7 @@ const RETRY_MS = 5_000
 
 type Episode = {
   readonly epoch: number
-  readonly deadline: number
+  deadline: number
   busy: boolean
   expiring: boolean
   deadlineAttempted: boolean
@@ -29,6 +31,7 @@ type Episode = {
 export function startLiveParentRecovery(
   context: LifecycleContext,
   subscribe: LifecycleDeps["onStoreMutation"],
+  inspected: () => void = () => undefined,
 ) {
   const episodes = new Map<string, Episode>()
   let timer: IdleReclaimerTimer | undefined
@@ -39,34 +42,23 @@ export function startLiveParentRecovery(
 
   function owned(record: TaskRecord): boolean {
     return (
-      !disposed &&
-      !retriesStopped(context, record.parent_session_id) &&
-      context.registry.ownsRecord?.(record) === true
+      !disposed && !retriesStopped(context, record.parent_session_id) && context.registry.ownsRecord?.(record) === true
     )
   }
 
   function eligible(record: TaskRecord): boolean {
-    // All suspension causes (including old records with none) qualify. Terminal statuses, notably
-    // interrupted and completed idle evictions, do not represent unfinished runs. Accepted user
-    // cancels retain their existing confirmed-stop semantics.
-    return (
-      owned(record) &&
-      (record.status === "pending" || record.status === "running") &&
-      (record.residency_state !== "resident" || record.suspension_reason !== undefined
-        || (record.recovery_deadline_at !== undefined && context.registry.get(record.task_id) === undefined)
-        || isSuspensionExpiry(record)) &&
-      record.cancel_requested === undefined &&
-      (record.killed !== true || isSuspensionExpiry(record))
-    )
+    return owned(record) && awaitsLiveParentRecovery(context, record)
   }
 
   async function attempt(record: TaskRecord, episode: Episode): Promise<void> {
+    const attemptable = () => eligible(record) && context.registry.get(record.task_id) === undefined
     try {
-      if (!eligible(record)) return
-      if (context.registry.get(record.task_id) !== undefined) return
+      if (!attemptable()) return
       const expired = context.now() >= episode.deadline
-      if (isSuspensionExpiry(record)
-        || PERMANENT_REVIVAL_REASONS.has(record.revival_deferred_reason ?? record.suspension_reason ?? "")) {
+      if (
+        isSuspensionExpiry(record) ||
+        PERMANENT_REVIVAL_REASONS.has(record.revival_deferred_reason ?? record.suspension_reason ?? "")
+      ) {
         await expireSuspendedChild(context, record, () => owned(record))
         return
       }
@@ -75,8 +67,13 @@ export function startLiveParentRecovery(
       if (expired) episode.deadlineAttempted = true
       // A live foreign owner may release its claim within the budget. Do not start a second run
       // beside it; at expiry the normal stop/close path must end it (or disclose unconfirmed close).
-      if (record.host_pid !== undefined && record.host_pid !== context.hostPid
-        && context.signaller.isAlive(record.host_pid)) {
+      const observing = observeRecordOwners(context.ownerProcesses, [record], context.hostPid)
+      if (observing !== undefined) {
+        await observing
+        // Reading the owner's start identity is a wait: a shutdown or handle that landed meanwhile ends this attempt.
+        if (!attemptable()) return
+      }
+      if (record.host_pid !== undefined && record.host_pid !== context.hostPid && claimantAlive(context, record)) {
         if (expired) await expireSuspendedChild(context, record, () => owned(record))
         return
       }
@@ -97,7 +94,7 @@ export function startLiveParentRecovery(
         if (other.task_id !== record.task_id) excludeTaskIds.add(other.task_id)
       const revival = reconcileScopedRevival(
         {
-          ...context,
+          ...stopAwareRetryContext(context, record.parent_session_id),
           deferUnresumable: true,
           reconcileAdmission: { ...context.reconcileAdmission, excludeTaskIds },
         },
@@ -113,12 +110,26 @@ export function startLiveParentRecovery(
       const outcome = outcomes.find((entry) => entry.task_id === record.task_id)
       if (outcome?.kind === "deferred" && outcome.reason !== undefined) {
         const reason = outcome.reason
+        // A stopped run holds its child, so its suspension budget restarts instead of running out.
+        const runPaused = reason === "run_paused"
+        if (runPaused) {
+          episode.deadline = context.now() + LIVE_PARENT_SUSPENSION_BUDGET_MS
+          episode.deadlineAttempted = false
+        }
         const deferred = context.store.mutate(record.task_id, (fresh) =>
           eligible(fresh) && fresh.notification.run_epoch === episode.epoch
-            ? { ...fresh, revival_deferred_reason: reason }
+            ? {
+                ...fresh,
+                revival_deferred_reason: reason,
+                ...(runPaused ? { recovery_deadline_at: episode.deadline } : {}),
+              }
             : fresh,
         )
-        if (deferred !== null && (expired || outcome.permanent === true || PERMANENT_REVIVAL_REASONS.has(reason))) {
+        if (
+          !runPaused &&
+          deferred !== null &&
+          (expired || outcome.permanent === true || PERMANENT_REVIVAL_REASONS.has(reason))
+        ) {
           await expireSuspendedChild(context, deferred, () => owned(deferred))
         }
       }
@@ -144,8 +155,13 @@ export function startLiveParentRecovery(
       if (fresh === null || !eligible(fresh) || fresh.notification.run_epoch !== episode.epoch)
         episodes.delete(record.task_id)
       // A failed attempt may have held the claim across the deadline. Settle its expiry now.
-      else if (context.now() >= episode.deadline && !isSuspensionExpiry(fresh)
-        && context.registry.get(record.task_id) === undefined) scan()
+      else if (
+        context.now() >= episode.deadline &&
+        !isSuspensionExpiry(fresh) &&
+        context.registry.get(record.task_id) === undefined
+      )
+        scan()
+      inspected()
     }
   }
 
@@ -180,15 +196,24 @@ export function startLiveParentRecovery(
         )
       }
       if (episode.expiring) continue
-      if (context.now() >= episode.deadline
-        && context.registry.get(record.task_id) === undefined
-        && (episode.deadlineAttempted ? !episode.busy || retry
-          : episode.busy || (reconcilingRuns > 0 && record.residency_state === "resident"))) {
+      if (
+        record.revival_deferred_reason !== "run_paused" &&
+        context.now() >= episode.deadline &&
+        context.registry.get(record.task_id) === undefined &&
+        (episode.deadlineAttempted
+          ? !episode.busy || retry
+          : episode.busy || (reconcilingRuns > 0 && record.residency_state === "resident"))
+      ) {
         episode.expiring = true
         const currentEpisode = episode
         void expireSuspendedChild(context, record, () => owned(record))
-          .catch((error: unknown) => log("senpi-task recovery deadline cleanup failed", { taskId: record.task_id, error: String(error) }))
-          .finally(() => { currentEpisode.expiring = false })
+          .catch((error: unknown) =>
+            log("senpi-task recovery deadline cleanup failed", { taskId: record.task_id, error: String(error) }),
+          )
+          .finally(() => {
+            currentEpisode.expiring = false
+            inspected()
+          })
         continue
       }
       if (episode.busy || reconciling > 0) continue
@@ -203,6 +228,7 @@ export function startLiveParentRecovery(
       context.idleReclaimerScheduler.clearInterval(timer)
       timer = undefined
     }
+    inspected()
   }
 
   function scan(): void {
@@ -224,9 +250,12 @@ export function startLiveParentRecovery(
         inspect(false)
         // Try an expired parked run once on restart; permanent outcomes still end immediately.
         for (const record of context.store.list().records) {
-          if (eligible(record) && (isSuspensionExpiry(record)
-            || (record.recovery_deadline_at !== undefined && context.now() >= record.recovery_deadline_at)
-            || PERMANENT_REVIVAL_REASONS.has(record.revival_deferred_reason ?? record.suspension_reason ?? ""))) {
+          if (
+            eligible(record) &&
+            (isSuspensionExpiry(record) ||
+              (record.recovery_deadline_at !== undefined && context.now() >= record.recovery_deadline_at) ||
+              PERMANENT_REVIVAL_REASONS.has(record.revival_deferred_reason ?? record.suspension_reason ?? ""))
+          ) {
             const episode = episodes.get(record.task_id)
             if (episode !== undefined && !episode.busy) {
               episode.busy = true
@@ -235,9 +264,15 @@ export function startLiveParentRecovery(
           }
         }
         reconcilingRuns += 1
-        const result = await run().finally(() => { reconcilingRuns -= 1 })
+        const result = await run().finally(() => {
+          reconcilingRuns -= 1
+        })
         for (const outcome of result.outcomes) {
-          if (outcome.kind !== "deferred" || !(outcome.permanent === true || PERMANENT_REVIVAL_REASONS.has(outcome.reason ?? ""))) continue
+          if (
+            outcome.kind !== "deferred" ||
+            !(outcome.permanent === true || PERMANENT_REVIVAL_REASONS.has(outcome.reason ?? ""))
+          )
+            continue
           const record = context.store.load(outcome.task_id)
           if (record !== null && eligible(record)) {
             await expireSuspendedChild(context, record, () => owned(record))
@@ -249,11 +284,14 @@ export function startLiveParentRecovery(
         scan()
       }
     },
+    obligation: (taskId: string) =>
+      revivalObligation(context, taskId, { disposed, episode: episodes.get(taskId), eligible, scan }),
     dispose: () => {
       disposed = true
       unsubscribe?.()
       episodes.clear()
       if (timer !== undefined) context.idleReclaimerScheduler.clearInterval(timer)
+      inspected()
     },
   }
 }

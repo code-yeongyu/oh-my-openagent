@@ -11,17 +11,22 @@ import type {
   TerminateOptions,
 } from "../types"
 import { RpcCommandError, RpcRequestTimeout } from "./errors"
-import { startHeartbeat, unresponsiveMessage } from "./heartbeat"
+import { heartbeatRequestId, startHeartbeat, unresponsiveMessage } from "./heartbeat"
 import { recordTaskChildDeath } from "./crash-record"
 import { classifyChildExit } from "./exit-mapping"
 import { createHandleListeners } from "../rpc-host/handle-listeners"
 import { isHarmlessRpcShutdownError, type RpcProtocolClient } from "./protocol-client"
 import { terminateRpcChild } from "./terminate"
+import { finishedTurnOutcome, pendingWorkOf } from "../pending-async-work"
 import { exitTurnOutcome, extractAssistantText, promptFailureOutcome } from "./turn-outcome"
-import { createTurnSettlement, sessionIsIdle, type TurnSettlementScheduler } from "./turn-settlement"
-import { createTurnWakeSources } from "./turn-wake-sources"
+import { sessionIsIdle, type TurnSettlementScheduler } from "./turn-settlement"
+import { createTurnTracking } from "./turn-tracking"
 import { createInputEffects } from "../input-effects"
+import { readStdioAdmissions } from "../input-admission-read"
 import { createInputDelivery } from "../input-delivery"
+import { createRpcRunPause } from "./native-run-pause"
+import { createTurnClaim } from "./turn-claim"
+import { createTaskParentControl } from "../task-parent-control"
 
 export type CreateRpcChildHandleOptions = {
   readonly inputStore?: import("../../store").TaskRecordStore
@@ -75,8 +80,7 @@ export function createRpcChildHandle(options: CreateRpcChildHandleOptions): Trac
     for (const waiter of outcomeWaiters.splice(0)) waiter(settled)
   }
 
-  const wakeSources = createTurnWakeSources()
-  const settlement = createTurnSettlement({
+  const tracking = createTurnTracking({
     settle: settleTurn,
     abortedByUser: () => abortedByUser,
     baseline: () => turnBaseline,
@@ -87,23 +91,26 @@ export function createRpcChildHandle(options: CreateRpcChildHandleOptions): Trac
       return response.success === true && response.command === "get_state" ? (response.data as object) : undefined
     },
     settleConfirmMs: heartbeatIntervalMs,
-    wakeSourcesLive: () => wakeSources.hasLiveWakeSources(),
     disposed: () => tornDown,
     scheduleConfirmation: options.settlementScheduler,
   })
+  const settlement = tracking.settlement
 
   const resumedListeners = new Set<() => void>()
+  const claims = createTurnClaim()
   // A child can run its whole first turn (a tool call and an in-session fallback hop included) before
   // `start` returns and the manager subscribes; those events are kept for the first observers (#9582).
   const listeners = createHandleListeners({
     onListenerError: (error) => log("senpi-task rpc child event listener failed", { taskId, error: String(error) }),
   })
+  let heartbeatActivity = (): void => {}
   client.onEvent((event) => {
+    heartbeatActivity()
     // A run the child starts on its own after its turn settled (a monitor or background job woke it)
     // is a new turn: the next outcome is that run's, never the settled one again (omo#9069).
     if (event.type === "agent_start" && turnOutcome !== undefined && outcome === undefined) {
       beginTurn()
-      for (const listener of resumedListeners) listener()
+      if (!claims.consume()) for (const listener of resumedListeners) listener()
     }
     if (event.type === "message_end") {
       const terminal = extractTerminalAssistantMessage(event.message)
@@ -112,14 +119,9 @@ export function createRpcChildHandle(options: CreateRpcChildHandleOptions): Trac
         finalText = terminal.text ?? finalText
       }
     }
-    settlement.observe(event)
-    // Goal/monitor wake records ride the SAME stream as agent events here: the protocol client
-    // only diverts permission-shaped extension events, so a raw `extension_event` reaches this
-    // funnel. The tracker reads `name`; a record that names nothing it tracks is ignored.
-    if ((event as { readonly type?: string }).type === "extension_event") {
-      wakeSources.observe(event)
-      settlement.reconfirmHeld()
-    }
+    // The protocol client only diverts permission-shaped extension events, so raw wake records and
+    // `session_lifecycle` records reach this funnel with the agent events.
+    tracking.observe(event)
   })
   // Subscribers run after the handle has recorded the event (as on dev, and as the host handle does), so a
   // live observer reads current state and one that throws cannot keep the handle from settling a turn.
@@ -127,28 +129,35 @@ export function createRpcChildHandle(options: CreateRpcChildHandleOptions): Trac
 
   const stopHeartbeat = startHeartbeat({
     intervalMs: heartbeatIntervalMs,
-    paused: () => outcome !== undefined || client.exited || child.stdin?.writableEnded === true || child.stdin?.destroyed === true,
+    paused: () =>
+      outcome !== undefined || client.exited || child.stdin?.writableEnded === true || child.stdin?.destroyed === true,
     probe: async () => {
-      const response = await client.send({ type: "get_state" })
+      const response = await client.send({ type: "get_state", id: heartbeatRequestId() })
       assertOk(response, "get_state")
       return response
     },
     onState: (response) => {
       lastSeenAt = now()
       sessionId = readSessionId(response) ?? sessionId
+      if (response.command === "get_state" && response.success) tracking.observeState(response.data)
     },
     onFailure: (error) => {
-      if (!isHarmlessRpcShutdownError(error)) log("senpi-task heartbeat get_state failed", { taskId, error: String(error) })
+      if (!isHarmlessRpcShutdownError(error))
+        log("senpi-task heartbeat get_state failed", { taskId, error: String(error) })
     },
     onUnresponsive: () => {
       settleTurn({ status: "error", failure: { kind: "child-unresponsive", message: unresponsiveMessage(taskId) } })
-      settleExit({ kind: "crashed", facts: { pid: child.pid, code: null, signal: null, stderrTail: "child-unresponsive" } })
+      settleExit({
+        kind: "crashed",
+        facts: { pid: child.pid, code: null, signal: null, stderrTail: "child-unresponsive" },
+      })
       terminationRequested = true
       void (options.terminateChild ?? terminateRpcChild)(child).catch((error: unknown) => {
         log("senpi-task unresponsive child termination failed", { taskId, error: String(error) })
       })
     },
   })
+  heartbeatActivity = stopHeartbeat.activity
 
   const settleExit = (built: ChildExitOutcome): void => {
     if (outcome) {
@@ -157,15 +166,28 @@ export function createRpcChildHandle(options: CreateRpcChildHandleOptions): Trac
     outcome = built
     stopHeartbeat()
     flush(idleWaiters)
-    if (turnOutcome === undefined) settleTurn(settlement.pending() ?? exitTurnOutcome(built, finalText))
+    if (turnOutcome === undefined)
+      settleTurn(
+        settlement.pending(terminationRequested ? "terminated" : undefined) ??
+          exitTurnOutcome(built, finalText, tracking.evidence()),
+      )
+    settlement.cancelConfirmation()
     for (const waiter of exitWaiters.splice(0)) {
       waiter(built)
     }
   }
 
-  child.once("error", (error) => settleExit(classifyChildExit({ code: null, signal: null, error, pid: child.pid, stderr: client.stderrTail })))
+  child.once("error", (error) =>
+    settleExit(classifyChildExit({ code: null, signal: null, error, pid: child.pid, stderr: client.stderrTail })),
+  )
   child.once("close", (code, signal) => {
-    const built = classifyChildExit({ code, signal, pid: child.pid, stderr: client.stderrTail, terminatedByRunner: terminationRequested })
+    const built = classifyChildExit({
+      code,
+      signal,
+      pid: child.pid,
+      stderr: client.stderrTail,
+      terminatedByRunner: terminationRequested,
+    })
     if (options.childEnv !== undefined) {
       recordTaskChildDeath({ env: options.childEnv, outcome: built, terminationRequested, startedAt, now: Date.now() })
     }
@@ -177,8 +199,10 @@ export function createRpcChildHandle(options: CreateRpcChildHandleOptions): Trac
     assertOk(response, label)
   }
   const inputEffects = createInputEffects({
-    taskId, store: options.inputStore,
-    send: command => writeCommand(command, command.type),
+    taskId,
+    store: options.inputStore,
+    send: (command) => writeCommand(command, command.type),
+    read: (ids) => readStdioAdmissions(client, ids),
   })
 
   const beginTurn = (): void => {
@@ -190,20 +214,37 @@ export function createRpcChildHandle(options: CreateRpcChildHandleOptions): Trac
     terminalAssistantMessage = undefined
     abortedByUser = false
     turnBaseline = finalText
-    wakeSources.resetTurn()
+    tracking.resetTurn()
   }
 
   const delivery = createInputDelivery({
-    effects: inputEffects, beginTurn, promptFailed: error => {
+    effects: inputEffects,
+    beginTurn,
+    promptFailed: (error) => {
       // A broken pipe can reject the command before close supplies the process-exit facts.
       // Let close settle that outcome so the manager can confirm it instead of publishing ERROR.
       if (!client.exited && !(error instanceof RpcRequestTimeout)) settleTurn(promptFailureOutcome(error))
     },
   })
 
+  const waitForOutcome = (): Promise<RunnerOutcome> =>
+    turnOutcome !== undefined
+      ? Promise.resolve(turnOutcome)
+      : outcome === undefined
+        ? new Promise<RunnerOutcome>((resolve) => outcomeWaiters.push(resolve))
+        : Promise.resolve(exitTurnOutcome(outcome, finalText, tracking.evidence()))
+  const control = createTaskParentControl({ width: 80, send: (command) => client.sendTaskParent(command) })
+  const runPause = createRpcRunPause({
+    taskId,
+    control: () => control,
+    currentOutcome: waitForOutcome,
+    claimNextTurn: claims.claim,
+  })
+
   return {
     reconcileInputs: inputEffects.reconcile,
     task_id: taskId,
+    runPause,
     get sessionId() {
       return sessionId
     },
@@ -212,8 +253,8 @@ export function createRpcChildHandle(options: CreateRpcChildHandleOptions): Trac
     },
     // task_send is documented to ALWAYS steer into the addressed child, so a steer that the
     // host rejects as busy degrades to followUp queueing rather than failing the delivery.
-    steer: delivery.steer,
-    followUp: (text) => delivery.runPrompt(text, "followUp"),
+    steer: (text, identity) => delivery.steer(text, identity?.clientMessageId),
+    followUp: (text, identity) => delivery.runPrompt(text, "followUp", identity?.clientMessageId),
     abort: () => {
       abortedByUser = true
       return writeCommand({ type: "abort" }, "abort")
@@ -223,11 +264,21 @@ export function createRpcChildHandle(options: CreateRpcChildHandleOptions): Trac
       return () => void unsubscribe()
     },
     subscribeExtensionEvents: client.extensionEvents.subscribe,
-    adoptFinishedTurn: async (finalResponse) => {
+    adoptFinishedTurn: async (finalResponse, evidence) => {
       if (turnOutcome !== undefined || settlement.pending() !== undefined) return
+      // This process reopened the session from its file: the work the answer waited on died with the
+      // process that started it (omo#10487).
+      if (pendingWorkOf(evidence) !== undefined) return settleTurn(finishedTurnOutcome(finalResponse, evidence))
       const response = await client.send({ type: "get_state" }).catch(() => undefined)
-      if (response === undefined || response.command !== "get_state" || !response.success || !sessionIsIdle(response.data)) return
-      if (turnOutcome === undefined && settlement.pending() === undefined) settleTurn({ status: "completed", finalResponse })
+      if (
+        response === undefined ||
+        response.command !== "get_state" ||
+        !response.success ||
+        !sessionIsIdle(response.data)
+      )
+        return
+      tracking.observeState(response.data)
+      if (turnOutcome === undefined && settlement.pending() === undefined) settlement.adopt(finalResponse, evidence)
     },
     onSelfResumed: (listener) => {
       resumedListeners.add(listener)
@@ -236,18 +287,14 @@ export function createRpcChildHandle(options: CreateRpcChildHandleOptions): Trac
     waitForIdle: () =>
       reachedIdle || outcome ? Promise.resolve() : new Promise<void>((resolve) => idleWaiters.push(resolve)),
     hasExited: () => outcome !== undefined || client.exited,
-    waitForOutcome: () =>
-      turnOutcome !== undefined
-        ? Promise.resolve(turnOutcome)
-        : outcome === undefined
-          ? new Promise<RunnerOutcome>((resolve) => outcomeWaiters.push(resolve))
-          : Promise.resolve(exitTurnOutcome(outcome, finalText)),
+    waitForOutcome,
     lastAssistantText: () => finalText,
     terminalAssistantMessage: () => terminalAssistantMessage,
     wasAbortedByUser: () => abortedByUser,
     lastSeen: () => lastSeenAt,
     exitOutcome: () => outcome,
-    waitForExit: () => (outcome ? Promise.resolve(outcome) : new Promise<ChildExitOutcome>((resolve) => exitWaiters.push(resolve))),
+    waitForExit: () =>
+      outcome ? Promise.resolve(outcome) : new Promise<ChildExitOutcome>((resolve) => exitWaiters.push(resolve)),
     dispose: async () => {
       inputEffects.stopRetrying()
       tornDown = true
@@ -277,7 +324,7 @@ function flush(waiters: Array<() => void>): void {
 
 function assertOk(response: RpcResponse, label: string): void {
   if (!response.success) {
-    throw new RpcCommandError(label, response.error)
+    throw new RpcCommandError(label, response.error, response)
   }
 }
 
