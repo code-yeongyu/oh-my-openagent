@@ -9,6 +9,7 @@ import { StrandedGitLockError } from "../../git/repo-lock-sweep"
 import { OwnershipUndecidedError, OwnershipUnprovenError } from "./account-journal"
 import { SyncAuthError, SyncHttpError, SyncNetworkError } from "./adapters/http-transport"
 import { causeOf, type SyncFailureCause, type SyncStage } from "./failure-cause"
+import { nameKeys } from "./name-list"
 
 export type SyncFailure =
   | {
@@ -137,9 +138,6 @@ function describeCausedFailure(error: unknown, stage: SyncStage): SyncFailure {
 
 const MIB = 1024 * 1024
 const sizeText = (bytes: number): string => (bytes % MIB === 0 ? `${bytes / MIB} MiB` : `${bytes} bytes`)
-
-export const nameKeys = (keys: readonly string[]): string =>
-  keys.length <= 3 ? keys.join(", ") : `${keys.slice(0, 3).join(", ")} and ${keys.length - 3} more`
 
 /**
  * The items sync holds back because one change to each is larger than a batch may carry. A stuck key

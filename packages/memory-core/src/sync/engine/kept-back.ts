@@ -3,8 +3,8 @@
 // device, so the engine records them for its status, which names them until they are renamed or removed; the log line
 // stays the byte length and the rule (item-keys.ts). One detector serves the capture and the read-only `omo sync status`.
 
-import type { SyncKeyProblem } from "../item"
-import { nameKeys } from "./failure"
+import type { SyncKeyProblem } from "../item/key"
+import { nameKeys } from "./name-list"
 import { diskLister, type ItemPaths, itemPaths, scanWorkingTree, type WorkingTree } from "./working-tree"
 
 export type KeptBackRule = SyncKeyProblem | "symlink" | "ambiguous-normalization"

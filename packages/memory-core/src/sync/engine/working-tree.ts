@@ -8,7 +8,7 @@
 import { join } from "node:path"
 
 import { readdir } from "../../fs/resilient"
-import { isSyncItemKey, type SyncKeyProblem } from "../item"
+import { isSyncItemKey, type SyncKeyProblem } from "../item/key"
 import { TEMP_MARK } from "./atomic"
 
 export interface TreeEntry {
