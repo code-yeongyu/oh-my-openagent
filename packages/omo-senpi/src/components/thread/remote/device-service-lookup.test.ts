@@ -65,6 +65,16 @@ describe("device-service adapter: endpoint lookup failures versus lost replies",
     expect(calls.endpointCommand).toBe(1)
   })
 
+  // #15393: the relay derives the engine-facing sessionId from the route only (decision H1), so an endpoint record that
+  // names a session is refused here, before anything is sent, instead of being refused malformed on the way.
+  test("#given the lookup answers #when an endpoint command names a session #then nothing is sent and it is refused invalid_record", async () => {
+    const { port, calls } = portFor("answers")
+    expect(
+      await port.endpointCommand("b", { type: "unload_session", sessionId: "rpc-9", force: true, children: "detach" }),
+    ).toEqual({ kind: "refused", reason: "invalid_record" })
+    expect(calls.endpointCommand).toBe(0)
+  })
+
   test("#given b lists several engine endpoints and names none as its own #when create sends to b #then nothing was sent and it is refused no_primary_endpoint (omo#14195)", async () => {
     const { port, calls } = portFor("no_primary")
     expect(await port.endpointCommand("b", { type: "open_session", cwd: "/p" })).toEqual({

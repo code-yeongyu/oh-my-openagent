@@ -5,11 +5,7 @@ const LIST_ALL_THEN_OPEN =
   "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell), then open the thread by the id it lists."
 const LIST_ALL_FIND_NEW =
   "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to find the new thread."
-const UNREACHABLE_NEXT =
-  "Start omo on that device (an omo session, or omo daemon run), or create the thread on another device."
 const THINKING_NEXT = "Choose a level from the supported list and retry."
-const WORKTREE_LEFT = " The worktree {worktree} made for it is still on that device."
-
 /**
  * The thread controls' refusal templates (control.*), composed into the one registry (`refusal-texts.ts`). Each is the
  * sentence its call site built by hand before (#14951), byte for byte: `{slot}` takes the value that site interpolated,
@@ -188,39 +184,6 @@ export const CONTROL_TEXTS = {
     next_action:
       "Call thread_list with all_scope (tool.thread_list({{ all_scope: true }}) in an eval cell) and fork a thread it lists.",
   },
-  "control.relay_made_unowned": {
-    code: "host_unavailable",
-    message:
-      "Device {device} made thread {thread}, but its route does not reach it ({reason}), and its open named no routing id to end it by: it is left with no live owner.",
-    next_action: UNREACHABLE_NEXT,
-  },
-  "control.relay_made_unowned_worktree": {
-    code: "host_unavailable",
-    message: `Device {device} made thread {thread}, but its route does not reach it ({reason}), and its open named no routing id to end it by: it is left with no live owner.${WORKTREE_LEFT}`,
-    next_action: UNREACHABLE_NEXT,
-  },
-  "control.relay_made_end_failed": {
-    code: "host_unavailable",
-    message:
-      "Device {device} made thread {thread}, but its route does not reach it ({reason}), and ending it there failed: it is left with no live owner.",
-    next_action: UNREACHABLE_NEXT,
-  },
-  "control.relay_made_end_failed_worktree": {
-    code: "host_unavailable",
-    message: `Device {device} made thread {thread}, but its route does not reach it ({reason}), and ending it there failed: it is left with no live owner.${WORKTREE_LEFT}`,
-    next_action: UNREACHABLE_NEXT,
-  },
-  "control.relay_open_unreachable": {
-    code: "host_unavailable",
-    message:
-      "Device {device} took the open, but its route does not reach the session it made ({reason}): no thread host there that this account reaches takes new threads. Nothing was left behind.",
-    next_action: UNREACHABLE_NEXT,
-  },
-  "control.relay_open_unreachable_worktree": {
-    code: "host_unavailable",
-    message: `Device {device} took the open, but its route does not reach the session it made ({reason}): no thread host there that this account reaches takes new threads.${WORKTREE_LEFT}`,
-    next_action: UNREACHABLE_NEXT,
-  },
   "control.relay_reopen_unreachable": {
     code: "not_resumable",
     message: "Device {device} opened the thread's file, but the reopened session cannot be reached there ({reason}).",
@@ -247,5 +210,19 @@ export const CONTROL_TEXTS = {
     code: "ambiguous_target",
     message: '"{address}" names more than one sender of this run\'s deliveries; none was picked.',
     next_action: "Send to the intended thread as a normal send, by its id.",
+  },
+  "control.relay_made_no_route": {
+    code: "host_unavailable",
+    message:
+      "Device {device} made thread {thread}, but its route does not reach it ({reason}), and no command from this device can reach it to end it: it is left there with no live owner.",
+    next_action:
+      "Close thread {thread} on that device itself, then start omo there (an omo session, or omo daemon run), or create the thread on another device.",
+  },
+  "control.relay_made_no_route_worktree": {
+    code: "host_unavailable",
+    message:
+      "Device {device} made thread {thread}, but its route does not reach it ({reason}), and no command from this device can reach it to end it: it is left there with no live owner. The worktree {worktree} made for it is still on that device.",
+    next_action:
+      "Close thread {thread} on that device itself, then start omo there (an omo session, or omo daemon run), or create the thread on another device.",
   },
 } as const satisfies Readonly<Record<`control.${string}`, RefusalText>>
