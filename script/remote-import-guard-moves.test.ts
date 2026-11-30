@@ -14,8 +14,8 @@ import { REPO_ROOT } from "./sdk-parity/registry"
 
 // Architecture contract (#14364, the LEAD's ruling on review 6065350035 and the design lane's on the next round): a moved
 // layer admits its old offenders only for git's own renames at the recorded move commits (an ordered list, each checked
-// against git; the LEAD's ruling on #14998 r3), each unchanged apart from module specifiers that still name the same
-// module; any other new file reachable from source fails.
+// against git; the LEAD's ruling on #14998 r3), each unchanged at its move commit apart from module specifiers that still
+// name the same module; any other new file reachable from source fails.
 
 const reader: GitReader = (args) => {
   try {
@@ -141,14 +141,16 @@ describe("movedFileReport", () => {
     ],
   }
   const original = 'import { x } from "../x"\nexport const a = x\n'
+  // `before` is the merge base and every move commit's parent, `after` every move commit, `head` the tree at HEAD.
   const trees = (
-    base: Readonly<Record<string, string>>,
-    head: Readonly<Record<string, string>>,
+    before: Readonly<Record<string, string>>,
+    after: Readonly<Record<string, string>>,
     imported: readonly string[] = [],
+    head: Readonly<Record<string, string>> = after,
   ): Trees => ({
     base: "BASE",
-    read: (at, path) => (at === "BASE" ? base : head)[path],
-    list: (at, directory) => Object.keys(at === "BASE" ? base : head).filter((file) => file.startsWith(directory)),
+    read: (at, path) => (at === "BASE" || at.endsWith("^") ? before : at === "HEAD" ? head : after)[path],
+    list: (at, directory) => Object.keys(at === "HEAD" ? head : before).filter((file) => file.startsWith(directory)),
     resolver: () => () => "packages/x.ts",
     isImported: (file) => imported.includes(file),
     missing: () => [],
@@ -161,7 +163,23 @@ describe("movedFileReport", () => {
 
   test("#given a moved file with one statement changed #then it is named", () => {
     const report = movedFileReport(set, trees({ [from]: original }, { [to]: original.replace("= x", "= x + 1") }))
-    expect(report.problems).toEqual([`${to} differs from ${from} beyond its module specifiers`])
+    expect(report.problems).toEqual([`${to} differs from ${from} beyond its module specifiers at cccccccccc`])
+  })
+
+  // A move commit's change that a later commit undid (261f2b0b0c on creator-handoff.ts): the file is its source again.
+  test("#given a moved file changed in its move commit and restored by HEAD #then it passes between the merge base and HEAD", () => {
+    const changed = { [to]: original.replace("= x", "= x + 1") }
+    expect(movedFileReport(set, trees({ [from]: original }, changed, [], { [to]: original })).problems).toEqual([])
+  })
+
+  // #15631 edited files the move had already moved: a later commit's edit is an ordinary change, never judged as the move.
+  test("#given a moved file a later ordinary commit edited #then the move is judged at its move commit and passes", () => {
+    const edited = { [to]: original.replace("= x", "= x + 1") }
+    expect(movedFileReport(set, trees({ [from]: original }, { [to]: original }, [], edited))).toEqual({
+      problems: [],
+      hops: [],
+      exempt: [],
+    })
   })
 
   test("#given an extra, unmoved code file in the moved-to layer #then it fails (negative control)", () => {
@@ -183,7 +201,7 @@ describe("movedFileReport", () => {
   test("#given a file of the second recorded move with one statement changed #then it is refused (negative control)", () => {
     const base = { [from]: original, [later]: original }
     const report = movedFileReport(set, trees(base, { [to]: original, [laterTo]: original.replace("= x", "= x + 1") }))
-    expect(report.problems).toEqual([`${laterTo} differs from ${later} beyond its module specifiers`])
+    expect(report.problems).toEqual([`${laterTo} differs from ${later} beyond its module specifiers at eeeeeeeeee`])
   })
 
   test("#given both recorded moves unchanged apart from specifiers #then nothing is reported", () => {

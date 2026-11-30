@@ -11,7 +11,7 @@ import { ADAPTER_RULES } from "./remote-import-guard-rules"
 // disagrees with its pairs, or a commit does not descend from the one recorded before it.
 // A base row naming a layer a moved file left admits the layer it moved to ONLY while every new file of that layer is one
 // of those moves, equal to its source with module specifiers blanked, each changed specifier naming the same module
-// (remote-import-guard-move-identity.ts). Any other new file fails, except a test or a non-code file that no non-test
+// (remote-import-guard-move-identity.ts), at its move commit or between the merge base and HEAD (movedIdentity). Any other new file fails, except a test or a non-code file that no non-test
 // source file imports by any edge form: one no adapter can reach.
 
 export type MoveCommit = { readonly commit: string; readonly pairs: Readonly<Record<string, string>> }
@@ -108,38 +108,70 @@ export type MovedFileReport = {
   readonly exempt: readonly string[]
 }
 
+type Identity = { readonly problems: readonly string[]; readonly hops: readonly string[] }
+type MovedEnds = { readonly from: string; readonly file: string; readonly before: string; readonly after: string }
+
+// One witness that a moved file is its source: `from` at `before` equals `file` at `after` apart from specifiers that
+// name the same module. A moved file passes on either witness: at its move commit (a later commit's edit is ordinary,
+// the train's ruling on #14998 over #15631), or between the merge base and HEAD (a move commit's change undone later,
+// as 261f2b0b0c undid the first move's merged shim import in creator-handoff.ts). An edit made in a move commit and
+// kept to HEAD fails both.
+function movedIdentity(
+  trees: Trees,
+  pairs: Readonly<Record<string, string>>,
+  ends: MovedEnds,
+  beforeName: string,
+  afterName: string,
+): Identity {
+  const { from, file } = ends
+  const before = trees.read(ends.before, from)
+  const after = trees.read(ends.after, file) ?? ""
+  if (before === undefined)
+    return { problems: [`${file} is listed as moved from ${from}, which ${beforeName} does not have`], hops: [] }
+  if (blankModuleSpecifiers(before) !== blankModuleSpecifiers(after))
+    return { problems: [`${file} differs from ${from} beyond its module specifiers at ${afterName}`], hops: [] }
+  return specifierIdentity(from, file, before, after, {
+    resolveBase: trees.resolver(ends.before),
+    resolveHead: trees.resolver(ends.after),
+    readBase: (path) => trees.read(ends.before, path),
+    pairs,
+  })
+}
+
 export function movedFileReport(set: MoveSet, trees: Trees): MovedFileReport {
   const pairs = movedPairs(set)
-  const origin = new Map(Object.entries(pairs).map(([from, to]) => [to, from]))
+  const origin = new Map(
+    set.moves.flatMap((move) => Object.entries(move.pairs).map(([from, to]) => [to, { from, commit: move.commit }])),
+  )
   const problems: string[] = []
   const hops: string[] = []
   const exempt: string[] = []
   for (const layer of new Set(Object.values(movedLayerRenames(set)))) {
     for (const file of trees.list("HEAD", layer)) {
       if (trees.read(trees.base, file) !== undefined) continue
-      const from = origin.get(file)
-      if (from === undefined) {
+      const moved = origin.get(file)
+      if (moved === undefined) {
         const reachable = (CODE.test(file) && !ADAPTER_RULES.testFile(file)) || trees.isImported(file)
         if (reachable) problems.push(`${file} is new in ${layer} and is not one of the files moved by ${movedBy(set)}`)
         else exempt.push(file)
         continue
       }
-      const before = trees.read(trees.base, from)
-      const after = trees.read("HEAD", file) ?? ""
-      if (before === undefined) {
-        problems.push(`${file} is listed as moved from ${from}, which the merge base does not have`)
-      } else if (blankModuleSpecifiers(before) !== blankModuleSpecifiers(after)) {
-        problems.push(`${file} differs from ${from} beyond its module specifiers`)
-      } else {
-        const identity = specifierIdentity(from, file, before, after, {
-          resolveBase: trees.resolver(trees.base),
-          resolveHead: trees.resolver("HEAD"),
-          readBase: (path) => trees.read(trees.base, path),
-          pairs,
-        })
-        problems.push(...identity.problems)
-        hops.push(...identity.hops)
-      }
+      const { from, commit } = moved
+      const short = commit.slice(0, 10)
+      const atMove = movedIdentity(
+        trees,
+        pairs,
+        { from, file, before: `${commit}^`, after: commit },
+        `${short}^`,
+        short,
+      )
+      const judged =
+        atMove.problems.length === 0
+          ? atMove
+          : movedIdentity(trees, pairs, { from, file, before: trees.base, after: "HEAD" }, "the merge base", "HEAD")
+      const identity = judged.problems.length === 0 ? judged : atMove
+      problems.push(...identity.problems)
+      hops.push(...identity.hops)
     }
   }
   const missing = trees.missing()

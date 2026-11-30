@@ -128,6 +128,17 @@
       "pairs": {
         "packages/omo-opencode/src/cli/service-auth/live-device.ts": "packages/account-core/src/live-device.ts"
       }
+    },
+    {
+      "commit": "c927aaf79a3eff15b054012859b7c483ef357851",
+      "pairs": {
+        "packages/omo-opencode/src/cli/service-auth/device-invite-mint.test.ts": "packages/account-core/src/device-invite-mint.test.ts",
+        "packages/omo-opencode/src/cli/service-auth/device-invite-mint.ts": "packages/account-core/src/device-invite-mint.ts",
+        "packages/omo-opencode/src/cli/service-auth/device-invite-redeem.ts": "packages/account-core/src/device-invite-redeem.ts",
+        "packages/omo-opencode/src/cli/service-auth/device-invite-refusal.ts": "packages/account-core/src/device-invite-refusal.ts",
+        "packages/omo-opencode/src/cli/service-auth/device-invite-sign-in.ts": "packages/account-core/src/device-invite-sign-in.ts",
+        "packages/omo-opencode/src/cli/service-auth/device-invite.ts": "packages/account-core/src/device-invite.ts"
+      }
     }
   ]
 }
