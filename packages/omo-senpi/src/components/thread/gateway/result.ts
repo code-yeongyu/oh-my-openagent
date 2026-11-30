@@ -134,8 +134,15 @@ export function resultFromRow(
       ),
     }
   }
+  // A follow-up a live receiver holds in order names what the receiver waits on (#15871), as an admitted one does.
+  const held = offline ? undefined : admittedWait(row)
   return {
     ...base,
-    delivery: { kind: offline ? "queued_offline" : "queued", queue_position: Math.max(queuePosition, 1), ...promised },
+    delivery: {
+      kind: offline ? "queued_offline" : "queued",
+      queue_position: Math.max(queuePosition, 1),
+      ...(held === undefined ? {} : { waiting_on: held }),
+      ...promised,
+    },
   }
 }

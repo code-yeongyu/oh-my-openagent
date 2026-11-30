@@ -47,6 +47,12 @@ export type GatewayStore = ExtensionFacade & {
   readonly reconcile: (request: ReconcileRequest) => Promise<ReconcileOutcome>
   readonly claim: (request: ClaimRequest) => Promise<ClaimOutcome>
   readonly recordOutcome: (request: RecordOutcomeRequest) => Promise<ClaimOutcome>
+  /** A live receiver holds a queued follow-up in order (#15871): it does not expire, and a question wait is named. */
+  readonly holdQueued: (request: {
+    readonly now: number
+    readonly delivery_id: string
+    readonly wait_kind: "approval" | null
+  }) => Promise<boolean>
   readonly refuseQueued: (request: {
     readonly now: number
     readonly delivery_id: string

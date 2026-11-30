@@ -145,6 +145,11 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
         if (followUpsWait || heldStart !== undefined || runtime.phase() !== "idle") {
           followUpsWait = true
           noticeQueued(row)
+          await options.store.holdQueued({
+            now: now(),
+            delivery_id: row.delivery_id,
+            wait_kind: runtime.phase() === "waiting_question" ? "approval" : null,
+          })
           // Reported, so a sender sees its follow-up queued on a live session rather than offline.
           admitted.push({ delivery_id: row.delivery_id, kind: "queued" })
           continue
