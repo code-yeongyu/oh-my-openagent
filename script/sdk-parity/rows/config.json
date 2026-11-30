@@ -180,12 +180,27 @@
           "edits"
         ]
       },
-      "cli": [],
+      "cli": [
+        {
+          "edition": "native",
+          "via": "launcher",
+          "route": [
+            "telemetry"
+          ],
+          "flags": {},
+          "positionals": {
+            "state": "edits"
+          },
+          "values": [
+            "off",
+            "on"
+          ]
+        }
+      ],
       "tool": [],
       "planned": {},
       "omitted": {
-        "tool": "CLI and tool planned only if #14366 asks for a verb or a tool",
-        "cli": "CLI omitted: no verb edits these files today"
+        "tool": "Tool, and a general CLI verb, planned only if #14366 asks for them"
       },
       "projection": {},
       "scenarios": {
@@ -539,7 +554,7 @@
       "tool": [],
       "planned": {},
       "omitted": {
-        "tool": "CLI and tool planned only if #14366 asks for a verb or a tool",
+        "tool": "Tool, and a general CLI verb, planned only if #14366 asks for them",
         "cli": "CLI omitted: no verb edits these files today"
       },
       "projection": {},
@@ -572,12 +587,23 @@
         "properties": {},
         "required": []
       },
-      "cli": [],
+      "cli": [
+        {
+          "edition": "native",
+          "via": "launcher",
+          "route": [
+            "telemetry",
+            "status"
+          ],
+          "flags": {},
+          "positionals": {},
+          "values": []
+        }
+      ],
       "tool": [],
       "planned": {},
       "omitted": {
-        "tool": "CLI planned only if #14366 asks for a verb",
-        "cli": "CLI omitted: omo doctor prints it in its WARN config: lines, through diagnostics.run"
+        "tool": "Tool planned only if #14366 asks for one"
       },
       "projection": {},
       "scenarios": {
@@ -624,10 +650,10 @@
       ],
       "cells": [
         "`config.status()`",
-        "`omo doctor` (its `WARN config:` lines)",
+        "`omo doctor` (its `WARN config:` lines); `omo telemetry status` (the telemetry switch alone)",
         "none",
         "yes",
-        "CLI planned only if #14366 asks for a verb",
+        "Tool planned only if #14366 asks for one",
         "shipped"
       ]
     },
@@ -657,10 +683,10 @@
       ],
       "cells": [
         "`config.edit({ file, edits, acknowledge? })`, `config.revert({ receipt })`: allowlisted keys of one omo or engine settings file the SDK resolves, with a backup and a private edit record; a revert restores the file byte for byte while it is still as the edit left it",
-        "none",
+        "`omo telemetry off|on` (the one key `telemetry.enabled` in the user file, #15899)",
         "none",
         "yes",
-        "CLI and tool planned only if #14366 asks for a verb or a tool",
+        "Tool, and a general CLI verb, planned only if #14366 asks for them",
         "shipped"
       ]
     }

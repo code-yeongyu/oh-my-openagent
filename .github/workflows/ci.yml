@@ -112,6 +112,7 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name || '' }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) || '[]' }}
+          PR_DRAFT: ${{ github.event.pull_request.draft == true }}
           GH_TOKEN: ${{ github.token }}
           CI_REF: ${{ github.ref }}
           CI_PLATFORMS: ${{ inputs.platforms }}
@@ -165,6 +166,7 @@ jobs:
             --base-platform-green "$BASE_PLATFORM_GREEN" \
             --ref "${CI_REF:-}" \
             --platforms "${CI_PLATFORMS:-}" \
+            --draft "${PR_DRAFT:-false}" \
             < "$PATHS_FILE")"
 
           jq -r '"generated_release_push=\(.generatedReleasePush)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
@@ -182,6 +184,9 @@ jobs:
           echo "only_job=${CI_ONLY_JOB:-}" >> "$GITHUB_OUTPUT"
           if jq -e '.labelRefused' <<< "$MODE_JSON" > /dev/null; then
             echo "::warning title=ci:full-matrix refused::This diff touches no platform path and the PR body has no 'Platform-reason: <why>' line, so this run stays on Linux. Add the line or remove the label."
+          fi
+          if jq -e '.labelDeferredForDraft' <<< "$MODE_JSON" > /dev/null; then
+            echo "::notice title=ci:full-matrix deferred::A draft pull request stays on Linux; marking it ready for review runs the full matrix."
           fi
           jq . <<< "$MODE_JSON"
 

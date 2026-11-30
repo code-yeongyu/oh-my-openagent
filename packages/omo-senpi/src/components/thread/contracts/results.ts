@@ -534,3 +534,7 @@ export type ThreadToolResult =
   | ThreadSetModelResult
   | ThreadSetReasoningResult
   | ThreadArchiveResult
+  | import("./harnesses").HarnessesResult
+
+/** What a thread tool answers: every result above, and FAP `devices`, kept apart because its `devices` field is not thread_list's. */
+export type ThreadToolAnswer = ThreadToolResult | import("./devices").DevicesResult

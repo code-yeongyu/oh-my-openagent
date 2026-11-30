@@ -134,7 +134,48 @@ describe("thread tool registration", () => {
     expect(f.setModel.mock.calls[0]).toEqual(["route-peer", "openai", "gpt-x", "dur-peer"])
   })
 
-  test("registers exactly the twelve contract tools with eval exposure", () => {
+  // FAP host contract (the FAP spec's thread setup): the one omo row, and a fork only where the
+  // engine forks, so a caller never picks a fork_from that thread_create would refuse.
+  test.each([
+    ["forks on open_session", ["open_session_fork"], true],
+    ["opens blank sessions", [], false],
+  ] as const)(
+    "#given this device's engine %s #when harnesses runs #then it lists the omo harness with fork %p",
+    async (_label, capabilities, fork) => {
+      const f = fixture()
+      const run = runner({ ...f, host: { ...f.host, capabilities: async () => capabilities } })
+
+      expect(await run("harnesses", {})).toEqual({
+        kind: "ok",
+        device: "local",
+        harnesses: [
+          {
+            id: "omo",
+            label: "omo",
+            origin: "builtin",
+            capabilities: {
+              steer: true,
+              resume: true,
+              fork,
+              usage: "none",
+              presets: ["full-access", "auto", "accept-edits", "read-only"],
+              reasoning: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+              handover: "native",
+              models: "free",
+              placement: "local",
+            },
+            binary: null,
+            version: null,
+            available: true,
+            route: "local",
+          },
+        ],
+        rejected: [],
+      })
+    },
+  )
+
+  test("registers exactly the contract tools with eval exposure", () => {
     const tools: Record<string, unknown>[] = []
     const f = fixture()
     registerThreadTools(
@@ -154,6 +195,8 @@ describe("thread tool registration", () => {
       "thread_set_model",
       "thread_set_reasoning",
       "thread_archive",
+      "harnesses",
+      "devices",
     ])
     for (const tool of tools) {
       expect(tool.exposure, String(tool.name)).toBe("eval")

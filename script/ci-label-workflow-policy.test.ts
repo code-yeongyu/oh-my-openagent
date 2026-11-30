@@ -28,7 +28,7 @@ describe("#given required CI and an optional full-matrix label run", () => {
 
     // then
     expect(Object.keys(triggers)).toEqual(["pull_request"])
-    expect(pullRequest["types"]).toEqual(["labeled", "edited", "synchronize", "opened", "reopened"])
+    expect(pullRequest["types"]).toEqual(["labeled", "edited", "synchronize", "opened", "reopened", "ready_for_review"])
     expect(pullRequest["branches"]).toEqual(["dev", "master"])
   })
 

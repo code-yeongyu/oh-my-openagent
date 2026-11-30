@@ -44,6 +44,8 @@ const ROWS = [
   "devices.revoke",
   "threads.extensions.call",
   "threads.extensions.register",
+  "threads.devices",
+  "threads.harnesses",
   "threads.locate",
   "threads.release",
   "threads.rename",
@@ -101,7 +103,7 @@ async function judged(changed: TableScenario): Promise<string[]> {
 describe("P1b scenario drivers over the real omo SDK root", () => {
   test("#given the three runs modules #then every table scenario of the ten rows has exactly one run", () => {
     expect(RUNS.map((run) => run.scenario.id).toSorted()).toEqual(scenarios.map((s) => s.id).toSorted())
-    expect(RUNS).toHaveLength(190)
+    expect(RUNS).toHaveLength(199)
   })
 
   test("#given the differences record #then it is sorted, complete per entry, and names only rows still unresolved", () => {

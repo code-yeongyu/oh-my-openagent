@@ -1,0 +1,45 @@
+name: Cancel closed PR runs
+
+on:
+  # pull_request_target runs this repository's base copy of the script with a token that may cancel runs, for fork PRs
+  # too; nothing from the pull request's head is checked out.
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cancel:
+    name: Cancel runs of the closed pull request
+    runs-on: ubuntu-26.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            script/cancel-closed-pr-runs.mjs
+            .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Cancel the pull request's queued and running runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: node script/cancel-closed-pr-runs.mjs
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Cancel closed PR runs
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Pull request: `#${{ github.event.pull_request.number }}` (closed).
+            - Cancels that pull request's queued and running pull_request runs; the cancel step's log names each run.
+          JOB_SUMMARY_NEXT: A red job only means some run could not be cancelled; it finishes on its own.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
