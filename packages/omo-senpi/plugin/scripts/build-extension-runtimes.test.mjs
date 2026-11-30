@@ -604,6 +604,7 @@ describe("thread SDK runtime", () => {
       "locate",
       "read",
       "rename",
+      "resume",
       "send",
       "set_model",
     ])
@@ -684,8 +685,10 @@ describe("omo SDK runtime", () => {
     expect(outputs.sdkRuntimeInputs.root.some((input) => input.endsWith("src/extension/omo-sdk.ts"))).toBe(true)
     const home = await mkdtemp(join(tmpdir(), "omo-sdk-built-"))
     perTestRoots.push(home)
+    // The config reads load their runtime file through the plugin manifest's import map, so the root runs in its layout.
+    const plugin = await pluginLayout(outputs)
     const probe = [
-      `const sdk = await import(${JSON.stringify(pathToFileURL(sdkFile(outputs, "root")).href)})`,
+      `const sdk = await import(${JSON.stringify(pathToFileURL(join(plugin, "runtime", "omo-sdk", "sdk.js")).href)})`,
       `const omo = sdk.createOmoSdk({ env: { HOME: ${JSON.stringify(home)}, OMO_DEVICE_SERVICE_STATE_DIR: ${JSON.stringify(join(home, "state"))} }, cwd: ${JSON.stringify(home)}, home: ${JSON.stringify(home)} })`,
       "const [status, config] = [await omo.deviceService.status(), await omo.config.status()]",
       "console.log(JSON.stringify({ exports: Object.keys(sdk).sort(), status: status.kind === 'ok' ? status.value.state : status.error.code, config: config.kind }))",
@@ -759,8 +762,7 @@ describe("omo SDK runtime", () => {
     perTestRoots.push(plugin)
     await mkdir(join(plugin, "runtime", "omo-sdk"), { recursive: true })
     await cp(fileURLToPath(new URL("../package.json", import.meta.url)), join(plugin, "package.json"))
-    await cp(sdkFile(outputs, "root"), join(plugin, "runtime", "omo-sdk", "sdk.js"))
-    await cp(sdkFile(outputs, "threads"), join(plugin, "runtime", "omo-sdk", "threads.js"))
+    for (const row of SDK_RUNTIME_FILES) await cp(sdkFile(outputs, row.name), join(plugin, ...row.output.split("/")))
     await cp(dirname(outputs.threadClientOutputPath), join(plugin, "extensions"), { recursive: true })
     const agentDir = join(plugin, "agent")
     // A thread no host serves, known from its session file: a send to it is stored queued_offline, through the client.
@@ -876,8 +878,11 @@ describe("omo SDK runtime", () => {
     perTestRoots.push(parent)
     const plugin = join(parent, "plugin")
     await mkdir(join(plugin, "runtime", "omo-sdk"), { recursive: true })
-    await cp(sdkFile(outputs, "root"), join(plugin, "runtime", "omo-sdk", "sdk.js"))
-    await cp(threadsFile, join(plugin, "runtime", "omo-sdk", "threads.js"))
+    for (const row of SDK_RUNTIME_FILES)
+      await cp(
+        row.name === "threads" ? threadsFile : sdkFile(outputs, row.name),
+        join(plugin, ...row.output.split("/")),
+      )
     await cp(fileURLToPath(new URL("../package.json", import.meta.url)), join(plugin, "package.json"))
     // The thread core loads the thread client from the shipped extensions (P1b size ruling).
     await cp(dirname(outputs.threadClientOutputPath), join(plugin, "extensions"), { recursive: true })

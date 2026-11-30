@@ -36,6 +36,9 @@ export const SYNC_IDLE_NO_DEVICE_SESSION = "sync idle: no device session"
 export const SYNC_CLOSE_WAIT_EXCEEDED = "sync-close-wait-exceeded"
 const CLOSE_WAIT_MS = 10_000
 
+/** The warning a release logs when its engine did not upload this session's changes within the shutdown bound (#15646). */
+export const SYNC_SHUTDOWN_FLUSH_EXCEEDED = "sync-shutdown-flush-exceeded"
+
 /** The status of a repo whose sync engine could not be loaded (the packaged sidecar is missing or broken). */
 export const SYNC_UNAVAILABLE = "sync-unavailable"
 
@@ -181,7 +184,13 @@ export interface SyncRunner {
     settings: { readonly enabled: boolean },
     space?: SyncSpaceInputs,
   ): Promise<void>
-  release(repo: string): Promise<void>
+  /**
+   * Drops one session's hold on the repo; the last one closes its engine after uploading any local commit it has not
+   * pushed yet (#15646). With `flushWithinMs` the release returns by then at the latest: an engine still uploading is
+   * logged as SYNC_SHUTDOWN_FLUSH_EXCEEDED and keeps going while the process lives; what it does not finish uploads on
+   * the next start.
+   */
+  release(repo: string, options?: { readonly flushWithinMs?: number }): Promise<void>
   /**
    * Closes the engine of every repo whose device was turned off (#14093), reports each as a status change, and keeps
    * the repo held but idle, so its sessions release normally; sync starts again on the first bind after it is turned
@@ -428,7 +437,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
       repos.set(paths.repo, launched)
       await launched.ready
     },
-    async release(repo) {
+    async release(repo, releaseOptions) {
       const held = repos.get(repo)
       if (held === undefined) return
       held.users -= 1
@@ -438,15 +447,20 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
         const running = await held.ready
         if (running === null || !("device" in running)) return
         running.unwatch()
-        await running.device.close()
+        await running.device.close({ flushLocal: true })
       })()
       const settled = done.catch(() => undefined)
       closing.set(repo, settled)
-      try {
-        await done
-      } finally {
+      void settled.then(() => {
         if (closing.get(repo) === settled) closing.delete(repo)
-      }
+      })
+      const withinMs = releaseOptions?.flushWithinMs
+      if (withinMs === undefined) return done
+      if ((await raceDeadline(done, withinMs, timers)) === "timeout")
+        logger.warn(
+          "memory sync: this session's memory changes were not uploaded before it ended; they upload while OmO keeps running, or the next time it starts on this device",
+          { identity: held.identity, code: SYNC_SHUTDOWN_FLUSH_EXCEEDED },
+        )
     },
     async idleTurnedOff() {
       await Promise.all(

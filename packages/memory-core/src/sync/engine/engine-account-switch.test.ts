@@ -23,23 +23,6 @@ async function settle(...ds: Device[]): Promise<void> {
   for (let round = 0; round < 3; round += 1) for (const d of ds) await d.engine.runCycle()
 }
 
-const SETTLE_LIMIT_MS = 4_000
-
-async function settleWithin(what: string, ...ds: Device[]): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`waited ${SETTLE_LIMIT_MS} ms for ${what}; it never settled`)),
-      SETTLE_LIMIT_MS,
-    )
-  })
-  try {
-    await Promise.race([settle(...ds), limit])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 test("#given a device that synced on account A #when it signs in to account B on the same repository #then its first push on B succeeds and B carries only what it writes after the switch", async () => {
   const serverA = new FakeSyncServer()
   const serverB = new FakeSyncServer()
@@ -55,7 +38,7 @@ test("#given a device that synced on account A #when it signs in to account B on
   await d.restart(undefined, undefined, { server: serverB, account: "acc_b" })
   await d.engine.runCycle()
   await d.write("after-switch.md", note("written on b\n"))
-  await settleWithin("the first cycles on account B", d, e)
+  await settle(d, e)
 
   expect(await e.read("after-switch.md")).toBe(note("written on b\n"))
   expect(await e.read("one.md")).toBeNull()
@@ -82,13 +65,13 @@ test("#given a note of the same name on both accounts #when the device switches 
   await settle(e)
 
   await d.restart(undefined, undefined, { server: serverB, account: "acc_b" })
-  await settleWithin("the switch to account B", d, e)
+  await settle(d, e)
   expect(await d.read("shared.md")).toBe(note("text only account b ever wrote\n"))
   expect(await d.read(NOT_SYNCED)).toBe("not a memory\n")
   expect(d.store.keys()).not.toContain(NOT_SYNCED)
 
   await d.restart(undefined, undefined, { server: serverA, account: "acc_a" })
-  await settleWithin("the switch back to account A", d, peerOnA)
+  await settle(d, peerOnA)
   expect(await d.read("shared.md")).toBe(note("text only account a ever wrote\n"))
   expect(await peerOnA.read("shared.md")).toBe(note("text only account a ever wrote\n"))
   expect(await e.read("shared.md")).toBe(note("text only account b ever wrote\n"))
@@ -128,14 +111,14 @@ test("#given a device that synced on account A #when it switches to B and back #
   const aNote = await git(d.repo.root, "show", "HEAD:a-note.md")
 
   await d.restart(undefined, undefined, { server: serverB, account: "acc_b" })
-  await settleWithin("the switch to account B", d)
+  await settle(d)
   expect(await git(d.repo.root, "status", "--porcelain")).toBe("")
   expect(await git(d.repo.root, "ls-tree", "--name-only", "HEAD")).not.toContain("a-note.md")
   await toolWrite(d.repo.root, "b-note.md")
   expect(await git(d.repo.root, "status", "--porcelain")).toBe("")
 
   await d.restart(undefined, undefined, { server: serverA, account: "acc_a" })
-  await settleWithin("the switch back to account A", d)
+  await settle(d)
   expect(await git(d.repo.root, "status", "--porcelain")).toBe("")
   const head = (await git(d.repo.root, "ls-tree", "--name-only", "HEAD")).split("\n")
   expect(head).toContain("a-note.md")

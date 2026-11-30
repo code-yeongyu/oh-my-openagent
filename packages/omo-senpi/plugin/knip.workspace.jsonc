@@ -19,6 +19,8 @@
         "scripts/build-install.mjs",
         "scripts/bundle-inputs.mjs",
         "scripts/sync-version.mjs",
+        // spawned by path as a child process from omo-sdk-built-boundary.test.mjs; it loads the built SDK root
+        "scripts/omo-sdk-built-boundary.child.mjs",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
         "extensions/omo-claim-receipt.js",
