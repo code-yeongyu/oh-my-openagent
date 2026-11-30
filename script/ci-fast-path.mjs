@@ -202,7 +202,9 @@ export function classifyCiMode({
     webOnly,
     runHeavy,
     linuxLegs,
-    linuxHeavy: runHeavy && linuxLegs,
+    // A pull request runs the light Linux checks only: the whole suite is the lane's own run before merge plus the
+    // post-merge run of every landed dev head, so PRs never queue heavy legs on the shared hosted pool (#15898).
+    linuxHeavy: runHeavy && linuxLegs && eventName !== "pull_request",
     fullMatrix,
     runtimeTouching,
     labelRefused: labelled && !fullMatrix,
