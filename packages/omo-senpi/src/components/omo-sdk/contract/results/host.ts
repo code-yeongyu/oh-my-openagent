@@ -1,6 +1,6 @@
 import type { WarmAnswer } from "../../../../../../senpi-task/src/runners/rpc-host/host-warm-reply"
 import type { JsonObject } from "../../../remote/types"
-import type { ConfigExplanation, ConfigStatus, ModelSwaps, PolicyCheck } from "../../config"
+import type { ConfigExplanation, ConfigStatus, ModelSwaps, PolicyCheck } from "../../config/types"
 
 // What the daemon, diagnostics and install calls answer as their `value`. A record the engine's host command prints is
 // a JSON object here: its own type is exported by the engine in slice E1a. Every other record is the one the `omo` verb

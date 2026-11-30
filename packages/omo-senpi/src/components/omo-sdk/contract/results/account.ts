@@ -9,6 +9,7 @@ import type {
 import type { WhoAmI } from "../../account"
 import type { DeviceServiceStatus } from "../../device-service"
 import type { ListedDevice, LiveDevice } from "../../devices"
+import type { StepReceipt } from "../../enroll"
 
 // What the account, devices, device service and sync calls answer as their `value`: the shipped omo SDK's and the remote
 // module's own types where one exists, otherwise the record the matching `omo` verb prints today with `--json`.
@@ -25,6 +26,9 @@ export type {
 export type { DeviceServiceStatus, ListedDevice }
 export type { ControlSessionWakeState as WakeState } from "../../../../../../device-service-core/src/wire"
 
+/** A session's devices.resolve answer (security design 4.6, revision 22): the device id only, never a row. */
+export type DeviceIdentifiers = { readonly id: string }
+
 export type SignInCheck = { readonly ready: true }
 
 /** `omo logout`: the stored credential and device keys are gone; `revoked` is whether the service confirmed the revoke. */
@@ -36,6 +40,14 @@ export type Forgotten = { readonly forgotten: true }
 export type AccountStore = { readonly store: "omo" | "login"; readonly state?: string; readonly path?: string }
 
 export type Revoked = { readonly revoked: true; readonly device: { readonly id: string; readonly name: string } }
+
+/** `devices.enroll`: the new device as the account lists it, whether it was already enrolled, and each step's receipt. */
+export type Enrolled = {
+  readonly device: { readonly id: string; readonly name: string; readonly platform?: string }
+  readonly already: boolean
+  readonly api: string
+  readonly steps: readonly StepReceipt[]
+}
 
 export type Enabled = { readonly enabled: boolean }
 

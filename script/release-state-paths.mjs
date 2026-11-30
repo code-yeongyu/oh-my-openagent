@@ -43,6 +43,7 @@ const LINUX_VERIFIED_GENERATED_PATHS = [
   /^packages\/omo-senpi\/plugin\/extensions\/[^/]+\.m?js$/,
   /^packages\/omo-senpi\/plugin\/runtime\/(?:agent-toolkit-sdk|bunshin-ts|omo-sdk|thread-sdk)\/sdk\.js$/,
   /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/(?:threads|config)\.js$/,
+  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/enroll\.js$/,
   /^packages\/omo-senpi\/plugin\/runtime\/rollback-migrate\.js$/,
   /^packages\/omo-codex\/scripts\/install-dist\/install-local\.mjs$/,
   /^packages\/omo-native\/bin\/lib\/service-auth\.generated\.js$/,

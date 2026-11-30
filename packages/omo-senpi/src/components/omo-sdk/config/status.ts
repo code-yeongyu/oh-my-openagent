@@ -1,40 +1,9 @@
-import {
-  loadOmoConfig,
-  type OmoConfigDiagnostic,
-  type OmoConfigSource,
-  resolveModelReferences,
-} from "@oh-my-opencode/omo-config-core"
+import { loadOmoConfig, type OmoConfigDiagnostic, resolveModelReferences } from "@oh-my-opencode/omo-config-core"
 import { describeModelChains, type ModelChainEntry } from "@oh-my-opencode/senpi-task/model-chains"
 import type { ConfigContext } from "."
 import { builtinNames, EMPTY_REGISTRY, isModelId } from "./allowlist"
-import { type EngineView, engineView, readEngineLayers } from "./engine"
-
-/** A category's or agent's model chain; a rung whose id fails the model-id shape is dropped and marks the entry. */
-export type RoutingEntry = {
-  readonly name: string
-  readonly source: "user" | "builtin"
-  readonly chain: readonly string[]
-  readonly value_withheld?: true
-}
-
-/**
- * The configuration as the SDK reports it: each file by its scope, with whether it exists and loaded, and the load's
- * diagnostics by kind and count; the routing of every category and agent the SDK may name; and the typed engine
- * settings. A file's path and a diagnostic's text stay with the doctor report a person reads, which renders the
- * same core's result in full.
- */
-export type ConfigStatus = {
-  readonly files: readonly {
-    readonly scope: OmoConfigSource["scope"]
-    readonly exists: boolean
-    readonly loaded: boolean
-  }[]
-  readonly diagnostics: readonly { readonly kind: OmoConfigDiagnostic["kind"]; readonly count: number }[]
-  /** Builtin categories and agents only: a name a config file defines is a key name from that file. */
-  readonly routing: { readonly categories: readonly RoutingEntry[]; readonly agents: readonly RoutingEntry[] }
-  /** The effective engine settings; a fallback chain keyed or filled by an id that fails the model-id shape is left out. */
-  readonly engine: EngineView
-}
+import { engineView, readEngineLayers } from "./engine"
+import type { ConfigStatus, EngineView, RoutingEntry } from "./types"
 
 function byKind(diagnostics: readonly OmoConfigDiagnostic[]): ConfigStatus["diagnostics"] {
   const counts = new Map<OmoConfigDiagnostic["kind"], number>()

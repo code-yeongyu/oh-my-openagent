@@ -5,27 +5,11 @@ import { parseJsoncSafe } from "@oh-my-opencode/utils"
 import { loadSenpiOmoConfig } from "../../config-resolution"
 import { ok, type OmoResult } from "../result"
 import type { ConfigContext } from "."
-import type { ConfigFiles } from "./files"
 import { type AllowedPath, allowedPath, pathNotAllowed, segmentsOf } from "./allowlist"
 import { ENGINE_DEFAULTS, engineView, isRecord, readEngineLayers, valueAt } from "./engine"
 import { readModelSwaps, sessionFileFor } from "./model-swaps"
-import { type PolicyFinding, policyFindings, type RoutingChange } from "./policy-rules"
-
-export type ConfigEdit = {
-  /** An allowlisted key: a dotted routing key or its segments, or an `engine:` key; a `value` of undefined removes it. */
-  readonly path: string | readonly string[]
-  readonly value: unknown
-  /** The layer the edit lands in; `user` (the default) is the engine's global file for an `engine:` key. */
-  readonly scope?: "user" | "project"
-}
-
-export type CheckOptions = {
-  readonly edits?: readonly ConfigEdit[]
-  /** A session record path or id for the fallback rules; the calling session's when omitted. */
-  readonly session?: string
-}
-
-export type PolicyCheck = { readonly findings: readonly PolicyFinding[] }
+import { policyFindings, type RoutingChange } from "./policy-rules"
+import type { CheckOptions, ConfigFiles, PolicyCheck } from "./types"
 
 type Doc = Record<string, unknown>
 type ParsedEdit = { readonly allowed: AllowedPath; readonly value: unknown; readonly scope: "user" | "project" }

@@ -1,4 +1,4 @@
-import type { ConfigFiles } from "../../../packages/omo-senpi/src/components/omo-sdk/config/files"
+import type { ConfigFiles } from "../../../packages/omo-senpi/src/components/omo-sdk/config/types"
 import type { Recorder } from "./recorder"
 
 // The process and file-system ports of a launcher-side core (slice C1b's diagnostics), over one recorder: process.spawn

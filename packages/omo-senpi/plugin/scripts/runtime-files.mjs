@@ -45,13 +45,29 @@ export const SDK_RUNTIME_FILES = [
     // 636,011 at omo train 2026-11-29 train 13, measured at the train head: #15609 (devices.list reaches only device
     // listing, not the remote send path; Fixes #15576) takes the remote send path out of the root (-162,875 B incl. the
     // #15242 STATIC_SINCE_TRAIN_14 exception bytes); #15170 adds 0 B to the root; ratcheted down to the measurement.
-    // 588,313 with #15298's config reads as the lazy "config" row (runtime/omo-sdk/config.js) on #15610's loader, measured
-    // with bun 1.4.4 and node 24.22.0 against 636,011 at dev df2304a98f: -47,698 B. The root keeps a config namespace
-    // shell (root/config.ts, root/config-runtime-file.ts, assembly.ts, root/shipped.ts, config/files.ts) and #15298's
-    // call-table entries, input checks and codes; the config core leaves with the omo-config-core loader and schema,
-    // jsonc-parser and zod's schema use (per input at #15610 31080e9837: shell +2,784 B, contract +1,015 B, config core
-    // -82,614 B; ruled by the SDK owner, 2026-11-29). threads.js and config.js are their own rows.
-    ceiling: 588_313,
+    // 636,034 with enroll's device-service read (#14365, d7d7b80085): 636,011 -> 636,034, +23 B, measured: the root's
+    // readDeviceServiceStatus now runs through device-service-core's one-shot readOnce helper it shares with
+    // readDeviceServiceDevices (which the root does not ship); no enroll code reaches the root.
+    // 639,665 with devices.enroll declared on the root (#14365): 636,034 -> 639,665, +3,631 B of declaration only (its
+    // registry codes, matrix line, call-answers entry, the root member and the enroll loader stub root/enroll-runtime-file.ts
+    // on #15610's runtimeFileAccess, the only module the root's static set gains); the enroll body is the enroll row's file
+    // (coordinator's ruling on the root pin, declaration bytes only).
+    // 639,677 with the account view's device listing shared with enroll (#15572's audits): 639,665 -> 639,677, +12 B,
+    // measured: account.devices reads through account/index.ts liveDevices, the one listing reader enroll.js also uses;
+    // the revoked read it adds is enroll's alone and stays out of the root.
+    // #15572 (devices.enroll, merged to dev outside the train) root +3,666 B accepted post hoc by the LEAD: top 3
+    // contract/codes.ts +1,602, root/shipped.ts +1,082, root/enroll-runtime-file.ts +620 (new); the enroll body is lazy
+    // in runtime/omo-sdk/enroll.js; no new package.
+    // 639,532 at omo train 2026-11-29 train 14, measured at the train head: #15529 (shared home resolver) -145 B;
+    // #14937, #15649, #15656 and #15652 add 0 B to the root.
+    // 642,053 with T1a (#14990) on train 14 77e686892a (639,532), measured: +2,521 B, the same as on #14937's 4187d8e2dd,
+    // LEAD-accepted: T1a's root boundary for threads.resolve and devices.resolve (top 3 per input: root/threads.ts +2,695,
+    // root/remote-failures.ts +871 new, contract/principal-matrix/threads.ts +804); the resolution logic ships in threads.js.
+    // 644,750 at omo train 2026-11-29 train 15, measured at the train head (each LEAD-ruled per input): #15601 +318 (custody
+    // inputs/results +154, codes/code-sources/result +164), #15643 +157 (custody results +139, inputs +18), #14990 +2,521
+    // (root/threads.ts +2,695, root/remote-failures.ts +871 new, principal-matrix/threads.ts +804), #15664 +501 (refusals
+    // +223, allowlist +278), #15669 +1,721; #15661 and #15678 add 0 B.
+    ceiling: 644_750,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -78,7 +94,13 @@ export const SDK_RUNTIME_FILES = [
     // unknown-field refusal text for the 11 thread_* declarations; ruled by the SDK owner), behind the lazy boundary.
     // 283,276 at #15170 on #15609 b65f97dfdf, measured: +422 B, thread/remote/outcome.ts (the lost-answer class and
     // its refusal text, #15093); relay-transport.ts is in neither SDK file and the root is unchanged. Ruled by the SDK owner.
-    ceiling: 283_276,
+    // 288,705 at omo train 2026-11-29 train 14, measured at the train head: +5,364 B #14937 (thread host reachability;
+    // top 3: thread/sdk-send.ts +7,201 new, thread/tools/reply-target.ts +889 new, thread/tools/reply-permission.ts +700
+    // new, offset by sdk-core/send.ts -750; no newly bundled package; LEAD-accepted) and +65 B #15529 (ruled).
+    // 304,263 with T1a (#14990) on train 14 77e686892a (288,705), measured: +15,558 B, the same as on 4187d8e2dd,
+    // LEAD-accepted, reached only through threads.* and devices.resolve (top 3 per input, all new: thread/remote/refusal-texts.ts
+    // +7,921, thread/address/contract.ts +2,993, thread/address/refusal-texts.ts +2,361).
+    ceiling: 304_263,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
@@ -93,9 +115,29 @@ export const SDK_RUNTIME_FILES = [
     // catalog reads, senpi-task's category and agent model chains, jsonc-parser and zod.
     // 265,478 on dev 3b4d876693 (bun 1.4.4, node 24.22.0): +145 B over the first build, from dev's newer versions of the
     // row's own modules (omo-config-core loader and schema); the kept-module list is unchanged.
-    ceiling: 265_478,
+    // 265,591 at the merge of dev 41cf99f0b7 (train 15; bun 1.4.4, node 24.22.0): +113 B dev-brought through the row's
+    // shared modules (omo-config-core, senpi-task model chains); the config core itself is unchanged.
+    ceiling: 265_591,
     staticSet: "omo-sdk-config-static-modules.json",
     packages: ["jsonc-parser", "zod"],
+  },
+  {
+    name: "enroll",
+    entry: "src/components/omo-sdk/enroll/runtime-entry.ts",
+    output: "runtime/omo-sdk/enroll.js",
+    specifier: "#omo-sdk-enroll-runtime",
+    lazy: true,
+    // 275,562 at its introduction (#14365): enrollDevice, defaultEnrollPorts and the ssh adapter, with the account and
+    // device-service reads they make; the car that introduces a file sets its pin.
+    // 276,505 with #15572's audits satisfied: 275,562 -> 276,505, +943 B, measured: the ssh adapter spawns through
+    // node:child_process with windowsHide (no Bun.spawn), and the device reads go through the account view
+    // (account/index.ts, which brings account/sign-in.ts) instead of importing the account service's listing.
+    // 276,565 at omo train 2026-11-29 train 14, measured at the train head: +60 B net = +95 B #15529 (its shared home
+    // resolver, utils/src/home-directory.ts +182 new, device-service-core/src/state-dir.ts -25, pre-minify; ruled) and
+    // -35 B from the train commit that moves enroll/default-ports.ts off os.homedir onto userHomeDir().
+    ceiling: 276_565,
+    staticSet: "omo-sdk-enroll-static-modules.json",
+    packages: ["zod"],
   },
 ]
 

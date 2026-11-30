@@ -6,25 +6,7 @@ import { findDiskSessions } from "../../thread/address-book"
 import { type JsonRecord, parseSessionLines } from "../../thread/session-facts"
 import type { ConfigContext } from "."
 import { isModelId } from "./allowlist"
-import type { ConfigFiles } from "./files"
-
-/** A model swap; a model id that is missing or fails the SDK's model-id shape is `null`. */
-export type ModelSwap = {
-  readonly time: string | null
-  readonly reason: "fallback" | "fallback-revert"
-  readonly from: string | null
-  readonly to: string | null
-}
-
-export type ModelSwaps = {
-  /** The first `model_change` with no reason, else the first assistant turn's model. */
-  readonly launchModel: string | null
-  readonly currentModel: string | null
-  readonly swaps: readonly ModelSwap[]
-  readonly turnsPerModel: Readonly<Record<string, number>>
-  /** The last model change was a fallback that has not been reverted. */
-  readonly fallbackWindowOpen: boolean
-}
+import type { ConfigFiles, ModelSwap, ModelSwaps } from "./types"
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/
 
