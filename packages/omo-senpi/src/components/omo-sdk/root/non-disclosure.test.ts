@@ -561,10 +561,30 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     port: "ports.session",
     scanned: true,
   },
+  "account.forget": { kinds: { script: ["ok"], person: ["ok"] }, port: "ports.accountSession", scanned: true },
+  "account.show": { kinds: { script: ["ok"], person: ["ok"] }, port: "ports.credentialStore", scanned: true },
+  // A root input the launcher child cannot run (the browser route) is refused as unsupported (slice A1b).
   "account.signIn": {
-    kinds: { script: ["not_implemented", "ok"], person: ["not_implemented", "ok"], session: ["not_implemented", "ok"] },
+    kinds: { script: ["ok", "unsupported"], person: ["ok", "unsupported"], session: ["ok", "unsupported"] },
     port: "ports.signInProcess",
     scanned: true,
+  },
+  "account.signInCheck": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
+  "account.signOut": { kinds: { script: ["ok"], person: ["ok"] }, port: "ports.accountSession", scanned: true },
+  "account.store.disable": {
+    kinds: { script: ["credential_store_unavailable"], person: ["credential_store_unavailable"] },
+    port: "ports.accountStore",
+    scanned: false,
+    owner: "A1b",
+    reason: "the fake store switch refuses, so no switched store passes the scan",
+  },
+  "account.store.status": { kinds: { script: ["ok"], person: ["ok"] }, port: "ports.accountStore", scanned: true },
+  "account.store.enable": {
+    kinds: { script: ["credential_store_unavailable"], person: ["credential_store_unavailable"] },
+    port: "ports.accountStore",
+    scanned: false,
+    owner: "A1b",
+    reason: "the fake store switch refuses, so no switched store passes the scan",
   },
   "account.whoami": {
     kinds: { script: ["ok"], person: ["ok"], session: ["ok"] },
