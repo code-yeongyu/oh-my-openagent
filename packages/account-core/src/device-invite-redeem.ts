@@ -59,7 +59,7 @@ export function pendingInviteKeysFile(
         return
       }
       makeDir(dir)
-      await writeSecretFile(path, JSON.stringify(keys), (file, kind) => withDir(pass, file, kind))
+      await writeSecretFile(path, JSON.stringify(keys), (file) => withDir(pass, file, "file"))
     },
     async read() {
       if ((await lstat(path).catch(() => null)) === null) return null
