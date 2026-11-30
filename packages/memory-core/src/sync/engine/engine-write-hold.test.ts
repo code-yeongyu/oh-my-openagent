@@ -38,6 +38,8 @@ test("#given a held device with a queued edit #when cycles run #then nothing is 
     transport: server.transport("device:held"),
     verifier: new FakeVerifier(ACCOUNT),
     sealer: {
+      limitBytes: sealer.limitBytes,
+      recordBytes: sealer.recordBytes,
       seal: (...args) => {
         sealed += 1
         return sealer.seal(...args)

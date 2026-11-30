@@ -15,7 +15,7 @@ bun script/emergency.ts --incident <issue URL> --reason "<what is broken>" \
 | --- | --- | --- |
 | `queue` | cancels queued runs of `scratch-*`, `diag-*`, `tmp-*` workflows on senpi and omo; never a release or publish run | the cancelled run list |
 | `senpi` | dispatches `publish-npm.yml` on `main`: today `sha` with `ci_basis_receipt` (or `force_tests`); the hotfix inputs (`hotfix_base`, `hotfix_prs`, `hold_latest`) when the workflow declares them and `--senpi-prs` is given | the new version on the registry and its release tag's commit |
-| `omo-pin` | uses `publish.yml`'s `emergency_pin_senpi` input when declared; otherwise waits for `dev` to pin that senpi version (the pin pull request; EQ.omo needs only the `runtime-build.json` line its freshness test prints) | the `dev` commit that pins it |
+| `omo-pin` | waits for `dev` to pin that senpi engine version (the pin pull request; EQ.omo needs only the `runtime-build.json` line its freshness test prints) | the `dev` commit that pins it |
 | `omo` | dispatches `publish.yml` on `dev`: `source_sha` of that commit, or the emergency inputs | `omo-ai` on the registry and its tag |
 | `desktop-pin` | in a fresh omo-desktop-app clone, `node scripts/emergency-release.ts pin --senpi <release commit> --omo <tag>` | the pin pull request and its head |
 | `desktop` | waits for that pull request to merge, then `emergency-release.ts release --version <X.Y.Z> --sha <merge commit> --wait` | the release run and the stable feed version |

@@ -7,6 +7,7 @@
     "config.modelSwaps": "config file-system port",
     "config.edit": "config file-system port",
     "config.revert": "config file-system port",
+    "devices.rename": "A1c",
     "devices.resolve": "T1a",
     "devices.enroll": "A1c",
     "sync.disable": "A2b",

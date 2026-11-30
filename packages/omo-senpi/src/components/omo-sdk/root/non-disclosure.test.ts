@@ -9,6 +9,9 @@ import { type OmoPrincipal, ROOT_CALLS, type RootCallKey } from "../contract"
 import { inputAccepts } from "../contract/validate"
 import type { OmoSdkPorts } from "../options"
 import { assembleOmoSdk } from "../assembly"
+import * as custodyEntry from "../custody/runtime-entry"
+import { confirmWorld, listedEmulatorWorld, terminalPorts } from "../terminal-check/fake.test-support"
+import { TERMINAL_HOSTS } from "../terminal-check/hosts"
 import { NODE_CONFIG_FILES } from "../config/files"
 import { createGatewayStore, type GatewayStore } from "../../thread/gateway/store"
 import type { RemoteThreadSurface } from "../../thread/remote/ports"
@@ -201,6 +204,10 @@ const PORT_NAMES = {
   engineVersion: true,
   currentSession: true,
   enroll: true,
+  accountSession: true,
+  accountAdopt: true,
+  accountStore: true,
+  custody: true,
 } as const satisfies Record<keyof OmoSdkPorts, true>
 
 function notFake(ports: OmoSdkPorts): string[] {
@@ -310,10 +317,28 @@ const canaryTarget = {
   },
   spawn: async () => ({ secret: CANARIES.socketSecret }),
 }
+// A credential handed over to account.adopt, its secrets canaries; read once, so each drive gets a fresh stream.
+const handedOverCredential = () =>
+  new Response(
+    JSON.stringify({
+      device: { id: "dev-adopted", name: "adopted-laptop" },
+      accessToken: CANARIES.accessToken,
+      accessTokenExpiresAt: "2026-12-31T00:00:00.000Z",
+      refreshToken: CANARIES.refreshToken,
+      signingPrivateKey: CANARIES.privateKey,
+      sealingPrivateKey: CANARIES.privateKey,
+    }),
+  ).body
 // devices.enroll runs the invite route with every optional field (so it spends a grant) and with the required ones only
 // (a plain invite), and the code route once with its callback and once without.
 const LIVE_INPUTS: Partial<Record<RootCallKey, Readonly<Record<string, unknown>>>> = {
   "devices.enroll": { target: canaryTarget, via: "invite" },
+  "account.adopt": {
+    get credential() {
+      return handedOverCredential()
+    },
+  },
+  "account.credentials.handOver": { what: "stored_credential", destination: { kind: "terminal" } },
 }
 const EXTRA_INPUTS: Partial<Record<RootCallKey, readonly Readonly<Record<string, unknown>>[]>> = {
   "devices.enroll": [{ target: canaryTarget }, { target: canaryTarget, onUserCode: () => undefined }],
@@ -329,6 +354,7 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
             ({
               device: { id: "dev-1", name: "laptop" },
               accessToken: CANARIES.accessToken,
+              accessTokenExpiresAt: "2026-12-31T00:00:00.000Z",
               refreshToken: CANARIES.refreshToken,
               privateKey: CANARIES.privateKey,
             }) as never,
@@ -340,6 +366,45 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
     },
     deviceServiceStatus: fault ? failing(CANARIES.providerKey) : async () => "not_running",
     signInProcess: fault ? (failing(CANARIES.userCode) as never) : healthySignIn,
+    // Slice A1b's ports: sign-out and forget act on this session and store; the store switch never reaches a helper.
+    accountSession: {
+      session: {
+        logout: fault ? failing(CANARIES.oauthToken) : async () => true,
+        forget: async () => undefined,
+        // Healthy, the update runs against no stored credential; faulting, it throws holding a secret.
+        update: fault
+          ? failing(CANARIES.refreshToken)
+          : async <T>(change: (current: null) => Promise<T>): Promise<T> => change(null),
+        discard: async () => undefined,
+      },
+      store: { clear: fault ? failing(CANARIES.refreshToken) : async () => undefined },
+    },
+    // Slice A1d's adopt: the session it adopts under and the store it writes; faulting, each throws holding a secret.
+    accountAdopt: {
+      session: {
+        update: fault
+          ? failing(CANARIES.refreshToken)
+          : async <T>(change: (current: null) => Promise<T>): Promise<T> => change(null),
+        discard: async () => undefined,
+        clearSignedOutMarker: async () => undefined,
+      },
+      store: { write: fault ? failing(CANARIES.privateKey) : async () => undefined },
+      deviceService: { adopt: async () => undefined },
+    },
+    accountStore: {
+      platform: "darwin",
+      available: async () => !fault,
+      status: () => ({ store: "login", state: "absent", path: join(home, "credential-keychain") }),
+      enable: fault
+        ? failing(CANARIES.privateKey)
+        : async () =>
+            ({ kind: "refused", code: "switch_failed", message: "a fake store switch", store: "login" }) as never,
+      disable: fault
+        ? failing(CANARIES.privateKey)
+        : async () =>
+            ({ kind: "refused", code: "switch_failed", message: "a fake store switch", store: "login" }) as never,
+    },
+    custody: { begin: async () => ({ recorded: true, end: async () => true }), refused: async () => true },
     host: canaryHost(fault),
     // With ports faulting the gateway store faults too; healthy, it is a store the scan builds in its own scratch agent
     // dir, so its file is read column by column.
@@ -446,6 +511,16 @@ function recorded<T>(value: T, port: string): T {
   }) as T
 }
 
+// The one port a boundary refusal writes through: the account namespace's declared refusal recorder (security design
+// 8.2 item 4, design lane ruling M3). A refused cell that reaches any other port is named.
+const REFUSAL_RECORDER = "ports.custody.refused"
+function refusedCellsPastTheirRecorder(
+  refusedKeys: Iterable<string>,
+  reached: readonly { readonly key: string; readonly port: string }[],
+): string[] {
+  return [...refusedKeys].filter((key) => reached.some((touch) => touch.key === key && touch.port !== REFUSAL_RECORDER))
+}
+
 // The pure calls (the registry's closed list): they touch no port.
 const ROWS_DIR = join(import.meta.dir, "../../../../../../script/sdk-parity/rows")
 const PURE_CALLS = new Set(
@@ -545,13 +620,38 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     port: "ports.session",
     scanned: true,
   },
+  "account.adopt": { kinds: { script: ["ok"], person: ["ok"] }, port: "ports.accountAdopt", scanned: true },
+  "account.credentials.handOver": {
+    kinds: { script: ["ok"], person: ["ok"] },
+    port: "ports.credentialStore",
+    scanned: true,
+  },
+  "account.forget": { kinds: { script: ["ok"], person: ["ok"] }, port: "ports.accountSession", scanned: true },
+  "account.show": { kinds: { script: ["ok"], person: ["ok"] }, port: "ports.credentialStore", scanned: true },
+  // A root input the launcher child cannot run (the browser route) is refused as unsupported (slice A1b).
   "account.signIn": {
-    kinds: { script: ["not_implemented", "ok"], person: ["not_implemented", "ok"], session: ["not_implemented", "ok"] },
+    kinds: { script: ["ok", "unsupported"], person: ["ok", "unsupported"], session: ["ok", "unsupported"] },
     port: "ports.signInProcess",
     scanned: true,
   },
   // A pure probe: no port, and its whole answer is scanned. A session is held from it (root/held-allows.ts).
   "account.signInCheck": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
+  "account.signOut": { kinds: { script: ["ok"], person: ["ok"] }, port: "ports.accountSession", scanned: true },
+  "account.store.disable": {
+    kinds: { script: ["credential_store_unavailable"], person: ["credential_store_unavailable"] },
+    port: "ports.accountStore",
+    scanned: false,
+    owner: "A1b",
+    reason: "the fake store switch refuses, so no switched store passes the scan",
+  },
+  "account.store.status": { kinds: { script: ["ok"], person: ["ok"] }, port: "ports.accountStore", scanned: true },
+  "account.store.enable": {
+    kinds: { script: ["credential_store_unavailable"], person: ["credential_store_unavailable"] },
+    port: "ports.accountStore",
+    scanned: false,
+    owner: "A1b",
+    reason: "the fake store switch refuses, so no switched store passes the scan",
+  },
   "account.whoami": {
     kinds: { script: ["ok"], person: ["ok"], session: ["ok"] },
     port: "ports.session",
@@ -764,6 +864,16 @@ describe("the non-disclosure scan over the whole root", () => {
     expect(canariesIn(planted).length).toBeGreaterThanOrEqual(3)
   })
 
+  test("#given a refused cell that reaches a port other than the custody recorder #when the reach rule reads the touches #then that cell is named (negative control)", () => {
+    const reached = [
+      { key: "account.signOut", port: REFUSAL_RECORDER },
+      { key: "account.signOut", port: "ports.accountSession.session.logout" },
+      { key: "account.forget", port: REFUSAL_RECORDER },
+      { key: "account.whoami", port: "ports.session.request" },
+    ]
+    expect(refusedCellsPastTheirRecorder(["account.signOut", "account.forget"], reached)).toEqual(["account.signOut"])
+  })
+
   test("#given the scan's ports with one left at its default #then the scan refuses to run, naming it (control)", () => {
     const home = mkdtempSync(join(tmpdir(), "non-disclosure-default-port-"))
     directories.push(home)
@@ -849,7 +959,26 @@ describe("the non-disclosure scan over the whole root", () => {
           ports: recorded(scanPorts(fault, home), "ports"),
         }
         try {
-          const root = assembleOmoSdk(options, {})
+          // The real hand-over body over a fake admitted terminal whose code is typed back: it runs classify, started,
+          // confirm, read and the one display, and the scan never prompts whatever terminal runs it. The display is the
+          // one place the secret may go; it is not a place the scan looks.
+          const root = assembleOmoSdk(options, {
+            loadCustodyRuntime: async () => ({
+              ...custodyEntry,
+              custodyHandOver: (input) =>
+                custodyEntry.custodyHandOver({
+                  ...input,
+                  terminal: {
+                    ports: async () => terminalPorts(listedEmulatorWorld()),
+                    hosts: {
+                      ...TERMINAL_HOSTS,
+                      admitted: [{ kind: "linux_file", path: "/usr/bin/fake-listed-emulator" }],
+                    },
+                    open: () => ({ ports: confirmWorld({ answers: ["493817", ""] }).ports, close: () => undefined }),
+                  },
+                }),
+            }),
+          })
           for (const key of Object.keys(ROOT_CALLS) as RootCallKey[])
             await drive(
               key,
@@ -957,7 +1086,7 @@ describe("the non-disclosure scan over the whole root", () => {
             captured
               .filter((entry) => entry.key === key)
               .every((entry) => (errorOf(entry) as { readonly code?: unknown } | undefined)?.code === "not_implemented")
-          expect([...refused.keys()].filter(touched)).toEqual([])
+          expect(refusedCellsPastTheirRecorder(refused.keys(), touches)).toEqual([])
           expect([...PURE_CALLS].filter(touched)).toEqual([])
           const silent: string[] = (Object.keys(ROOT_CALLS) as RootCallKey[]).filter(
             (key) => !refused.has(key) && !PURE_CALLS.has(key) && !unbuilt(key) && !touched(key),

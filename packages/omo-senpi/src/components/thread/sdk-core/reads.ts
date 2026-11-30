@@ -1,5 +1,5 @@
 import { resolve, type ResolvePrincipal } from "../address"
-import { toThreadAddressEntries, type AddressEntry } from "../address-book"
+import { toThreadAddressEntries } from "../address-book"
 import type { ThreadState, ThreadToolResult } from "../contracts"
 import { listAcross } from "../remote/cross-device"
 import { addressBook } from "../tools/internals"
@@ -7,6 +7,7 @@ import { UNKNOWN_CALLER } from "../tools/ports"
 import { withParentage, withReadParentage } from "../tools/parentage"
 import { listThreads, readThread, withBacklog } from "../tools/read-ops"
 import type { ThreadCoreContext } from "./context"
+import type { LocatedThread } from "./located-types"
 import { type Failure, fail } from "./failures"
 import { unknownKeys } from "../contracts"
 import { isReadCursor } from "../../../../../omo-native/bin/lib/thread-read-cursor.js"
@@ -15,14 +16,7 @@ import { invalidReadCursor } from "../reader"
 type Scoped = { readonly all_scope?: boolean }
 
 /** Where a session lives right now, as `omo daemon adopt` needs it. */
-export type LocatedThread = Pick<
-  AddressEntry,
-  "thread_id" | "title" | "cwd" | "status" | "session_path" | "endpoint" | "surface" | "alive"
-> & {
-  /** A thread on another device: its device id and the address every tool accepts (absent on this device). */
-  readonly device?: string
-  readonly address?: string
-}
+export type { LocatedThread } from "./located-types"
 
 export type CoreListRequest = Scoped & { readonly state?: readonly ThreadState[]; readonly children_of?: string }
 export type CoreReadRequest = Scoped & {
