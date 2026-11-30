@@ -18,7 +18,7 @@ import { readDaemonConfig } from "./daemon-config.js"
 import { daemonSubcommands as SUBCOMMANDS, daemonUsage as USAGE, hostHelp } from "./host-help.js"
 
 export { DAEMON_EXIT } from "./daemon-args.js"
-export { daemonReportLines } from "./daemon-doctor-report.js"
+export { daemonFindings } from "./daemon-doctor-report.js"
 
 /**
  * `omo daemon` - the operator's view of every engine host in one agent dir: the operator daemon on

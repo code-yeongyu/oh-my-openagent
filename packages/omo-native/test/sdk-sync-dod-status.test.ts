@@ -11,7 +11,7 @@ import {
   newDevice,
   removeWorldStateDirs,
 } from "../../memory-core/src/sync/recovery/testing/world.test-support.ts"
-import type { LiveDevice } from "../../omo-opencode/src/cli/service-auth/devices"
+import type { LiveDevice } from "../../account-core/src/devices"
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
 import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
 
@@ -52,6 +52,8 @@ test("#15647 #given the service reports this device as syncing #when it has not 
     ownership: { waiting: unused, waitingAt: unused, repoAt: unused, decide: unused },
     cwd: "/work",
     terminal: async () => ({ admitted: true }),
+    recovery: unused,
+    enabling: unused,
   }
   const root = assembleOmoSdk(
     { env: { OMO_SERVICE_API_URL: "https://accounts.example.test" }, cwd: "/work" },

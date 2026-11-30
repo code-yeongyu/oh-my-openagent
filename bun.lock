@@ -14,6 +14,7 @@
         "@clack/prompts": "^1.8.1",
         "@code-yeongyu/senpi": "2026.11.29-4",
         "@modelcontextprotocol/sdk": "^1.30.0",
+        "@oh-my-opencode/account-core": "workspace:*",
         "@oh-my-opencode/agents-md-core": "workspace:*",
         "@oh-my-opencode/ast-grep-mcp": "workspace:*",
         "@oh-my-opencode/boulder-state": "workspace:*",
@@ -87,18 +88,29 @@
         "typescript": "^7.0.2",
       },
       "optionalDependencies": {
-        "oh-my-opencode-darwin-arm64": "5.1.87",
-        "oh-my-opencode-darwin-x64": "5.1.87",
-        "oh-my-opencode-darwin-x64-baseline": "5.1.87",
-        "oh-my-opencode-linux-arm64": "5.1.87",
-        "oh-my-opencode-linux-arm64-musl": "5.1.87",
-        "oh-my-opencode-linux-x64": "5.1.87",
-        "oh-my-opencode-linux-x64-baseline": "5.1.87",
-        "oh-my-opencode-linux-x64-musl": "5.1.87",
-        "oh-my-opencode-linux-x64-musl-baseline": "5.1.87",
-        "oh-my-opencode-windows-arm64": "5.1.87",
-        "oh-my-opencode-windows-x64": "5.1.87",
-        "oh-my-opencode-windows-x64-baseline": "5.1.87",
+        "oh-my-opencode-darwin-arm64": "5.1.88",
+        "oh-my-opencode-darwin-x64": "5.1.88",
+        "oh-my-opencode-darwin-x64-baseline": "5.1.88",
+        "oh-my-opencode-linux-arm64": "5.1.88",
+        "oh-my-opencode-linux-arm64-musl": "5.1.88",
+        "oh-my-opencode-linux-x64": "5.1.88",
+        "oh-my-opencode-linux-x64-baseline": "5.1.88",
+        "oh-my-opencode-linux-x64-musl": "5.1.88",
+        "oh-my-opencode-linux-x64-musl-baseline": "5.1.88",
+        "oh-my-opencode-windows-arm64": "5.1.88",
+        "oh-my-opencode-windows-x64": "5.1.88",
+        "oh-my-opencode-windows-x64-baseline": "5.1.88",
+      },
+    },
+    "packages/account-core": {
+      "name": "@oh-my-opencode/account-core",
+      "version": "0.1.0",
+      "dependencies": {
+        "@oh-my-opencode/device-service-core": "workspace:*",
+        "@oh-my-opencode/memory-core": "workspace:*",
+        "@oh-my-opencode/team-core": "workspace:*",
+        "@oh-my-opencode/utils": "workspace:*",
+        "zod": "^4.6.6",
       },
     },
     "packages/agents-md-core": {
@@ -229,7 +241,7 @@
     },
     "packages/omo-codex": {
       "name": "@oh-my-opencode/omo-codex",
-      "version": "5.1.87",
+      "version": "5.1.88",
       "dependencies": {
         "@oh-my-opencode/omo-config-core": "workspace:*",
         "@oh-my-opencode/shared-skills": "workspace:*",
@@ -329,7 +341,7 @@
     },
     "packages/omo-native": {
       "name": "omo-ai",
-      "version": "5.1.87",
+      "version": "5.1.88",
       "bin": {
         "omo": "bin/omo.js",
       },
@@ -345,6 +357,7 @@
         "@code-yeongyu/senpi": "2026.11.29-4",
         "@earendil-works/pi-ai": "npm:@code-yeongyu/senpi-ai@2026.11.29-4",
         "@modelcontextprotocol/sdk": "^1.30.0",
+        "@oh-my-opencode/account-core": "workspace:*",
         "@oh-my-opencode/agents-md-core": "workspace:*",
         "@oh-my-opencode/boulder-state": "workspace:*",
         "@oh-my-opencode/claude-code-compat-core": "workspace:*",
@@ -376,10 +389,11 @@
     },
     "packages/omo-senpi": {
       "name": "@oh-my-opencode/omo-senpi",
-      "version": "5.1.87",
+      "version": "5.1.88",
       "dependencies": {
         "@code-yeongyu/lsp-daemon": "file:../lsp-daemon",
         "@earendil-works/pi-tui": "npm:@code-yeongyu/senpi-tui@2026.11.29-4",
+        "@oh-my-opencode/account-core": "workspace:*",
         "@oh-my-opencode/ast-grep-mcp": "workspace:*",
         "@oh-my-opencode/boulder-state": "workspace:*",
         "@oh-my-opencode/comment-checker-core": "workspace:*",
@@ -922,6 +936,8 @@
     "@npmcli/redact": ["@npmcli/redact@4.0.0", "", {}, "sha512-gOBg5YHMfZy+TfHArfVogwgfBeQnKbbGo3pSUyK/gSI0AVu+pEiDVcKlQb0D8Mg1LNRZILZ6XG8I5dJ4KuAd9Q=="],
 
     "@npmcli/run-script": ["@npmcli/run-script@10.0.4", "", { "dependencies": { "@npmcli/node-gyp": "^5.0.0", "@npmcli/package-json": "^7.0.0", "@npmcli/promise-spawn": "^9.0.0", "node-gyp": "^12.1.0", "proc-log": "^6.0.0" } }, "sha512-mGUWr1uMnf0le2TwfOZY4SFxZGXGfm4Jtay/nwAa2FLNAKXUoUwaGwBMNH36UHPtinWfTSJ3nqFQr0091CxVGg=="],
+
+    "@oh-my-opencode/account-core": ["@oh-my-opencode/account-core@workspace:packages/account-core"],
 
     "@oh-my-opencode/agents-md-core": ["@oh-my-opencode/agents-md-core@workspace:packages/agents-md-core"],
 

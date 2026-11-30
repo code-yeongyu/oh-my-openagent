@@ -20,7 +20,7 @@ export interface UniboxBox {
 export interface UniboxClient {
   readonly boxes: {
     claim(name: string, options: Record<string, unknown>): Promise<UniboxBox>
-    get(name: string): Promise<unknown>
+    get(name: string): Promise<{ delete(): Promise<unknown> }>
   }
 }
 
@@ -104,11 +104,15 @@ export function parseSteps(steps: string): {
   return { done: lines.some((line) => line.startsWith("DONE ")), failed, count: stepLines.length }
 }
 
-const isSuspended = (error: unknown): boolean =>
-  typeof error === "object" && error !== null && "kind" in error && error.kind === "wrong_state"
+const errorKind = (error: unknown): unknown =>
+  typeof error === "object" && error !== null && "kind" in error ? error.kind : undefined
+const isSuspended = (error: unknown): boolean => errorKind(error) === "wrong_state"
+// A box that stays unreachable this long has lost its run: it is deleted so the part runs again on a fresh one.
+const unreachableLostMs = 10 * 60_000
 
 export function createInstaboxBoxes(options: InstaboxOptions) {
   const claims = new Map<string, { readonly box: UniboxBox; readonly at: number }>()
+  const unreachableSince = new Map<string, number>()
   const renewAfterMs = (options.leaseSeconds * 1000) / 3
 
   async function claim(name: string): Promise<UniboxBox> {
@@ -175,9 +179,21 @@ export function createInstaboxBoxes(options: InstaboxOptions) {
     },
     async poll(name: string, target: RunTarget): Promise<RunProgress> {
       const key = runKey(target)
-      if (parseSteps(await readSteps(name, key)).done) return { kind: "done" }
-      const alive = await exec(name, runnerPids(key), 60)
-      return alive.exitCode === 0 ? { kind: "running" } : { kind: "lost" }
+      try {
+        if (parseSteps(await readSteps(name, key)).done) return { kind: "done" }
+        const alive = await exec(name, runnerPids(key), 60)
+        unreachableSince.delete(name)
+        return alive.exitCode === 0 ? { kind: "running" } : { kind: "lost" }
+      } catch (error) {
+        if (errorKind(error) !== "unreachable") throw error
+        const since = unreachableSince.get(name) ?? options.now()
+        unreachableSince.set(name, since)
+        if (options.now() - since < unreachableLostMs) throw error
+        unreachableSince.delete(name)
+        claims.delete(name)
+        await (await options.ub.boxes.get(name)).delete()
+        return { kind: "lost" }
+      }
     },
     async collect(name: string, target: RunTarget): Promise<PartResult> {
       const key = runKey(target)
