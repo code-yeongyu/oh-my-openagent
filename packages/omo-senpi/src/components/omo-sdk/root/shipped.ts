@@ -16,16 +16,9 @@ import { accountSignIn } from "./account-sign-in"
 import { configNamespace } from "./config"
 import type { NamespaceServing } from "./members"
 import type { RuntimeFileLoaders } from "./runtime-file"
+import { stoppedBy, waitSignal } from "./wait-signal"
 
 type Env = Readonly<Record<string, string | undefined>>
-
-const waitSignal = (options: CallOptions): AbortSignal | undefined => {
-  const signals = [
-    ...(options.signal === undefined ? [] : [options.signal]),
-    ...(options.deadline_ms === undefined ? [] : [AbortSignal.timeout(options.deadline_ms)]),
-  ]
-  return signals.length === 0 ? undefined : AbortSignal.any(signals)
-}
 
 // The shipped call takes its signal in the first argument; the root's call takes its input there and its wait options
 // (signal, deadline_ms) in the second. A call with a second argument is the root's.
@@ -44,22 +37,7 @@ function answeredInTime<T>(read: () => Promise<T>): (input?: unknown, options?: 
   return (_input, options = {}) => {
     const signal = waitSignal(options)
     if (signal === undefined) return read()
-    const stopped = (): T =>
-      ({
-        kind: "error",
-        error:
-          signal.reason instanceof DOMException && signal.reason.name === "TimeoutError"
-            ? {
-                code: "timeout",
-                message: "The call passed its deadline_ms.",
-                next_action: OMO_CODE_REGISTRY.timeout.next_action,
-              }
-            : {
-                code: "cancelled",
-                message: "The call was cancelled by its signal.",
-                next_action: OMO_CODE_REGISTRY.cancelled.next_action,
-              },
-      }) as T
+    const stopped = (): T => stoppedBy(signal) as T
     if (signal.aborted) return Promise.resolve(stopped())
     const reading = read()
     reading.catch(() => undefined)
@@ -186,13 +164,15 @@ export function shippedNamespaces(options: {
       "account.whoami": account.whoami,
       "account.devices": answeredInTime(account.devices),
       "account.signIn": accountSignIn(account, options.access.origin),
+      // A probe that the sign-in call exists (first-party design 6.4), as `omo account sign-in --check` is: it touches nothing.
+      "account.signInCheck": async () => ({ kind: "ok", value: { ready: true } }),
       "devices.list": devices.list,
       "devices.enroll": enroll,
       "devices.rename": devices.rename,
-      "devices.revoke": async (input) => {
+      "devices.revoke": async (input, callOptions = {}) => {
         const loaded = await loadEnroll()
         if ("kind" in loaded) return loaded
-        const answer = await loaded.devicesRevoke(options.access)(input)
+        const answer = await loaded.devicesRevoke(options.access)(input, waitSignal(callOptions))
         if (answer.kind === "ok") return answer
         const { error } = answer
         if ("next_action" in error) return { kind: "error", error }

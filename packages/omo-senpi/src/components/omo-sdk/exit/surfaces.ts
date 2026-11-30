@@ -214,6 +214,7 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "thread read": THREAD,
   "thread send": THREAD,
   "thread close": THREAD,
+  "thread resume": THREAD,
   "remote open": REMOTE,
   "remote send": REMOTE,
   "remote model": REMOTE,

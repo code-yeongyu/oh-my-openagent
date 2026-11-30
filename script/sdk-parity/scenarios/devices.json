@@ -766,7 +766,7 @@
       "kind": "refusal",
       "refusal": "ambiguous_target",
       "input": {
-        "device": "dev-",
+        "device": "dev-2000",
         "confirm_name": "desktop"
       },
       "expect": [
@@ -781,11 +781,11 @@
               "current": true
             },
             {
-              "id": "dev-2",
+              "id": "dev-2000a",
               "name": "desktop"
             },
             {
-              "id": "dev-3",
+              "id": "dev-2000b",
               "name": "mini"
             }
           ]

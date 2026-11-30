@@ -5,9 +5,11 @@ import {
   type BootstrapDependencies,
   type BootstrapOutcome,
   bootstrapDeviceService,
+  clearBackgroundSetup,
   DEVICE_SERVICE_VERSION,
   deviceServiceHost,
   installDeviceService,
+  recordBackgroundSetup,
 } from "../device-service-core/src/index.ts"
 import packageJson from "./package.json" with { type: "json" }
 import { applyColdWake, type ColdWake } from "./remote-cold-wake"
@@ -127,6 +129,8 @@ export type RemoteSetup = {
  * this agent dir), then the switch on, the device link and the always-on session host unit, and it clears a recorded
  * opt-out (omo#13594, omo#13602). Every step is idempotent, so running it again changes nothing already in place.
  * `afterLogin`: started by `omo login`, not typed by the user; an opt-out recorded by then keeps remote off instead.
+ * That background run records how it ended in the state dir (omo#15672), the only trace a detached child leaves; any
+ * enable that succeeds leaves no failure on record.
  */
 export async function runEnableVerb(
   io: BootstrapIo,
@@ -135,10 +139,41 @@ export async function runEnableVerb(
   json: boolean,
   afterLogin = false,
 ): Promise<number> {
-  const enabled = await enableRemote(io, setup, remote, json, afterLogin, (on) =>
-    io.output(json ? JSON.stringify({ enabled: on }) : `Remote sessions are ${on ? "on" : "off"} for this device.`),
+  const record = (write: () => void) => {
+    try {
+      write()
+    } catch (error) {
+      io.error(
+        `omo remote enable: the setup outcome could not be recorded (${error instanceof Error ? error.message : String(error)}).`,
+      )
+    }
+  }
+  if (afterLogin) record(() => recordBackgroundSetup(io.stateDir, { state: "started", pid: process.pid }))
+  let enabled: Awaited<ReturnType<typeof enableRemote>>
+  try {
+    enabled = await enableRemote(io, setup, remote, json, afterLogin, (on) =>
+      io.output(json ? JSON.stringify({ enabled: on }) : `Remote sessions are ${on ? "on" : "off"} for this device.`),
+    )
+  } catch (error) {
+    if (afterLogin) record(() => recordBackgroundSetup(io.stateDir, { state: "failed", code: "internal_error" }))
+    throw error
+  }
+  if (typeof enabled === "object") {
+    const { state, reason } = enabled
+    if (afterLogin)
+      record(() =>
+        recordBackgroundSetup(io.stateDir, {
+          state: "failed",
+          code: state,
+          ...(reason === undefined ? {} : { reason }),
+        }),
+      )
+    return REMOTE_EXIT.unavailable
+  }
+  record(() =>
+    afterLogin ? recordBackgroundSetup(io.stateDir, { state: "succeeded" }) : clearBackgroundSetup(io.stateDir),
   )
-  return enabled === "stopped" ? REMOTE_EXIT.unavailable : REMOTE_EXIT.ok
+  return REMOTE_EXIT.ok
 }
 
 /** An opt-out on a connected service, as the bootstrap enforces it: the switch off if it is on, the unit removed. */
@@ -163,9 +198,9 @@ async function enableRemote(
   afterLogin: boolean,
   report: (enabled: boolean) => void,
   quietSuppressed = false,
-): Promise<boolean | "stopped"> {
+): Promise<boolean | Extract<BootstrapOutcome, { kind: "stopped" }>> {
   const outcome = await bootstrap(io, setup, json, quietSuppressed)
-  if (outcome.kind === "stopped") return "stopped"
+  if (outcome.kind === "stopped") return outcome
   // Re-read after the install, which can take minutes (#13724 review M1): a `omo remote disable` typed meanwhile found
   // no service to switch off, so this enable, which login started, enforces it and leaves the record in place.
   if (afterLogin && remote.optOut.read()) {
