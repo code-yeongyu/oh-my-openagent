@@ -17,16 +17,30 @@ import type { DeviceServiceHandoff } from "@oh-my-opencode/account-core/session"
 import { launchCarriedPrivateTable } from "../memory/desktop-sync/launchClassification"
 import { DEFAULT_SERVICE_API } from "../memory/device-session/account-source"
 import { cliCredentialStore, cliSessionDeviceService, openCliSession } from "../memory/device-session/cli-session"
-import type {
-  AccessPorts,
-  AccountSessionPort,
-  CredentialStorePort,
-  SessionPort,
-  SignedIn,
-} from "./access-types"
+import type { AccessPorts, CredentialStorePort, SessionPort, SignedIn } from "./access-types"
 import { ok, type OmoResult, refused } from "./result"
 
-export type { AccessPorts, AccountSessionPort, CredentialStorePort, SessionPort, SignedIn }
+export type { AccessPorts, CredentialStorePort, SessionPort, SignedIn }
+
+/** What account.signOut and account.forget change: this device's session and its credential store. */
+export type AccountSessionPort = {
+  readonly session: Pick<Session, "logout" | "forget" | "update" | "discard">
+  readonly store: Pick<CredentialStore, "clear">
+  readonly deviceService?: Pick<DeviceServiceHandoff, "forget">
+}
+
+/** This device's credential store as the account calls read it: account.show reads the whole stored credential. */
+export type AccountStorePort = CredentialStorePort & Pick<CredentialStore, "read" | "storage">
+
+/**
+ * The access ports as the account calls take them, kept out of the published access type: the store answers whole
+ * credentials, and account.signOut and account.forget act on their own session port.
+ */
+export type AccountAccessPorts = Omit<AccessPorts, "credentialStore"> & {
+  readonly credentialStore?: AccountStorePort
+  /** The session and store account.signOut and account.forget act on; absent, this device's CLI session. */
+  readonly accountSession?: AccountSessionPort
+}
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -38,7 +52,7 @@ export type AccountAccess = {
   /** Aborted by `close`: every call checks it before it starts and passes it to what it waits on. */
   readonly signal: AbortSignal
   /** This device's credential store, the one every account call of this root reads. */
-  readonly store: () => CredentialStorePort
+  readonly store: () => AccountStorePort
   readonly session: () => SessionPort
   readonly account: () => AccountSessionPort
   readonly close: () => void
@@ -106,7 +120,7 @@ export function createAccountAccess(options: {
   readonly api?: string
   readonly env: Env
   readonly cwd: string
-  readonly ports: AccessPorts
+  readonly ports: AccountAccessPorts
 }): AccountAccess {
   const origin = resolveOrigin(options.api, options.env)
   const lifetime = new AbortController()
@@ -123,7 +137,7 @@ export function createAccountAccess(options: {
       signal: lifetime.signal,
       log: () => undefined,
     }))
-  const openStore = (): CredentialStorePort => options.ports.credentialStore ?? openCliStore()
+  const openStore = (): AccountStorePort => options.ports.credentialStore ?? openCliStore()
   const openSession = (): SessionPort => options.ports.session ?? openCli()
   const openAccount = (): AccountSessionPort =>
     options.ports.accountSession ?? {

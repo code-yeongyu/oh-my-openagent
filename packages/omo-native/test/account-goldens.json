@@ -1130,7 +1130,7 @@
     "all": [
       {
         "code": 0,
-        "stdout": "{\"event\":\"ready\"}\n",
+        "stdout": "{\"event\":\"ready\",\"via\":[\"code\",\"invite\"]}\n",
         "stderr": "",
         "requests": [],
         "storedDevices": []
@@ -1193,7 +1193,7 @@
       {
         "code": 2,
         "stdout": "",
-        "stderr": "omo account sign-in: use sign-in, or sign-in --stdin with one JSON line {\"deviceName\"?: string, \"replace\"?: boolean}\n",
+        "stderr": "omo account sign-in: use sign-in, or sign-in --stdin with one JSON line: {\"deviceName\"?: string, \"replace\"?: boolean}, {\"via\": \"invite\", \"step\": \"keys\", \"deviceName\"?: string} or {\"via\": \"invite\", \"invite\": string, \"issuer\": string}\n",
         "requests": [],
         "storedDevices": []
       }
@@ -1204,7 +1204,7 @@
       {
         "code": 2,
         "stdout": "",
-        "stderr": "omo account sign-in: use sign-in, or sign-in --stdin with one JSON line {\"deviceName\"?: string, \"replace\"?: boolean}\n",
+        "stderr": "omo account sign-in: use sign-in, or sign-in --stdin with one JSON line: {\"deviceName\"?: string, \"replace\"?: boolean}, {\"via\": \"invite\", \"step\": \"keys\", \"deviceName\"?: string} or {\"via\": \"invite\", \"invite\": string, \"issuer\": string}\n",
         "requests": [],
         "storedDevices": []
       }

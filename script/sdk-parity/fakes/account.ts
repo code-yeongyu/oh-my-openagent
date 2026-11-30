@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto"
 import { ApiRefusal, type Credentials, RequestFailure } from "@oh-my-opencode/account-core"
 
-import type { AccessPorts } from "../../../packages/omo-senpi/src/components/omo-sdk/access"
+import type { AccountAccessPorts } from "../../../packages/omo-senpi/src/components/omo-sdk/access"
 import type { Recorder } from "./recorder"
 
 // The account ports (credentialStore, session) over one recorder. The session port is the account service's HTTP
@@ -75,7 +75,7 @@ function operation(path: string, init: RequestInit): { op: string; args: Record<
   throw new Error(`fake session: ${method} ${path} is not an account operation this fake knows`)
 }
 
-export function accountPorts(recorder: Recorder, options: { readonly desktopLaunch?: boolean } = {}): AccessPorts {
+export function accountPorts(recorder: Recorder, options: { readonly desktopLaunch?: boolean } = {}): AccountAccessPorts {
   const revoked = new Set<unknown>()
   return {
     desktopLaunch: () => options.desktopLaunch === true,

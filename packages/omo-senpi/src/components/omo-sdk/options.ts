@@ -1,6 +1,6 @@
 import type { CustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
 import type { StorePort } from "@oh-my-opencode/account-core/calls/store"
-import type { AccessPorts } from "./access-types"
+import type { AccountAccessPorts } from "./access"
 import type { AccountApi, SignInProcess } from "./account/types"
 import type { ConfigApi, ConfigFileSystemPort } from "./config/types"
 import type { Endpoint, OmoPrincipal, OmoSdkRoot } from "./contract"
@@ -9,7 +9,7 @@ import type { DeviceListing, DevicesApi } from "./devices/types"
 import type { EnrollPorts } from "./enroll"
 import type { ThreadNamespaceOptions, ThreadPorts } from "./root/threads"
 
-export type OmoSdkPorts = AccessPorts &
+export type OmoSdkPorts = AccountAccessPorts &
   ThreadPorts & {
     readonly deviceServiceStatus?: DeviceServiceStatusPort
     /** The clock of devices.list's device-service client; absent, real timers. */

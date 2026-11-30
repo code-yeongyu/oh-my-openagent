@@ -1,6 +1,5 @@
 import { syncRequestHeaders } from "@oh-my-opencode/memory-core/sync-capabilities"
 import { signInHint } from "../accounts-gate"
-import type { CredentialStore } from "../keystore"
 import type { Session } from "../session"
 import { type CallOutcome, ok, refusedWith } from "./outcome"
 
@@ -18,7 +17,8 @@ export type WhoAmIRead = {
 }
 
 export type WhoAmIDependencies = {
-  readonly store: Pick<CredentialStore, "read">
+  /** Only the stored device is read: any store whose answer names it serves. */
+  readonly store: { readonly read: () => Promise<{ readonly device: { readonly id: string; readonly name: string } } | null> }
   readonly session: Pick<Session, "accessToken" | "request">
 }
 
