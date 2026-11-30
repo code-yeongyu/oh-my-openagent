@@ -1,10 +1,5 @@
 import { syncRequestHeaders } from "@oh-my-opencode/memory-core/sync-capabilities"
-import {
-  isDeviceRevoked,
-  type LiveDevice,
-  listLiveDevices,
-  revokeDevice,
-} from "@oh-my-opencode/account-core"
+import { isDeviceRevoked, type LiveDevice, listLiveDevices, revokeDevice } from "@oh-my-opencode/account-core"
 import { z } from "zod"
 import type { AccountAccess } from "../access"
 import { type OmoResult, refused } from "../result"

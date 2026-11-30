@@ -1,7 +1,7 @@
 import type { AccountAccess } from "../access"
 import { createAccountApi, type SignInProcess } from "../account"
 import { launcherSignInProcess } from "../account/sign-in-process"
-import { type ConfigFileSystemPort, createConfigApi } from "../config"
+import type { ConfigPorts } from "../config"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { deviceServiceStateDir, deviceServiceStateDirIn } from "@oh-my-opencode/device-service-core/state-dir"
 import type { CallOptions, OmoFailure } from "../contract"
@@ -11,10 +11,11 @@ import { createDevicesApi, type DeviceListing } from "../devices"
 import type { EnrollPorts } from "../enroll"
 import type { UnexpectedPort } from "../unexpected-port"
 import { type EnrollRuntime, enrollRuntime } from "./enroll-runtime-file"
-import type { RuntimeFileLoaders } from "./runtime-file"
 import type { MemberOf } from "./members"
 import { accountSignIn } from "./account-sign-in"
+import { configNamespace } from "./config"
 import type { NamespaceServing } from "./members"
+import type { RuntimeFileLoaders } from "./runtime-file"
 import { stoppedBy, waitSignal } from "./wait-signal"
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -50,22 +51,41 @@ function answeredInTime<T>(read: () => Promise<T>): (input?: unknown, options?: 
 // devices.enroll answers the root's shape: the enrolled device, or a refusal whose code is enroll's own, with the step it
 // stopped at and every step's receipt in details. The codes go to the caller's callback in the root's field names. The
 // enroll body is its own runtime file: a file that cannot load answers the loader's refusal before anything is reached.
+/** The agent session this process runs in, from the process environment: whether a 5.1 marker is set, and its id. */
+export type AgentSession = { readonly marked: boolean; readonly id: string | undefined }
+
+const invalid = (problem: string, message: string) =>
+  ({
+    kind: "error",
+    error: {
+      code: "invalid_arguments",
+      message,
+      next_action: OMO_CODE_REGISTRY.invalid_arguments.next_action,
+      details: { problem },
+    },
+  }) as const
+
+// A grant's spend is signed for the agent session that spends it (the LEAD's condition A on agent-skills#309). Under an
+// agent-session marker that is the process's own PI_SESSION_ID: a caller's session must equal it, and a marker with no id
+// spends nothing. With no marker (a person's or a script's root), the caller's session is signed as given, else the
+// process's PI_SESSION_ID if it has one. Either refusal comes before the enroll file loads, so nothing is reached.
 function devicesEnroll(
   load: ReturnType<typeof enrollRuntime>,
   ports: (defaults: Pick<EnrollRuntime, "defaultEnrollPorts">) => EnrollPorts,
+  agent: AgentSession,
 ): MemberOf<"devices.enroll"> {
   return async (input, options = {}) => {
-    const { onUserCode } = input
+    const { onUserCode, grant, provider } = input
     if (input.via !== "invite" && onUserCode === undefined)
-      return {
-        kind: "error",
-        error: {
-          code: "invalid_arguments",
-          message: "onUserCode is required unless via is invite.",
-          next_action: OMO_CODE_REGISTRY.invalid_arguments.next_action,
-          details: { problem: "missing_on_user_code" },
-        },
-      }
+      return invalid("missing_on_user_code", "onUserCode is required unless via is invite.")
+    let session = input.session
+    if (grant !== undefined && agent.marked) {
+      if (agent.id === undefined)
+        return invalid("missing_session", "A grant is spent for this agent session, and the process names none.")
+      if (session !== undefined && session !== agent.id)
+        return invalid("session_not_caller", "session must be the agent session this process runs in.")
+      session = agent.id
+    } else if (grant !== undefined) session ??= agent.id
     const loaded = await load()
     if ("kind" in loaded) return loaded
     const signal = waitSignal(options)
@@ -76,7 +96,13 @@ function devicesEnroll(
     }
     const outcome = await loaded.enrollDevice(
       input.via === "invite"
-        ? { ...common, via: "invite" }
+        ? {
+            ...common,
+            via: "invite",
+            ...(grant === undefined ? {} : { grant }),
+            ...(session === undefined ? {} : { session }),
+            ...(provider === undefined ? {} : { provider }),
+          }
         : {
             ...common,
             ...(input.replace === undefined ? {} : { replace: input.replace }),
@@ -99,34 +125,42 @@ function devicesEnroll(
   }
 }
 
+/**
+ * The root's one device-service state dir rule, the fleet SDK transport picker's (#13597): every member that reaches the
+ * device service (deviceService.status, devices.list, the threads' remote surface) reads the same one. A root given an
+ * environment reaches the service that environment names (its state dir, else its home), never this process's own home;
+ * one given neither env nor home reads this process's home; one with an env and no home has no device service (#15214).
+ */
+export const rootStateDir = (env: Env, envGiven: boolean, home: string | undefined) => (): string | undefined =>
+  !envGiven && home === undefined
+    ? deviceServiceStateDir(process.platform, env, userHomeDir())
+    : deviceServiceStateDirIn(process.platform, env, home)
+
 // The four namespaces the omo SDK shipped (OMO_SDK_ROOT), served by the root as they are: the shipped surface is the
 // root itself, extended, so these members keep their signatures, results and close().
 export function shippedNamespaces(options: {
   readonly access: AccountAccess
   readonly env: Env
-  /** Whether the caller gave the root an environment; one built with neither env nor home reads this process's home. */
-  readonly envGiven: boolean
+  /** The root's device-service state dir (rootStateDir); undefined when the root has no device service. */
+  readonly stateDir: () => string | undefined
   readonly cwd: string
   readonly home?: string
   readonly signInProcess?: SignInProcess
   readonly deviceServiceStatus?: DeviceServiceStatusPort
-  readonly fileSystem?: ConfigFileSystemPort
   readonly remoteTimers?: DeviceListing["timers"]
+  readonly configPorts?: ConfigPorts
+  readonly loadConfigRuntime?: RuntimeFileLoaders["loadConfigRuntime"]
   readonly enrollPorts?: Partial<Omit<EnrollPorts, "origin">>
   readonly loadEnrollRuntime?: RuntimeFileLoaders["loadEnrollRuntime"]
   readonly onUnexpected?: UnexpectedPort
+  /** The agent session this process runs in, read from the process environment, never from a caller. */
+  readonly agentSession?: AgentSession
 }): NamespaceServing {
   const account = createAccountApi(options.access, {
     process: options.signInProcess ?? launcherSignInProcess(options.env["OMO_BIN"]),
     env: options.env,
   })
-  // The state dir rule the fleet SDK's transport picker uses (#13597): status and devices.list read the same service. A
-  // root given an environment reaches the service that environment names (its state dir, else its home), never this
-  // process's own home; one with neither has no device service and refuses with no_home (#15214).
-  const stateDir = () =>
-    !options.envGiven && options.home === undefined
-      ? deviceServiceStateDir(process.platform, options.env, userHomeDir())
-      : deviceServiceStateDirIn(process.platform, options.env, options.home)
+  const { stateDir } = options
   const devices = createDevicesApi(options.access, {
     stateDir,
     ...(options.remoteTimers === undefined ? {} : { timers: options.remoteTimers }),
@@ -149,11 +183,14 @@ export function shippedNamespaces(options: {
         }),
         ...options.enrollPorts,
       }),
+    options.agentSession ?? { marked: false, id: undefined },
   )
-  const config = createConfigApi({
+  const config = configNamespace({
     cwd: options.cwd,
     env: options.env,
-    ...(options.fileSystem === undefined ? {} : { fileSystem: options.fileSystem }),
+    ...(options.configPorts === undefined ? {} : { ports: options.configPorts }),
+    ...(options.onUnexpected === undefined ? {} : { onUnexpected: options.onUnexpected }),
+    ...(options.loadConfigRuntime === undefined ? {} : { loadConfigRuntime: options.loadConfigRuntime }),
   })
   return {
     members: {
@@ -176,6 +213,9 @@ export function shippedNamespaces(options: {
       },
       "deviceService.status": serviceStatus(deviceService),
       "config.status": config.status,
+      "config.explain": config.explain,
+      "config.check": config.check,
+      "config.modelSwaps": config.modelSwaps,
     },
     legacy: ["account.signIn"],
     close: options.access.close,

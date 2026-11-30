@@ -9,7 +9,7 @@ import type {
 import type { WhoAmI } from "../../account"
 import type { DeviceServiceStatus } from "../../device-service"
 import type { ListedDevice, LiveDevice } from "../../devices"
-import type { StepReceipt } from "../../enroll"
+import type { GrantSpent, StepReceipt } from "../../enroll"
 
 // What the account, devices, device service and sync calls answer as their `value`: the shipped omo SDK's and the remote
 // module's own types where one exists, otherwise the record the matching `omo` verb prints today with `--json`.
@@ -41,9 +41,17 @@ export type AccountStore = { readonly store: "omo" | "login"; readonly state?: s
 
 export type Revoked = { readonly revoked: true; readonly device: { readonly id: string; readonly name: string } }
 
-/** `devices.enroll`: the new device as the account lists it, whether it was already enrolled, and each step's receipt. */
+/**
+ * `devices.enroll`: the new device as the account lists it, whether it was already enrolled, and each step's receipt.
+ * `device.grant` is the enrollment grant it was enrolled under and the session that spent it.
+ */
 export type Enrolled = {
-  readonly device: { readonly id: string; readonly name: string; readonly platform?: string }
+  readonly device: {
+    readonly id: string
+    readonly name: string
+    readonly platform?: string
+    readonly grant?: GrantSpent
+  }
   readonly already: boolean
   readonly api: string
   readonly steps: readonly StepReceipt[]

@@ -174,15 +174,17 @@ export async function planCreate(
       ),
     }
   if (remote === undefined) {
+    // No remote surface is no device service to reach the account through: never a sign-in, which nothing here read.
     if (value.device !== undefined || (value.alias !== undefined && value.thread !== undefined))
       return {
         kind: "done",
         result: {
           kind: "error",
           error: threadToolFailure(
-            "host_unavailable",
-            "Aliases and other devices need this device signed in to the account's device service.",
-            "Sign in, or create the thread on this device without an alias.",
+            "device_service_unavailable",
+            "Other devices and account aliases are reached through a device service, and this caller has none.",
+            "Create the thread on this device without an alias, or call from where this device's device service runs.",
+            { reason: "no_device_service" },
           ),
         },
       }

@@ -3,24 +3,79 @@
   "rows": [
     {
       "id": "config.check",
-      "kind": "reserved",
+      "kind": "capability",
       "sdk": "config.check",
-      "today": "no",
+      "today": "yes",
       "slices": [
-        "reserved"
+        "shipped"
       ],
       "input": {
-        "properties": {},
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "value"
+              ],
+              "properties": {
+                "path": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 1
+                    }
+                  ]
+                },
+                "value": {},
+                "scope": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "user"
+                    },
+                    {
+                      "type": "string",
+                      "const": "project"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "session": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
         "required": []
       },
       "cli": [],
       "tool": [],
       "planned": {},
-      "omitted": {},
+      "omitted": {
+        "tool": "CLI and tool planned only if #14366 asks for a verb or a tool",
+        "cli": "CLI omitted: SDK reads only; no verb prints them today"
+      },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "config.check/reads-config-files",
+          "config.check/reads-named-session"
+        ],
+        "refusal": [
+          "config.check/refuses-unlisted-edit",
+          "config.check/host-read-refuses-connector"
+        ]
       },
       "modules": []
     },
@@ -49,24 +104,40 @@
     },
     {
       "id": "config.explain",
-      "kind": "reserved",
+      "kind": "capability",
       "sdk": "config.explain",
-      "today": "no",
+      "today": "yes",
       "slices": [
-        "reserved"
+        "shipped"
       ],
       "input": {
-        "properties": {},
-        "required": []
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "path"
+        ]
       },
       "cli": [],
       "tool": [],
       "planned": {},
-      "omitted": {},
+      "omitted": {
+        "tool": "CLI and tool planned only if #14366 asks for a verb or a tool",
+        "cli": "CLI omitted: SDK reads only; no verb prints them today"
+      },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "config.explain/reads-config-files",
+          "config.explain/reads-engine-settings"
+        ],
+        "refusal": [
+          "config.explain/refuses-unlisted-path",
+          "config.explain/host-read-refuses-connector"
+        ]
       },
       "modules": []
     },
@@ -166,24 +237,37 @@
     },
     {
       "id": "config.modelSwaps",
-      "kind": "reserved",
+      "kind": "capability",
       "sdk": "config.modelSwaps",
-      "today": "no",
+      "today": "yes",
       "slices": [
-        "reserved"
+        "shipped"
       ],
       "input": {
-        "properties": {},
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
         "required": []
       },
       "cli": [],
       "tool": [],
       "planned": {},
-      "omitted": {},
+      "omitted": {
+        "tool": "CLI and tool planned only if #14366 asks for a verb or a tool",
+        "cli": "CLI omitted: SDK reads only; no verb prints them today"
+      },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "config.modelSwaps/reads-named-session"
+        ],
+        "refusal": [
+          "config.modelSwaps/no-current-session",
+          "config.modelSwaps/host-read-refuses-connector"
+        ]
       },
       "modules": []
     },
@@ -287,12 +371,26 @@
       "ids": [
         "config.explain",
         "config.check",
-        "config.edit",
-        "config.revert",
         "config.modelSwaps"
       ],
       "cells": [
-        "`config.explain`, `.check`, `.edit`, `.revert`, `.modelSwaps`: **reserved names, not a parity row**. No CLI verb and no tool has them today, so nothing here is a gap and the zero-gap gate does not count them. The registry lists them as `reserved`; when #14366 adds a surface for any of them, rule 5 applies to that pull request",
+        "`config.explain({ path })`, `config.check({ edits?, session? })`, `config.modelSwaps({ session? })`: allowlisted routing and typed engine settings only, by scope, never a file path; refusals `path_not_allowed` and `session_not_found`",
+        "none",
+        "none",
+        "yes",
+        "CLI and tool planned only if #14366 asks for a verb or a tool",
+        "shipped"
+      ]
+    },
+    {
+      "table": "6.7",
+      "position": 3,
+      "ids": [
+        "config.edit",
+        "config.revert"
+      ],
+      "cells": [
+        "`config.edit`, `.revert`: **reserved names, not a parity row**. No CLI verb and no tool has them today, so nothing here is a gap and the zero-gap gate does not count them. The registry lists them as `reserved`; when #14366 adds a surface for any of them, rule 5 applies to that pull request",
         "none",
         "none",
         "no",

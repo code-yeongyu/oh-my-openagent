@@ -856,6 +856,7 @@ describe("checkExtensionCurrent", () => {
       "#omo-wake-runtime": "./extensions/omo-wake.js",
       "#omo-sdk-enroll-runtime": "./runtime/omo-sdk/enroll.js",
       "#omo-sdk-threads-runtime": "./runtime/omo-sdk/threads.js",
+      "#omo-sdk-config-runtime": "./runtime/omo-sdk/config.js",
       "#omo-telemetry-recovery-runtime": "./extensions/omo-telemetry-recovery.js",
       "#telemetry-immediate-send": "./extensions/omo-telemetry-recovery.js",
       "#omo-agent-toolkit-sdk": "./runtime/agent-toolkit-sdk/sdk.js",
