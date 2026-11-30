@@ -149,6 +149,7 @@ function ownership(recorder: Recorder, memoryRoot: string): OwnershipPort {
 const ADMITTED = { admitted: true } as unknown as Admitted
 
 export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
+  let issued = false
   return {
     context: async () => {
       const { result } = recorder.record("credentialStore", "read")
@@ -198,10 +199,14 @@ export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
     // session/sync.approve, whose result states a ceremony that ends before the code (expired, refused); otherwise the
     // code is shown and the approval is appended, as session/sync.confirmApproval, only when the person accepts. The
     // clock reads the session given's `now` against the request's 2099 expiry.
+    // The session given's `now` is the clock once a token exists (an approval answered after its expiry); before that the
+    // request is still open. A scenario ends with its call, so no expiry timer fires inside one.
     approving: {
-      clock: { now: () => Number(recorder.given("session")["now"] ?? 0) },
-      // A scenario ends with its call; no expiry fires inside one.
-      schedule: () => () => undefined,
+      clock: { now: () => (issued ? Number(recorder.given("session")["now"] ?? 0) : 0) },
+      schedule: () => {
+        issued = true
+        return () => undefined
+      },
       run: async (_context, pendingId, confirmCode) => {
         const { result } = recorder.record("session", "sync.approve", { id: pendingId })
         if (result !== undefined && result !== null) return result as ApproveOutcome

@@ -174,7 +174,9 @@ export function createApprovalBook(approving: Approving) {
       signal?: AbortSignal,
     ): Promise<{ readonly kind: "ok"; readonly value: ApprovalReady } | OmoFailure> => {
       // A call cancelled before its ceremony starts answers nothing on the service and reserves nothing.
-      if (signal?.aborted === true) return cancelledBeforeStart()
+      // The signal is re-read after each await (cancelled), so a cancel that lands mid-ceremony is seen.
+      const cancelled = (): boolean => signal?.aborted === true
+      if (cancelled()) return cancelledBeforeStart()
       if (reserved.has(device)) return approvalInProgress(device)
       reserved.add(device)
       const decision = Promise.withResolvers<boolean>()
@@ -185,7 +187,7 @@ export function createApprovalBook(approving: Approving) {
         device,
         async (code) => {
           shown.resolve(code)
-          if (signal?.aborted === true) return false
+          if (cancelled()) return false
           return decision.promise
         },
         signal,
@@ -200,7 +202,7 @@ export function createApprovalBook(approving: Approving) {
       ])
       if ("error" in first) throw first.error
       if ("ended" in first) return endedEarly(first.ended)
-      if (signal?.aborted === true) {
+      if (cancelled()) {
         decision.resolve(false)
         return endedEarly({ kind: "declined" })
       }
