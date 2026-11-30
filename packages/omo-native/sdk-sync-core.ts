@@ -26,7 +26,9 @@ import { realTerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-
 import { deviceEnable, type EnablePort, type EnableRun, systemClock } from "./sdk-sync-enable"
 import { deviceRecovery, type RecoveryPort, type RecoveryResult } from "./sdk-sync-recover"
 import { runItInAnAdmittedTerminal } from "./admitted-terminals"
-import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
+import type { EngineSyncRead } from "../omo-senpi/src/components/omo-sdk/sync-types"
+import { canonicalAgentDir } from "./bin/lib/agent-dir.js"
+import { loadPluginAccountRuntime } from "./sdk-config-runtime"
 
 // The sync namespace of the omo SDK root (first-party design 6.6, slice A2b): one body per call, which `omo sync`
 // renders. Every failure message is this core's, the sign-in's or the account service's own product text; a lower
@@ -724,7 +726,8 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
 export const deviceSyncCore = (root: CoreContext): SyncCore =>
   createSyncCore({
     context: () => signedInSyncContext({ env: { ...root.env }, cwd: root.cwd }),
-    engineStatus: () => readEngineSyncStatus(root.env),
+    engineStatus: async () =>
+      (await loadPluginAccountRuntime()).readEngineSyncStatus(root.env, canonicalAgentDir({ ...root.env })),
     ownership: deviceOwnership(resolveMemoryRoot({ ...root.env }, root.cwd)),
     cwd: root.cwd,
     retiring: deviceRetiring(root.env, root.cwd),

@@ -12,7 +12,8 @@ import { ApiRefusal } from "../../account-core/src/protocol"
 import { temporaryHome } from "../../account-core/src/test-support"
 import { configureSyncCommands } from "../sync-cli"
 import type { SyncContext } from "../sync-context"
-import { type EngineSyncRead, readEngineSyncStatus } from "../sync-engine-status"
+import { readEngineSyncStatus } from "../../omo-senpi/src/components/omo-sdk/account/engine-sync-read"
+import type { EngineSyncRead } from "../../omo-senpi/src/components/omo-sdk/sync-types"
 
 const initialExitCode = process.exitCode
 afterEach(() => {
@@ -222,9 +223,9 @@ describe("omo sync status", () => {
       const home = await temporaryHome()
       const socket = `${home}/rpc.sock`
       const env = { OMO_CODING_AGENT_DIR: home, OMO_RPC_SOCKET: socket }
-      const absent = await readEngineSyncStatus(env)
+      const absent = await readEngineSyncStatus(env, home)
       await Bun.write(socket, "")
-      const stale = await readEngineSyncStatus(env)
+      const stale = await readEngineSyncStatus(env, home)
       await Bun.file(socket).delete()
       const requests: Record<string, unknown>[] = []
       let answer: Record<string, unknown> = {}
@@ -247,11 +248,11 @@ describe("omo sync status", () => {
       try {
         // when the engine answers, then refuses as an older engine, then has no session loaded
         answer = { success: true, data: { sync: { state: "synced", lastSyncedAtISO: "2026-11-20T00:30:00.000Z" } } }
-        const read = await readEngineSyncStatus(env)
+        const read = await readEngineSyncStatus(env, home)
         answer = { success: false, error: "Unknown command: read_extension_state", errorCode: "unknown_command" }
-        const older = await readEngineSyncStatus(env)
+        const older = await readEngineSyncStatus(env, home)
         answer = { success: false, error: "extension_runtime_unavailable" }
-        const idle = await readEngineSyncStatus(env)
+        const idle = await readEngineSyncStatus(env, home)
         // then each answer maps to its details, and every request was an observing read of the sync state only
         expect(absent).toEqual({ kind: "no_engine" })
         expect(stale).toEqual({ kind: "no_engine" })
@@ -275,7 +276,7 @@ describe("omo sync status", () => {
         // and a socket this user may not open is "could not be checked", never "no engine"
         if (process.getuid?.() !== 0) {
           await chmod(socket, 0o000)
-          expect((await readEngineSyncStatus(env)).kind).toBe("unreadable")
+          expect((await readEngineSyncStatus(env, home)).kind).toBe("unreadable")
         }
       } finally {
         server.close()

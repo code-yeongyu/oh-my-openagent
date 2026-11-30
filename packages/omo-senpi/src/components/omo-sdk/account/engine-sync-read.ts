@@ -1,35 +1,26 @@
 import { lstat } from "node:fs/promises"
 
-import { probeSocket } from "../senpi-task/src/runners/rpc-host/busy-host"
-import { resolveTaskHostSocket } from "../senpi-task/src/runners/rpc-host/daemon-contract"
-import { askHost } from "../senpi-task/src/runners/rpc-host/host-request"
-import { RpcIdentityError } from "../senpi-task/src/runners/rpc-host/socket-client"
-import { canonicalAgentDir } from "./bin/lib/agent-dir.js"
-import type { EngineSyncDetails } from "../omo-senpi/src/components/omo-sdk/sync-types"
-import { engineSyncDetails, SYNC_STATE_READ } from "./sync-engine-details"
+import { probeSocket } from "../../../../../senpi-task/src/runners/rpc-host/busy-host"
+import { resolveTaskHostSocket } from "../../../../../senpi-task/src/runners/rpc-host/daemon-contract"
+import { askHost } from "../../../../../senpi-task/src/runners/rpc-host/host-request"
+import { RpcIdentityError } from "../../../../../senpi-task/src/runners/rpc-host/socket-client"
+import type { EngineSyncRead } from "../sync-types"
+import { engineSyncDetails, SYNC_STATE_READ } from "./engine-sync-details"
 
 // `omo sync status` (#14435) reads this machine's engine through senpi's `read_extension_state` (senpi#7107, #14456):
 // an authenticated observing read that attaches to no session, resumes or parks nothing, and is not host activity, so
 // it never resets an idle engine's idle-exit clock. Only when that read gets no answer does a bare connect (which does
-// count as activity) tell a stopped engine from one that did not answer.
-
-export type { EngineSync, EngineSyncDetails } from "../omo-senpi/src/components/omo-sdk/sync-types"
-
-export type EngineSyncRead =
-  /** No engine host listens on this machine's operator socket. */
-  | { readonly kind: "no_engine" }
-  /** An engine host listens; `details` is its memory sync state, or why it could not give it. */
-  | { readonly kind: "running"; readonly details: EngineSyncDetails }
-  /** The engine could not be checked or read; `reason` names why. */
-  | { readonly kind: "unreadable"; readonly reason: string }
+// count as activity) tell a stopped engine from one that did not answer. The SDK reaches it through the account
+// runtime file, so its authenticated socket client is not inlined into omo-ai/sdk; `agentDir` is the caller's canonical
+// agent directory.
 
 const READ_TIMEOUT_MS = 5_000
 
 export async function readEngineSyncStatus(
-  env: Readonly<Record<string, string | undefined>> = process.env,
+  env: Readonly<Record<string, string | undefined>>,
+  agentDir: string,
 ): Promise<EngineSyncRead> {
   if (process.platform === "win32") return { kind: "unreadable", reason: "the operator endpoint is not a socket here" }
-  const agentDir = canonicalAgentDir(env)
   const socket = resolveTaskHostSocket(env, agentDir)
   try {
     if (!(await lstat(socket)).isSocket()) return { kind: "no_engine" }

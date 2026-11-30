@@ -38,7 +38,12 @@ export type RuntimeFileExports = {
   >
   readonly account: Pick<
     typeof AccountRuntimeEntry,
-    "RUNTIME_STAMP" | "accountMembers" | "accountWhoami" | "openCustodyLog" | "replaceFromSessionExpectation"
+    | "RUNTIME_STAMP"
+    | "accountMembers"
+    | "accountWhoami"
+    | "openCustodyLog"
+    | "readEngineSyncStatus"
+    | "replaceFromSessionExpectation"
   >
   readonly custody: Pick<typeof CustodyRuntimeEntry, "RUNTIME_STAMP" | "custodyHandOver">
   /** The sign-in file (account/sign-in-runtime-entry.ts), typed by its contract so the root never types the launcher. */

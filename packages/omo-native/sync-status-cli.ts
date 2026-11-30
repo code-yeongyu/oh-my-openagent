@@ -1,5 +1,5 @@
 import type { SyncStatusReport } from "./sdk-sync-core"
-import type { EngineSync, EngineSyncDetails, EngineSyncRead } from "./sync-engine-status"
+import type { EngineSync, EngineSyncDetails, EngineSyncRead } from "../omo-senpi/src/components/omo-sdk/sync-types"
 
 // `omo sync status` (#14435) renders sync.status's report (sdk-sync-core.ts) as lines; --json prints the report itself.
 

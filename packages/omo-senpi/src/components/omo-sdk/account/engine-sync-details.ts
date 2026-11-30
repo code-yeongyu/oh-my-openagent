@@ -1,10 +1,10 @@
 import { z } from "zod"
 
-import type { EngineSync, EngineSyncDetails } from "../omo-senpi/src/components/omo-sdk/sync-types"
+import type { EngineSync, EngineSyncDetails } from "../sync-types"
 
 // The engine's answer to the `omo.memory.sync.state` observing read (#14456), parsed once at this boundary. Only the
-// fields `omo sync status` shows are kept, typed by the SDK's EngineSync; the engine answers the allow-list in omo-senpi
-// memory/sync-state-read.ts.
+// fields `omo sync status` shows are kept, typed by the SDK's EngineSync; the engine answers the allow-list in
+// components/memory/sync-state-read.ts.
 
 const engineSync: z.ZodType<EngineSync> = z.object({
   state: z.enum(["never_synced", "synced", "paused", "failing", "unavailable"]),

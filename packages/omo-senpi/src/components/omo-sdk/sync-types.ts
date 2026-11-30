@@ -23,11 +23,14 @@ export type SyncStatusReport = {
   readonly pending: Section<{
     readonly list: readonly { readonly id: string; readonly expiresAt: string; readonly answered: boolean }[]
   }>
-  readonly engine:
-    | { readonly kind: "no_engine" }
-    | { readonly kind: "running"; readonly details: EngineSyncDetails }
-    | { readonly kind: "unreadable"; readonly reason: string }
+  readonly engine: EngineSyncRead
 }
+
+/** This machine's engine: none listening, running with its sync details (or why none), or not checkable. */
+export type EngineSyncRead =
+  | { readonly kind: "no_engine" }
+  | { readonly kind: "running"; readonly details: EngineSyncDetails }
+  | { readonly kind: "unreadable"; readonly reason: string }
 
 /** The engine's memory sync state, read without attaching to any session (#14456); memory keys, never paths. */
 export type EngineSync = {
