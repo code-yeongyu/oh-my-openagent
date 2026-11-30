@@ -13,6 +13,7 @@ import {
 import { resolveThreadSocket } from "./live-surface-paths"
 import { holderVersion } from "./tools/thread-state"
 import { engineEvidence } from "./tools/row-liveness"
+import { resumeLocalSocket } from "./control/resume"
 import { isIdentityRefusal } from "./tools/session-error"
 import type { SenpiExtensionAPI } from "../../extension/types"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
@@ -889,6 +890,12 @@ export function createLiveThreadSurface(
     getMessages: async (sessionId) =>
       (await send<{ messages: ThreadTranscriptEntry[] }>("get_messages", { sessionId })).messages,
     getState: (sessionId, durableId) => send("get_state", { sessionId }, durableId),
+    resumeGuarded: async (routing, durable, stop) => {
+      const path = socket ?? legacy
+      const { tui, dial, secret } = await dialFor(path, "resume_session")
+      if (tui) throw new Error("unsupported:resume_session")
+      return resumeLocalSocket(path, routing, durable, dial, secret, keyRoot, stop)
+    },
     watchSession: (sessionId, handlers) => watchOn(socket ?? legacy, sessionId, handlers),
     prompt: (sessionId, message, options, durableId) => send("prompt", { sessionId, message, ...options }, durableId),
     interrupt: preparesMutation((sessionId, request, durableId) =>
@@ -1118,6 +1125,7 @@ export { createRemoteMonitorSource, resolveMonitorTarget } from "./remote/monito
 export { outcomeFailure } from "./remote/outcome"
 export { createRelayTransport } from "./remote/relay-transport"
 export { createRelayControl } from "./control/relay-control"
+export { resumeAddress } from "./control/resume"
 export { reopenParkedRow } from "./remote/reopen-parked"
 export { closeLocated } from "./control/close-located"
 export { resolve, resolveAddress } from "./address"

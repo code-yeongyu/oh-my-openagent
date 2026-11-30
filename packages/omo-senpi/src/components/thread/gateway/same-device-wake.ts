@@ -1,5 +1,6 @@
 import { heldSinceLastProbe } from "../wake/held-session"
 import { resolveWakeTarget } from "../wake/session-target"
+import { waitWithNext } from "./result"
 import type { GatewayStore } from "./store"
 import type { GatewayDeliveryResult } from "./types"
 
@@ -37,7 +38,10 @@ export function createSameDeviceWake(options: SameDeviceWakeOptions): SameDevice
       if (
         heldSinceLastProbe(await options.store.sessionWait.read({ durable_id: result.thread_id }), target.session_path)
       )
-        return { ...result, delivery: { kind: "queued", queue_position, waiting_on: { kind: "hold" } } }
+        return {
+          ...result,
+          delivery: { kind: "queued", queue_position, waiting_on: waitWithNext({ kind: "hold" }, result.thread_id) },
+        }
       await options.store.woken.request({ durable_id: result.thread_id, session_file: target.session_path })
       if (options.carrier === undefined)
         return { ...result, delivery: { kind: "queued_offline", queue_position, reason: "wake_unavailable" } }
