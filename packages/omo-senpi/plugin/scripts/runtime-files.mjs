@@ -184,7 +184,9 @@ export const SDK_RUNTIME_FILES = [
     // 335,753 with the review fixes on 7ec85ea539 (-10,917 B): the file no longer carries a default loader that imported
     // itself, so its modules are no longer wrapped for lazy init; account.show gains background-setup.ts (+1,570).
     // 342,665 at train 20: A1b 335,753 + A1c +328 + (C) +54 + A1d +4,237 + #15449 +1,363 (code registry) + #15702 +182 + #15709 +748 (LEAD-approved per-step build)
-    ceiling: 342_665,
+    // 354,817 with #14456 (dev 5609fd67f6, bun 1.4.4): +12,152 B, the engine sync read and senpi-task's authenticated
+    // socket client it uses, moved here out of omo-ai/sdk (LEAD-approved)
+    ceiling: 354_817,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },
