@@ -78,7 +78,7 @@ const ACCOUNT_RULES: Readonly<Record<string, readonly ExitRule[]>> = {
 }
 
 /** The account surfaces over a code list: each exits 1 for every listed code its rules do not decide. */
-export const accountSurfaceExits = (
+const accountSurfaceExits = (
   codes: readonly string[] = Object.keys(OMO_CODE_REGISTRY),
 ): Readonly<Record<string, SurfaceExits>> =>
   Object.fromEntries(
