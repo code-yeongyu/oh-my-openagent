@@ -79,16 +79,22 @@ export async function readWorking(root: string, path: string): Promise<string | 
     throw error
   }
   try {
-    if (!(await handle.stat()).isFile()) throw new NonRegularLeafError(`not a regular file: ${path}`)
+    const info = await handle.stat()
+    if (!info.isFile()) throw new NonRegularLeafError(`not a regular file: ${path}`)
     // Positional reads, each retried on EINTR: a handle's readFile moves the file position, so the
     // EINTR-resilient handle cannot replay it, while a read at an explicit offset is idempotent.
+    // The first read asks for one byte past the size fstat reported, so a file that did not change is
+    // read in ONE call: a short read of a regular file is its end. Only a file that grew since the
+    // fstat fills the buffer and is read on. Every extra call is a thread-pool round trip, which a
+    // capture pays per key; on Windows that cost made a capture of many keys 13x slower (#15784).
     const chunks: Buffer[] = []
-    for (let position = 0; ;) {
-      const buffer = Buffer.alloc(READ_CHUNK_BYTES)
-      const { bytesRead } = await retryOnEintr(() => handle.read(buffer, 0, buffer.length, position))
-      if (bytesRead === 0) break
+    let position = 0
+    for (let want = info.size + 1; ; want = READ_CHUNK_BYTES) {
+      const buffer = Buffer.allocUnsafe(want)
+      const { bytesRead } = await retryOnEintr(() => handle.read(buffer, 0, want, position))
       chunks.push(buffer.subarray(0, bytesRead))
       position += bytesRead
+      if (bytesRead < want) break
     }
     return Buffer.concat(chunks).toString("utf8")
   } finally {
