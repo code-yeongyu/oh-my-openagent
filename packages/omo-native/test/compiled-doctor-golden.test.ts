@@ -35,9 +35,6 @@ function quiet(install: Install): Record<string, unknown> {
   return {
     env: { PATH: install.emptyBin, HOME: install.home, OMO_MEMORY_HOME: install.memory },
     homeDir: install.home,
-    // The report is pinned for one platform, not for the OS the suite runs on: the daemon section differs on win32
-    // (#15784), and that branch has its own pins (daemon.test.ts, diagnostics-root-report.test.ts).
-    platform: "linux",
     computerUseLines: async () => [],
     coverageLines: async () => [],
     keychainHelperLines: () => [],
@@ -53,6 +50,13 @@ function compiled(install: Install, execDir: string, args: string[], options: Re
   )
 }
 
+// The daemon section of the OS the suite runs on (#15784): Windows has no unix socket to share, so it is one notice and
+// no engine is started; elsewhere the engine's host CLI is asked and answers as an engine too old to enumerate.
+const DAEMON =
+  process.platform === "win32"
+    ? ["INFO Daemon: unavailable on win32 (no unix socket to share)"]
+    : ["INFO Daemon: not running", "INFO Hosts: engine too old to enumerate"]
+
 const HEALTHY = {
   stdout: [
     "PASS plugin manifest: plugin/package.json",
@@ -60,8 +64,7 @@ const HEALTHY = {
     "PASS lsp-daemon runtime: plugin/runtime/lsp-daemon/dist/cli.js",
     "INFO omo 9.2.1 (engine: senpi 2026.8.28; scheme nodef)",
     "INFO Update: omo update",
-    "INFO Daemon: not running",
-    "INFO Hosts: engine too old to enumerate",
+    ...DAEMON,
     "INFO config dir: <ROOT>/home/.omo/agent",
   ].join("\n"),
   stderr: "",
@@ -110,8 +113,7 @@ describe("compiled omo doctor golden", () => {
         "INFO omo 9.2.1 (engine: senpi 2026.8.28; scheme nodef)",
         "INFO Update: omo update",
         "WARN keychain helper: fixture",
-        "INFO Daemon: not running",
-        "INFO Hosts: engine too old to enumerate",
+        ...DAEMON,
         "INFO config dir: <ROOT>/home/.omo/agent",
         "WARN stale engine pid 21 (age 04:00, tty pts/1) has no launcher; it was orphaned by a signaled launcher",
         "INFO reap them explicitly by pid: omo doctor --reap 21",
