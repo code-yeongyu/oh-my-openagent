@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, mkdirSync, realpathSync } from "@oh-my-opencode/memory-core/fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { dirname, join } from "node:path"
 
 import { attestUsernsRoots, inheritedTrustPaths, USERNS_ROOTS_ENV } from "../../../../omo-native/trust-userns"
@@ -163,7 +163,7 @@ export function buildPathSandboxTransform<T extends SandboxableSpawnArgs>(
         ...spawnArgs.env,
         TMPDIR: "/tmp",
         [USERNS_ROOTS_ENV]: attestUsernsRoots([
-          join(spawnArgs.env.HOME ?? homedir(), ".omo", "engine-trust"),
+          join(spawnArgs.env.HOME ?? userHomeDir(), ".omo", "engine-trust"),
           ...inheritedTrustPaths(spawnArgs.env.SENPI_ENGINE_TRUST),
         ]),
       },

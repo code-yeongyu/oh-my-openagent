@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto"
 
-import { resolveAddress } from "../address"
+import { resolve } from "../address"
 import type { ThreadSendResult } from "../contracts"
+import { inSendResultOrder } from "../contracts/send-result-order"
 import type { GatewayDeliveryMode, GatewayDeliverySuccess } from "../gateway/types"
 import { sendThread, viewForSend } from "../sdk-send"
 import { hostView } from "../tools/internals"
 import { sentThreadLink } from "../tools/send-link"
 import type { ThreadCoreContext } from "./context"
-import { type Failure } from "./failures"
+import { type Failure, fail } from "./failures"
 import { unknownKeys } from "../contracts"
 
 export type CoreSendRequest = {
@@ -58,7 +59,7 @@ export function createSend(context: ThreadCoreContext) {
       const routed = await sendThread(
         controls,
         pipeline,
-        resolveAddress,
+        resolve,
         current,
         {
           thread: request.thread,
@@ -73,14 +74,19 @@ export function createSend(context: ThreadCoreContext) {
         { kind: "operator", uid: options.uid, user: options.user },
         { ...rest, text: message, ...(delivery === undefined ? {} : { mode: delivery }) },
       )
-      if (routed.kind === "error") return routed
+      // The resolver's refusal is mapped to the core's failure (code, message, next_action, details), as the SDK answered it
+      // before the shared send operation: the refusal object itself carries a kind of its own.
+      if (routed.kind === "error") {
+        const { code, message, next_action, details } = routed.error
+        return fail(code, message, next_action, details)
+      }
       const sent = routed.sent
       if (sent.kind !== "ok") return sent
       const { thread_id, ...facts } = sent
-      return {
+      return inSendResultOrder({
         ...facts,
         thread: thread_id,
         link: sentThreadLink(thread_id, current, routed.target),
-      } as Extract<CoreSendResult, { readonly kind: "ok" }>
+      }) as Extract<CoreSendResult, { readonly kind: "ok" }>
     })
 }

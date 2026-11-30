@@ -1,9 +1,9 @@
-import { ADDRESS_TEXTS } from "./address-refusal-texts"
-import { CONTROL_TEXTS } from "./control-refusal-texts"
+import { ADDRESS_TEXTS } from "./address/refusal-texts"
+import { CONTROL_TEXTS } from "./control/refusal-texts"
 import type { ThreadErrorCode } from "./errors"
 import { threadToolFailure, type ThreadToolFailure } from "./errors"
 import { READ_TEXTS } from "./read-refusal-texts"
-import { RELAY_TEXTS } from "./relay-refusal-texts"
+import { RELAY_TEXTS } from "./remote/refusal-texts"
 
 // The one producer of a keyed refusal's sentence (#14951, design lane ruling): each refusal is TEMPLATE DATA with named
 // slots, so the same table renders the first answer, a receipt records the template id and slots the producer attached
@@ -23,10 +23,13 @@ export type GuidanceText = {
   readonly guidance: string
 }
 
-export const REFUSAL_TEXTS = { ...CONTROL_TEXTS, ...ADDRESS_TEXTS, ...RELAY_TEXTS, ...READ_TEXTS } as const
+// A pure call, not a spread literal: the bundler may drop it (and the tables) from a bundle whose code never renders a
+// refusal, as the SDK root (slice P1c, #15031), which reaches this module only through import statements.
+export const REFUSAL_TEXTS = /* @__PURE__ */ Object.assign({}, CONTROL_TEXTS, ADDRESS_TEXTS, RELAY_TEXTS, READ_TEXTS)
 type Texts = typeof REFUSAL_TEXTS
-export type RefusalId = { [K in keyof Texts]: Texts[K] extends RefusalText ? K : never }[keyof Texts]
-export type GuidanceId = { [K in keyof Texts]: Texts[K] extends GuidanceText ? K : never }[keyof Texts]
+type TextKey = Extract<keyof Texts, string>
+export type RefusalId = { [K in TextKey]: Texts[K] extends RefusalText ? K : never }[TextKey]
+export type GuidanceId = { [K in TextKey]: Texts[K] extends GuidanceText ? K : never }[TextKey]
 
 /** What a repeat answers for a refusal no template produced (an engine's own message): fixed text for its code. */
 const FIXED_TEXT: Readonly<Partial<Record<ThreadErrorCode, Omit<RefusalText, "code">>>> = {}

@@ -1,6 +1,9 @@
-import { isAbsolute } from "node:path"
+import { lstatSync, realpathSync } from "node:fs"
+import { rm } from "node:fs/promises"
+import { basename, dirname, isAbsolute } from "node:path"
 
-import { toThreadAddressEntries } from "../address-book"
+import { THREAD_METADATA_MAX_BYTES } from "../gateway/constants"
+import { findDiskSessions, toThreadAddressEntries } from "../address-book"
 import { checkNameConflict } from "../addressing"
 import type {
   ThreadCreateInput,
@@ -19,8 +22,10 @@ import { createdDeviceRow } from "../remote/address-book"
 import type { LocalExisting } from "../remote/cross-device"
 import { claimCreatedAlias, planCreate, withAlias } from "../remote/lazy-ops"
 import { threadLink } from "../thread-link"
-import { recordThreadCreator } from "../tools/extension-tools"
-import { resolveAddress } from "../address/lazy"
+import { recordThreadCreator, resolveCallerDurableId } from "../tools/extension-tools"
+import { thisDeviceId } from "../remote/this-device"
+import { principalOf } from "../address/principal"
+import { resolve } from "../address/lazy"
 import {
   addressBook,
   failure,
@@ -37,10 +42,13 @@ import { openedResult } from "../tools/thread-row"
 import { createLaunch } from "./create-launch"
 import { createLocalSessionHost, workspaceNote } from "./local-session-host"
 import { locateControl } from "./locate"
+import { closeThread } from "./operations"
+import { unacted } from "./unacted"
 import type { PromptStart } from "./prompt-start"
 import { controlRefusalOf } from "./port"
-import { createdThreadId, type HostedThread, type SessionOpenOutcome } from "./session-host"
 import type { ThreadWorktree } from "../worktree/thread-worktree"
+import { createdThreadId, type HostedThread, type SessionHost, type SessionOpenOutcome } from "./session-host"
+import { recordReopen } from "../retired"
 
 /** The longest untyped rename error kept as `local_name_unavailable_reason`, in code points; longer ones end in an ellipsis. */
 const RENAME_REASON_MAX_CHARS = 300
@@ -100,6 +108,8 @@ export async function createThread(
       "Pass the new thread's first message as prompt, or drop prompt and pass name to open an empty named thread.",
       { field: "prompt" },
     )
+  const metadataRefused = metadataRefusal(value)
+  if (metadataRefused !== undefined) return metadataRefused
   // #14050: a new thread with no first prompt and no name is an empty session nobody asked for; refuse it as data.
   const named = (value.name?.trim() ?? "") !== "" || (value.alias?.trim() ?? "") !== ""
   if (value.thread === undefined && value.fork_from === undefined && value.prompt === undefined && !named)
@@ -122,6 +132,10 @@ export async function createThread(
   const firstWorktree = keptWorktree(retrying?.error_note)
   // The session the open answered, with its listing key: a first prompt to a thread on another device needs it.
   let opened: HostedThread | undefined
+  // #14648: this call opened the session on this device (`madeNew`: its session file too), so it answers for what is left.
+  let openedHere: OpenedHere | undefined
+  // The alias claim of a local open with a first prompt, run once the prompt shows the create stands (#14648 review M2).
+  let deferredAlias: ((recorded: ThreadToolResult) => Promise<ThreadToolResult>) | undefined
   const made = await (async (): Promise<ThreadToolResult> => {
     const skills =
       value.skills === undefined || value.skills.length === 0 ? undefined : checkInitialSkills(value.skills)
@@ -136,28 +150,31 @@ export async function createThread(
       host: createLocalSessionHost(options.host, entries),
       ...(callerCwd.trim() === "" ? {} : { callerCwd }),
       // Decision 0027: an existing thread or a fork source is found by the same resolver every send uses, not by a second ladder.
-      locate: async (address) => {
+      locate: async (address, operation) => {
         // #14049: an existing thread whose process exited is still this device's when its session file is here, so
         // the ladder sees the files an id or name names (the send address book), and an id nothing lists is looked
         // up once on every online device of the account (A4.3.3), as a send to that id is.
         const localFor = sendBookFor(options, current)
-        const found = await resolveAddress(
-          { remote: options.remote, callerWorkspaceRoot: callerCwd, local: localFor(address), localFor, callerId },
-          address,
-          { all_scope: true, probe: true },
-        )
+        const found = await resolve({ remote: options.remote, workspace: callerCwd, book: localFor }, address, {
+          operation,
+          principal: principalOf(callerId),
+          scope: { all_scope: true },
+          probe: true,
+        })
         if (found.kind === "error") return { kind: "error", result: { kind: "error", error: found } }
         // A row with no file path (a probe's ended row, a snapshot, a session listed before its file existed) has its
         // file found on its device by placement, whatever its state (#14170); it is never opened by an empty path.
-        return found.where.kind === "device"
-          ? { kind: "remote", row: found.where.row }
-          : { kind: "local", address: found.thread, accountWide: true }
+        return found.holder.kind === "device"
+          ? { kind: "remote", row: found.holder.row }
+          : { kind: "local", address: found.id, accountWide: true }
       },
       existing: (address) => existingHere(options, current, address, callerId),
     })
     if (retriesElsewhere && (plan.kind === "done" || !plan.creates || plan.host.adopt === undefined))
       return stillUncertain()
     if (plan.kind === "done") {
+      // Placement only reads: its refusal (a device offline, a thread no device lists) opened and claimed nothing (#14323).
+      if (plan.result.kind === "error") return unacted(plan.result)
       // A thread live already answers from placement (deduplicated); its prompt, if any, still goes to it (#14335).
       if (plan.thread !== undefined && plan.result.kind === "ok") opened = plan.thread
       return await withAlias(options.remote, value.alias, plan.result, plan.device)
@@ -199,6 +216,64 @@ export async function createThread(
       if (found.kind === "live") return { kind: "ok", thread: found.thread }
       return found.kind === "file" ? await plan.host.open(fileOpen(found)) : undefined
     }
+    // #14648: the registration this open's session makes is told from one an earlier life of it left (the endpoint is
+    // cleared at exit, the incarnation stays), so the incarnation before the open is kept.
+    const knownId = createdId ?? plan.reopenedId
+    const priorIncarnation =
+      plan.host.device === undefined && knownId !== undefined
+        ? ((await options.store.sessionOwner(knownId))?.incarnation ?? null)
+        : null
+    // Only a session file this open made new is this call's to remove; a file an earlier run made, found again, is kept.
+    let madeNew = false
+    // #15002: `kept` is the worktree an earlier run under this key made on the far device: the open starts in it, as
+    // that run's would have, and makes none of its own, so the create keeps one worktree and one session.
+    const openNew = async (kept?: ThreadWorktree): Promise<SessionOpenOutcome> => {
+      const { worktree: _asked, ...request } = plan.request
+      const openedBy = plan.creates ? await openerOf(options, current, callerId) : undefined
+      const outcome = await plan.host.open(
+        {
+          ...(kept === undefined ? plan.request : { ...request, cwd: kept.path }),
+          ...(openedBy === undefined ? {} : { openedBy }),
+          ...(plan.creates && value.metadata !== undefined ? { metadata: value.metadata } : {}),
+          refuseApprovals: true,
+          ...(openName === undefined ? {} : { name: openName }),
+          ...(plan.creates && loaded !== undefined ? { initialSkills: loaded } : {}),
+          ...(preset === undefined ? {} : { permissionPreset: preset }),
+          ...(plan.creates ? launch.profile : {}),
+          ...(createdId === undefined ? {} : { durableSessionId: createdId }),
+        },
+        // #14397 review L1: every create, a prompt-only and an alias-only one included, is checked for reach.
+        { confirmReach: plan.creates },
+      )
+      return kept === undefined || outcome.kind !== "ok"
+        ? outcome
+        : { ...outcome, thread: { ...outcome.thread, worktree: kept } }
+    }
+    // #15002: a create on another device left uncertain names the thread its key derives, and, when the caller gave the
+    // key, that a retry under it is safe: the retry adopts a session an earlier run made, or opens one only where the
+    // device proves none exists (`unopened`), so it never makes a second.
+    const keyedUncertain = (result: ThreadToolResult): ThreadToolResult => {
+      const device = plan.host.device
+      if (result.kind !== "error" || result.error.code !== "idempotency_uncertain") return result
+      if (createdId === undefined || device === undefined) return result
+      const key = value.idempotency_key
+      return {
+        kind: "error",
+        error: {
+          ...result.error,
+          next_action:
+            key === undefined
+              ? `Read thread ${createdId} on device ${device} (tool.thread_read({ thread }) in an eval cell) once tool.thread_list({ all_scope: true }) lists it, before creating it again.`
+              : `Retry tool.thread_create() in an eval cell with the same idempotency_key (${key}): a thread an earlier run made under it is answered as this create's (named, its prompt sent once), and none is opened twice.`,
+          details: {
+            ...result.error.details,
+            device,
+            thread: createdId,
+            ...(key === undefined ? {} : { retry_same_key_safe: true }),
+          },
+        },
+      }
+    }
     let outcome: SessionOpenOutcome
     if (earlier?.kind === "live") outcome = { kind: "ok", thread: earlier.thread }
     else if (earlier?.kind === "file") outcome = await plan.host.open(fileOpen(earlier))
@@ -214,36 +289,42 @@ export async function createThread(
               },
               { confirmReach: true },
             )
-      if (found === undefined) return stillUncertain()
-      outcome = found
+      // #15002: the earlier open made nothing the device holds (it was lost on the way): open it now under the same id.
+      // A worktree the earlier run made is its own: the open starts in it, so the create is never opened elsewhere.
+      if (found !== undefined) outcome = found
+      else if (createdId !== undefined && (await plan.host.unopened?.(createdId)) === true)
+        outcome = await openNew(firstWorktree)
+      else return keyedUncertain(stillUncertain())
     } else
       try {
-        outcome = await plan.host.open(
-          {
-            ...plan.request,
-            ...(openName === undefined ? {} : { name: openName }),
-            ...(plan.creates && loaded !== undefined ? { initialSkills: loaded } : {}),
-            ...(preset === undefined ? {} : { permissionPreset: preset }),
-            ...(plan.creates ? launch.profile : {}),
-            ...(createdId === undefined ? {} : { durableSessionId: createdId }),
-          },
-          // #14397 review L1: every create, a prompt-only and an alias-only one included, is checked for reach.
-          { confirmReach: plan.creates },
-        )
+        outcome = await openNew()
+        madeNew = plan.creates
       } catch (error) {
         const found = await reopened()
         if (found === undefined) throw error
         outcome = found
       }
-    if (outcome.kind === "error") return outcome
+    if (outcome.kind === "error") return keyedUncertain(outcome)
     opened = outcome.thread
+    if (earlier?.kind !== "live" && plan.host.device === undefined)
+      openedHere = {
+        madeNew,
+        priorIncarnation,
+        ...(madeNew && outcome.thread.worktree !== undefined && plan.host.discard !== undefined
+          ? { worktree: outcome.thread.worktree, discard: plan.host.discard }
+          : {}),
+      }
+    // An explicit reopen is the one way a retired thread runs again (`retired.ts`).
+    const sessions = options.sessionsDirectory?.()
+    if (!plan.creates && plan.reopenedId !== undefined && sessions !== undefined)
+      recordReopen(sessions, plan.reopenedId, options.store.now())
     const created: ThreadToolResult = {
       ...openedResult(outcome.thread, deduplicated),
       ...(plan.creates && loaded !== undefined ? { requested_skills: loaded } : {}),
       ...workspaceNote(outcome.thread, callerCwd),
     }
     const recorded = plan.creates
-      ? await recordThreadCreator(options, current, callerId, created)
+      ? await recordThreadCreator(options, current, callerId, created, value.metadata)
       : plan.host.device === undefined
         ? await keepName(options, created, kept, outcome.thread, await plan.host.visible(), callerId, view)
         : created
@@ -251,40 +332,88 @@ export async function createThread(
       return recorded.kind === "ok"
         ? ({ ...recorded, alias_scope: "local", alias_unavailable: plan.localAlias } as ThreadToolResult)
         : recorded
-    if (!plan.creates) return await withAlias(options.remote, value.alias, recorded, plan.host.device)
-    const claimed = await claimCreatedAlias(options.remote, value.alias, recorded, plan.host.device)
-    if (!("local" in claimed)) return claimed
-    // The account was gone by the claim, after the create: the alias names the new thread here, as with no account.
-    if (recorded.kind !== "ok" || !("thread" in recorded) || value.alias === undefined) return recorded
-    const local = { alias_scope: "local", alias_unavailable: claimed.local } as const
-    if (value.name !== undefined) return { ...recorded, ...local } as ThreadToolResult
-    const localName = value.alias.trim()
-    const nameRefusal = await nameCreatedThread(
-      options,
-      recorded.thread,
-      localName,
-      await plan.host.visible(),
-      callerId,
-      view,
-    )
-    return (
-      nameRefusal === undefined
-        ? { ...recorded, name: localName, link: threadLink(recorded.thread, localName), ...local }
-        : {
-            ...recorded,
-            ...local,
-            local_name_unavailable: nameRefusal.code,
-            ...(nameRefusal.reason === undefined ? {} : { local_name_unavailable_reason: nameRefusal.reason }),
-          }
-    ) as ThreadToolResult
+    // #14648 review M2: the alias is claimed only once this create stands. A local open with a first prompt can still be
+    // refused (its host never registered the session); claiming after that verdict means a refusal holds no claim to
+    // undo, so it can neither leak a new alias nor release one the thread held before, whatever the registry answers.
+    const applyAlias = async (recorded: ThreadToolResult): Promise<ThreadToolResult> => {
+      if (!plan.creates) return await withAlias(options.remote, value.alias, recorded, plan.host.device)
+      const claimed = await claimCreatedAlias(options.remote, value.alias, recorded, plan.host.device)
+      if (!("local" in claimed)) return claimed
+      // The account was gone by the claim, after the create: the alias names the new thread here, as with no account.
+      if (recorded.kind !== "ok" || !("thread" in recorded) || value.alias === undefined) return recorded
+      const local = { alias_scope: "local", alias_unavailable: claimed.local } as const
+      if (value.name !== undefined) return { ...recorded, ...local } as ThreadToolResult
+      const localName = value.alias.trim()
+      const nameRefusal = await nameCreatedThread(
+        options,
+        recorded.thread,
+        localName,
+        await plan.host.visible(),
+        callerId,
+        view,
+      )
+      return (
+        nameRefusal === undefined
+          ? { ...recorded, name: localName, link: threadLink(recorded.thread, localName), ...local }
+          : {
+              ...recorded,
+              ...local,
+              local_name_unavailable: nameRefusal.code,
+              ...(nameRefusal.reason === undefined ? {} : { local_name_unavailable_reason: nameRefusal.reason }),
+            }
+      ) as ThreadToolResult
+    }
+    if (value.alias !== undefined && value.prompt !== undefined && plan.host.device === undefined) {
+      deferredAlias = applyAlias
+      return recorded
+    }
+    return await applyAlias(recorded)
   })()
   // A create given no prompt says so (`prompt: null`), so a caller sees nothing was sent (the owner's lost-brief case).
   if (value.prompt === undefined) return made.kind === "ok" ? ({ ...made, prompt: null } as ThreadToolResult) : made
   if (made.kind !== "ok" || opened === undefined) return made
-  const prompt = await promptThatRan(await firstPrompt(current, opened, value, context), opened, context)
-  return "not_started" in prompt
-    ? { kind: "error", error: prompt.not_started }
-    : ({ ...made, prompt } as ThreadToolResult)
+  const thread = opened
+  const here = openedHere
+  const unregistered =
+    here === undefined
+      ? undefined
+      : {
+          check: async () => {
+            const owner = await options.store.sessionOwner(thread.thread_id)
+            return owner?.endpoint == null || owner.incarnation === here.priorIncarnation
+          },
+          refuse: (deliveryId: string) => refuseUnregistered(options, context, thread, deliveryId, here),
+        }
+  const prompt = await promptThatRan(await firstPrompt(current, opened, value, context), opened, context, unregistered)
+  if ("not_started" in prompt) return { kind: "error", error: prompt.not_started }
+  const stands = { ...made, prompt } as ThreadToolResult
+  if (deferredAlias === undefined) return stands
+  const aliased = await deferredAlias(stands)
+  return aliased.kind === "error" && !("error" in prompt)
+    ? aliasFailedAfterPrompt(aliased.error, thread, prompt)
+    : aliased
+}
+
+/**
+ * #14648 review M1: the alias of a local create is claimed after its first prompt was delivered, so an alias failure
+ * there (a registry outage, a lost race) must not hide that delivery: the failure carries the prompt's delivery and its
+ * receipt (`delivery_id`), and says not to send it again, so a caller recovering from it never runs the work twice.
+ */
+function aliasFailedAfterPrompt(
+  failure: ThreadToolFailure,
+  thread: HostedThread,
+  prompt: Exclude<ThreadCreatePrompt, { readonly error: ThreadToolFailure }>,
+): ThreadToolResult {
+  const receipt = prompt.delivery_id === undefined ? "" : ` (delivery ${prompt.delivery_id})`
+  return {
+    kind: "error",
+    error: {
+      ...failure,
+      message: `${failure.message} Thread ${thread.thread_id} exists and its first prompt was already delivered${receipt}: ${prompt.delivery.kind}.`,
+      next_action: `Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({ thread: "${thread.thread_id}", alias, all_scope: true }). ${failure.next_action}`,
+      details: { ...failure.details, thread: thread.thread_id, prompt },
+    },
+  }
 }
 
 /**
@@ -303,21 +432,42 @@ async function promptThatRan(
   prompt: ThreadCreatePrompt,
   thread: HostedThread,
   context: CreateContext,
+  unregistered?: UnregisteredCheck,
 ): Promise<ThreadCreatePrompt | { readonly not_started: ThreadToolFailure }> {
   if ("error" in prompt) return prompt
   const { delivery } = prompt
   if (delivery.kind === "started" || delivery.kind === "steered") return prompt
   const local = thread.device === undefined
+  // #14648: a session this create opened here is live in the host that opened it, so a wake adds nothing while that host
+  // has not registered it with the gateway: the prompt is waited for as any other not yet admitted, never stored as runnable.
   const queued = queuedPromptGuidance(delivery, thread.thread_id, thread.device)
-  if (queued !== undefined) return withGuidance(prompt, "next_action", queued.id, queued.slots)
-  if (!local && delivery.kind === "queued") return prompt
-  const waited =
-    local && prompt.delivery_id !== undefined ? await context.awaitPromptStart(prompt.delivery_id) : undefined
-  if (waited?.kind === "started") return { ...prompt, delivery: waited.delivery }
-  if (waited?.kind === "queued") {
+  if (queued !== undefined && !(local && unregistered !== undefined && (await unregistered.check())))
+    return withGuidance(prompt, "next_action", queued.id, queued.slots)
+  if (!local && delivery.kind === "queued") return behindCap(prompt, thread)
+  const admittedAs = (waited: PromptStart | undefined): ThreadCreatePrompt | undefined => {
+    if (waited?.kind === "started") return { ...prompt, delivery: waited.delivery }
+    if (waited?.kind !== "queued") return undefined
     const position = delivery.kind === "queued" ? delivery.queue_position : 1
     const waiting = waited.waiting_on === undefined ? {} : { waiting_on: waited.waiting_on }
-    return { ...prompt, delivery: { kind: "queued", queue_position: position, ...waiting } }
+    return behindCap({ ...prompt, delivery: { kind: "queued", queue_position: position, ...waiting } }, thread)
+  }
+  let waited =
+    local && prompt.delivery_id !== undefined ? await context.awaitPromptStart(prompt.delivery_id) : undefined
+  const admitted = admittedAs(waited)
+  if (admitted !== undefined) return admitted
+  if (
+    unregistered !== undefined &&
+    prompt.delivery_id !== undefined &&
+    waited?.kind === "not_started" &&
+    waited.state === "queued" &&
+    (await unregistered.check())
+  ) {
+    const refused = await unregistered.refuse(prompt.delivery_id)
+    if (refused !== undefined) return { not_started: refused }
+    // A drain claimed the row as it was withdrawn: the session took the prompt after all.
+    waited = await context.awaitPromptStart(prompt.delivery_id)
+    const late = admittedAs(waited)
+    if (late !== undefined) return late
   }
   const state = waited?.kind === "not_started" ? waited.state : delivery.kind
   const waitingOn = delivery.kind === "queued" ? delivery.waiting_on : undefined
@@ -339,6 +489,146 @@ async function promptThatRan(
         ...(waitingOn === undefined ? {} : { waiting_on: waitingOn }),
       },
     ),
+  }
+}
+
+/** #14648: what this create opened on this device, and so answers for when it rolls back. */
+type OpenedHere = {
+  /** The session file is this open's own (a new thread, not a reopened file). */
+  readonly madeNew: boolean
+  /** The incarnation the session's registration had before this open, so an earlier life's is not taken for this one. */
+  readonly priorIncarnation: string | null
+  /** The worktree and branch this open made, and how its host removes them. */
+  readonly worktree?: ThreadWorktree
+  readonly discard?: SessionHost["discard"]
+}
+
+/** #14648: whether the session a create opened here is still unregistered, and the refusal that ends it if so. */
+type UnregisteredCheck = {
+  readonly check: () => Promise<boolean>
+  /** Withdraws the prompt and ends the session; `undefined` when a drain took the prompt first. */
+  readonly refuse: (deliveryId: string) => Promise<ThreadToolFailure | undefined>
+}
+
+/**
+ * #14648: a session this create opened on this device whose host never registered it with the gateway (a thread host
+ * that runs another omo, whose gateway refuses this machine's store) can never take its prompt: every send and wake waits
+ * forever. The create takes the prompt back out of the gateway, ends the session on its host, removes the session file
+ * of a thread it made new, and refuses `host_unavailable`. `created` says whether a thread is still there (an end or a
+ * removal failed), with what failed.
+ */
+async function refuseUnregistered(
+  options: ThreadToolSurfaceOptions,
+  context: CreateContext,
+  thread: HostedThread,
+  deliveryId: string,
+  here: OpenedHere,
+): Promise<ThreadToolFailure | undefined> {
+  const { madeNew } = here
+  // Only this create's own prompt is taken back: other messages a reopened thread holds stay queued for it.
+  const store = options.store
+  if (!(await store.refuseQueued({ now: store.now(), delivery_id: deliveryId, reason: "target_closed" })))
+    return undefined
+  const failures: string[] = []
+  const located = await locateControl(options, await context.view(), thread.thread_id, true, context.callerId)
+  let ended = located.kind === "not_live"
+  if (located.kind === "error")
+    failures.push(`locating it failed: ${located.result.kind === "error" ? located.result.error.code : "unknown"}`)
+  if (located.kind === "control") {
+    try {
+      // A rollback, not a close on request: other messages a reopened thread holds stay queued for its next wake.
+      const closed = await closeThread(located.control, { force: true, record: false })
+      ended = closed.kind === "ok"
+      if (closed.kind === "error") failures.push(`ending it failed: ${closed.error.code}`)
+    } catch (error) {
+      failures.push(`ending it failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  let left = !ended
+  if (ended && madeNew)
+    for (const path of sessionFilesOf(options, thread.thread_id))
+      try {
+        await rm(path, { force: true })
+      } catch (error) {
+        left = true
+        failures.push(`removing its session file failed: ${error instanceof Error ? error.message : String(error)}`)
+      }
+  // The worktree and branch this open made go with the session (#14648 review): a refused create leaves neither behind.
+  let worktreeRemoved = false
+  if (ended && here.worktree !== undefined && here.discard !== undefined) {
+    const kept = await here.discard(here.worktree).catch((error: unknown) => ({
+      kind: "error" as const,
+      error: { message: error instanceof Error ? error.message : String(error) },
+    }))
+    worktreeRemoved = kept === undefined
+    if (kept !== undefined) {
+      left = true
+      failures.push(
+        `removing its worktree ${here.worktree.path} (branch ${here.worktree.branch}) failed: ${kept.error.message}`,
+      )
+    }
+  }
+  const engine = thread.engine_version === undefined ? "" : ` (it runs engine ${thread.engine_version})`
+  return threadToolFailure(
+    "host_unavailable",
+    left || failures.length > 0
+      ? `Thread ${thread.thread_id} was opened on this device, but the thread host running it${engine} never registered it with this omo's gateway, so its first prompt could not start; the prompt was taken back, but ${failures.join("; ")}.`
+      : `The thread host on this device${engine} never registered the session this create opened with this omo's gateway, so its first prompt could not start. The prompt was taken back and the session ended${madeNew ? "; nothing was left behind" : ""}.`,
+    "That host most likely runs a different omo release than this session. Hand it over to this omo with `omo host handoff` (or quit and reopen the OmO Desktop app that runs it), then create the thread again.",
+    {
+      reason: "control_endpoint_unregistered",
+      created: madeNew && left,
+      thread: thread.thread_id,
+      delivery_id: deliveryId,
+      dropped_deliveries: [deliveryId],
+      ...(here.worktree === undefined
+        ? {}
+        : { worktree: { path: here.worktree.path, branch: here.worktree.branch, removed: worktreeRemoved } }),
+      ...(thread.engine_version === undefined ? {} : { engine_version: thread.engine_version }),
+      ...(failures.length === 0 ? {} : { failures }),
+    },
+  )
+}
+
+/**
+ * #14673: the session files `durableId` has on this device, found by the id in senpi's file name and header. A host may
+ * still list a session it just ended (its unload lags the close's answer), so the listing cannot say whether a file is
+ * left. Only a regular file whose real folder is a project folder of the real sessions directory counts: a symlink is
+ * never followed out, so the removal reaches no other session's file and nothing outside that directory.
+ */
+function sessionFilesOf(options: ThreadToolSurfaceOptions, durableId: string): string[] {
+  const sessions = options.sessionsDirectory?.()
+  if (sessions === undefined) return []
+  let root: string
+  try {
+    root = realpathSync(sessions)
+  } catch {
+    // No sessions directory yet: the engine wrote no session file there.
+    return []
+  }
+  return findDiskSessions(sessions, durableId, { id_only: true }).flatMap((session) => {
+    const path = session.session_path
+    if (session.durable_id !== durableId || !basename(path).endsWith(`_${durableId}.jsonl`)) return []
+    try {
+      return lstatSync(path).isFile() && dirname(realpathSync(dirname(path))) === root ? [path] : []
+    } catch {
+      // Gone since the listing read it.
+      return []
+    }
+  })
+}
+
+/**
+ * A first prompt the engine-turn cap holds (senpi#7138) runs only when a person sends a message or resumes the thread,
+ * and a resend would deliver it twice: the answer says so.
+ */
+function behindCap(prompt: ThreadCreatePrompt, thread: HostedThread): ThreadCreatePrompt {
+  if ("error" in prompt || prompt.delivery.kind !== "queued") return prompt
+  const wait = prompt.delivery.waiting_on
+  if (wait?.kind !== "engine_turn_cap") return prompt
+  return {
+    ...prompt,
+    next_action: `The prompt is recorded but ${thread.thread_id} paused its automatic turns (${wait.reason} at ${wait.count}): it runs when a person sends it a message or resumes it. Do not send it again; check it with thread_read (tool.thread_read({ thread }) in an eval cell).`,
   }
 }
 
@@ -486,23 +776,21 @@ async function existingHere(
   callerId: string,
 ): Promise<LocalExisting> {
   const localFor = sendBookFor(options, current)
-  const resolved = await resolveAddress(
-    {
-      remote: undefined,
-      callerWorkspaceRoot: options.callerWorkspaceRoot(),
-      local: localFor(address),
-      localFor,
-      callerId,
-    },
+  const resolved = await resolve(
+    { remote: undefined, workspace: options.callerWorkspaceRoot(), book: localFor },
     address,
-    { all_scope: true },
+    {
+      operation: "open_existing",
+      principal: principalOf(callerId),
+      scope: { all_scope: true },
+    },
   )
   if (resolved.kind === "error") return { kind: "error", result: { kind: "error", error: resolved } }
-  const live = targetSession(current, resolved.thread)
+  const live = targetSession(current, resolved.id)
   if (live !== undefined) return { kind: "live", thread: summary(live) }
   // The book as the resolved thread names it, so a session file found by its thread part carries its path.
-  const entry = sendAddressBook(options, current, resolved.thread, true).find(
-    (candidate) => candidate.thread_id === resolved.thread,
+  const entry = sendAddressBook(options, current, resolved.id, true).find(
+    (candidate) => candidate.thread_id === resolved.id,
   )
   if (entry?.session_path === undefined || entry.session_path === null)
     return {
@@ -516,6 +804,7 @@ async function existingHere(
   const name = entry.name?.trim()
   return {
     kind: "file",
+    thread: resolved.thread,
     sessionPath: entry.session_path,
     ...(name === undefined || name === "" ? {} : { name }),
     ...(isAbsolute(entry.cwd) ? { cwd: entry.cwd } : {}),
@@ -528,6 +817,7 @@ async function existingHere(
  */
 const fileOpen = (file: Extract<LocalExisting, { readonly kind: "file" }>) => ({
   sessionPath: file.sessionPath,
+  refuseApprovals: true,
   ...(file.cwd === undefined ? {} : { cwd: file.cwd }),
 })
 
@@ -542,4 +832,41 @@ function keptWorktree(note: string | null | undefined): ThreadWorktree | undefin
     typeof repository === "string"
     ? (kept as ThreadWorktree)
     : undefined
+}
+
+/** `metadata` only for a new thread, at most 4 KB as JSON: refused before anything opens (#15221 row 25). */
+function metadataRefusal(value: ThreadCreateInput): ThreadToolResult | undefined {
+  if (value.metadata === undefined) return undefined
+  if (value.thread !== undefined)
+    return failure(
+      "invalid_arguments",
+      "metadata applies only to a new thread; nothing was opened.",
+      "Drop metadata to open an existing thread, or leave thread unset to create one.",
+      { field: "metadata" },
+    )
+  const json = JSON.stringify(value.metadata)
+  const bytes = json === undefined ? 0 : Buffer.byteLength(json, "utf8")
+  if (json !== undefined && bytes <= THREAD_METADATA_MAX_BYTES) return undefined
+  return json === undefined
+    ? failure("invalid_arguments", "metadata must be a JSON value.", "Pass a JSON value as metadata.", {
+        field: "metadata",
+      })
+    : failure(
+        "metadata_too_large",
+        `metadata is ${bytes} bytes as JSON; the limit is ${THREAD_METADATA_MAX_BYTES}. Nothing was created.`,
+        "Store a smaller value and keep the rest in a file the thread can read.",
+        { field: "metadata", bytes, limit: THREAD_METADATA_MAX_BYTES },
+      )
+}
+
+/** The session making a create and its device, carried on the open so the hosting device records the opener (#15221 row 25). */
+async function openerOf(
+  options: ThreadToolSurfaceOptions,
+  view: ThreadHostView,
+  callerId: string,
+): Promise<{ readonly thread: string; readonly device: string } | undefined> {
+  const thread = resolveCallerDurableId(options, view, callerId)
+  if (thread === undefined) return undefined
+  const here = await thisDeviceId(options.remote)
+  return "device" in here ? { thread, device: here.device } : undefined
 }

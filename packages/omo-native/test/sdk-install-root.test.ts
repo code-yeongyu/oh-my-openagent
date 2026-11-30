@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { join } from "node:path"
 
 import { sdkRoot } from "../bin/lib/sdk-install.js"
 
@@ -22,8 +23,12 @@ describe("install.sdkRoot", () => {
     const { reads, fs } = recordingFs({
       exports: { "./sdk": { types: "./bin/lib/sdk/sdk.d.ts", default: "./bin/lib/sdk/sdk.js" } },
     })
-    expect(await sdkRoot({}, { packageDir: "/pkg", fs })).toEqual({ kind: "ok", value: { path: "/pkg/bin/lib/sdk" } })
-    expect(reads).toEqual(["/pkg/package.json"])
+    // The root is a path on this host (what `omo sdk root` prints for the user to open), so it is joined natively.
+    expect(await sdkRoot({}, { packageDir: "/pkg", fs })).toEqual({
+      kind: "ok",
+      value: { path: join("/pkg", "bin", "lib", "sdk") },
+    })
+    expect(reads).toEqual([join("/pkg", "package.json")])
   })
 
   test("#given a manifest with no ./sdk export #when sdkRoot runs #then it answers not_implemented as data, naming the missing entry", async () => {

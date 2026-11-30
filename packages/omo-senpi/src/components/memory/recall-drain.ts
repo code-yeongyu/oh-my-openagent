@@ -59,7 +59,7 @@ export function createRecallDrain(options: RecallDrainOptions): RecallDrain {
   async function inject(payload: unknown, eventCtx: unknown): Promise<RecallInjection | undefined> {
     if (!isBeforeAgentStart(payload)) return undefined
     if (CHILD_SENTINELS.some((sentinel) => options.env[sentinel] === "1")) return undefined
-    const session = readSession(eventCtx)
+    const session = await readSession(eventCtx)
     if (session === undefined) return undefined
     const context = options.resolveContext(session.id)
     if (context === undefined) return undefined

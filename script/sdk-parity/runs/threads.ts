@@ -8,4 +8,6 @@ export const runs = scenarioRuns([
   "threads.rename",
   "threads.send",
   "threads.unload",
+  "threads.resume",
+  "threads.resolve",
 ])

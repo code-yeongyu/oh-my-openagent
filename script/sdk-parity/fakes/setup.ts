@@ -11,11 +11,13 @@ import type { TableScenario } from "../expectation"
 import { loadScenarioTable } from "../scenario-table"
 import { accountPorts } from "./account"
 import { virtualClock } from "./clock"
+import { deviceServicePort } from "./device-service"
 import { hostPort } from "./host"
-import { type FakeFsPort, type FakeProcessPort, fsPort, processPort } from "./process-fs"
+import { configFilesPort, type FakeFsPort, type FakeProcessPort, fsPort, processPort } from "./process-fs"
 import { createRecorder, type Recorder } from "./recorder"
 import { remotePort } from "./remote"
 import { deliveryLedger, storePort } from "./store"
+import { targetPort } from "./target"
 
 // One setup for every slice's scenario drivers: the scenario's fakes over one recorder, and the real omo SDK root built
 // over them (assembleOmoSdk, the scenario's principal and root options) in a temp home and agent dir of its own. A
@@ -58,23 +60,21 @@ async function* endingWith(stream: AsyncIterable<unknown>, end: () => Promise<vo
   }
 }
 
-function callScoped(target: unknown, begin: () => void, end: () => Promise<void>): unknown {
+function callScoped(target: unknown, begin: () => Promise<void>, end: () => Promise<void>): unknown {
   if (typeof target !== "object" || target === null) return target
   return new Proxy(target, {
     get: (object, key, receiver) => {
       const value = Reflect.get(object, key, receiver) as unknown
       if (typeof value !== "function") return callScoped(value, begin, end)
       return (...args: unknown[]) => {
-        begin()
-        let answer: unknown
-        try {
-          answer = Reflect.apply(value, object, args)
-        } catch (error) {
-          void end()
-          throw error
-        }
-        if (isStream(answer)) return endingWith(answer, end)
-        return Promise.resolve(answer).finally(end)
+        const started = begin().then(() => Reflect.apply(value, object, args) as unknown)
+        return started.then(
+          (answer) => (isStream(answer) ? endingWith(answer, end) : Promise.resolve(answer).finally(end)),
+          async (error: unknown) => {
+            await end()
+            throw error
+          },
+        )
       }
     },
   })
@@ -89,6 +89,11 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
   const agentDir = join(home, ".omo", "agent")
   const remote = remotePort(recorder)
   const deliveries = deliveryLedger(recorder)
+  const usesDeviceService =
+    scenario.row === "devices.list" ||
+    scenario.row === "devices.enroll" ||
+    (scenario.given ?? []).some((entry) => entry.port === "deviceService")
+  const deviceService = deviceServicePort(recorder, usesDeviceService)
   const fakes: ScenarioFakes = {
     recorder,
     home,
@@ -97,7 +102,12 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
     fs: fsPort(recorder, { home, agentDir }),
   }
   const sdkOptions: OmoSdkOptions = {
-    env: { HOME: home, OMO_SERVICE_API_URL: "https://accounts.example.test", OMO_CODING_AGENT_DIR: agentDir },
+    env: {
+      HOME: home,
+      OMO_SERVICE_API_URL: "https://accounts.example.test",
+      OMO_CODING_AGENT_DIR: agentDir,
+      OMO_DEVICE_SERVICE_STATE_DIR: deviceService.stateDir,
+    },
     cwd: home,
     home,
     agentDir,
@@ -113,28 +123,47 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
       now: clock.now,
       deliveryId: deliveryIds(),
       waitClock: clock,
+      remoteTimers: deviceService.clock,
+      fileSystem: configFilesPort(recorder, { home, agentDir }),
+      // devices.enroll waits on the same virtual clock, so a scenario's abort fires during its waits.
+      enroll: {
+        clock: {
+          now: deviceService.clock.now,
+          sleep: async (ms: number) => deviceService.clock.advance(ms),
+        },
+      },
     },
   }
   const cores = options.cores === undefined ? {} : { cores: options.cores(fakes) }
-  const root = assembleOmoSdk(sdkOptions, cores)
+  // A scenario run inside an agent session states the 5.1 marker through the `process` given's `terminal`; the root's
+  // agent gate reads it from the process environment the public entry passes, never from a caller option.
+  const markerEnv = recorder.given("process")["terminal"] === "agent_marker" ? { PI_CODING_AGENT: "1" } : {}
+  const root = assembleOmoSdk(sdkOptions, { markerEnv, ...cores })
   if (recorder.given("session")["closed"] === true) root.close()
   // A step that names its own principal runs on a root built for it over the same ports, so it shares every fake's state
   // (the store's receipt book and deliveries included) with the scenario's other calls.
   const rootAs = (principal: Readonly<Record<string, unknown>>): unknown =>
-    callScoped(assembleOmoSdk({ ...sdkOptions, principal: principal as OmoSdkOptions["principal"] }, cores), begin, end)
-  const begin = (): void => {
+    callScoped(
+      assembleOmoSdk({ ...sdkOptions, principal: principal as OmoSdkOptions["principal"] }, { markerEnv, ...cores }),
+      begin,
+      end,
+    )
+  const begin = async (): Promise<void> => {
     mkdirSync(agentDir, { recursive: true })
+    await deviceService.start()
   }
   const end = async (): Promise<void> => {
     rmSync(scenarioRoot, { recursive: true, force: true })
     await remote.dispose()
+    await deviceService.stop()
   }
   return {
     root: callScoped(root, begin, end),
     rootAs,
     calls: recorder.calls,
-    after: clock.after,
     sandbox: scenarioRoot,
+    live: { target: targetPort(recorder) },
+    after: usesDeviceService ? (ms: number, fire: () => void) => deviceService.clock.after(ms, fire) : clock.after,
   }
 }
 

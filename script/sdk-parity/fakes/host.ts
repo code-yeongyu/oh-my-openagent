@@ -117,6 +117,12 @@ export function hostPort(
       recorder.record("host", "unload_session", { thread: durableOf(sessionId, durable), ...options })
       return { outcome: "unloaded", dropped_deliveries: [], dropped_user_messages: [] }
     },
+    // The guarded resume is one engine exchange on the holder's own attachment (control/resume.ts); the trace names it
+    // by the record it ends with.
+    resumeGuarded: async (sessionId, durable) => {
+      recorder.record("host", "resume_session", { thread: durableOf(sessionId, durable) })
+      return { kind: "ok", thread: durable, resumed: true, turn_started: true }
+    },
     setSessionName: async (sessionId, name, durable) => {
       recorder.record("host", "rename_session", { thread: durableOf(sessionId, durable), name })
     },

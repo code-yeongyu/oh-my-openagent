@@ -1,9 +1,9 @@
 import { join } from "node:path"
 
-import type { ThreadAddressEntry } from "../addressing"
 import { createGatewayStore, type GatewayStore } from "../gateway/store"
 import type { ProvenanceWorkspaces } from "../gateway/provenance-resolver"
-import { createLiveThreadSurface, parseHostStatusAll } from "../live-surface"
+import { createLazyLiveThreadSurface } from "../lazy-live-surface"
+import type { ThreadAddressEntry } from "../addressing"
 import type { RemoteThreadSurface } from "../remote/ports"
 import { createGatewayServices } from "../tools/gateway-services"
 import { hostView } from "../tools/internals"
@@ -12,12 +12,15 @@ import { SYSTEM_WAIT_CLOCK, type WaitClock } from "../../call-budget/call-deadli
 import { controlRefusalOf } from "../control/port"
 import { guarded, reportUnexpected, thrown } from "./failures"
 import { createKeyed } from "./keyed"
+import { lazySameDeviceWake } from "../wake/lazy-same-device-wake"
+import { THREAD_CLIENT_UNAVAILABLE } from "./failures"
 
 export type ThreadCoreOptions = {
   readonly agentDir: string
   /** The caller's working directory: the workspace a call without `all_scope` is scoped to. */
   readonly cwd: string
-  readonly uid: number
+  /** The OS account: a POSIX uid, or a Windows account SID. */
+  readonly uid: number | string
   readonly user: string
   readonly env?: Readonly<Record<string, string | undefined>>
   /**
@@ -59,11 +62,19 @@ export function createThreadCoreContext(options: ThreadCoreOptions) {
   const principal = `cli:${options.uid}`
   const env = { ...(options.env ?? process.env), OMO_CODING_AGENT_DIR: options.agentDir }
   const engineStatusAll = options.engineStatusAll
+  // The thread client loads from its sidecar (`#omo-thread-client-runtime`) on the first host operation, the same file
+  // the agent's thread component and the thread SDK load, so a bundle of this core keeps it out (P1b size ruling).
   const host =
     options.host ??
-    createLiveThreadSurface(undefined, {
+    createLazyLiveThreadSurface(undefined, {
       env,
-      ...(engineStatusAll === undefined ? {} : { statusAll: async () => parseHostStatusAll(await engineStatusAll()) }),
+      loadFailure: () => new Error(THREAD_CLIENT_UNAVAILABLE),
+      ...(engineStatusAll === undefined
+        ? {}
+        : {
+            statusAll: async () =>
+              (await import("#omo-thread-client-runtime")).parseHostStatusAll(await engineStatusAll()),
+          }),
     })
   const store =
     options.store ??
@@ -85,6 +96,14 @@ export function createThreadCoreContext(options: ThreadCoreOptions) {
     now,
     ...(options.deliveryId === undefined ? {} : { deliveryId: options.deliveryId }),
     ...(options.onUnexpected === undefined ? {} : { onUnexpected: options.onUnexpected }),
+    sameDeviceWake: lazySameDeviceWake({
+      options: {},
+      store,
+      agentDir: () => options.agentDir,
+      sessionsDirectory: () => join(options.agentDir, "sessions"),
+      cwd: () => options.cwd,
+      warn: (line) => process.stderr.write(`${line}\n`),
+    }),
   }
   const view = () => hostView(surface)
   const { pipeline } = createGatewayServices(

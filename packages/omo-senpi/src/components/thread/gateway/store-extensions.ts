@@ -27,6 +27,11 @@ export type ToolSessionOp = SessionOpCore & {
   readonly await?: { readonly statusOp: string; readonly expireOp: string; readonly timeoutMs: number }
   /** A file in `wakeDir` touched (temp + rename) after a committed successful call. */
   readonly wake?: string
+  /**
+   * The op delivers outside the account (a chat or channel send) and answers `{ delivery_id, destination }` on success:
+   * the calling session's openers are told of it (#15221 row 25). An op that reports its own sends leaves it unset.
+   */
+  readonly outbound?: true
 }
 
 /**

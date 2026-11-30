@@ -2,12 +2,14 @@ import type { ThreadSummary } from "../contracts"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { rowKey, rowName } from "@oh-my-opencode/thread-address-core"
 import { rowCreatedAt, rowFolder, rowStatus } from "../remote/ports"
-import type { ThreadToolFailure } from "../errors"
+import { threadToolFailure, type ThreadToolFailure } from "../errors"
 import { refusal } from "../refusal-texts"
 import { INITIAL_SKILLS_CONTEXT_KEY } from "../initial-skills"
+import { openContext } from "../opened-by"
 import type { JsonObject, RemoteCommandOutcome, RemoteSessionRow, RemoteThreadSurface } from "../remote/ports"
 import { notSignedInFailure, outcomeFailure } from "../remote/outcome"
 import { replyData } from "../remote/remote-ops"
+import { deviceHolderView } from "../remote/find-session"
 import { resolveTypedDevice } from "../address/device"
 import { prepareRemoteWorktree, removeRemoteWorktree } from "../worktree/remote-worktree"
 import { openedEngineId, openRefusal } from "./open-reply"
@@ -15,7 +17,9 @@ import { threadLink } from "../thread-link"
 import type { ThreadHostSession } from "../tools/ports"
 import type { ThreadWorktree } from "../worktree/thread-worktree"
 import { holderVersion, retryWait, rowState, threadModel } from "../tools/thread-state"
+import { listingProof } from "../remote/listing-liveness"
 import {
+  DURABLE_SESSION_ID,
   OPEN_SESSION_FORK,
   openedThread,
   type HostedThread,
@@ -26,6 +30,8 @@ import {
 
 /** The device service's own refusal: its route lists no such session, so nothing was dispatched to an engine. */
 const ROUTE_UNLISTED = "route_unlisted"
+/** senpi's refusal of a create under a durable id a live session already holds there (#15002: an earlier open landed). */
+const SESSION_ID_IN_USE = "session_id_in_use"
 
 const nonEmpty = (value: unknown): string | undefined =>
   typeof value === "string" && value.length > 0 ? value : undefined
@@ -57,7 +63,7 @@ function listedThread(row: RemoteSessionRow): HostedThread {
     name,
     ...(unnamed ? { unnamed: true as const } : {}),
     status: rowStatus(row),
-    state: rowState(row),
+    ...listingProof(row),
     ...threadModel(row.model),
     // Only a row its device answered this round names a live holder: a cached snapshot shows neither field (#14278).
     ...(row.source === "cache"
@@ -334,6 +340,12 @@ export function createRelaySessionHost(
     )
     return observed || done.kind !== "ok" ? done : undefined
   }
+  // Asked of the device's engine endpoint, as every capability is (an observing read); none when it does not answer.
+  const capabilities = async (): Promise<readonly unknown[]> => {
+    const info = await remote.sessions.endpointCommand(device, { type: "get_protocol_info", observe: true })
+    const names = info.kind === "ok" ? replyData(info.response)["capabilities"] : undefined
+    return Array.isArray(names) ? names : []
+  }
   return {
     device,
     visible: async (): Promise<readonly ThreadSummary[]> =>
@@ -342,11 +354,7 @@ export function createRelaySessionHost(
         .map(listedThread),
     // Asked of the device's engine endpoint, as every capability is (an observing read); an engine that does not answer
     // is taken not to fork, so the create refuses fork_from rather than open a blank session there.
-    forks: async () => {
-      const info = await remote.sessions.endpointCommand(device, { type: "get_protocol_info", observe: true })
-      const names = info.kind === "ok" ? replyData(info.response)["capabilities"] : undefined
-      return Array.isArray(names) && names.includes(OPEN_SESSION_FORK)
-    },
+    forks: async () => (await capabilities()).includes(OPEN_SESSION_FORK),
     open: async (request: SessionOpenRequest, options): Promise<SessionOpenOutcome> => {
       // The device resolved as the address module resolves one with need "online": unknown is not_found, offline is
       // device_offline (A3: nothing is queued for it), and a roster that cannot be read is host_unavailable.
@@ -354,7 +362,7 @@ export function createRelaySessionHost(
       if (resolved.kind === "error") return resolved
       // The host is for the device with this id: a name or id prefix that matched another device names no device here.
       if (resolved.device !== device) return refused(refusal("control.relay_no_device", { device }, { device }))
-      const { name, initialSkills, permissionPreset, worktree, ...asked } = request
+      const { name, initialSkills, refuseApprovals, openedBy, metadata, permissionPreset, worktree, ...asked } = request
       const made =
         worktree === undefined ? undefined : await prepareRemoteWorktree(remote, device, asked.cwd ?? "", worktree)
       if (made?.kind === "error") return made
@@ -363,13 +371,16 @@ export function createRelaySessionHost(
         type: "open_session",
         retain_on_disconnect: true,
         ...open,
-        ...(initialSkills === undefined || initialSkills.length === 0
-          ? {}
-          : { context: { [INITIAL_SKILLS_CONTEXT_KEY]: JSON.stringify(initialSkills) } }),
+        ...openContext(initialSkills, openedBy, metadata, refuseApprovals),
         ...(permissionPreset === undefined ? {} : { permissionPreset }),
       }
       const reopens = request.sessionPath !== undefined
-      const outcome = await remote.sessions.endpointCommand(device, frame, { locate: true })
+      const answered = await remote.sessions.endpointCommand(device, frame, { locate: true })
+      // #15002: b refused a create under the id a live session already holds there: an earlier open under this call's
+      // key landed. That session is the create's own, adopted below; one b does not list yet leaves the create uncertain.
+      const inUse =
+        answered.kind === "refused" && answered.reason === SESSION_ID_IN_USE && asked.durableSessionId !== undefined
+      const outcome: RemoteCommandOutcome = inUse ? { kind: "uncertain", reason: SESSION_ID_IN_USE } : answered
       if (outcome.kind !== "ok") {
         // A create's open b may have run though its reply was lost: the session b lists under the id the create asked
         // for is answered as the create's own, never uncertain once b lists it.
@@ -408,5 +419,8 @@ export function createRelaySessionHost(
         ...(request.name === undefined ? {} : { name: request.name }),
         ...(request.worktree === undefined ? {} : { worktree: request.worktree }),
       }),
+    unopened: async (durableSessionId) =>
+      (await capabilities()).includes(DURABLE_SESSION_ID) &&
+      (await deviceHolderView(remote, device, durableSessionId)) === "absent",
   }
 }

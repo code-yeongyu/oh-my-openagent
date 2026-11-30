@@ -5,7 +5,7 @@ import type { Recorder } from "./recorder"
 
 // The gateway store port over one recorder. Only the members the P1b cores reach are faked: the extension channel
 // (store.register_extension {name, migrations: <count>, wakeDir?, sessionCallable?}, store.extension_call {name, op,
-// args}) and the lifetime members. Any other member throws, naming itself, so a core that starts using one shows up as a
+// args}), the receipt book and the lifetime members. Any other member throws, naming itself, so a core that starts using one shows up as a
 // failed run instead of a silent pass. A stated `{ code }` is the store's refusal with that code.
 
 const answer = (result: unknown, fallback: unknown): StoreExtensionResult<never> => {
@@ -35,22 +35,28 @@ function receiptBook(
     toolReceiptBegin: async (request) => {
       const known = held.get(keyOf(request))
       if (known === undefined) {
-        held.set(keyOf(request), { hash: request.args_hash, status: "prepared" })
+        // A lookup (#13426) only reads, as the real store's does.
+        if (request.inspect !== true) held.set(keyOf(request), { hash: request.args_hash, status: "prepared" })
         return { kind: "accepted", expires_at: expires_at() }
       }
       if (known.hash !== request.args_hash) return { kind: "conflict" }
       if (known.status === "completed") return { kind: "replay", result: known.result, expires_at: expires_at() }
       if (known.status === "prepared") return { kind: "in_progress", expires_at: expires_at() }
-      return { kind: "uncertain", error_note: known.note ?? null }
+      if (request.retry_uncertain !== true) return { kind: "uncertain", error_note: known.note ?? null }
+      known.status = "prepared"
+      return { kind: "retry", error_note: known.note ?? null, expires_at: expires_at() }
     },
     toolReceiptSettle: async (request) => {
       const known = held.get(keyOf(request))
-      if (known === undefined) return false
+      if (known?.status !== "prepared") return false
       if ("result" in request) Object.assign(known, { status: "completed", result: request.result })
-      else Object.assign(known, { status: "uncertain", note: request.error_note })
+      else Object.assign(known, { status: "uncertain", note: known.note ?? request.error_note })
       return true
     },
-    toolReceiptRelease: async (scope) => held.delete(keyOf(scope)),
+    toolReceiptRelease: async (scope) => {
+      const known = held.get(keyOf(scope))
+      return known?.status === "prepared" && known.note === undefined && held.delete(keyOf(scope))
+    },
   }
 }
 

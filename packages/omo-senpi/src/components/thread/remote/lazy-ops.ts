@@ -9,6 +9,7 @@ import type * as Receipt from "./receipt"
 import type * as ReopenParked from "./reopen-parked"
 import type * as TranscriptTail from "./transcript-tail"
 import type * as SdkSend from "../sdk-send"
+import type * as CloseLocated from "../control/close-located"
 import type { SessionControl } from "../control/port"
 import type { DeliveryTransport } from "../gateway/transport"
 import type { RemoteSessionRow, RemoteThreadSurface } from "./ports"
@@ -23,6 +24,7 @@ type Runtime = Pick<
   Pick<typeof ReopenParked, "reopenParkedRow"> &
   Pick<typeof TranscriptTail, "readTailPage"> &
   Pick<typeof SdkSend, "sendThread" | "sendToTarget" | "viewForSend"> &
+  Pick<typeof CloseLocated, "closeLocated"> &
   Pick<typeof MonitorSource, "createRemoteMonitorSource" | "resolveMonitorTarget">
 
 // The cross-device half ships in the thread client sidecar (`#omo-thread-client-runtime`), which every thread
@@ -51,6 +53,9 @@ export const readTailPage = async (...args: Parameters<Runtime["readTailPage"]>)
   await (await runtime()).readTailPage(...args)
 export const reopenParkedRow = async (...args: Parameters<Runtime["reopenParkedRow"]>) =>
   await (await runtime()).reopenParkedRow(...args)
+/** thread_close's one body (`control/close-located.ts`) loads with the sidecar too: a close is rare and `omo.js` stays small. */
+export const closeLocated = async (...args: Parameters<Runtime["closeLocated"]>) =>
+  await (await runtime()).closeLocated(...args)
 export const resolveMonitorTarget = async (...args: Parameters<Runtime["resolveMonitorTarget"]>) =>
   await (await runtime()).resolveMonitorTarget(...args)
 

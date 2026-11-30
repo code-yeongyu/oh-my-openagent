@@ -10,6 +10,7 @@ import type {
   ReleaseSessionRequest,
 } from "../gateway/adapter"
 import type { ProvenanceRuntime } from "../gateway/provenance-resolver"
+import type * as ResumeControl from "../control/resume"
 import type { SameDeviceWake } from "../gateway/same-device-wake"
 import type { GatewayStore } from "../gateway/store"
 import type { ThreadTranscriptEntry } from "../reader"
@@ -17,6 +18,7 @@ import type { RemoteThreadSurface } from "../remote/ports"
 import type { SessionWatchHandlers, SessionWatchOutcome } from "../control/wait-settled"
 
 export type ThreadHostSession = {
+  readonly row_evidence?: import("./row-liveness").RowLiveness | undefined
   readonly sessionId: string
   readonly durableSessionId?: string
   readonly sessionPath?: string
@@ -69,6 +71,7 @@ export type ThreadSessionPort = Pick<
   | "getMessages"
   | "getEntries"
   | "getState"
+  | "resumeGuarded"
   | "prompt"
   | "interrupt"
   | "setSessionName"
@@ -116,6 +119,9 @@ export type ThreadHost = {
     readonly name?: string
     readonly forkFrom?: string
     readonly initialSkills?: readonly string[]
+    readonly refuseApprovals?: boolean
+    readonly openedBy?: { readonly thread: string; readonly device: string }
+    readonly metadata?: unknown
     readonly permissionPreset?: string
     /** The engine's launch profile: the model (`provider` + `modelId`) and thinking level the new session starts on. */
     readonly provider?: string
@@ -140,6 +146,11 @@ export type ThreadHost = {
     readonly model?: unknown
     readonly thinkingLevel?: unknown
   }>
+  readonly resumeGuarded?: (
+    routing: string,
+    durable: string,
+    stop?: AbortSignal,
+  ) => Promise<import("../control/resume").ResumeAnswer>
   readonly prompt: (
     sessionId: string,
     message: string,
@@ -224,6 +235,11 @@ export type ThreadToolSurfaceOptions = {
   /** Receives a degraded-classification diagnostic; the send goes on either way. */
   readonly onProvenanceWarning?: ProvenanceRuntime["onWarning"]
   readonly host: ThreadHost
+  /**
+   * Loads the guarded resume control (contract row 30). The extension passes the thread client sidecar's copy, so the
+   * tools never name the sidecar and the resume core ships once; absent, a resume is refused unsupported.
+   */
+  readonly loadResume?: () => Promise<typeof ResumeControl.resumeAddress>
   readonly callerSessionId: () => string
   readonly callerWorkspaceRoot: () => string
   readonly stateDirectory: string
@@ -299,6 +315,11 @@ export type ThreadCloseOptions = {
   readonly force?: boolean
   readonly graceful?: boolean
   readonly wait_ms?: number
+  /**
+   * #14648: `false` ends the session without recording a close on request (no `effectId`), so the wake sweep does not
+   * settle what was queued for it before: a create rolling back a session it opened, never a close a caller asked for.
+   */
+  readonly record?: false
 }
 
 /** What a graceful close waited for and stopped (senpi `unload_session { graceful }` `graceful` and `dropped`). */

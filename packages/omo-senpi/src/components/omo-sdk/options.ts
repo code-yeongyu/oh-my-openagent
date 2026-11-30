@@ -1,14 +1,20 @@
-import type { AccessPorts } from "./access"
-import type { AccountApi, SignInProcess } from "./account"
-import type { ConfigApi } from "./config"
+import type { AccessPorts } from "./access-types"
+import type { AccountApi, SignInProcess } from "./account/types"
+import type { ConfigApi, ConfigPorts } from "./config/types"
 import type { Endpoint, OmoPrincipal, OmoSdkRoot } from "./contract"
-import type { DeviceServiceApi, DeviceServiceStatusPort } from "./device-service"
-import type { DevicesApi } from "./devices"
+import type { DeviceServiceApi, DeviceServiceStatusPort } from "./device-service/types"
+import type { DeviceListing, DevicesApi } from "./devices/types"
+import type { EnrollPorts } from "./enroll"
 import type { ThreadNamespaceOptions, ThreadPorts } from "./root/threads"
 
 export type OmoSdkPorts = AccessPorts &
+  ConfigPorts &
   ThreadPorts & {
     readonly deviceServiceStatus?: DeviceServiceStatusPort
+    /** The clock of devices.list's device-service client; absent, real timers. */
+    readonly remoteTimers?: DeviceListing["timers"]
+    /** devices.enroll's clock and account and device-service reads, over the defaults; the origin is the root's own. */
+    readonly enroll?: Partial<Omit<EnrollPorts, "origin">>
     /** Runs `omo account sign-in`; absent, the omo launcher this engine was started from (`OMO_BIN`). */
     readonly signInProcess?: SignInProcess
   }
@@ -22,8 +28,8 @@ export type OmoSdkOptions = {
   readonly cwd?: string
   /** The agent state the thread calls read; absent, the canonical one the omo launcher uses. */
   readonly agentDir?: string
-  /** The OS user the thread calls act as; absent, this process's. */
-  readonly uid?: number
+  /** The OS account the thread calls act as (a POSIX uid, or a Windows account SID); absent, this process's. */
+  readonly uid?: number | string
   readonly user?: string
   readonly threads?: ThreadNamespaceOptions
   /** The home the device service's state dir resolves under; absent, the user's own. */
@@ -34,6 +40,9 @@ export type OmoSdkOptions = {
   readonly endpoint?: Endpoint
   readonly ports?: OmoSdkPorts
 }
+
+/** What a public entry takes: never the ports or the principal, which only `assembleOmoSdk` sets (assembly.ts). */
+export type PublicOmoSdkOptions = Omit<OmoSdkOptions, "ports" | "principal">
 
 /** The surface `OMO_SDK_ROOT` shipped, with its own result types; its signatures come first, so they keep resolving. */
 export type ShippedOmoSdk = {

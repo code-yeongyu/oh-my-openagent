@@ -32,7 +32,7 @@ export function createKeyed(
     // A read answers from the caller's own workspace, so its key is bound to that scope as well as to the principal.
     const bound = READS.has(operation) ? `${principal}@${workspace}` : principal
     const scope = { principal: bound, operation, idempotency_key: named ? key.trim() : `call:${randomUUID()}` }
-    const admission = await receipts.admit(scope, value, named)
+    const admission = await receipts.admit(scope, value, { explicit: named })
     if (admission.kind === "answer") return admission.result
     let result: ThreadToolResult
     try {

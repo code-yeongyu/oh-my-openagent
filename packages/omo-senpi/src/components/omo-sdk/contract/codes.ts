@@ -12,7 +12,7 @@ type CodeEntry = {
 
 export const OMO_CODE_REGISTRY = {
   accounts_unreachable: {
-    namespaces: ["account"],
+    namespaces: ["account", "devices"],
     next_action:
       "The sign-in page did not answer; check the network or the accounts origin, then call account.signIn again.",
   },
@@ -21,13 +21,17 @@ export const OMO_CODE_REGISTRY = {
     next_action: "This device is signed in; call account.whoami, or account.signOut before signing in again.",
   },
   device_limit: {
-    namespaces: ["account"],
+    namespaces: ["account", "devices"],
     next_action:
       "The account is at its device limit; revoke one listed in details (devices.revoke), then sign in again.",
   },
   machine_exists: {
-    namespaces: ["account"],
+    namespaces: ["account", "devices"],
     next_action: "This machine already has a device on the account; sign in with replace to take it over.",
+  },
+  account_mismatch: {
+    namespaces: ["sync"],
+    next_action: "This memory waits for the account in details.account; sign in to that account to choose for it.",
   },
   alias_taken: {
     namespaces: ["threads"],
@@ -38,11 +42,11 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Pick one candidate from details.candidates and call it again with its exact address.",
   },
   approval_denied: {
-    namespaces: ["sync"],
+    namespaces: ["devices", "sync"],
     next_action: "The person declined; nothing changed.",
   },
   approval_expired: {
-    namespaces: ["sync"],
+    namespaces: ["devices", "sync"],
     next_action: "Start again; the approval window passed.",
   },
   caller_context_missing: {
@@ -50,19 +54,28 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Name the thread: self is an address only a session can use.",
   },
   cancelled: {
-    namespaces: ["threads"],
+    namespaces: ["devices", "sync", "threads"],
     next_action: "Call it again if it is still wanted.",
   },
   chain_count_limit: {
     namespaces: ["threads"],
     next_action: "End the chain; it is longer than the delivery chain limit.",
   },
+  conflict: {
+    namespaces: ["sync"],
+    next_action:
+      "The device's or the account's state does not allow this; details.reason says which, and the message what to do.",
+  },
+  count_changed: {
+    namespaces: ["sync"],
+    next_action: "Call sync.ownership.list again and show the person the new count in details.files before choosing.",
+  },
   credential_store_locked: {
-    namespaces: ["account"],
+    namespaces: ["account", "devices"],
     next_action: "Unlock the credential store, then retry.",
   },
   credential_store_unavailable: {
-    namespaces: ["account"],
+    namespaces: ["account", "devices"],
     next_action: "Call account.store.status to see where credentials live, then retry.",
   },
   cursor_invalid: {
@@ -81,12 +94,22 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["account", "devices"],
     next_action: "This machine is signed in through the desktop app; act there.",
   },
+  device_revoked_here: {
+    namespaces: ["devices"],
+    next_action:
+      "The target holds a sign-in to a device this account revoked (details.deviceId); sign the target out, then call devices.enroll again.",
+  },
+  device_service_off: {
+    namespaces: ["devices"],
+    next_action:
+      "The target signed in but its device service is not on; turn it on there, then call devices.enroll again.",
+  },
   device_offline: {
     namespaces: ["threads"],
     next_action: "Call devices.list; retry once the device is online.",
   },
   device_service_unavailable: {
-    namespaces: ["deviceService"],
+    namespaces: ["deviceService", "devices"],
     next_action: "Call deviceService.status, then retry.",
   },
   foreign_live_owner: {
@@ -109,6 +132,10 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["daemon", "deviceService", "devices", "threads"],
     next_action: "Call deviceService.status or daemon.status to see why, then retry.",
   },
+  install_failed: {
+    namespaces: ["devices"],
+    next_action: "omo could not be installed on the target; install it there, then call devices.enroll again.",
+  },
   idempotency_conflict: {
     namespaces: ["daemon", "threads"],
     next_action: "Retry with a new idempotency_key, or repeat the original arguments.",
@@ -122,7 +149,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Read the target's current state before repeating; it may have run.",
   },
   internal_error: {
-    namespaces: ["account", "devices", "threads"],
+    namespaces: ["account", "devices", "diagnostics", "threads"],
     next_action: "Retry; if it fails again, report it with the details.",
   },
   invalid_arguments: {
@@ -155,6 +182,11 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["threads"],
     next_action: "Send less in one call.",
   },
+  metadata_too_large: {
+    namespaces: ["threads"],
+    next_action:
+      "Store a value of at most 4096 bytes as JSON (details.limit) and keep the rest in a file the thread can read; nothing was created or changed.",
+  },
   model_ambiguous: {
     namespaces: ["threads"],
     next_action: "Pick one model from details.candidates, or pass provider.",
@@ -171,13 +203,28 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["threads"],
     next_action: "Call deviceService.status to see why this device has no relay transport, then retry.",
   },
+  not_creator: {
+    namespaces: ["threads"],
+    next_action:
+      "Only the thread's opener (its created_by in threads.list) can do this; act without mine, or from the thread that opened it.",
+  },
   not_found: {
     namespaces: ["boulder", "daemon", "devices", "diagnostics", "engine", "sync", "threads", "worktrees"],
     next_action: "Call threads.list or devices.list for the current ids, then call it again.",
   },
+  not_online_before_deadline: {
+    namespaces: ["devices"],
+    next_action:
+      "The new device did not come online in time; check its device service (details.sessionBound), then call devices.enroll again.",
+  },
   not_resumable: {
     namespaces: ["threads"],
     next_action: "Call threads.get for the thread's state; open it again with threads.create before controlling it.",
+  },
+  target_retired: {
+    namespaces: ["threads"],
+    next_action:
+      "Send to the session that holds its role now (details.successor); reopen it with threads.create({ thread }) only if it must run again.",
   },
   not_steerable: {
     namespaces: ["threads"],
@@ -195,12 +242,16 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["threads"],
     next_action: "Read details.partial for what was done, then call it again for the rest.",
   },
+  path_not_allowed: {
+    namespaces: ["config"],
+    next_action: "use a model-routing key or a typed engine setting",
+  },
   queue_full: {
     namespaces: ["threads"],
     next_action: "Wait for the target to read its queue (threads.wait), then send again.",
   },
   relay_requires_paid_plan: {
-    namespaces: ["threads"],
+    namespaces: ["devices", "threads"],
     next_action: "The account's plan has no relay; upgrade it, then call deviceService.status.",
   },
   scope_denied: {
@@ -231,16 +282,38 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Read details for the account service's reason.",
   },
   service_unreachable: {
-    namespaces: ["account", "devices", "install"],
+    namespaces: ["account", "install", "sync"],
     next_action: "Check the network, then retry.",
   },
   session_ended: {
-    namespaces: ["account", "devices"],
+    namespaces: ["account"],
     next_action: "The session ended; open it again with threads.create.",
+  },
+  session_not_found: {
+    namespaces: ["config"],
+    next_action: "pass { session } as a session file path or id, or run inside a session",
+  },
+  signed_in_elsewhere: {
+    namespaces: ["devices"],
+    next_action: "The target is signed in to another account; sign it out there, then call devices.enroll again.",
   },
   signed_out: {
     namespaces: ["account", "deviceService", "devices", "sync"],
     next_action: "Sign in (omo login), then retry.",
+  },
+  target_auth_failed: {
+    namespaces: ["devices"],
+    next_action:
+      "The target refused this caller's credentials; give it a key or login it accepts, then call devices.enroll again.",
+  },
+  target_host_unverified: {
+    namespaces: ["devices"],
+    next_action:
+      "The target's host key is unknown or changed; check it out of band and trust it, then call devices.enroll again.",
+  },
+  target_unreachable: {
+    namespaces: ["devices"],
+    next_action: "The target could not be reached; check the machine and its network, then call devices.enroll again.",
   },
   thinking_level_unsupported: {
     namespaces: ["threads"],
@@ -270,9 +343,64 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["threads"],
     next_action: "Nothing ran; resend with a new idempotency_key.",
   },
+  unsupported_platform: {
+    namespaces: ["devices"],
+    next_action:
+      "The device service does not run on the target's platform (details.os, details.arch); enroll a supported machine.",
+  },
   unsupported: {
     namespaces: ["account", "daemon", "deviceService", "engine", "install", "threads"],
     next_action: "Update omo and the device service, or use the alternative details.reason names.",
+  },
+  access_not_open: {
+    namespaces: ["devices"],
+    next_action: "The account's access to OmO is not open yet; call devices.enroll again once it is.",
+  },
+  clock_skew: {
+    namespaces: ["devices"],
+    next_action: "A clock is off from the service's (details name which); set it, then call devices.enroll again.",
+  },
+  email_unverified: {
+    namespaces: ["devices"],
+    next_action: "Verify the account's email address, then call devices.enroll again with via invite.",
+  },
+  invite_refused: {
+    namespaces: ["devices"],
+    next_action: "The service refused the device invite; call devices.enroll again for a new one.",
+  },
+  issuer_mismatch: {
+    namespaces: ["devices"],
+    next_action:
+      "The target's OmO service is not the one this account's invite was minted for; point the target at this account's service, then call devices.enroll again.",
+  },
+  invites_off: {
+    namespaces: ["devices"],
+    next_action: "Device invites are turned off for this account; turn them on, or call devices.enroll with via code.",
+  },
+  invites_unavailable: {
+    namespaces: ["devices"],
+    next_action: "The account service takes no device invites; call devices.enroll with via code.",
+  },
+  key_known: {
+    namespaces: ["devices"],
+    next_action: "The account already knows the target's new key; call devices.enroll again.",
+  },
+  not_a_machine_device: {
+    namespaces: ["devices"],
+    next_action: "Only a signed-in CLI or desktop device invites a machine; call devices.enroll from one.",
+  },
+  rate_limited: {
+    namespaces: ["devices"],
+    next_action: "This device minted too many invites; wait details.retryAfterSeconds, then call devices.enroll again.",
+  },
+  target_device_service_install_failed: {
+    namespaces: ["devices"],
+    next_action:
+      "The target signed in but its device service did not install or is held closed (details.state); run omo remote enable on the target to see why, fix it, then call devices.enroll again.",
+  },
+  target_omo_outdated: {
+    namespaces: ["devices"],
+    next_action: "The target's omo takes no device invite; update omo there, or call devices.enroll with via code.",
   },
 } as const satisfies Readonly<Record<string, CodeEntry>>
 

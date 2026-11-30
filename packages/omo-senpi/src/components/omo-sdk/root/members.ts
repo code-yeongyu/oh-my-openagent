@@ -21,6 +21,11 @@ export type NamespaceServing = {
   readonly legacy?: readonly RootCallKey[]
   /** Synchronous: aborts what is in flight, as `close()` does today. */
   readonly close?: () => void
+  /**
+   * Synchronous: dispose() began. The namespace refuses every core use from now on, though the root waits for the
+   * admissions still pending before it calls `dispose`.
+   */
+  readonly disposing?: () => void
   /** Releases what the core holds (the gateway store, the remote sessions). */
   readonly dispose?: () => Promise<void>
   /**
@@ -50,7 +55,7 @@ export type NamespaceCore<N extends Namespace> = {
 export type CoreLoader<N extends Namespace> = (context: CoreContext) => Promise<NamespaceCore<N>>
 
 /** The namespaces whose core lives in the launcher library; every other namespace's core is this component's own. */
-export const LAUNCHER_NAMESPACES = ["diagnostics", "install"] as const satisfies readonly Namespace[]
+export const LAUNCHER_NAMESPACES = ["diagnostics", "install", "sync"] as const satisfies readonly Namespace[]
 export type LauncherNamespace = (typeof LAUNCHER_NAMESPACES)[number]
 
 /** A loader adds a launcher-side namespace; it never replaces a core this component serves itself. */

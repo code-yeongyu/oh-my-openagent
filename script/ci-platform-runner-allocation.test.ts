@@ -69,9 +69,29 @@ function matrixLegs(job: Record<string, unknown>, context: ExpressionContext): R
   return legs
 }
 
+// ci-mode's linux_runner output, computed from the workflow's own expression for this event.
+function linuxRunner(file: string, github: Record<string, unknown>): unknown {
+  const ciMode = jobs(file)["ci-mode"]
+  const outputs = isRecord(ciMode) ? ciMode["outputs"] : undefined
+  const expression = isRecord(outputs) ? outputs["linux_runner"] : undefined
+  return expression === undefined ? undefined : evaluate(expression, { github })
+}
+
 function scheduledRunners(file: string, github: Record<string, unknown>, fullMatrix: string): string[] {
+  // As script/ci-fast-path.mjs classifies it: a dev push leaves the Linux legs to dev-postmerge/linux (#15542).
+  const linuxLegs = String(!(github["event_name"] === "push" && github["ref"] === "refs/heads/dev"))
   const needs = new Proxy(
-    { "ci-mode": { outputs: { full_matrix: fullMatrix, run_heavy: "true" } } },
+    {
+      "ci-mode": {
+        outputs: {
+          full_matrix: fullMatrix,
+          run_heavy: "true",
+          linux_legs: linuxLegs,
+          linux_heavy: linuxLegs,
+          linux_runner: linuxRunner(file, github),
+        },
+      },
+    },
     { get: (target, key) => Reflect.get(target, key) ?? { result: "success", outputs: { full_matrix: fullMatrix } } },
   )
   const runners: string[] = []
@@ -88,7 +108,8 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
   return runners
 }
 
-const nonLinux = (runners: string[]) => runners.filter((runner) => !/: ubuntu-/.test(runner))
+// This repository's InstaBox runners are Linux (self-hosted, label instabox).
+const nonLinux = (runners: string[]) => runners.filter((runner) => !/: (ubuntu-|self-hosted,instabox$)/.test(runner))
 
 function pullRequestWorkflows(): string[] {
   return readdirSync(workflowsDir)
@@ -101,13 +122,21 @@ function pullRequestWorkflows(): string[] {
     })
 }
 
-const pullRequest = (labels: readonly string[]) => ({
+const REPOSITORY = "code-yeongyu/oh-my-openagent"
+const pullRequest = (labels: readonly string[], headRepository = REPOSITORY) => ({
   event_name: "pull_request",
   ref: "refs/pull/1/merge",
   head_ref: "feature/change",
-  event: { pull_request: { number: 1, labels: labels.map((name) => ({ name })) } },
+  repository: REPOSITORY,
+  event: {
+    pull_request: {
+      number: 1,
+      labels: labels.map((name) => ({ name })),
+      head: { repo: { full_name: headRepository } },
+    },
+  },
 })
-const push = { event_name: "push", ref: "refs/heads/dev", event: {} }
+const push = { event_name: "push", ref: "refs/heads/dev", repository: REPOSITORY, event: {} }
 
 describe("#given every workflow a pull request triggers", () => {
   test("#then a pull request without the opt-in label schedules no macOS or Windows runner", () => {
@@ -130,7 +159,7 @@ describe("#given every workflow a pull request triggers", () => {
       .filter((file) => /\.ya?ml$/.test(file))
       .filter((file) => /pull_request\.labels|'ci:full-matrix'/.test(readFileSync(new URL(file, workflowsDir), "utf8")))
     // ci.yml and pr-platform-decision.yml feed the labels to the classifier; changelog-gate.yml reads changelog labels;
-    // the label workflow's trigger tests the labeled event's own label name.
+    // the label workflow's job gate reads the label from the pull request itself (edited/synchronize included, #15329).
     expect(readers.sort()).toEqual([
       "changelog-gate.yml",
       "ci-full-matrix-label.yml",
@@ -182,7 +211,7 @@ describe("#given the dev push runs that now carry macOS/Windows coverage", () =>
 })
 
 describe("#given the OS matrix jobs that report required contexts", () => {
-  test.each(["test", "codex-compatibility", "senpi-compatibility"])(
+  test.each(["codex-compatibility"])(
     "#then %s allocates a macOS or Windows runner only for the full matrix",
     (name) => {
       const runsOn = String(job("ci.yml", name)["runs-on"])
@@ -191,7 +220,8 @@ describe("#given the OS matrix jobs that report required contexts", () => {
         evaluate(runsOn, {
           github: push,
           matrix: { os },
-          needs: { "ci-mode": { outputs: { full_matrix: fullMatrix } } },
+          // The hosted Linux runner (a fork PR or a merge group); the InstaBox routing has its own tests below.
+          needs: { "ci-mode": { outputs: { full_matrix: fullMatrix, linux_runner: '"ubuntu-26.04"' } } },
         })
       for (const os of ["macos-latest", "windows-latest"]) {
         expect(resolve(os, "false")).toBe("ubuntu-26.04")
@@ -204,11 +234,14 @@ describe("#given the OS matrix jobs that report required contexts", () => {
   )
 })
 
-describe("#given native binary parity, which has no ubuntu leg", () => {
-  test("#then the whole job is skipped outside the full matrix and heavy validation", () => {
-    const condition = String(job("ci.yml", "native-binary-parity")["if"])
-    expect(condition).toBe("needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'")
-  })
+describe("#given the platform jobs that have no ubuntu leg (native binary parity, the split Windows jobs)", () => {
+  test.each(["native-binary-parity", "test-windows-1", "test-windows-2", "senpi-tests-windows"])(
+    "#then %s is skipped outside the full matrix and heavy validation",
+    (name) => {
+      const condition = String(job("ci.yml", name)["if"])
+      expect(condition).toBe("needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'")
+    },
+  )
 })
 
 describe("#given the path-filtered workflows that also run macOS/Windows on dev pushes", () => {
@@ -240,11 +273,52 @@ describe("#given the path-filtered workflows that also run macOS/Windows on dev 
 
 describe("#given the label-triggered full-matrix run", () => {
   test.each([
-    [OPT_IN_LABEL, true],
-    ["run-full-ci", false],
-    ["bug", false],
-  ])("#then the %s label starts it: %p", (label, starts) => {
-    const condition = job("ci-full-matrix-label.yml", "full-matrix")["if"]
-    expect(evaluate(condition, { github: { event: { label: { name: label } } } })).toBe(starts)
+    ["labeled", OPT_IN_LABEL, [OPT_IN_LABEL], true],
+    ["labeled", "bug", [OPT_IN_LABEL, "bug"], false],
+    ["edited", undefined, [OPT_IN_LABEL], true],
+    ["synchronize", undefined, [OPT_IN_LABEL], true],
+    ["opened", undefined, [OPT_IN_LABEL], true],
+    ["reopened", undefined, [OPT_IN_LABEL], true],
+    ["edited", undefined, ["bug"], false],
+  ] as const)("#then %s with new label %s and PR labels %p starts the matrix: %p", (action, added, names, starts) => {
+    const event = { action, label: added && { name: added }, pull_request: { labels: names.map((name) => ({ name })) } }
+    expect(evaluate(job("ci-full-matrix-label.yml", "gate")["if"], { github: { event } })).toBe(starts)
+  })
+})
+
+// Self-hosted routing: only this repository's own code may reach its InstaBox runners. A fork PR (or a merge group)
+// must stay on GitHub-hosted runners, since a self-hosted box would run the fork's code. Security contract.
+describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
+  const testLinux = (github: Record<string, unknown>) =>
+    scheduledRunners("ci.yml", github, "false").filter((runner) => runner.startsWith("test-linux:"))
+  const mergeGroup = {
+    event_name: "merge_group",
+    ref: "refs/heads/gh-readonly-queue/dev/x",
+    repository: REPOSITORY,
+    event: {},
+  }
+
+  test("#then a pull request from a branch of this repository runs them on the InstaBox runners", () => {
+    expect(new Set(testLinux(pullRequest(["bug"])))).toEqual(new Set(["test-linux: self-hosted,instabox"]))
+  })
+
+  test("#then a master push runs them on the InstaBox runners", () => {
+    expect(new Set(testLinux({ ...push, ref: "refs/heads/master" }))).toEqual(
+      new Set(["test-linux: self-hosted,instabox"]),
+    )
+  })
+
+  test("#then a dev push schedules none: dev-postmerge/linux runs them on InstaBox after the merge (#15542)", () => {
+    expect(testLinux(push)).toEqual([])
+  })
+
+  test("#then a fork pull request keeps them on GitHub-hosted runners", () => {
+    expect(new Set(testLinux(pullRequest(["bug"], "someone/oh-my-openagent")))).toEqual(
+      new Set(["test-linux: ubuntu-26.04"]),
+    )
+  })
+
+  test("#then a merge group keeps them on GitHub-hosted runners", () => {
+    expect(new Set(testLinux(mergeGroup))).toEqual(new Set(["test-linux: ubuntu-26.04"]))
   })
 })

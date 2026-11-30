@@ -80,6 +80,7 @@ describe("thread SDK facade: the shipped contract", () => {
       "create",
       "dispose",
       "extensionCall",
+      "handOver",
       "interrupt",
       "list",
       "locate",
@@ -88,7 +89,9 @@ describe("thread SDK facade: the shipped contract", () => {
       "registerStoreExtension",
       "release",
       "rename",
+      "resume",
       "send",
+      "setMetadata",
       "set_model",
       "warmDaemon",
     ])

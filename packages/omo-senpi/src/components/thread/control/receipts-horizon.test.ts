@@ -32,7 +32,7 @@ function world() {
   let effects = 0
   const call = async (receipts: ReturnType<typeof createReceipts>, key: string, args: unknown = { thread: "t-1" }) => {
     const scope = { principal: "cli:501", operation: "thread_close" as const, idempotency_key: key }
-    const admission = await receipts.admit(scope, args, true)
+    const admission = await receipts.admit(scope, args, { explicit: true })
     if (admission.kind === "answer") return admission.result
     effects += 1
     const result: ThreadToolResult = {
