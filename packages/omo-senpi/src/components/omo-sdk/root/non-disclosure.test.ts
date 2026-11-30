@@ -787,6 +787,12 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "T1a",
     reason: NO_THREAD,
   },
+  "threads.retract": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1a",
+    reason: NO_THREAD,
+  },
   "threads.list": { kinds: { script: ["not_implemented", "ok"], person: ["not_implemented", "ok"] }, scanned: true },
   "threads.locate": {
     kinds: { script: ["not_found"], person: ["not_found"], session: ["not_found"] },
@@ -848,6 +854,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.send",
       "threads.resume",
       "threads.interrupt",
+      "threads.retract",
       "threads.close",
       "threads.release",
       "threads.setModel",
@@ -864,6 +871,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.send",
       "threads.resume",
       "threads.interrupt",
+      "threads.retract",
       "threads.close",
       "threads.release",
       "threads.setModel",
