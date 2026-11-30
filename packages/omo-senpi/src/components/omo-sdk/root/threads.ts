@@ -120,11 +120,12 @@ const sessionFailure = (error: Parameters<typeof threadFailure>[0]): OmoFailure 
 const LIST = ["all_scope", "state", "children_of"]
 const READ = ["thread", "max_bytes", "cursor", "all_scope"]
 const SEND = ["thread", "message", "delivery", "expected_turn_id", "all_scope", "idempotency_key", "collapse_key"]
-/** The members only the compatibility facades reach: the thread facade's release and ledger controls. */
+/** The members only the compatibility facades reach: the thread facade's release, ledger and backlog controls. */
 export type FacadeControls = {
   readonly releaseLocated: ThreadCore["releaseRow"]
   readonly handOver: ThreadCore["handOver"]
   readonly setMetadata: ThreadCore["setMetadata"]
+  readonly backlog: ThreadCore["backlog"]
 }
 
 // A principal the thread core does not serve has no session controls; the facade, always the script, never sees this.
@@ -230,6 +231,7 @@ export function threadsNamespace(options: {
       releaseLocated: async () => ({ success: false, error: "sender_not_allowed" }),
       handOver: async () => NO_SESSION_CONTROL,
       setMetadata: async () => NO_SESSION_CONTROL,
+      backlog: async () => NO_SESSION_CONTROL,
       disposing,
       dispose,
     }
@@ -240,6 +242,7 @@ export function threadsNamespace(options: {
       releaseLocated: async () => ({ success: false, error: "sender_not_allowed" }),
       handOver: async () => NO_SESSION_CONTROL,
       setMetadata: async () => NO_SESSION_CONTROL,
+      backlog: async () => NO_SESSION_CONTROL,
     }
   const members: Members = {
     "threads.list": async (input = {}) =>
@@ -418,6 +421,11 @@ export function threadsNamespace(options: {
     },
     setMetadata: async (request) => {
       const outcome = await use(async (core) => core.setMetadata(request))
+      return outcome.ran ? outcome.value : { kind: "error", error: threadToolFailureOf(outcome.refusal) }
+    },
+    // omo#15187: the backlog cancel/move, a script's or a person's only, reached like the ledger controls above.
+    backlog: async (request) => {
+      const outcome = await use(async (core) => core.backlog(request))
       return outcome.ran ? outcome.value : { kind: "error", error: threadToolFailureOf(outcome.refusal) }
     },
     disposing,

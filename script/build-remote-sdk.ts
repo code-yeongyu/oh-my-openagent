@@ -40,7 +40,8 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // 590,254 at train 20, measured = ruled: 589,987 + A1b +65 + (C) +65 + A1d +65 + #15805 +72 (import-map lines; LEAD-approved)
     // 390,008 with identifiers minified (dev 1c2d66af34, bun 1.4.4), measured: -200,246 B, the same inputs
     // 392,056 with #15819: dev's exact 390,008 (#15862, minified) + 2 KB margin so a version-string change doesn't trip it (LEAD)
-    ceiling: 392_056,
+    // 391,221 at train 21: 389,173 measured (#15714 -835 minified) + 2 KB margin (LEAD)
+    ceiling: 391_221,
   } /* train 19: 586,705 + #15519 +940 + #14490 +2,210 + #15735 +54 + 78 B from #15794/#15725/dev (LEAD tolerance <100 B) */,
   // 1,256,607 at train 18 (#15762 f40497b4b6), measured: +8,261 B all train-brought, mostly #15762 enrollment grant and
   // device invite (enrollment-grant.ts +1,682, invite-sign-in.ts +1,324, codes.ts +1,041); #15737 adds 0 B to it.
@@ -60,7 +61,8 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // externalised) + A1d +1,321 + #13660 +73 + #15805 -105 + #15702 +4,896 + #15709 +1,150 (LEAD-approved)
     // 865,629 with identifiers minified (dev 1c2d66af34, bun 1.4.4), measured: -414,693 B, the same inputs
     // 868,399 with #15819: dev's 865,629 + #15819 +722 (the absolute-path git resolver, minified) + 2 KB margin (LEAD)
-    ceiling: 868_399,
+    // 875,735 at train 21: 873,687 measured (#15729 + #15816 +7,336 minified) + 2 KB margin (LEAD)
+    ceiling: 875_735,
     external: [
       "#omo-sdk-account-runtime",
       "#omo-sdk-config-runtime",
