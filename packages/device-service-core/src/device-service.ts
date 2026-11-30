@@ -221,6 +221,10 @@ export type DeviceService = {
   /** Hands the signed-in device and its keys (base64 PKCS#8 DER) to the service; never logged or echoed. */
   readonly adopt: (credential: DeviceCredential) => Promise<DeviceRef>
   readonly registerEndpoints: (agentDir: string) => Promise<void>
+  /** omo#15665: withdraws one registered agent dir; the directory itself is never touched. */
+  readonly unregisterEndpoints: (agentDir: string) => Promise<void>
+  /** omo#15665: the registered agent dirs (`endpoints.list`, 0.1.35+); an older service answers `unknown_type`. */
+  readonly endpoints: () => Promise<readonly string[]>
   /** The service forgets the device and reports signed_out; it keeps running. */
   readonly forget: () => Promise<void>
   readonly thisDevice: () => Promise<DeviceRef | null>
@@ -424,6 +428,10 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
     registerEndpoints: async (agentDir) => {
       await client.request("endpoints.register", { agent_dir: agentDir })
     },
+    unregisterEndpoints: async (agentDir) => {
+      await client.request("endpoints.unregister", { agent_dir: agentDir })
+    },
+    endpoints: async () => (await client.request("endpoints.list", {})).agent_dirs,
     forget: async () => {
       await client.request("device.forget", {})
     },
