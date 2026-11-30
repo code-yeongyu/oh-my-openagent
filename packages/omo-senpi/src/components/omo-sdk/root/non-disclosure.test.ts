@@ -444,20 +444,8 @@ async function driveOnce(key: RootCallKey, member: unknown, captured: Captured[]
 const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, readonly string[]>>>> = {
   ok: {},
   fault: {
-    script: [
-      "threads.list",
-      "threads.read",
-      "threads.locate",
-      "threads.send",
-      "threads.release",
-    ],
-    person: [
-      "threads.list",
-      "threads.read",
-      "threads.locate",
-      "threads.send",
-      "threads.release",
-    ],
+    script: ["threads.list", "threads.read", "threads.locate", "threads.send", "threads.release"],
+    person: ["threads.list", "threads.read", "threads.locate", "threads.send", "threads.release"],
   },
 }
 
