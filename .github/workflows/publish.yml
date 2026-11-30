@@ -1304,48 +1304,6 @@ jobs:
           echo "landing_base=${base}" >> "$GITHUB_OUTPUT"
           echo "Landed stamp ${stamp} on ${BASE_REF} ${base} as ${landing}."
 
-      # #15779: an emergency stamp publishes from hotfix/v<version> without a release-state PR; its delta is scanned for
-      # secrets first (the picked PRs already passed the hosted scan; this covers the stamp and the tooling copy).
-      - name: Scan the emergency delta for secrets
-        if: steps.emergency.outputs.source_sha != '' && steps.prepare.outputs.needs_push == 'true'
-        env:
-          BASE_SHA: ${{ needs.gate-reuse.outputs.emergency_base_sha }}
-          GITLEAKS_VERSION: 8.30.1
-          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/gitleaks.tar.gz"
-          curl -fsSL -o "$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum -c -
-          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
-          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --log-opts="${BASE_SHA}..HEAD" .
-          {
-            echo "### Emergency delta"
-            echo '```'
-            git diff --stat "${BASE_SHA}" HEAD
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Publish the emergency source
-        id: emergency_push
-        if: steps.emergency.outputs.source_sha != '' && steps.prepare.outputs.needs_push == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GH_PAT }}
-          BRANCH: hotfix/v${{ needs.release-metadata.outputs.version }}
-        run: |
-          set -euo pipefail
-          stamp="$(git rev-parse HEAD)"
-          existing="$(git ls-remote origin "refs/heads/${BRANCH}" | cut -f1)"
-          if [ -n "$existing" ] && [ "$existing" != "$stamp" ]; then
-            echo "::error::${BRANCH} already exists at ${existing}, not this stamp ${stamp}; bump to an unused version."
-            exit 1
-          fi
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          trap 'git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"' EXIT
-          [ -n "$existing" ] || git push origin "HEAD:refs/heads/${BRANCH}"
-          echo "release_sha=${stamp}" >> "$GITHUB_OUTPUT"
-          echo "Emergency stamp ${stamp} published as ${BRANCH}; no release-state PR before the publish."
-
       - name: Publish prepared release state
         id: publish_state
         if: steps.prepare.outputs.needs_push == 'true' && inputs.emergency_prs == ''
@@ -1575,6 +1533,48 @@ jobs:
       # `landing` or `publish_state` exactly as the dispatch commit's publish.yml declares it (read with yq; actionlint
       # 1.7.x rejects YAML aliases), so there is one copy of each. The last round refuses instead of asking for another
       # (REFRESH_ALLOWED=false): three landings in total, then a named refusal.
+      # #15779: an emergency stamp publishes from hotfix/v<version> without a release-state PR; its delta is scanned for
+      # secrets first (the picked PRs already passed the hosted scan; this covers the stamp and the tooling copy).
+      - name: Scan the emergency delta for secrets
+        if: steps.emergency.outputs.source_sha != '' && steps.prepare.outputs.needs_push == 'true'
+        env:
+          BASE_SHA: ${{ needs.gate-reuse.outputs.emergency_base_sha }}
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --log-opts="${BASE_SHA}..HEAD" .
+          {
+            echo "### Emergency delta"
+            echo '```'
+            git diff --stat "${BASE_SHA}" HEAD
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the emergency source
+        id: emergency_push
+        if: steps.emergency.outputs.source_sha != '' && steps.prepare.outputs.needs_push == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          BRANCH: hotfix/v${{ needs.release-metadata.outputs.version }}
+        run: |
+          set -euo pipefail
+          stamp="$(git rev-parse HEAD)"
+          existing="$(git ls-remote origin "refs/heads/${BRANCH}" | cut -f1)"
+          if [ -n "$existing" ] && [ "$existing" != "$stamp" ]; then
+            echo "::error::${BRANCH} already exists at ${existing}, not this stamp ${stamp}; bump to an unused version."
+            exit 1
+          fi
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          trap 'git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"' EXIT
+          [ -n "$existing" ] || git push origin "HEAD:refs/heads/${BRANCH}"
+          echo "release_sha=${stamp}" >> "$GITHUB_OUTPUT"
+          echo "Emergency stamp ${stamp} published as ${BRANCH}; no release-state PR before the publish."
+
       - name: Land pinned stamp on the moved base, round 2 (generation)
         id: landing_r1
         if: steps.prepare.outputs.needs_push == 'true' && steps.publish_state.outputs.refresh == 'true'
@@ -1793,7 +1793,7 @@ jobs:
 
           source_args=(-f "prepared_release_sha=${RELEASE_SHA}")
           # #15779: the child repeats the emergency admission on the resolved base and proves its tree (check-delta).
-          if [ -n "$EMERGENCY_PRS" ]; then
+          if [ -n "${EMERGENCY_PRS:-}" ]; then
             source_args+=(-f "emergency_prs=${EMERGENCY_PRS}" -f "emergency_base_tag=${EMERGENCY_BASE_TAG}" \
               -f "emergency_reason=${EMERGENCY_REASON}" -f "emergency_incident=${EMERGENCY_INCIDENT}")
           fi
@@ -3475,6 +3475,18 @@ jobs:
 
   # #15779: the full matrix an emergency release skipped runs here, on the published source (hotfix/v<version>), after the
   # publish. A red run files an issue naming it; the published release is judged there, never blocked.
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Emergency merge-back to dev
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Lands the published emergency stamp on dev as the release-state PR (the pinned-release landing) and arms auto-merge; never gates the published release.
+          JOB_SUMMARY_NEXT: "If this failed, the issue it filed names the run; land the stamp by hand (#14818)."
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
   emergency-verify:
     needs: [release-metadata, release]
     if: >-
@@ -3520,3 +3532,14 @@ jobs:
           gh issue create --title "Emergency v${VERSION}: post-publish full matrix is red" --body "The full CI matrix on hotfix/v${VERSION} did not pass after the emergency publish (incident: ${INCIDENT}): ${MATRIX_RUN:-the dispatch itself failed, see ${GITHUB_SERVER_URL}/${GH_REPO}/actions/runs/${GITHUB_RUN_ID}}
 
           Judge it here. If the published version is broken, move the npm dist-tag back (npm-dist-tag-rollback.yml) and ship a fixed emergency release; if the failure is unrelated to the picked PRs, say so and close this issue."
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Emergency post-publish full matrix
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Runs the full ci.yml matrix on hotfix/v<version> after the publish and files an issue when it is red; never gates the published release.
+          JOB_SUMMARY_NEXT: "Judge the filed issue; roll latest back if the release is broken, else close it with the reason."
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
