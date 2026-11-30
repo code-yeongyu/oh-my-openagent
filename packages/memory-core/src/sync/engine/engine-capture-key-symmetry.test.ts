@@ -33,41 +33,27 @@ const NFD_NAME = "re\u0301sume\u0301.md"
 test(
   "capture never sends a key that receive refuses, and every accepted key round-trips byte-identical",
   async () => {
-    // Step timings, printed once whatever the outcome, so a slow hosted leg shows which step took the time (#15784).
-    const started = performance.now()
-    const steps: string[] = []
-    const step = (name: string) => steps.push(`${name}=${Math.round(performance.now() - started)}ms`)
-    try {
-      const server = new FakeSyncServer()
-      const lines: string[] = []
-      const a = await makeDevice(server, "a", undefined, { log: (line) => lines.push(line) })
-      const b = await makeDevice(server, "b")
-      devices.push(a, b)
-      step("devices")
-      for (const key of [...ACCEPTED, ...REFUSED_ON_CAPTURE_HERE, NFD_NAME])
-        await a.write(key, `${key.normalize("NFC")}\n`)
-      step("writes")
-      expect(await a.engine.runCycle()).toMatchObject({ pushed: true })
-      step("a-cycle")
-      const nfc = NFD_NAME.normalize("NFC")
-      expect(
-        sealedItems(server, 1)
-          .map((i) => i.key)
-          .sort(),
-      ).toEqual([...ACCEPTED, nfc].sort())
-      const receipts = lines.filter((line) => line.startsWith("sync.item.rejected"))
-      expect(receipts.length).toBeGreaterThanOrEqual(REFUSED_ON_CAPTURE_HERE.length)
-      for (const key of REFUSED_ON_CAPTURE_HERE)
-        for (const receipt of receipts) expect(receipt.includes(key)).toBe(false)
-      expect(await b.engine.runCycle()).toMatchObject({ applied: 1, rejectedItems: 0 })
-      step("b-cycle")
-      expect(await b.workingFiles()).toEqual([".gitkeep", ...ACCEPTED, nfc].sort())
-      for (const key of [...ACCEPTED, nfc]) expect(await b.read(key)).toBe(`${key}\n`)
-      for (const key of REFUSED_ON_CAPTURE_HERE) expect(await a.read(key)).toBe(`${key}\n`)
-      step("reads")
-    } finally {
-      console.log(`capture-key-symmetry steps: ${steps.join(" ")}`)
-    }
+    const server = new FakeSyncServer()
+    const lines: string[] = []
+    const a = await makeDevice(server, "a", undefined, { log: (line) => lines.push(line) })
+    const b = await makeDevice(server, "b")
+    devices.push(a, b)
+    for (const key of [...ACCEPTED, ...REFUSED_ON_CAPTURE_HERE, NFD_NAME])
+      await a.write(key, `${key.normalize("NFC")}\n`)
+    expect(await a.engine.runCycle()).toMatchObject({ pushed: true })
+    const nfc = NFD_NAME.normalize("NFC")
+    expect(
+      sealedItems(server, 1)
+        .map((i) => i.key)
+        .sort(),
+    ).toEqual([...ACCEPTED, nfc].sort())
+    const receipts = lines.filter((line) => line.startsWith("sync.item.rejected"))
+    expect(receipts.length).toBeGreaterThanOrEqual(REFUSED_ON_CAPTURE_HERE.length)
+    for (const key of REFUSED_ON_CAPTURE_HERE) for (const receipt of receipts) expect(receipt.includes(key)).toBe(false)
+    expect(await b.engine.runCycle()).toMatchObject({ applied: 1, rejectedItems: 0 })
+    expect(await b.workingFiles()).toEqual([".gitkeep", ...ACCEPTED, nfc].sort())
+    for (const key of [...ACCEPTED, nfc]) expect(await b.read(key)).toBe(`${key}\n`)
+    for (const key of REFUSED_ON_CAPTURE_HERE) expect(await a.read(key)).toBe(`${key}\n`)
   },
   GIT_TEST_TIMEOUT,
 )
