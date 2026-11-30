@@ -1,9 +1,4 @@
-import {
-  isDeviceRevoked,
-  type LiveDevice,
-  listLiveDevices,
-  revokeDevice,
-} from "@oh-my-opencode/account-core"
+import { isDeviceRevoked, type LiveDevice, listLiveDevices, revokeDevice } from "@oh-my-opencode/account-core"
 import { type AccountAccess, failure, SIGN_IN } from "../access"
 import { ok, refused } from "../result"
 import { runSignIn } from "./sign-in"

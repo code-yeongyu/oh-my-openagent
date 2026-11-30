@@ -75,7 +75,10 @@ function operation(path: string, init: RequestInit): { op: string; args: Record<
   throw new Error(`fake session: ${method} ${path} is not an account operation this fake knows`)
 }
 
-export function accountPorts(recorder: Recorder, options: { readonly desktopLaunch?: boolean } = {}): AccountAccessPorts {
+export function accountPorts(
+  recorder: Recorder,
+  options: { readonly desktopLaunch?: boolean } = {},
+): AccountAccessPorts {
   const revoked = new Set<unknown>()
   return {
     desktopLaunch: () => options.desktopLaunch === true,

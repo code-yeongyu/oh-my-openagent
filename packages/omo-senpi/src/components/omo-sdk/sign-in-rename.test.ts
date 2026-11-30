@@ -102,7 +102,9 @@ describe("account.signIn", () => {
     expect(result.kind).toBe("ok")
     expect(shown).toEqual([code])
     // The root records the call in custody itself, so the verb is told not to record it again (A1b, security design 8.2).
-    expect(runs.map((run) => JSON.parse(run.stdin))).toEqual([{ deviceName: "device-b", custodyRecordedByCaller: true }])
+    expect(runs.map((run) => JSON.parse(run.stdin))).toEqual([
+      { deviceName: "device-b", custodyRecordedByCaller: true },
+    ])
     expect(nameReads).toBe(1)
     controller.abort()
     expect(signals.map((signal) => signal.aborted)).toEqual([true])

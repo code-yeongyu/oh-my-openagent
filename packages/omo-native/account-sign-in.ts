@@ -12,10 +12,7 @@ import {
 } from "../account-core/src/device-invite-sign-in"
 import { CredentialStoreError, KeychainLockedError } from "../account-core/src/keystore"
 import { AccountsUnreachable } from "../account-core/src/login-prelude"
-import {
-  MachineAlreadySignedIn,
-  MachineCredentialUnreadable,
-} from "../account-core/src/machine-device"
+import { MachineAlreadySignedIn, MachineCredentialUnreadable } from "../account-core/src/machine-device"
 import { ApiRefusal, RequestFailure } from "../account-core/src/protocol"
 import { type Refusal, refusal, SIGN_IN_ROUTES, type SignInEvent } from "./account-sign-in-events"
 import { finishSignIn as finish, type SignInVerbDependencies } from "./account-sign-in-finish"
@@ -256,6 +253,8 @@ export async function runSignInVerb(dependencies: SignInVerbDependencies, flags:
   return signInWithCode(dependencies, {
     replace: options.replace === true,
     ...(options.deviceName === undefined ? {} : { name: options.deviceName }),
-    ...(options.custodyRecordedByCaller === undefined ? {} : { custodyRecordedByCaller: options.custodyRecordedByCaller }),
+    ...(options.custodyRecordedByCaller === undefined
+      ? {}
+      : { custodyRecordedByCaller: options.custodyRecordedByCaller }),
   })
 }

@@ -18,7 +18,9 @@ export type WhoAmIRead = {
 
 export type WhoAmIDependencies = {
   /** Only the stored device is read: any store whose answer names it serves. */
-  readonly store: { readonly read: () => Promise<{ readonly device: { readonly id: string; readonly name: string } } | null> }
+  readonly store: {
+    readonly read: () => Promise<{ readonly device: { readonly id: string; readonly name: string } } | null>
+  }
   readonly session: Pick<Session, "accessToken" | "request">
 }
 

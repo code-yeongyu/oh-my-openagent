@@ -339,7 +339,9 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
         logout: fault ? failing(CANARIES.oauthToken) : async () => true,
         forget: async () => undefined,
         // Healthy, the update runs against no stored credential; faulting, it throws holding a secret.
-        update: fault ? failing(CANARIES.refreshToken) : async <T>(change: (current: null) => Promise<T>): Promise<T> => change(null),
+        update: fault
+          ? failing(CANARIES.refreshToken)
+          : async <T>(change: (current: null) => Promise<T>): Promise<T> => change(null),
         discard: async () => undefined,
       },
       store: { clear: fault ? failing(CANARIES.refreshToken) : async () => undefined },
