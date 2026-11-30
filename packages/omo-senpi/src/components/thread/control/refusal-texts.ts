@@ -7,12 +7,6 @@ const LIST_ALL_FIND_NEW =
   "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to find the new thread."
 const UNREACHABLE_NEXT =
   "Start omo on that device (an omo session, or omo daemon run), or create the thread on another device."
-const PICK_EXACT =
-  "Call thread_list (tool.thread_list() in an eval cell) and pass the exact thread value of the intended thread."
-const ADDRESS_INPUT_NEXT =
-  "Pass a thread value or a unique name from thread_list (tool.thread_list() in an eval cell) as the {what}."
-const OUT_OF_SCOPE_NEXT =
-  "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to see it, then retry with all_scope set, or target a thread in this workspace."
 const THINKING_NEXT = "Choose a level from the supported list and retry."
 const WORKTREE_LEFT = " The worktree {worktree} made for it is still on that device."
 
@@ -41,13 +35,6 @@ export const CONTROL_TEXTS = {
       "Thread {thread} has {count} message(s) it has not read yet ({deliveries}); closing it now would drop them.",
     next_action:
       "Let it read them and retry, or close it with force: true to drop them (the result lists dropped_deliveries).",
-  },
-  "control.close_not_graceful": {
-    code: "unsupported",
-    message:
-      "The engine holding thread {thread} cannot close it gracefully: it runs a senpi from before graceful close.",
-    next_action:
-      "Update omo on that device and restart its host, or close the thread with force: true (its running turn is stopped).",
   },
   "control.close_no_time": {
     code: "unsupported",
@@ -86,12 +73,6 @@ export const CONTROL_TEXTS = {
     code: "unsupported",
     message: "The host holding thread {thread} refused to close it ({reason}: {detail}).",
     next_action: "Read the thread and retry once its work settles.",
-  },
-  "control.close_terminal_graceful_only": {
-    code: "unsupported",
-    message: "Thread {thread} belongs to an interactive terminal, which closes only gracefully.",
-    next_action:
-      "Close it with graceful: true (the terminal exits once its turn ends), or use thread_interrupt (tool.thread_interrupt() in an eval cell) to stop its turn.",
   },
   "control.close_not_accepted": {
     code: "unsupported",
@@ -267,113 +248,6 @@ export const CONTROL_TEXTS = {
     message: '"{address}" names more than one sender of this run\'s deliveries; none was picked.',
     next_action: "Send to the intended thread as a normal send, by its id.",
   },
-  "control.address_not_string": {
-    code: "invalid_arguments",
-    message: "The {what} must be a string.",
-    next_action: ADDRESS_INPUT_NEXT,
-  },
-  "control.address_control_characters": {
-    code: "invalid_arguments",
-    message: "The {what} contains control characters.",
-    next_action:
-      "Remove the control characters and retry, or pass an address from thread_list (tool.thread_list() in an eval cell).",
-  },
-  "control.address_empty": {
-    code: "invalid_arguments",
-    message: "The {what} is empty.",
-    next_action: ADDRESS_INPUT_NEXT,
-  },
-  "control.address_outside_workspace": {
-    code: "scope_denied",
-    message: "Thread {thread} exists outside this workspace.",
-    next_action:
-      "Call thread_list with all_scope (tool.thread_list({{ all_scope: true }}) in an eval cell) to confirm the id, then retry with all_scope set, or target a thread in this workspace.",
-  },
-  "control.address_not_found": {
-    code: "not_found",
-    message: 'No visible thread matches "{target}" in {scope}.',
-    next_action:
-      "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-  },
-  "control.address_not_found_id": {
-    code: "not_found",
-    message:
-      'No visible thread matches "{target}" in {scope}. No reachable endpoint lists a thread with that thread_id.',
-    next_action:
-      "Call thread_list with all_scope (tool.thread_list({{ all_scope: true }}) in an eval cell) to check the id; a thread on a device that is offline is found once it is online.",
-  },
-  "control.address_not_found_session_id": {
-    code: "not_found",
-    message:
-      'No visible thread matches "{target}" in {scope}. "{target}" is a session id, not a thread value. Pass the thread value thread_list (tool.thread_list() in an eval cell) shows, or omit thread / pass self for this session.',
-    next_action: "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value.",
-  },
-  "control.address_not_found_session_id_listed": {
-    code: "not_found",
-    message:
-      'No visible thread matches "{target}" in {scope}. "{target}" is a session id, not a thread value. Pass the thread value thread_list (tool.thread_list() in an eval cell) shows, or omit thread / pass self for this session. Visible thread values: {threads}.',
-    next_action: "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value.",
-  },
-  "control.address_session_id_outside_workspace": {
-    code: "scope_denied",
-    message: 'Thread {thread} (session id "{target}") exists outside this workspace.',
-    next_action:
-      "Call thread_list with all_scope (tool.thread_list({{ all_scope: true }}) in an eval cell) and pass thread {thread}, or target a thread in this workspace.",
-  },
-  "control.address_session_id_ambiguous": {
-    code: "ambiguous_target",
-    message: '{count} visible threads share the session id "{target}". Pass one thread: {threads}.',
-    next_action: PICK_EXACT,
-  },
-  "control.address_name_ambiguous": {
-    code: "ambiguous_target",
-    message: '{count} visible threads share the name "{target}".',
-    next_action: PICK_EXACT,
-  },
-  "control.address_prefix_ambiguous": {
-    code: "ambiguous_target",
-    message: '{count} threads have an id starting with "{target}".',
-    next_action: "Pass a longer prefix or the exact thread value from the candidates.",
-  },
-  "control.address_name_outside_workspace": {
-    code: "scope_denied",
-    message: 'A thread named "{target}" exists on this device outside this workspace.',
-    next_action: OUT_OF_SCOPE_NEXT,
-  },
-  "control.address_names_outside_workspace": {
-    code: "scope_denied",
-    message: '{count} threads named "{target}" exist on this device outside this workspace.',
-    next_action: OUT_OF_SCOPE_NEXT,
-  },
-  "control.address_fuzzy_too_short": {
-    code: "invalid_arguments",
-    message: 'A fuzzy query needs at least {min} characters; "{query}" is too short.',
-    next_action:
-      "Pass a longer query, or call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
-  },
-  "control.address_fuzzy_capped": {
-    code: "ambiguous_target",
-    message: "{count} threads are in scope; the fuzzy scan is capped at {cap}.",
-    next_action:
-      "Call thread_list (tool.thread_list() in an eval cell), pick the intended thread, and pass its thread value instead of a fuzzy query.",
-  },
-  "control.address_fuzzy_no_match": {
-    code: "not_found",
-    message: 'No thread scored close enough to "{query}" (best {best}).',
-    next_action:
-      "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value, or retry with a longer, more distinctive query.",
-  },
-  "control.address_fuzzy_ambiguous": {
-    code: "ambiguous_target",
-    message: 'Several threads match "{query}" about equally (best {best}, runner-up {runner_up}).',
-    next_action: PICK_EXACT,
-  },
-  "control.address_name_conflict": {
-    code: "name_conflict",
-    message: 'A thread named "{name}" ({thread}) already exists.',
-    next_action:
-      "Call thread_list (tool.thread_list() in an eval cell) to reuse that thread by id, or pass a different name for the new thread.",
-  },
   "control.create_prompt_queued_next": {
     guidance:
       "The prompt is stored and runs when {thread} wakes: do not send it again. Check it with thread_read (tool.thread_read({{ thread }}) in an eval cell).",
@@ -410,4 +284,5 @@ export const CONTROL_TEXTS = {
     guidance:
       "The prompt is recorded but {thread} paused its automatic turns ({reason} at {count}): it runs when a person sends it a message or resumes it. Do not send it again; check it with thread_read (tool.thread_read({{ thread }}) in an eval cell).",
   },
+} as const satisfies Readonly<Record<`control.${string}`, RefusalText | GuidanceText>>
 } as const satisfies Readonly<Record<`control.${string}`, RefusalText | GuidanceText>>

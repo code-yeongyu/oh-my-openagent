@@ -49,7 +49,10 @@ describe("omo remote session verbs take every address form", () => {
   })
 
   // #14305 delta review H1: omo remote needs the relay, so a device service that is off, signed out or not set up is
-  // host_unavailable naming its state for every verb, as before the address module, never a plain not_found.
+  // refused naming its state for every verb, as before the address module, never a plain not_found; a signed-out
+  // device is signed_out and any other state host_unavailable (#15689).
+  const refusedAs = (state: string): string =>
+    state === "signed_out" || state === "sign_in_required" ? "signed_out" : "host_unavailable"
   test.each(
     ["disabled", "signed_out", "not_configured", "sign_in_required"].flatMap((state) =>
       [
@@ -60,7 +63,7 @@ describe("omo remote session verbs take every address form", () => {
       ].map((args) => [state, args] as const),
     ),
   )(
-    "#given a device service in state %s #when %p runs #then it is host_unavailable naming that state and nothing is sent",
+    "#given a device service in state %s #when %p runs #then it is refused naming that state and nothing is sent",
     async (state, args) => {
       const world = personWorld()
       const result = await verb([...args, "--json"], {
@@ -68,7 +71,7 @@ describe("omo remote session verbs take every address form", () => {
         status: { ...world.status, state } as World["status"],
       })
       expect(result.code).toBe(REMOTE_EXIT.failed)
-      expect(parsed(result.out)).toMatchObject({ code: "host_unavailable", details: { state } })
+      expect(parsed(result.out)).toMatchObject({ code: refusedAs(state), details: { state } })
       expect(result.targets).toEqual([])
     },
   )

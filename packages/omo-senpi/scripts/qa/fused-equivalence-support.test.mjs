@@ -18,7 +18,9 @@ import { fileURLToPath } from "node:url"
 import {
   dropTimestampOffsets,
   goldenHostLeaks,
+  maskRuntimeBuild,
   pinEnginePackage,
+  readRuntimeBuildId,
   resolveTmpdirSymlinks,
   splitStatusChannels,
   statusCounts,
@@ -151,6 +153,42 @@ describe("dropTimestampOffsets", () => {
   })
 })
 
+describe("maskRuntimeBuild", () => {
+  test("#given two senpi pins whose runtime snapshot dirs differ only in build id #when both are masked #then they compare equal and unrelated text is untouched", () => {
+    const observed = (build) => ({
+      prompt: `<r0><sandbox>/agent/runtime/${build}-ce5344790fa1/dist</r0>`,
+      [`<sandbox>/agent/runtime/${build}-ce5344790fa1`]: [`read <sandbox>/agent/runtime/${build}-ce5344790fa1/x`],
+    })
+
+    const older = maskRuntimeBuild(observed("0dcf88f1013737d7"), "0dcf88f1013737d7")
+    const newer = maskRuntimeBuild(observed("55f410bb8ac7bfea"), "55f410bb8ac7bfea")
+
+    expect(newer).toEqual(older)
+    expect(newer.prompt).toBe("<r0><sandbox>/agent/runtime/<senpi-build>-ce5344790fa1/dist</r0>")
+    expect(maskRuntimeBuild({ note: "build 55f410bb8ac7bfea" }, "55f410bb8ac7bfea")).toEqual({
+      note: "build 55f410bb8ac7bfea",
+    })
+    expect(maskRuntimeBuild(observed("55f410bb8ac7bfea"), undefined)).toEqual(observed("55f410bb8ac7bfea"))
+  })
+})
+
+describe("readRuntimeBuildId", () => {
+  test("#given a senpi package with and without a runtime manifest #when its build id is read #then the manifest's id or undefined comes back and a malformed id throws", () => {
+    const dir = mkdtempSync(join(tmpdir(), "eq-build-id-"))
+    try {
+      expect(readRuntimeBuildId(dir)).toBeUndefined()
+      mkdirSync(join(dir, "dist", "bundle"), { recursive: true })
+      const manifest = join(dir, "dist", "bundle", "runtime-manifest.json")
+      writeFileSync(manifest, JSON.stringify({ buildId: "55f410bb8ac7bfea", externals: [] }))
+      expect(readRuntimeBuildId(dir)).toBe("55f410bb8ac7bfea")
+      writeFileSync(manifest, JSON.stringify({ buildId: "../x" }))
+      expect(() => readRuntimeBuildId(dir)).toThrow("has no valid buildId")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe("pinEnginePackage", () => {
   const fixture = () => {
     const base = mkdtempSync(join(tmpdir(), "eq-pin-test-"))
@@ -249,7 +287,8 @@ describe("goldenHostLeaks", () => {
 
   test("#given every committed EQ.omo golden #when scanned #then none carries a host-leaked row", () => {
     const root = join(dirname(fileURLToPath(import.meta.url)), "fused-equivalence-golden")
-    const goldens = readdirSync(root).flatMap((platform) =>
+    const platforms = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory())
+    const goldens = platforms.flatMap(({ name: platform }) =>
       readdirSync(join(root, platform))
         .filter((name) => /^E\d+\.json$/.test(name))
         .map((name) => join(platform, name)),

@@ -31,7 +31,13 @@ export const FORMAT_CHECKED: Readonly<
   },
 }
 
-const PATTERN_SAMPLES: Readonly<Record<string, string>> = { "^[a-z][a-z0-9_]{1,40}$": "sample_name" }
+const PATTERN_SAMPLES: Readonly<Record<string, string>> = {
+  "^[a-z][a-z0-9_]{1,40}$": "sample_name",
+  // devices.enroll's grant id, agent session id and box provider (agent-skills#309).
+  "^[A-Za-z0-9_-]{1,64}$": "grant-sample",
+  "^[A-Za-z0-9_-]{8,128}$": "session-sample",
+  "^[a-z][a-z0-9-]{0,31}$": "instabox",
+}
 
 /**
  * A value its schema accepts, every optional field included unless `optional` is false, with `text` in every free string field a caller supplies

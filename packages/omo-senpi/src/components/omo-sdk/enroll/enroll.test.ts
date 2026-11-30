@@ -105,6 +105,12 @@ function world(scripts: Scripts, overrides: Partial<EnrollPorts> & { readonly on
     mintInvite: async () => {
       throw new Error("a device-code enrollment mints no invite")
     },
+    spendGrant: async () => {
+      throw new Error("a device-code enrollment spends no grant")
+    },
+    grantNamePrefix: async () => {
+      throw new Error("a device-code enrollment reads no grant")
+    },
     machines: async () => [
       { id: "dev-new", state: now >= (overrides.onlineAfterMs ?? 0) ? ("online" as const) : ("offline" as const) },
     ],

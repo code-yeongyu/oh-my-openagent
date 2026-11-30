@@ -44,6 +44,12 @@ export type EnrollCode =
   | "issuer_mismatch"
   | "target_device_service_install_failed"
   | "relay_requires_paid_plan"
+  | "grant_unknown"
+  | "grant_revoked"
+  | "grant_expired"
+  | "grant_exhausted"
+  | "grant_name_prefix"
+  | "grant_provider"
   | "internal_error"
 
 export type StepReceipt = {
@@ -53,7 +59,15 @@ export type StepReceipt = {
   readonly note?: string
 }
 
-export type EnrolledDevice = { readonly id: string; readonly name: string; readonly platform?: string }
+/** The enrollment grant a device was enrolled under and the agent session that spent it: what a revoke under it names. */
+export type GrantSpent = { readonly id: string; readonly session: string }
+
+export type EnrolledDevice = {
+  readonly id: string
+  readonly name: string
+  readonly platform?: string
+  readonly grant?: GrantSpent
+}
 
 export type EnrollOutcome =
   | {
