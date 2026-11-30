@@ -27,6 +27,7 @@ import { removeLegacyServiceCredentials } from "./legacy-service-credentials.js"
 import { adoptLegacyFlatState, canonicalAgentDir } from "./agent-dir.js"
 import { senpiEnvironment } from "./engine-environment.js"
 import { withHerdrAgentHint } from "./herdr-agent-hint.js"
+import { withPinnedColdStart } from "./pinned-session-host.js"
 import { packageManifest, packageRoot, readJson, releaseBanner, resolveSenpi, updateTarget } from "./package-paths.js"
 import { runSelfUpdate } from "./self-update.js"
 import { isSelfUpdate } from "./update-args.js"
@@ -73,10 +74,11 @@ async function bootsWithMemorySyncClaim(args, env) {
   }
 }
 
-async function spawnSenpi(args, withExtension, captureStdout = false) {
+async function spawnSenpi(args, withExtension, captureStdout = false, operatorAgentDir = undefined) {
   const senpi = preparedSenpi()
   const finalArgs = withExtension ? ["--extension", join(packageRoot, "plugin"), ...args] : args
-  const env = senpiEnvironment(senpi.packageRoot)
+  const engineEnv = senpiEnvironment(senpi.packageRoot)
+  const env = operatorAgentDir === undefined ? engineEnv : withPinnedColdStart(engineEnv, operatorAgentDir)
   if (withExtension) withHerdrAgentHint(env, args)
   const handoff = privateFdHandoff(env)
   if (!captureStdout && handoff === undefined && process.platform !== "win32" && typeof process.execve === "function") {
@@ -307,7 +309,7 @@ export async function runLauncher(args = process.argv.slice(2)) {
     const launch = withProductLaunchSpec(args, pluginRoot)
     const agentDir = canonicalAgentDir()
     if (operatorHostLaunch(args, agentDir)) {
-      const result = await spawnSenpi(launch, false, true)
+      const result = await spawnSenpi(launch, false, true, agentDir)
       const answer = await observedLaunch(result, { args, agentDir, pluginRoot, observe: observeProductHost })
       process.stdout.write(answer.stdout)
       process.exitCode = answer.exitCode

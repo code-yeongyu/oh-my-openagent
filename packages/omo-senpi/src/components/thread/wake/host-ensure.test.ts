@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { createServer, type Server } from "node:net"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 
 import { FakeExtensionAPI } from "../../../../test-support/fake-extension-api"
 import { createThreadComponent } from "../component"
@@ -17,6 +17,13 @@ import type { ThreadWakeLatch } from "./runtime"
 import { startFakeEngineHost, type FakeEngineHost } from "./testing/fake-engine-host"
 import { writeSessionFile } from "./testing/fake-wake-host"
 import { engineHostEnsure } from "./host-ensure"
+import {
+  launchdSessionHostPlist,
+  SESSION_HOST_LAUNCHD_LABEL,
+  SESSION_HOST_SYSTEMD_UNIT,
+  SessionHostLaunch,
+  systemdSessionHostUnit,
+} from "../../../../../device-service-core/src/cold-wake/session-host-unit.ts"
 
 // Owner ruling 2026-11-14: the device's daemon being up is enough. With no operator host running, the carrier asks the
 // engine's own `host ensure` for one (the engine CLI, as `host status --all` is asked), then opens the session on it.
@@ -233,6 +240,34 @@ test("#given no configured idle exit #when the carrier's ensure starts a host #t
   })
   await ensure()
   expect(control.calls[0]?.env).toEqual({ OMO_AGENT_DIR: "/tmp/omo-wake-ensure-agent" })
+})
+
+// omo#15401: on a machine whose operator host is the always-on session host unit, the host the thread tools ensure is
+// pinned like the unit's own, so it never idle-exits into a machine no remote create can open a thread on.
+test("#given this agent dir's session host unit is installed #when the carrier's ensure starts a host #then the CLI runs it with the persistent cold start", async () => {
+  const control = await engineCliControl()
+  cleanups.push(async () => {
+    await control.host()?.close()
+  })
+  const home = mkdtempSync(join(tmpdir(), "omo-wake-ensure-home-"))
+  cleanups.push(() => rmSync(home, { recursive: true, force: true }))
+  const agentDir = join(home, ".omo", "agent")
+  const launch = SessionHostLaunch.from({ omoBin: "/opt/omo/bin/omo", execPath: process.execPath, agentDir })
+  const [unit, text] =
+    process.platform === "darwin"
+      ? [join(home, "Library", "LaunchAgents", `${SESSION_HOST_LAUNCHD_LABEL}.plist`), launchdSessionHostPlist(launch)]
+      : [join(home, ".config", "systemd", "user", SESSION_HOST_SYSTEMD_UNIT), systemdSessionHostUnit(launch)]
+  mkdirSync(dirname(unit), { recursive: true })
+  writeFileSync(unit, text)
+  const ensure = engineHostEnsure({
+    env: { HOME: home, FAKE_ENGINE_CLI_CONTROL: control.path },
+    socket: "/tmp/omo-wake-ensure-pinned.sock",
+    agentDir,
+    launch: () => ({ command: process.execPath, prefixArgs: [FAKE_CLI] }),
+    warn: () => undefined,
+  })
+  await ensure()
+  expect(control.calls[0]?.env).toEqual({ OMO_AGENT_DIR: agentDir, SENPI_RPC_HOST_COLD_START: "persistent" })
 })
 
 // omo#15455: an embedder runs its engine with the instruction scope in the daemon's environment. A host the thread

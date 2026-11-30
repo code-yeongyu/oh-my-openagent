@@ -41,6 +41,7 @@ import {
   takeRawHostLaunch,
   withProductLaunchSpec,
 } from "./bin/lib/host-launch.js"
+import { withPinnedColdStart } from "./bin/lib/pinned-session-host.js"
 import { runChild, propagateResult } from "./bin/lib/child-process.js"
 import { capturedStdoutHandoffFor, PRIVATE_FDS_ENV } from "./bin/lib/private-fd-table.js"
 import { runThreadCommand } from "./bin/lib/thread.js"
@@ -243,7 +244,10 @@ export async function runCompiledLauncher(
   if (operatorHostLaunch(args, canonicalAgentDir())) {
     if (takeRawHostLaunch(process.env, process.ppid)) return false
     const pluginRoot = join(execDir, "plugin")
-    const launchEnv = { ...process.env, [RAW_HOST_LAUNCH_ENV]: String(process.pid) }
+    const launchEnv = withPinnedColdStart(
+      { ...process.env, [RAW_HOST_LAUNCH_ENV]: String(process.pid) },
+      canonicalAgentDir(),
+    )
     const launchArgs = withProductLaunchSpec(args, pluginRoot)
     const child = await runChild(
       process.execPath,
