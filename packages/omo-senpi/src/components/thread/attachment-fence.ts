@@ -55,9 +55,9 @@ function errorReasonOf(frame: RpcObject): unknown {
     : undefined
 }
 
-// Commands whose reply union carries the host's refusal (ReleaseSessionReply, UiAnswerReply): their callers branch
-// on the refusal code, so an attach refusal is answered as that command's own refusal frame instead of a throw.
-const TYPED_REFUSAL: ReadonlySet<string> = new Set(["release_session", "extension_ui_response"])
+// Commands whose reply union carries the host's refusal (ReleaseSessionReply): their callers branch on the refusal
+// code, so an attach refusal is answered as that command's own refusal frame instead of a throw.
+const TYPED_REFUSAL: ReadonlySet<string> = new Set(["release_session"])
 
 type AttachRefusal = { readonly code: string; readonly errorData?: unknown; readonly frame: RpcObject }
 
@@ -127,7 +127,7 @@ async function releaseAttachment(request: RpcRequest, command: RpcObject): Promi
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error)
   }
-  log(`thread rpc: release_attachment for ${String(sessionId)} failed after the mutation took effect: ${failure}`)
+  log(`thread rpc: release_attachment for ${String(sessionId)} failed: ${failure}`)
 }
 
 /**
@@ -167,7 +167,9 @@ export async function fencedCommand(
       ...(refusal.errorData === undefined ? {} : { errorData: refusal.errorData }),
     }
   }
-  const result = await send()
-  if (capabilities.has("release_attachment")) await releaseAttachment(request, command)
-  return result
+  try {
+    return await send()
+  } finally {
+    if (capabilities.has("release_attachment")) await releaseAttachment(request, command)
+  }
 }

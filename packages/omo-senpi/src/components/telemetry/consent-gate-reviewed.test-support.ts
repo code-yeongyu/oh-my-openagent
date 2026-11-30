@@ -18,6 +18,8 @@ const FAN_IN =
   "capture fan-in: reaches a transport only through the session client the gate created; opted-out hashes are dropped"
 const THROUGH_FAN_IN = "hands the event to the component fan-in, which forwards only through the gated session client"
 const NOTICE_MARKER = "claimNotice runs only after isOmoNativeTelemetryEnabled returned true"
+const CONSENT_MARKER =
+  "persists the first-run consent answer itself; it deliberately runs without the telemetry gate, which reads its output (#14920 wave B)"
 const GATE: GateRoute = { kind: "gate" }
 const VIA_FAN_IN: GateRoute = { kind: "fan-in" }
 const VIA_SESSION_CLIENT: GateRoute = { kind: "session-client" }
@@ -162,6 +164,14 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
     reason: LEGACY_DAILY_ACTIVE,
   },
   {
+    file: "omo-native-session.ts",
+    fn: "captureCategoryConfig",
+    guard: "unless(registry === undefined || input.omoConfig === undefined)",
+    route: VIA_SESSION_CLIENT,
+    call: "ref input.client.captureEvent",
+    reason: SESSION_START_PATH,
+  },
+  {
     file: "omo-native-category-config.ts",
     fn: "createCategoryConfigCapture>observe",
     guard: "unless(form === canonical)",
@@ -192,6 +202,32 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
     guard: "",
     call: "createEventTelemetryClient({ diagnostics: options.diagnostics, distinctId: template.dis)",
     reason: FAN_IN,
+  },
+  {
+    file: "omo-native-component.ts",
+    fn: "installCaptureFacade",
+    guard: "",
+    route: { kind: "callers", fn: "capture" },
+    call: "ref privacyClient.captureEvent",
+    reason: "installs the facade as state.capture, the sink only the gated fan-in and the gated summary send call",
+  },
+  {
+    file: "omo-native-component.ts",
+    fn: "createOmoNativeTelemetryComponent>register",
+    guard: "unless(isTelemetryHostWarmup(pi))",
+    route: VIA_FAN_IN,
+    call: "ref sessionClient.captureEvent",
+    count: 5,
+    reason:
+      "hands the session client, which forwards only through the gated fan-in, to a summary or observer registration",
+  },
+  {
+    file: "omo-native-component.ts",
+    fn: "createOmoNativeTelemetryComponent>register",
+    guard: "unless(isTelemetryHostWarmup(pi))",
+    route: VIA_FAN_IN,
+    call: "ref client.captureEvent",
+    reason: THROUGH_FAN_IN,
   },
   {
     file: "omo-native-component.ts",
@@ -259,18 +295,18 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
     reason: THROUGH_FAN_IN,
   },
   {
-    file: "omo-native-notice.ts",
-    fn: "claimNotice",
+    file: "omo-native-consent.ts",
+    fn: "recordOmoNativeConsent",
     guard: "",
     call: "mkdirSync(stateDir)",
-    reason: NOTICE_MARKER,
+    reason: CONSENT_MARKER,
   },
   {
-    file: "omo-native-notice.ts",
-    fn: "claimNotice",
+    file: "omo-native-consent.ts",
+    fn: "recordOmoNativeConsent",
     guard: "",
-    call: "writeFileSync(join(stateDir, MARKER_FILE_NAME))",
-    reason: NOTICE_MARKER,
+    call: "writeFileSync(join(stateDir, CONSENT_MARKER_FILE_NAME))",
+    reason: CONSENT_MARKER,
   },
   {
     file: "omo-native-parallel-summary.ts",

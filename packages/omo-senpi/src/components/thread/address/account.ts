@@ -2,7 +2,7 @@ import { deviceListing, type DeviceListing } from "@oh-my-opencode/thread-addres
 import type { RemoteClient, RemoteFailure } from "../../remote"
 import type { ThreadToolFailure } from "../errors"
 import { remoteReady } from "../remote/remote-ops"
-import { deviceListing as oneDeviceListing } from "../remote/address-book"
+import { deviceListing as oneDeviceListing, relayNotSetUp } from "../remote/address-book"
 import type { RemoteDevice, RemoteSessionRow, RemoteThreadSurface } from "../remote/ports"
 
 const LOCAL_ONLY = "local"
@@ -73,6 +73,7 @@ export async function accountState(
 
 /** The account in one read: this device, its roster, the listing rows of devices still on it, each device's listing. */
 export type Account = {
+  readonly host_counts?: Readonly<Record<string, unknown>>
   readonly here: string | null
   readonly devices: readonly RemoteDevice[]
   /** The roster as read; undefined when it could not be read (then no row is judged by it). */
@@ -83,11 +84,6 @@ export type Account = {
   /** The device an earlier round listed `id` on (a thread id or listing key), when that device missed this round. */
   readonly missedHolder: (id: string) => string | undefined
 }
-
-/** Device-service states in which no relay is set up for this account: a local address miss stays a local miss. */
-const NOT_SET_UP: ReadonlySet<string> = new Set(["not_configured", "disabled", "signed_out", "sign_in_required"])
-const notSetUp = (state: unknown): boolean =>
-  state === undefined || (typeof state === "string" && NOT_SET_UP.has(state))
 
 export type AccountRead =
   | { readonly kind: "account"; readonly account: Account }
@@ -140,9 +136,7 @@ export type AccountReads = {
 }
 
 const notReady = (ready: Exclude<Ready, { readonly here: string | null }>): AccountRead =>
-  ready.error.code === "host_unavailable" && notSetUp(ready.error.details?.["state"])
-    ? { kind: "none" }
-    : { kind: "unavailable", error: ready.error }
+  relayNotSetUp(ready.error) ? { kind: "none" } : { kind: "unavailable", error: ready.error }
 
 const rosterRead = (remote: RemoteThreadSurface): Promise<readonly RemoteDevice[] | undefined> =>
   rosterOf(remote.client).then(
@@ -201,6 +195,7 @@ export async function readAccount(remote: RemoteThreadSurface, given: AccountRea
       roster,
       rows: onAccount(listing.rows, roster, here),
       incomplete: listing.incomplete,
+      ...("host_counts" in listing ? { host_counts: listing.host_counts } : {}),
       listingOf: (device) => deviceListing(device, listing, online),
       missedHolder: (id) => {
         const device = earlier(id)

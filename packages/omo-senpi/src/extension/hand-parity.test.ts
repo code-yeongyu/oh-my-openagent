@@ -7,8 +7,6 @@
 
 import { afterEach, describe, expect, it, spyOn } from "bun:test"
 import * as childProcess from "node:child_process"
-import { dirname, join } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
 
 import { composeOmoSenpiExtension } from "./compose"
 import extension, { omoSenpiComponents } from "./index"
@@ -35,11 +33,11 @@ interface SenpiLoader {
   createExtensionRuntime(): unknown
 }
 
-const senpiDistDir = dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi")))
-const loader = (await import(pathToFileURL(join(senpiDistDir, "core", "extensions", "loader.js")).href)) as SenpiLoader
-const eventBus = (await import(pathToFileURL(join(senpiDistDir, "core", "event-bus.js")).href)) as {
-  createEventBus(): unknown
-}
+const loader = {
+  ...(await import("@code-yeongyu/senpi/extension-host")),
+  ...(await import("@code-yeongyu/senpi")),
+} as unknown as SenpiLoader
+const eventBus = (await import("@code-yeongyu/senpi")) as unknown as { createEventBus(): unknown }
 
 function loadFor(factory: (pi: unknown) => Promise<void>, side: ExtensionSide | undefined): Promise<LoadedExtension> {
   return loader.loadExtensionFromFactory(
