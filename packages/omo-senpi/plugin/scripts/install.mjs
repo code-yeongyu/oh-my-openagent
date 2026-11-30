@@ -116,7 +116,7 @@ function releaseChannel(version) {
 }
 function renderLocalLauncher(options) {
   const channel = releaseChannel(options.version);
-  const updateCommand = channel === "beta" ? "bun add -g omo-ai@beta" : "bun add -g omo-ai";
+  const updateCommand = channel === "beta" ? "bun add -g --trust omo-ai@beta" : "bun add -g --trust omo-ai";
   const brand = {
     name: "OmO",
     logo: OMO_BRAND_LOGO,

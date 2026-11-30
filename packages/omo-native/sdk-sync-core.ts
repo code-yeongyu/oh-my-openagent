@@ -35,7 +35,12 @@ import {
 import { runItInAnAdmittedTerminal } from "./admitted-terminals"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
 import { type KeptBackRule, keptBackReason } from "../memory-core/src/sync/engine/kept-back-copy.ts"
-import { deviceKeptBack, type KeptBackRepo } from "./sdk-sync-kept-back"
+import {
+  deviceKeptBack,
+  type KeptBackRepo,
+  type KeptBackUnchecked,
+  keptBackUncheckedReason,
+} from "./sdk-sync-kept-back"
 
 // The sync namespace of the omo SDK root (first-party design 6.6, slice A2b): one body per call, which `omo sync`
 // renders. Every failure message is this core's, the sign-in's or the account service's own product text; a lower
@@ -195,12 +200,19 @@ export interface SyncStatusReport {
     readonly list: ReadonlyArray<{ readonly id: string; readonly expiresAt: string; readonly answered: boolean }>
   }>
   readonly engine: EngineSyncRead
-  /** Files this device never syncs because of their name, per memory repository, each with its rule and that rule's sentence. */
+  /**
+   * Files this device never syncs because of their name, per memory repository, each with its rule and that rule's
+   * sentence; a repository whose names are not checked yet is listed with why, never left out as if it were clean.
+   */
   readonly keptBack: Section<{
-    readonly list: ReadonlyArray<{
-      readonly repo: string
-      readonly files: ReadonlyArray<{ readonly path: string; readonly rule: KeptBackRule; readonly reason: string }>
-    }>
+    readonly list: ReadonlyArray<
+      | {
+          readonly repo: string
+          readonly checked: true
+          readonly files: ReadonlyArray<{ readonly path: string; readonly rule: KeptBackRule; readonly reason: string }>
+        }
+      | { readonly repo: string; readonly checked: false; readonly why: KeptBackUnchecked; readonly reason: string }
+    >
   }>
 }
 
@@ -255,10 +267,15 @@ async function readPending(context: SyncContext): Promise<SyncStatusReport["pend
 
 async function readKeptBack(ports: Pick<SyncCorePorts, "keptBack">): Promise<SyncStatusReport["keptBack"]> {
   try {
-    const list = (await ports.keptBack()).map(({ repo, files }) => ({
-      repo,
-      files: files.map(({ path, rule }) => ({ path, rule, reason: keptBackReason(rule) })),
-    }))
+    const list = (await ports.keptBack()).map((kept) =>
+      kept.checked
+        ? {
+            repo: kept.repo,
+            checked: true as const,
+            files: kept.files.map(({ path, rule }) => ({ path, rule, reason: keptBackReason(rule) })),
+          }
+        : { repo: kept.repo, checked: false as const, why: kept.why, reason: keptBackUncheckedReason(kept.why) },
+    )
     return { ok: true, list }
   } catch (error) {
     return failed(error)

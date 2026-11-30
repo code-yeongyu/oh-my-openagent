@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdir, readdir } from "node:fs/promises"
+import { mkdir, readdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import type { AccountHttp, PairingHttp, PendingApproval } from "../../memory-core/src/sync/account/index.ts"
@@ -18,7 +18,7 @@ import type { LiveDevice } from "../../account-core/src/devices"
 import { ApiRefusal, RequestFailure, SignInError } from "../../account-core/src/protocol"
 import { temporaryHome } from "../../account-core/src/test-support"
 import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
-import { deviceKeptBack } from "../sdk-sync-kept-back"
+import { deviceKeptBack, type KeptBackUnchecked, keptBackUncheckedReason } from "../sdk-sync-kept-back"
 import type { SyncContext } from "../sync-context"
 
 const unused = (): never => {
@@ -102,6 +102,18 @@ function rootOver(
 
 const engine: SyncCorePorts["engineStatus"] = async () => ({ kind: "no_engine" })
 
+/** sync.status's kept-back list over the real state read of every repository under `memoryRoot`. */
+async function keptBackList(memoryRoot: string) {
+  const answer = await rootOver({
+    context: async () => context({ disabled: [] }, { joined: true }),
+    engineStatus: engine,
+    keptBack: deviceKeptBack(memoryRoot, async (path) => path),
+  }).sync.status({})
+  if (answer.kind !== "ok" || !answer.value.keptBack.ok)
+    throw new Error(`no kept-back section: ${JSON.stringify(answer)}`)
+  return answer.value.keptBack.list
+}
+
 const NOT_A_PERSON = [
   { kind: "session", session_id: "sess-1" },
   { kind: "connector", binding: "binding-1" },
@@ -142,26 +154,53 @@ describe("sync.status on the omo SDK root", () => {
   test("#given an engine whose last cycle kept files back by their name #when sync.status runs #then each one is listed with its rule and a sentence, read from the engine's recorded state", async () => {
     const memoryRoot = await temporaryHome()
     const repo = join(memoryRoot, "agents", "agent-a", "repo")
-    const quiet = join(memoryRoot, "agents", "agent-b", "repo")
-    await mkdir(join(quiet, ".git"), { recursive: true })
     const files = [
       { path: "CON.md", rule: "reserved-device-name" },
       { path: "colon:name.md", rule: "reserved-character" },
       { path: "link.md", rule: "symlink" },
     ] as const
     await new SyncJournal(join(repo, ".git")).updateState({ keptBack: { files, since: 1 } })
-    const ctx = await context({ disabled: [] }, { joined: true })
-    const answer = await rootOver({
-      context: async () => ctx,
-      engineStatus: engine,
-      keptBack: deviceKeptBack(memoryRoot, async (path) => path),
-    }).sync.status({})
-    if (answer.kind !== "ok" || !answer.value.keptBack.ok)
-      throw new Error(`no kept-back section: ${JSON.stringify(answer)}`)
-    expect(answer.value.keptBack.list.map((listed) => listed.repo)).toEqual([repo])
-    expect(answer.value.keptBack.list[0]?.files).toEqual(
-      files.map(({ path, rule }) => ({ path, rule, reason: keptBackReason(rule) })),
+    expect(await keptBackList(memoryRoot)).toEqual([
+      { repo, checked: true, files: files.map(({ path, rule }) => ({ path, rule, reason: keptBackReason(rule) })) },
+    ])
+  })
+
+  test("#given repositories whose names no engine cycle has checked, or whose record cannot be trusted #when sync.status runs #then each is listed as not checked, and only a clean record leaves the list empty", async () => {
+    const memoryRoot = await temporaryHome()
+    const repoOf = (id: string) => join(memoryRoot, "agents", id, "repo")
+    const stateOf = (id: string) => join(repoOf(id), ".git", "omo-sync", "state.json")
+    const write = async (id: string, text: string) => {
+      await mkdir(join(repoOf(id), ".git", "omo-sync"), { recursive: true })
+      await writeFile(stateOf(id), text)
+    }
+    await mkdir(join(repoOf("a-fresh"), ".git"), { recursive: true })
+    await write("b-corrupt", "{ not json")
+    await write("c-old-build", JSON.stringify({ refused: 0, held: null }))
+    await write(
+      "d-unknown-rule",
+      JSON.stringify({ keptBack: { files: [{ path: "x.md", rule: "from-a-newer-build" }], since: 1 } }),
     )
+    await write("e-not-a-list", JSON.stringify({ keptBack: { files: "CON.md", since: 1 } }))
+    await write("f-array-state", JSON.stringify([{ keptBack: null }]))
+    await new SyncJournal(join(repoOf("g-clean"), ".git")).updateState({ held: null })
+    const unchecked = (id: string, why: KeptBackUnchecked) => ({
+      repo: repoOf(id),
+      checked: false as const,
+      why,
+      reason: keptBackUncheckedReason(why),
+    })
+    expect(await keptBackList(memoryRoot)).toEqual([
+      unchecked("a-fresh", "no_cycle_yet"),
+      unchecked("b-corrupt", "unreadable"),
+      unchecked("c-old-build", "not_recorded"),
+      unchecked("d-unknown-rule", "unreadable"),
+      unchecked("e-not-a-list", "unreadable"),
+      unchecked("f-array-state", "unreadable"),
+    ])
+
+    const clean = await temporaryHome()
+    await new SyncJournal(join(clean, "agents", "only", "repo", ".git")).updateState({ held: null })
+    expect(await keptBackList(clean)).toEqual([])
   })
 
   test("#given a device that is not signed in #when sync.status runs #then it answers signed_out in the sign-in's own words and reads no engine", async () => {
