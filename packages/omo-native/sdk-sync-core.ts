@@ -187,7 +187,10 @@ const failed = (error: unknown): { readonly ok: false; readonly reason: string }
 async function readDevice(context: SyncContext): Promise<SyncStatusReport["device"]> {
   const files = context.files ?? syncPinFiles(context.pinDir)
   try {
-    const [joined, off] = await Promise.all([files.joined(context.account), files.isOff(context.account)])
+    const [joined, off] = await Promise.all([
+      files.joined(context.account),
+      files.isOff(context.account, context.serviceDeviceId),
+    ])
     return { ok: true, joined, switch: off ? "off" : "on" }
   } catch (error) {
     return failed(error)

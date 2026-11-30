@@ -129,6 +129,15 @@ const EMPTY_STATE: EngineState = {
   account: null,
 }
 
+/**
+ * Written beside the state since the offline count means what engine.ts says (#14121): an older build wrote
+ * `updatedWhileOffline` after every catch-up, so a state without this version holds a count that is not an offline
+ * count, and it is dropped the first time an upgraded engine reads it (#14150).
+ */
+const OFFLINE_COUNT_VERSION = 2
+
+type StoredState = Partial<EngineState> & { readonly offlineCountVersion?: number }
+
 export class SyncJournal {
   readonly dir: string
   readonly tmpDir: string
@@ -143,12 +152,17 @@ export class SyncJournal {
 
   async state(): Promise<EngineState> {
     // A state written by an older build lacks newer fields; they read as their empty value.
-    return { ...EMPTY_STATE, ...(await readJson(join(this.dir, "state.json"), EMPTY_STATE)) }
+    const { offlineCountVersion, ...stored } = await readJson<StoredState>(join(this.dir, "state.json"), EMPTY_STATE)
+    return {
+      ...EMPTY_STATE,
+      ...stored,
+      ...(offlineCountVersion === OFFLINE_COUNT_VERSION ? {} : { updatedWhileOffline: null }),
+    }
   }
 
   async updateState(patch: Partial<EngineState>): Promise<EngineState> {
     const next = { ...(await this.state()), ...patch }
-    await writeJson(join(this.dir, "state.json"), next)
+    await writeJson(join(this.dir, "state.json"), { ...next, offlineCountVersion: OFFLINE_COUNT_VERSION })
     return next
   }
 

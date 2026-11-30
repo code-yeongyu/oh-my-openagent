@@ -165,6 +165,7 @@ export class SyncEngine {
         const stage = this.stage
         const shownChanged = this.tracker.failed(error, stage)
         this.announceIfChanged(keyAtStart)
+        if (this.tracker.serviceRefused()) this.tell(this.deps.onServiceRefused, "refusal")
         for (const w of waiters) w.reject(error)
         if (this.running === run) this.running = null
         // A request that arrived during the failed cycle still deserves its cycle: nothing it asked for was done.
@@ -188,12 +189,16 @@ export class SyncEngine {
 
   /** Tells the owner when the shown failure, the freeze or the held items appear, change or clear; a repeat of the same one is silent. */
   private announceIfChanged(before: string | null): void {
-    if (this.statusKey() === before) return
+    if (this.statusKey() !== before) this.tell(this.deps.onStatusChange, "status")
+  }
+
+  /** Calls an owner's listener; one that throws is logged and never reaches the cycle. */
+  private tell(listener: (() => void) | undefined, name: "status" | "refusal"): void {
     try {
-      this.deps.onStatusChange?.()
+      listener?.()
     } catch (error) {
       this.deps.log?.(
-        `sync status listener failed: ${error instanceof Error ? error.message : "a non-Error value was thrown"}`,
+        `sync ${name} listener failed: ${error instanceof Error ? error.message : "a non-Error value was thrown"}`,
       )
     }
   }

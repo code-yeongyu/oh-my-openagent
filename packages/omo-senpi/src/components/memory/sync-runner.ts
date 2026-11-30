@@ -236,7 +236,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
   // Memory sync was turned off on this device under a running engine (the desktop's Turn off, or `omo sync
   // disable` in any OmO process here): the engine stops like one whose sign-in ended. Answers whether it stopped
   // one; never rejects.
-  const idleIfTurnedOff = async (repo: string): Promise<boolean> => {
+  const checkTurnedOff = async (repo: string): Promise<boolean> => {
     const held = repos.get(repo)
     if (held === undefined) return false
     try {
@@ -254,6 +254,24 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
       return false
     }
   }
+  // One check per repo at a time: one failed cycle can report a status change and a refusal together (#14150).
+  const turningOff = new Map<string, Promise<boolean>>()
+  const idleIfTurnedOff = (repo: string): Promise<boolean> => {
+    const pending = turningOff.get(repo)
+    if (pending !== undefined) return pending
+    const check = checkTurnedOff(repo).finally(() => turningOff.delete(repo))
+    turningOff.set(repo, check)
+    return check
+  }
+  // Reports the repo's status after a turned-off check; `onlyIfStopped` reports nothing when the engine kept running.
+  const recheckThenReport = (identity: string, repo: string, onlyIfStopped: boolean): void =>
+    void idleIfTurnedOff(repo)
+      .then((stopped) => {
+        if (stopped || !onlyIfStopped) options.onStatusChange?.(repo)
+      })
+      .catch((error: unknown) =>
+        logger.warn("memory sync: the status listener failed", { identity, error: String(error) }),
+      )
 
   const start = async (
     identity: string,
@@ -322,20 +340,16 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
       session,
       // A failed cycle comes at warn so it shows where the person and a harness look; routine lines stay at info.
       log: (line, level) => (level === "warn" ? logger.warn(line, { identity }) : logger.info(line, { identity })),
-      // After this device is turned off by another OmO process, the first thing its running engine reports is a
-      // status change (the service starts refusing it): go idle first, so readers see a device that does not sync
-      // instead of a failure.
+      // After this device is turned off by another OmO process, the service refuses its running engine: on that
+      // refusal (a repeat of a refusal already shown is no status change, #14150) and on any status change, check
+      // the switch and go idle first, so readers see a device that does not sync instead of a failure.
       ...(session.turnedOff === undefined
         ? options.onStatusChange === undefined
           ? {}
           : { onStatusChange: () => options.onStatusChange?.(paths.repo) }
         : {
-            onStatusChange: () =>
-              void idleIfTurnedOff(paths.repo)
-                .then(() => options.onStatusChange?.(paths.repo))
-                .catch((error: unknown) =>
-                  logger.warn("memory sync: the status listener failed", { identity, error: String(error) }),
-                ),
+            onStatusChange: () => recheckThenReport(identity, paths.repo, false),
+            onServiceRefused: () => recheckThenReport(identity, paths.repo, true),
           }),
     })
     if (device === null) {

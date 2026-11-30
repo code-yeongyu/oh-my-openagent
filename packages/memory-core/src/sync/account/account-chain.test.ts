@@ -50,6 +50,7 @@ async function fourRowAccount(wire: { readonly entriesBatchId?: boolean } = {}) 
     baseUrl: server.url,
     token: () => token,
     account: world.account,
+    serviceDeviceId: "service-device",
     keyring: world.owner.keyring,
     pinDir,
     spaceId: SPACE,

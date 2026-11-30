@@ -304,6 +304,32 @@ test(
   GIT_TEST_TIMEOUT,
 )
 
+test("every cycle the service refuses tells the owner, even when the shown failure stays the same and no status change is heard (#14150)", async () => {
+  const server = new FakeSyncServer()
+  let changes = 0
+  let refusals = 0
+  const b = await makeDevice(server, "b", undefined, {
+    onStatusChange: () => (changes += 1),
+    onServiceRefused: () => (refusals += 1),
+  })
+  devices.push(b)
+  // The service's answer to a device whose sync was turned off (omo-service: 403 entitlement_required).
+  const refused = spyOn(b.store, "load").mockImplementation(async () => {
+    throw new SyncHttpError("entitlement_required", 403, false)
+  })
+  await failedCycle(b)
+  await failedCycle(b)
+  expect(changes).toBe(1)
+  expect(refusals).toBe(2)
+  refused.mockRestore()
+  const offline = spyOn(b.store, "load").mockImplementation(async () => {
+    throw new SyncNetworkError(new TypeError("fetch failed"))
+  })
+  await failedCycle(b)
+  expect(refusals).toBe(2)
+  offline.mockRestore()
+})
+
 test(
   "only a successful cycle clears a shown failure: an offline blip right after it keeps it shown and says nothing (omo #10637 review H1)",
   async () => {
