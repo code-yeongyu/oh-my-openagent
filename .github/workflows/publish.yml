@@ -64,6 +64,11 @@ on:
         required: false
         type: string
         default: ""
+      platform_red_waiver:
+        description: "Maintainer-only: URL of an admin or maintainer's unedited comment (at most 7 days old) on the open ci:platform-red issue whose platform-red-waiver block names this release's source SHA, the base run and the covered tests. Waives that issue only (docs/reference/release-process.md). Leave empty for the normal refusal."
+        required: false
+        type: string
+        default: ""
       # #15779: the emergency route. Publish a released tag plus merged fix PRs without certifying dev's tip; run it with
       # `bun script/emergency-release.ts` (docs/reference/release-process.md, "Emergency release"). Admin or maintain only.
       emergency_prs:
@@ -230,6 +235,7 @@ jobs:
           CI_BASIS_RECEIPT: ${{ inputs.ci_basis_receipt }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
           OPERATOR_DARWIN_ARTIFACTS: ${{ inputs.operator_darwin_artifacts }}
+          PLATFORM_RED_WAIVER: ${{ inputs.platform_red_waiver }}
           PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
           ACTOR: ${{ github.actor }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
@@ -245,6 +251,7 @@ jobs:
           [ -z "$CI_BASIS_RECEIPT" ] || refuse "emergency_prs cannot be combined with ci_basis_receipt: an emergency release waits for no hosted CI"
           [ "$LAZYCODEX_ONLY" != true ] || refuse "emergency_prs cannot be combined with lazycodex_only"
           [ -z "$OPERATOR_DARWIN_ARTIFACTS" ] || refuse "emergency_prs cannot be combined with operator_darwin_artifacts"
+          [ -z "$PLATFORM_RED_WAIVER" ] || refuse "emergency_prs cannot be combined with platform_red_waiver: an emergency release skips the ci:platform-red refusal"
           for login in "$ACTOR" "$TRIGGERING_ACTOR"; do
             if ! [[ "$login" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}(\[bot\])?$ ]]; then
               refuse "actor '${login}' is not a GitHub login"
@@ -339,7 +346,8 @@ jobs:
 
       # Pull requests run Linux only (#13802); a macOS/Windows job that fails on dev opens the ci:platform-red
       # issue (platform-red-tracker.yml). Both the release cut and the publish run refuse while it is open, unless the
-      # release is pinned to a source that predates every red it records (platform-red-release-gate.sh logs each one).
+      # release is pinned to a source that predates every red it records (platform-red-release-gate.sh logs each one),
+      # or a maintainer's platform_red_waiver comment on one tracker names this exact source (#15695).
       - name: Refuse while a dev macOS/Windows job is red
         if: inputs.emergency_prs == ''
         shell: bash
@@ -347,6 +355,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           RELEASE_SHA: ${{ inputs.source_sha || inputs.prepared_release_sha }}
+          PLATFORM_RED_WAIVER: ${{ inputs.platform_red_waiver }}
+          PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
         run: bash .github/scripts/platform-red-release-gate.sh
 
       - name: Require successful CI for prepared release source
@@ -1777,6 +1789,7 @@ jobs:
           EMERGENCY_BASE_TAG: ${{ needs.gate-reuse.outputs.emergency_base_tag }}
           EMERGENCY_REASON: ${{ inputs.emergency_reason }}
           EMERGENCY_INCIDENT: ${{ inputs.emergency_incident }}
+          PLATFORM_RED_WAIVER: ${{ inputs.platform_red_waiver }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
@@ -1834,6 +1847,10 @@ jobs:
             if [ -n "${SOURCE_CI_RUN:-}" ] && [ "$accepts_run" = true ]; then
               source_args+=(-f "source_ci_run=${SOURCE_CI_RUN}")
             fi
+          fi
+          # The child re-runs the platform-red gate on the same source; it re-checks the waiver it inherits (#15695).
+          if [ -n "${PLATFORM_RED_WAIVER:-}" ]; then
+            source_args+=(-f "platform_red_waiver=${PLATFORM_RED_WAIVER}")
           fi
 
           # LazyCodex-only releases tag the source under their own namespace so the omo release
