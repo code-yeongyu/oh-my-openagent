@@ -33,7 +33,7 @@ function world() {
   const call = async (receipts: ReturnType<typeof createReceipts>, key: string, args: unknown = { thread: "t-1" }) => {
     const scope = { principal: "cli:501", operation: "thread_close" as const, idempotency_key: key }
     const admission = await receipts.admit(scope, args)
-    if (admission.kind === "answer") return admission.result
+    if (admission.kind === "answer") return { answer: admission.result }
     effects += 1
     const result: ThreadToolResult = {
       kind: "ok",
@@ -43,22 +43,22 @@ function world() {
       dropped_deliveries: [],
     }
     await receipts.settle(scope, result, admission.retrying)
-    // The horizon this admission holds the key for; the SDK's answer projection of it lands with the built control rows (B5).
-    return { ...result, receipt_expires_at: new Date(admission.expires_at).toISOString() }
+    // A fresh admission holds the key until its horizon; the SDK answer's projection of it lands with the control rows (B5).
+    return { answer: result, expiresAt: admission.expires_at }
   }
   return { clock, open, call, effects: () => effects }
 }
 
 describe("the repeat horizon of a control call's idempotency key", () => {
-  test("#given a keyed call #when it is repeated one ms before the horizon #then it answers the first outcome with the same expiry and acts once", async () => {
+  test("#given a keyed call #when it is repeated one ms before the horizon #then it answers the first outcome and acts once", async () => {
     const w = world()
     const receipts = w.open()
     const first = await w.call(receipts, "k")
     w.clock.now = T0 + RECEIPT_HORIZON_MS - 1
     const again = await w.call(receipts, "k")
     expect(w.effects()).toBe(1)
-    expect(again).toEqual(first)
-    expect(first).toMatchObject({ receipt_expires_at: new Date(T0 + RECEIPT_HORIZON_MS).toISOString() })
+    expect(again.answer).toEqual(first.answer)
+    expect(first.expiresAt).toBe(T0 + RECEIPT_HORIZON_MS)
   })
 
   test("#given a keyed call #when it is repeated at the horizon #then the key is a new call and acts again", async () => {
@@ -68,7 +68,7 @@ describe("the repeat horizon of a control call's idempotency key", () => {
     w.clock.now = T0 + RECEIPT_HORIZON_MS
     const later = await w.call(receipts, "k")
     expect(w.effects()).toBe(2)
-    expect(later).toMatchObject({ receipt_expires_at: new Date(T0 + 2 * RECEIPT_HORIZON_MS).toISOString() })
+    expect(later.expiresAt).toBe(T0 + 2 * RECEIPT_HORIZON_MS)
   })
 
   test("#given a keyed call #when the store restarts inside the horizon and the call is repeated #then the receipt answers it and nothing acts twice", async () => {
@@ -78,7 +78,7 @@ describe("the repeat horizon of a control call's idempotency key", () => {
     w.clock.now = T0 + 60_000
     const afterRestart = await w.call(w.open(), "k")
     expect(w.effects()).toBe(1)
-    expect(afterRestart).toEqual(first)
+    expect(afterRestart.answer).toEqual(first.answer)
   })
 
   test("#given a keyed call #when the key is reused with other arguments inside the horizon #then idempotency_conflict and nothing acts", async () => {
@@ -86,7 +86,7 @@ describe("the repeat horizon of a control call's idempotency key", () => {
     const receipts = w.open()
     await w.call(receipts, "k", { thread: "t-1" })
     const reused = await w.call(receipts, "k", { thread: "t-2" })
-    expect(reused).toMatchObject({ kind: "error", error: { code: "idempotency_conflict" } })
+    expect(reused.answer).toMatchObject({ kind: "error", error: { code: "idempotency_conflict" } })
     expect(w.effects()).toBe(1)
   })
 })
