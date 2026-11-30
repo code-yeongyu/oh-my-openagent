@@ -28,7 +28,6 @@ import type { AbandonedStarts } from "./sync-start-launch"
 
 export {
   type DeviceSyncSession,
-  noAccountSession,
   SYNC_IDLE_NO_DEVICE_SESSION,
   SYNC_IDLE_NOT_JOINED,
   SYNC_IDLE_TURNED_OFF,

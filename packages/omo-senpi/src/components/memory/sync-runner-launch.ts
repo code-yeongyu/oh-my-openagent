@@ -11,7 +11,13 @@ import type { DeviceSync, OpenDeviceSyncOptions, SyncSession } from "@oh-my-open
 import { isSyncConfigError, SYNC_CONFIG_INVALID, type SyncConfigVariable } from "./sync-config-error"
 import type { SyncRunnerOptions, SyncRunnerTimers } from "./sync-runner"
 import { isSyncSessionDeferred } from "./sync-session-deferred"
-import { type AbandonedStarts, abandonedStartsOf, type HeldStart, launchStart, type StartPassHooks } from "./sync-start-launch"
+import {
+  type AbandonedStarts,
+  abandonedStartsOf,
+  type HeldStart,
+  launchStart,
+  type StartPassHooks,
+} from "./sync-start-launch"
 
 /** The one line a runner logs when this device has no session to sync with (no network, no state). */
 export const SYNC_IDLE_NO_DEVICE_SESSION = "sync idle: no device session"
@@ -80,7 +86,7 @@ export const SYNC_IDLE_NOT_JOINED = "sync idle: this device has not joined the a
 export const SYNC_IDLE_TURNED_OFF = "sync idle: memory sync is turned off on this device"
 
 /** A resolver for a client with no device sign-in at all. */
-export const noAccountSession: SyncSessionResolver = async () => null
+const noAccountSession: SyncSessionResolver = async () => null
 
 export type HeadWatch = (gitDir: string, onChange: () => void, warn: (message: string) => void) => () => void
 
