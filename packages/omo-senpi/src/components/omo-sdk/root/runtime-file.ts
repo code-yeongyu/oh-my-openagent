@@ -17,7 +17,7 @@ export type RuntimeFileExports = {
   >
   readonly enroll: Pick<
     typeof EnrollRuntimeEntry,
-    "RUNTIME_STAMP" | "enrollDevice" | "defaultEnrollPorts" | "sshTarget"
+    "RUNTIME_STAMP" | "enrollDevice" | "defaultEnrollPorts" | "sshTarget" | "devicesRevoke"
   >
 }
 

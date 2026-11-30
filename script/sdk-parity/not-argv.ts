@@ -10,6 +10,11 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
     tokens: ["alias", "device"],
     reason: "the local API's command target fields",
   },
+  "packages/omo-native/account-sign-in-events.ts": {
+    tokens: ["code", "invite"],
+    reason:
+      "the sign-in routes `omo account sign-in --check` advertises in its ready event, read from stdout, not argv",
+  },
   "packages/omo-native/bin/lib/doctor.js": {
     tokens: ["--internal-", "upgrade"],
     reason: "matches the command line of running engine processes, not omo's argv",

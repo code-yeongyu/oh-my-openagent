@@ -1,5 +1,14 @@
 export { accountHome, credentialLockPaths, withCredentialLock } from "./credential-lock"
-export { isDeviceRevoked, type LiveDevice, listLiveDevices, renameDevice } from "./devices"
+export { type InviteMintBody, signWithDeviceKey } from "./device-invite"
+export { type MintAnswer, type MintRefusalCode, mintDeviceInvite } from "./device-invite-mint"
+export {
+  isDeviceRevoked,
+  type LiveDevice,
+  listLiveDevices,
+  renameDevice,
+  type RevokeOutcome,
+  revokeDevice,
+} from "./devices"
 export { currentServiceDevice } from "./protocol"
 export {
   CredentialIdentityChanged,
@@ -12,7 +21,15 @@ export {
   SecretServiceUnavailableError,
 } from "./keystore"
 export { RecoveryExhausted, RecoveryPending } from "./owned-refresh"
-export { ApiRefusal, type Credentials, RequestFailure, SignInError, serviceOrigin } from "./protocol"
+export {
+  ApiRefusal,
+  type Credentials,
+  RequestFailure,
+  type ServiceRefusal,
+  SignInError,
+  serviceOrigin,
+  serviceRefusal,
+} from "./protocol"
 export {
   type BeforeKeysDiscarded,
   createSession,

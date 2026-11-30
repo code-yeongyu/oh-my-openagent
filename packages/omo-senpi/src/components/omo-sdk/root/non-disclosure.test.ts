@@ -519,6 +519,8 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     port: "ports.signInProcess",
     scanned: true,
   },
+  // A pure probe: no port, and its whole answer is scanned. A session is held from it (root/held-allows.ts).
+  "account.signInCheck": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
   "account.whoami": {
     kinds: { script: ["ok"], person: ["ok"], session: ["ok"] },
     port: "ports.session",
@@ -543,7 +545,8 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     scanned: true,
   },
   "devices.enroll": {
-    kinds: { script: ["ok"], person: ["ok"] },
+    // The input with only the required fields takes the code route with no onUserCode: the root refuses it (#14368).
+    kinds: { script: ["invalid_arguments", "ok"], person: ["invalid_arguments", "ok"] },
     port: "ports.enroll",
     scanned: true,
   },
@@ -558,6 +561,13 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     scanned: false,
     owner: "T1a",
     reason: "the scan's fake roster holds no device with the sample id",
+  },
+  "devices.revoke": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    port: "ports.session",
+    scanned: false,
+    owner: "A1c",
+    reason: "the scan's fake account lists no device the sample reference names, so nothing is revoked",
   },
   "threads.close": {
     kinds: { script: ["caller_context_missing", "not_found"], person: ["caller_context_missing", "not_found"] },
@@ -650,6 +660,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
+      "devices.revoke",
     ],
     person: [
       "threads.resolve",
@@ -664,9 +675,11 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
+      "devices.revoke",
     ],
     // A session's resolution calls name the address or device the session itself sent in their refusal (security design 4.6).
-    // The rename answers the device it renamed, whose id is the caller's own input.
+    // The rename answers the device it renamed, whose id is the caller's own input; a revoke that names no device or
+    // more than one answers the reference the caller typed (the resolver's details), likewise the caller's own input.
     session: ["threads.resolve", "threads.locate", "devices.rename", "devices.resolve"],
   },
   fault: {},
