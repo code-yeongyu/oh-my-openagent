@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 
 import { SyncNetworkError } from "./adapters/http-transport"
+import { LOCAL_DEBOUNCE_MS } from "./engine"
 import { commitAll, type Device, GIT_TEST_TIMEOUT, makeDevice } from "./engine-harness.test-support"
 import { FakeSyncServer } from "./fake-server.test-support"
 
@@ -40,6 +41,28 @@ test(
     await a.write("x.md", "x\n")
     await commitAll(a.repo.root, "write x")
     await a.engine.stop({ flushLocal: true })
+    expect(server.head).toBe(1)
+  },
+  GIT_TEST_TIMEOUT,
+)
+
+test(
+  "#given a commit captured by a cycle whose push failed #when the engine stops with flushLocal #then a final cycle still uploads it",
+  async () => {
+    const { server, a } = await running()
+    await a.write("x.md", "x\n")
+    await commitAll(a.repo.root, "write x")
+    server.beforeNextAppend = async () => {
+      throw new SyncNetworkError(new TypeError("fetch failed"))
+    }
+    const failed = a.engine.nextCycle()
+    a.engine.notifyLocalCommit()
+    a.clock.advance(LOCAL_DEBOUNCE_MS)
+    await failed.catch(() => undefined)
+    expect(server.head).toBe(0)
+
+    await a.engine.stop({ flushLocal: true })
+
     expect(server.head).toBe(1)
   },
   GIT_TEST_TIMEOUT,

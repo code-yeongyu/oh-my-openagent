@@ -239,8 +239,14 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
           syncRpc?.retireBinding()
           syncSessionId = undefined
         }
-        // The drain runs BEFORE the session is released: its steps read the bound identity.
+        // The drain runs BEFORE the session is released: its steps read the bound identity. The engine uploads this
+        // session's unpushed commits beside it, within the same shutdown budget (#15646).
         const deadlineAt = shutdownDeadlineAt(now)
+        const state = sessions.get(sessionId)
+        const syncRelease =
+          state?.syncRepo === undefined
+            ? undefined
+            : syncRunner.release(state.syncRepo, { flushWithinMs: Math.max(0, deadlineAt - now()) })
         await wiring.onSessionShutdown({
           reason: readShutdownReason(payload),
           sessionId,
@@ -248,12 +254,6 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
           now,
         })
         wiring.clearStatus(eventCtx)
-        const state = sessions.get(sessionId)
-        // The engine uploads this session's unpushed commits within what is left of the shutdown budget (#15646).
-        const syncRelease =
-          state?.syncRepo === undefined
-            ? undefined
-            : syncRunner.release(state.syncRepo, { flushWithinMs: Math.max(0, deadlineAt - now()) })
         releaseSession(state)
         sessions.delete(sessionId)
         await syncRelease
