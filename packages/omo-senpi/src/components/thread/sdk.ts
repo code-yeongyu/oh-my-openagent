@@ -34,7 +34,8 @@ export type {
 } from "./gateway/store-extensions"
 export type { LocatedThread } from "./sdk-core/reads"
 
-export type ThreadSdkOptions = ThreadCoreOptions
+/** The core's options a script passes; the root's own remote source is the SDK root's alone. */
+export type ThreadSdkOptions = Omit<ThreadCoreOptions, "remoteSource">
 
 /**
  * The SDK's boundary check: a script that calls `createThreadSdk()` with no options, or without one of the four fields

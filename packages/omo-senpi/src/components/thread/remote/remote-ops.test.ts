@@ -738,7 +738,7 @@ describe("remoteReady: no device service is not set up, a failing one is an outa
         client,
         chain: { stamp: (record) => record },
       })
-      expect("kind" in ready && ready.error.code).toBe("host_unavailable")
+      expect("kind" in ready && ready.error.code).toBe("device_service_unavailable")
       expect("kind" in ready ? ready.error.details?.["state"] : "ready").toBeUndefined()
     } finally {
       client.close()

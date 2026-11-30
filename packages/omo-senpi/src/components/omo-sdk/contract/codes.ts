@@ -109,7 +109,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Call devices.list; retry once the device is online.",
   },
   device_service_unavailable: {
-    namespaces: ["deviceService", "devices"],
+    namespaces: ["deviceService", "devices", "threads"],
     next_action: "Call deviceService.status, then retry.",
   },
   foreign_live_owner: {
@@ -290,7 +290,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "The target is signed in to another account; sign it out there, then call devices.enroll again.",
   },
   signed_out: {
-    namespaces: ["account", "deviceService", "devices", "sync"],
+    namespaces: ["account", "deviceService", "devices", "sync", "threads"],
     next_action: "Sign in (omo login), then retry.",
   },
   target_auth_failed: {
