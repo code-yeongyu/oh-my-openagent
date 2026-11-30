@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs"
+import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import { custodyLog, custodyLogPath } from "@oh-my-opencode/account-core/calls/custody-log"
@@ -162,10 +163,7 @@ export async function canaryRoot(fault: Fault = "none", principal: OmoPrincipal 
         ),
     },
   )
-  const custodyRecords = async () =>
-    await Bun.file(custodyLogPath(home))
-      .text()
-      .catch(() => "")
+  const custodyRecords = async () => await readFile(custodyLogPath(home), "utf8").catch(() => "")
   return { sdk, logs, custodyRecords }
 }
 
