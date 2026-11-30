@@ -32,8 +32,12 @@ omo-senpi plugin payload produced by `bun run build:omo-native` (gitignored, nev
     `OMO_SIGNAL_GRACE_MS` (default 10s), then re-raises an ignored signal. It waits for `SIGINT`
     without forwarding it twice. Never use `spawnSync` for these long-lived handoffs.
   - `bun-bin-shim.js` — `ensureBunBinShim`: prepares a shell/JS prelude in the package-owned
-    entrypoint so `omo` starts without node on PATH (every POSIX install, fail-open): bun-first on
-    Bun-global installs, node-first elsewhere, one-line error and exit 127 with no runtime. Launch
+    entrypoint so `omo` starts without node on PATH (every installed POSIX copy): `bin/omo.js` ships
+    `#!/usr/bin/env node` plus a sh launcher line 2 (bun, then node, else one line and exit 127), and
+    preparation swaps ONLY line 1 for `#!/bin/sh`: idempotent, same-directory temp + rename keeping the
+    mode, only this user's regular file at `<pkg>/bin/omo.js` (realpath, no symlink out), one stderr
+    line on failure, never blocking (`bun-bin-shim-entry-rewrite.test.ts`). Keep line 2 unformatted
+    (`.prettierignore`). Launch
     and trusted postinstall prepare it (#9293, #15865); bun and npm block that postinstall by
     default, so `omo update` runs `bun add -g --trust`. Both global bin paths
     remain Bun-owned symlinks; only marked legacy wrappers for this install are restored to links

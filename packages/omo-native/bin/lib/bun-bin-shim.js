@@ -12,40 +12,51 @@ import { userHomeDir } from "./agent-dir.js"
 import { dirname, join, relative } from "node:path"
 import { bunRoot, findBunBinary, isUnderBunGlobalTree } from "./bun-runtime.js"
 
-const NODE_SHEBANG = "#!/usr/bin/env node\n"
-// sh executes the second line; JS sees a string expression followed by a comment. No install
-// paths are interpolated into code, so spaces, quotes and newlines in BUN_INSTALL stay data.
-const PRELUDE_HEAD = "#!/bin/sh\n':' //;"
-const EXEC_BUN = `for b in "\${BUN_INSTALL:-$HOME/.bun}/bin/bun" "$HOME/.bun/bin/bun"; do if [ -x "$b" ]; then exec "$b" "$0" "$@"; fi; done; if command -v bun >/dev/null 2>&1; then exec bun "$0" "$@"; fi;`
-const EXEC_NODE = `if command -v node >/dev/null 2>&1; then exec node "$0" "$@"; fi;`
-// Reached only when no runtime exists: one line naming the fix instead of `env: node: not found`.
-const NO_RUNTIME = `echo "omo: no JavaScript runtime found: put Node.js (>= 24) or Bun (>= 1.4) on PATH, or install the standalone omo: curl -fsSL https://get.omo.dev/install.sh | bash" >&2; exit 127`
-// A bun-global install starts on bun (#7273); every other install keeps node first, as its shipped
-// `#!/usr/bin/env node` did, and only falls back to bun where node is missing (#15865).
-const BUN_PRELUDE = `${PRELUDE_HEAD} if [ "$OMO_RUNTIME" != node ]; then ${EXEC_BUN} fi; ${EXEC_NODE} ${NO_RUNTIME}\n`
-const NODE_PRELUDE = `${PRELUDE_HEAD} if [ "$OMO_RUNTIME" != bun ]; then ${EXEC_NODE} fi; ${EXEC_BUN} ${EXEC_NODE} ${NO_RUNTIME}\n`
+// bin/omo.js ships as `#!/usr/bin/env node` (the line npm's and bun's Windows shims are generated
+// from) followed by its shell launcher line, which JS reads as a string and a comment. Preparing an
+// installed copy only swaps that first line for `#!/bin/sh`, so sh runs the launcher line: bun, then
+// node, then one line naming the fix (#9293, #15865).
+const NODE_SHEBANG = "#!/usr/bin/env node"
+const SH_SHEBANG = "#!/bin/sh"
+const LAUNCHER_LINE = '":" //;'
+const INSTALLED_ENTRY = /\/node_modules\/omo-ai\/bin\/omo\.js$/
 
 const BIN_ENTRIES = [
   { label: "bin", segments: ["bin", "omo"] },
   { label: "node-modules-bin", segments: ["install", "global", "node_modules", ".bin", "omo"] },
 ]
 
-/** Prepare only the package-owned file. Bun's bin symlinks must never become regular files. */
-function prepareEntrypoint(io, prelude) {
-  const source = io.readFile(io.scriptPath, "utf8")
-  if (source.startsWith(prelude)) return
-  let body
-  if (source.startsWith(NODE_SHEBANG)) body = source.slice(NODE_SHEBANG.length)
-  else if (source.startsWith(PRELUDE_HEAD)) body = source.slice(source.indexOf("\n", PRELUDE_HEAD.length) + 1)
-  else throw new Error("unrecognized omo entrypoint")
-  const temporary = `${io.scriptPath}.${io.pid}.tmp`
+/**
+ * Prepare only the package-owned file, and only its first line. Bun's bin symlinks must never become
+ * regular files. The real path must be `<package>/bin/omo.js` of an installed omo-ai, a regular file
+ * owned by this user; anything else is left alone. An already prepared file is never written again,
+ * and the swap is a same-directory temp file renamed over it with the original mode, so a racing
+ * launch only ever sees the old or the new file.
+ */
+function prepareEntrypoint(io) {
+  const real = io.realpath(io.scriptPath)
+  const packageDir = io.realpath(dirname(dirname(io.scriptPath)))
+  if (!INSTALLED_ENTRY.test(real) || real !== join(packageDir, "bin", "omo.js")) return "skipped-install"
+  const stats = io.lstat(real)
+  if (!stats.isFile()) return "skipped-install"
+  if (io.uid !== undefined && stats.uid !== io.uid) return "skipped-owner"
+  const source = io.readFile(real, "utf8")
+  const lineEnd = source.indexOf("\n")
+  const shebang = source.slice(0, lineEnd)
+  const rest = source.slice(lineEnd + 1)
+  if (lineEnd < 0 || !rest.startsWith(LAUNCHER_LINE)) throw new Error("no shell launcher line in the omo entrypoint")
+  if (shebang === SH_SHEBANG) return "current"
+  if (shebang !== NODE_SHEBANG) throw new Error("unrecognized omo entrypoint")
+  const mode = stats.mode & 0o7777
+  const temporary = `${real}.${io.pid}.tmp`
   try {
-    io.write(temporary, prelude + body, { mode: 0o755 })
-    io.chmod(temporary, 0o755)
-    io.rename(temporary, io.scriptPath)
+    io.write(temporary, `${SH_SHEBANG}\n${rest}`, { mode })
+    io.chmod(temporary, mode)
+    io.rename(temporary, real)
   } finally {
     io.remove(temporary, { force: true })
   }
+  return "prepared"
 }
 
 function restoreLegacyBin(binPath, io) {
@@ -84,11 +95,11 @@ function repairBinEntry(entry, root, io) {
 
 /**
  * Trusted postinstall prepares the entrypoint so `omo` starts without node on PATH (#9293, #15865);
- * launches also repair older installs. A bun-global install gets the bun-first prelude and has its
- * legacy marked wrappers restored; any other POSIX install (npm global, project-local) gets the
- * node-first prelude. Prepare the entrypoint before replacing old marked wrappers, so a failed
- * preparation leaves their working Bun launch path intact. Windows keeps the shipped Node
- * entrypoint, whose shebang its npm and bun shims are generated from.
+ * launches also repair older installs. Every POSIX install (bun global, npm global, project-local) is
+ * prepared; a bun-global one also has its legacy marked wrappers restored. Prepare the entrypoint
+ * before replacing old marked wrappers, so a failed preparation leaves their working Bun launch path
+ * intact. Windows keeps the shipped Node entrypoint, whose shebang its npm and bun shims are generated
+ * from. A failure never blocks the launch: it is reported in one stderr line and the launch goes on.
  */
 export function ensureBunBinShim(input) {
   const env = input.env ?? process.env
@@ -106,26 +117,25 @@ export function ensureBunBinShim(input) {
     symlink: input.symlink ?? symlinkSync,
     remove: input.remove ?? rmSync,
     pid: input.pid ?? process.pid,
+    uid: "uid" in input ? input.uid : process.getuid?.(),
     warn: input.warn ?? ((message) => console.error(message)),
   }
 
   if (platform !== "darwin" && platform !== "linux")
     return { action: "skipped-platform", error: undefined, entries: [] }
   const bunGlobal = isUnderBunGlobalTree(input.scriptPath, { env, homedir, platform, realpath: io.realpath })
-  // Only an installed copy is ever rewritten: a source checkout's tracked bin/omo.js stays as shipped.
-  if (!bunGlobal && !input.scriptPath.endsWith("/node_modules/omo-ai/bin/omo.js")) {
-    return { action: "skipped-install", error: undefined, entries: [] }
-  }
   if (bunGlobal && !findBunBinary({ env, homedir, platform, exists: input.exists, realpath: io.realpath })) {
     return { action: "skipped-no-bun", error: undefined, entries: [] }
   }
+  let entry
   try {
-    prepareEntrypoint(io, bunGlobal ? BUN_PRELUDE : NODE_PRELUDE)
+    entry = prepareEntrypoint(io)
   } catch (error) {
-    if (env.OMO_DEBUG) io.warn(`omo: entrypoint left untouched at ${io.scriptPath}: ${error.message}`)
+    io.warn(`omo: could not prepare ${io.scriptPath} to start without node: ${error.message}`)
     return { action: "failed", error: error.message, entries: [] }
   }
-  if (!bunGlobal) return { action: "prepared-entry", error: undefined, entries: [] }
+  if (entry === "skipped-install" || entry === "skipped-owner") return { action: entry, error: undefined, entries: [] }
+  if (!bunGlobal) return { action: `${entry}-entry`, error: undefined, entries: [] }
 
   const entries = BIN_ENTRIES.map((entry) => repairBinEntry(entry, bunRoot(env, homedir, platform), io))
   const primary = entries[0]
