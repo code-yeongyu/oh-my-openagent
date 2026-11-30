@@ -109,8 +109,11 @@ export function hostPort(
       return (Reflect.get(Object(result), "capabilities") as readonly string[] | undefined) ?? []
     },
     prompt: unused("prompt"),
-    interrupt: async (sessionId, _request, durable) => {
-      const { result } = recorder.record("host", "abort", { thread: durableOf(sessionId, durable) })
+    interrupt: async (sessionId, request, durable) => {
+      const { result } = recorder.record("host", "abort", {
+        thread: durableOf(sessionId, durable),
+        ...(request.turnId === undefined ? {} : { turn_id: request.turnId }),
+      })
       return await answered(result, () => ({ interrupted: true }))
     },
     unloadSession: async (sessionId, durable, options = {}) => {
@@ -131,8 +134,20 @@ export function hostPort(
       const { result } = recorder.record("host", "rename_session", { thread: durableOf(sessionId, durable), name })
       await answered(result, () => undefined)
     },
-    setModel: unused("setModel"),
-    getAvailableModels: unused("getAvailableModels"),
+    // The session's catalog is the host given's `models` (provider/id), anthropic/m-1 when the scenario states none; a
+    // switch is host.set_model {thread, model: provider/id}.
+    setModel: async (sessionId, provider, modelId, durable) => {
+      const { result } = recorder.record("host", "set_model", {
+        thread: durableOf(sessionId, durable),
+        model: `${provider}/${modelId}`,
+      })
+      return await answered(result, () => ({ provider, id: modelId }))
+    },
+    getAvailableModels: async () =>
+      ((given["models"] as readonly string[] | undefined) ?? ["anthropic/m-1"]).map((model) => {
+        const [provider = "", id = ""] = model.split("/")
+        return { provider, id }
+      }),
     // The engine refuses a level its model cannot run with the `thinking_level_unsupported:` reply local-control.ts maps.
     setThinkingLevel: async (sessionId, level, _scope, durable) => {
       const { result } = recorder.record("host", "set_thinking_level", { thread: durableOf(sessionId, durable), level })
