@@ -1,4 +1,4 @@
-import { existsSync } from "@oh-my-opencode/memory-core/fs"
+import { existsSync, readdir } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
 import type { ReservedRun } from "@oh-my-opencode/memory-core"
@@ -18,15 +18,22 @@ const LAUNCH_WINDOW_MS = 60_000
  * anything promotes `pending.json`, it is set aside (moved, never deleted, with a receipt) when either:
  * - the active reservation's launcher is proven dead on this host and its lease (the launch window after
  *   `reservedAt`, extended to the run ledger's hard deadline) ended more than `STALE_QUEUE_GRACE_MS` ago; or
- * - no reservation is active and `pending.json` was last written more than `STALE_QUEUE_GRACE_MS` ago.
- * A live, unprovable or other-host launcher keeps the queue. The active reservation itself is settled by the
+ * - no reservation is active, no run dir holds an unfinished run (no lease record of any kind, on any host), and
+ *   `pending.json` was last written more than `STALE_QUEUE_GRACE_MS` ago.
+ * A live, unprovable or other-host launcher, or any unfinished run, keeps the queue. An operator replays a set-aside
+ * run on purpose by copying it back (worker/AGENTS.md). The active reservation itself is settled by the
  * rest of the pass as before; the triggers then request whatever the current state needs.
  */
 export async function setAsideStaleQueue(context: ReconcileContext): Promise<void> {
   const setAside = await context.reservation.setAsidePending?.(
     async ({ active }, pendingWrittenAt) => {
       const now = context.now()
-      if (active === undefined) return pendingWrittenAt !== undefined && now - pendingWrittenAt > STALE_QUEUE_GRACE_MS
+      if (active === undefined)
+        return (
+          pendingWrittenAt !== undefined &&
+          now - pendingWrittenAt > STALE_QUEUE_GRACE_MS &&
+          !(await hasUnfinishedRun(context.identity.paths.reflection))
+        )
       const leaseEndedAt = await readLeaseEnd(context, active)
       if (leaseEndedAt === undefined || now - leaseEndedAt <= STALE_QUEUE_GRACE_MS) return false
       return (
@@ -51,6 +58,19 @@ export async function setAsideStaleQueue(context: ReconcileContext): Promise<voi
     },
     context.receipts,
     context.warn,
+  )
+}
+
+const TERMINAL_SENTINELS = ["final.json", "abandoned.json", "quarantined.json"]
+
+async function hasUnfinishedRun(reflectionDir: string): Promise<boolean> {
+  const runsDir = join(reflectionDir, "runs")
+  const names = await readdir(runsDir).catch((error: unknown) => {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return []
+    throw error
+  })
+  return names.some(
+    (name) => !name.startsWith(".") && !TERMINAL_SENTINELS.some((file) => existsSync(join(runsDir, name, file))),
   )
 }
 
