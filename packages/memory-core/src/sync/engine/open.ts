@@ -45,6 +45,8 @@ export interface OpenDeviceSyncOptions {
   readonly log?: SyncLog
   /** Called when the failure the status shows appears, changes kind or clears. */
   readonly onStatusChange?: () => void
+  /** Called after every cycle the sync service refused, a repeat of the shown failure included (#14150). */
+  readonly onServiceRefused?: () => void
   /** The engine's timers (debounce, poll, recheck); the system clock unless given. */
   readonly clock?: Clock
 }
@@ -100,6 +102,7 @@ export async function openDeviceSync(options: OpenDeviceSyncOptions): Promise<De
       clock: options.clock ?? systemClock,
       ...(options.log === undefined ? {} : { log: options.log }),
       ...(options.onStatusChange === undefined ? {} : { onStatusChange: options.onStatusChange }),
+      ...(options.onServiceRefused === undefined ? {} : { onServiceRefused: options.onServiceRefused }),
     })
     let closed = false
     return {

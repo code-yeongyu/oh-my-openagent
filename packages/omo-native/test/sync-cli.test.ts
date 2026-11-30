@@ -26,6 +26,10 @@ import {
 import { withGenesisLock } from "../../memory-core/src/sync/genesis/intent-store"
 import { configureSyncCommands, EXIT_UNSUPPORTED_HERE, type SyncCommandDependencies } from "../sync-cli"
 import { signedInSyncContext, type SyncContext } from "../sync-context"
+import {
+  terminalPorts,
+  virtualConsoleWorld,
+} from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
 
 const initialExitCode = process.exitCode
 afterEach(() => {
@@ -91,6 +95,7 @@ async function runSync(
   const err: string[] = []
   const program = new Command("omo").exitOverride()
   configureSyncCommands(program, {
+    terminalPorts: () => terminalPorts(virtualConsoleWorld()),
     context: async () => context(),
     clock: { now: () => 0, sleep: async () => undefined },
     output: (line) => out.push(line),
@@ -150,7 +155,7 @@ describe("omo sync", () => {
     const signedIn = await context({ switches })
     const result = await runSync(["sync", "disable"], { context: async () => signedIn })
     expect(switches).toEqual(["disable dev_svc"])
-    expect(await isDeviceSyncOff(signedIn.pinDir, signedIn.account)).toBe(true)
+    expect(await isDeviceSyncOff(signedIn.pinDir, signedIn.account, signedIn.serviceDeviceId)).toBe(true)
     expect(result.exit).toBe(0)
     expect(result.err).toEqual([])
     expect(result.out).toEqual([
@@ -207,7 +212,7 @@ describe("omo sync", () => {
       `POST /v1/confirm {"action":"sync.disable_device","target":"${grant.device.id}"}`,
       `PUT /v1/devices/${grant.device.id}/sync {"enabled":false,"confirmToken":"${confirmToken}"}`,
     ])
-    expect(await isDeviceSyncOff(syncPinDir(memoryRoot), "acct_http")).toBe(true)
+    expect(await isDeviceSyncOff(syncPinDir(memoryRoot), "acct_http", grant.device.id)).toBe(true)
   })
 
   test("#given a device already off #when omo sync disable runs again #then it answers off again and exits 0", async () => {
@@ -216,7 +221,7 @@ describe("omo sync", () => {
     const again = await runSync(["sync", "disable"], { context: async () => signedIn })
     expect(again.exit).toBe(0)
     expect(again.out[0]).toContain("Memory sync is off for this device.")
-    expect(await isDeviceSyncOff(signedIn.pinDir, signedIn.account)).toBe(true)
+    expect(await isDeviceSyncOff(signedIn.pinDir, signedIn.account, signedIn.serviceDeviceId)).toBe(true)
   })
 
   test("#given the service refuses #when omo sync disable runs #then it says so without the service's code, leaves this device on and exits 1", async () => {
@@ -227,7 +232,7 @@ describe("omo sync", () => {
     expect(result.err).toEqual([
       "The service did not turn memory sync off for this device. Run `omo sync disable` again.",
     ])
-    expect(await isDeviceSyncOff(signedIn.pinDir, signedIn.account)).toBe(false)
+    expect(await isDeviceSyncOff(signedIn.pinDir, signedIn.account, signedIn.serviceDeviceId)).toBe(false)
   })
 
   test("#given a signed-out device #when omo sync disable runs #then it prints the sign-in line and exits 1", async () => {
@@ -265,7 +270,7 @@ describe("omo sync", () => {
     await entered.promise
     let result: Awaited<ReturnType<typeof runSync>>
     try {
-      result = await runSync(["sync", "enable"], { context: async () => held })
+      result = await runSync(["sync", "enable"], { terminalAvailable: () => true, context: async () => held })
     } finally {
       release.resolve(undefined)
       await holder
@@ -299,6 +304,7 @@ describe("omo sync", () => {
 
   test("a signed-out device is told to sign in, with exit 1", async () => {
     const result = await runSync(["sync", "enable"], {
+      terminalAvailable: () => true,
       context: async () => {
         throw new SignInError("Not signed in. Run omo login first.")
       },

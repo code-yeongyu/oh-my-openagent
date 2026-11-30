@@ -1,8 +1,9 @@
 /**
  * What the carrier reads from `get_state` and the open reply (#13037 A3.2.1-A3.2.8, close probe K1-K10). Finished means
- * nothing runs and nothing waits but a wait a delivery ends; a person's wait is a pending dialog or a human wait a person
- * must answer (`PERSON_WAIT`); held is a hold or a paused session. Background work and children are work: the carrier
- * never releases then.
+ * nothing runs and nothing waits but a wait a delivery ends; a person's wait is a pending dialog, a question prompt
+ * still open on the session (`pendingQuestions`, the same reading as the live send's `parkedOnApproval`), or a human
+ * wait a person must answer (`PERSON_WAIT`); held is a hold or a paused session. Background work and children are work:
+ * the carrier never releases then.
  */
 export type EngineView = {
   readonly held: boolean
@@ -22,7 +23,9 @@ export type EngineView = {
  * engine's own goal waits and a stalled turn wait for any input, and a delivery is one. A kind not listed blocks.
  */
 const PERSON_WAIT: Readonly<Record<string, boolean>> = {
-  question: true,
+  // A turn that ended asking its owner leaves a question wait with no prompt open, and the engine starts a turn for a
+  // peer's message there, so the wait alone does not block; an open question prompt does (relay#1554, #15171).
+  question: false,
   approval: true,
   interrupted_run: true,
   goal_paused: false,
@@ -44,7 +47,8 @@ export function readEngineState(state: unknown): EngineView {
   const waitingOn = record(lifecycle.waitingOn)
   const holds = list(data.holds).map((hold) => String(record(hold).kind ?? "unknown"))
   const human = list(waitingOn.human).map((wait) => String(record(wait).kind ?? "unknown"))
-  const personKinds = human.filter((kind) => PERSON_WAIT[kind] ?? true)
+  const questionOpen = list(data.pendingQuestions).length > 0
+  const personKinds = [...human.filter((kind) => PERSON_WAIT[kind] ?? true), ...(questionOpen ? ["question"] : [])]
   const dialog = list(data.pendingDialogs).length > 0
   const personWait = personKinds.length > 0 || dialog
   const held = holds.length > 0 || data.paused === true
