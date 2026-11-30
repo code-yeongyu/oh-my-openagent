@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.90] - 2026-11-30
+
+### Fixed
+
+- A linked Claude sign-in on macOS now works for agents that share it: the engine reads the owner's Claude Code login from the macOS Keychain (read-only) when the shared account directory has no token file, instead of failing with "the Claude sign-in this agent shares has expired" ([senpi#7838](https://github.com/code-yeongyu/senpi/pull/7838), fixes [senpi#7837](https://github.com/code-yeongyu/senpi/issues/7837)). ([#7838](https://github.com/code-yeongyu/oh-my-openagent/pull/7838))
+- The bundled browser engine works again after the browser extension's automatic update to protocol 2.0: omowright 0.3.13 pins the matching browser CLI and upgrades an existing older install in place ([omowright#404](https://github.com/code-yeongyu/omowright/pull/404)). ([#7838](https://github.com/code-yeongyu/oh-my-openagent/pull/7838))
+
+## [5.1.89] - 2026-11-30
+
+### Fixed
+
+- Sessions no longer reload every ~20 seconds when an omo engine from before 5.1.88 runs on the same computer (for example another omo still open, or mid-upgrade). The older engine deletes the default `diff`, `files`, `prompt-url-widget` and `tps` extension shims, and the newer engine treated each deletion as a config change. senpi 2026.11.30-1 ignores those deletions. Thanks @devxoul (전수열) ([senpi#7836](https://github.com/code-yeongyu/senpi/pull/7836), fixes [senpi#7830](https://github.com/code-yeongyu/senpi/issues/7830)). ([#15763](https://github.com/code-yeongyu/oh-my-openagent/pull/15763))
+- The compiled `omo` binary now ships the engine's path identity worker, so permission path rules resolve links in a separate, killable worker instead of failing closed ([#15763](https://github.com/code-yeongyu/oh-my-openagent/pull/15763)).
+
 ## [5.1.88] - 2026-11-30
 
 **A session's task host now starts on its first delegation, not its first prompt.** `task.host_shard_prewarm` has a new default, `intent`: the host boots when the model starts streaming the session's first `task` or `task_send` call, so a session that never delegates no longer runs a supervisor and a second engine process (about 220 MB of memory per prompted session on Linux). `first-turn`, `session-start` and `off` keep their meaning as explicit settings. ([#15562](https://github.com/code-yeongyu/oh-my-openagent/pull/15562))

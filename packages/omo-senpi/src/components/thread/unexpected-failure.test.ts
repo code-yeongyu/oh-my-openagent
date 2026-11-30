@@ -28,6 +28,10 @@ function throwShapes(): Record<string, () => unknown> {
     properties: () => withProps,
     string: () => `${TAG}-string`,
     object: () => ({ message: `${TAG}-object`, code: "internal_error" }),
+    // An rpc identity refusal is told by its code and the host's session sentence only for the codes the thread core
+    // knows (sdk-core/failures.ts IDENTITY_TEXT); any other code, with whatever sentence it carries, is unexpected.
+    "identity refusal with an unknown code": () =>
+      Object.assign(new Error(`${TAG}-identity`), { code: "identity_new_kind", sessionText: `${TAG}-session-text` }),
   }
 }
 
