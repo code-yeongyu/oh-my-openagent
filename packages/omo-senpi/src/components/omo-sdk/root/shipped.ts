@@ -177,16 +177,15 @@ export function shippedNamespaces(options: {
       "account.whoami": account.whoami,
       "account.devices": answeredInTime(account.devices),
       "account.signIn": accountSignIn(account, options.access.origin),
-      // A probe that the sign-in call exists (first-party design 6.4): it touches nothing, and refuses only where every
-      // account call does (a closed SDK, a desktop launch).
-      "account.signInCheck": async () => options.access.blockedReason() ?? { kind: "ok", value: { ready: true } },
+      // A probe that the sign-in call exists (first-party design 6.4), as `omo account sign-in --check` is: it touches nothing.
+      "account.signInCheck": async () => ({ kind: "ok", value: { ready: true } }),
       "devices.list": devices.list,
       "devices.enroll": enroll,
       "devices.rename": devices.rename,
-      "devices.revoke": async (input) => {
+      "devices.revoke": async (input, callOptions = {}) => {
         const loaded = await loadEnroll()
         if ("kind" in loaded) return loaded
-        const answer = await loaded.devicesRevoke(options.access)(input)
+        const answer = await loaded.devicesRevoke(options.access)(input, waitSignal(callOptions))
         if (answer.kind === "ok") return answer
         const { error } = answer
         if ("next_action" in error) return { kind: "error", error }

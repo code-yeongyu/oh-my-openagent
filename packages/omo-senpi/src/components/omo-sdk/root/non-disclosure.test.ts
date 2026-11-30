@@ -519,6 +519,8 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     port: "ports.signInProcess",
     scanned: true,
   },
+  // A pure probe: no port, and its whole answer is scanned. A session is held from it (root/held-allows.ts).
+  "account.signInCheck": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
   "account.whoami": {
     kinds: { script: ["ok"], person: ["ok"], session: ["ok"] },
     port: "ports.session",

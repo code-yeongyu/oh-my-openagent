@@ -28,6 +28,8 @@ const HONOURED = new Set<string>([
   "threads.aliases.clear",
   "devices.enroll",
   "devices.resolve",
+  // Up to the DELETE: a revoke already sent is waited for (omo-sdk/devices/revoke.ts).
+  "devices.revoke",
   "deviceService.status",
   "deviceService.info",
   "deviceService.enable",
