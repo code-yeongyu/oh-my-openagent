@@ -10,6 +10,7 @@ import { createDeviceServiceApi, type DeviceServiceApi, type DeviceServiceStatus
 import { createDevicesApi, type DeviceListing } from "../devices"
 import type { EnrollPorts } from "../enroll"
 import type { UnexpectedPort } from "../unexpected-port"
+import { type AccountRuntime, accountRuntime } from "./account-runtime-file"
 import { type EnrollRuntime, enrollRuntime } from "./enroll-runtime-file"
 import type { RuntimeFileLoaders } from "./runtime-file"
 import type { MemberOf } from "./members"
@@ -120,11 +121,15 @@ export function shippedNamespaces(options: {
   readonly principal: OmoPrincipal
   readonly signIn?: InProcessSignIn
   readonly custody: CustodyLog
+  /** The account runtime file (design amendment 36): whoami's body and B4's table; the real file unless a test passes one. */
+  readonly accountFile?: () => Promise<AccountRuntime | OmoFailure>
 }): NamespaceServing {
-  const account = createAccountApi(options.access, {
-    process: options.signInProcess ?? launcherSignInProcess(options.env["OMO_BIN"]),
-    env: options.env,
-  })
+  const accountFile = options.accountFile ?? accountRuntime(undefined, options.onUnexpected)
+  const account = createAccountApi(
+    options.access,
+    { process: options.signInProcess ?? launcherSignInProcess(options.env["OMO_BIN"]), env: options.env },
+    accountFile,
+  )
   // The state dir rule the fleet SDK's transport picker uses (#13597): status and devices.list read the same service. A
   // root given an environment reaches the service that environment names (its state dir, else its home), never this
   // process's own home; one with neither has no device service and refuses with no_home (#15214).
@@ -168,6 +173,7 @@ export function shippedNamespaces(options: {
         access: options.access,
         principal: options.principal,
         custody: options.custody,
+        accountFile,
         ...(options.signIn === undefined ? {} : { inProcess: options.signIn }),
       }),
       "devices.list": devices.list,

@@ -15,7 +15,8 @@ import { accountShow, type SyncState } from "@oh-my-opencode/account-core/calls/
 import { accountSignInCheck, accountSignOut } from "@oh-my-opencode/account-core/calls/sign-out"
 import { resolveMemoryRoot, syncPinDir } from "@oh-my-opencode/memory-core/sync-device-retire"
 import { loadTrustAnchor } from "@oh-my-opencode/memory-core/sync-trust-pin-read"
-import { type AccountAccess, failure } from "../access"
+import { type AccountAccess, type AccountSessionPort, failure } from "../access"
+import { cliSessionDeviceService } from "../../memory/device-session/cli-session"
 import type { OmoFailure, OmoValue } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import { type AccountNamespaceOptions, launchBlocked, NO_LOG } from "./account"
@@ -76,6 +77,15 @@ async function trustPinState(env: Env, cwd: string, account: string): Promise<Sy
 const auditNote = (value: { readonly auditUnavailable?: true }) =>
   value.auditUnavailable === true ? { audit_unavailable: true as const } : {}
 
+// This device's own CLI session also hands its forget off to the engine's device service; the handoff is built here, in
+// the account runtime file, so the root never carries the device service's engine path (design amendment 36).
+const accountPort = (access: AccountAccess): AccountSessionPort => {
+  const port = access.account()
+  return access.cliAccount && port.deviceService === undefined
+    ? { ...port, deviceService: cliSessionDeviceService(() => undefined) }
+    : port
+}
+
 export function accountMembers(options: AccountNamespaceOptions): NamespaceServing["members"] {
   const { access, custody } = options
   const logged = (capability: CustodyCapability) => ({ log: custody, capability })
@@ -103,7 +113,7 @@ export function accountMembers(options: AccountNamespaceOptions): NamespaceServi
         access,
         async () => {
           const forgotten = await accountForget(
-            { ...access.account(), custody },
+            { ...accountPort(access), custody },
             input?.device === undefined ? {} : { device: input.device },
           )
           if (forgotten.kind === "ok") return { kind: "ok", value: { forgotten: true, ...auditNote(forgotten.value) } }

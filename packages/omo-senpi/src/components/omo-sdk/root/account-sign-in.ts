@@ -10,6 +10,7 @@ import type { Expectation } from "../contract/behaviour-changes"
 import { launchBlocked } from "./account"
 import type { MemberOf } from "./members"
 import { admitted, inputShape, invalidInput, ownCopy } from "./assemble"
+import { type AccountRuntime, accountRuntime } from "./account-runtime-file"
 
 type RootSignedIn =
   MemberOf<"account.signIn"> extends (...args: never[]) => Promise<OmoValue<infer Value>> ? Value : never
@@ -26,14 +27,14 @@ export type InProcessSignIn = (
   custody: CustodyLog,
 ) => Promise<CallOutcome<CoreSignedIn, SignInFailure>>
 
-// B4 (security design 10): replace from a session is refused once the change's evidence exists; until then today's
-// behaviour holds. The behaviour-change table decides, so the root and its scenario never disagree. The table loads
-// only when a session asks to replace, so it stays off the SDK runtime's static import path.
-async function replaceFromSessionExpectation(): Promise<Expectation> {
-  const { assertedExpectation, BEHAVIOUR_CHANGES } = await import("../contract/behaviour-changes")
-  const b4 = BEHAVIOUR_CHANGES.find((change) => change.id === "B4")
-  if (b4 === undefined) throw new Error("the behaviour-change table has no B4")
-  return assertedExpectation(b4)
+// B4 (security design 10): replace from a session is decided by the behaviour-change table, which the account runtime
+// file carries (design amendment 36), so the root and its scenario never disagree and the table stays off the root's own
+// file. A file that cannot load answers its refusal: the call is never decided without the table.
+async function replaceFromSessionExpectation(
+  accountFile: () => Promise<Pick<AccountRuntime, "replaceFromSessionExpectation"> | OmoFailure>,
+): Promise<Expectation | OmoFailure> {
+  const file = await accountFile()
+  return "kind" in file ? file : file.replaceFromSessionExpectation()
 }
 
 const isRootInput = (input: SignInOptions | RootInput): input is RootInput => "method" in input
@@ -84,6 +85,8 @@ export function accountSignIn(
     readonly custody: CustodyLog
     /** B4's expectation for replace from a session; the behaviour-change table's asserted one unless a test passes it. */
     readonly replaceFromSession?: Expectation
+    /** The account runtime file that carries the behaviour-change table; the real file unless a test passes one. */
+    readonly accountFile?: () => Promise<Pick<AccountRuntime, "replaceFromSessionExpectation"> | OmoFailure>
   },
 ): SignIn {
   // A session's sign-in runs only through the shipped launcher child until slice A2a moves the device-service setup
@@ -106,16 +109,18 @@ export function accountSignIn(
     }
     // The copy has the input's own shape (inputShape); a root input is still checked against its schema below.
     const own = copied as SignInOptions | RootInput
-    if (
-      own.replace === true &&
-      principalIsSession() &&
-      (options.replaceFromSession ?? (await replaceFromSessionExpectation())).outcome === "refuse"
-    ) {
-      await custody.refused("account.signIn", "sender_not_allowed").catch(() => false)
-      return failed("sender_not_allowed", "A session cannot replace this machine's earlier device.", {
-        principal: "session",
-        change: "B4",
-      })
+    if (own.replace === true && principalIsSession()) {
+      const expectation =
+        options.replaceFromSession ??
+        (await replaceFromSessionExpectation(options.accountFile ?? accountRuntime(undefined, undefined)))
+      if ("kind" in expectation) return expectation
+      if (expectation.outcome === "refuse") {
+        await custody.refused("account.signIn", "sender_not_allowed").catch(() => false)
+        return failed("sender_not_allowed", "A session cannot replace this machine's earlier device.", {
+          principal: "session",
+          change: "B4",
+        })
+      }
     }
     const blocked = await launchBlocked(access, custody, "account.signIn")
     if (blocked !== undefined) return blocked

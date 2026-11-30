@@ -3,6 +3,8 @@ import type { CustodyCapability, CustodyLog, CustodyPrincipal } from "@oh-my-ope
 import type { AccountAccess } from "../access"
 import { type OmoResult, refused } from "../result"
 import type { OmoPrincipal, RootCallKey } from "../contract"
+import type { OmoFailure } from "../contract"
+import { type AccountRuntime, accountRuntime } from "./account-runtime-file"
 import type { MemberOf, NamespaceServing } from "./members"
 
 // The account calls of first-party design 6.4 that slice A1b serves on the root, each over its one body in the account
@@ -44,20 +46,24 @@ function principalId(principal: OmoPrincipal): string {
   }
 }
 
-const loadCustodyLog = async (principal: CustodyPrincipal): Promise<CustodyLog> => {
-  const [{ custodyLog }, { accountHome }] = await Promise.all([
-    import("@oh-my-opencode/account-core/calls/custody-log"),
-    import("@oh-my-opencode/account-core/credential-lock"),
-  ])
-  return custodyLog({ home: accountHome(), principal })
-}
+/** The custody log the account runtime file opens (design amendment 36); a file that cannot load writes no record. */
+export const fileCustodyLog =
+  (accountFile: () => Promise<AccountRuntime | OmoFailure>) =>
+  async (principal: CustodyPrincipal): Promise<CustodyLog> => {
+    const file = await accountFile()
+    if ("kind" in file) throw new Error("the account runtime file could not be loaded")
+    return file.openCustodyLog(principal)
+  }
 
 /**
  * This root's custody log: the account home's own, its principal the root's; the log itself loads on its first record.
  * A load that fails writes no record and says so (the call answers with its audit-unavailable note, a boundary refusal
  * still answers), and is not kept: the next record loads again. `load` is the real loader unless a test passes its own.
  */
-export function rootCustodyLog(principal: OmoPrincipal, load = loadCustodyLog): CustodyLog {
+export function rootCustodyLog(
+  principal: OmoPrincipal,
+  load: (principal: CustodyPrincipal) => Promise<CustodyLog> = fileCustodyLog(accountRuntime(undefined, undefined)),
+): CustodyLog {
   let log: Promise<CustodyLog> | undefined
   const loaded = () =>
     (log ??= load({ kind: principal.kind, id: principalId(principal) }).catch((error: unknown) => {
@@ -99,30 +105,38 @@ export type AccountNamespaceOptions = {
   readonly env: Readonly<Record<string, string | undefined>>
   readonly cwd: string
   readonly store?: StorePort
-  /** How the call bodies load; the real module unless a test passes its own. */
-  readonly load?: () => Promise<Pick<typeof import("./account-members"), "accountMembers">>
+  /** How the call bodies load; the account runtime file (design amendment 36) unless a test passes its own. */
+  readonly load?: () => Promise<AccountRuntime | OmoFailure>
 }
 
 // A load that fails answers this, never the loader's own words or a module path (security design 6).
 const UNLOADED = refused("internal_error", "the account calls could not be loaded", "retry; report it if it repeats")
 
 export function accountNamespace(options: AccountNamespaceOptions): NamespaceServing {
-  const load = options.load ?? (() => import("./account-members"))
-  let bodies: Promise<NamespaceServing["members"]> | undefined
-  // A failed load is not kept: the next call tries again.
+  const load = options.load ?? accountRuntime(undefined, undefined)
+  let bodies: Promise<NamespaceServing["members"] | OmoFailure> | undefined
+  // A failed load is not kept: the next call tries again. The runtime file's own refusal reaches the caller as it is.
   const loaded = () =>
-    (bodies ??= load()
-      .then(({ accountMembers }) => accountMembers(options))
-      .catch((error: unknown) => {
+    (bodies ??= load().then(
+      (file) => {
+        if ("kind" in file) {
+          bodies = undefined
+          return file
+        }
+        return file.accountMembers(options)
+      },
+      (error: unknown) => {
         bodies = undefined
         throw error
-      }))
+      },
+    ))
   const members = Object.fromEntries(
     ACCOUNT_CALLS.map((key) => [
       key,
       async (...args: unknown[]) => {
         const loadedMembers = await loaded().catch(() => undefined)
         if (loadedMembers === undefined) return UNLOADED
+        if ("kind" in loadedMembers) return loadedMembers
         const member = loadedMembers[key] as (...inner: unknown[]) => unknown
         return member(...args)
       },

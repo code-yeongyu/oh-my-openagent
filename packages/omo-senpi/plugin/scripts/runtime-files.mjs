@@ -69,6 +69,11 @@ export const SDK_RUNTIME_FILES = [
     // +223, allowlist +278), #15669 +1,721; #15661 and #15678 add 0 B.
     // 644,904 with the device service client's endpoints() and unregisterEndpoints() (#15666): 644,750 -> 644,904, +154 B,
     // measured: the two members of connectDeviceService's object, which the root inlines through device-service-core.
+    // +6,005 B with A1b (#14996, design amendment 36), measured against t17 589691637f built (651,949 -> 657,954) and
+    // LEAD-ruled per input: the sign-in boundary (root/account-sign-in.ts +3,517), the account namespace's declarations
+    // (root/account.ts +2,425), failure() moved to access-failure.ts (net +409 with access.ts), the keychain test-run guard
+    // beside the credential store's keychain code (+622) and the account file's loader (+363); the bodies are the account
+    // row's file. The train's top commit sets this ceiling.
     ceiling: 644_904,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
@@ -124,6 +129,20 @@ export const SDK_RUNTIME_FILES = [
     // measured: the same two members, which the enroll body inlines through device-service-core.
     ceiling: 276_719,
     staticSet: "omo-sdk-enroll-static-modules.json",
+    packages: ["zod"],
+  },
+  {
+    name: "account",
+    entry: "src/components/omo-sdk/account/runtime-entry.ts",
+    output: "runtime/omo-sdk/account.js",
+    specifier: "#omo-sdk-account-runtime",
+    lazy: true,
+    // 345,502 at its introduction (design amendment 36, slice A1b #14996), measured on t17 589691637f: the account calls'
+    // bodies over the account core (account-members.ts), whoami's body, the custody log (lock, recovery, process scope,
+    // recovery clock), B4's behaviour-change table and the keychain store switch; the car that introduces a file sets its
+    // pin. Its only node package is zod; the rest is the account core and the account view it shares with the root.
+    ceiling: 345_502,
+    staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },
 ]

@@ -1,4 +1,5 @@
 import type * as ThreadsRuntimeEntry from "../../thread/sdk-core/runtime-entry"
+import type * as AccountRuntimeEntry from "../account/runtime-entry"
 import type * as EnrollRuntimeEntry from "../enroll/runtime-entry"
 import type { OmoFailure } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
@@ -18,6 +19,10 @@ export type RuntimeFileExports = {
   readonly enroll: Pick<
     typeof EnrollRuntimeEntry,
     "RUNTIME_STAMP" | "enrollDevice" | "defaultEnrollPorts" | "sshTarget" | "devicesRevoke"
+  >
+  readonly account: Pick<
+    typeof AccountRuntimeEntry,
+    "RUNTIME_STAMP" | "accountMembers" | "accountWhoami" | "openCustodyLog" | "replaceFromSessionExpectation"
   >
 }
 
