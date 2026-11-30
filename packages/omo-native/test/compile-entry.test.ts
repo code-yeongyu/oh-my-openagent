@@ -302,8 +302,8 @@ describe("compiled omo entry launcher parity", () => {
   })
 
   test("#given the launcher a runtime was handed off from #then the engine environment names it as the installed launcher (#15673)", () => {
-    const env = remapSenpiEnvironment({ PATH: "/bin" }, "/provisioned", "/home/user/.local/bin/omo")
-    expect(env.OMO_INSTALLED_LAUNCHER).toBe("/home/user/.local/bin/omo")
+    const env = remapSenpiEnvironment({ PATH: "/bin" }, "/provisioned", "/opt/installed-omo")
+    expect(env.OMO_INSTALLED_LAUNCHER).toBe("/opt/installed-omo")
   })
 
   test("#given an engine re-run of the runtime (no launcher) #then the inherited installed launcher is kept", () => {
