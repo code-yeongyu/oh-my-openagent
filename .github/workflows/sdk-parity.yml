@@ -18,7 +18,7 @@ jobs:
     # A PR whose head branch lives in this repository runs on InstaBox CI (a fresh 8 vCPU / 16 GiB machine per job,
     # deleted after it; the label must be a size alone); a fork PR stays on a GitHub-hosted runner, so fork code never
     # reaches a self-hosted box.
-    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'instabox-large' || 'ubuntu-26.04' }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       # The pull request's own head, not GitHub's merge ref: the gate's digest is bound to the head a reviewer reads.
