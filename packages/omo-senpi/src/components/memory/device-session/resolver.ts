@@ -23,7 +23,7 @@ const REPO_NOT_CREATED = "the memory repository is not created yet; sync starts 
 export interface DeviceSessionRuntime {
   readonly openAccountSession: (options: AccountSessionOptions) => Promise<AccountSessionOutcome>
   readonly deviceKeyringFromMaterial: (material: DeviceKeyMaterial) => Promise<DeviceKeyring>
-  readonly isDeviceSyncOff: (pinDir: string, account: string) => Promise<boolean>
+  readonly isDeviceSyncOff: (pinDir: string, account: string, serviceDeviceId: string) => Promise<boolean>
   readonly GitSpaceConfig: typeof GitSpaceConfig
   readonly listRemotes: typeof listRemotes
   readonly repoHasCommit: typeof repoHasCommit
@@ -97,6 +97,7 @@ export function createDeviceSessionResolver(options: {
     if (account.kind === "desktop") {
       const opened = await runtime.openAccountSession({
         account: account.descriptor.accountId,
+        serviceDeviceId: account.descriptor.serviceDeviceId,
         keyring: account.keyring,
         chain: account.chain,
         transport: account.transport,
@@ -109,7 +110,8 @@ export function createDeviceSessionResolver(options: {
       return {
         ...opened.session,
         ...legacy,
-        turnedOff: () => runtime.isDeviceSyncOff(options.pinDir, account.descriptor.accountId),
+        turnedOff: () =>
+          runtime.isDeviceSyncOff(options.pinDir, account.descriptor.accountId, account.descriptor.serviceDeviceId),
         onEnded: (notify) => {
           if (account.signal.aborted) notify()
           else account.signal.addEventListener("abort", notify, { once: true })
@@ -133,6 +135,7 @@ export function createDeviceSessionResolver(options: {
       baseUrl: account.api,
       token,
       account: account.accountId,
+      serviceDeviceId: account.serviceDeviceId,
       keyring: await account.keyring(runtime.deviceKeyringFromMaterial),
       pinDir: options.pinDir,
       spaceId: Uint8Array.from(Buffer.from(resolved.spaceId, "hex")),
@@ -142,7 +145,7 @@ export function createDeviceSessionResolver(options: {
     return {
       ...opened.session,
       ...legacy,
-      turnedOff: () => runtime.isDeviceSyncOff(options.pinDir, account.accountId),
+      turnedOff: () => runtime.isDeviceSyncOff(options.pinDir, account.accountId, account.serviceDeviceId),
       onEnded: (notify) => {
         ended.add(notify)
       },

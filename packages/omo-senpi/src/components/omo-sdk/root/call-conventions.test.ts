@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test"
+import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+
+import { untilStopped } from "../../thread/control/resume"
+import { createGatewayStore } from "../../thread/gateway/store"
+import type { ThreadHost } from "../../thread/tools/ports"
 
 import { type DeviceServiceStatusPort, type OmoSdk } from ".."
 import { testOmoSdk } from "../sdk-root.test-support"
@@ -163,3 +168,65 @@ for (const key of ROOT_RACED_CALLS) {
     })
   })
 }
+
+// threads.resume's core takes the signal and deadline itself (contract/cancellation.ts): the host's guarded resume is
+// handed the stop and, like the socket path, gives up once it fires before resume_session is written.
+async function heldResume(run: (sdk: OmoSdk, held: { entered: Promise<void>; stops: AbortSignal[] }) => Promise<void>) {
+  const agentDir = mkdtempSync(join(tmpdir(), "omo-sdk-resume-stop-"))
+  const stops: AbortSignal[] = []
+  let enter = () => {}
+  const entered = new Promise<void>((resolve) => {
+    enter = resolve
+  })
+  const session = { sessionId: "rpc-t-1", durableSessionId: "t-1", cwd: agentDir, name: "lane", status: "open" }
+  const host = {
+    socket: join(agentDir, "rpc.sock"),
+    listSessions: async () => [session],
+    resumeGuarded: (_routing: string, _durable: string, stop?: AbortSignal) => {
+      if (stop !== undefined) stops.push(stop)
+      enter()
+      return untilStopped(stop, () => new Promise<never>(() => {}))
+    },
+  } as unknown as ThreadHost
+  const sdk = testOmoSdk({ env, cwd: agentDir, agentDir, ports: { host, store: createGatewayStore({ agentDir }) } })
+  try {
+    await run(sdk, { entered, stops })
+  } finally {
+    await sdk.dispose()
+    rmSync(agentDir, { recursive: true, force: true })
+  }
+}
+
+describe("threads.resume honours signal and deadline_ms in its core", () => {
+  test("#given a signal aborted before the call #then the answer is cancelled and no resume reaches the host", async () => {
+    await heldResume(async (sdk, { stops }) => {
+      const stop = new AbortController()
+      stop.abort()
+      expect(await sdk.threads.resume({ thread: "t-1" }, { signal: stop.signal })).toMatchObject({
+        kind: "error",
+        error: { code: "cancelled" },
+      })
+      expect(stops).toEqual([])
+    })
+  })
+
+  test("#given a resume in flight #when the caller's signal aborts #then the answer is cancelled and the host was handed that stop", async () => {
+    await heldResume(async (sdk, { entered, stops }) => {
+      const stop = new AbortController()
+      const answer = sdk.threads.resume({ thread: "t-1" }, { signal: stop.signal })
+      await entered
+      stop.abort()
+      expect(await answer).toMatchObject({ kind: "error", error: { code: "cancelled" } })
+      expect(stops.map((handed) => handed.aborted)).toEqual([true])
+    })
+  })
+
+  test("#given a resume in flight #when its deadline passes #then the answer is timeout", async () => {
+    await heldResume(async (sdk) => {
+      expect(await sdk.threads.resume({ thread: "t-1" }, { deadline_ms: 1 })).toMatchObject({
+        kind: "error",
+        error: { code: "timeout" },
+      })
+    })
+  })
+})

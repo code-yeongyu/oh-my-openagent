@@ -103,8 +103,10 @@ export function startWireServer(options: WireServerOptions): WireServer {
       })
       const device = tokens.get((req.headers.get("authorization") ?? "").replace(/^Bearer /, ""))
       if (device === undefined) return refusal("unauthorized")
-      // The service's client floor for a phrase account (#13691), on every request: a client that drops the
-      // contract headers fails every test that drives it through this server.
+      // The service's client floor for a phrase account (#13691), on every `/v1/sync/` request (FLOORED_ROUTE_PREFIX,
+      // as the service floors it): a sync client that drops the contract headers fails every test that drives it
+      // through this server. `/v1/me`, `/v1/me/events` and `/v1/devices` are not floored here; the request-log and
+      // omo-native assertions cover their headers (#13710).
       if (missesSyncContract(url.pathname, req.headers)) return refusal("client_update_required")
       if (freeze.isRevokedDevice(device)) return freeze.revokedRefusal()
       if (state.failNext !== null) {

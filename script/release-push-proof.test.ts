@@ -3,7 +3,14 @@
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
-import { ciJobs, ciWorkflow, proofHelper, proofHelperUrl, VALIDATIONS } from "./fixtures/publish-ci-validation"
+import {
+  ACCEPTED_VALIDATIONS,
+  ciJobs,
+  ciWorkflow,
+  proofHelper,
+  proofHelperUrl,
+  VALIDATIONS,
+} from "./fixtures/publish-ci-validation"
 
 const { ALLOWED_SKIPS, materializeWorkflow, RELEASE_PROOF_CONTRACT, verifyPushValidation } = proofHelper
 
@@ -13,7 +20,6 @@ const { ALLOWED_SKIPS, materializeWorkflow, RELEASE_PROOF_CONTRACT, verifyPushVa
  */
 
 const HELPER = fileURLToPath(proofHelperUrl)
-const ACCEPTED = new Set(["passed", "allowed-skip"])
 
 type Workflow = { jobs: Record<string, Record<string, unknown> & { steps: Array<Record<string, unknown>> }> }
 type Mutation = readonly [string, (workflow: Workflow) => void]
@@ -47,7 +53,7 @@ describe("release proof contract", () => {
 describe("closed-world push validation", () => {
   test.each(VALIDATIONS)("%s", (validation) => {
     const problems = verify(ciWorkflow(), validation)
-    expect(problems.length === 0, problems.join("\n")).toBe(ACCEPTED.has(validation))
+    expect(problems.length === 0, problems.join("\n")).toBe(ACCEPTED_VALIDATIONS.has(validation))
   })
 
   test("names the unknown green job and the missing Senpi plugin build", () => {

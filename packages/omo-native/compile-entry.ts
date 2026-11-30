@@ -62,7 +62,7 @@ import { applyCachedClaudeCode } from "../omo-senpi/src/components/claude-code/i
 import { buildSenpiArgs, shouldPrintCompiledBanner, trustLaunchKind } from "./compile-args"
 import { runLoroSmoke } from "./loro-smoke"
 import { runAccountCommand } from "./account-cli"
-import { registerHelperCandidates } from "../omo-opencode/src/cli/service-auth/keychain-helper/darwin-backend"
+import { registerHelperCandidates } from "../account-core/src/keychain-helper/darwin-backend"
 import { runDeviceServiceBootstrapCommand } from "./device-service-bootstrap-entry"
 import { refreshSessionHostUnit, runRemoteAttachCommand, runRemoteCommand } from "./remote-entry"
 import { sessionHostRuntimeVersion } from "./remote-cold-wake"
@@ -349,7 +349,7 @@ export async function runCompiledLauncher(
         args: args.slice(1),
         options: migration,
       })
-    } else runDoctor(inventory, [], { daemonEngine: engine })
+    } else await runDoctor(inventory, [], { daemonEngine: engine })
     return true
   }
   // The same consent-gated import as `bin/omo.js`, with its coverage row answered by this binary.

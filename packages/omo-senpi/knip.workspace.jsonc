@@ -22,6 +22,7 @@
         "scripts/qa/thread-tools/repeated-wake.mjs",
         "scripts/qa/thread-tools/run-all.mjs",
         "scripts/qa/thread-tools/sender-death.mjs",
+        "scripts/qa/thread-tools/stopped-shared-host-create.mjs",
         "scripts/qa/thread-tools/stopped-target.mjs",
         "scripts/qa/thread-tools/tui-to-tui.mjs",
         "{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
@@ -577,6 +578,8 @@
     "packages/omo-senpi/scripts/qa/telemetry-opt-out-env.scan.mjs": ["RUNTIME", "RUNTIME_ENTRY"],
     // pre-existing at origin dev 4686e425b5: unused export(s) shippedName
     "packages/omo-senpi/scripts/qa/telemetry-opt-out-env.test.mjs": ["shippedName"],
+    // pre-existing at origin dev a4894b403a: unused export(s) of this shared QA library, unchecked while it was only a knip entry; surfaced when #15717's run-by-path driver (an entry) imported it
+    "packages/omo-senpi/scripts/qa/thread-tools/lib/harness.mjs": ["OMO_ROOT", "SENPI_ROOT", "DESKTOP_ROOT", "hermeticEnv", "trackChild", "trackCloser", "shouldDetachChildren", "trackHostStop", "threadComponent", "desktopModule", "desktopDependency", "trackDesktopManagedHost", "writeCliShim", "messageText", "countUserTurns", "countAssistantTurns", "liveAddressBook", "deliverAuto", "deliveryPortFor", "socketHolders", "runCapture", "readTextIfPresent", "removePath"],
     // pre-existing at origin dev 4686e425b5: unused export(s) spawnSenpi, observedToolCalls, observeTaskAgentType
     "packages/omo-senpi/scripts/qa/x-search-live-e2e.mjs": ["spawnSenpi", "observedToolCalls", "observeTaskAgentType"],
     // pre-existing at origin dev 4686e425b5: unused export(s) BUNDLED_SKILLS_COMPONENT_NAME

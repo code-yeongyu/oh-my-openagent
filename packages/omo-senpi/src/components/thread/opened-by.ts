@@ -15,13 +15,25 @@ export const METADATA_CONTEXT_KEY = "metadata"
 
 export type OpenedBy = { readonly thread: string; readonly device: string }
 
-/** The `open_session` context a create sends on either leg: its initial skills, opener and metadata, each when present. */
+/**
+ * The `open_session.context` label that tells the engine nobody answers this session's prompts (#14649): a tool call the
+ * session's permission preset would ask about is refused with a reason the model reads, instead of waiting on a dialog
+ * no client shows. thread_create sets it on every session it opens, on this device and on another one.
+ */
+const REFUSE_APPROVALS_CONTEXT = { approvals: "refuse" } as const
+
+/**
+ * The `open_session` context a create sends on either leg: its initial skills, opener, metadata and the refuse-approvals
+ * label, each when present.
+ */
 export function openContext(
   initialSkills: readonly string[] | undefined,
   openedBy: OpenedBy | undefined,
   metadata?: unknown,
+  refuseApprovals?: boolean,
 ): { readonly context: Record<string, string> } | Record<string, never> {
   const context: Record<string, string> = {}
+  if (refuseApprovals === true) Object.assign(context, REFUSE_APPROVALS_CONTEXT)
   if (initialSkills !== undefined && initialSkills.length > 0)
     context[INITIAL_SKILLS_CONTEXT_KEY] = JSON.stringify(initialSkills)
   if (openedBy !== undefined)
