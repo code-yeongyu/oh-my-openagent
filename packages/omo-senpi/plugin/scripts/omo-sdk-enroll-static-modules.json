@@ -30,6 +30,7 @@
     "node_modules/zod/v4/core/util.js",
     "node_modules/zod/v4/core/versions.js",
     "node_modules/zod/v4/locales/en.js",
+    "packages/device-service-core/src/background-setup.ts",
     "packages/device-service-core/src/background-transport.ts",
     "packages/device-service-core/src/cold-wake/darwin.ts",
     "packages/device-service-core/src/cold-wake/service-table.ts",

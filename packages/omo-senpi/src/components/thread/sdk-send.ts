@@ -11,9 +11,7 @@ import { REFUSAL_CODES } from "./gateway/result"
 import { senderClass, type DeliveryAuthority, type GatewaySender } from "./gateway/types"
 import { keyedMessageId } from "./remote/client-message-id"
 import { held } from "./remote/held-answers"
-import { retirementOf } from "./retired"
-import { retiredFailure } from "./retired-failure"
-import { retirementHere } from "./retirement-here"
+import { retiredSendRefusal } from "./retirement-here"
 import { addressBook, hostView, sendBookFor } from "./tools/internals"
 import { UNKNOWN_CALLER, type ThreadHostView, type ThreadToolSurfaceOptions } from "./tools/ports"
 import { consumedSendersOf } from "./tools/reply-permission"
@@ -133,14 +131,11 @@ export async function sendToTarget(
         "Retry from a session that passes its execution context.",
       ),
     }
-  // A retired thread on this device takes no message (#15211): a live session's mark, else its closed file.
+  // A retired thread on this device takes no message from any sender (#15211, omo#15651), named as the caller addressed it.
   const sessions = options.sessionsDirectory?.()
   if (target.kind === "local" && sessions !== undefined) {
-    const live = current.sessions.some(
-      (session) => (session.durableSessionId ?? session.sessionId) === target.thread_id,
-    )
-    const retired = live ? retirementOf(sessions, target.thread_id) : retirementHere(sessions, target.thread_id)
-    if (retired !== undefined) return retiredFailure(target.thread_id, retired)
+    const refused = retiredSendRefusal(sessions, current, target.thread_id, value.thread)
+    if (refused !== undefined) return refused
   }
   // The operator's local gateway sender is cli; on another device only their own person prompt is admitted.
   const sender: GatewaySender =
