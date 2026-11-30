@@ -245,9 +245,7 @@ describe("runSenpiStartupMigration", () => {
     }).register(pi, context(logs))
     await pi.dispatch("session_start", {}, { ui: { notify: (message: string) => notifications.push(message) } })
     expect(notifications).toEqual([])
-    expect(logs).toEqual([
-      "debug:OmO Native: configuration migration skipped; another host holds the migration lock",
-    ])
+    expect(logs).toEqual(["debug:OmO Native: configuration migration skipped; another host holds the migration lock"])
   })
 
   test("#given an expired lock whose holder process is gone #when Senpi starts #then it reclaims the lock and migrates instead of reporting a peer", () => {
