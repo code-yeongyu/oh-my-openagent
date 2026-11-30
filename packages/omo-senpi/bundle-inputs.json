@@ -846,6 +846,7 @@
     "packages/omo-opencode/src/cli/service-auth/machine-digest.ts",
     "packages/omo-opencode/src/cli/service-auth/machine-reconcile.ts",
     "packages/omo-opencode/src/cli/service-auth/owned-refresh.ts",
+    "packages/omo-opencode/src/cli/service-auth/owed-revoke.ts",
     "packages/omo-opencode/src/cli/service-auth/protocol-request.ts",
     "packages/omo-opencode/src/cli/service-auth/protocol.ts",
     "packages/omo-opencode/src/cli/service-auth/recovery-clock.ts",
