@@ -63,7 +63,6 @@ describe("unintegrated reflection footer from a real merge conflict", () => {
       )
       expect(completion?.conflictPaths).toEqual([path])
     },
-    60_000,
   )
 })
 
