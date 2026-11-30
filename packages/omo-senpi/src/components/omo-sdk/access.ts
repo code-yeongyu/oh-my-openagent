@@ -102,8 +102,7 @@ export function failure<T>(error: unknown): OmoResult<T> {
     return refused("service_unreachable", "a sign-in refresh is still being confirmed", "retry in a minute", {
       deadline: new Date(error.deadline).toISOString(),
     })
-  if (error instanceof ApiRefusal && error.status === 404 && error.code === "not_found")
-    return notFound(error.resource)
+  if (error instanceof ApiRefusal && error.status === 404 && error.code === "not_found") return notFound(error.resource)
   if (error instanceof ApiRefusal)
     return error.status === 401
       ? refused("session_ended", "the account refused this device's sign-in", SIGN_IN, { code: error.code })

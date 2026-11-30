@@ -222,13 +222,16 @@ describe("the account fakes abort only on a signal the core passed on (devices.r
       const devices = new Proxy(root.devices, {
         get: (target, key) => (key === "rename" ? (input: unknown) => rename(input) : Reflect.get(target, key)),
       })
-      return { ...setup, root: new Proxy(root, { get: (target, key) => (key === "devices" ? devices : Reflect.get(target, key)) }) }
+      return {
+        ...setup,
+        root: new Proxy(root, { get: (target, key) => (key === "devices" ? devices : Reflect.get(target, key)) }),
+      }
     },
   })
   const cancellingProblems = async (runs: readonly ScenarioRun[]) =>
-    conformanceProblems(renameRow, new Set(), await runEffectScenarios(realRows, runs), { effects: PORT_EFFECTS }).filter(
-      (problem) => CANCELLING.some((id) => problem.includes(id)),
-    )
+    conformanceProblems(renameRow, new Set(), await runEffectScenarios(realRows, runs), {
+      effects: PORT_EFFECTS,
+    }).filter((problem) => CANCELLING.some((id) => problem.includes(id)))
 
   test("#given the real root #then both cancellation scenarios pass", async () => {
     expect(await cancellingProblems(cancelling)).toEqual([])
@@ -237,12 +240,13 @@ describe("the account fakes abort only on a signal the core passed on (devices.r
   test("#given a core that drops the caller's signal #then both cancellation scenarios fail and the rename was sent", async () => {
     const evidence = await runEffectScenarios(realRows, cancelling.map(signalDropped))
     expect(evidence.map((record) => [record.scenario, record.code ?? "ok"])).toEqual([
-      ["devices.rename/caller-cancels", "not_found"],
+      // With the signal dropped the rename goes through, and the read-back finds dev-2 in the fake roster.
+      ["devices.rename/caller-cancels", "ok"],
       ["devices.rename/deadline-passes", "internal_error"],
     ])
     expect(evidence[0]?.observed.some((call) => call.op === "devices.rename")).toBe(true)
     expect(await cancellingProblems(cancelling.map(signalDropped))).toEqual([
-      "row devices.rename: scenario devices.rename/caller-cancels answered not_found, not the refusal cancelled",
+      "row devices.rename: scenario devices.rename/caller-cancels answered success, not the refusal cancelled",
       "row devices.rename: scenario devices.rename/deadline-passes answered internal_error, not the refusal timeout",
     ])
   })

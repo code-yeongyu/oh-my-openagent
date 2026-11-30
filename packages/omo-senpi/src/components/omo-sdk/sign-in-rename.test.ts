@@ -200,9 +200,17 @@ describe("a 404 from the account service (#14523)", () => {
     const api = fakeApi(() => refusal("not_found", undefined, 404))
     const store = memorySecrets().store(api)
     await store.write(stored)
-    const session = createSession({ api, store, home: await temporaryHome(), beforeKeysDiscarded: async () => undefined })
+    const session = createSession({
+      api,
+      store,
+      home: await temporaryHome(),
+      beforeKeysDiscarded: async () => undefined,
+    })
     const error = errorOf(await sdkWith({ credentialStore: store, session }).account.whoami())
-    expect({ code: error.code, resource: error.details?.["resource"] }).toEqual({ code: "not_found", resource: "account" })
+    expect({ code: error.code, resource: error.details?.["resource"] }).toEqual({
+      code: "not_found",
+      resource: "account",
+    })
   })
 })
 

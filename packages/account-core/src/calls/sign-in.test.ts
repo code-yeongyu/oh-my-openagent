@@ -108,7 +108,10 @@ describe("an onUserCode that rejects (#14523)", () => {
 
   test("#given the device is still granted and stored #then the call answers signed in", async () => {
     const w = await world()
-    expect(await run(w, { onUserCode: rejects })).toMatchObject({ kind: "ok", value: { device: { id: grant.device.id } } })
+    expect(await run(w, { onUserCode: rejects })).toMatchObject({
+      kind: "ok",
+      value: { device: { id: grant.device.id } },
+    })
     expect(w.records).toEqual(["ok"])
   })
 })
