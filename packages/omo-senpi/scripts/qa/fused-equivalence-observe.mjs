@@ -1,5 +1,5 @@
 // EQ.omo observation (fused-equivalence-e2e.mjs): the senpi harness's collectors plus the plugin's own rules.
-import { dropTimestampOffsets, splitStatusChannels } from "./fused-equivalence-support.mjs"
+import { dropTimestampOffsets, maskRuntimeBuild, splitStatusChannels } from "./fused-equivalence-support.mjs"
 import { collectPluginState } from "./fused-equivalence-plugin-state.mjs"
 
 /**
@@ -64,8 +64,9 @@ function dropMeasurements(node) {
 /**
  * The harness's observe() (fused-equivalence/cases/support/observe.mjs) with the plugin's own rules added: O5 widened
  * to the plugin's durable state (fused-equivalence-plugin-state.mjs), the status channels split out, plugin
- * measurements dropped, the plugin id namespaces token-mapped, and a ranked timestamp's zone offset dropped with it.
- * The run-scoped roots and host facts are the harness's, unchanged.
+ * measurements dropped, the plugin id namespaces token-mapped, a ranked timestamp's zone offset dropped with it, and
+ * the engine's runtime build id masked (`run.runtimeBuildId`, see maskRuntimeBuild). The run-scoped roots and host
+ * facts are the harness's, unchanged.
  */
 export function observeOmo(run, observables, harness, settledStatus = []) {
   const raw = Object.fromEntries(observables.map((id) => [id, dropMeasurements(harness.collectors[id](run))]))
@@ -83,5 +84,7 @@ export function observeOmo(run, observables, harness, settledStatus = []) {
     ],
     hostFacts: [...harness.hostFacts(), ...harness.childRuntimeFacts(run.childRuntime)],
   })
-  return Object.fromEntries(observables.map((id) => [id, dropTimestampOffsets(normalize(raw[id]))]))
+  return Object.fromEntries(
+    observables.map((id) => [id, maskRuntimeBuild(dropTimestampOffsets(normalize(raw[id])), run.runtimeBuildId)]),
+  )
 }

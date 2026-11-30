@@ -172,6 +172,10 @@ export const NON_LITERAL_IMPORT_OFFENDERS: Readonly<Record<string, number>> = {
   // omo PR 4c-3 removes these three.
   "packages/omo-native/bin/lib/thread.js": 3,
   "packages/omo-native/compiled-diagnostic-runtime.ts": 1,
+  // omo-ai/sdk loads the config core from the plugin/ it ships (#15737): the import-map alias #omo-sdk-config-runtime is
+  // a runtime file of the installed plugin, kept external by the script bundle, so the type checker cannot resolve it as a
+  // literal; the loader takes the file only under the plugin build's own stamp.
+  "packages/omo-native/sdk-config-runtime.ts": 1,
   "packages/omo-opencode/src/hooks/compaction-todo-preserver/hook.ts": 1,
   "packages/omo-opencode/src/tools/task/todo-sync.ts": 1,
   "packages/omo-senpi/plugin/scripts/build-extension-runtimes.test.mjs": 1,

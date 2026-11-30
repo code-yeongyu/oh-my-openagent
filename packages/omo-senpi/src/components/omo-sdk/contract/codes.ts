@@ -49,6 +49,14 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["devices", "sync"],
     next_action: "Start again; the approval window passed.",
   },
+  backup_mismatch: {
+    namespaces: ["config"],
+    next_action: "restore the file by hand from your own copy",
+  },
+  backup_missing: {
+    namespaces: ["config"],
+    next_action: "restore the file by hand from your own copy",
+  },
   caller_context_missing: {
     namespaces: ["threads"],
     next_action: "Name the thread: self is an address only a session can use.",
@@ -60,6 +68,10 @@ export const OMO_CODE_REGISTRY = {
   chain_count_limit: {
     namespaces: ["threads"],
     next_action: "End the chain; it is longer than the delivery chain limit.",
+  },
+  changed_since_edit: {
+    namespaces: ["config"],
+    next_action: "read the file's current state; edit it again instead of reverting",
   },
   conflict: {
     namespaces: ["sync"],
@@ -109,7 +121,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Call devices.list; retry once the device is online.",
   },
   device_service_unavailable: {
-    namespaces: ["deviceService", "devices"],
+    namespaces: ["deviceService", "devices", "threads"],
     next_action: "Call deviceService.status, then retry.",
   },
   foreign_live_owner: {
@@ -169,6 +181,14 @@ export const OMO_CODE_REGISTRY = {
     ],
     next_action: "Fix the named input and call it again.",
   },
+  invalid_config: {
+    namespaces: ["config"],
+    next_action: "run the configuration check to read the file's problems, fix them by hand, then edit again",
+  },
+  invalid_value: {
+    namespaces: ["config"],
+    next_action: "pass a model id, a list of model ids, a reasoning token, or a value of the engine setting's type",
+  },
   local_only: {
     namespaces: ["threads"],
     next_action: "Call it on the device that holds the thread.",
@@ -208,6 +228,11 @@ export const OMO_CODE_REGISTRY = {
     next_action:
       "Only the thread's opener (its created_by in threads.list) can do this; act without mine, or from the thread that opened it.",
   },
+  not_editable_here: {
+    namespaces: ["config"],
+    next_action:
+      "edit omo_user, omo_project, engine_global or engine_project; under a desktop launch, change the engine's settings in the desktop app",
+  },
   not_found: {
     namespaces: ["boulder", "daemon", "devices", "diagnostics", "engine", "sync", "threads", "worktrees"],
     next_action: "Call threads.list or devices.list for the current ids, then call it again.",
@@ -246,9 +271,21 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["config"],
     next_action: "use a model-routing key or a typed engine setting",
   },
+  policy_blocked: {
+    namespaces: ["config"],
+    next_action: "ask the user; pass the confirmed rules in acknowledge, or change the edit",
+  },
   queue_full: {
     namespaces: ["threads"],
     next_action: "Wait for the target to read its queue (threads.wait), then send again.",
+  },
+  receipt_mismatch: {
+    namespaces: ["config"],
+    next_action: "pass the receipt config.edit answered, unchanged",
+  },
+  receipt_not_found: {
+    namespaces: ["config"],
+    next_action: "pass the receipt config.edit answered, unchanged",
   },
   relay_requires_paid_plan: {
     namespaces: ["devices", "threads"],
@@ -298,8 +335,12 @@ export const OMO_CODE_REGISTRY = {
     next_action: "The target is signed in to another account; sign it out there, then call devices.enroll again.",
   },
   signed_out: {
-    namespaces: ["account", "deviceService", "devices", "sync"],
+    namespaces: ["account", "deviceService", "devices", "sync", "threads"],
     next_action: "Sign in (omo login), then retry.",
+  },
+  symlink_refused: {
+    namespaces: ["config"],
+    next_action: "replace the symlink with the real file, or edit the file it points to by hand",
   },
   target_auth_failed: {
     namespaces: ["devices"],
@@ -334,6 +375,10 @@ export const OMO_CODE_REGISTRY = {
   turn_conflict: {
     namespaces: ["threads"],
     next_action: "Call threads.get for the active turn, then retry with that expected_turn_id.",
+  },
+  unchanged: {
+    namespaces: ["config"],
+    next_action: "nothing to do; no backup or record was written",
   },
   unconfirmed: {
     namespaces: ["threads"],
@@ -401,6 +446,34 @@ export const OMO_CODE_REGISTRY = {
   target_omo_outdated: {
     namespaces: ["devices"],
     next_action: "The target's omo takes no device invite; update omo there, or call devices.enroll with via code.",
+  },
+  grant_unknown: {
+    namespaces: ["devices"],
+    next_action:
+      "The account has no such enrollment grant; the person mints one on the account page, then call devices.enroll with it.",
+  },
+  grant_revoked: {
+    namespaces: ["devices"],
+    next_action: "The person revoked this enrollment grant; they mint a new one, then call devices.enroll with it.",
+  },
+  grant_expired: {
+    namespaces: ["devices"],
+    next_action: "This enrollment grant expired; the person mints a new one, then call devices.enroll with it.",
+  },
+  grant_exhausted: {
+    namespaces: ["devices"],
+    next_action:
+      "This enrollment grant enrolled all its devices (details.used of details.limit); the person mints a new one, then call devices.enroll with it.",
+  },
+  grant_name_prefix: {
+    namespaces: ["devices"],
+    next_action:
+      "Call devices.enroll again with a deviceName that starts with details.namePrefix, or with none (the prefix is then applied).",
+  },
+  grant_provider: {
+    namespaces: ["devices"],
+    next_action:
+      "This enrollment grant is for another box provider; call devices.enroll with the provider it names, or the person mints one for this provider.",
   },
 } as const satisfies Readonly<Record<string, CodeEntry>>
 

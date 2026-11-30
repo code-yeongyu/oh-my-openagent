@@ -214,7 +214,7 @@
       "tool": [],
       "planned": {},
       "omitted": {
-        "tool": "Tool omitted: read from the SDK in an eval cell"
+        "tool": "Tool omitted: read from a script through `omo-ai/sdk` on an npm install, or `omo sync ownership` on a binary install until `omo sdk root` ships"
       },
       "projection": {},
       "scenarios": {
@@ -428,7 +428,7 @@
       "id": "sync.retirePin",
       "kind": "capability",
       "sdk": "sync.retirePin",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "A2b"
       ],
@@ -465,8 +465,12 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "sync.retirePin/retires-the-accounts-pin"
+        ],
+        "refusal": [
+          "sync.retirePin/empty-account"
+        ]
       },
       "modules": []
     },
@@ -500,7 +504,7 @@
       "tool": [],
       "planned": {},
       "omitted": {
-        "tool": "Tool omitted: read from the SDK in an eval cell"
+        "tool": "Tool omitted: read from a script through `omo-ai/sdk` on an npm install, or `omo sync status --json` on a binary install until `omo sdk root` ships"
       },
       "projection": {},
       "scenarios": {
@@ -558,7 +562,7 @@
         "`omo sync status [--json]`",
         "none",
         "yes",
-        "Tool omitted: read from the SDK in an eval cell",
+        "Tool omitted: read from a script through `omo-ai/sdk` on an npm install, or `omo sync status --json` on a binary install until `omo sdk root` ships",
         "A2b"
       ]
     },
@@ -602,7 +606,7 @@
         "`sync.retirePin({ account })`",
         "`omo account retire-sync --account <id>`",
         "none",
-        "**no**",
+        "yes",
         "Tool omitted: called by the desktop app when it discards its own sealed session",
         "A2b"
       ]
@@ -618,7 +622,7 @@
         "`omo sync ownership`",
         "none",
         "yes",
-        "Tool omitted: read from the SDK in an eval cell",
+        "Tool omitted: read from a script through `omo-ai/sdk` on an npm install, or `omo sync ownership` on a binary install until `omo sdk root` ships",
         "A2b"
       ]
     },

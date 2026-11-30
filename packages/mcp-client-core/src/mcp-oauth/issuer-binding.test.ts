@@ -6,11 +6,11 @@ import { resetDiscoveryCache } from "./discovery"
 import type { OAuthServerMetadata } from "./discovery"
 import { McpOAuthProvider } from "./provider"
 import { loadToken, saveToken } from "./storage"
-import { buildHttpRequestInit, handlePostRequestAuthError } from "../skill-mcp-manager/oauth-handler"
+import { createOAuthFetch } from "../skill-mcp-manager/oauth-fetch"
+import type { OAuthFetch } from "./discovery"
 
 const resource = "https://resource.example.com/mcp"
 const firstIssuer = "https://auth.example.com:8443/tenant"
-const originalFetch = globalThis.fetch
 const originalConfigDir = process.env.OPENCODE_CONFIG_DIR
 let directory: string
 let selectedIssuer: string
@@ -27,6 +27,30 @@ class RedirectProvider extends McpOAuthProvider {
   }
 }
 
+const scriptedFetch: OAuthFetch = async (input, init) => {
+  const url = input.toString()
+  if (url.includes("oauth-protected-resource")) {
+    return Response.json({ authorization_servers: [selectedIssuer] })
+  }
+  if (url.includes(".well-known")) {
+    return Response.json({
+      issuer: selectedIssuer,
+      authorization_endpoint: `${selectedIssuer}/authorize`,
+      token_endpoint: `${selectedIssuer}/token`,
+      code_challenge_methods_supported: ["S256"],
+      ...(registrationAvailable ? { registration_endpoint: `${selectedIssuer}/register` } : {}),
+    })
+  }
+  requests.push({ url, body: init?.body?.toString() ?? "" })
+  if (url.endsWith("/register")) {
+    registrations++
+    return rejectRegistration
+      ? new Response("", { status: 400 })
+      : Response.json({ client_id: `registered-${registrations}` })
+  }
+  return Response.json({ access_token: "new-access", refresh_token: "new-refresh" })
+}
+
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "oauth-issuer-binding-"))
   process.env.OPENCODE_CONFIG_DIR = directory
@@ -36,36 +60,9 @@ beforeEach(() => {
   registrations = 0
   requests = []
   resetDiscoveryCache()
-  Object.defineProperty(globalThis, "fetch", {
-    configurable: true,
-    writable: true,
-    value: async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = input.toString()
-      if (url.includes("oauth-protected-resource")) {
-        return Response.json({ authorization_servers: [selectedIssuer] })
-      }
-      if (url.includes(".well-known")) {
-        return Response.json({
-          issuer: selectedIssuer,
-          authorization_endpoint: `${selectedIssuer}/authorize`,
-          token_endpoint: `${selectedIssuer}/token`,
-          ...(registrationAvailable ? { registration_endpoint: `${selectedIssuer}/register` } : {}),
-        })
-      }
-      requests.push({ url, body: init?.body?.toString() ?? "" })
-      if (url.endsWith("/register")) {
-        registrations++
-        return rejectRegistration
-          ? new Response("", { status: 400 })
-          : Response.json({ client_id: `registered-${registrations}` })
-      }
-      return Response.json({ access_token: "new-access", refresh_token: "new-refresh" })
-    },
-  })
 })
 
 afterEach(() => {
-  globalThis.fetch = originalFetch
   if (originalConfigDir === undefined) delete process.env.OPENCODE_CONFIG_DIR
   else process.env.OPENCODE_CONFIG_DIR = originalConfigDir
   rmSync(directory, { recursive: true, force: true })
@@ -75,7 +72,7 @@ afterEach(() => {
 describe("OAuth credential issuer stamps", () => {
   it("stamps newly persisted tokens and client registrations with the complete issuer", async () => {
     // given
-    const provider = new RedirectProvider({ serverUrl: resource })
+    const provider = new RedirectProvider({ fetch: scriptedFetch, serverUrl: resource })
     // when
     await provider.login()
     // then
@@ -92,7 +89,7 @@ describe("OAuth credential issuer stamps", () => {
       refreshToken: "legacy-refresh",
       clientInfo: { clientId: "legacy-client" },
     })
-    const provider = new RedirectProvider({ serverUrl: resource })
+    const provider = new RedirectProvider({ fetch: scriptedFetch, serverUrl: resource })
     expect(provider.tokens()?.accessToken).toBe("legacy-access")
     // when
     await provider.refresh("legacy-refresh")
@@ -105,9 +102,9 @@ describe("OAuth credential issuer stamps", () => {
 
   it("loads the stamped registration after restart instead of re-registering", async () => {
     // given
-    await new RedirectProvider({ serverUrl: resource }).login()
+    await new RedirectProvider({ fetch: scriptedFetch, serverUrl: resource }).login()
     // when
-    await new RedirectProvider({ serverUrl: resource }).login()
+    await new RedirectProvider({ fetch: scriptedFetch, serverUrl: resource }).login()
     // then
     expect(registrations).toBe(1)
   })
@@ -115,30 +112,42 @@ describe("OAuth credential issuer stamps", () => {
   it("keeps legacy cached access tokens usable without discovery", async () => {
     // given
     saveToken(resource, resource, { accessToken: "legacy-access", clientInfo: { clientId: "legacy-client" } })
-    const provider = new RedirectProvider({ serverUrl: resource })
+    const provider = new RedirectProvider({ fetch: scriptedFetch, serverUrl: resource })
+    const sent: (string | null)[] = []
+    const authorized = createOAuthFetch({
+      serverUrl: resource,
+      configuredScopes: [],
+      provider,
+      inner: async (_input, init) => {
+        sent.push(new Headers(init?.headers).get("authorization"))
+        return new Response("{}")
+      },
+    })
     // when
-    const init = await buildHttpRequestInit({ url: resource, oauth: {} }, new Map(), () => provider)
+    await authorized(resource, { method: "POST", body: "{}" })
     // then
-    expect(init).toEqual({ headers: { Authorization: "Bearer legacy-access" } })
+    expect(sent).toEqual(["Bearer legacy-access"])
     expect(requests).toEqual([])
     expect(provider.tokens()?.issuer).toBeUndefined()
   })
 
-  it("re-registers through the real post-401 auth handler after an issuer change", async () => {
+  it("re-registers through the 401 response handler after an issuer change", async () => {
     // given
-    const provider = new RedirectProvider({ serverUrl: resource })
+    const provider = new RedirectProvider({ fetch: scriptedFetch, serverUrl: resource })
     await provider.login()
     selectedIssuer = "https://new.example.com/issuer"
     requests = []
-    // when
-    const retried = await handlePostRequestAuthError({
-      error: new Error("HTTP 401"),
-      config: { url: resource, oauth: {} },
-      authProviders: new Map(),
-      createOAuthProvider: () => provider,
+    const statuses = [401, 200]
+    const authorized = createOAuthFetch({
+      serverUrl: resource,
+      configuredScopes: [],
+      provider,
+      inner: async () => new Response("{}", { status: statuses.shift() ?? 200 }),
     })
+    // when
+    const response = await authorized(resource, { method: "POST", body: "{}" })
     // then
-    expect(retried).toBe(true)
+    expect(response.status).toBe(200)
     expect(registrations).toBe(2)
     expect(requests[1]?.body).not.toContain("refresh_token")
     expect(provider.tokens()?.issuer).toBe(selectedIssuer)
@@ -150,7 +159,7 @@ describe("OAuth credential issuer stamps", () => {
       accessToken: "legacy",
       clientInfo: { clientId: "foreign-client", issuer: "https://other.example.com" },
     })
-    const provider = new RedirectProvider({ serverUrl: resource })
+    const provider = new RedirectProvider({ fetch: scriptedFetch, serverUrl: resource })
     // when
     await provider.login()
     // then
@@ -165,7 +174,7 @@ describe("OAuth credential issuer stamps", () => {
   ]) {
     it(`re-registers on refresh after the issuer changes to ${nextIssuer}`, async () => {
       // given
-      const provider = new RedirectProvider({ serverUrl: resource })
+      const provider = new RedirectProvider({ fetch: scriptedFetch, serverUrl: resource })
       await provider.login()
       selectedIssuer = nextIssuer
       requests = []
@@ -194,7 +203,7 @@ describe("OAuth credential issuer stamps", () => {
     writeFileSync(join(directory, "mcp-oauth.json"), JSON.stringify({ [`resource.example.com/${resource}`]: old }))
     selectedIssuer = "https://new.example.com"
     rejectRegistration = true
-    const provider = new RedirectProvider({ serverUrl: resource })
+    const provider = new RedirectProvider({ fetch: scriptedFetch, serverUrl: resource })
     provider.clientInformation()
     // when
     await expect(provider.refresh("old-refresh")).rejects.toThrow()
@@ -213,11 +222,15 @@ describe("OAuth credential issuer stamps", () => {
     })
     selectedIssuer = "https://new.example.com"
     registrationAvailable = false
-    const provider = new RedirectProvider({ serverUrl: resource, clientId: "configured" })
+    const provider = new RedirectProvider({ fetch: scriptedFetch, serverUrl: resource, clientId: "configured" })
     // when
     await provider.login()
     selectedIssuer = "https://third.example.com"
-    const restartedProvider = new RedirectProvider({ serverUrl: resource, clientId: "configured" })
+    const restartedProvider = new RedirectProvider({
+      fetch: scriptedFetch,
+      serverUrl: resource,
+      clientId: "configured",
+    })
     await restartedProvider.login()
     // then
     expect(requests).toHaveLength(2)

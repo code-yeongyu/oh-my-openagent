@@ -3,65 +3,72 @@ import { findAvailablePort } from "./callback-server"
 import { discoverOAuthServerMetadata, resetDiscoveryCache } from "./discovery"
 import { startCallbackServer } from "./oauth-authorization-flow"
 
-const originalFetch = globalThis.fetch
 const issuer = "https://auth.example.com:8443/tenant"
 
 afterEach(() => {
-  globalThis.fetch = originalFetch
   resetDiscoveryCache()
 })
+
+function documentFetch(document: (url: string) => Record<string, unknown> | null) {
+  return async (input: string | URL) => {
+    const url = input.toString()
+    if (url.includes("oauth-protected-resource")) return Response.json({ authorization_servers: [issuer] })
+    const body = document(url)
+    return body ? Response.json(body) : new Response("", { status: 404 })
+  }
+}
 
 describe("OAuth metadata issuer validation", () => {
   for (const metadataIssuer of [undefined, "https://other.example.com", `${issuer}/`]) {
     it(`rejects metadata issuer ${metadataIssuer}`, async () => {
       // given
-      Object.defineProperty(globalThis, "fetch", {
-        configurable: true,
-        writable: true,
-        value: async (input: RequestInfo | URL) =>
-          new Response(
-            JSON.stringify(
-              input.toString().includes("oauth-protected-resource")
-                ? { authorization_servers: [issuer] }
-                : {
-                    issuer: metadataIssuer,
-                    authorization_endpoint: `${issuer}/authorize`,
-                    token_endpoint: `${issuer}/token`,
-                  },
-            ),
-          ),
-      })
+      const fetch = documentFetch(() => ({
+        issuer: metadataIssuer,
+        authorization_endpoint: `${issuer}/authorize`,
+        token_endpoint: `${issuer}/token`,
+      }))
 
       // when
-      const discovery = discoverOAuthServerMetadata("https://resource.example.com/mcp")
+      const discovery = discoverOAuthServerMetadata("https://resource.example.com/mcp", { fetch })
 
       // then
       await expect(discovery).rejects.toThrow("issuer")
     })
   }
 
-  it("retains the exact validated issuer and response advertisement", async () => {
+  it("D-64 rejects an OpenID configuration whose issuer differs and consults no later candidate", async () => {
     // given
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      writable: true,
-      value: async (input: RequestInfo | URL) =>
-        new Response(
-          JSON.stringify(
-            input.toString().includes("oauth-protected-resource")
-              ? { authorization_servers: [issuer] }
-              : {
-                  issuer,
-                  authorization_endpoint: `${issuer}/authorize`,
-                  token_endpoint: `${issuer}/token`,
-                  authorization_response_iss_parameter_supported: true,
-                },
-          ),
-        ),
+    const asked: string[] = []
+    const fetch = documentFetch((url) => {
+      asked.push(url)
+      return url === "https://auth.example.com:8443/.well-known/openid-configuration/tenant"
+        ? {
+            issuer: "https://other.example.com",
+            authorization_endpoint: `${issuer}/authorize`,
+            token_endpoint: `${issuer}/token`,
+          }
+        : null
     })
 
     // when
-    const metadata = await discoverOAuthServerMetadata("https://resource.example.com/mcp")
+    const discovery = discoverOAuthServerMetadata("https://resource.example.com/mcp", { fetch })
+
+    // then
+    await expect(discovery).rejects.toThrow("issuer mismatch")
+    expect(asked).not.toContain(`${issuer}/.well-known/openid-configuration`)
+  })
+
+  it("retains the exact validated issuer and response advertisement", async () => {
+    // given
+    const fetch = documentFetch(() => ({
+      issuer,
+      authorization_endpoint: `${issuer}/authorize`,
+      token_endpoint: `${issuer}/token`,
+      authorization_response_iss_parameter_supported: true,
+    }))
+
+    // when
+    const metadata = await discoverOAuthServerMetadata("https://resource.example.com/mcp", { fetch })
 
     // then
     expect(metadata.issuer).toBe(issuer)

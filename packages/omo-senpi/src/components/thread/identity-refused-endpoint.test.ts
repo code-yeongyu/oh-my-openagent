@@ -70,7 +70,7 @@ describe.skipIf(process.platform === "win32")(
             const listed = await run("thread_list", { all_scope: true })
             rendered.push(listed.rendered)
             const threads = (listed.result["threads"] ?? []) as readonly Record<string, unknown>[]
-            expect(threads.find((row) => row["thread"] === TARGET)).toMatchObject({ error_note: session })
+            expect(threads.find((row) => row["thread"] === TARGET)).toMatchObject({ error_note: "identity_unproven" })
 
             for (const [name, args] of CONTROL_CALLS) {
               const answer = await run(name, args)

@@ -53,6 +53,8 @@ export type RemoteDevice = {
 export type RemoteListing = {
   readonly rows: readonly RemoteSessionRow[]
   readonly incomplete: readonly string[]
+  /** Each device's round state as the device service names it (`answered`, `timed_out`, `page_cap`, ...), when it does. */
+  readonly states?: Readonly<Record<string, string>>
   readonly host_counts?: Readonly<Record<string, unknown>>
 }
 
