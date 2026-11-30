@@ -128,7 +128,7 @@ export function createPendingSteering(port: SteeringPort, tryLoad: (taskId: stri
   }
 
   function hasDeliverableEntries(record: TaskRecord | undefined): boolean {
-    return record?.pending_steering?.some(entry => entry.workpool === undefined) === true
+    return record?.pending_steering?.some((entry) => entry.workpool === undefined) === true
   }
 
   async function drainPending(taskId: string): Promise<boolean> {

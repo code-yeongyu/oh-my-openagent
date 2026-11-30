@@ -73,9 +73,14 @@ test("#given a daemon task whose launch outlasts the start-report window #when i
   const releasePrompt = world.host.holdReply("prompt")
   try {
     const started = await parent.manager.start({
-      prompt: "host child", parent_session_id: "parent", depth: 1, execution_mode: "process", model: HOST_CHILD_MODEL,
+      prompt: "host child",
+      parent_session_id: "parent",
+      depth: 1,
+      execution_mode: "process",
+      model: HOST_CHILD_MODEL,
     })
-    if (started.kind !== "started" || started.starting !== true) throw new Error(`expected a still-starting launch, got ${JSON.stringify(started)}`)
+    if (started.kind !== "started" || started.starting !== true)
+      throw new Error(`expected a still-starting launch, got ${JSON.stringify(started)}`)
     releasePrompt()
     await parent.manager.whenLaunched?.(started.task_id)
 
@@ -84,10 +89,12 @@ test("#given a daemon task whose launch outlasts the start-report window #when i
     const second = await runTaskSend(parent.manager, { to: started.task_id, message: "second" }, "parent")
 
     // then
-    expect([first.details, second.details].map(details => details.kind)).toEqual(["steered", "steered"])
-    const inputs = world.host.commands.filter(command => ["prompt", "steer", "follow_up"].includes(command.type))
-    expect(inputs.map(command => command.payload.clientMessageId)).toEqual([
-      `${started.task_id}:0:1`, `${started.task_id}:0:2`, `${started.task_id}:0:3`,
+    expect([first.details, second.details].map((details) => details.kind)).toEqual(["steered", "steered"])
+    const inputs = world.host.commands.filter((command) => ["prompt", "steer", "follow_up"].includes(command.type))
+    expect(inputs.map((command) => command.payload.clientMessageId)).toEqual([
+      `${started.task_id}:0:1`,
+      `${started.task_id}:0:2`,
+      `${started.task_id}:0:3`,
     ])
     expect(parent.store.load(started.task_id)?.pending_steering).toBeUndefined()
   } finally {
@@ -104,9 +111,14 @@ test("#given two daemon tasks launched back to back past the start-report window
   try {
     const startStillStarting = async (prompt: string): Promise<string> => {
       const started = await parent.manager.start({
-        prompt, parent_session_id: "parent", depth: 1, execution_mode: "process", model: HOST_CHILD_MODEL,
+        prompt,
+        parent_session_id: "parent",
+        depth: 1,
+        execution_mode: "process",
+        model: HOST_CHILD_MODEL,
       })
-      if (started.kind !== "started" || started.starting !== true) throw new Error(`expected a still-starting launch, got ${JSON.stringify(started)}`)
+      if (started.kind !== "started" || started.starting !== true)
+        throw new Error(`expected a still-starting launch, got ${JSON.stringify(started)}`)
       return started.task_id
     }
     const first = await startStillStarting("child a")
@@ -117,19 +129,31 @@ test("#given two daemon tasks launched back to back past the start-report window
 
     // when
     const outcomes: string[] = []
-    for (const [to, message] of [[first, "a-1"], [second, "b-1"], [first, "a-2"], [second, "b-2"]] as const) {
+    for (const [to, message] of [
+      [first, "a-1"],
+      [second, "b-1"],
+      [first, "a-2"],
+      [second, "b-2"],
+    ] as const) {
       outcomes.push((await runTaskSend(parent.manager, { to, message }, "parent")).details.kind)
     }
 
     // then: each child's inputs travel on its own routing handle, with its own increasing identity
     expect(outcomes).toEqual(["steered", "steered", "steered", "steered"])
-    const inputs = world.host.commands.filter(command => ["prompt", "steer", "follow_up"].includes(command.type))
+    const inputs = world.host.commands.filter((command) => ["prompt", "steer", "follow_up"].includes(command.type))
     expect(inputs).toHaveLength(6)
-    for (const [taskId, messages] of [[first, ["a-1", "a-2"]], [second, ["b-1", "b-2"]]] as const) {
-      const own = inputs.filter(command => String(command.payload.clientMessageId).startsWith(`${taskId}:`))
-      expect(own.map(command => command.payload.clientMessageId)).toEqual([`${taskId}:0:1`, `${taskId}:0:2`, `${taskId}:0:3`])
-      expect(own.slice(1).map(command => command.payload.message)).toEqual([...messages])
-      expect(new Set(own.map(command => command.sessionId))).toEqual(new Set([routingOf(world, taskId)]))
+    for (const [taskId, messages] of [
+      [first, ["a-1", "a-2"]],
+      [second, ["b-1", "b-2"]],
+    ] as const) {
+      const own = inputs.filter((command) => String(command.payload.clientMessageId).startsWith(`${taskId}:`))
+      expect(own.map((command) => command.payload.clientMessageId)).toEqual([
+        `${taskId}:0:1`,
+        `${taskId}:0:2`,
+        `${taskId}:0:3`,
+      ])
+      expect(own.slice(1).map((command) => command.payload.message)).toEqual([...messages])
+      expect(new Set(own.map((command) => command.sessionId))).toEqual(new Set([routingOf(world, taskId)]))
     }
   } finally {
     releasePrompts()
@@ -138,7 +162,9 @@ test("#given two daemon tasks launched back to back past the start-report window
 })
 
 function routingOf(world: Awaited<ReturnType<typeof startHostWorld>>, taskId: string): string | undefined {
-  return world.host.sessions().findLast(session => session.sessionPath.replaceAll("\\", "/").includes(`/children/${taskId}/`))?.routingId
+  return world.host
+    .sessions()
+    .findLast((session) => session.sessionPath.replaceAll("\\", "/").includes(`/children/${taskId}/`))?.routingId
 }
 
 for (const conflict of [false, true]) {
