@@ -546,6 +546,12 @@
               }
             ]
           },
+          "json_schema": {
+            "type": "object",
+            "patternProperties": {
+              "^.*$": {}
+            }
+          },
           "prompt": {
             "anyOf": [
               {
@@ -750,6 +756,7 @@
             "model",
             "reasoning",
             "permission_preset",
+            "json_schema",
             "prompt",
             "delivery",
             "idempotency_key",

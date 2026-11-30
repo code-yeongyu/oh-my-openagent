@@ -2275,6 +2275,29 @@
       "target": "this_device"
     },
     {
+      "id": "threads.create/json-schema",
+      "row": "threads.create",
+      "kind": "effect",
+      "input": {
+        "json_schema": {
+          "type": "object"
+        }
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "open_session",
+          "args": {
+            "cwd": "caller",
+            "json_schema": {
+              "type": "object"
+            }
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
       "id": "threads.create/narrower-preset",
       "row": "threads.create",
       "kind": "effect",
