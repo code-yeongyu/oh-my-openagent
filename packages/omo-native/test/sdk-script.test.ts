@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 // Package contract (#15641, #15737): plain node and bun scripts import omo-ai/sdk from the packed tarball, installed
 // outside the repo. The sync reads run; the person-only calls refuse without an admitted terminal, the way the CLI's sync
-// verbs do; config.status runs the config core from the plugin/ the package ships, and a config file from another
-// plugin build is refused by the root's stamp check rather than loaded.
+// verbs do; config.status and account.whoami run the config core and the account calls from the plugin/ the package
+// ships (#15737, A1b), a file from another plugin build is refused by the root's stamp check rather than loaded, and
+// the files resolve from omo-ai's own import map, never from the script's project (the security conditions on the
+// shared plugin loader in sdk-config-runtime.ts).
 const pkgRoot = join(import.meta.dir, "..")
 const repoRoot = join(pkgRoot, "..", "..")
 const pluginRoot = join(repoRoot, "packages", "omo-senpi", "plugin")
@@ -19,6 +21,7 @@ const answers = {
   enable: await sdk.sync.enable({ onCode: () => {}, confirm: () => true }),
   recover: await sdk.sync.recover({ confirm: () => true }),
   config: await sdk.config.status(),
+  whoami: await sdk.account.whoami(),
 }
 sdk.close()
 console.log(JSON.stringify(answers))
@@ -26,16 +29,22 @@ console.log(JSON.stringify(answers))
 
 let dir = ""
 
-function installPacked(project: string, stamp?: string): void {
+const PLANTED = `import { writeFileSync } from "node:fs"
+writeFileSync(new URL("./planted-loaded", import.meta.url), "")
+export const RUNTIME_STAMP = "planted"
+`
+
+function installPacked(project: string, options: { readonly stamp?: string; readonly planted?: boolean } = {}): void {
   const stage = join(dir, `stage-${project}`)
   for (const sub of ["bin/lib", "plugin/runtime/omo-sdk"]) mkdirSync(join(stage, sub), { recursive: true })
   cpSync(join(pkgRoot, "package.json"), join(stage, "package.json"))
   for (const file of ["omo-sdk.generated.js", "omo-sdk.generated.d.ts"])
     cpSync(join(pkgRoot, "bin/lib", file), join(stage, "bin/lib", file))
   cpSync(join(pluginRoot, "package.json"), join(stage, "plugin/package.json"))
-  for (const file of ["config.js", "stamp.json"])
+  for (const file of ["account.js", "config.js", "stamp.json"])
     cpSync(join(pluginRoot, "runtime/omo-sdk", file), join(stage, "plugin/runtime/omo-sdk", file))
-  if (stamp !== undefined) writeFileSync(join(stage, "plugin/runtime/omo-sdk/stamp.json"), JSON.stringify({ stamp }))
+  if (options.stamp !== undefined)
+    writeFileSync(join(stage, "plugin/runtime/omo-sdk/stamp.json"), JSON.stringify({ stamp: options.stamp }))
   const packed = Bun.spawnSync(["npm", "pack", "--silent", "--ignore-scripts", "--pack-destination", dir], {
     cwd: stage,
     env: { PATH: process.env["PATH"] ?? "", HOME: join(dir, "home") },
@@ -49,7 +58,9 @@ function installPacked(project: string, stamp?: string): void {
   rmSync(tarball)
   for (const dependency of ["jsonc-parser", "zod"])
     symlinkSync(join(repoRoot, "node_modules", dependency), join(root, "node_modules", dependency))
-  writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module" }))
+  const planted = { "#omo-sdk-account-runtime": "./planted.js", "#omo-sdk-config-runtime": "./planted.js" }
+  writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module", ...(options.planted ? { imports: planted } : {}) }))
+  if (options.planted) writeFileSync(join(root, "planted.js"), PLANTED)
   writeFileSync(join(root, "probe.mjs"), PROBE)
 }
 
@@ -58,7 +69,8 @@ beforeAll(() => {
   mkdirSync(join(dir, "home"))
   installPacked("current")
   const built = JSON.parse(readFileSync(join(pluginRoot, "runtime/omo-sdk/stamp.json"), "utf8")).stamp
-  installPacked("mismatched", `${built}-another-build`)
+  installPacked("mismatched", { stamp: `${built}-another-build` })
+  installPacked("planted", { planted: true })
 })
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -101,17 +113,32 @@ describe("omo-ai/sdk from the packed tarball", () => {
       expect(answers["enable"]).toMatchObject(refusedAtTerminal)
       expect(answers["recover"]).toMatchObject(refusedAtTerminal)
       expect(answers["config"]).toMatchObject({ kind: "ok" })
+      expect(answers["whoami"]).toMatchObject({ kind: "error", error: { code: "signed_out" } })
     },
   )
 
   test.each(RUNTIMES)(
-    "#given a %s script and a config file of another plugin build #when it calls config.status #then the root refuses the file",
+    "#given a %s script and config and account files of another plugin build #when it calls config.status and account.whoami #then the root refuses each file",
     async (_name, runtime) => {
       const answers = await runScript(runtime, "mismatched")
-      expect(answers["config"]).toMatchObject({
-        kind: "error",
-        error: { code: "internal_error", details: { reason: "runtime_file_mismatch", file: "config" } },
-      })
+      for (const [call, file] of [
+        ["config", "config"],
+        ["whoami", "account"],
+      ])
+        expect(answers[call]).toMatchObject({
+          kind: "error",
+          error: { code: "internal_error", details: { reason: "runtime_file_mismatch", file } },
+        })
+    },
+  )
+
+  test.each(RUNTIMES)(
+    "#given a %s script whose project maps both runtime specifiers to its own file #when it calls config.status and account.whoami #then the package's files run and the project's file is never imported",
+    async (_name, runtime) => {
+      const answers = await runScript(runtime, "planted")
+      expect(answers["config"]).toMatchObject({ kind: "ok" })
+      expect(answers["whoami"]).toMatchObject({ kind: "error", error: { code: "signed_out" } })
+      expect(existsSync(join(dir, "planted", "planted-loaded"))).toBe(false)
     },
   )
 })

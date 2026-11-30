@@ -42,7 +42,7 @@ export const OUTPUTS: readonly SdkOutput[] = [
     entry: "sdk.ts",
     api: "sdk-api.ts",
     ceiling: 1_256_607,
-    external: ["#omo-sdk-config-runtime"],
+    external: ["#omo-sdk-account-runtime", "#omo-sdk-config-runtime"],
     define: { OMO_SDK_SCRIPT_BUNDLE: "true" },
   },
 ]
