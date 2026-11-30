@@ -1,5 +1,6 @@
 import { userHomeDir } from "../utils/src/home-directory"
 import type { AccountShowResult } from "../device-service-core/src/account-state.ts"
+import type { BackgroundSetup } from "../device-service-core/src/background-setup.ts"
 import { resolveMemoryRoot } from "../memory-core/src/identity/layout"
 import { loadTrustAnchor } from "../memory-core/src/sync/crypto/trust-pin.ts"
 import { syncPinDir } from "../memory-core/src/sync/pin-dir"
@@ -40,6 +41,8 @@ export interface AccountShowDependencies {
   readonly store: CredentialStore
   readonly home?: string
   readonly pinDir: () => string
+  /** The device-service setup `omo login` left to the background (omo#15672); absent, none is reported. */
+  readonly deviceServiceSetup?: () => BackgroundSetup | undefined
   /** Defaults to the OS recovery clock. An uncertain fence is expired when this clock cannot prove the attempt. */
   readonly recoveryClock?: RecoveryClock
   readonly output: (line: string) => void
@@ -92,6 +95,7 @@ export async function showAccount(dependencies: AccountShowDependencies, flags: 
   const marker = current === null ? await accountSignedOutMarker(dependencies) : null
   // Where the shared sign-in lives, or would be kept (#7185b): the OS store, or Linux's private state file.
   const storage = dependencies.store.storage === undefined ? {} : { storage: dependencies.store.storage() }
+  const setup = current === null ? undefined : dependencies.deviceServiceSetup?.()
   return reply(
     dependencies,
     current === null
@@ -106,6 +110,7 @@ export async function showAccount(dependencies: AccountShowDependencies, flags: 
           ),
           ...sync,
           ...storage,
+          ...(setup === undefined ? {} : { deviceServiceSetup: setup }),
         },
   )
 }

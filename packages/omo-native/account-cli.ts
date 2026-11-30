@@ -1,3 +1,5 @@
+import { type BackgroundSetup, readBackgroundSetup } from "../device-service-core/src/background-setup.ts"
+import { deviceServiceStateDir } from "../device-service-core/src/state-dir.ts"
 import { resolveMemoryRoot } from "../memory-core/src/identity/layout"
 import { syncPinDir } from "../memory-core/src/sync/pin-dir"
 import {
@@ -43,6 +45,8 @@ export interface AccountCommandDependencies {
   readonly deviceService?: DeviceServiceHandoff
   /** The device-service setup a fresh sign-in runs; absent, `sign-in` reports the device service `not_on`. */
   readonly setUpDeviceService?: () => Promise<DeviceServiceOutcome>
+  /** `show`: how the device-service setup a sign-in left to the background stands (omo#15672). */
+  readonly deviceServiceSetup?: () => BackgroundSetup | undefined
   readonly readStdin: () => Promise<string>
   readonly output: (line: string) => void
   readonly error: (line: string) => void
@@ -247,6 +251,7 @@ export async function runAccountCommand(
       }),
       deviceService: cliDeviceServiceHandoff({ api, log: (line) => process.stderr.write(`${line}\n`) }),
       setUpDeviceService: setUpRemoteAfterSignIn,
+      deviceServiceSetup: () => readBackgroundSetup(deviceServiceStateDir()),
       readStdin: () => new Response(Bun.stdin.stream()).text(),
       output: (line) => process.stdout.write(`${line}\n`),
       error: (line) => process.stderr.write(`${line}\n`),
