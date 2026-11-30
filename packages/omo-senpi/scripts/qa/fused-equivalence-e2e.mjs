@@ -31,6 +31,7 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import {
   goldenHostLeaks,
   pinEnginePackage,
+  readRuntimeBuildId,
   resolveTmpdirSymlinks,
   statusCounts,
   stopSandboxProcesses,
@@ -135,7 +136,13 @@ function resolveEngine(engine, workDir) {
     writeFileSync(launcher, `#!/bin/sh\nexec bun ${JSON.stringify(cli)} "$@"\n`)
     chmodSync(launcher, 0o755)
     identity = `bun@${bun} ${manifest.name}@${manifest.version}${engine === undefined ? " (pinned)" : " (tarball)"}`
-    return { child: launcher, cliDir: pin.packageDir, childRuntime: identity, release: pin.release }
+    return {
+      child: launcher,
+      cliDir: pin.packageDir,
+      childRuntime: identity,
+      runtimeBuildId: readRuntimeBuildId(pin.packageDir),
+      release: pin.release,
+    }
   }
   if (!existsSync(engine)) throw new Error(`--engine: no file at ${engine}`)
   return {
@@ -485,6 +492,8 @@ async function main() {
             { prefix: engine.cliDir, token: "<engine>" },
             { prefix: workDir, token: "<engine-work>" },
           )
+          // The engine's runtime build id changes with every senpi pin: masked here, recorded in runtime-build.json.
+          run.runtimeBuildId = engine.runtimeBuildId
           run.childPath = pathForChild
           try {
             try {
