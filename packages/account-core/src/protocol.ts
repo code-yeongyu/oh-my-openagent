@@ -69,9 +69,12 @@ export const machineDeviceSchema = z.object({ deviceId: nonempty.optional(), dev
 export type MachineDevice = z.infer<typeof machineDeviceSchema>
 /** #14032: a replace sign-in whose approved device is not this computer's (terminal: start a new sign-in). */
 export const replaceMismatchSchema = z.object({ reason: z.literal("replace_mismatch") })
+/** The service resource a refused request named, so a 404 can say what was not found (#14523). */
+export type ServiceResource = "account" | "device"
 export type RefusalContext = {
   readonly machineDevice?: MachineDevice
   readonly replaceMismatch?: boolean
+  readonly resource?: ServiceResource
   /** The envelope's code and detail as the service sent them, for a caller that reads its own route's answers. */
   readonly wire?: { readonly code: string; readonly detail: unknown }
 }
@@ -215,6 +218,9 @@ export class ApiRefusal extends SignInError {
   }
   get retryAfter(): string | null {
     return this.#retryAfter
+  }
+  get resource(): ServiceResource | undefined {
+    return this.#context.resource
   }
   retryDelay(now: number, fallback: number): number {
     const raw = this.#retryAfter

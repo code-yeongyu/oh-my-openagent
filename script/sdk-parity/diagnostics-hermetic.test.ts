@@ -73,6 +73,8 @@ test("#given a real home full of canaries and a root built for an empty scratch 
     process: { spawn: async () => ({ exitCode: 0, stdout: "" }), signal: async () => {} },
     host: { status: async () => ({ endpoints: [] }) },
     fetchDistTags: () => undefined,
+    // The daemon section reads this port, so the expected 'not running' line holds on every OS (#15784).
+    platform: "linux",
   })
   const root = assembleOmoSdk(
     { env: { HOME: home, OMO_CODING_AGENT_DIR: agentDir, PATH: "" }, cwd: home, home },

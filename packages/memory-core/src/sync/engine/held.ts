@@ -7,14 +7,18 @@
 
 import { createHash } from "node:crypto"
 
-import { MAX_BATCH_BYTES, planBatches } from "./batches"
+import { type BatchBudget, planBatches } from "./batches"
 import type { EngineDeps } from "./engine-deps"
 import type { HeldShown } from "./engine-types"
 import { describeOversizedItems } from "./failure"
 import type { EngineState, HeldItems, OwedRender, SyncJournal } from "./journal"
 import type { CaptureHolds } from "./local-capture"
 
-export const batchBound = (deps: EngineDeps): number => deps.batchBytes ?? MAX_BATCH_BYTES
+/** The batch budget the sealer states: its receivers' bound (or the deps' override) and its record cost (#13676). */
+export const batchBudget = (deps: EngineDeps): BatchBudget => ({
+  limit: deps.batchBytes ?? deps.sealer.limitBytes,
+  cost: (item) => deps.sealer.recordBytes(item.key, item.bytes),
+})
 
 /** The held items as a UI shows them, with the cycle the hold began and how many cycles it has lasted. */
 export const heldShown = (held: HeldItems, limitBytes: number): HeldShown => ({
@@ -59,7 +63,7 @@ export async function recordHeld(
   const { held: captured, withheld } = holds
   const stuck = [
     ...new Set([
-      ...planBatches((await journal.pending()).items, batchBound(deps), withheld).held.map((item) => item.key),
+      ...planBatches((await journal.pending()).items, batchBudget(deps), withheld).held.map((item) => item.key),
       ...withheld,
     ]),
   ].sort()
