@@ -69,7 +69,12 @@ export const NODE_CONFIG_FILES: Required<ConfigFiles> = {
     const stats = lstatSync(path, { bigint: true, throwIfNoEntry: false })
     return stats === undefined
       ? undefined
-      : { kind: entryKind(stats, path, realpathSync.native), mode: Number(stats.mode & 0o777n), dev: stats.dev.toString(), ino: stats.ino.toString() }
+      : {
+          kind: entryKind(stats, path, realpathSync.native),
+          mode: Number(stats.mode & 0o777n),
+          dev: stats.dev.toString(),
+          ino: stats.ino.toString(),
+        }
   },
   readBytes: (path) => readFileSync(path),
   makeDirectory: (path, mode) => {
