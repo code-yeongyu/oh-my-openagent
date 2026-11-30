@@ -14,6 +14,7 @@ import {
   GATEWAY_STORE_WORKER_NAME,
   memorySyncAssetSources,
   resolveOutputs,
+  sdkRuntimeStampPath,
   THREAD_SDK_RELATIVE_PATH,
 } from "./build-extension-core.mjs"
 import { findStaleRuntimePersona } from "./persona-artifacts.mjs"
@@ -271,6 +272,11 @@ export async function sdkRuntimeFilesCurrent(current, expected) {
     if (!artifactsMatch(text, await readFile(expected[name], "utf8")))
       return { ok: false, reason: "stale-output", output: path }
   }
+  const stamp = sdkRuntimeStampPath(current)
+  const stampText = await readBuiltEntry(stamp)
+  if (stampText === undefined) return { ok: false, reason: "missing-output", output: stamp }
+  if (stampText !== (await readFile(sdkRuntimeStampPath(expected), "utf8")))
+    return { ok: false, reason: "stale-output", output: stamp }
   return { ok: true }
 }
 
