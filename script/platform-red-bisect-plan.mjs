@@ -5,7 +5,7 @@
 // State lives in the branch a step runs on: dev-bisect/<leg>/<good sha>-<bad sha>, pointing at the merge it tests.
 
 /** ci.yml jobs that run on macOS/Windows runners and can be run alone through the only_job input. */
-export const bisectLegs = Object.freeze([
+const bisectLegs = Object.freeze([
   "test-windows-1",
   "test-windows-2",
   "macos-combined-1",

@@ -3,7 +3,6 @@ export type BisectStep =
   | { readonly kind: "culprit"; readonly sha: string }
   | { readonly kind: "test"; readonly mid: string; readonly branch: string }
 
-export const bisectLegs: readonly string[]
 export function legOf(checkRunName: string): string | undefined
 export function bisectBranch(leg: string, good: string, bad: string): string
 export function parseBisectBranch(branch: string): (BisectRange & { readonly leg: string }) | undefined

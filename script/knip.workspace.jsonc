@@ -32,6 +32,7 @@
         "script/desktop-engine-release.ts",
         "script/dev-pinned-platforms.mjs",
         "script/engine-trust-helper-smoke.ts",
+        "script/platform-red-bisect.mjs",
         "script/generate-changelog.ts",
         "script/install-codex-dev.ts",
         "script/installer/channel-maintenance.ts",
@@ -137,6 +138,9 @@
         "script/preflight-trust.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/published-install-smoke.d.mts",
+        // type declarations for script/platform-red-bisect*.mjs, which dev-pinned-platforms.yml runs by path and only a test imports
+        "script/platform-red-bisect-plan.d.mts",
+        "script/platform-red-bisect.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/qa/dependency-audit-capture.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs

@@ -20,7 +20,7 @@ on:
         options: [all, non-linux]
         default: all
       only_job:
-        # One macOS/Windows job to run alone (script/platform-red-bisect-plan.mjs bisectLegs): the pinned-run bisect re-runs
+        # One macOS/Windows job to run alone (one of bisectLegs in script/platform-red-bisect-plan.mjs): the pinned-run bisect re-runs
         # only the red leg on a midpoint merge (#15542). Empty runs every leg.
         description: Run only this macOS/Windows job
         type: string
@@ -178,7 +178,7 @@ jobs:
           jq -r '"full_matrix=\(.fullMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"runtime_touching=\(.runtimeTouching)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"label_refused=\(.labelRefused)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
-          if [ -n "${CI_ONLY_JOB:-}" ] && ! node -e 'import("./script/platform-red-bisect-plan.mjs").then((m) => process.exit(m.bisectLegs.includes(process.argv[1]) ? 0 : 1))' "$CI_ONLY_JOB"; then
+          if [ -n "${CI_ONLY_JOB:-}" ] && ! node -e 'import("./script/platform-red-bisect-plan.mjs").then((m) => process.exit(m.legOf(process.argv[1]) === process.argv[1] ? 0 : 1))' "$CI_ONLY_JOB"; then
             echo "::error::only_job '$CI_ONLY_JOB' is not a bisectable macOS/Windows job"
             exit 1
           fi
