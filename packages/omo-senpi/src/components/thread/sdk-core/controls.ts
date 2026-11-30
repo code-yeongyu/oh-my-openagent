@@ -2,7 +2,6 @@ import { join } from "node:path"
 import { randomUUID } from "node:crypto"
 
 import {
-  DEFAULT_THREAD_DELIVERY,
   parseThreadParams,
   threadToolParamSchemas,
   type ThreadCloseInput,
@@ -24,7 +23,7 @@ import { createReceipts, type Retrying } from "../control/receipts"
 import { renameThread } from "../control/rename"
 import { resumeAddress, ResumeStopped } from "../control/resume"
 import { threadToolFailure } from "../errors"
-import { locate } from "../sdk-send"
+import { locate, sendToTarget } from "../sdk-send"
 import { hostView } from "../tools/internals"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { waitWithinCallBudget } from "../../call-budget/call-deadline"
@@ -155,18 +154,20 @@ export function createControls(context: ThreadCoreContext) {
           callerId: UNKNOWN_CALLER,
           retrying,
           view,
-          deliverPrompt: async (_current, target, send, key) => {
-            // The script created the thread, so its first prompt carries the creator's authority (#14045), as the tool's does.
-            const sent = await pipeline.deliver({
-              sender: { kind: "cli", uid: options.uid, user: options.user },
-              caller_id: principal,
+          deliverPrompt: async (current, target, send, key) => {
+            // The script created the thread, so its first prompt carries the creator's authority (#14045), as the tool's does,
+            // and goes the way every send of this SDK goes: on another device as the person's own prompt (#15006).
+            const sent = await sendToTarget(
+              controls,
+              pipeline,
+              current,
               target,
-              text: send.message,
-              mode: send.delivery ?? DEFAULT_THREAD_DELIVERY,
-              idempotency_key: key,
-              args: send,
-              authority: "creator",
-            })
+              send,
+              key,
+              { kind: "operator", uid: options.uid, user: options.user },
+              send,
+              { authority: "creator" },
+            )
             if (sent.kind === "error") return { kind: "error", error: sent.error }
             const { thread_id, ...facts } = sent
             return { ...facts, thread: thread_id } as ThreadToolResult
