@@ -9,6 +9,7 @@ const OPENTUI_EXTERNALS = ["@opentui/core", "@opentui/keymap", "@opentui/solid"]
 
 export const BUILD_NODES: BuildNode[] = [
   { id: "service-auth", command: "bun", args: ["script/build-service-auth.ts"], deps: [] },
+  { id: "remote-sdk", command: "bun", args: ["script/build-remote-sdk.ts"], deps: [] },
   { id: "reflection-lock", command: "bun", args: ["script/build-reflection-lock.ts"], deps: [] },
   { id: "brand-logo", command: "bun", args: ["script/build-brand-logo.ts"], deps: [] },
   { id: "git-bash-mcp", command: "bun", args: ["run", "build:git-bash-mcp"], deps: [] },
@@ -99,7 +100,7 @@ export const BUILD_NODES: BuildNode[] = [
  * binary build.
  */
 export const BUILD_PROFILES: Record<string, readonly string[]> = {
-  "omo-native": ["lsp-daemon", "ast-grep-mcp", "service-auth", "reflection-lock", "brand-logo"],
+  "omo-native": ["lsp-daemon", "ast-grep-mcp", "service-auth", "reflection-lock", "brand-logo", "remote-sdk"],
 }
 
 export function selectBuildNodes(

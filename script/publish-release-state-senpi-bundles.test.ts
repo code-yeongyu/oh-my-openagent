@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, relative, sep } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url"
 import { load } from "js-yaml"
 import { z } from "zod"
 
+import { SDK_RUNTIME_FILES } from "../packages/omo-senpi/plugin/scripts/runtime-files.mjs"
 import { jobSteps, platformWorkflow, publishWorkflow, stepAt } from "./keychain-helper-workflow.test-support"
 import { runBlock } from "./release-workflow-test-steps"
 
@@ -38,11 +39,13 @@ function bundleOutputs(): string[] {
 }
 
 const GENERATED_OUTPUTS = [
-  ...bundleOutputs(),
+  ...new Set([...bundleOutputs(), ...SDK_RUNTIME_FILES.map((row) => `packages/omo-senpi/plugin/${row.output}`)]),
   "packages/omo-codex/scripts/install-dist/install-local.mjs",
   "packages/omo-native/bin/lib/service-auth.generated.js",
   "packages/omo-native/bin/lib/reflection-lock.generated.js",
   "packages/omo-native/bin/lib/brand-logo.generated.js",
+  "packages/omo-native/bin/lib/remote-sdk.generated.js",
+  "packages/omo-native/bin/lib/remote-sdk.generated.d.ts",
   "packages/omo-senpi/plugin/scripts/install.mjs",
 ]
 
@@ -51,7 +54,12 @@ const prepareStep = runBlock(
   "      - name: Prepare release state (generation)\n",
   "      - name: Publish prepared release state\n",
 )
-const staging = prepareStep.split("\n").filter((line) => /^git add\b/.test(line))
+// The stamp procedure both the stamp on the release source and the pinned landing (#15513) run, plus the prepare step's
+// own staging of the release notes.
+const stampProcedure = readFileSync(join(repoRoot, ".github", "scripts", "release-state-stamp.sh"), "utf8")
+const staging = [...stampProcedure.split("\n"), ...prepareStep.split("\n")]
+  .map((line) => line.trim())
+  .filter((line) => /^git add\b/.test(line))
 
 /** One concrete file for each pathspec the staging lines name, so `git add` resolves every one. */
 function sourceFixturePaths(): string[] {

@@ -1,0 +1,190 @@
+import type { AccountAccess } from "../access"
+import { createAccountApi, type SignInProcess } from "../account"
+import { launcherSignInProcess } from "../account/sign-in-process"
+import type { ConfigPorts } from "../config"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { deviceServiceStateDir, deviceServiceStateDirIn } from "@oh-my-opencode/device-service-core/state-dir"
+import type { CallOptions, OmoFailure } from "../contract"
+import { OMO_CODE_REGISTRY } from "../contract/codes"
+import { createDeviceServiceApi, type DeviceServiceApi, type DeviceServiceStatusPort } from "../device-service"
+import { createDevicesApi, type DeviceListing } from "../devices"
+import type { EnrollPorts } from "../enroll"
+import type { UnexpectedPort } from "../unexpected-port"
+import { type EnrollRuntime, enrollRuntime } from "./enroll-runtime-file"
+import type { MemberOf } from "./members"
+import { accountSignIn } from "./account-sign-in"
+import { configNamespace } from "./config"
+import type { NamespaceServing } from "./members"
+import type { RuntimeFileLoaders } from "./runtime-file"
+import { stoppedBy, waitSignal } from "./wait-signal"
+
+type Env = Readonly<Record<string, string | undefined>>
+
+// The shipped call takes its signal in the first argument; the root's call takes its input there and its wait options
+// (signal, deadline_ms) in the second. A call with a second argument is the root's.
+function serviceStatus(api: DeviceServiceApi): DeviceServiceApi["status"] {
+  return (first?: { readonly signal?: AbortSignal }, second?: CallOptions) => {
+    if (second === undefined) return api.status(first)
+    const signal = waitSignal(second)
+    return api.status(signal === undefined ? {} : { signal })
+  }
+}
+
+// account.devices's core waits on the account service and takes neither option, so the root honours them on the answer
+// (design lane ruling (A)): the caller's signal or deadline answers cancelled or timeout at once, while the read, which
+// changes nothing, runs on until close() aborts it. Its late result and late rejection are both dropped here.
+function answeredInTime<T>(read: () => Promise<T>): (input?: unknown, options?: CallOptions) => Promise<T> {
+  return (_input, options = {}) => {
+    const signal = waitSignal(options)
+    if (signal === undefined) return read()
+    const stopped = (): T => stoppedBy(signal) as T
+    if (signal.aborted) return Promise.resolve(stopped())
+    const reading = read()
+    reading.catch(() => undefined)
+    return Promise.race([
+      reading,
+      new Promise<T>((resolve) => signal.addEventListener("abort", () => resolve(stopped()), { once: true })),
+    ])
+  }
+}
+
+// devices.enroll answers the root's shape: the enrolled device, or a refusal whose code is enroll's own, with the step it
+// stopped at and every step's receipt in details. The codes go to the caller's callback in the root's field names. The
+// enroll body is its own runtime file: a file that cannot load answers the loader's refusal before anything is reached.
+function devicesEnroll(
+  load: ReturnType<typeof enrollRuntime>,
+  ports: (defaults: Pick<EnrollRuntime, "defaultEnrollPorts">) => EnrollPorts,
+): MemberOf<"devices.enroll"> {
+  return async (input, options = {}) => {
+    const { onUserCode } = input
+    if (input.via !== "invite" && onUserCode === undefined)
+      return {
+        kind: "error",
+        error: {
+          code: "invalid_arguments",
+          message: "onUserCode is required unless via is invite.",
+          next_action: OMO_CODE_REGISTRY.invalid_arguments.next_action,
+          details: { problem: "missing_on_user_code" },
+        },
+      }
+    const loaded = await load()
+    if ("kind" in loaded) return loaded
+    const signal = waitSignal(options)
+    const common = {
+      target: input.target,
+      ...(input.deviceName === undefined ? {} : { deviceName: input.deviceName }),
+      ...(signal === undefined ? {} : { signal }),
+    }
+    const outcome = await loaded.enrollDevice(
+      input.via === "invite"
+        ? { ...common, via: "invite" }
+        : {
+            ...common,
+            ...(input.replace === undefined ? {} : { replace: input.replace }),
+            onUserCode: (code) =>
+              onUserCode?.({
+                verification_uri: code.verificationUri,
+                user_code: code.userCode,
+                matching_code: code.matchingCode,
+                expires_at: code.expiresAt,
+              }),
+          },
+      ports(loaded),
+    )
+    if (outcome.kind === "enrolled") {
+      const { device, already, api, steps } = outcome
+      return { kind: "ok", value: { device, already, api, steps } }
+    }
+    const { code, message, next_action, step, steps, details } = outcome
+    return { kind: "error", error: { code, message, next_action, details: { ...details, step, steps } } }
+  }
+}
+
+// The four namespaces the omo SDK shipped (OMO_SDK_ROOT), served by the root as they are: the shipped surface is the
+// root itself, extended, so these members keep their signatures, results and close().
+export function shippedNamespaces(options: {
+  readonly access: AccountAccess
+  readonly env: Env
+  /** Whether the caller gave the root an environment; one built with neither env nor home reads this process's home. */
+  readonly envGiven: boolean
+  readonly cwd: string
+  readonly home?: string
+  readonly signInProcess?: SignInProcess
+  readonly deviceServiceStatus?: DeviceServiceStatusPort
+  readonly remoteTimers?: DeviceListing["timers"]
+  readonly configPorts?: ConfigPorts
+  readonly loadConfigRuntime?: RuntimeFileLoaders["loadConfigRuntime"]
+  readonly enrollPorts?: Partial<Omit<EnrollPorts, "origin">>
+  readonly loadEnrollRuntime?: RuntimeFileLoaders["loadEnrollRuntime"]
+  readonly onUnexpected?: UnexpectedPort
+}): NamespaceServing {
+  const account = createAccountApi(options.access, {
+    process: options.signInProcess ?? launcherSignInProcess(options.env["OMO_BIN"]),
+    env: options.env,
+  })
+  // The state dir rule the fleet SDK's transport picker uses (#13597): status and devices.list read the same service. A
+  // root given an environment reaches the service that environment names (its state dir, else its home), never this
+  // process's own home; one with neither has no device service and refuses with no_home (#15214).
+  const stateDir = () =>
+    !options.envGiven && options.home === undefined
+      ? deviceServiceStateDir(process.platform, options.env, userHomeDir())
+      : deviceServiceStateDirIn(process.platform, options.env, options.home)
+  const devices = createDevicesApi(options.access, {
+    stateDir,
+    ...(options.remoteTimers === undefined ? {} : { timers: options.remoteTimers }),
+  })
+  const deviceService = createDeviceServiceApi({
+    stateDir,
+    ...(options.deviceServiceStatus === undefined ? {} : { status: options.deviceServiceStatus }),
+  })
+  let enrollPorts: EnrollPorts | undefined
+  // One loader for the enroll row: devices.enroll and devices.revoke both take their body from it.
+  const loadEnroll = enrollRuntime(options.loadEnrollRuntime, options.onUnexpected)
+  const enroll = devicesEnroll(
+    loadEnroll,
+    (loaded) =>
+      (enrollPorts ??= {
+        ...loaded.defaultEnrollPorts({
+          access: options.access,
+          env: options.env,
+          ...(options.home === undefined ? {} : { home: options.home }),
+        }),
+        ...options.enrollPorts,
+      }),
+  )
+  const config = configNamespace({
+    cwd: options.cwd,
+    env: options.env,
+    ...(options.configPorts === undefined ? {} : { ports: options.configPorts }),
+    ...(options.onUnexpected === undefined ? {} : { onUnexpected: options.onUnexpected }),
+    ...(options.loadConfigRuntime === undefined ? {} : { loadConfigRuntime: options.loadConfigRuntime }),
+  })
+  return {
+    members: {
+      "account.whoami": account.whoami,
+      "account.devices": answeredInTime(account.devices),
+      "account.signIn": accountSignIn(account, options.access.origin),
+      // A probe that the sign-in call exists (first-party design 6.4), as `omo account sign-in --check` is: it touches nothing.
+      "account.signInCheck": async () => ({ kind: "ok", value: { ready: true } }),
+      "devices.list": devices.list,
+      "devices.enroll": enroll,
+      "devices.rename": devices.rename,
+      "devices.revoke": async (input, callOptions = {}) => {
+        const loaded = await loadEnroll()
+        if ("kind" in loaded) return loaded
+        const answer = await loaded.devicesRevoke(options.access)(input, waitSignal(callOptions))
+        if (answer.kind === "ok") return answer
+        const { error } = answer
+        if ("next_action" in error) return { kind: "error", error }
+        return { kind: "error", error: { ...error, next_action: OMO_CODE_REGISTRY[error.code].next_action } }
+      },
+      "deviceService.status": serviceStatus(deviceService),
+      "config.status": config.status,
+      "config.explain": config.explain,
+      "config.check": config.check,
+      "config.modelSwaps": config.modelSwaps,
+    },
+    legacy: ["account.signIn"],
+    close: options.access.close,
+  }
+}

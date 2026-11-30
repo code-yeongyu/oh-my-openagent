@@ -1,5 +1,5 @@
 import { existsSync, realpathSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 
@@ -77,7 +77,7 @@ function currentSenpiRequestContext(
   env: Record<string, string | undefined> = process.env,
 ): LspRequestContext {
   const cwd = canonicalCwd(cwdInput)
-  const home = resolve(homeDir ?? (env.HOME?.trim() || homedir()))
+  const home = resolve(homeDir ?? (env.HOME?.trim() || userHomeDir()))
   return {
     cwd,
     projectConfigPaths: projectLspConfigPaths(cwd),
