@@ -29,7 +29,9 @@ function wired(syncStatus: () => Promise<MemoryRpcSync | undefined>): Map<string
 test("#given the wired sync RPC #when its handlers are registered #then only the state read is observable, device-scoped", () => {
   const registered = wired(async () => undefined)
 
-  const observable = [...registered].filter(([, entry]) => entry.observe !== undefined).map(([name, entry]) => [name, entry.observe])
+  const observable = [...registered]
+    .filter(([, entry]) => entry.observe !== undefined)
+    .map(([name, entry]) => [name, entry.observe])
   expect(observable).toEqual([[SYNC_STATE_READ, "device"]])
 })
 

@@ -146,8 +146,12 @@ describe("omo sync status", () => {
     const ctx = await context({ joined: true })
     // when status runs against each
     const read = (await status([], ctx, RUNNING)).out
-    const old = (await status([], ctx, { kind: "running", details: { kind: "not_offered", reason: "engine_predates_read" } })).out
-    const idle = (await status([], ctx, { kind: "running", details: { kind: "not_offered", reason: "no_session_loaded" } })).out
+    const old = (
+      await status([], ctx, { kind: "running", details: { kind: "not_offered", reason: "engine_predates_read" } })
+    ).out
+    const idle = (
+      await status([], ctx, { kind: "running", details: { kind: "not_offered", reason: "no_session_loaded" } })
+    ).out
     // then the answer's state, last sync, held files and offline count are lines, and each gap says why
     expect(read).toContain("Engine: running; memory sync synced, last synced 2026-11-20T00:30:00.000Z.")
     expect(read).toContain("  Held back (1): notes/big.md. Make it smaller.")
@@ -232,9 +236,10 @@ describe("omo sync status", () => {
             const request = JSON.parse(buffered.slice(0, end)) as Record<string, unknown>
             buffered = buffered.slice(end + 1)
             requests.push(request)
-            const reply =
-              request.type === "get_protocol_info" ? { success: true, data: {} } : answer
-            connection.write(`${JSON.stringify({ id: request.id, type: "response", command: request.type, ...reply })}\n`)
+            const reply = request.type === "get_protocol_info" ? { success: true, data: {} } : answer
+            connection.write(
+              `${JSON.stringify({ id: request.id, type: "response", command: request.type, ...reply })}\n`,
+            )
           }
         })
       })

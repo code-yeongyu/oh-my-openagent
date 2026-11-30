@@ -18,7 +18,6 @@ const engineSync: z.ZodType<EngineSync> = z.object({
 const answered = z.object({ success: z.literal(true), data: z.object({ sync: engineSync.nullable() }) })
 const refused = z.object({ success: z.literal(false), error: z.string(), errorCode: z.string().optional() })
 
-
 export const SYNC_STATE_READ = "omo.memory.sync.state"
 
 export function engineSyncDetails(reply: unknown): EngineSyncDetails | { readonly unreadable: string } {
