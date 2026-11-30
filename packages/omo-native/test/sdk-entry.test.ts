@@ -17,10 +17,12 @@ describe("omo-ai/sdk", () => {
     expect(satisfiesPublished).toBe(true)
   })
 
-  // Package contract (#15641): the script root serves its published members only, so the thread namespace is not built.
-  test("#given the script root #when a thread call runs #then it answers not_implemented", async () => {
+  // Package contract (#15641): the script root serves its published members only, so neither the thread namespace nor the
+  // diagnostics core (whose category coverage reaches the engine package) is built into it.
+  test("#given the script root #when a thread or diagnostics call runs #then it answers not_implemented", async () => {
     const sdk = createOmoSdk({ env, cwd: "/work" })
     expect(await sdk.threads.list({})).toMatchObject({ kind: "error", error: { code: "not_implemented" } })
+    expect(await sdk.diagnostics.run({})).toMatchObject({ kind: "error", error: { code: "not_implemented" } })
     sdk.close()
   })
 

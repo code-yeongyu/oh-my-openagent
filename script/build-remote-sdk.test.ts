@@ -125,6 +125,8 @@ describe("omo-ai SDK builds", () => {
     expect(inputs.length).toBeGreaterThan(0)
     const thread = inputs.filter((path) => path.includes("omo-senpi/src/components/thread/"))
     expect(thread.filter((path) => !THREAD_CONTRACT.test(path))).toEqual([])
+    // The engine package is the runtime the launcher spawns, never a library a script bundles (~8.9 MB of dist chunks).
+    expect(inputs.filter((path) => /@code-yeongyu[/+]senpi/.test(path))).toEqual([])
   })
 
   test("every bundle and its declarations match their source", async () => {
