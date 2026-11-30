@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import { InFlightReads, MemoryBlockCache } from "@oh-my-opencode/memory-core"
 
@@ -10,7 +10,6 @@ import { resolveAgentReflectionSettings } from "./reflection-settings"
 import { encodeKibitzerSessionId } from "./kibitzer/observe-paths"
 import { createMemoryNudgeWiring } from "./nudge-wiring"
 import type { PalacePeopleOptions } from "./palace/people"
-import { registerMemoryFilesystemPolicy } from "./policy-guard"
 import { createShutdownDrain, type ShutdownDrainInput, type ShutdownEvaluator } from "./shutdown-drain"
 import { type SkillsUsageTracker } from "./skills-usage"
 import { type MemoryUsageTracker } from "./memory-usage"
@@ -18,6 +17,7 @@ import { createMemoryNoticeWiring } from "./memory-notice-wiring"
 import { createConfiguredFactsApplier, publishSessionFactsApplier } from "./facts-apply-rpc"
 import { createKibitzerComposition, type KibitzerComposition } from "./kibitzer"
 import { createPressureDreamAdmission } from "./pressure-dream-admission"
+import { systemPressureReached } from "./status"
 import { createMemoryRecallWiring, createSharedRecallCorpusCache } from "./recall-wiring"
 import { loadRecallStoreRuntime } from "./recall-store-runtime-loader"
 import { memoryBlockBuild } from "./memory-block-build"
@@ -182,7 +182,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
     hostSweep: () =>
       process.env.CI !== undefined || process.env.OMO_SENPI_TASK_RPC_CHILD === "1"
         ? undefined
-        : { settings: resolveMemorySettings(options.loadConfig({ cwd: homedir() }).config.memory) },
+        : { settings: resolveMemorySettings(options.loadConfig({ cwd: userHomeDir() }).config.memory) },
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   })
 
@@ -218,8 +218,15 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
   })
 
   const dreamTriggerWiring = buildDreamTriggerWiring(options, runtimeWiring, activeSession, userActivity.has, work)
+  const pressureEstimates = new Map<string, number>()
   const pressureDreamAdmission = createPressureDreamAdmission({
     request: (sessionId) => dreamTriggerWiring.requestPressureDream(sessionId),
+    reached: async (sessionId) => {
+      const identity = resolveContext(sessionId)
+      if (identity === undefined) return false
+      const settings = resolveMemorySettings(options.loadConfig({ cwd: options.cwd() }).config.memory)
+      return systemPressureReached(identity, settings.compile_warn_tokens, pressureEstimates)
+    },
     work,
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   })
@@ -315,9 +322,9 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
                 observer?.signal.throwIfAborted()
                 if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
               }
-              if (resolveContext(sessionId) !== identity) return
-              pressureDreamAdmission.requestDeferred(sessionId)
             })
+            if (resolveContext(sessionId) === identity && userActivity.has(sessionId))
+              pressureDreamAdmission.checkAfterSettle(sessionId)
           }
           observer?.phase("onSettled.status.sync")
           if (resolveContext(sessionId) !== identity) return
@@ -338,17 +345,15 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
         })
       activeSession.current = sessionId
       userActivity.reset(sessionId)
-      pressureDreamAdmission.reset(sessionId)
       lastEventCtx.current = eventCtx
       reflectionLive.attach(sessionId)
-      registerMemoryFilesystemPolicy(pi, identity)
       maintenance.schedule(identity)
       if (branchEntryCount(eventCtx) > 0) {
         await journalWiringFor(identity).reconcileSession(eventCtx)
       }
       factsWiringFor(identity).reconcileExtractor(sessionId)
       await reflectionLive.bind(pi, sessionId, identity, eventCtx, () => {
-        pressureDreamAdmission.deferOrRequest(sessionId, userActivity.has(sessionId))
+        pressureDreamAdmission.requestIfAdmitted(sessionId, userActivity.has(sessionId))
       })
     },
 
@@ -358,7 +363,6 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
 
     onSessionShutdown(input: ShutdownDrainInput): Promise<void> {
       const resetSession = (sessionId: string): void => {
-        pressureDreamAdmission.reset(sessionId)
         userActivity.reset(sessionId)
       }
       const parts = {
