@@ -2,8 +2,7 @@ import { afterAll, afterEach, expect, test } from "bun:test"
 import { readdir, readFile, rename, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { GIT_TEST_TIMEOUT } from "../engine/engine-harness.test-support.ts"
-import type { KeptBackFile } from "../engine/kept-back.ts"
+import type { KeptBackFile } from "../engine/kept-back-copy.ts"
 import { removeWorldStateDirs } from "../recovery/testing/world.test-support.ts"
 import { twoMembers } from "./testing/two-members.test-support.ts"
 
@@ -52,5 +51,4 @@ test.skipIf(process.platform === "win32")(
       "renamed-2.md",
     ])
   },
-  GIT_TEST_TIMEOUT * 3,
 )
