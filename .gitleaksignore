@@ -54,3 +54,9 @@ f9b050b8235e85a17f27e698a55e9b91d15d1a1e:packages/omo-native/bin/lib/remote-sdk.
 f9b050b8235e85a17f27e698a55e9b91d15d1a1e:packages/omo-native/bin/lib/omo-sdk.generated.js:generic-api-key:1011
 f9b050b8235e85a17f27e698a55e9b91d15d1a1e:packages/omo-native/bin/lib/omo-sdk.generated.js:generic-api-key:1043
 f9b050b8235e85a17f27e698a55e9b91d15d1a1e:packages/omo-native/bin/lib/omo-sdk.generated.js:generic-api-key:1047
+# generic-api-key in #15737's regeneration on train 17 (ace0a73bc0): the minified local variable compared with the
+# undefined value (remote-sdk.generated.js line 70) and telemetry-core's default PostHog key, the public ingestion key in
+# src/components/telemetry/product-identity.ts (omo-sdk.generated.js line 1014; same value, compared by hash). Code and a
+# public client key, not credentials.
+ace0a73bc0d06429779436178f2a091d75e43cf9:packages/omo-native/bin/lib/remote-sdk.generated.js:generic-api-key:70
+ace0a73bc0d06429779436178f2a091d75e43cf9:packages/omo-native/bin/lib/omo-sdk.generated.js:generic-api-key:1014
