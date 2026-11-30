@@ -1,6 +1,6 @@
 {
   "name": "oh-my-openagent",
-  "version": "5.1.87",
+  "version": "5.1.88",
   "description": "The Best AI Agent Harness - Batteries-Included OpenCode Plugin with Multi-Model Orchestration, Parallel Background Agents, and Crafted LSP/AST Tools",
   "type": "module",
   "main": "./index.js",
@@ -31,7 +31,7 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "oh-my-opencode": "5.1.87"
+    "oh-my-opencode": "5.1.88"
   },
   "keywords": [
     "opencode",
