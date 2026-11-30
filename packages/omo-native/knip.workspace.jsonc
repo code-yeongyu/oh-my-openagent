@@ -109,14 +109,14 @@
     "packages/omo-native/bin/lib/doctor-pi-config.js": ["PI_CONFIG_FILES"],
     // pre-existing at origin dev 4686e425b5: unused export(s) installedDistTag
     "packages/omo-native/bin/lib/doctor.js": ["installedDistTag"],
+    // the declaration of the sibling jsonc.js, which every importer resolves to (the sign-in runtime file's typecheck reads it)
+    "packages/omo-native/bin/lib/jsonc.d.ts": ["parseJsonc"],
     // pre-existing at origin dev 4686e425b5: unused export(s) rollbackMigrateCall (engineHostCall moved to engine-host-call.js)
     "packages/omo-native/bin/lib/launcher.js": ["rollbackMigrateCall"],
     // pre-existing at origin dev 4686e425b5: unused export(s) formatModelChainLines
     "packages/omo-native/bin/lib/model-chains.js": ["formatModelChainLines"],
     // #15641: omo-ai/sdk's export, which a consumer imports through package.json "./sdk"; test/sdk-script.test.ts runs it
     "packages/omo-native/bin/lib/omo-sdk.generated.js": ["createOmoSdk"],
-    // the declaration of the sibling jsonc.js, which every importer resolves to (the sign-in runtime file's typecheck reads it)
-    "packages/omo-native/bin/lib/jsonc.d.ts": ["parseJsonc"],
     // added by #15247: the declaration of the sibling read-failure.js, which every importer resolves to
     "packages/omo-native/bin/lib/read-failure.d.ts": ["describeReadFailure"],
     // pre-existing at origin dev 4686e425b5: unused export(s) readInstalledVersion
