@@ -5,7 +5,14 @@ import { spawnSync } from "node:child_process"
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { ACCEPTED_VALIDATIONS, CI_YML_PATH, ciJobs, VALIDATIONS, type Validation, YQ_TO_JSON } from "./fixtures/publish-ci-validation"
+import {
+  ACCEPTED_VALIDATIONS,
+  CI_YML_PATH,
+  ciJobs,
+  VALIDATIONS,
+  type Validation,
+  YQ_TO_JSON,
+} from "./fixtures/publish-ci-validation"
 import { createGitOrigin, type GitOrigin, runReleaseBash } from "./fixtures/publish-gate-reuse-origin"
 
 /**

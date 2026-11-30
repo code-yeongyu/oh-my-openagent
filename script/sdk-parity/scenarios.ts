@@ -115,8 +115,8 @@ function unknownFieldScenarios(rows: readonly Row[]): ToolScenario[] {
 }
 
 export const SCENARIOS: readonly Scenario[] = [
-  native("native-thread-usage", "threads.list", ["thread"]),
-  native("native-thread-help", "threads.list", ["thread", "--help"]),
+  native("native-thread-usage", "threads.list", ["thread"], "thread"),
+  native("native-thread-help", "threads.list", ["thread", "--help"], "thread"),
   native("native-thread-list-bad-state", "threads.list", ["thread", "list", "--state", "bogus"]),
   native("native-thread-send-arity", "threads.send", ["thread", "send", "x"]),
   native("native-daemon-help", "daemon.run", ["daemon", "--help"]),
