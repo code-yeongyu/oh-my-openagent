@@ -58,6 +58,7 @@ async function recoverWith(options: Options = {}) {
     recovery: deviceRecovery(phraseTerminal.open),
     enabling: unused,
     approving: { clock: { now: unused }, run: unused, schedule: unused },
+    retiring: unused,
   }
   const root = assembleOmoSdk(
     {

@@ -72,6 +72,8 @@ export const ROOT_CALL_ANSWERS: { readonly [K in RootCallKey]: (typeof ROOT_CALL
   "config.explain": "value",
   "config.check": "value",
   "config.modelSwaps": "value",
+  "config.edit": "value",
+  "config.revert": "value",
   "config.migrate": "value",
   "config.modelCapabilities.refresh": "value",
   "daemon.run": "value",

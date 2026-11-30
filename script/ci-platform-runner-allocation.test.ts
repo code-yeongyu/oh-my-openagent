@@ -89,6 +89,7 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
           linux_legs: linuxLegs,
           linux_heavy: linuxLegs,
           linux_runner: linuxRunner(file, github),
+          only_job: "",
         },
       },
     },
@@ -239,7 +240,9 @@ describe("#given the platform jobs that have no ubuntu leg (native binary parity
     "#then %s is skipped outside the full matrix and heavy validation",
     (name) => {
       const condition = String(job("ci.yml", name)["if"])
-      expect(condition).toBe("needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'")
+      expect(condition).toBe(
+        `needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true' && (needs.ci-mode.outputs.only_job == '' || needs.ci-mode.outputs.only_job == '${name}')`,
+      )
     },
   )
 })

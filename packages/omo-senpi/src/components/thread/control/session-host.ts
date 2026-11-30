@@ -32,6 +32,8 @@ export type SessionOpenRequest = {
   readonly worktree?: WorktreeRequest
   /** The id a new session is created under (`createdThreadId`); a host without `durable_session_id` ignores it. */
   readonly durableSessionId?: string
+  /** An explicit reopen of a session its engine retired (senpi#7581); sent only when that engine reports the retirement. */
+  readonly reopenRetired?: true
 }
 
 /**

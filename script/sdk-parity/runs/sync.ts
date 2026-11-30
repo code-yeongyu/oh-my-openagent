@@ -13,6 +13,7 @@ const ROWS = [
   "sync.enable",
   "sync.approve",
   "sync.confirmApproval",
+  "sync.retirePin",
 ]
 
 // A token exists only after sync.approve in the same root, so a scenario that names `$held` runs that first step on its

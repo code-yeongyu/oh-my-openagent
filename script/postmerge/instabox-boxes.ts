@@ -36,8 +36,9 @@ export interface InstaboxOptions {
 
 const root = "/data/pm"
 const node24 = "/data/tools/node24"
-// The box image ships bun in /usr/local/bin, which the omo runtime wrapper probes by path, so its "bun absent" tests
-// could never pass there. GitHub's runner keeps bun in ~/.bun/bin; the box keeps it in its own tools directory too.
+// A box image may ship bun in /usr/local/bin, which the omo runtime wrapper probes by path, so its "bun absent" tests
+// could never pass there; it is moved out. An image with bun only in the box user's ~/.bun/bin gets a copy instead.
+// GitHub's runner keeps bun in ~/.bun/bin; the box keeps it in its own tools directory too.
 const bunDir = "/data/tools/bun"
 const shaPattern = /^[0-9a-f]{40}$/
 
@@ -57,7 +58,8 @@ if [ ! -x ${node24}/bin/node ]; then
 fi
 mkdir -p ${bunDir}
 for tool in bun bunx; do
-  if [ -e /usr/local/bin/$tool ] || [ -L /usr/local/bin/$tool ]; then sudo -n mv /usr/local/bin/$tool ${bunDir}/$tool; fi
+  if [ -e /usr/local/bin/$tool ] || [ -L /usr/local/bin/$tool ]; then sudo -n mv /usr/local/bin/$tool ${bunDir}/$tool
+  elif [ ! -x ${bunDir}/$tool ] && src="$(command -v $tool)"; then cp -L "$src" ${bunDir}/$tool; fi
 done
 ${bunDir}/bun --version >/dev/null && [ ! -e /usr/local/bin/bun ]`
 

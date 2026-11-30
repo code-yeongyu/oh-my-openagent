@@ -1,4 +1,5 @@
 import { syncPinFiles } from "../memory-core/src/sync/account/device-switch.ts"
+import { retireSyncDevice, syncPinDir } from "../memory-core/src/sync/device-retire.ts"
 import { AccountHttpError, disableSync } from "../memory-core/src/sync/account/index.ts"
 import type { CoreContext, NamespaceCore } from "../omo-senpi/src/components/omo-sdk/index.ts"
 import { OMO_CODE_REGISTRY } from "../omo-senpi/src/components/omo-sdk/contract/codes.ts"
@@ -59,6 +60,8 @@ export interface SyncCorePorts {
   readonly ownership: OwnershipPort
   /** The root's working directory, against which a relative repo resolves. */
   readonly cwd: string
+  /** Sets this device's sync trust pin for an account aside (memory-core device-retire.ts, #12280); a missing pin is a no-op. */
+  readonly retiring: (account: string) => Promise<void>
   /**
    * The terminal check of security design 5.2, steps 1 to 3, for this process (terminal-check/check.ts). The CLI's port
    * applies the rollout hold of section 10 (terminal-hold.ts) on top; an SDK root's port is the check alone.
@@ -141,6 +144,11 @@ async function placedOrMoved(memoryRoot: string, repo: string) {
   if (placed === null) throw new MovedDuringUse()
   return placed
 }
+
+export const deviceRetiring =
+  (env: Readonly<Record<string, string | undefined>>, cwd: string): SyncCorePorts["retiring"] =>
+  (account) =>
+    retireSyncDevice({ pinDir: syncPinDir(resolveMemoryRoot({ ...env }, cwd)), account })
 
 export const deviceOwnership = (memoryRoot: string): OwnershipPort => ({
   repoAt: async (path) => (await placedRepo(memoryRoot, path))?.repo ?? null,
@@ -609,6 +617,7 @@ export type SyncCore = Required<
     | "enable"
     | "approve"
     | "confirmApproval"
+    | "retirePin"
     | "ownership.list"
     | "ownership.setAside"
     | "ownership.use"
@@ -725,6 +734,18 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
         return ok({ waiting: named === null ? [] : candidatesOf([named]) })
       })
     },
+    // The desktop's discard of its own sealed session (#12280): no signed-in context is read, a missing pin answers retired
+    // as well, and once the pin is being set aside the call runs to its real outcome.
+    retirePin: async ({ account }, options) => {
+      const signal = waitSignal(options)
+      if (signal?.aborted === true) return stopped(signal)
+      try {
+        await ports.retiring(account)
+        return ok({ retired: true as const })
+      } catch (error) {
+        return failure(error, undefined)
+      }
+    },
     "ownership.setAside": (input, options) => decided(ports, waitSignal(options), input?.repo, "set_aside", 0),
     "ownership.use": async ({ repo, files }, options) => {
       // Using this memory uploads it across an account boundary: the principal line admits a person only on an admitted
@@ -749,6 +770,7 @@ export const deviceSyncCore = (root: CoreContext): SyncCore =>
     engineStatus: () => readEngineSyncStatus(root.env),
     ownership: deviceOwnership(resolveMemoryRoot({ ...root.env }, root.cwd)),
     cwd: root.cwd,
+    retiring: deviceRetiring(root.env, root.cwd),
     terminal: async () => classifyTerminal(await realTerminalPorts(root.env), TERMINAL_HOSTS),
     recovery: deviceRecovery(),
     enabling: deviceEnable({ clock: systemClock }),

@@ -882,7 +882,7 @@
           "port": "fs",
           "op": "remove",
           "args": {
-            "path": "<memory-root>/sync-pin/trust-anchor/<sha256(acct-1)>"
+            "path": "<memory-root>/sync-device/trust-anchor/<account-key>"
           }
         }
       ]
