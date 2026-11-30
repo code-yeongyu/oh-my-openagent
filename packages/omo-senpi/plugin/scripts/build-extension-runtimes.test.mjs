@@ -679,16 +679,16 @@ describe("thread SDK runtime", () => {
 
 describe("omo SDK runtime", () => {
   test("#given the built omo SDK #when plain node imports it #then it exports createOmoSdk and answers typed reads with no engine", async () => {
-    // given: a home and a state dir no device service listens on; no call here reads a credential store
+    // given: a signed-out store port and a state dir no device service listens on
     const outputs = await sharedOutputs()
     expect(outputs.sdkRuntimeInputs.root.some((input) => input.endsWith("src/extension/omo-sdk.ts"))).toBe(true)
     const home = await mkdtemp(join(tmpdir(), "omo-sdk-built-"))
     perTestRoots.push(home)
     const probe = [
       `const sdk = await import(${JSON.stringify(pathToFileURL(sdkFile(outputs, "root")).href)})`,
-      `const omo = sdk.createOmoSdk({ env: { HOME: ${JSON.stringify(home)}, OMO_DEVICE_SERVICE_STATE_DIR: ${JSON.stringify(join(home, "state"))} }, cwd: ${JSON.stringify(home)}, home: ${JSON.stringify(home)} })`,
-      "const [status, config] = [await omo.deviceService.status(), await omo.config.status()]",
-      "console.log(JSON.stringify({ exports: Object.keys(sdk).sort(), status: status.kind === 'ok' ? status.value.state : status.error.code, config: config.kind }))",
+      `const omo = sdk.createOmoSdk({ env: { HOME: ${JSON.stringify(home)}, OMO_DEVICE_SERVICE_STATE_DIR: ${JSON.stringify(join(home, "state"))} }, cwd: ${JSON.stringify(home)}, home: ${JSON.stringify(home)}, ports: { desktopLaunch: () => false, credentialStore: { read: async () => null } } })`,
+      "const [devices, status, config] = [await omo.devices.list(), await omo.deviceService.status(), await omo.config.status()]",
+      "console.log(JSON.stringify({ exports: Object.keys(sdk).sort(), devices: devices.kind === 'error' ? devices.error.code : devices.kind, status: status.kind === 'ok' ? status.value.state : status.error.code, config: config.kind }))",
     ].join("\n")
 
     // when
@@ -707,6 +707,7 @@ describe("omo SDK runtime", () => {
     expect({ exitCode, stderr: unexpectedStderr(stderr) }).toEqual({ exitCode: 0, stderr: "" })
     expect(JSON.parse(stdout.trim())).toEqual({
       exports: ["SDK_VERSION", "createOmoSdk", "sshTarget"],
+      devices: "signed_out",
       status: "not_running",
       config: "ok",
     })
@@ -899,7 +900,7 @@ describe("omo SDK runtime", () => {
     const probe = [
       `import { rename, writeFile, copyFile } from "node:fs/promises"`,
       `const { createOmoSdk } = await import(${JSON.stringify(pathToFileURL(join(plugin, "runtime", "omo-sdk", "sdk.js")).href)})`,
-      `const root = createOmoSdk({ env: { HOME: ${JSON.stringify(plugin)} }, cwd: ${JSON.stringify(plugin)}, home: ${JSON.stringify(plugin)}, agentDir: ${JSON.stringify(join(plugin, "agent"))} })`,
+      `const root = createOmoSdk({ env: { HOME: ${JSON.stringify(plugin)} }, cwd: ${JSON.stringify(plugin)}, home: ${JSON.stringify(plugin)}, agentDir: ${JSON.stringify(join(plugin, "agent"))}, ports: { desktopLaunch: () => false, credentialStore: { read: async () => null } } })`,
       `const threads = ${JSON.stringify(threads)}`,
       "const answers = []",
       // A non-thread call, run where a step puts it (with the thread file absent, in the retry test: review 6076881626).

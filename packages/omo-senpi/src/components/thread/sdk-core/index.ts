@@ -2,7 +2,6 @@ import { createThreadCoreContext, type ThreadCoreOptions } from "./context"
 import { createControls } from "./controls"
 import { createLifecycle } from "./lifecycle"
 import { createReads } from "./reads"
-import { createResolution } from "./resolution"
 import { createSend } from "./send"
 
 export type { ThreadCoreOptions } from "./context"
@@ -22,7 +21,6 @@ export function createThreadCore(options: ThreadCoreOptions) {
   return {
     principal: context.principal,
     ...reads,
-    ...createResolution(context, reads),
     send: createSend(context),
     ...createControls(context),
     ...lifecycle,

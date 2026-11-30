@@ -54,17 +54,11 @@ export const AccountKeysStatus = Type.Object({})
 /** The ceremony's own callbacks; the phrase itself only ever reaches the terminal port (5.1). */
 export const SyncEnable = Type.Object({
   onCode: callback<(code: string) => void | Promise<void>>({ args: [Type.String()], answer: Nothing }),
-  confirm: callback<(question: { readonly account: string }) => boolean | Promise<boolean>>({
-    args: [Type.Object({ account: Type.String() })],
-    answer: Type.Boolean(),
-  }),
+  confirm: callback<() => boolean | Promise<boolean>>({ args: [], answer: Type.Boolean() }),
   signal: Signal,
 })
 export const SyncRecover = Type.Object({
-  confirm: callback<(question: { readonly account: string }) => boolean | Promise<boolean>>({
-    args: [Type.Object({ account: Type.String() })],
-    answer: Type.Boolean(),
-  }),
+  confirm: callback<() => boolean | Promise<boolean>>({ args: [], answer: Type.Boolean() }),
   signal: Signal,
 })
 
