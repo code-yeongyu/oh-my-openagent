@@ -21,25 +21,29 @@ const GOLDENS: readonly Golden[] = [
   {
     id: "control.create_alias_failed_after_prompt_taken",
     slots: { cause: "alias registry failed.", thread: "dur-9", receipt: " (delivery d-1)", delivery: "started" },
-    message: "alias registry failed. Thread dur-9 exists and its first prompt was already delivered (delivery d-1): started.",
+    message:
+      "alias registry failed. Thread dur-9 exists and its first prompt was already delivered (delivery d-1): started.",
     next: 'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({ thread: "dur-9", alias, all_scope: true }). Choose another alias; the holder is named in details.',
   },
   {
     id: "control.create_alias_failed_after_prompt_invalid",
     slots: { cause: "alias registry failed.", thread: "dur-9", receipt: " (delivery d-1)", delivery: "started" },
-    message: "alias registry failed. Thread dur-9 exists and its first prompt was already delivered (delivery d-1): started.",
+    message:
+      "alias registry failed. Thread dur-9 exists and its first prompt was already delivered (delivery d-1): started.",
     next: 'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({ thread: "dur-9", alias, all_scope: true }). Use 1-64 visible characters that do not look like a session id.',
   },
   {
     id: "control.create_alias_failed_after_prompt_not_found",
     slots: { cause: "alias registry failed.", thread: "dur-9", receipt: " (delivery d-1)", delivery: "started" },
-    message: "alias registry failed. Thread dur-9 exists and its first prompt was already delivered (delivery d-1): started.",
+    message:
+      "alias registry failed. Thread dur-9 exists and its first prompt was already delivered (delivery d-1): started.",
     next: 'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({ thread: "dur-9", alias, all_scope: true }). Call thread_list (tool.thread_list() in an eval cell) to see the threads and their aliases.',
   },
   {
     id: "control.create_alias_failed_after_prompt_unavailable",
     slots: { cause: "alias registry failed.", thread: "dur-9", receipt: " (delivery d-1)", delivery: "started" },
-    message: "alias registry failed. Thread dur-9 exists and its first prompt was already delivered (delivery d-1): started.",
+    message:
+      "alias registry failed. Thread dur-9 exists and its first prompt was already delivered (delivery d-1): started.",
     next: 'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({ thread: "dur-9", alias, all_scope: true }). Retry when the account service is reachable.',
   },
   {

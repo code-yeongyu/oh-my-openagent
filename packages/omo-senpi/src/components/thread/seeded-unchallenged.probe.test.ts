@@ -43,7 +43,8 @@ test.skipIf(process.platform === "win32")(
       kind: "error",
       error: expect.objectContaining({
         code: "internal_error",
-        message: "Thread operation failed: host_identity_unproven: the thread host did not authenticate, and a key record names its endpoint",
+        message:
+          "Thread operation failed: host_identity_unproven: the thread host did not authenticate, and a key record names its endpoint",
         next_action: "Run omo thread list and retry after checking the target.",
       }),
     })

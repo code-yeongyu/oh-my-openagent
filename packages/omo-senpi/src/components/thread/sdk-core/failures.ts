@@ -43,7 +43,8 @@ const SDK_WORDING: ThrownWording = {
  */
 const IDENTITY_TEXT: Readonly<Record<string, string>> = {
   host_identity_unproven: "no usable key record names this endpoint; set SENPI_RPC_KEY_ROOT to the host's agent dir",
-  auth_required: "the host requires authentication and no usable key record was found; set SENPI_RPC_KEY_ROOT to the host's agent dir",
+  auth_required:
+    "the host requires authentication and no usable key record was found; set SENPI_RPC_KEY_ROOT to the host's agent dir",
   auth_failed: "the host refused this device's key record",
   unsafe_key_record: "a key record for this endpoint is not safe to use (owner or mode); fix its owner and mode",
 }
@@ -73,7 +74,8 @@ export function thrown(error: unknown, onUnexpected?: UnexpectedPort, wording: T
   const schema = gatewaySchemaRefusal(error)
   if (schema !== undefined) return { kind: "error", error: schema }
   const identity = identityRefusalText(error)
-  if (identity !== undefined) return fail("internal_error", `Thread operation failed: ${identity}`, wording.unexpectedNext)
+  if (identity !== undefined)
+    return fail("internal_error", `Thread operation failed: ${identity}`, wording.unexpectedNext)
   // Only an Error the surface raised itself carries one of these prefixes; anything else is unexpected.
   const message = error instanceof Error ? error.message : undefined
   if (message === THREAD_CLIENT_UNAVAILABLE)
@@ -93,7 +95,11 @@ export function thrown(error: unknown, onUnexpected?: UnexpectedPort, wording: T
     return fail("unsupported", wording.unsupported(command), wording.unsupportedNext, { command })
   }
   // B8: the message and stack go to the logger port alone; the fixed text names the local file it wrote, if it did.
-  return fail("internal_error", withUnexpectedLog(UNEXPECTED_FAILURE_MESSAGE, reportUnexpected(onUnexpected, error)), wording.unexpectedNext)
+  return fail(
+    "internal_error",
+    withUnexpectedLog(UNEXPECTED_FAILURE_MESSAGE, reportUnexpected(onUnexpected, error)),
+    wording.unexpectedNext,
+  )
 }
 
 // omo#14130: every SDK operation runs inside one tool-call budget, as an agent's thread tool call does (tools.ts).
