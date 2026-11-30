@@ -2,6 +2,7 @@ import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
+import { withPinnedColdStart } from "../../../../../omo-native/bin/lib/pinned-session-host.js"
 import { resolveSenpiLaunch, withoutForeignPackageDirEnv } from "../../memory/worker/senpi-command"
 
 export type EngineLauncher = ReturnType<typeof resolveSenpiLaunch>
@@ -46,7 +47,7 @@ function hostCommandEnvironment(
   const result: Record<string, string | undefined> = { ...env, OMO_AGENT_DIR: agentDir }
   if (typeof idleExitMs === "number" && Number.isFinite(idleExitMs) && idleExitMs > 0)
     result.SENPI_RPC_HOST_IDLE_EXIT_MS = String(Math.trunc(idleExitMs))
-  return result
+  return withPinnedColdStart(result, agentDir)
 }
 
 /**

@@ -13,10 +13,10 @@ import type {
   ThreadSetReasoningResult,
   ThreadWaitOutcome,
 } from "../../../thread/contracts/results"
-import type { ResumeAnswer } from "../../../thread/control/resume"
+import type { ResumeAnswer } from "../../../thread/control/resume-types"
 import type { ReleaseSessionReply } from "../../../thread/gateway/adapter"
 import type { GatewayDeliverySuccess } from "../../../thread/gateway/types"
-import type { LocatedThread } from "../../../thread/sdk"
+import type { LocatedThread } from "../../../thread/sdk-core/located-types"
 import type { FollowEvent, FollowOutcome, JsonObject, ReadPage, SessionDetail, SessionRow } from "../../../remote/types"
 
 // What each threads.* call answers (first-party design 4.4): the thread contract's ok branch, kept as it is persisted

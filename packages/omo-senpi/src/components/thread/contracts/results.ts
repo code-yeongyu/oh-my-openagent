@@ -1,7 +1,7 @@
 import type { ListingCause } from "@oh-my-opencode/thread-address-core"
 import type { ThreadErrorCode, ThreadToolFailure } from "../errors"
 import type { ReceiptOutcome } from "../gateway/types"
-import type { ThreadWorktree } from "../worktree/thread-worktree"
+import type { ThreadWorktree } from "../worktree/worktree-types"
 import type { ThreadActivity, ThreadModel, ThreadState } from "./state"
 
 export { THREAD_ACTIVITIES, THREAD_STATES, type ThreadActivity, type ThreadModel, type ThreadState } from "./state"
@@ -507,7 +507,7 @@ export type ReceiptExpiry = { readonly receipt_expires_at?: string }
 
 export type ThreadToolResult = ReceiptExpiry &
   (
-    | import("../control/resume").ResumeAnswer
+    | import("../control/resume-types").ResumeAnswer
     | ThreadHandOverResult
     | ThreadSetMetadataResult
     | ThreadCreateResult
