@@ -36,6 +36,7 @@ export CI=1 RUNNER_TEMP="$scratch/r" HOME="$scratch/h" TMPDIR="$scratch/t"
 rm -rf "$out/logs"
 mkdir -p "$RUNNER_TEMP" "$HOME" "$TMPDIR" "$out/logs"
 : > "$out/steps"
+: > "$out/counts"
 failed=0
 repo="$(pwd -P)"
 group=0
@@ -52,9 +53,33 @@ run_step() {
   start=$SECONDS
   ("$@") > "$log" 2>&1
   rc=$?
+  if [ "$rc" -eq 0 ]; then truncated "$label" "$log" || rc=97; fi
   printf '%s rc=%d secs=%d%s\n' "$label" "$rc" "$((SECONDS - start))" "${soft:+ soft}" >> "$out/steps"
   if [ "$rc" -ne 0 ] && [ -z "$soft" ]; then failed=$((failed + 1)); fi
   return "$rc"
+}
+# A bun test run that stops loading files part-way can still exit 0 (an omo whole run stopped at ~4,800 of ~50,800
+# tests after a test file failed to load). A test step therefore fails when its log shows a file that failed to load,
+# or when the tests it ran, summed over its bun test runs, fall below the floor named for its label. Each floor is about
+# 90% of the count a full run of that step reached on an InstaBox box; <out-dir>/counts records every step's count.
+declare -A test_floor=(
+  ["omo-opencode tests"]=9400
+  ["root quarantine + remainder"]=25000
+  ["senpi compatibility tests"]=9000
+)
+truncated() {
+  local label="$1" log="$2" ran
+  ran="$(grep -aoE '^Ran [0-9]+ tests? across' "$log" | awk '{ n += $2 } END { print n + 0 }')"
+  printf '%s tests=%d\n' "$label" "$ran" >> "$out/counts"
+  if grep -aqE 'Cannot use (describe|test|it|expect)[^ ]* outside of the test runner' "$log"; then
+    echo "a test file failed to load, so the run stopped early" >> "$log"
+    return 1
+  fi
+  local floor="${test_floor[$label]:-0}"
+  if [ "$ran" -lt "$floor" ]; then
+    echo "ran $ran tests, below the floor of $floor for this step: the run was cut short" >> "$log"
+    return 1
+  fi
 }
 step() { run_step "" "$@"; }
 soft_step() { run_step soft "$@"; }
