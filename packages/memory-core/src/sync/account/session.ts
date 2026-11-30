@@ -79,6 +79,7 @@ export async function openAccountSession(options: AccountSessionOptions): Promis
     keyring: options.keyring,
     http,
     rejections,
+    ...(options.now === undefined ? {} : { now: options.now }),
   })
   if (!chain.isMember()) return { ok: false, reason: "not_member" }
   const revocationView =
