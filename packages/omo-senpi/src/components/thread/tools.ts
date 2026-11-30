@@ -228,7 +228,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
     }
     const failed = async (error: unknown): Promise<ToolOutput> => {
       const message = sessionErrorText(error)
-      if (admitted) await receipts.fail(scope, message)
+      if (admitted) await receipts.fail(scope, error)
       const schema = gatewaySchemaRefusal(error)
       if (schema !== undefined) return output({ kind: "error", error: schema })
       if (message.startsWith("host_unavailable:")) {

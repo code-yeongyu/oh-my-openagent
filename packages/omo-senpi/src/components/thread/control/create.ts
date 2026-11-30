@@ -1,6 +1,8 @@
 import { lstatSync, realpathSync } from "node:fs"
 import { rm } from "node:fs/promises"
 import { basename, dirname, isAbsolute } from "node:path"
+import { withGuidance } from "../refusal-texts"
+import { queuedPromptGuidance } from "./prompt-guidance"
 
 import { THREAD_METADATA_MAX_BYTES } from "../gateway/constants"
 import { findDiskSessions, toThreadAddressEntries } from "../address-book"
@@ -436,15 +438,10 @@ async function promptThatRan(
   const local = thread.device === undefined
   // #14648: a session this create opened here is live in the host that opened it, so a wake adds nothing while that host
   // has not registered it with the gateway: the prompt is waited for as any other not yet admitted, never stored as runnable.
-  if (
-    delivery.kind === "queued" &&
-    delivery.waiting_on?.kind === "wake" &&
-    !(local && unregistered !== undefined && (await unregistered.check()))
-  )
-    return {
-      ...prompt,
-      next_action: `The prompt is stored${local ? "" : ` on device ${thread.device}`} and runs when ${thread.thread_id} wakes: do not send it again. Check it with thread_read (tool.thread_read({ thread }) in an eval cell).`,
-    }
+  // The guidance is a template (control/refusal-texts.ts), so a receipt records its id and slots, never the sentence.
+  const queued = queuedPromptGuidance(delivery, thread.thread_id, thread.device)
+  if (queued !== undefined && !(local && unregistered !== undefined && (await unregistered.check())))
+    return withGuidance(prompt, "next_action", queued.id, queued.slots)
   if (!local && delivery.kind === "queued") return behindCap(prompt, thread)
   const admittedAs = (waited: PromptStart | undefined): ThreadCreatePrompt | undefined => {
     if (waited?.kind === "started") return { ...prompt, delivery: waited.delivery }
