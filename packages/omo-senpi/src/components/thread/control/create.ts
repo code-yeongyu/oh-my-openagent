@@ -836,7 +836,7 @@ const fileOpen = (file: Extract<LocalExisting, { readonly kind: "file" }>) => ({
   ...(file.retired === true ? { reopenRetired: true as const } : {}),
 })
 
-/** The worktree an uncertain create's first answer kept (its receipt note, `uncertainNote`), when it names a whole one. */
+/** The worktree an uncertain create's first answer kept (its receipt note), when it names a whole one. */
 function keptWorktree(note: string | null | undefined): ThreadWorktree | undefined {
   const kept = note === null || note === undefined ? undefined : noteCause(note).details?.["worktree"]
   if (typeof kept !== "object" || kept === null) return undefined

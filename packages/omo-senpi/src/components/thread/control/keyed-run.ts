@@ -27,8 +27,6 @@ export type KeyedRun = {
   readonly receipted: boolean
   /** A read owns its result once started, and is admitted before it runs. */
   readonly read: boolean
-  /** The caller named the key: its answers carry the receipt's expiry (`withReceiptExpiry`). */
-  readonly explicit?: boolean
   readonly signal?: AbortSignal
   /** The call's own budget in ms from the start of its work; absent, no budget of its own. */
   readonly budgetMs?: number
@@ -57,11 +55,7 @@ export async function runKeyed(run: KeyedRun, work: (step: KeyedWork) => Promise
   let pending: Promise<KeyedOutcome | undefined> | undefined
   // The lookup only reads; the admission itself reserves an uncertain create for this retry (#14623 H1).
   const begin = async (inspect: boolean): Promise<KeyedOutcome | undefined> => {
-    const admission = await receipts.admit(scope, value, {
-      inspect,
-      cancelled: () => isCancelled(signal),
-      ...(run.explicit === true ? { explicit: true } : {}),
-    })
+    const admission = await receipts.admit(scope, value, { inspect, cancelled: () => isCancelled(signal) })
     if (admission.kind === "answer")
       return admission.result === CANCELLED_BEFORE_START
         ? { kind: "not_started" }

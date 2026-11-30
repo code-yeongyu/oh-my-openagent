@@ -5,7 +5,7 @@ import { join } from "node:path"
 
 import type { ThreadToolResult } from "../contracts"
 import { createGatewayStore, type GatewayStore } from "../gateway/store"
-import { createReceipts, RECEIPT_HORIZON_MS, withReceiptExpiry } from "./receipts"
+import { createReceipts, RECEIPT_HORIZON_MS } from "./receipts"
 
 // #14951 review 6064335726 (HIGH): a control call's idempotency key acts at most once WITHIN its horizon, on the one
 // receipt protocol the tools and the thread SDK both run. Driven over a real gateway store on a virtual clock; the body
@@ -32,7 +32,7 @@ function world() {
   let effects = 0
   const call = async (receipts: ReturnType<typeof createReceipts>, key: string, args: unknown = { thread: "t-1" }) => {
     const scope = { principal: "cli:501", operation: "thread_close" as const, idempotency_key: key }
-    const admission = await receipts.admit(scope, args, { explicit: true })
+    const admission = await receipts.admit(scope, args)
     if (admission.kind === "answer") return admission.result
     effects += 1
     const result: ThreadToolResult = {
@@ -43,7 +43,8 @@ function world() {
       dropped_deliveries: [],
     }
     await receipts.settle(scope, result, admission.retrying)
-    return withReceiptExpiry(result, admission.expires_at)
+    // The horizon this admission holds the key for; the SDK's answer projection of it lands with the built control rows (B5).
+    return { ...result, receipt_expires_at: new Date(admission.expires_at).toISOString() }
   }
   return { clock, open, call, effects: () => effects }
 }

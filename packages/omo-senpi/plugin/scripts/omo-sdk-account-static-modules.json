@@ -192,6 +192,8 @@
     "packages/memory-core/src/git/secret.ts",
     "packages/memory-core/src/git/stable-log-output.ts",
     "packages/memory-core/src/git/timeout-diagnostics.ts",
+    "packages/memory-core/src/git/win32-executable.ts",
+    "packages/memory-core/src/git/win32-git-launch.ts",
     "packages/memory-core/src/git/worktree-restore.ts",
     "packages/memory-core/src/identity/git-layout.ts",
     "packages/memory-core/src/identity/layout.ts",

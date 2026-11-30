@@ -25,12 +25,13 @@ import { setThreadReasoning, unloadThread } from "../control/located-bodies"
 import { closeLocated, holderPort } from "../remote/lazy-ops"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
 import { runKeyed } from "../control/keyed-run"
-import { createReceipts, type Retrying, withReceiptExpiry } from "../control/receipts"
+import { createReceipts, type Retrying } from "../control/receipts"
 import { renameThread } from "../control/rename"
 import { resumeAddress, ResumeStopped } from "../control/resume"
 import { threadToolFailure } from "../errors"
 import { archiveThread } from "../tools/archive-ops"
 import { locate, sendToTarget } from "../sdk-send"
+import { BACKLOG_KEYS, transferBacklog, type BacklogRequest } from "../tools/backlog-ops"
 import { failure, hostView } from "../tools/internals"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { waitWithinCallBudget } from "../../call-budget/call-deadline"
@@ -118,19 +119,9 @@ export function createControls(context: ThreadCoreContext) {
       const value = parsed.value as I
       const key = value.idempotency_key?.trim()
       const idempotency_key = key !== undefined && key.length > 0 ? key : `call:${randomUUID()}`
-      // A key the caller named is the caller's contract for RECEIPT_HORIZON_MS: its answers carry when it expires.
-      const named = idempotency_key === key
       const scope = { principal, operation: name, idempotency_key }
       const outcome = await runKeyed(
-        {
-          receipts,
-          scope,
-          value,
-          receipted: true,
-          read: false,
-          explicit: named,
-          ...(stop === undefined ? {} : { signal: stop }),
-        },
+        { receipts, scope, value, receipted: true, read: false, ...(stop === undefined ? {} : { signal: stop }) },
         async (step) => {
           step.started()
           return await answered(() => body(value, scope.idempotency_key, step.retrying))
@@ -139,9 +130,7 @@ export function createControls(context: ThreadCoreContext) {
       if (outcome.kind === "not_started") return STOPPED
       if (outcome.kind === "stopped_after_dispatch") return sentThenStopped(stop)
       if (outcome.kind === "failed") throw outcome.error
-      return named && outcome.expires_at !== undefined
-        ? withReceiptExpiry(outcome.result, outcome.expires_at)
-        : outcome.result
+      return outcome.result
     })
   }
   async function located(address: string, allScope: boolean | undefined) {
@@ -262,6 +251,11 @@ export function createControls(context: ThreadCoreContext) {
           unknownKeys(request, HAND_OVER_KEYS) ??
           missingText(request, ["thread", "to"]) ??
           handOverThreadOp(controls, await view(), request, UNKNOWN_CALLER),
+      ),
+    // omo#15187: cancels or moves an unloaded session's pending deliveries in the gateway store, never loading it.
+    backlog: (request: BacklogRequest) =>
+      guarded(
+        async () => unknownKeys(request, BACKLOG_KEYS) ?? transferBacklog(controls, await view(), principal, request),
       ),
     setMetadata: (request: Scoped & { readonly thread: string; readonly value: unknown }): Promise<ThreadToolResult> =>
       context.guard(

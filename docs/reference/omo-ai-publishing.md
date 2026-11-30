@@ -20,8 +20,8 @@ The channel follows the version being released (`Calculate omo-ai metadata` in `
 
 | Root version | omo-ai version | dist-tag | Install line |
 | --- | --- | --- | --- |
-| `X.Y.Z-<suffix>` (prerelease) | `X.Y.Z-0.<suffix>` | `beta` | `bun add -g omo-ai@beta` |
-| `X.Y.Z` (stable) | `X.Y.Z` | `latest` | `bun add -g omo-ai` |
+| `X.Y.Z-<suffix>` (prerelease) | `X.Y.Z-0.<suffix>` | `beta` | `bun add -g --trust omo-ai@beta` |
+| `X.Y.Z` (stable) | `X.Y.Z` | `latest` | `bun add -g --trust omo-ai` |
 
 Every product surface derives the same spelling from the running package's own version: the update banner (`update.distTag`), `omo update`, `omo doctor`, the launcher's reinstall hints, the OpenCode installer and its in-session nudge, and the release-notes install footer. A stable build never tells a user to add `@beta`, and a prerelease build never points at `latest`.
 
@@ -115,7 +115,7 @@ must point at that release or newer.
 Machines that still carry a pre-rename root package (oh-my-openagent or oh-my-opencode at 4.19.4 or earlier) have a global `omo` bin shim from that package. `latest` is still 4.19.4, so this is the state of every machine that never moved to the 5.x beta. Two ways it breaks:
 
 - `npm i -g omo-ai@beta` fails with `EEXIST: file already exists <prefix>/bin/omo`; npm refuses to overwrite a bin link owned by another package.
-- `bun add -g omo-ai@beta` succeeds into the bun prefix, but both bins now exist. With the npm prefix earlier on PATH, `omo --version` keeps printing `4.19.4` and the user is silently running the old CLI.
+- `bun add -g --trust omo-ai@beta` succeeds into the bun prefix, but both bins now exist. With the npm prefix earlier on PATH, `omo --version` keeps printing `4.19.4` and the user is silently running the old CLI.
 
 `bunx oh-my-openagent@beta install --platform=native` is the supported path and does the ordering itself (the `@beta` tag is required: `latest` 4.19.4 rejects `--platform=native`):
 

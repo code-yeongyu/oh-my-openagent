@@ -1,7 +1,7 @@
 // Shared fixture for the `omo doctor` goldens: a packaged install copied into a temp root, so the
 // launcher's package root, its pinned engine and its home are all ours, plus capture and path
 // normalization that make one golden read the same on every platform.
-import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -29,7 +29,9 @@ export function createInstall(
   roots: string[],
   options: { readonly engineVersion?: string; readonly missing?: readonly string[] } = {},
 ): Install {
-  const root = mkdtempSync(join(tmpdir(), "omo-doctor-golden-"))
+  // The canonical path: doctor prints some paths resolved (the engine CLI), so a temp root reached through a short
+  // name (Windows' RUNNER~1) or a symlink (macOS /var) would leave them outside `<ROOT>` (#15784).
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "omo-doctor-golden-")))
   roots.push(root)
   const packageRoot = join(root, "app")
   cpSync(join(SOURCE_ROOT, "bin"), join(packageRoot, "bin"), { recursive: true })
