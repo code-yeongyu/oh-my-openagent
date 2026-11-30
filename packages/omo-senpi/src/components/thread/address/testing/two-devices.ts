@@ -210,7 +210,10 @@ export function createTwoDevices(options: TwoDeviceOptions = {}) {
     rows,
     devices,
     aliases,
-    live: [...rows.map((entry) => entry.session_id), ...rows.flatMap((entry) => entry.durable_id ?? [])],
+    // B's engine has loaded the threads B lists as running; an ended thread is a file it holds, not a session it runs.
+    live: rows
+      .filter((entry) => entry.state !== "ended")
+      .flatMap((entry) => [entry.session_id, ...(entry.durable_id === undefined ? [] : [entry.durable_id])]),
     ...(options.incomplete === true ? { incomplete: [B.id] } : {}),
     ...(options.plan === undefined ? {} : { plan: options.plan }),
     ...(options.probe === true ? { wakeFeature: true, ended: { [B.id]: { [T.bProbe]: KEY.bProbe } } } : {}),
