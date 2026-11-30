@@ -553,6 +553,10 @@ describe("refreshMemoryStatus segments", () => {
       "paused at a refused entry while holding files",
       { kind: "paused", seq: 1, code: "signature", held: { since: 0, attempts: 1, failure: heldFailure } } as const,
     ],
+    [
+      "keeping back a file its name cannot sync (#15912)",
+      { kind: "kept_back", files: [{ path: "CON.md", rule: "reserved-device-name" }], since: 0, at: 1 } as const,
+    ],
   ])(
     "#given memory sync %s #when refresh runs #then the footer says sync held, never sync blocked (#12284)",
     async (_name, status) => {
