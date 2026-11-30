@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, relative } from "node:path"
 import { spawnSync } from "node:child_process"
@@ -12,7 +22,15 @@ const roots: string[] = []
 const BEGIN = "# >>> omo installer >>>"
 const END = "# <<< omo installer <<<"
 
-type Fixture = { root: string; home: string; launcher: string; bunOmo: string; bunPackage: string; build: string; env: Record<string, string> }
+type Fixture = {
+  root: string
+  home: string
+  launcher: string
+  bunOmo: string
+  bunPackage: string
+  build: string
+  env: Record<string, string>
+}
 
 function file(path: string, content: string, executable = false): void {
   mkdirSync(dirname(path), { recursive: true })
@@ -31,7 +49,11 @@ function fixture(): Fixture {
   mkdirSync(dirname(bunOmo), { recursive: true })
   symlinkSync(relative(dirname(bunOmo), join(bunPackage, "bin", "omo")), bunOmo)
   const tools = join(root, "tools")
-  file(join(tools, "bun"), '#!/bin/sh\nrm -rf "$BUN_INSTALL/install/global/node_modules/omo-ai"\nrm -f "$BUN_INSTALL/bin/omo"\n', true)
+  file(
+    join(tools, "bun"),
+    '#!/bin/sh\nrm -rf "$BUN_INSTALL/install/global/node_modules/omo-ai"\nrm -f "$BUN_INSTALL/bin/omo"\n',
+    true,
+  )
   const build = join(root, "build", "omo")
   file(build, "#!/bin/sh\necho 'omo 5.1.90'\n", true)
   // An earlier install wrote its block; the bun setup appended afterwards prepends ~/.bun/bin after it.
@@ -62,7 +84,11 @@ function install(f: Fixture, args = "", extraEnv: Record<string, string> = {}) {
     `download() { if [ "$2" = SHA256SUMS ]; then printf '%s  omo-test\\n' "$(sha256_of ${build})" >"$3"; else cp ${build} "$3"; fi; }`,
     `main ${args}`,
   ].join("\n")
-  return spawnSync(bash, ["-c", body], { encoding: "utf8", env: { ...f.env, ...extraEnv }, stdio: ["ignore", "pipe", "pipe"] })
+  return spawnSync(bash, ["-c", body], {
+    encoding: "utf8",
+    env: { ...f.env, ...extraEnv },
+    stdio: ["ignore", "pipe", "pipe"],
+  })
 }
 
 function newTerminalOmo(f: Fixture): string {
@@ -128,10 +154,14 @@ describe("install.sh puts its PATH block last so a new terminal runs the install
     const conf = join(f.home, ".config", "fish", "conf.d", "omo.fish")
     file(conf, `${BEGIN}\nfish_add_path -g "${dirname(f.launcher)}"\n${END}\n`)
     const run = () =>
-      spawnSync(bash, ["-c", `source ${JSON.stringify(installer)}\nensure_path ${JSON.stringify(dirname(f.launcher))}`], {
-        encoding: "utf8",
-        env: { ...f.env, SHELL: "/nonexistent/fish" },
-      })
+      spawnSync(
+        bash,
+        ["-c", `source ${JSON.stringify(installer)}\nensure_path ${JSON.stringify(dirname(f.launcher))}`],
+        {
+          encoding: "utf8",
+          env: { ...f.env, SHELL: "/nonexistent/fish" },
+        },
+      )
 
     expect(run().stdout.trim()).toBe(conf)
     expect(run().status).toBe(0)
