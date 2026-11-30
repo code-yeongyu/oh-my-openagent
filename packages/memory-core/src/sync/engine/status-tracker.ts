@@ -3,7 +3,7 @@
 // key the engine compares to announce transitions only.
 
 import { describeSyncFailure, isFailureShown, type SyncFailure } from "./failure"
-import type { SyncStage } from "./failure-cause"
+import { type SyncStage, warningKey } from "./failure-cause"
 import type { Frozen } from "./push-cycle"
 
 interface Failing {
@@ -20,6 +20,8 @@ export class StatusTracker {
   private failing: Failing | null = null
   /** The failure a UI shows: set once a failure crosses its visibility threshold, cleared only by a successful cycle. */
   private shown: Failing | null = null
+  /** The warning key of the cycle that last warned: its cause chain changing is a change too (#13689, #13694). */
+  private warned: string | null = null
   frozen: Frozen | null = null
 
   constructor(private readonly now: () => number) {}
@@ -49,9 +51,10 @@ export class StatusTracker {
   succeeded(): void {
     this.failing = null
     this.shown = null
+    this.warned = null
   }
 
-  /** Records a failed cycle; true when the shown failure appeared or changed (#13635), the only time it is worth a warning. */
+  /** Records a failed cycle; true when the shown failure or its cause appeared or changed (#13635), the only time it is worth a warning. */
   failed(error: unknown, stage: SyncStage): boolean {
     const failure = describeSyncFailure(error, stage)
     const previous = this.failing
@@ -66,6 +69,9 @@ export class StatusTracker {
     const shown = this.shown
     const same = shown !== null && shown.failure.kind === failure.kind && shown.failure.action === failure.action
     this.shown = same ? { failure, since: shown.since, attempts: shown.attempts + 1 } : failing
-    return !same
+    const key = warningKey(error, stage)
+    const warn = !same || key !== this.warned
+    this.warned = key
+    return warn
   }
 }
