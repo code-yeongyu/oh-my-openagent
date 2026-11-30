@@ -78,6 +78,11 @@ export type SyncUnavailableCode =
   | "release_failed"
   | "handler_failed"
   | "retired"
+  /** The desktop memory-sync selection is unavailable for this reason (#14472). */
+  | "private_channel_unavailable"
+  | "port_absent"
+  | "selection_failed"
+  | "host_bootstrap_absent"
 
 export type SyncRpcProblem =
   | { readonly kind: "refused"; readonly reason: string; readonly code?: SyncServiceCode }
