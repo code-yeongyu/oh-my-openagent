@@ -18,6 +18,7 @@ import {
   type ThreadCreateInput,
   type ThreadHandoffInput,
   type ThreadInterruptInput,
+  type ThreadRetractInput,
   type ThreadListInput,
   type ThreadReadInput,
   type ThreadRenameInput,
@@ -47,19 +48,19 @@ import { listThreads, readThread, withBacklog } from "./tools/read-ops"
 import { withQueuedTurns } from "./tools/queued-turns"
 import { withParentage, withReadParentage } from "./tools/parentage"
 import { archiveThread } from "./tools/archive-ops"
-import { omoDevices } from "./tools/devices"
 import { omoHarnesses } from "./tools/harnesses"
 import { rowState, threadModel } from "./tools/thread-state"
 import { threadToolPermission } from "./tools/local-permission"
 import { withThreadRenderers } from "./tools/render"
 import { threadSendPermission } from "./tools/reply-permission"
-import { closeLocated, holderPort, listAcross, readReceipt } from "./remote/lazy-ops"
+import { closeLocated, holderPort, listAcross, omoDevices, readReceipt } from "./remote/lazy-ops"
 import { type RemoteThreadSurface, rowCreatedAt, rowFolder } from "./remote/ports"
 import { locateControl } from "./control/locate"
 import { notLiveAnswer } from "./control/not-live"
 import { createThread } from "./control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "./control/prompt-start"
 import { interruptThread, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
+import { retractThread } from "./control/retract"
 import { renameThread } from "./control/rename"
 import { isHostTimeout } from "./tools/session-error"
 import { thrown, type ThrownWording } from "./sdk-core/failures"
@@ -535,6 +536,26 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         signal,
       ),
   }
+  const retract: AnyTool = {
+    ...metadata("thread_retract"),
+    parameters: threadToolParamSchemas.thread_retract,
+    execute: (id: string, args: ThreadRetractInput, signal, _onUpdate, ectx) =>
+      execute(
+        "thread_retract",
+        id,
+        args,
+        ectx,
+        async (current, value, _operationId, callerId) =>
+          retractThread(
+            options,
+            current,
+            value,
+            callerId,
+            callerId === UNKNOWN_CALLER ? undefined : `session:${callerId}`,
+          ),
+        signal,
+      ),
+  }
   const close: AnyTool = {
     ...metadata("thread_close"),
     parameters: threadToolParamSchemas.thread_close,
@@ -669,6 +690,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       read,
       send,
       interrupt,
+      retract,
       close,
       handoff,
       rename,

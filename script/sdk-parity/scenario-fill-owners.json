@@ -24,6 +24,7 @@
     "sync.approve": "A2b",
     "sync.confirmApproval": "A2b",
     "threads.harnesses": "FAP harnesses",
-    "threads.devices": "FAP devices"
+    "threads.devices": "FAP devices",
+    "threads.retract": "T1b"
   }
 }
