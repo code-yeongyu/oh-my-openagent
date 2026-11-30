@@ -1,5 +1,5 @@
 import * as path from "node:path"
-import * as os from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { getOpenCodeCacheDir } from "../../shared/data-path"
 import { getOpenCodeConfigDir } from "../../shared/opencode-config-dir"
 import {
@@ -21,13 +21,13 @@ export const ACCEPTED_PACKAGE_NAMES = SHARED_ACCEPTED_PACKAGE_NAMES
 export const NPM_REGISTRY_URL = `https://registry.npmjs.org/-/package/${PACKAGE_NAME}/dist-tags`
 export const NPM_FETCH_TIMEOUT = 5000
 
-export const CACHE_ROOT_DIR = getOpenCodeCacheDir()
+const CACHE_ROOT_DIR = getOpenCodeCacheDir()
 export const CACHE_DIR = path.join(CACHE_ROOT_DIR, "packages")
-export const VERSION_FILE = path.join(CACHE_ROOT_DIR, "version")
+const VERSION_FILE = path.join(CACHE_ROOT_DIR, "version")
 
 export function getWindowsAppdataDir(): string | null {
   if (process.platform !== "win32") return null
-  return process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming")
+  return process.env.APPDATA ?? path.join(userHomeDir(), "AppData", "Roaming")
 }
 
 export function getUserConfigDir(): string {
@@ -42,17 +42,12 @@ export function getUserOpencodeConfigJsonc(): string {
   return path.join(getUserConfigDir(), "opencode.jsonc")
 }
 
-export const INSTALLED_PACKAGE_JSON = path.join(
-  CACHE_DIR,
-  "node_modules",
-  PACKAGE_NAME,
-  "package.json"
-)
+export const INSTALLED_PACKAGE_JSON = path.join(CACHE_DIR, "node_modules", PACKAGE_NAME, "package.json")
 
 /**
  * Candidate paths where the installed package.json may live, in priority order.
  * Readers should try each path in order and stop on the first success.
  */
-export const INSTALLED_PACKAGE_JSON_CANDIDATES = ACCEPTED_PACKAGE_NAMES.map(
-  name => path.join(CACHE_DIR, "node_modules", name, "package.json")
+export const INSTALLED_PACKAGE_JSON_CANDIDATES = ACCEPTED_PACKAGE_NAMES.map((name) =>
+  path.join(CACHE_DIR, "node_modules", name, "package.json"),
 )

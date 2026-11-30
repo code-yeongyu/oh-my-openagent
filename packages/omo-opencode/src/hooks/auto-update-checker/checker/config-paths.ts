@@ -1,11 +1,6 @@
-import * as os from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import * as path from "node:path"
-import {
-  getUserConfigDir,
-  getUserOpencodeConfig,
-  getUserOpencodeConfigJsonc,
-  getWindowsAppdataDir,
-} from "../constants"
+import { getUserConfigDir, getUserOpencodeConfig, getUserOpencodeConfigJsonc, getWindowsAppdataDir } from "../constants"
 
 export function getConfigPaths(directory: string): string[] {
   const userConfigDir = getUserConfigDir()
@@ -17,7 +12,7 @@ export function getConfigPaths(directory: string): string[] {
   ]
 
   if (process.platform === "win32") {
-    const crossPlatformDir = path.join(os.homedir(), ".config")
+    const crossPlatformDir = path.join(userHomeDir(), ".config")
     const appdataDir = getWindowsAppdataDir()
 
     if (appdataDir) {

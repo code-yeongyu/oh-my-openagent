@@ -8,6 +8,7 @@ import type { Static, TSchema } from "typebox"
 import type { PersistedTaskEvent } from "../../store"
 import { toolResult } from "../../tools/control/tool-result"
 import { buildTeamMessage } from "../messaging/message"
+import { MEMBER_TASK_SEND_TOOL_NAME } from "../member-tool-names"
 import { TEAM_LEAD_SENTINEL } from "../normalize"
 
 // Static JSON Schema keeps a second schema-builder runtime off every cold RPC member boot.
@@ -58,15 +59,18 @@ export async function runMemberTaskSend(
   const recipients = new Set([...deps.members, TEAM_LEAD_SENTINEL])
   if (!recipients.has(input.to)) throw new UnknownMemberRecipientError(input.to, deps.members)
 
-  const message = buildTeamMessage({
-    from: deps.memberName,
-    to: input.to,
-    body: input.message,
-    ...(input.summary !== undefined ? { summary: input.summary } : {}),
-  }, {
-    now: deps.now ?? Date.now,
-    newMessageId: deps.newMessageId ?? randomUUID,
-  })
+  const message = buildTeamMessage(
+    {
+      from: deps.memberName,
+      to: input.to,
+      body: input.message,
+      ...(input.summary !== undefined ? { summary: input.summary } : {}),
+    },
+    {
+      now: deps.now ?? Date.now,
+      newMessageId: deps.newMessageId ?? randomUUID,
+    },
+  )
 
   await sendMessage(message, deps.teamRunId, deps.config, {
     isLead: false,
@@ -91,7 +95,7 @@ export function createMemberTaskSendTool(
   // (pinned by the senpi API tripwire), so wrapping here would only statically bind this module
   // to the engine barrel.
   return {
-    name: "task_send",
+    name: MEMBER_TASK_SEND_TOOL_NAME,
     label: "Task Send",
     description: "Send a durable message to another team member or the team lead.",
     parameters: MemberTaskSendParams,

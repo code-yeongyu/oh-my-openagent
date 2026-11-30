@@ -16,14 +16,19 @@ export function classifyResumeFailure(error: unknown): RespawnResult {
 export function hostRefusal(error: unknown): RespawnResult | undefined {
   if (!RunnerError.is(error) || error.failure.kind !== "host_unavailable") return undefined
   const { reason, message } = error.failure
-  if (reason !== "store_index_unavailable" && reason !== "host_incompatible") return undefined
+  if (reason !== "store_index_unavailable" && reason !== "host_incompatible" && reason !== "host_persona_unsupported")
+    return undefined
   return failure("retryable", reason, message)
 }
 
 export function isTeamRuntimeUnavailable(error: unknown): boolean {
   if (!(error instanceof Error) || error.name !== "TeamMemberRespawnLaunchError" || !("code" in error)) return false
-  return error.code === "runtime_unavailable" || error.code === "runtime_inactive" ||
-    error.code === "member_missing" || error.code === "task_mapping_mismatch"
+  return (
+    error.code === "runtime_unavailable" ||
+    error.code === "runtime_inactive" ||
+    error.code === "member_missing" ||
+    error.code === "task_mapping_mismatch"
+  )
 }
 
 export function failure(
