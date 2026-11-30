@@ -8,7 +8,7 @@ import { createInMemoryDeviceKeyring } from "../../memory-core/src/sync/keyring-
 import { DECISION_FILE, UNDECIDED_FILE } from "../../memory-core/src/sync/engine/ownership-decision.ts"
 import { Command } from "commander"
 
-import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
+import { temporaryHome } from "../../account-core/src/test-support"
 import {
   listedEmulatorWorld,
   node,

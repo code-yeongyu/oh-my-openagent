@@ -15,14 +15,25 @@ const SECRETS = ["dc.secret-device-code", "access-token-fixture", "refresh-token
 const WORK_DIR = "/tmp/omo-enroll.AbCd1234"
 
 type Kind =
-  "preflight" | "install" | "sign_in_check" | "account_show" | "work_dir" | "options" | "sign_in" | "poll" | "clean_up"
+  | "preflight"
+  | "install"
+  | "sign_in_check"
+  | "account_show"
+  | "work_dir"
+  | "options"
+  | "sign_in"
+  | "poll"
+  | "clean_up"
+  | "service_status"
 type Script = { readonly lines: readonly string[]; readonly exit?: number; readonly fail?: TargetError }
 /** The sign-in's event lines as successive polls see them; the last poll also sees the process ended. */
 type SignInScript = readonly (readonly string[])[]
 type Scripts = Partial<
-  Record<Exclude<Kind, "sign_in" | "poll" | "work_dir" | "options" | "clean_up">, Script | Script[]>
+  Record<Exclude<Kind, "sign_in" | "poll" | "work_dir" | "options" | "clean_up" | "service_status">, Script | Script[]>
 > & {
   readonly sign_in?: SignInScript
+  /** What every read_back probe of the target's device service answers; absent, an empty answer (an older omo). */
+  readonly service_status?: Script
 }
 
 const ok = (lines: readonly string[]): Script => ({ lines, exit: 0 })
@@ -36,6 +47,7 @@ const signedIn = (deviceService = "on"): SignInScript => [
 ]
 
 const kindOf = (command: string): Kind => {
+  if (command.includes("remote status --json")) return "service_status"
   if (command.startsWith("uname -s")) return "preflight"
   if (command === INSTALL_LINE) return "install"
   if (command.includes("account sign-in --check")) return "sign_in_check"
@@ -54,7 +66,7 @@ function world(scripts: Scripts, overrides: Partial<EnrollPorts> & { readonly on
   const sleeps: number[] = []
   const queue = new Map<string, Script[]>(
     Object.entries(scripts)
-      .filter(([kind]) => kind !== "sign_in")
+      .filter(([kind]) => kind !== "sign_in" && kind !== "service_status")
       .map(([kind, script]) => [kind, Array.isArray(script) ? [...script] : [script as Script]]),
   )
   const polls = [...(scripts.sign_in ?? [])]
@@ -66,6 +78,10 @@ function world(scripts: Scripts, overrides: Partial<EnrollPorts> & { readonly on
       calls.push({ kind, command, ...(options?.stdin === undefined ? {} : { stdin: options.stdin }) })
       if (kind === "work_dir") return { exitCode: 0, stdout: `${WORK_DIR}\n`, timedOut: false }
       if (kind === "options" || kind === "clean_up") return { exitCode: 0, stdout: "", timedOut: false }
+      if (kind === "service_status") {
+        const probe = scripts.service_status ?? ok([])
+        return { exitCode: probe.exit ?? 0, stdout: probe.lines.join("\n"), timedOut: false }
+      }
       if (kind === "poll") {
         const next = polls.shift()
         if (next !== undefined) seenEvents.push(...next)
@@ -86,6 +102,9 @@ function world(scripts: Scripts, overrides: Partial<EnrollPorts> & { readonly on
     origin: ORIGIN,
     liveDeviceIds: async () => (now >= (overrides.onlineAfterMs ?? 0) ? ["dev-a", "dev-new"] : ["dev-a"]),
     isDeviceRevoked: async () => false,
+    mintInvite: async () => {
+      throw new Error("a device-code enrollment mints no invite")
+    },
     machines: async () => [
       { id: "dev-new", state: now >= (overrides.onlineAfterMs ?? 0) ? ("online" as const) : ("offline" as const) },
     ],
@@ -359,6 +378,79 @@ describe("enrollDevice", () => {
     const outcome = await enrollDevice(request(w), w.ports)
     expect(outcome).toMatchObject({ kind: "refused", step: "read_back", code: "device_service_unavailable" })
     expect(w.sleepsOf(5000)).toEqual([])
+  })
+
+  test.each([
+    ["plan_required", "relay_requires_paid_plan"],
+    ["signed_out", "signed_out"],
+    ["keychain_locked", "credential_store_locked"],
+    ["update_required", "device_service_unavailable"],
+  ])(
+    "#given the caller's own device service reports %s #when read back #then %s at once, with no wait",
+    async (state, code) => {
+      const w = world(
+        { preflight: preflightLinux, sign_in_check: ready, account_show: signedOut, sign_in: signedIn() },
+        { machines: async () => ({ stopped: state }) },
+      )
+      const outcome = await enrollDevice(request(w), w.ports)
+      expect(outcome).toMatchObject({ kind: "refused", step: "read_back", code, details: { state } })
+      expect(w.sleepsOf(5000)).toEqual([])
+    },
+  )
+
+  describe("read_back probing the target's device service", () => {
+    const notInstalled = json({ kind: "error", code: "host_unavailable", details: { reason: "service_not_installed" } })
+    const enrolledThen = (service_status: Script, onlineAfterMs: number) =>
+      world(
+        {
+          preflight: preflightLinux,
+          sign_in_check: ready,
+          account_show: signedOut,
+          sign_in: signedIn(),
+          service_status,
+        },
+        { onlineAfterMs },
+      )
+    const probes = (w: ReturnType<typeof world>) => w.calls.filter((call) => call.kind === "service_status").length
+
+    test("#given a target whose install failed (not installed, no background enable) #when read back #then target_device_service_install_failed at the first probe, not after 300 s", async () => {
+      const w = enrolledThen(ok([notInstalled, "omo-enroll:enable-idle"]), Number.POSITIVE_INFINITY)
+      const outcome = await enrollDevice(request(w), w.ports)
+      expect(outcome).toMatchObject({
+        kind: "refused",
+        step: "read_back",
+        code: "target_device_service_install_failed",
+        details: { deviceId: "dev-new", state: "not_installed" },
+      })
+      expect(w.sleepsOf(5000).length).toBe(3)
+      expect(probes(w)).toBe(1)
+    })
+
+    test("#given a target whose service is held closed #when read back #then refused at the first probe with state fail_closed", async () => {
+      const w = enrolledThen(ok([json({ state: "fail_closed" }), "omo-enroll:enable-idle"]), Number.POSITIVE_INFINITY)
+      expect(await enrollDevice(request(w), w.ports)).toMatchObject({
+        code: "target_device_service_install_failed",
+        details: { state: "fail_closed" },
+      })
+    })
+
+    test("#given a target still installing (not installed while a background enable runs) #when read back #then it keeps waiting and enrolls once online", async () => {
+      const w = enrolledThen(ok([notInstalled, "omo-enroll:enabling"]), 40_000)
+      expect(await enrollDevice(request(w), w.ports)).toMatchObject({ kind: "enrolled" })
+      expect(probes(w)).toBe(2)
+    })
+
+    test.each([
+      ["an older omo without remote status --json", ok(["usage: omo remote ..."])],
+      ["a host without pgrep", ok([notInstalled, "omo-enroll:enable-unknown"])],
+    ])(
+      "#given %s #when read back #then it waits as before and answers not_online_before_deadline",
+      async (_case, probe) => {
+        const w = enrolledThen(probe, Number.POSITIVE_INFINITY)
+        expect(await enrollDevice(request(w), w.ports)).toMatchObject({ code: "not_online_before_deadline" })
+        expect(w.sleepsOf(5000).length).toBe(READ_BACK_DEADLINE_MS / 5000)
+      },
+    )
   })
 
   test("#given the target refuses with a code named like an object member #when signed in #then internal_error", async () => {
