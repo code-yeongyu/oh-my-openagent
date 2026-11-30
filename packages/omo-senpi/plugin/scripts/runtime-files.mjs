@@ -182,9 +182,13 @@ export const SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/sign-in.js",
     specifier: "#omo-sdk-sign-in-runtime",
     lazy: true,
-    ceiling: 1,
+    // 450,102 at its introduction (ruling C, stacked on A1c edd31e0097), measured with bun 1.4.4 and node 24.22.0: the
+    // launcher's in-process sign-in (omo-native account-cli.ts signInInLauncher) with the account core's sign-in, device
+    // flow and loopback, the device-service handoff and the remote setup after sign-in, moved out of omo-ai/sdk; the car
+    // that introduces a file sets its pin.
+    ceiling: 450_102,
     staticSet: "omo-sdk-sign-in-static-modules.json",
-    packages: [],
+    packages: ["typebox", "zod"],
   },
 ]
 
