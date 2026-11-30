@@ -76,9 +76,7 @@ export const SDK_RUNTIME_FILES = [
     // namespace shell (config.edit and config.revert call-table entries, input checks, refusal codes, the config-write
     // matrix line and call answers); edit and revert run in the config runtime row, so their code adds nothing here.
     // 621,889 at omo train 2026-11-30 train 20, measured: 609,323 + A1 stack +8,443 (A1b +6,112, A1c +1,360, (C) +177, A1d +794) + #15805 -16 + #15702 +3,391 + #15709 +748 (LEAD-approved)
-    // 622,093 with #15879 (thread_create json_schema), measured with bun 1.4.4 against base 5609fd67f6: +204 B, the json_schema field
-    // in the thread_create input contract the root inlines (pending ruling)
-    ceiling: 622_093,
+    ceiling: 621_889,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -119,10 +117,7 @@ export const SDK_RUNTIME_FILES = [
     // 332,121 at train 18b: dev's 327,291 (with #15715) + #15691 +4,830 (LEAD-ruled); measured, exact
     // 333,504 at omo train 2026-11-30 train 19, measured = ruled exactly: 332,121 + #15735 +1,173 + #14490 +1,308 + #15786 -89 + #15519 -1,009 (each LEAD-ruled)
     // 333,579 at train 20: 333,504 + #15805 +72 + 3 B (LEAD-approved)
-    // 335,255 with #15879 (thread_create json_schema), measured with bun 1.4.4 against base 5609fd67f6: +1,676 B, behind the lazy boundary:
-    // thread/tools/structured-turn.ts (new, the newest turn's structured result for threads.read), thread/structured-output-entries.ts
-    // (new, the entry names) and the json_schema contract field (pending ruling)
-    ceiling: 335_255,
+    ceiling: 333_579,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
@@ -221,9 +216,7 @@ export const SDK_RUNTIME_FILES = [
     // flow and loopback, the device-service handoff and the remote setup after sign-in, moved out of omo-ai/sdk; the car
     // that introduces a file sets its pin.
     // 454,060 at train 20: 450,115 (450,102 + 13 B train-19 thread inputs) + #15805 -26 + #15702 +3,223 + #15709 +748 (LEAD-approved; the credential lock and owed revokes live in this runtime)
-    // 454,195 with #15879 (thread_create json_schema), measured with bun 1.4.4 against base 5609fd67f6: base 453,991 -> 454,195, +204 B, the
-    // json_schema field in the thread_create input contract (pending ruling)
-    ceiling: 454_195,
+    ceiling: 454_060,
     staticSet: "omo-sdk-sign-in-static-modules.json",
     packages: ["typebox", "zod"],
   },
