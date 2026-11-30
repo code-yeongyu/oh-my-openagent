@@ -29,7 +29,12 @@
   // still fails.
   // The parity gate's scenario drivers: script/sdk-parity/conformance-run.ts loadScenarioRuns imports every module of runs/
   // by path, so none is dead; a module some test also imports by name is reported as used anyway.
+  // The SDK root's generated runtime files are minified bundles: knip resolves a short local name the minifier reuses for a
+  // node:child_process import (A1b's enroll.js: execFile as `s`, also the enroll step reporter `s("reach")`) and reports
+  // each string passed to it as an unlisted binary. Only that issue type is ignored there; their exports and every other
+  // file's binaries stay checked.
   "ignoreIssues": {
+    "packages/omo-senpi/plugin/runtime/omo-sdk/*.js": ["binaries"],
     "script/sdk-parity/runs/*.ts": ["files"],
     "script/qa/computer/conformance/fixtures/electron/main.cjs": ["unlisted"],
     "script/qa/computer/conformance/fixtures/electron/preload.cjs": ["unlisted"],

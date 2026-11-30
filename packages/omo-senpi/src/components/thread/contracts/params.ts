@@ -1,4 +1,4 @@
-import { type Static, Type } from "typebox"
+import { Type } from "typebox"
 
 import {
   AllScope,
@@ -251,17 +251,21 @@ const ThreadArchiveParams = Type.Object({
   idempotency_key: IdempotencyKey,
 })
 
-export type ThreadCreateInput = Static<typeof ThreadCreateParams>
-export type ThreadListInput = Static<typeof ThreadListParams>
-export type ThreadReadInput = Static<typeof ThreadReadParams>
-export type ThreadSendInput = Static<typeof ThreadSendParams>
-export type ThreadInterruptInput = Static<typeof ThreadInterruptParams>
-export type ThreadCloseInput = Static<typeof ThreadCloseParams>
-export type ThreadHandoffInput = Static<typeof ThreadHandoffParams>
-export type ThreadRenameInput = Static<typeof ThreadRenameParams>
-export type ThreadSetModelInput = Static<typeof ThreadSetModelParams>
-export type ThreadSetReasoningInput = Static<typeof ThreadSetReasoningParams>
-export type ThreadArchiveInput = Static<typeof ThreadArchiveParams>
+// Each schema's static type, written out in ./param-types (pinned there to these schemas).
+export type {
+  ThreadArchiveInput,
+  ThreadCloseInput,
+  ThreadCreateInput,
+  ThreadHandoffInput,
+  ThreadInterruptInput,
+  ThreadListInput,
+  ThreadReadInput,
+  ThreadRenameInput,
+  ThreadSendInput,
+  ThreadSetModelInput,
+  ThreadSetReasoningInput,
+  ThreadToolName,
+} from "./param-types"
 
 export const threadToolParamSchemas = {
   thread_create: ThreadCreateParams,
@@ -276,5 +280,3 @@ export const threadToolParamSchemas = {
   thread_set_reasoning: ThreadSetReasoningParams,
   thread_archive: ThreadArchiveParams,
 } as const
-
-export type ThreadToolName = keyof typeof threadToolParamSchemas
