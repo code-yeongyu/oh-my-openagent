@@ -72,7 +72,7 @@ export function createReads(context: ThreadCoreContext) {
             },
             UNKNOWN_CALLER,
           )
-          return withReadParentage(surface.store, withStructuredTurn(readSurface, current, read))
+          return withReadParentage(surface.store, withStructuredTurn(readSurface, current, read, request.cursor))
         })()),
     )
   const locate = (

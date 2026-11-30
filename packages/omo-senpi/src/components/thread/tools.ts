@@ -468,7 +468,12 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         async (current, value, _operationId, callerId) =>
           withReadParentage(
             options.store,
-            withStructuredTurn(options, current, await readThread(options, current, value, callerId, signal)),
+            withStructuredTurn(
+              options,
+              current,
+              await readThread(options, current, value, callerId, signal),
+              value.cursor,
+            ),
           ),
         signal,
       ),
