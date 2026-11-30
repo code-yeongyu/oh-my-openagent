@@ -203,6 +203,19 @@ describe("omo-senpi bundle size budget", () => {
   })
 })
 
+// The agent-facing thread SDK runtime (runtime/thread-sdk/sdk.js) bundles the thread core and the root contract, so it
+// grows with every thread or contract change; omo train 2026-11-29 train 15 set its ceiling at the measured 439,870 B
+// (linux/amd64, node 24.22 + bun 1.4.4; LEAD ruling) so it can no longer grow unseen. A trip here means a per-input
+// table and a ruling, never a raise to the failing value.
+const builtThreadSdkPath = join(packageRoot, "plugin", "runtime", "thread-sdk", "sdk.js")
+
+describe("omo-senpi thread SDK runtime size budget", () => {
+  it("#given the built thread SDK runtime #when its byte size is measured #then it stays within its ceiling", () => {
+    expect(existsSync(builtThreadSdkPath), `missing built thread SDK at ${builtThreadSdkPath}`).toBe(true)
+    expect(statSync(builtThreadSdkPath).size).toBeLessThanOrEqual(bundleBudget.threadSdkBytes)
+  })
+})
+
 describe("omo-senpi bundle size budget has one source", () => {
   it("#given the two omo.js size checks #when their limits are read #then both come from bundle-budget.json", () => {
     // One number from one source (lead ruling, batch #20): the build-extension check must not carry its own byte literal.
