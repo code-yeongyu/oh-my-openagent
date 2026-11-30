@@ -191,6 +191,13 @@ const builtExtensionPath = join(packageRoot, "plugin", "extensions", "omo.js")
 // T1a (#14990) on train 14 77e686892a (omo.js 1,559,562 B, budget 1,561,184): the regen measures 1,561,102 B (+1,540,
 // T1a's own, the same as on 4187d8e2dd; linux/amd64, node 24.22 + bun 1.4.4); the budget moves by T1a's own bytes (lead
 // ruling for T1a's rows): 1,561,184 + 1,540 = 1,562,724.
+// Dual-send native-delivery mark (#15811): the mark itself lives in the OTLP sidecar (omo-telemetry-otlp.js); the
+// shared transport wiring and the legacy vocabulary retention (claude-fable-5-5 next to 5-2 in the model lists so
+// the collector re-pin stays additive over every id a released client emits, plus the retired skill names the
+// pipeline still accepts) measure omo.js +343 B and omo-feedback.js +663 B against a clean same-head dev rebuild,
+// omo-telemetry-otlp.js +325 B, with the projection module kept sidecar-only. With isOtlpEvent back on the lean otlp-events module (the split-telemetry audit), this branch's canonical build
+// measures 1,581,552 B (the same-head dev base rebuilds to 1,581,209 B; darwin/arm64, bun 1.4.5, re-measured on linux
+// by CI); budget = measured + 4 KiB (lead rule) = 1,585,760.
 const BUDGET_BYTES = bundleBudget.omoJsBytes
 
 describe("omo-senpi bundle size budget", () => {
@@ -205,7 +212,11 @@ describe("omo-senpi bundle size budget", () => {
 
 // The agent-facing thread SDK runtime (runtime/thread-sdk/sdk.js) bundles the thread core and the root contract, so it
 // grows with every thread or contract change; omo train 2026-11-29 train 15 set its ceiling at the measured 439,870 B
-// (linux/amd64, node 24.22 + bun 1.4.4; LEAD ruling) so it can no longer grow unseen. A trip here means a per-input
+// (linux/amd64, node 24.22 + bun 1.4.4; LEAD ruling) so it can no longer grow unseen. Train 17 (2026-11-30) re-measured
+// 452,579 B: #15166 +12,490, #15660 +175, #15698 +44 (each LEAD-ruled). Train 18a re-measured 461,334 B: #15280 +5,098,
+// #15631 +2,631, #15298 +815, #15717 +241, #14984 +14 (each LEAD-ruled; 44 B under their sum). #15715 (the thread
+// core's one receipt protocol, thread/control/receipts.ts and what it reaches) measured 467,742 B, +6,408 (LEAD-ruled).
+// A trip here means a per-input
 // table and a ruling, never a raise to the failing value.
 const builtThreadSdkPath = join(packageRoot, "plugin", "runtime", "thread-sdk", "sdk.js")
 

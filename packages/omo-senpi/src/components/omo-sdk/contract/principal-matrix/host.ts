@@ -11,13 +11,16 @@ export const HOST_LINES: readonly MatrixLine[] = [
   {
     section: "4.3",
     capability:
-      "`daemon.status`, `diagnostics.run`, `install.version`, `config.status`, `engine.schedule.list`, `engine.models.list`, `engine.packages.list` (reads)",
+      "`daemon.status`, `diagnostics.run`, `install.version`, `config.status`, `config.explain`, `config.check`, `config.modelSwaps`, `engine.schedule.list`, `engine.models.list`, `engine.packages.list` (reads)",
     slug: "host-read",
     rows: [
       "daemon.status",
       "diagnostics.run",
       "install.version",
       "config.status",
+      "config.explain",
+      "config.check",
+      "config.modelSwaps",
       "engine.schedule.list",
       "engine.models.list",
       "engine.packages.list",
@@ -45,6 +48,14 @@ export const HOST_LINES: readonly MatrixLine[] = [
       "install.setup.plan",
       "engine.trust.ensure",
     ],
+    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+  },
+  {
+    section: "4.3",
+    capability:
+      "`config.edit`, `config.revert` (they write an omo or engine settings file the SDK resolves, and keep a private backup and edit record)",
+    slug: "config-write",
+    rows: ["config.edit", "config.revert"],
     cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
   },
   {

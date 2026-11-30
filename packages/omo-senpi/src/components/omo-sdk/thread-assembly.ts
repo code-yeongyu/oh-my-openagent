@@ -7,6 +7,7 @@ import { assembleRoot } from "./root/assemble"
 import { boundaryRefusals } from "./root/authority"
 import type { RuntimeFileLoaders } from "./root/runtime-file"
 import { threadsNamespace } from "./root/threads"
+import type { RootRemoteSource } from "../thread/remote/root-remote"
 import { processAccountId } from "../process-account"
 import { rootPrincipal } from "./root-principal"
 
@@ -20,8 +21,11 @@ export function threadsServing(
   principal: OmoPrincipal,
   checkModuleUrl = true,
   { loadThreadsRuntime }: RuntimeFileLoaders = {},
+  remoteSource?: RootRemoteSource,
 ) {
   const ports = options.ports ?? {}
+  const threads =
+    ports.remote !== undefined || remoteSource === undefined ? options.threads : { ...options.threads, remoteSource }
   return threadsNamespace({
     agentDir: options.agentDir ?? resolveAgentHome({ env }),
     cwd,
@@ -32,7 +36,7 @@ export function threadsServing(
     checkModuleUrl,
     ...(loadThreadsRuntime === undefined ? {} : { loadThreadsRuntime }),
     ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint }),
-    ...(options.threads === undefined ? {} : { threads: options.threads }),
+    ...(threads === undefined ? {} : { threads }),
     ports: {
       ...(ports.host === undefined ? {} : { host: ports.host }),
       ...(ports.store === undefined ? {} : { store: ports.store }),
@@ -44,8 +48,11 @@ export function threadsServing(
 }
 
 /** What only the compatibility facades reach besides the root: the thread facade's release of a row it located, and its
- * hand-over and metadata controls. */
-export type FacadeInternals = Pick<ReturnType<typeof threadsNamespace>, "releaseLocated" | "handOver" | "setMetadata">
+ * hand-over, metadata and backlog controls. */
+export type FacadeInternals = Pick<
+  ReturnType<typeof threadsNamespace>,
+  "releaseLocated" | "handOver" | "setMetadata" | "backlog"
+>
 
 /**
  * The root the thread facade is a projection of: the threads namespace with every other call answering not_implemented,
@@ -62,5 +69,6 @@ export function assembleThreadFacade(options: OmoSdkOptions): { readonly root: O
     releaseLocated: threads.releaseLocated,
     handOver: threads.handOver,
     setMetadata: threads.setMetadata,
+    backlog: threads.backlog,
   }
 }

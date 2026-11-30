@@ -10,7 +10,7 @@ import { syncRequestHeaders } from "../../memory-core/src/sync/contract-version"
 import { b64urlOfHex, createHttpTransport } from "../../memory-core/src/sync/engine/adapters/http-transport"
 import type { AppendRequest } from "../../memory-core/src/sync/engine/ports"
 import type { DeviceKeyring, DeviceKeyringSignRequest, WrapBinding } from "../../memory-core/src/sync/keyring-port"
-import { credentialLockPaths } from "../../omo-opencode/src/cli/service-auth/credential-lock"
+import { credentialLockPaths } from "../../account-core/src/credential-lock"
 import type { DesktopSyncEngineWire } from "../../omo-senpi/src/components/memory/desktop-sync/desktopSyncAccount"
 import {
   type DesktopSyncEvent,

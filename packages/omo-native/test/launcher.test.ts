@@ -179,7 +179,7 @@ function runtimeInterpreter(runtime: "node" | "bun"): string | undefined {
 
 // The fixture is on 1.2.3-test.0 (beta channel); the stubbed registry publishes 1.2.3-test.1 on beta.
 const PUBLISHED_BETA = "1.2.3-test.1"
-const BUN_UPDATE_HINT = `omo is updated via bun: bun add -g omo-ai@${PUBLISHED_BETA}`
+const BUN_UPDATE_HINT = `omo is updated via bun: bun add -g --trust omo-ai@${PUBLISHED_BETA}`
 const NPM_UPDATE_HINT = `omo is updated via npm: npm i -g omo-ai@${PUBLISHED_BETA}`
 
 /** Answers the dist-tags lookup from FAKE_DIST_TAGS (JSON), or as an unreachable registry when it is unset. */
@@ -712,7 +712,7 @@ await runLauncher(["say", "hi"])
         expect(result.stdout).toContain(`omo 1.2.3-test.0 -> ${PUBLISHED_BETA} (engine: senpi 2026.8.9)`)
         const spawned = JSON.parse(readFileSync(fixture.captureFile, "utf8"))
         expect(spawned.command).toBe("bun")
-        expect(spawned.args).toEqual(["add", "-g", `omo-ai@${PUBLISHED_BETA}`])
+        expect(spawned.args).toEqual(["add", "-g", "--trust", `omo-ai@${PUBLISHED_BETA}`])
         expect(spawned.env.BUN_INSTALL).toBe(
           fixture.packageRoot.replaceAll("\\", "/").replace(/\/install\/global\/node_modules\/omo-ai$/, ""),
         )

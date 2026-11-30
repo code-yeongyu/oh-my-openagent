@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { DesktopSyncDescriptor } from "@oh-my-opencode/memory-core/sync-engine"
 import { openDesktopSyncAccount, type DesktopSyncEngineWire } from "./desktopSyncAccount"
-import type { DesktopSyncRequest } from "./desktopSyncProtocol"
+import { DesktopSyncRefused, type DesktopSyncRequest } from "./desktopSyncProtocol"
 
 // Contract (account-transport-api v11 section 6): the genesis bridge is bound to the operation's own main-issued
 // handle, offered only when the descriptor supports genesis, and never runs on the background account handle.
@@ -260,6 +260,19 @@ describe("turning this device's sync off over the desktop channel (omo #14093)",
     })
     const operation = await (await openDesktopSyncAccount(main.wire, "/unused")).forOperation(owner())
     await expect(operation.pairing.disableDeviceSync("device-1")).rejects.toMatchObject({ status: 503 })
+  })
+
+  test("#given a desktop main older than the op #when this device's sync is turned off #then main's fixed refusal reaches the caller as a thrown error, never as the service's refusal (#14150)", async () => {
+    // Such a main cannot parse the op and answers the channel's one fixed refusal frame, which the channel turns into
+    // DesktopSyncRefused; the sync RPC answers a thrown error `unavailable`, a `{ ok: false }` `refused`.
+    const main = fakeMain("unsupported", {
+      service: (data) => {
+        if (data["op"] === "disableDeviceSync") throw new DesktopSyncRefused()
+        return { kind: "json", status: 200, body: {} }
+      },
+    })
+    const operation = await (await openDesktopSyncAccount(main.wire, "/unused")).forOperation(owner())
+    await expect(operation.pairing.disableDeviceSync("device-1")).rejects.toBeInstanceOf(DesktopSyncRefused)
   })
 
   test("#given another device's id #when its sync is turned off #then nothing reaches the channel", async () => {

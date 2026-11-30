@@ -3,6 +3,7 @@ import { allow, columns, type MatrixLine, NA, refuse } from "./types"
 // Section 4.1 of the security design (#14945): threads.
 const READS = ["threads.list", "threads.read", "threads.entries", "threads.get", "threads.wait", "threads.follow"]
 const CONTROL = [
+  "threads.resume",
   "threads.interrupt",
   "threads.close",
   "threads.setModel",

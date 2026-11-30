@@ -15,15 +15,15 @@ import { compareVersions } from "../../device-service-core/src/release/version.t
 import packageJson from "../package.json" with { type: "json" }
 import { deviceServiceBootstrapSetup } from "../remote-bootstrap"
 
-// The signed entry files of the published device-service-v0.1.55 release (omo-relay-daemon), downloaded once from the
+// The signed entry files of the published device-service-v0.1.56 release (omo-relay-daemon), downloaded once from the
 // GitHub release and committed byte for byte. The binaries (90-116 MB each) are not fixtures; their digests are.
-const FIXTURE_DIR = join(import.meta.dir, "fixtures", "device-service-0.1.55")
-const PUBLISHED_CHECKSUMS_SHA256 = "bd3a24e6cc096307e4436bbbf9c48ee3aba19a2f5b4017384d4658db77418f92"
+const FIXTURE_DIR = join(import.meta.dir, "fixtures", "device-service-0.1.56")
+const PUBLISHED_CHECKSUMS_SHA256 = "a9402fca592c3168cfb9cfe91b50c6b2b8e0b7a3e50d4e04047c207b00820bb4"
 const PUBLISHED_BINARY_SHA256 = {
-  "omo-device-service-darwin-arm64": "ffeab0676fe3023d97c075f7c697f23ac80834e80dfaf405d742210f2eda9f12",
-  "omo-device-service-darwin-x64": "6a4f5ad2026bc181f351835942273936e84deb50e5c60049e3e1c81e07c674f4",
-  "omo-device-service-linux-x64": "2a86b42ed2416cf08ab991fe778e692c3a90a09b4864e3c66c235df438f4eca0",
-  "omo-device-service-linux-arm64": "24686ba7d8707d82a44fe64ba1ae7b9dd73b634d2e6a94b6d043a3b49630d4ba",
+  "omo-device-service-darwin-arm64": "ca1fafa448cc07afe0ae73883f41a379d2a1dd18faf1db7cb7d92e58b9c8de27",
+  "omo-device-service-darwin-x64": "f24d15943b9c8120df57e7b7c00ea40a5c89c351aa013df12951e184c5cb923b",
+  "omo-device-service-linux-x64": "4e161c7681efa75257b6b02ef66006d15ee325c64fb4740260fde735121d042c",
+  "omo-device-service-linux-arm64": "b21ceb9fe9790ac614674e50cec1280eb9ff1abc356729e5cd58d877d49177cc",
 }
 const SIGNED_ENTRY_FILES = ["checksums.txt", "checksums.txt.sig", "latest.json"] as const
 
@@ -39,7 +39,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
-describe("the pinned device service release is the published 0.1.55", () => {
+describe("the pinned device service release is the published 0.1.56", () => {
   test("its published checksums.txt verifies under this build's compiled-in release key and names this pin", async () => {
     // given the published release's signed entry files
     const checksums = published("checksums.txt")
@@ -64,9 +64,9 @@ describe("the pinned device service release is the published 0.1.55", () => {
   })
 
   test("the start-up install fetches the pinned release and passes its signature check before asking for the binary", async () => {
-    // given a local origin serving the published 0.1.55 entry files, and no binary
+    // given a local origin serving the published 0.1.56 entry files, and no binary
     const requested: string[] = []
-    const prefix = "/stable/device-service/0.1.55/"
+    const prefix = "/stable/device-service/0.1.56/"
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -107,11 +107,12 @@ describe("the pinned device service release is the published 0.1.55", () => {
         (file) => `${prefix}${file}`,
       ),
     )
-    expect(setup.pinVersion).toBe("0.1.55")
+    expect(setup.pinVersion).toBe("0.1.56")
     expect(outcome).toEqual({
       ok: false,
       state: "service_degraded",
       action: "Could not download the OmO device service. Check the connection and try again.",
+      reason: "download_failed",
     })
     expect([runs, existsSync(join(stateDir, "bin"))]).toEqual([[], false])
   })

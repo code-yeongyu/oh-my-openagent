@@ -2,7 +2,7 @@ import type { Refused } from "../omo-senpi/src/components/omo-sdk/terminal-check
 import { agentMarkerSet } from "../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
 
 // The rollout holds of the security design (section 10) for the CLI verbs that print to a terminal today
-// (`omo account token`, `omo account export`, `omo sync enable`, `omo sync recover`, `omo sync ownership use`). A held context keeps today's print only where nothing
+// (`omo account token`, `omo account export`, `omo sync enable`, `omo sync recover`, `omo sync ownership use`, and `omo sync approve`, whose accept takes the same check). A held context keeps today's print only where nothing
 // points to an agent harness. One of our own panes is never held. This lives in the CLI package on purpose: the SDK's
 // calls have no behaviour today, so a hold gives them nothing, and no SDK module may import this one.
 

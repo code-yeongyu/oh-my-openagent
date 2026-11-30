@@ -1,11 +1,18 @@
 import { createAccountAccess } from "./access"
 import type { OmoSdk, OmoSdkOptions } from "./options"
+import { accountNamespace, fileCustodyLog, rootCustodyLog } from "./root/account"
+import { accountRuntime } from "./root/account-runtime-file"
+import { custodyRuntime } from "./root/custody-runtime-file"
+import type { InProcessSignIn } from "./root/account-sign-in"
+import type { OmoPrincipal } from "./contract"
 import { assembleRoot } from "./root/assemble"
 import { agentGates } from "./root/agent-gate"
+import { agentMarkerSet } from "./terminal-check/agent-markers"
 import { boundaryRefusals } from "./root/authority"
 import { rootPrincipal } from "./root-principal"
-import { type CoreLoaders, LAUNCHER_NAMESPACES } from "./root/members"
-import { shippedNamespaces } from "./root/shipped"
+import { type CoreLoaders, LAUNCHER_NAMESPACES, type NamespaceServing } from "./root/members"
+import { rootStateDir, shippedNamespaces } from "./root/shipped"
+import { createOmoNativeProductConfig } from "../telemetry/product-identity"
 import type { RuntimeFileLoaders } from "./root/runtime-file"
 import { threadsServing } from "./thread-assembly"
 
@@ -16,6 +23,8 @@ import { threadsServing } from "./thread-assembly"
  */
 export type OmoSdkAssembly = {
   readonly cores?: CoreLoaders
+  /** The sign-in run in this process with the launcher's own dependencies; absent, the shipped launcher child. */
+  readonly signIn?: InProcessSignIn
   /** The process environment the agent-session gate reads its markers from; a public entry passes its own. */
   readonly markerEnv?: Readonly<Record<string, string | undefined>>
 } & RuntimeFileLoaders
@@ -61,18 +70,55 @@ const callerOrigin = (options: OmoSdkOptions, processEnv: Readonly<Record<string
 
 /** The root over this package's cores and the launcher-side cores the shipping entry supplies. Building it opens nothing. */
 export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly): OmoSdk {
+  // With no remote port of the caller's, the threads reach the account's other devices through the service stateDir names,
+  // signed in through this root's own access (#15689); the surface itself is built in the thread runtime file.
+  return assemble(options, assembly, ({ env, cwd, principal, access, stateDir }) => [
+    threadsServing(options, env, cwd, principal, true, assembly, {
+      version: createOmoNativeProductConfig().packageVersion,
+      origin: access.origin,
+      signedIn: access.signedIn,
+      stateDir,
+    }),
+  ])
+}
+
+/**
+ * omo-ai/sdk's root (#15641): the members its published type names (the shipped surface and the launcher cores), without
+ * the thread namespace, so a script's bundle does not carry the thread graph. A thread call answers not_implemented there.
+ */
+export function assembleScriptOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly): OmoSdk {
+  return assemble(options, assembly, () => [])
+}
+
+// The namespaces beside the shipped surface come in as a function, so the script root's bundle never reaches theirs.
+type MoreServings = (at: {
+  readonly env: Readonly<Record<string, string | undefined>>
+  readonly cwd: string
+  readonly principal: OmoPrincipal
+  readonly access: ReturnType<typeof createAccountAccess>
+  readonly stateDir: ReturnType<typeof rootStateDir>
+}) => readonly NamespaceServing[]
+
+function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreServings): OmoSdk {
   const given = options.env ?? process.env
   const env = options.accounts === undefined ? given : { ...given, OMO_SERVICE_ACCOUNTS_URL: options.accounts }
   const cwd = options.cwd ?? process.cwd()
   const ports = options.ports ?? {}
   const cores = assembly.cores ?? {}
+  const markerEnv = assembly.markerEnv ?? {}
   assertLauncherCores(cores)
   const principal = rootPrincipal(options)
   const access = createAccountAccess({ ...(options.api === undefined ? {} : { api: options.api }), env, cwd, ports })
+  // One loader of the account runtime file (design amendment 36) for the custody log, the account calls, whoami and B4.
+  const accountFile = accountRuntime(assembly.loadAccountRuntime, ports.onUnexpected)
+  const custody = ports.custody ?? rootCustodyLog(principal, fileCustodyLog(accountFile))
+  const stateDir = rootStateDir(env, options.env !== undefined, options.home)
   const shipped = shippedNamespaces({
     access,
+    custody,
+    accountFile,
     env,
-    envGiven: options.env !== undefined,
+    stateDir,
     cwd,
     ...(options.home === undefined ? {} : { home: options.home }),
     ...(ports.signInProcess === undefined ? {} : { signInProcess: ports.signInProcess }),
@@ -81,10 +127,28 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
     ...(ports.enroll === undefined ? {} : { enrollPorts: ports.enroll }),
     ...(assembly.loadEnrollRuntime === undefined ? {} : { loadEnrollRuntime: assembly.loadEnrollRuntime }),
     ...(ports.onUnexpected === undefined ? {} : { onUnexpected: ports.onUnexpected }),
+    principal,
+    ...(assembly.signIn === undefined ? {} : { signIn: assembly.signIn }),
+    agentSession: { marked: agentMarkerSet(markerEnv), id: markerEnv["PI_SESSION_ID"] },
+    ...(assembly.loadConfigRuntime === undefined ? {} : { loadConfigRuntime: assembly.loadConfigRuntime }),
+    configPorts: {
+      ...(ports.engineVersion === undefined ? {} : { engineVersion: ports.engineVersion }),
+      ...(ports.currentSession === undefined ? {} : { currentSession: ports.currentSession }),
+      ...(ports.fileSystem === undefined ? {} : { fileSystem: ports.fileSystem }),
+      ...(ports.desktopLaunch === undefined ? {} : { desktopLaunch: ports.desktopLaunch }),
+    },
   })
-  const threads = threadsServing(options, env, cwd, principal, true, assembly)
+  const account = accountNamespace({
+    access,
+    custody,
+    env,
+    cwd,
+    ...(ports.accountStore === undefined ? {} : { store: ports.accountStore }),
+    load: accountFile,
+    loadCustody: custodyRuntime(assembly.loadCustodyRuntime, ports.onUnexpected),
+  })
   const root = assembleRoot(
-    [shipped, threads],
+    [shipped, account, ...more({ env, cwd, principal, access, stateDir })],
     cores,
     {
       env,
@@ -93,7 +157,7 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
       principal,
     },
     boundaryRefusals(principal, originFacts(options)),
-    agentGates(assembly.markerEnv ?? {}, { callerOrigin: callerOrigin(options, assembly.markerEnv ?? {}) }),
+    agentGates(markerEnv, { callerOrigin: callerOrigin(options, markerEnv) }),
   )
   // The shipped serving placed the shipped API objects' own functions at these keys, so the tree is that surface too.
   return root as OmoSdk

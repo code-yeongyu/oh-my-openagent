@@ -66,6 +66,7 @@ export async function twoMembers(name: string, cleanup: (() => Promise<unknown>)
       baseUrl: server.url,
       token: () => token,
       account: world.account,
+      serviceDeviceId: "service-device",
       keyring: who.keyring,
       pinDir: await pinnedDir(world),
       spaceId: SPACE,
