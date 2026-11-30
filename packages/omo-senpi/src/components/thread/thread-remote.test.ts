@@ -1388,7 +1388,10 @@ describe("a create on another device refused by its cause", () => {
     const a = account({ plan: "sign_in_required" })
     const { run } = surface(a.remote)
     const result = await run("thread_create", { name: "lane-15863", device: "b" })
-    expect(result).toMatchObject({ kind: "error", error: { code: "signed_out", details: { state: "sign_in_required" } } })
+    expect(result).toMatchObject({
+      kind: "error",
+      error: { code: "signed_out", details: { state: "sign_in_required" } },
+    })
     const next = result.kind === "error" ? result.error.next_action : ""
     expect(next).toContain("omo account adopt")
     expect(next).toContain("omo login")

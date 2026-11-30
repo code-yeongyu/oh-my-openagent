@@ -71,9 +71,7 @@ function onAccount(
  */
 export async function accountState(
   client: RemoteClient,
-): Promise<
-  { readonly state: string; readonly here: string | null; readonly signInReason?: string } | RemoteFailure
-> {
+): Promise<{ readonly state: string; readonly here: string | null; readonly signInReason?: string } | RemoteFailure> {
   const status = await client.service.status()
   if (status.kind === "error") return status
   // omo#15863: why a sign_in_required service asks for sign-in, when it said (a 0.1.31+ service, asked by status.get).

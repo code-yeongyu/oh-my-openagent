@@ -403,7 +403,9 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
     status: () =>
       client.request(
         "status.get",
-        serviceAtLeast(client.welcome.service_version, SIGN_IN_REASON_MIN_SERVICE_VERSION) ? { sign_in_reason: true } : {},
+        serviceAtLeast(client.welcome.service_version, SIGN_IN_REASON_MIN_SERVICE_VERSION)
+          ? { sign_in_reason: true }
+          : {},
       ),
     watchStatus: async (listener) => {
       const stop = client.onEvent((event) => {

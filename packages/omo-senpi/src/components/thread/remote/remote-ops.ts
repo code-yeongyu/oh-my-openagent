@@ -50,12 +50,10 @@ function signInRequired(reason: string | undefined): Failure {
       "Run omo account show: if omo is signed out, sign in (omo login); if it is signed in, hand the sign-in to the device service (omo account adopt). Then retry.",
       { state: "sign_in_required" },
     )
-  return fail(
-    "signed_out",
-    `This device's device service reaches no other device: ${cause.why}.`,
-    cause.next,
-    { state: "sign_in_required", sign_in_reason: reason },
-  )
+  return fail("signed_out", `This device's device service reaches no other device: ${cause.why}.`, cause.next, {
+    state: "sign_in_required",
+    sign_in_reason: reason,
+  })
 }
 
 /**
