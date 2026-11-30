@@ -26,11 +26,11 @@ const shared = globalThis as typeof globalThis & { [key]?: AsyncLocalStorage<Cal
 const scope = (shared[key] ??= new AsyncLocalStorage<CallScope>())
 
 /**
- * Runs `call` with every remote command inside it bounded by `deadlineMs` (epoch ms) and, when `signal` is given, by
- * that signal: once it aborts, every wait left in the call is zero.
+ * Runs `call` with every remote command inside it bounded by `deadlineMs` (epoch ms; undefined: no bound of its own) and,
+ * when `signal` is given, by that signal: once it aborts, every wait left in the call is zero.
  */
 export const withCallDeadline = <T>(
-  deadlineMs: number,
+  deadlineMs: number | undefined,
   call: () => Promise<T>,
   signal?: AbortSignal,
   onDispatch?: () => void,

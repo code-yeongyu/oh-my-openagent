@@ -1,12 +1,16 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
+import { callSignal } from "../../../packages/omo-senpi/src/components/call-budget/call-deadline"
 import type { ThreadHost, ThreadHostSession } from "../../../packages/omo-senpi/src/components/thread/tools/ports"
 import type { Recorder } from "./recorder"
 
 // The engine host port (ThreadHost) over one recorder, shaped as the live surface is: `listView` lists every endpoint
 // (host.list_sessions, with the view request the core passed), the per-session methods act on the session the core
-// addressed (host.rename_session {thread, name}, host.release_session {thread, reason, ...}). Each thread it holds has a
+// addressed (host.rename_session {thread, name}, host.release_session {thread, reason, ...}, host.abort {thread} for the
+// engine's interrupt, host.unload_session {thread, ...the unload's options}, host.set_thinking_level {thread, level};
+// host.get_state answers the turn a scenario states, `result: {turn: "running"}`). A `result: "pending"` is no answer: the
+// fake moves the scenario's virtual clock past any deadline and holds until the call's signal ends it. Each thread it holds has a
 // session file under the agent dir, so a thread the scenario gives as ended is resumable from disk and not live. The
 // host spans two workspaces: t-1 runs in the caller's cwd and t-3 in another folder; a scenario moves a thread to that
 // other workspace with `given: {thread, workspace: "elsewhere"}`, so a call finds it only with all_scope.
@@ -19,10 +23,27 @@ const unused = (method: string) => async (): Promise<never> => {
   throw new Error(`fake host: ${method} is not faked; a scenario that reaches it needs this fake extended`)
 }
 
+const PENDING_ADVANCE_MS = 60_000
+
 export function hostPort(
   recorder: Recorder,
   where: { readonly agentDir: string; readonly cwd: string; readonly elsewhere: string },
+  clock: { readonly advance: (ms: number) => void },
 ): ThreadHost {
+  // A stated "pending" answer: armed on the call's own signal first, then the clock moves, so a deadline that fires on the
+  // move ends the hold at once.
+  const answered = async <T>(result: unknown, answer: () => T): Promise<T> => {
+    if (result !== "pending") return answer()
+    const signal = callSignal()
+    const held = new Promise<never>((_, reject) => {
+      if (signal?.aborted === true) reject(new Error("the call's signal ended a pending answer"))
+      signal?.addEventListener("abort", () => reject(new Error("the call's signal ended a pending answer")), {
+        once: true,
+      })
+    })
+    clock.advance(PENDING_ADVANCE_MS)
+    return await held
+  }
   const given = recorder.given("host")
   const ended = given["session"] === "ended" ? [given["thread"]] : []
   const moved = given["workspace"] === "elsewhere" ? [given["thread"]] : []
@@ -50,6 +71,7 @@ export function hostPort(
   const durableOf = (routing: string, durable?: string): string => durable ?? routing.replace(/^rpc-/, "")
   const listView: NonNullable<ThreadHost["listView"]> = async (request = {}) => {
     const { result } = recorder.record("host", "list_sessions", { ...request })
+    await answered(result, () => undefined)
     writeSessionFiles()
     if (Reflect.get(Object(result), "error") !== undefined) {
       const error = new Error(`host_unavailable:${HOST_SOCKET}`)
@@ -79,11 +101,22 @@ export function hostPort(
       return []
     },
     getState: async (sessionId, durable) => {
-      recorder.record("host", "get_state", { thread: durableOf(sessionId, durable) })
-      return { isStreaming: false }
+      const { result } = recorder.record("host", "get_state", { thread: durableOf(sessionId, durable) })
+      return { isStreaming: Reflect.get(Object(result), "turn") === "running" }
     },
     prompt: unused("prompt"),
-    interrupt: unused("interrupt"),
+    interrupt: async (sessionId, _request, durable) => {
+      const { result } = recorder.record("host", "abort", { thread: durableOf(sessionId, durable) })
+      return await answered(result, () => ({ interrupted: true }))
+    },
+    unloadSession: async (sessionId, durable, options = {}) => {
+      const { result } = recorder.record("host", "unload_session", { thread: durableOf(sessionId, durable), ...options })
+      return await answered(result, () => ({
+        outcome: "unloaded" as const,
+        dropped_deliveries: [],
+        dropped_user_messages: [],
+      }))
+    },
     // The guarded resume is one engine exchange on the holder's own attachment (control/resume.ts); the trace names it
     // by the record it ends with.
     resumeGuarded: async (sessionId, durable) => {
@@ -91,12 +124,19 @@ export function hostPort(
       return { kind: "ok", thread: durable, resumed: true, turn_started: true }
     },
     setSessionName: async (sessionId, name, durable) => {
-      recorder.record("host", "rename_session", { thread: durableOf(sessionId, durable), name })
+      const { result } = recorder.record("host", "rename_session", { thread: durableOf(sessionId, durable), name })
+      await answered(result, () => undefined)
     },
     setModel: unused("setModel"),
     getAvailableModels: unused("getAvailableModels"),
-    setThinkingLevel: unused("setThinkingLevel"),
-    getAvailableThinkingLevels: unused("getAvailableThinkingLevels"),
+    // The engine refuses a level its model cannot run with the `thinking_level_unsupported:` reply local-control.ts maps.
+    setThinkingLevel: async (sessionId, level, _scope, durable) => {
+      const { result } = recorder.record("host", "set_thinking_level", { thread: durableOf(sessionId, durable), level })
+      if (Reflect.get(Object(result), "code") === "invalid_level")
+        throw new Error(`thinking_level_unsupported:Thinking level ${level} is not supported by the active model.`)
+      await answered(result, () => undefined)
+    },
+    getAvailableThinkingLevels: async () => ["off", "minimal", "low", "medium", "high", "xhigh"],
     gateway: {
       wake: unused("gateway.wake"),
       releaseSession: async (endpoint, request) => {

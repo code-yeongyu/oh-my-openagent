@@ -1,3 +1,5 @@
+import type { Timers } from "@oh-my-opencode/device-service-core/device-service"
+
 import type { GatewayStore } from "../../thread/gateway/store"
 import type { ProvenanceWorkspaces } from "../../thread/gateway/provenance-resolver"
 import type { DeviceRow } from "../../remote/types"
@@ -5,7 +7,7 @@ import type { RemoteThreadSurface } from "../../thread/remote/ports"
 import type { RootRemoteSource } from "../../thread/remote/root-remote"
 import type { ThreadCore } from "../../thread/sdk-core"
 import type { ThreadHost } from "../../thread/tools/ports"
-import type { Endpoint, OmoFailure, OmoPrincipal, RootCallKey } from "../contract"
+import type { CallOptions, Endpoint, OmoFailure, OmoPrincipal, RootCallKey } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type * as result from "../contract/results/threads"
 import type { UnexpectedPort } from "../unexpected-port"
@@ -32,6 +34,8 @@ export type ThreadPorts = {
   readonly store?: GatewayStore
   readonly remote?: RemoteThreadSurface
   readonly now?: () => number
+  /** The clock a call's deadline_ms runs on (the root's remoteTimers port, a test's virtual clock); absent, wall time. */
+  readonly timers?: Timers
   /**
    * Where an unexpected exception goes (security ruling B8): its message and stack reach this port only, never an answer,
    * a stream event or a log line the caller sees. Absent, nothing is written (the CLI's standard error is an output too).
@@ -184,6 +188,22 @@ export function threadsNamespace(options: {
       await options.ports?.store?.dispose()
     },
   })
+  // A control or a resume with the call's signal and deadline (contract/cancellation.ts): the core honours them. A stop
+  // before the call's write changed nothing and answers cancelled or timeout; one after it is the core's own answer
+  // (idempotency_uncertain), never that it stopped.
+  const controlled = async <R extends { readonly kind: string }>(
+    call: CallOptions,
+    run: (core: ThreadCore, stop: AbortSignal | undefined) => Promise<{ readonly kind: string }>,
+  ) => {
+    const stop = waitSignal(call, options.ports?.timers)
+    if (stop?.aborted) return stoppedBy(stop)
+    return answered(
+      await use(async (core) => {
+        const answer = await run(core, stop)
+        return answer.kind === "stopped" ? stoppedBy(stop as AbortSignal) : onRoot(answer as R)
+      }),
+    )
+  }
   /** devices.resolve over the core's device resolver (the remote client's roster); the row as the client lists it. */
   const resolvedDevice = async (
     device: string,
@@ -306,26 +326,22 @@ export function threadsNamespace(options: {
     },
     // The core honours the signal and deadline (contract/cancellation.ts): a stop before the resume was written changed
     // nothing and answers cancelled or timeout; one after it is the core's idempotency_uncertain.
-    "threads.resume": async (input, options = {}) => {
-      const stop = waitSignal(options)
-      if (stop?.aborted) return stoppedBy(stop)
-      return answered(
-        await use(async (core) => {
-          const answer = await core.resume(input, stop)
-          return answer.kind === "stopped"
-            ? stoppedBy(stop as AbortSignal)
-            : onRoot(answer as result.ThreadResumeResult)
-        }),
-      )
-    },
-    "threads.interrupt": async (input) =>
-      answered(await use(async (core) => onRoot((await core.interrupt(input)) as result.ThreadInterruptResult))),
-    "threads.close": async (input = {}) =>
-      answered(await use(async (core) => onRoot((await core.close(input)) as result.ThreadCloseResult))),
-    "threads.rename": async (input = {}) =>
-      answered(await use(async (core) => onRoot((await core.rename(input)) as result.ThreadRenameResult))),
-    "threads.setModel": async (input) =>
-      answered(await use(async (core) => onRoot((await core.setModel(input)) as result.ThreadSetModelResult))),
+    "threads.resume": async (input, options = {}) =>
+      controlled<result.ThreadResumeResult>(options, async (core, stop) => core.resume(input, stop)),
+    "threads.interrupt": async (input, options = {}) =>
+      controlled<result.ThreadInterruptResult>(options, async (core, stop) => core.interrupt(input, stop)),
+    "threads.close": async (input = {}, options = {}) =>
+      controlled<result.ThreadCloseResult>(options, async (core, stop) => core.close(input, stop)),
+    "threads.unload": async (input, options = {}) =>
+      controlled<result.ThreadUnloadResult>(options, async (core, stop) => core.unload(input, stop)),
+    "threads.rename": async (input = {}, options = {}) =>
+      controlled<result.ThreadRenameResult>(options, async (core, stop) => core.rename(input, stop)),
+    "threads.setModel": async (input, options = {}) =>
+      controlled<result.ThreadSetModelResult>(options, async (core, stop) => core.setModel(input, stop)),
+    "threads.setReasoning": async (input, options = {}) =>
+      controlled<result.ThreadSetReasoningResult>(options, async (core, stop) => core.setReasoning(input, stop)),
+    "threads.archive": async (input, options = {}) =>
+      controlled<result.ThreadArchiveResult>(options, async (core, stop) => core.archive(input, stop)),
     "threads.release": async (input) => {
       const refused = await unbuilt("threads.release", input, ["thread", "interrupt", "force"])
       if (refused !== undefined) return refused
