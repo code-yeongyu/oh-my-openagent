@@ -5,6 +5,49 @@ import { join } from "node:path"
 
 import { runConfigMigrate } from "./config-migrate"
 
+// Obvious fakes. Each must stay unique enough that a 5-character window of it cannot occur in normal output.
+const LEGACY_SECRET = "sk-fake-Qm7vXr2LpZw8"
+const KEPT_SECRET = "sk-fake-Hn4tYc9KdJs3"
+const VARIANT_SECRET = "fake-variant-Wq8Bz5Rx"
+const RENAMED_SECRET = "fake-model-Jv3Np6Tg"
+const JOURNAL_SECRET = "fakeJournalTok9Ux2Mb"
+
+/** Returns the first 5-character slice of `secret` found in `text`; masking that keeps a prefix still leaks. */
+function leakedChunk(text: string, secret: string): string | undefined {
+  for (let index = 0; index + 5 <= secret.length; index++) {
+    const chunk = secret.slice(index, index + 5)
+    if (text.includes(chunk)) return chunk
+  }
+  return undefined
+}
+
+function expectNoSecret(text: string): void {
+  for (const secret of [LEGACY_SECRET, KEPT_SECRET, VARIANT_SECRET, RENAMED_SECRET, JOURNAL_SECRET]) {
+    expect({ secret, leaked: leakedChunk(text, secret) }).toEqual({ secret, leaked: undefined })
+  }
+}
+
+function createCredentialConflictFixture(): ReturnType<typeof createFixture> {
+  const fixture = createFixture()
+  writeFileSync(
+    fixture.sourcePath,
+    JSON.stringify({
+      agents: { oracle: { model: `anthropic/${LEGACY_SECRET}`, reasoningEffort: "xhigh", variant: VARIANT_SECRET } },
+      categories: { quick: { model: `openai-codex/${RENAMED_SECRET}` } },
+    }),
+  )
+  mkdirSync(join(fixture.homeDir, ".omo"), { recursive: true })
+  writeFileSync(fixture.targetPath, JSON.stringify({ agents: { oracle: { model: `anthropic/${KEPT_SECRET}` } } }))
+  return fixture
+}
+
+function listFiles(root: string): string[] {
+  if (!existsSync(root)) return []
+  return readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name))
+}
+
 const fixtures: string[] = []
 
 function createFixture(): {
@@ -224,6 +267,93 @@ describe("runConfigMigrate", () => {
       expect(readFileSync(fixture.targetPath, "utf8")).toContain("anthropic/MINE")
     })
   }
+  // Security contract (#10975): migration output names key paths, never config values.
+  for (const mode of ["text dry run", "json dry run", "text", "json"] as const) {
+    test(`#given conflicting credential-like legacy and kept values #when ${mode} migration runs #then no output carries any slice of any value`, () => {
+      // given
+      const fixture = createCredentialConflictFixture()
+      const lines: string[] = []
+
+      // when
+      const exitCode = runConfigMigrate({
+        cwd: fixture.root,
+        dryRun: mode.endsWith("dry run"),
+        environment: { HOME: fixture.homeDir, XDG_CONFIG_HOME: join(fixture.homeDir, ".config") },
+        json: mode.startsWith("json"),
+        output: (line) => lines.push(line),
+      })
+
+      // then
+      const output = lines.join("\n")
+      expect(exitCode).toBe(0)
+      expect(output).toContain("skipped: agents.oracle.model")
+      expectNoSecret(output)
+      if (!mode.endsWith("dry run")) expect(readFileSync(fixture.targetPath, "utf8")).toContain(KEPT_SECRET)
+    })
+  }
+
+  for (const json of [false, true]) {
+    test(`#given a corrupt journal whose bytes hold a config value #when ${json ? "JSON" : "text"} migration runs #then the failure names the journal without its bytes`, () => {
+      // given
+      const fixture = createFixture()
+      const journalPath = join(fixture.homeDir, ".omo", ".migration-journal.json")
+      mkdirSync(join(fixture.homeDir, ".omo"), { recursive: true })
+      writeFileSync(journalPath, `{"targetWrite": ${JOURNAL_SECRET}}`)
+      const lines: string[] = []
+
+      // when
+      const exitCode = runConfigMigrate({
+        cwd: fixture.root,
+        environment: { HOME: fixture.homeDir, XDG_CONFIG_HOME: join(fixture.homeDir, ".config") },
+        json,
+        output: (line) => lines.push(line),
+      })
+
+      // then
+      const output = lines.join("\n")
+      expect(exitCode).toBe(1)
+      expect(output).toContain("Migration journal at")
+      expectNoSecret(output)
+    })
+  }
+
+  test("#given conflicting credential-like values #when the real CLI migrates #then stdout, stderr and every file the run logs to stay free of the values", async () => {
+    // given
+    const fixture = createCredentialConflictFixture()
+    const logRoot = join(fixture.root, "tmp")
+    mkdirSync(logRoot, { recursive: true })
+    const process_ = Bun.spawn([process.execPath, join(import.meta.dir, "index.ts"), "config", "migrate"], {
+      cwd: fixture.root,
+      env: {
+        ...process.env,
+        HOME: fixture.homeDir,
+        TMPDIR: logRoot,
+        XDG_CACHE_HOME: join(fixture.root, "cache"),
+        XDG_CONFIG_HOME: join(fixture.homeDir, ".config"),
+        XDG_DATA_HOME: join(fixture.root, "data"),
+        XDG_STATE_HOME: join(fixture.root, "state"),
+      },
+      stderr: "pipe",
+      stdout: "pipe",
+    })
+
+    // when
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(process_.stdout).text(),
+      new Response(process_.stderr).text(),
+      process_.exited,
+    ])
+
+    // then
+    expect({ exitCode, stderr }).toMatchObject({ exitCode: 0 })
+    expect(stdout).toContain("skipped: agents.oracle.model")
+    expectNoSecret(stdout)
+    expectNoSecret(stderr)
+    for (const file of [...listFiles(logRoot), ...listFiles(join(fixture.root, "state"))]) {
+      expectNoSecret(readFileSync(file, "utf8"))
+    }
+  }, 60_000)
+
   for (const leftover of ["same", "different"] as const) {
     test(`#given a crash after the backup write but before the target write (${leftover} leftover) #when migrate runs twice #then it finishes, names a backup holding the original, and never gets stuck (#8187)`, () => {
       // given
