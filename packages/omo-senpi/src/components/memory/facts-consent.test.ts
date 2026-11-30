@@ -173,7 +173,7 @@ describe("facts consent end to end", () => {
       userQuote: "yes delete it",
       approves: proposalId(PROPOSAL),
     })
-  }, 30_000)
+  })
 
   test("#given a plain-text payload (onboarding session digests) #when the facts child records a user claim #then it is stored as an agent suggestion", async () => {
     const fx = await fixture()
