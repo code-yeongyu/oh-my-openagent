@@ -52,7 +52,6 @@ describe("EQ.omo goldens", () => {
   test("#given the goldens mask the senpi runtime build id #when runtime-build.json is read #then it names the pinned senpi and the installed package's build id", () => {
     // given: the build id is recorded once here instead of in every case golden, so a pin bump changes this file only
     const recordPath = join(goldenRoot, "runtime-build.json")
-    const recorded = readJson(recordPath)
     const pinned = readJson(join(repoRoot, "package.json")).devDependencies[SENPI]
 
     // when
