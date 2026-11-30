@@ -11,7 +11,7 @@ import { type DeclaredVersions, equalUnderVersionMask } from "./version-mask"
 import type { Outcome } from "./scenario-run"
 import { callPart, type Scenario } from "./scenarios"
 import type { Row } from "./schema"
-import { schemaDifferences, type DiscoveredTool } from "./tool-check"
+import { readFields, schemaDifferences, type DiscoveredTool } from "./tool-check"
 
 // The changed-capability gate of design 7.4 (amendments 2 and 3). A demonstrated change fails it: a descriptor or tool-schema
 // change, or a base-versus-head outcome difference, under an unresolved entry, and a security-gated entry cleared without
@@ -113,14 +113,6 @@ export function parseRowDeclarations(
 // cli entry, each tool binding, which input fields exist and which are required, plus its kind, today
 // value, surfaces, projection and modules. Any change there under an unresolved entry fails. Everything else (a named
 // field's type, enum, nested schema, scenario ids, notes) is CONTRACT ANNOTATION: its change alone makes a candidate.
-function readFields(parameters: DiscoveredTool["parameters"], reads: readonly string[]): DiscoveredTool["parameters"] {
-  const kept = new Set(reads)
-  return {
-    properties: Object.fromEntries(Object.entries(parameters.properties ?? {}).filter(([name]) => kept.has(name))),
-    required: (parameters.required ?? []).filter((name) => kept.has(name)),
-  }
-}
-
 function descriptorOf(row: Row): string {
   const shape = [
     ...Object.keys(row.input.properties).map((name) => `field ${name}`),
