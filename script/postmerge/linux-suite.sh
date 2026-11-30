@@ -93,6 +93,14 @@ step "build lsp-daemon" bun run build:lsp-daemon || finish
 # mirrors: senpi-tests-linux / Remove stale self-package test copies
 step "remove stale self-package tests" bun run script/remove-stale-self-package-tests.ts
 
+# Generated outputs are not tracked (#13192); every step below reads the built tree.
+# mirrors: codex-compatibility / Build generated files
+# mirrors: senpi-eq / Build generated files
+# mirrors: senpi-tests-linux / Build generated files
+# mirrors: omo-ai-payload-check / Build generated files
+# mirrors: typecheck / Build generated files
+step "build generated" bun script/build-generated.ts || finish
+
 group 1
 # lint-ratchet stays on every dev push (a required check that must always run); the box runs it too.
 step "lint-ratchet" bun run lint:ratchet
@@ -119,13 +127,12 @@ step "knip" bun run knip:check
 
 senpi_bundle_current() {
   set -e
-  node packages/omo-senpi/plugin/scripts/build-extension.mjs --check
-  node packages/omo-senpi/plugin/scripts/build-install.mjs --check
+  bun script/build-generated.ts
+  bun script/check-generated-tree.ts
   bun run bundle-inputs:check
-  bun run brand-logo:check
 }
-# mirrors: senpi-bundle-check / Verify committed Senpi plugin bundle is current
-step "senpi bundle current" senpi_bundle_current
+# mirrors: senpi-bundle-check / Verify generated outputs and committed Senpi files are current
+step "generated outputs current" senpi_bundle_current
 
 build_output_present() { test -f dist/index.js && test -f dist/index.d.ts; }
 # mirrors: build / Build

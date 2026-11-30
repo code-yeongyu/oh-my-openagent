@@ -267,7 +267,8 @@ describe("full-matrix classification", () => {
       },
     )
 
-    // The paths of the real v5.1.80 stamp (f23e7ad390), one per kind prepare-release-state writes.
+    // The paths of the real v5.1.80 stamp (f23e7ad390), one per kind prepare-release-state writes, less the generated
+    // outputs, which a stamp no longer writes (#13192).
     const stampPaths = [
       "CHANGELOG.md",
       "changes/unreleased/14255.md",
@@ -277,10 +278,6 @@ describe("full-matrix classification", () => {
       "packages/oh-my-opencode-windows-x64/package.json",
       "packages/omo-codex/plugin/package-lock.json",
       "packages/omo-codex/plugin/components/bootstrap/hooks/hooks.json",
-      "packages/omo-senpi/plugin/extensions/gateway-store-worker.mjs",
-      "packages/omo-senpi/plugin/runtime/agent-toolkit-sdk/sdk.js",
-      "packages/omo-codex/scripts/install-dist/install-local.mjs",
-      "packages/omo-native/bin/lib/service-auth.generated.js",
     ]
     const releaseState = { eventName: "pull_request", headRef: "release/v5.1.80-source-state" }
 

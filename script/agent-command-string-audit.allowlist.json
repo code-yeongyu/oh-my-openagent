@@ -105,9 +105,6 @@
     "packages/omo-native/bin/lib/doctor-reflection-lock.js: omo doctor x5",
     "packages/omo-native/test/doctor-reflection-lock-parity.test.ts: omo doctor x2",
     "packages/omo-senpi/src/components/memory/reflection-stale-active.ts: omo doctor x3",
-    "packages/omo-senpi/plugin/runtime/omo-sdk/sdk.js: omo doctor x3",
-    "packages/omo-senpi/plugin/runtime/thread-sdk/sdk.js: omo doctor x3",
-    "packages/omo-native/bin/lib/omo-sdk.generated.js: omo doctor x2",
     "packages/omo-senpi/src/components/omo-sdk/root/pending-cells.ts: omo doctor x2",
     "packages/omo-senpi/src/components/omo-sdk/root/threads.ts: omo doctor",
     "packages/omo-senpi/src/components/omo-sdk/root/threads-runtime-file.test.ts: omo doctor",
@@ -131,8 +128,6 @@
     "packages/memory-core/src/reflection/reflection-lock-bundle.ts: omo doctor",
     "packages/memory-core/src/reflection/stale-lock-reaper.scenarios.test.ts: omo doctor",
     "packages/memory-core/src/reflection/stale-lock-reaper.ts: omo doctor x2",
-    "packages/omo-senpi/plugin/extensions/omo-memory-doctor.js: omo doctor x2",
-    "packages/omo-senpi/plugin/extensions/omo.js: omo doctor",
     "packages/omo-senpi/src/components/memory/commands/doctor-reservation.ts: omo doctor x2",
     "packages/memory-core/src/retention/host-step.ts: omo doctor",
     "packages/omo-native/test/doctor-retention-fix.test.ts: omo doctor x2",
@@ -187,7 +182,6 @@
     "packages/omo-native/test/remote-cli-harness.ts: /bin/omo",
     "packages/omo-senpi/src/components/device-service/index.test.ts: /bin/omo",
     "packages/device-service-core/test/cold-wake/refresh.test.ts: /bin/omo x2",
-    "packages/omo-native/bin/lib/service-auth.generated.js: /bin/omo",
     "packages/omo-native/remote-bootstrap.ts: /bin/omo",
     "packages/omo-native/test/remote-binary-path.test.ts: /bin/omo x2"
   ]

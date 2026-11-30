@@ -9,8 +9,8 @@ install_release_dependencies() {
   bun install --frozen-lockfile --ignore-scripts
 }
 
-# Writes the release versions into every manifest a release stamps, refreshes both lockfiles, rebuilds every committed
-# bundle that embeds a version, and stages exactly those files. The release notes are not written here: only the stamp
+# Writes the release versions into every manifest a release stamps, refreshes both lockfiles, and stages exactly those
+# files; no generated output is tracked (#13192). The release notes are not written here: only the stamp
 # on the release source assembles them.
 apply_release_stamp() {
   jq --arg v "$VERSION" '.version = $v' package.json > tmp.json && mv tmp.json package.json
@@ -34,27 +34,7 @@ apply_release_stamp() {
   npm --prefix packages/omo-codex/plugin install --package-lock-only --ignore-scripts --no-audit --fund=false
   bun install --lockfile-only
 
-  # The version bump restamps OMO_SENPI_PACKAGE_VERSION inside the committed Senpi
-  # bundles; rebuild them so the release commit passes bundle-freshness CI.
-  node packages/omo-senpi/plugin/scripts/build-extension.mjs
-  # The committed Codex installer bundle embeds packages/omo-codex/package.json, and its
-  # freshness marker digests that file; rebuild it too or codex-install-bundle-freshness
-  # rejects the release commit as stale (v5.0.0-beta.83 release-state PR).
-  bun run build:codex-install
-  # The committed service-auth bundle inlines packages/omo-native/package.json's version;
-  # rebuild it too or script/build-service-auth.test.ts rejects the release commit as stale (#12046).
-  bun script/build-service-auth.ts
-  # The committed Remote SDK bundle embeds the same version; rebuild it too or verify-exact-pinned-stamp's
-  # `build-remote-sdk.ts --check` rejects the stamp as stale (v5.1.85 publish run 46141759988).
-  bun script/build-remote-sdk.ts
-
+  # Generated outputs are not tracked (#13192): publish-main and publish-platform build them from the stamped sources
+  # before they pack, so the stamp rebuilds and stages none of them.
   git add package.json packages/omo-native/package.json packages/oh-my-opencode-*/package.json packages/oh-my-openagent-wrapper/package.json packages/omo-senpi/package.json packages/omo-senpi/plugin/package.json packages/omo-codex/package.json packages/omo-codex/plugin/package.json packages/omo-codex/plugin/package-lock.json packages/omo-codex/plugin/.codex-plugin/plugin.json packages/omo-codex/plugin/components/*/package.json packages/omo-codex/plugin/hooks/*.json packages/omo-codex/plugin/components/*/hooks/hooks.json bun.lock
-  # build-extension.mjs also rewrites the committed bundles under plugin/runtime (the
-  # agent-toolkit SDK, the rollback migrator); commit every tracked one it touched or the
-  # freshness check rejects the release commit as stale-output (#8329, v5.1.1). `-u` stages
-  # only tracked files, so gitignored staged runtimes (lsp-daemon, ast-grep-mcp) stay out.
-  git add -f packages/omo-senpi/plugin/extensions
-  git add -u packages/omo-senpi/plugin/runtime
-  git add packages/omo-codex/scripts/install-dist/install-local.mjs
-  git add -u packages/omo-native/bin/lib
 }

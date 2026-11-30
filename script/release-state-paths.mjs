@@ -29,38 +29,15 @@ const VERSION_STAMPED_PATHS = [
   /^packages\/omo-codex\/plugin\/components\/[^/]+\/hooks\/hooks\.json$/,
 ]
 
-// Generated code that runs on macOS and Windows: only the outputs a required Linux job rebuilds and compares, so a
-// stale or hand-edited copy fails there. extensions/*.js|mjs and these runtime files: senpi-compatibility (ubuntu-latest)
-// "Verify committed Senpi plugin bundle is current" (build-extension.mjs --check). runtime/dag/ is not compared there.
-// install-local.mjs: script/codex-install-bundle-freshness.test.ts. service-auth.generated.js:
-// script/build-service-auth.test.ts "the native auth bundle matches its source" (test, ubuntu-latest). remote-sdk.generated.js
-// and omo-sdk.generated.js: script/build-remote-sdk.test.ts "every bundle and its declarations match their source" (test,
-// ubuntu-latest); their declaration trees carry no version, so a stamp never changes them.
-// The SDK root's lazily loaded runtime files (runtime/omo-sdk/<row>.js, slice P1c #15031) are rows of
-// plugin/scripts/runtime-files.mjs; this file stays self-contained (publish.yml runs a copy of it alone), so
-// release-state-paths.test.ts proves every row's output is admitted here.
-const LINUX_VERIFIED_GENERATED_PATHS = [
-  /^packages\/omo-senpi\/plugin\/extensions\/[^/]+\.m?js$/,
-  /^packages\/omo-senpi\/plugin\/runtime\/(?:agent-toolkit-sdk|bunshin-ts|omo-sdk|thread-sdk)\/sdk\.js$/,
-  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/(?:threads|config)\.js$/,
-  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/enroll\.js$/,
-  // The build stamp those files carry, written beside them for omo-ai/sdk's script root (#15737); build-extension --check.
-  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/stamp\.json$/,
-  /^packages\/omo-senpi\/plugin\/runtime\/rollback-migrate\.js$/,
-  /^packages\/omo-codex\/scripts\/install-dist\/install-local\.mjs$/,
-  /^packages\/omo-native\/bin\/lib\/service-auth\.generated\.js$/,
-  /^packages\/omo-native\/bin\/lib\/(?:remote|omo)-sdk\.generated\.js$/,
-]
+// Generated outputs are not tracked (#13192), so a stamp never writes one: a generated path is outside this list and
+// the release cut refuses it.
 
 const matches = (patterns, path) => patterns.some((pattern) => pattern.test(path))
 
 export function isReleaseStatePath(path) {
-  return (
-    matches(PROSE_PATHS, path) || matches(VERSION_STAMPED_PATHS, path) || matches(LINUX_VERIFIED_GENERATED_PATHS, path)
-  )
+  return matches(PROSE_PATHS, path) || matches(VERSION_STAMPED_PATHS, path)
 }
 
-export const isGeneratedReleasePath = (path) => matches(LINUX_VERIFIED_GENERATED_PATHS, path)
 export const isVersionStampedPath = (path) => matches(VERSION_STAMPED_PATHS, path)
 export const isReleaseNotesPath = (path) => matches(PROSE_PATHS, path)
 

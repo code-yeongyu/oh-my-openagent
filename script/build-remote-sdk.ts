@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import nodePath, { dirname, join, relative, resolve, sep } from "node:path"
+import { dirname, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
 // omo-ai's SDK subpaths, `omo-ai/remote` (omo#13413) and `omo-ai/sdk` (#15641): each entry bundled for node plus its
@@ -221,93 +221,17 @@ async function declarations(output: SdkOutput): Promise<Artifacts> {
   return artifacts
 }
 
-/**
- * Every path where what a commit ships differs from the build: an artifact git's index does not hold (missing, or written
- * but never added), one whose indexed bytes differ, or an indexed file in the types tree the build no longer emits. The
- * working tree is never read: an install's prepare build rewrites it, so it would always look current. Every key and
- * `typesRoot` come from `paths` (the platform's path module), so the types tree is judged with it too.
- */
-export function staleArtifacts(
-  artifacts: ReadonlyMap<string, string>,
-  typesRoot: string,
-  indexed: ReadonlyMap<string, string>,
-  paths: typeof nodePath = nodePath,
-): string[] {
-  const inTypes = (file: string): boolean => {
-    const below = paths.relative(typesRoot, file)
-    return below !== "" && below !== ".." && !below.startsWith(`..${paths.sep}`) && !paths.isAbsolute(below)
-  }
-  const extra = new Set([...indexed.keys()].filter(inTypes))
-  const differing = [...artifacts]
-    .filter(([path, text]) => {
-      extra.delete(path)
-      return indexed.get(path) !== text
-    })
-    .map(([path]) => path)
-  return [...differing, ...extra]
-}
-
-async function git(repo: string, args: readonly string[], input?: string): Promise<Buffer> {
-  const run = Bun.spawn(["git", ...args], {
-    cwd: repo,
-    stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
-    stdout: "pipe",
-    stderr: "pipe",
-  })
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(run.stdout).arrayBuffer(),
-    new Response(run.stderr).text(),
-    run.exited,
-  ])
-  if (code !== 0) throw new Error(`git ${args[0]} failed (${code}): ${stderr}`)
-  return Buffer.from(stdout)
-}
-
-/** The bytes git's index holds for every file under `dir`, keyed by absolute path: what a commit ships. */
-export async function indexedFiles(repo: string, dir: string): Promise<Map<string, string>> {
-  // `ls-files -s -z`: "<mode> <blob> <stage>\t<path>" per entry; the blobs' bytes come back from one cat-file batch.
-  const entries = (await git(repo, ["ls-files", "-s", "-z", "--", relative(repo, dir)]))
-    .toString("utf8")
-    .split("\0")
-    .filter((entry) => entry !== "")
-    .map((entry) => {
-      const tab = entry.indexOf("\t")
-      return { blob: entry.slice(0, tab).split(" ")[1] ?? "", path: join(repo, entry.slice(tab + 1)) }
-    })
-  if (entries.length === 0) return new Map()
-  const batch = await git(repo, ["cat-file", "--batch"], `${entries.map((e) => e.blob).join("\n")}\n`)
-  const indexed = new Map<string, string>()
-  let at = 0
-  for (const { path } of entries) {
-    const header = batch.indexOf(0x0a, at)
-    const size = Number(batch.subarray(at, header).toString("utf8").split(" ")[2])
-    indexed.set(path, batch.subarray(header + 1, header + 1 + size).toString("utf8"))
-    at = header + 1 + size + 1
-  }
-  return indexed
-}
-
-/** Builds every SDK subpath, or with `check` throws naming each artifact git's index holds stale. */
-export async function buildSdkBundles(check = false): Promise<void> {
-  const indexed = check ? await indexedFiles(root, lib) : new Map<string, string>()
-  const stale: string[] = []
+/** Builds every SDK subpath: each bundle, its declaration entry and its declaration tree. */
+async function buildSdkBundles(): Promise<void> {
   for (const output of OUTPUTS) {
     const artifacts = await declarations(output)
     artifacts.set(join(lib, `${output.name}.generated.js`), await bundle(output))
-    if (check) {
-      stale.push(...staleArtifacts(artifacts, join(lib, typesDir(output)), indexed))
-      continue
-    }
     rmSync(join(lib, typesDir(output)), { recursive: true, force: true })
     for (const [path, text] of artifacts) await Bun.write(path, text)
-  }
-  if (stale.length > 0) {
-    const listed = stale.map((path) => relative(root, path)).join("\n  ")
-    throw new Error(`SDK bundles are stale; run bun script/build-remote-sdk.ts\n  ${listed}`)
   }
 }
 
 if (import.meta.main) {
-  await buildSdkBundles(process.argv.includes("--check"))
-  console.log("SDK bundles are current.")
+  await buildSdkBundles()
+  console.log("SDK bundles built.")
 }

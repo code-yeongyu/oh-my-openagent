@@ -356,6 +356,9 @@ jobs:
         env:
           WINDOWS_TEST_SHARD: 2/2
         run: |
+          # Generated outputs are not tracked (#13192): build them so these tests read the outputs of this commit, as on POSIX.
+          bun script/build-generated.ts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $telemetryDirectory = Join-Path $env:RUNNER_TEMP "windows-root-test-telemetry"
           # Bun 1.4.2 and 1.4.3-canary.1 intermittently segfault a test worker in the rpc-host suite
           # (oven-sh/bun#44390, #9219). It runs in its own required invocation, which
@@ -381,6 +384,9 @@ jobs:
         env:
           WINDOWS_TEST_SHARD: 2/2
         run: |
+          # Generated outputs are not tracked (#13192): build them so these tests read the outputs of this commit, as on POSIX.
+          bun script/build-generated.ts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $telemetryDirectory = Join-Path $env:RUNNER_TEMP "windows-root-test-telemetry"
           & .github/scripts/windows-ci-telemetry.ps1 `
             -ArtifactDirectory $telemetryDirectory `
@@ -1131,7 +1137,8 @@ jobs:
   typecheck:
     needs: [ci-mode]
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
-    timeout-minutes: 3
+    # Three minutes plus the generated build (about a minute on a hosted runner).
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
 
@@ -1171,6 +1178,12 @@ jobs:
             console.log(`@types/node declared ${declared}, resolved ${found}`);
             if (found !== declared) process.exit(1);
           '
+
+      # The packages' typecheck resolves omo-ai/remote and omo-ai/sdk to their generated declarations, which are build
+      # outputs that git no longer tracks (#13192).
+      - name: Build generated files
+        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        run: bun script/build-generated.ts
 
       - name: Type check
         if: needs.ci-mode.outputs.linux_heavy == 'true'
@@ -1237,6 +1250,11 @@ jobs:
       - name: Install dependencies
         if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.linux_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true')
         run: bun install --frozen-lockfile --ignore-scripts
+
+      # The suites import the generated brand logo module through the local launcher; it is not tracked (#13192).
+      - name: Build generated files
+        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.linux_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true')
+        run: bun script/build-generated.ts
 
       - name: Run full Codex compatibility suite
         id: codex-full-tests
@@ -1340,6 +1358,10 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
+
+      # The tests read generated outputs that are no longer tracked (#13192), as on POSIX.
+      - name: Build generated files
+        run: bun script/build-generated.ts
 
       - name: Remove stale self-package test copies
         run: bun run script/remove-stale-self-package-tests.ts
@@ -1511,22 +1533,21 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
-      # Linux only: digestBuildSources hashes repo-relative paths (build-extension.mjs:140,143),
-      # which are backslash-separated on Windows, so the source digest is platform-dependent and
-      # a committed artifact can never match on every OS. One platform is enough to catch drift.
-      - name: Verify committed Senpi plugin bundle is current
+      # Linux only: digestBuildSources hashes repo-relative paths (build-extension.mjs:140,143), which are
+      # backslash-separated on Windows, so the recorded source digest is platform-dependent and this step runs on
+      # one platform.
+      # #13192: no build output on script/generated-bundles.json is tracked, so this step builds all of them (and the
+      # tracked daemon launch spec) and checks the tree: the build modifies no tracked file and writes only ignored paths.
+      - name: Verify generated outputs and committed Senpi files are current
         shell: bash
         run: |
           set -euo pipefail
-          node packages/omo-senpi/plugin/scripts/build-extension.mjs --check
-          # The installer embeds the required-artifact list, so a stale copy demands files the
-          # plugin no longer ships and refuses to install. Nothing else in CI reads it.
-          node packages/omo-senpi/plugin/scripts/build-install.mjs --check
-          # The merge gate reads this map at the base tip to tell whether a PR can change a committed
-          # bundle; it is traced from the three generators above, so a stale map is a red build.
+          bun script/build-generated.ts
+          bun script/check-generated-tree.ts
+          # The merge gate reads this map at the base tip to tell whether a PR changes a bundle's inputs; it is traced
+          # from the generators above, so a stale map is a red build. Its first recipe step, build-extension.mjs
+          # --check, runs build-daemon-launch-spec.mjs --check first, which guards the tracked daemon-launch-spec.json.
           bun run bundle-inputs:check
-          # Every launcher's SENPI_BRAND logo comes from this generated module; it must match the icon asset.
-          bun run brand-logo:check
 
       - name: Write job summary
         if: always()
@@ -1562,6 +1583,11 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
+
+      # The plugin build bundles the local launcher, which imports the generated brand logo module, and the EQ cases
+      # load the plugin's generated extensions; none of them is tracked (#13192).
+      - name: Build generated files
+        run: bun script/build-generated.ts
 
       - name: Build the Senpi plugin
         run: bun run build:senpi-plugin
@@ -1626,6 +1652,10 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
+
+      # The Senpi tests read generated outputs that are no longer tracked (#13192).
+      - name: Build generated files
+        run: bun script/build-generated.ts
 
       - name: Remove stale self-package test copies
         run: bun run script/remove-stale-self-package-tests.ts
@@ -1859,6 +1889,11 @@ jobs:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
 
+      # Generated outputs are built with node scripts; pin the major the release preflight proves (#13192).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
       - name: Install dependencies
         if: needs.ci-mode.outputs.linux_heavy == 'true'
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1943,6 +1978,11 @@ jobs:
         env:
           OMO_BUILD_PROFILE: omo-native
         run: bun run build
+
+      # The payload packs the plugin bundles, which the omo-native build profile does not write and git no longer tracks (#13192).
+      - name: Build generated files
+        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        run: bun script/build-generated.ts
 
       - name: Build omo-native
         if: needs.ci-mode.outputs.linux_heavy == 'true'
@@ -2116,6 +2156,11 @@ jobs:
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+
+      # Generated outputs are built with node scripts; pin the major the release preflight proves (#13192).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts

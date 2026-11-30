@@ -27,14 +27,25 @@ function check(paths: readonly string[]) {
 }
 
 describe("#given the release stamp's path check", () => {
-  test("#then a stamp of manifests, changelog and regenerated bundles passes", () => {
+  test("#then a stamp of manifests and changelog passes", () => {
     const run = check([
       "CHANGELOG.md",
       "packages/oh-my-opencode-linux-x64/package.json",
       "packages/oh-my-openagent-wrapper/package.json",
-      "packages/omo-senpi/plugin/extensions/a.mjs",
     ])
     expect(run.status).toBe(0)
+  })
+
+  // Generated outputs are not tracked (#13192): a stamp that writes one is refused and named.
+  test.each([
+    "packages/omo-senpi/plugin/extensions/omo.js",
+    "packages/omo-native/bin/lib/service-auth.generated.js",
+    "packages/omo-native/bin/lib/remote-sdk.generated.js",
+    "packages/omo-codex/scripts/install-dist/install-local.mjs",
+  ])("#then a stamp that writes the generated output %s fails and names it", (path) => {
+    const run = check(["package.json", path])
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain(path)
   })
 
   test("#then a stamp that also changes source fails and names that path", () => {
@@ -51,12 +62,11 @@ describe("#given the release stamp's path check", () => {
     expect(check(["package.json", path]).status).toBe(1)
   })
 
-  // Every SDK runtime file is a row of the runtime-files table (slice P1c, #15031) and the bundle check rebuilds and
-  // compares each one, so a stamp that regenerates any of them must pass; the checker is self-contained, so this test is
-  // what ties a new row to the list.
-  test("#then every SDK runtime file of the runtime-files table is inside the stamp", () => {
+  // Every SDK runtime file is a row of the runtime-files table (slice P1c, #15031) and a generated output (#13192), so a
+  // stamp that writes any of them is refused.
+  test("#then every SDK runtime file of the runtime-files table is outside the stamp", () => {
     const outputs = SDK_RUNTIME_FILES.map((row) => `packages/omo-senpi/plugin/${row.output}`)
-    expect(outputs.filter((path) => check(["package.json", path]).status !== 0)).toEqual([])
+    expect(outputs.filter((path) => check(["package.json", path]).status !== 1)).toEqual([])
   })
 
   test("#then a file beside the SDK runtime files that is no row of the table is outside the stamp", () => {
