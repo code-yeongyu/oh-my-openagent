@@ -5649,21 +5649,18 @@
         {
           "input": {
             "thread": "t-1",
-            "idempotency_key": "k1"
+            "idempotency_key": "k1",
+            "clear_queue": true
           },
-          "kind": "effect",
+          "kind": "refusal",
+          "refusal": "idempotency_conflict",
           "expect": [
             {
               "port": "host",
               "op": "unload_session",
               "count": 0
             }
-          ],
-          "answer": {
-            "kind": "ok",
-            "thread": "t-1",
-            "unloaded": true
-          }
+          ]
         }
       ],
       "target": "this_device"
