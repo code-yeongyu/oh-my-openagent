@@ -7,6 +7,25 @@ export type OAuthCallbackResult = {
   state: string
 }
 
+export class McpOAuthPkceUnsupportedError extends Error {
+  constructor(readonly issuer: string) {
+    super(
+      `OAuth authorization server ${issuer} does not advertise PKCE S256 (code_challenge_methods_supported); refusing to authorize without proof-key protection`,
+    )
+    this.name = "McpOAuthPkceUnsupportedError"
+  }
+}
+
+/** The MCP authorization spec requires refusing servers that do not advertise S256, including by omission. */
+export function assertPkceS256Supported(metadata: {
+  issuer: string
+  codeChallengeMethodsSupported?: readonly string[]
+}): void {
+  if (!metadata.codeChallengeMethodsSupported?.includes("S256")) {
+    throw new McpOAuthPkceUnsupportedError(metadata.issuer)
+  }
+}
+
 export function generateCodeVerifier(): string {
   return randomBytes(32).toString("base64url")
 }
@@ -24,6 +43,7 @@ export function buildAuthorizationUrl(
     state: string
     scopes?: string[]
     resource?: string
+    prompt?: string
   },
 ): string {
   const url = new URL(authorizationEndpoint)
@@ -38,6 +58,9 @@ export function buildAuthorizationUrl(
   }
   if (options.resource) {
     url.searchParams.set("resource", options.resource)
+  }
+  if (options.prompt) {
+    url.searchParams.set("prompt", options.prompt)
   }
   return url.toString()
 }
@@ -142,6 +165,8 @@ export async function runAuthorizationCodeRedirect(
     redirectUri: string
     scopes?: string[]
     resource?: string
+    prompt?: string
+    openBrowser?: (url: string) => void
   },
 ): Promise<{ code: string; verifier: string }> {
   const verifier = generateCodeVerifier()
@@ -155,10 +180,11 @@ export async function runAuthorizationCodeRedirect(
     state,
     scopes: options.scopes,
     resource: options.resource,
+    prompt: options.prompt,
   })
 
   const callbackPromise = startCallbackServer(options.callbackPort, options)
-  openBrowser(authorizationUrl)
+  ;(options.openBrowser ?? openBrowser)(authorizationUrl)
 
   const result = await callbackPromise
   if (result.state !== state) {
