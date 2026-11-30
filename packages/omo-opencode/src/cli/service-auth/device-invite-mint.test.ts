@@ -171,6 +171,50 @@ describe("spendEnrollmentGrant", () => {
     expect(verifies(signature, ["omo-device-invite-mint/v1", ...lines.slice(1)])).toBe(false)
   })
 
+  // The LEAD's condition B: the service verifies a spend with the spending device's registered key, for the acc and dev
+  // its token names, so a body signed by any other device's key spends nothing.
+  test("#given a service that verifies spends with this device's registered key #when another device's key signs the body #then nothing is minted, while this device's key mints", async () => {
+    const registered = createPublicKey(signing.privateKey)
+    const otherKey = generateKeyPairSync("ed25519")
+      .privateKey.export({ format: "der", type: "pkcs8" })
+      .toString("base64")
+    const spendWith = async (key: string) => {
+      const api = fakeApi(async (request) => {
+        const { iat, jti, signature, ...spent } = (await request.json()) as Record<string, unknown>
+        const digest = createHash("sha256")
+          .update(
+            [
+              spent["signingKey"],
+              spent["platform"],
+              spent["name"],
+              spent["grant"],
+              spent["session"],
+              spent["provider"] ?? "",
+            ].join("\n"),
+          )
+          .digest("hex")
+        const lines = ["omo-enrollment-grant-spend/v1", ISSUER, "acc-1", "dev-1", String(iat), String(jti), digest]
+        const valid =
+          request.headers.get("authorization") === `Bearer ${deviceToken}` &&
+          verify(null, Buffer.from(lines.join("\n")), registered, Buffer.from(String(signature), "base64url"))
+        return valid
+          ? Response.json({ invite: INVITE, expiresAt: "2030-01-01T00:05:00Z" }, { status: 201 })
+          : refusal("forbidden", undefined, 403)
+      })
+      const session = {
+        accessToken: async () => deviceToken,
+        request: (path: string, init: RequestInit) => requestApi(api, path, init),
+      }
+      return spendEnrollmentGrant(session, grantBody, {
+        sign: (text) => signWithDeviceKey(key, text),
+        refusalOf: serviceRefusal,
+        now: () => NOW,
+      })
+    }
+    expect(await spendWith(otherKey)).toEqual({ kind: "refused", code: "not_a_machine_device" })
+    expect(await spendWith(privateKey)).toEqual({ kind: "minted", invite: INVITE, issuer: ISSUER })
+  })
+
   const grant = (detail: Record<string, unknown>) => () =>
     refusal("forbidden", { reason: "enrollment_grant", ...detail }, 403)
   const cases: readonly (readonly [string, () => Response, MintAnswer])[] = [
