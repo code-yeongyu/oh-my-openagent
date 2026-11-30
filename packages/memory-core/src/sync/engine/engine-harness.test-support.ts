@@ -44,6 +44,12 @@ async function gitWith(cwd: string, env: Record<string, string>, ...args: string
   }
 }
 
+/** Commits every working-tree change, as a memory tool's write does. */
+export async function commitAll(root: string, message: string): Promise<void> {
+  await git(root, "add", "-A")
+  await git(root, "commit", "-q", "-m", message)
+}
+
 export async function gitRepo(root: string, existing = false): Promise<SyncRepo> {
   if (!existing) {
     await git(root, "init", "-q", "-b", "main")

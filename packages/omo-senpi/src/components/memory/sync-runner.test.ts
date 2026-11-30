@@ -21,6 +21,7 @@ import {
   SYNC_IDLE_NO_DEVICE_SESSION,
   SYNC_IDLE_NOT_JOINED,
   SYNC_IDLE_TURNED_OFF,
+  SYNC_SHUTDOWN_FLUSH_EXCEEDED,
   SYNC_UNAVAILABLE,
   createSyncRunner,
   watchHeadLog,
@@ -323,6 +324,66 @@ test("an acquire waiting on a close that never finishes gives up after the bound
   expect(errors.map((e) => e.code)).toEqual([SYNC_CLOSE_WAIT_EXCEEDED])
   expect(errors[0]?.message).toContain("did not close")
   expect(opens).toBe(2)
+})
+
+test("#given the last session releases #when its engine closes #then the close uploads unpushed local commits first (#15646)", async () => {
+  const paths = await identity()
+  const closes: unknown[] = []
+  const runner = createSyncRunner({
+    logger,
+    resolveSession: async () => session,
+    open: async (): Promise<DeviceSync> => ({
+      engine: { start: () => undefined } as unknown as DeviceSync["engine"],
+      status: async (): Promise<EngineStatus> => ({ kind: "never_synced" }),
+      notifyLocalCommit: () => undefined,
+      close: async (options) => {
+        closes.push(options)
+      },
+    }),
+    watchHead: () => () => undefined,
+  })
+  await runner.acquire("agent", paths, { enabled: true })
+  await runner.release(paths.repo)
+  expect(closes).toEqual([{ flushLocal: true }])
+})
+
+test("#given a shutdown bound #when the engine is still uploading at the bound #then the release returns with a typed warning and the upload keeps the repo closing (#15646)", async () => {
+  const paths = await identity()
+  const warnings: unknown[] = []
+  const fired: (() => void)[] = []
+  let finishClose: () => void = () => undefined
+  const runner = createSyncRunner({
+    logger: { ...logger, warn: (_message: string, meta?: Record<string, unknown>) => warnings.push(meta?.code) },
+    resolveSession: async () => session,
+    open: async (): Promise<DeviceSync> => ({
+      engine: { start: () => undefined } as unknown as DeviceSync["engine"],
+      status: async (): Promise<EngineStatus> => ({ kind: "never_synced" }),
+      notifyLocalCommit: () => undefined,
+      close: () =>
+        new Promise<void>((resolve) => {
+          finishClose = resolve
+        }),
+    }),
+    watchHead: () => () => undefined,
+    timers: {
+      setTimeout: (run) => {
+        fired.push(run)
+        return 0 as unknown as ReturnType<typeof setTimeout>
+      },
+      clearTimeout: () => undefined,
+    },
+  })
+  await runner.acquire("agent", paths, { enabled: true })
+  const armedBefore = fired.length
+  const released = runner.release(paths.repo, { flushWithinMs: 1_500 })
+  expect(fired).toHaveLength(armedBefore + 1)
+  fired.at(-1)?.()
+  await released
+  expect(warnings).toContain(SYNC_SHUTDOWN_FLUSH_EXCEEDED)
+  const reacquired = runner.acquire("agent", paths, { enabled: true })
+  expect(fired).toHaveLength(armedBefore + 2)
+  finishClose()
+  await reacquired
 })
 
 test("the runner answers device names from the session its resolver returned, and nothing before a session exists", async () => {

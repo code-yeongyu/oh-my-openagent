@@ -46,6 +46,11 @@ export class SyncEngine {
   private stopped = false
   private eventHead = 0
   private appliedMirror = 0
+  /**
+   * HEAD as the last capture left it, read under the writer lock so no local commit lands between the capture and the
+   * read. A stop compares it with HEAD to find a local commit no cycle has captured yet (#15646).
+   */
+  private capturedHead: string | null = null
   private waiters: { readonly resolve: (report: CycleReport) => void; readonly reject: (error: unknown) => void }[] = []
   private unsubscribe: (() => void) | null = null
   private readonly timers: EngineTimers
@@ -118,14 +123,36 @@ export class SyncEngine {
     this.request("recheck")
   }
 
-  async stop(): Promise<void> {
+  /**
+   * Stops the engine: no trigger starts a cycle after this, and a running cycle is awaited. With `flushLocal`, local
+   * work no cycle has pushed yet - a commit whose debounce had not fired, a request made during the last cycle, or a
+   * HEAD past the last capture (its watch event not delivered yet) - gets one final cycle first, so a session that
+   * writes memory and ends at once still uploads it (#15646). A final cycle that fails leaves the work journaled for
+   * the next start and says so.
+   */
+  async stop(options?: { readonly flushLocal?: boolean }): Promise<void> {
     this.unsubscribe?.()
     this.unsubscribe = null
+    const requested = this.timers.armed("debounce") || this.rerun
     this.timers.cancelAll()
     this.stopped = true
     this.rerun = false
     this.rerunOnEvent = false
     while (this.running !== null) await this.running.catch(() => undefined)
+    if (options?.flushLocal !== true || !(requested || (await this.headPastCapture()))) return
+    await this.runCycle().catch(() =>
+      this.deps.log?.(
+        "sync: local changes were not uploaded before sync stopped; they upload the next time sync starts on this device",
+        "warn",
+      ),
+    )
+  }
+
+  /** An unreadable HEAD cannot prove the capture current, so it counts as moved and the final cycle reports any failure. */
+  private async headPastCapture(): Promise<boolean> {
+    if (this.capturedHead === null) return false
+    const head = await this.deps.repo.head().catch(() => null)
+    return head !== this.capturedHead
   }
 
   notifyLocalCommit(): void {
@@ -263,6 +290,7 @@ export class SyncEngine {
           this.stage = "capture"
           holds = await capture(deps, journal)
         }
+        this.capturedHead = await deps.repo.head()
         return appliedNow
       })
       applied += done.batches
