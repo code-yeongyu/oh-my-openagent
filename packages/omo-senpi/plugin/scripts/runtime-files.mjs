@@ -104,7 +104,10 @@ export const SDK_RUNTIME_FILES = [
     // LEAD-accepted, reached only through threads.* and devices.resolve (top 3 per input, all new: thread/remote/refusal-texts.ts
     // +7,921, thread/address/contract.ts +2,993, thread/address/refusal-texts.ts +2,361).
     // 316,699 at train 17: train-15 304,263 + #15166 12,217 + #15660 175 + #15698 44 (each LEAD-ruled)
-    ceiling: 316_699,
+    // 322,959 with #15715 on dev 5a8c75b4ac (316,699), measured: +6,260 B, the one receipt protocol the SDK controls now
+    // admit through, behind the lazy boundary (per input, pre-minify: thread/control/receipts.ts +5,618 new,
+    // thread/tools/thread-row.ts +2,129, thread/gateway/hash-args.ts +498 new, sdk-core/controls.ts +389); LEAD-ruled.
+    ceiling: 322_959,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
