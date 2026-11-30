@@ -168,8 +168,9 @@ export const SDK_RUNTIME_FILES = [
     // pin. Its only node package is zod; the rest is the account core and the account view it shares with the root.
     // 345,754 on t17 f67b70b8af: +252 B base-brought, all contract/codes.ts (the code registry t17 grew, 12,134 -> 12,386).
     // 345,718 with A1b's account show reading home through the shared resolver (account-core calls/show.ts, -36 B).
-    // A1C_ACCOUNT_NOTE
-    ceiling: 0,
+    // 346,046 with A1c (#15560, #14523) on A1b e92cfa62d7: +328 B, access-failure.ts (a 404 names its resource),
+    // protocol.ts and codes.ts (the refusal's resource field).
+    ceiling: 346_046,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },
