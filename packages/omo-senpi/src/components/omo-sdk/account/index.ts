@@ -1,0 +1,77 @@
+import { syncRequestHeaders } from "@oh-my-opencode/memory-core/sync-capabilities"
+import { isDeviceRevoked, type LiveDevice, listLiveDevices, revokeDevice } from "@oh-my-opencode/account-core"
+import { z } from "zod"
+import type { AccountAccess } from "../access"
+import { type OmoResult, refused } from "../result"
+import { runSignIn } from "./sign-in"
+import type { AccountApi, SignInProcess, WhoAmI } from "./types"
+
+export type { AccountApi, SignedIn, SignInOptions, SignInProcess, UserCode, WhoAmI } from "./types"
+
+const meSchema = z.object({
+  user: z
+    .object({ email: z.string().min(1) })
+    .partial()
+    .optional(),
+  account: z
+    .object({ id: z.string().min(1) })
+    .partial()
+    .optional(),
+})
+
+// The account service's device listing is read only here: the account's live devices, and (for enroll, so the root
+// never carries it) whether the listing names an id as revoked.
+export const liveDevices = (access: AccountAccess) => () => access.signedIn(({ session }) => listLiveDevices(session))
+
+export const deviceRevoked = (access: AccountAccess, id: string) =>
+  access.signedIn(({ session }) => isDeviceRevoked(session, id))
+
+/**
+ * devices.revoke's account side (for the enroll file, so the root never carries it): a fresh listing for `pick` to resolve
+ * the caller's reference against, then the revoke of the device it picks, decided on that listing and read back.
+ */
+export const revokeListed = <Refusal>(
+  access: AccountAccess,
+  pick: (listed: readonly LiveDevice[], here: string) => { readonly id: string } | { readonly refusal: Refusal },
+  confirmName: string,
+) =>
+  access.signedIn(async ({ device, session, refusalOf }) => {
+    const listed = await listLiveDevices(session)
+    const picked = pick(listed, device.id)
+    if ("refusal" in picked) return picked
+    const target = { id: picked.id, thisDeviceId: device.id, confirmName, listed }
+    return { outcome: await revokeDevice(session, target, refusalOf) }
+  })
+
+export function createAccountApi(
+  access: AccountAccess,
+  signIn: { readonly process: SignInProcess | undefined; readonly env: Readonly<Record<string, string | undefined>> },
+): AccountApi {
+  return {
+    signIn: async (options) => {
+      const blocked = access.blockedReason()
+      if (blocked !== undefined) return blocked
+      if (signIn.process === undefined)
+        return refused(
+          "internal_error",
+          "this engine was not started by the omo launcher, so it cannot run a sign-in",
+          "sign in from an omo session or the omo launcher",
+        )
+      return runSignIn(signIn.process, { origin: access.origin, env: signIn.env }, options)
+    },
+    devices: liveDevices(access),
+    whoami: () =>
+      access.signedIn(async ({ device, session }) => {
+        const body = await session.request("/v1/me", { headers: syncRequestHeaders(await session.accessToken()) })
+        const me = meSchema.safeParse(body)
+        const email = me.success ? me.data.user?.email : undefined
+        const accountId = me.success ? me.data.account?.id : undefined
+        return {
+          api: access.origin,
+          device,
+          ...(email === undefined ? {} : { email }),
+          ...(accountId === undefined ? {} : { accountId }),
+        }
+      }),
+  }
+}

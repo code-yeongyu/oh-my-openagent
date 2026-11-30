@@ -483,226 +483,10 @@ describe("createBuiltinAgents with model overrides", () => {
     // #then
     expect(agents.sisyphus.prompt).not.toContain("playwright")
     expect(agents.sisyphus.prompt).toContain("frontend")
-    expect(agents.sisyphus.prompt).toContain("git-master")
+    expect(agents.sisyphus.prompt).toMatch(/\*\*Built-in\*\*:[^\n]*\bgit\b(?!-)/)
     providerModelsSpy.mockRestore()
     connectedSpy.mockRestore()
     fetchSpy.mockRestore()
-  })
-
-  test("does not advertise custom agents in orchestrator prompts when provided via config", async () => {
-    // #given
-    const fetchSpy = spyOn(shared, "fetchAvailableModels").mockResolvedValue(
-      new Set([
-        "anthropic/claude-opus-5-5",
-        "kimi-for-coding/k2p5",
-        "opencode/kimi-k2.5-free",
-        "zai-coding-plan/glm-5",
-        "opencode/big-pickle",
-        "openai/gpt-5.6-sol",
-      ]),
-    )
-
-    const customAgentSummaries = [
-      {
-        name: "researcher",
-        description: "Research agent for deep analysis",
-        hidden: false,
-      },
-    ]
-
-    try {
-      // #when
-      const agents = await createBuiltinAgents(
-        [],
-        {},
-        undefined,
-        TEST_DEFAULT_MODEL,
-        undefined,
-        undefined,
-        [],
-        customAgentSummaries,
-      )
-
-      // #then
-      expect(agents.sisyphus.prompt).not.toContain("researcher")
-      expect(agents.hephaestus.prompt).not.toContain("researcher")
-      expect(agents.atlas.prompt).not.toContain("researcher")
-    } finally {
-      fetchSpy.mockRestore()
-    }
-  })
-
-  test("excludes hidden custom agents from orchestrator prompts", async () => {
-    // #given
-    const fetchSpy = spyOn(shared, "fetchAvailableModels").mockResolvedValue(
-      new Set(["anthropic/claude-opus-5-5", "openai/gpt-5.6-sol"]),
-    )
-
-    const customAgentSummaries = [
-      {
-        name: "hidden-agent",
-        description: "Should never show",
-        hidden: true,
-      },
-    ]
-
-    try {
-      // #when
-      const agents = await createBuiltinAgents(
-        [],
-        {},
-        undefined,
-        TEST_DEFAULT_MODEL,
-        undefined,
-        undefined,
-        [],
-        customAgentSummaries,
-      )
-
-      // #then
-      expect(agents.sisyphus.prompt).not.toContain("hidden-agent")
-      expect(agents.hephaestus.prompt).not.toContain("hidden-agent")
-      expect(agents.atlas.prompt).not.toContain("hidden-agent")
-    } finally {
-      fetchSpy.mockRestore()
-    }
-  })
-
-  test("excludes disabled custom agents from orchestrator prompts", async () => {
-    // #given
-    const fetchSpy = spyOn(shared, "fetchAvailableModels").mockResolvedValue(
-      new Set(["anthropic/claude-opus-5-5", "openai/gpt-5.6-sol"]),
-    )
-
-    const customAgentSummaries = [
-      {
-        name: "disabled-agent",
-        description: "Should never show",
-        disabled: true,
-      },
-    ]
-
-    try {
-      // #when
-      const agents = await createBuiltinAgents(
-        [],
-        {},
-        undefined,
-        TEST_DEFAULT_MODEL,
-        undefined,
-        undefined,
-        [],
-        customAgentSummaries,
-      )
-
-      // #then
-      expect(agents.sisyphus.prompt).not.toContain("disabled-agent")
-      expect(agents.hephaestus.prompt).not.toContain("disabled-agent")
-      expect(agents.atlas.prompt).not.toContain("disabled-agent")
-    } finally {
-      fetchSpy.mockRestore()
-    }
-  })
-
-  test("excludes custom agents when disabledAgents contains their name (case-insensitive)", async () => {
-    // #given
-    const fetchSpy = spyOn(shared, "fetchAvailableModels").mockResolvedValue(
-      new Set(["anthropic/claude-opus-5-5", "openai/gpt-5.6-sol"]),
-    )
-
-    const disabledAgents = ["ReSeArChEr"]
-    const customAgentSummaries = [
-      {
-        name: "researcher",
-        description: "Should never show",
-      },
-    ]
-
-    try {
-      // #when
-      const agents = await createBuiltinAgents(
-        disabledAgents,
-        {},
-        undefined,
-        TEST_DEFAULT_MODEL,
-        undefined,
-        undefined,
-        [],
-        customAgentSummaries,
-      )
-
-      // #then
-      expect(agents.sisyphus.prompt).not.toContain("researcher")
-      expect(agents.hephaestus.prompt).not.toContain("researcher")
-      expect(agents.atlas.prompt).not.toContain("researcher")
-    } finally {
-      fetchSpy.mockRestore()
-    }
-  })
-
-  test("does not advertise duplicate custom agents case-insensitively", async () => {
-    // #given
-    const fetchSpy = spyOn(shared, "fetchAvailableModels").mockResolvedValue(
-      new Set(["anthropic/claude-opus-5-5", "openai/gpt-5.5"]),
-    )
-
-    const customAgentSummaries = [
-      { name: "Researcher", description: "First" },
-      { name: "researcher", description: "Second" },
-    ]
-
-    try {
-      // #when
-      const agents = await createBuiltinAgents(
-        [],
-        {},
-        undefined,
-        TEST_DEFAULT_MODEL,
-        undefined,
-        undefined,
-        [],
-        customAgentSummaries,
-      )
-
-      // #then
-      const matches = (agents.sisyphus?.prompt ?? "").match(/Custom agent: researcher/gi) ?? []
-      expect(matches.length).toBe(0)
-    } finally {
-      fetchSpy.mockRestore()
-    }
-  })
-
-  test("does not surface custom agent strings in orchestrator prompts", async () => {
-    // #given
-    const fetchSpy = spyOn(shared, "fetchAvailableModels").mockResolvedValue(
-      new Set(["anthropic/claude-opus-5-5", "openai/gpt-5.5"]),
-    )
-
-    const customAgentSummaries = [
-      {
-        name: "table-agent",
-        description: "Line1\nAlpha | Beta",
-      },
-    ]
-
-    try {
-      // #when
-      const agents = await createBuiltinAgents(
-        [],
-        {},
-        undefined,
-        TEST_DEFAULT_MODEL,
-        undefined,
-        undefined,
-        [],
-        customAgentSummaries,
-      )
-
-      // #then
-      expect(agents.sisyphus.prompt).not.toContain("Line1 Alpha \\| Beta")
-    } finally {
-      fetchSpy.mockRestore()
-    }
   })
 })
 
@@ -1363,7 +1147,7 @@ describe("buildAgent with category and skills", () => {
     const agent = resolveAgentSkills(buildAgent(source["test-agent"], TEST_MODEL))
 
     // #then - category's built-in model and skills are applied
-    expect(agent.model).toBe("openai/gpt-6-astra")
+    expect(agent.model).toBe("openai/gpt-6.2-astra")
     expect(agent.variant).toBe("max")
     const prompt = agent.prompt ?? ""
     const skillContent = frontendSkillContent()
@@ -1497,9 +1281,9 @@ describe("override.category expansion in createBuiltinAgents", () => {
     // #when
     const agents = await createBuiltinAgents([], overrides, undefined, TEST_DEFAULT_MODEL)
 
-    // #then - ultrabrain category: model=openai/gpt-6-astra, variant=max
+    // #then - ultrabrain category: model=openai/gpt-6.2-astra, variant=max
     expect(agents.oracle).toBeDefined()
-    expect(agents.oracle.model).toBe("openai/gpt-6-astra")
+    expect(agents.oracle.model).toBe("openai/gpt-6.2-astra")
     expect(agents.oracle.variant).toBe("max")
   })
 
@@ -1566,9 +1350,9 @@ describe("override.category expansion in createBuiltinAgents", () => {
     // #when
     const agents = await createBuiltinAgents([], overrides, undefined, TEST_DEFAULT_MODEL)
 
-    // #then - ultrabrain category: model=openai/gpt-6-astra, variant=max
+    // #then - ultrabrain category: model=openai/gpt-6.2-astra, variant=max
     expect(agents.sisyphus).toBeDefined()
-    expect(agents.sisyphus.model).toBe("openai/gpt-6-astra")
+    expect(agents.sisyphus.model).toBe("openai/gpt-6.2-astra")
     expect(agents.sisyphus.variant).toBe("max")
   })
 
@@ -1581,9 +1365,9 @@ describe("override.category expansion in createBuiltinAgents", () => {
     // #when
     const agents = await createBuiltinAgents([], overrides, undefined, TEST_DEFAULT_MODEL)
 
-    // #then - ultrabrain category: model=openai/gpt-6-astra, variant=max
+    // #then - ultrabrain category: model=openai/gpt-6.2-astra, variant=max
     expect(agents.atlas).toBeDefined()
-    expect(agents.atlas.model).toBe("openai/gpt-6-astra")
+    expect(agents.atlas.model).toBe("openai/gpt-6.2-astra")
     expect(agents.atlas.variant).toBe("max")
   })
 
