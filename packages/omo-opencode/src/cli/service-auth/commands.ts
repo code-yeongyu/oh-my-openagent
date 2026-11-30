@@ -105,7 +105,7 @@ async function run(action: ServiceAuthAction, options: Options, hooks: ServiceAu
       if (auditUnavailable === true) console.error(AUDIT_UNAVAILABLE_NOTE)
       if (!revoked)
         console.error(
-          "Server device revocation could not be confirmed. Remove this device from the Devices page of your OmO account when connected.",
+          "Server device revocation could not be confirmed. Remove this device from the Devices page of your OmO account when connected. A later omo login on this computer also tries to revoke it, but cannot while the service still counts it as this computer's device.",
         )
       return
     }

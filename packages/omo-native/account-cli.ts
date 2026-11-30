@@ -69,6 +69,7 @@ const sessionOf = (dependencies: AccountCommandDependencies, signal?: AbortSigna
     store: dependencies.store,
     ...(signal === undefined ? {} : { signal }),
     beforeKeysDiscarded: retireHook(dependencies),
+    log: dependencies.error,
     ...(dependencies.home === undefined ? {} : { home: dependencies.home }),
     ...(dependencies.deviceService === undefined ? {} : { deviceService: dependencies.deviceService }),
   })
