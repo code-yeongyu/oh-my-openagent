@@ -467,11 +467,29 @@ export function createCarrier(options: CarrierOptions): Carrier {
    * failing closed when the answer is unknown or refused (#13456's noted follow-up); a same-device row reads
    * `session_wake.same_device` for the TARGET session's cwd. All are read here, at the moment of the open. A row queued
    * before the session was closed on request is settled `target_closed` first and opens nothing (#14273).
+   *
+   * A row a runtime took and then exited holding (a host that ended mid-drain) is let go first, through the store's
+   * reconcile with no runtime of this carrier: queued again while its TTL lasts, applied when the transcript holds it,
+   * expired past its TTL. Only the session's own drain would let it go otherwise, and that drain runs only once
+   * something opens the session, so the delivery would wait for the next send (#15674). A claim a live runtime holds is
+   * left alone.
    */
   const openAllowance = async (
     durableId: string,
-    target: { readonly cwd: string; readonly closed_at?: number; readonly retired?: { readonly retired_at: number } },
+    target: {
+      readonly cwd: string
+      readonly session_path: string
+      readonly closed_at?: number
+      readonly retired?: { readonly retired_at: number }
+    },
   ): Promise<"open" | "switched_off" | "nothing_queued"> => {
+    await store.reconcile({
+      now: store.now(),
+      target_durable_id: durableId,
+      self: null,
+      ledger: { pending: [], emitted: [] },
+      session_path: target.session_path,
+    })
     const sameDevice = options.sameDevice?.(target.cwd) ?? false
     const remoteWake = options.remoteWake?.() ?? false
     let queued = false

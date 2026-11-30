@@ -169,6 +169,39 @@ test("dual-send keeps consent drains failed when PostHog flush rejects, without 
   await transport.shutdown()
 })
 
+test("dual-send reports the native transport's readiness once, and never on a failed load", async () => {
+  const ready: number[] = []
+  let loads = 0
+  const transport = createLazyPostHogTransportFactory({
+    load: async () => {
+      loads++
+      return { createDefaultPostHogTransport: () => recorder([]) }
+    },
+    loadOtlp: async () => recorder([]),
+    onNativeTransportReady: () => ready.push(loads),
+  })("key", options)
+  transport.capture(message)
+  await transport.flush?.()
+  transport.capture(message)
+  await transport.shutdown()
+  expect(ready).toEqual([1])
+})
+
+test("dual-send never reports readiness when the native load fails", async () => {
+  let ready = 0
+  const transport = createLazyPostHogTransportFactory({
+    load: () => Promise.reject(new Error("PostHog unavailable")),
+    loadOtlp: async () => recorder([]),
+    onNativeTransportReady: () => {
+      ready++
+    },
+  })("key", options)
+  transport.capture(message)
+  await transport.flush?.()
+  await transport.shutdown()
+  expect(ready).toBe(0)
+})
+
 test("dual-send does not initialize either unused transport on exit", async () => {
   let loads = 0
   const transport = createLazyPostHogTransportFactory({

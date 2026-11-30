@@ -78,9 +78,10 @@ export const DeviceServiceBootstrap = Type.Object({
 
 export const SyncStatus = None
 export const SyncDisable = None
-export const SyncApprove = Type.Object({
-  id: Type.Optional(Id),
-  confirmCode: Type.String({ minLength: 1, description: "The code the person compared on both screens." }),
+export const SyncApprove = Type.Object({ id: Type.Optional(Id) })
+export const SyncConfirmApproval = Type.Object({
+  token: Type.String({ minLength: 1, description: "The token sync.approve answered with the code." }),
+  accept: Type.Boolean({ description: "Whether the person saw the same code on both screens." }),
 })
 export const SyncRetirePin = Type.Object({ account: Id })
 const OwnershipRepo = Type.Optional(
