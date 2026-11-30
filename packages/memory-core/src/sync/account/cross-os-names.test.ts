@@ -3,7 +3,6 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { GIT_TEST_TIMEOUT } from "../engine/engine-harness.test-support.ts"
 import { removeWorldStateDirs } from "../recovery/testing/world.test-support.ts"
 import { twoMembers } from "./testing/two-members.test-support.ts"
 
@@ -46,26 +45,22 @@ async function caseSensitiveFileSystem(): Promise<boolean> {
 // defined outcome, tracked separately.
 const holdsBothSpellings = await caseSensitiveFileSystem()
 
-test(
-  "#given a file named in NFD on either device (as macOS apps write it) #when the devices sync #then the peer holds it under its NFC spelling with the same bytes, and the writer keeps its own spelling",
-  async () => {
-    const [a, b] = await twoMembers("acct-cross-os-nfd", cleanup)
-    const fromA = "cafe\u0301.md"
-    const fromB = "re\u0301sume\u0301.md"
-    await writeFile(join(a.repo, fromA), memory("written on a"))
-    await writeFile(join(b.repo, fromB), memory("written on b"))
+test("#given a file named in NFD on either device (as macOS apps write it) #when the devices sync #then the peer holds it under its NFC spelling with the same bytes, and the writer keeps its own spelling", async () => {
+  const [a, b] = await twoMembers("acct-cross-os-nfd", cleanup)
+  const fromA = "cafe\u0301.md"
+  const fromB = "re\u0301sume\u0301.md"
+  await writeFile(join(a.repo, fromA), memory("written on a"))
+  await writeFile(join(b.repo, fromB), memory("written on b"))
 
-    await exchange(a, b)
+  await exchange(a, b)
 
-    expect(await readFile(join(b.repo, fromA.normalize("NFC")), "utf8")).toBe(memory("written on a"))
-    expect(await readFile(join(a.repo, fromB.normalize("NFC")), "utf8")).toBe(memory("written on b"))
-    expect(await readFile(join(a.repo, fromA), "utf8")).toBe(memory("written on a"))
-    expect(await readFile(join(b.repo, fromB), "utf8")).toBe(memory("written on b"))
-    expect(await a.sync.status()).toMatchObject({ kind: "synced" })
-    expect(await b.sync.status()).toMatchObject({ kind: "synced" })
-  },
-  GIT_TEST_TIMEOUT * 2,
-)
+  expect(await readFile(join(b.repo, fromA.normalize("NFC")), "utf8")).toBe(memory("written on a"))
+  expect(await readFile(join(a.repo, fromB.normalize("NFC")), "utf8")).toBe(memory("written on b"))
+  expect(await readFile(join(a.repo, fromA), "utf8")).toBe(memory("written on a"))
+  expect(await readFile(join(b.repo, fromB), "utf8")).toBe(memory("written on b"))
+  expect(await a.sync.status()).toMatchObject({ kind: "synced" })
+  expect(await b.sync.status()).toMatchObject({ kind: "synced" })
+})
 
 test.skipIf(!holdsBothSpellings)(
   "#given two devices on case-sensitive file systems that each create one spelling of a name #when they sync #then both files reach both devices with their own bytes",
@@ -82,5 +77,4 @@ test.skipIf(!holdsBothSpellings)(
       expect(await readFile(join(device.repo, "plan.md"), "utf8")).toBe(memory("lower case, written on b"))
     }
   },
-  GIT_TEST_TIMEOUT * 2,
 )
