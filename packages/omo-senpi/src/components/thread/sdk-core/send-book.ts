@@ -43,7 +43,10 @@ export async function throughSendBook(
     if (replay.kind !== "ok" || outcomeOf === undefined) return replay
     const ids = replay as unknown as { readonly delivery_id?: unknown; readonly thread_id?: unknown }
     if (typeof ids.delivery_id !== "string" || typeof ids.thread_id !== "string") return replay
-    return { ...replay, outcome: await outcomeOf({ delivery_id: ids.delivery_id, thread_id: ids.thread_id }) } as DeliveryOutcome
+    return {
+      ...replay,
+      outcome: await outcomeOf({ delivery_id: ids.delivery_id, thread_id: ids.thread_id }),
+    } as DeliveryOutcome
   }
   let sent: DeliveryOutcome
   try {
