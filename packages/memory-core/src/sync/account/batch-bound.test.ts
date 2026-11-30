@@ -44,6 +44,7 @@ test("items whose ops fill the batch bound are planned into batches every receiv
     account: world.account,
     keyring: world.owner.keyring,
     pinDir,
+    serviceDeviceId: "service-device",
     spaceId: SPACE,
   })
   if (!opened.ok) throw new Error(`no session: ${opened.reason}`)
