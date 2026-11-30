@@ -478,6 +478,7 @@
     "packages/memory-core/src/sync/engine/apply.ts",
     "packages/memory-core/src/sync/engine/atomic.ts",
     "packages/memory-core/src/sync/engine/batches.ts",
+    "packages/memory-core/src/sync/engine/cycle-log.ts",
     "packages/memory-core/src/sync/engine/engine-deps.ts",
     "packages/memory-core/src/sync/engine/engine-timers.ts",
     "packages/memory-core/src/sync/engine/engine.ts",
