@@ -1,3 +1,4 @@
+import { heldSinceLastProbe } from "../wake/held-session"
 import { resolveWakeTarget } from "../wake/session-target"
 import type { GatewayStore } from "./store"
 import type { GatewayDeliveryResult } from "./types"
@@ -17,7 +18,10 @@ export type SameDeviceWakeOptions = {
 }
 
 export type SameDeviceWake = {
-  /** Called with a send's answer; a `queued_offline` answer for a wakeable session becomes a requested wake (5.3). */
+  /**
+   * Called with a send's answer; a `queued_offline` answer for a wakeable session becomes a requested wake (5.3), unless
+   * the carrier would refuse that wake: a session it found held stays closed, and the answer names the hold (#15457).
+   */
   readonly afterSend: (result: GatewayDeliveryResult) => Promise<GatewayDeliveryResult>
 }
 
@@ -26,10 +30,15 @@ export function createSameDeviceWake(options: SameDeviceWakeOptions): SameDevice
     afterSend: async (result) => {
       if (result.kind !== "ok" || result.delivery.kind !== "queued_offline") return result
       const target = resolveWakeTarget(options.sessionsDirectory, result.thread_id)
-      if (target.kind !== "found" || target.session_kind !== "interactive") return result
+      if (target.kind !== "found" || target.session_kind !== "interactive" || target.retired !== undefined)
+        return result
       if (!options.enabled(target.cwd)) return result
-      await options.store.woken.request({ durable_id: result.thread_id, session_file: target.session_path })
       const { queue_position } = result.delivery
+      if (
+        heldSinceLastProbe(await options.store.sessionWait.read({ durable_id: result.thread_id }), target.session_path)
+      )
+        return { ...result, delivery: { kind: "queued", queue_position, waiting_on: { kind: "hold" } } }
+      await options.store.woken.request({ durable_id: result.thread_id, session_file: target.session_path })
       if (options.carrier === undefined)
         return { ...result, delivery: { kind: "queued_offline", queue_position, reason: "wake_unavailable" } }
       void options.carrier.wake(result.thread_id).catch(() => undefined)

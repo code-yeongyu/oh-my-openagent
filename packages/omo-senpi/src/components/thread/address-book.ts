@@ -1,11 +1,12 @@
 import { readdirSync } from "node:fs"
-import { basename, join, resolve } from "node:path"
+import { basename, join, resolve, sep } from "node:path"
 
 import { normalizeThreadName, type ThreadAddressEntry } from "./addressing"
 import type { ThreadStatus } from "./contracts"
 import type { EndpointKind } from "./endpoint-registry"
 import type { GatewayAddressEntry } from "./gateway/engine"
-import { readSessionFacts, threadTitle, type SessionFacts } from "./session-facts"
+import { readSessionFacts, readSessionFactsAsync, threadTitle, type SessionFacts } from "./session-facts"
+import { sessionErrorText } from "./tools/session-error"
 
 export type HostSessionStatus = "opening" | "open" | "closing" | "closed"
 
@@ -42,7 +43,8 @@ export type AddressBookHost = {
   readonly endpoint_kind?: EndpointKind
   /** The engine's liveness verdict for the endpoint (`host status --all` `alive`/`reason`), when it gave one. */
   readonly alive?: boolean
-  readonly reason?: "live_unresponsive" | "dead" | null
+  /** `identity_unproven`: the endpoint answered, but its dial was refused for the host's identity; `error` is that refusal. */
+  readonly reason?: "live_unresponsive" | "dead" | "identity_unproven" | null
   /** The legacy (non-shard) host socket, whose sessions are daemon sessions. */
   readonly legacy?: boolean
 }
@@ -86,6 +88,8 @@ export type DiskSession = {
   readonly source_host: string | null
   /** Text of the first user message, when the session has one; the title of an unnamed thread. */
   readonly first_user_text?: string
+  /** The session file's archived flag, read like its name (`readSessionFacts`). */
+  readonly archived?: true
 }
 
 /**
@@ -106,13 +110,21 @@ export type AddressEntry = {
   readonly updated_at: string | null
   readonly thread_id: string
   readonly error_note?: string
+  /** The refusal of the thread's endpoint, when its dial was refused for the host's identity: told, never acted on. */
+  readonly identity_refusal?: Error
+  readonly host_unanswered?: boolean
   /** The endpoint that serves (or last served) the thread; `null` for a session no endpoint names. */
   readonly endpoint: AddressEndpoint | null
   readonly surface: ThreadSurface | null
-  /** The endpoint's liveness verdict: `true` only while an endpoint that answered lists the session. */
+  /**
+   * The endpoint's liveness verdict: `true` only while an endpoint that answered lists the session. Internal to routing
+   * (the gateway's `liveness`, `omo daemon adopt`); a listed thread reports `state` instead.
+   */
   readonly alive: boolean
   /** What a listing shows: the name, else the first user message's opening, never the durable id. */
   readonly title: string | null
+  /** Only on an entry read from its session file: that file's archived flag. */
+  readonly archived?: true
 }
 
 export type AssembleAddressBookOptions = {
@@ -153,6 +165,7 @@ function hostSessions(host: AddressBookHost): readonly HostSession[] | null {
 
 function hostFailure(host: AddressBookHost): string | null {
   if (host.reason === "live_unresponsive") return "live_unresponsive"
+  if (host.reason === "identity_unproven") return sessionErrorText(host.error)
   if (host.error !== undefined) return errorMessage(host.error)
   const result = hostOutcome(host)
   if (result === undefined) return "host unavailable"
@@ -187,10 +200,13 @@ function fromDisk(session: DiskSession, host: AddressBookHost | undefined, failu
     updated_at: session.updated_at,
     thread_id: session.durable_id,
     ...(failure === undefined ? {} : { error_note: failure }),
+    ...(host?.reason === "identity_unproven" && host.error instanceof Error ? { identity_refusal: host.error } : {}),
+    ...(host && failure !== undefined && host.reason !== "dead" ? { host_unanswered: true } : {}),
     endpoint,
     surface: endpoint === null ? null : deriveSurface(endpoint.kind, undefined, endpoint.socket),
     alive: false,
     title: threadTitle(session.name, session.first_user_text),
+    ...(session.archived === true ? { archived: true as const } : {}),
   }
 }
 
@@ -216,6 +232,9 @@ export function assembleAddressBook(
 
   for (const session of diskSessions) {
     if (session.durable_id.length === 0) continue
+    // The workspace scan reads a file an endpoint already claimed with no endpoint: the endpoint's record, which carries its
+    // failure (a timed-out engine's `live_unresponsive`), wins, so the thread never reads as a plain closed one (#14308).
+    if (session.source_host === null && byDurableId.get(session.durable_id)?.source_host != null) continue
     const failure = session.source_host === null ? undefined : failures.get(session.source_host)
     byDurableId.set(
       session.durable_id,
@@ -277,15 +296,31 @@ export function assembleAddressBook(
 }
 
 /** Convert nullable display names to the addressing layer's empty-name form. */
+function sessionIdsOf(threadId: string, routingId: string | null | undefined): readonly string[] | undefined {
+  if (
+    threadId.length === 0 ||
+    routingId === null ||
+    routingId === undefined ||
+    routingId === "" ||
+    routingId === threadId
+  )
+    return undefined
+  return [routingId]
+}
+
 export function toThreadAddressEntries(entries: readonly AddressEntry[]): ThreadAddressEntry[] {
-  return entries.map((entry) => ({
-    thread_id: entry.thread_id,
-    name: entry.name ?? "",
-    status: entry.status,
-    cwd: entry.cwd,
-    created_at: entry.created_at,
-    updated_at: entry.updated_at,
-  }))
+  return entries.map((entry) => {
+    const session_ids = sessionIdsOf(entry.thread_id, entry.endpoint?.routing_id)
+    return {
+      thread_id: entry.thread_id,
+      name: entry.name ?? "",
+      status: entry.status,
+      cwd: entry.cwd,
+      created_at: entry.created_at,
+      updated_at: entry.updated_at,
+      ...(session_ids === undefined ? {} : { session_ids }),
+    }
+  })
 }
 
 /**
@@ -303,6 +338,7 @@ export function toGatewayAddressEntries(entries: readonly AddressEntry[]): Gatew
     updated_at: entry.updated_at,
     endpoint: entry.endpoint,
     liveness: entry.alive ? "routable" : entry.error_note === "live_unresponsive" ? "live_unresponsive" : "dead",
+    ...(entry.identity_refusal === undefined ? {} : { refusal: "host_identity_unproven" as const }),
   }))
 }
 
@@ -316,6 +352,12 @@ export function readDiskSession(path: string, sourceHost: string | null): DiskSe
   return session === null ? null : { ...session, source_host: sourceHost }
 }
 
+/** `readDiskSession` through the async reader, for a listing that runs on the event loop (a dead endpoint's, #13579). */
+export async function readDiskSessionAsync(path: string, sourceHost: string | null): Promise<DiskSession | null> {
+  const session = diskSessionOf(path, await readSessionFactsAsync(path))
+  return session === null ? null : { ...session, source_host: sourceHost }
+}
+
 export type FindDiskSessionsOptions = {
   /** Match a name in every workspace; otherwise only the session directories of `workspaceRoots` are read. */
   readonly all_scope?: boolean
@@ -326,14 +368,17 @@ export type FindDiskSessionsOptions = {
 }
 
 /** senpi's session directory name for a cwd (`getDefaultSessionDirPath`), without the closing `--`: every cwd under `root` starts with it. */
-function sessionDirectoryPrefix(root: string): string {
+export function sessionDirectoryPrefix(root: string): string {
   return `--${resolve(root)
     .replace(/^[/\\]/, "")
     .replace(/[/\\:]/g, "-")}-`
 }
 
 function diskSessionFromFacts(path: string): DiskSession | null {
-  const facts = readSessionFacts(path)
+  return diskSessionOf(path, readSessionFacts(path))
+}
+
+function diskSessionOf(path: string, facts: SessionFacts | null): DiskSession | null {
   if (facts === null) return null
   return {
     durable_id: facts.durable_id,
@@ -344,6 +389,7 @@ function diskSessionFromFacts(path: string): DiskSession | null {
     session_path: path,
     source_host: null,
     ...(facts.first_user_text === null ? {} : { first_user_text: facts.first_user_text }),
+    ...(facts.archived === true ? { archived: true as const } : {}),
   }
 }
 
@@ -400,10 +446,19 @@ export function findDiskSessions(
     prefixes === undefined
       ? projectDirs
       : projectDirs.filter((dir) => prefixes.some((prefix) => dir.startsWith(prefix)))
+  // The directory name maps both `/` and `-` to `-`, so `<root>-tmp` shares `<root>`'s prefix (#14893): the header's cwd decides.
+  const roots = prefixes === undefined ? undefined : (opts.workspaceRoots ?? []).map((root) => resolve(root))
+  const inScope = (cwd: string): boolean =>
+    roots === undefined || roots.some((root) => cwd === root || cwd.startsWith(root.endsWith(sep) ? root : root + sep))
   return readable.flatMap((dir) =>
     filesOf(dir).flatMap((name) => {
       const session = diskSessionFromFacts(join(sessionsDir, dir, name))
-      return session !== null && session.name !== null && normalizeThreadName(session.name) === wanted ? [session] : []
+      return session !== null &&
+        session.name !== null &&
+        normalizeThreadName(session.name) === wanted &&
+        inScope(resolve(session.cwd))
+        ? [session]
+        : []
     }),
   )
 }
