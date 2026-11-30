@@ -54,9 +54,10 @@ The gate accepts the waiver only if all of these hold, and refuses the release o
 
 - the dispatching actor and triggering actor hold admin or maintain (the tag-dispatched publish child runs as `github-actions[bot]` and re-checks everything else on the waiver its parent admitted);
 - the comment is on an open `ci:platform-red` issue of this repository, by an admin or maintainer, at most 7 days old and never edited (`updated_at` equals `created_at`; to change a waiver, post a new comment);
-- the comment holds exactly one closed `platform-red-waiver` block with only `release_sha`, `base_run` and `test` lines: one `release_sha` equal to the release source, one `base_run` URL of a run in this repository, and at least one `test`.
+- the comment holds exactly one closed `platform-red-waiver` block with only `release_sha`, `base_run` and `test` lines: one `release_sha` equal to the release source, one `base_run` URL of a run in this repository, and at least one `test`;
+- the base run is real pre-release evidence: its conclusion is `failure` and its head commit is a strict ancestor of the release source. Otherwise the run fails with `waiver base_run not a pre-release red` and the reason in the log.
 
-The waiver covers that one tracker for that one source. Any other open tracker still goes through the refusal above, a waiver needs a pinned `source_sha`, and it cannot be combined with an emergency release. The step summary records the tracker, comment URL, author, source SHA, base run and number of test names. The publish child re-runs the gate with the same waiver, so a release source older than this waiver support cannot use it.
+The waiver covers that one tracker for that one source. Any other open tracker still goes through the refusal above, a waiver needs a pinned `source_sha`, and it cannot be combined with an emergency release. The step summary records the tracker, comment URL, author, source SHA, base run and number of test names. The parent run's `record-platform-red-waiver` job, the only job with `issues: write`, then comments on the tracker with the release source, the publish run link, the base run and the waived test names. The comment carries a run-id marker, so a rerun does not post it twice, and the child run does not post. The publish child re-runs the gate with the same waiver, so a release source older than this waiver support cannot use it.
 
 ## Emergency release
 

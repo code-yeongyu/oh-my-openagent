@@ -11,13 +11,13 @@
 #
 # PLATFORM_RED_WAIVER (#15695) waives ONE open tracker for ONE release source: the URL of an admin or maintainer's
 # unedited comment, at most 7 days old, on that tracker, holding exactly one ```platform-red-waiver block that names the
-# release source (release_sha: <40 hex>), the base run where the same tests were already red (base_run: <run URL>) and
-# each covered test (test: <name>). The dispatcher must be admin or maintain too; the tag-dispatched prepared-source
+# release source (release_sha: <40 hex>), the base run where the same tests were already red (base_run: <run URL>, a
+# failed run on a strict ancestor of the source) and each covered test (test: <name>). The dispatcher must be admin or maintain too; the tag-dispatched prepared-source
 # child runs as github-actions[bot] and inherits the waiver its parent already admitted. Every other open tracker still
 # goes through the rules above. Format: docs/reference/release-process.md.
 #
 # env: GH_REPO, RELEASE_SHA (the pinned source; empty for a release of the dev head), PLATFORM_RED_WAIVER (optional),
-#      ACTOR, TRIGGERING_ACTOR, PREPARED_RELEASE_SHA (read only with a waiver)
+#      ACTOR, TRIGGERING_ACTOR, PREPARED_RELEASE_SHA, RUN_URL (read only with a waiver)
 set -euo pipefail
 
 open="$(gh issue list --label ci:platform-red --state open --json number --jq '.[].number')"
@@ -34,6 +34,11 @@ refuse_waiver() {
   echo "::error::platform_red_waiver refused: $1" >&2
   exit 1
 }
+not_pre_release_red() {
+  echo "platform_red_waiver: $1" >&2
+  echo "::error::waiver base_run not a pre-release red" >&2
+  exit 1
+}
 # $1 must hold admin or maintain; $2 says what the role is needed for.
 require_maintainer() {
   local role
@@ -41,9 +46,11 @@ require_maintainer() {
     refuse_waiver "could not read the repository permission of $1"
   [ "$role" = admin ] || [ "$role" = maintain ] || refuse_waiver "$1 has repository role '${role}'; only admin or maintain may $2"
 }
-# Prints the tracker the waiver covers, after every check passed.
+# Prints the tracker the waiver covers, after every check passed, and hands the waiver's use record to the parent-only
+# record-platform-red-waiver job through GITHUB_OUTPUT (waiver_issue, waiver_record).
 admit_waiver() {
   local login issue comment meta author created updated comment_issue age body block bad sha base_run tests
+  local run_id run run_head run_conclusion delim
   for login in "${ACTOR:-}" "${TRIGGERING_ACTOR:-}"; do
     [ "$login" = "github-actions[bot]" ] && [ -n "${PREPARED_RELEASE_SHA:-}" ] && continue
     [[ "$login" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] ||
@@ -79,6 +86,18 @@ admit_waiver() {
     refuse_waiver "the waiver block needs exactly one base_run: https://github.com/${GH_REPO}/actions/runs/<id>"
   tests="$(grep -c '^test: ' <<< "$block" || true)"
   [ "$tests" -ge 1 ] || refuse_waiver "the waiver block names no test: line"
+  # The base run is the evidence: a failed run on a strict ancestor of the release source, so the reds predate it.
+  run_id="${base_run#*/actions/runs/}" run_id="${run_id%%/*}"
+  run="$(gh api "repos/${GH_REPO}/actions/runs/${run_id}" --jq '[.head_sha, (.conclusion // "")] | @tsv')" ||
+    not_pre_release_red "could not read run ${run_id}"
+  IFS=$'\t' read -r run_head run_conclusion <<< "$run"
+  [ "$run_conclusion" = failure ] || not_pre_release_red "run ${run_id} concluded '${run_conclusion}', not failure"
+  [[ "$run_head" =~ ^[0-9a-f]{40}$ ]] || not_pre_release_red "run ${run_id} reports no head sha"
+  git cat-file -e "${run_head}^{commit}" 2>/dev/null || git fetch -q --no-tags origin "$run_head" ||
+    not_pre_release_red "run ${run_id}'s head ${run_head} cannot be fetched"
+  if [ "$run_head" = "$sha" ] || ! git merge-base --is-ancestor "$run_head" "$sha"; then
+    not_pre_release_red "run ${run_id} ran on ${run_head:0:10}, which is not a strict ancestor of the release source ${sha:0:10}"
+  fi
   echo "#${issue}: waived for ${RELEASE_SHA:0:10} by ${author} (${PLATFORM_RED_WAIVER}); ${tests} test(s) already red on ${base_run}." >&2
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     {
@@ -87,6 +106,22 @@ admit_waiver() {
       echo "- Release source: \`${sha}\`; base run: ${base_run}; ${tests} test name(s) covered"
       echo "- Dispatched by \`${ACTOR:-}\` (triggered by \`${TRIGGERING_ACTOR:-}\`); every other open tracker is still checked."
     } >> "$GITHUB_STEP_SUMMARY"
+  fi
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then
+    delim="WAIVER_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+    {
+      echo "waiver_issue=${issue}"
+      echo "waiver_record<<${delim}"
+      echo "### ci:platform-red waiver used"
+      echo "- Release source: \`${sha}\`"
+      echo "- Publish run: ${RUN_URL:-}"
+      echo "- Base run: ${base_run} (\`${run_conclusion}\` at \`${run_head}\`)"
+      echo "- Waiver: ${PLATFORM_RED_WAIVER} by \`${author}\`"
+      echo "- Waived tests (${tests}):"
+      # shellcheck disable=SC2016 # the backticks are literal Markdown code spans, not command substitution
+      sed -n 's/^test: \(.*\)$/  - `\1`/p' <<< "$block"
+      echo "$delim"
+    } >> "$GITHUB_OUTPUT"
   fi
   echo "$issue"
 }

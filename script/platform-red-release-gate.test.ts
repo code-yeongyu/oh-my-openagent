@@ -37,6 +37,7 @@ interface Waiver {
   editedHoursAgo?: number
   block?: string
   actor?: string
+  baseRun?: { head: string; conclusion: string }
 }
 const iso = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString().replace(/\.\d+Z$/, "Z")
 const waiverBlock = (sha: string) =>
@@ -78,16 +79,34 @@ function gate(trackers: Record<number, string[]> | string[] | null, releaseSha: 
       body: `LEAD waiver: every strand was red on the base already.\n\n${waiver?.block ?? waiverBlock(releaseSha)}\n`,
     }),
   )
+  const baseRun = waiver?.baseRun ?? { head: at(0), conclusion: "failure" }
+  writeFileSync(join(dir, "run-7.json"), JSON.stringify({ head_sha: baseRun.head, conclusion: baseRun.conclusion }))
+  writeFileSync(join(dir, "issue-comments.json"), "[]")
   writeFileSync(
     join(dir, "gh"),
     [
       "#!/bin/bash",
-      'for ((i = 1; i <= $#; i++)); do [ "${!i}" = --jq ] && { j=$((i + 1)); filter="${!j}"; }; done',
+      'filter="" path="" method=GET body=""',
+      "for ((i = 1; i <= $#; i++)); do",
+      '  j=$((i + 1)); next="${!j:-}"',
+      '  case "${!i}" in',
+      '    --jq) filter="$next" ;;',
+      '    --method) method="$next" ;;',
+      '    repos/*) path="${!i}" ;;',
+      '    -f) [[ "$next" == body=* ]] && body="${next#body=}" ;;',
+      "  esac",
+      "done",
       'case "$1 $2" in',
       '  "issue list") f=list.json ;;',
       '  "issue view") f=view-$3.json ;;',
-      '  "api repos/o/p/issues/comments/"*) f=comment-${2##*/}.json ;;',
-      '  "api repos/o/p/collaborators/"*) l=${2#*/collaborators/}; f=perm-${l%/permission}.json ;;',
+      "  *)",
+      '    if [ "$method" = POST ]; then printf "%s\\n" "$body" >> "$FAKE_DIR/posted.md"; exit 0; fi',
+      '    case "$path" in',
+      "      */issues/comments/*) f=comment-${path##*/}.json ;;",
+      "      */issues/*/comments) f=issue-comments.json ;;",
+      "      */collaborators/*) l=${path#*/collaborators/}; f=perm-${l%/permission}.json ;;",
+      "      */actions/runs/*) f=run-${path##*/}.json ;;",
+      "    esac ;;",
       "esac",
       'jq -r "$filter" "$FAKE_DIR/$f"',
       "",
@@ -111,11 +130,14 @@ function gate(trackers: Record<number, string[]> | string[] | null, releaseSha: 
         TRIGGERING_ACTOR: waiver?.actor ?? "maint",
         PREPARED_RELEASE_SHA: "",
         GITHUB_STEP_SUMMARY: join(dir, "summary.md"),
+        GITHUB_OUTPUT: join(dir, "output"),
+        RUN_URL: "https://github.com/o/p/actions/runs/4242",
       },
     },
   )
   const summary = join(dir, "summary.md")
   return {
+    dir,
     status: run.status,
     log: `${run.stdout}${run.stderr}`,
     summary: existsSync(summary) ? readFileSync(summary, "utf8") : "",
@@ -186,6 +208,11 @@ describe("#given a platform_red_waiver on a release whose source carries the red
     ["the comment was edited after it was posted", { editedHoursAgo: 0 }, "was edited"],
     ["the comment is older than 7 days", { createdHoursAgo: 24 * 8 }, "valid for 7 days"],
     ["the block names no test", { block: waiverBlock(at(2)).replace(/\ntest: .*/g, "") }, "names no test"],
+    [
+      "the base run is in another repository",
+      { block: waiverBlock(at(2)).replace("github.com/o/p/", "github.com/x/y/") },
+      "needs exactly one base_run",
+    ],
   ])("#when %s #then the release is refused", (_case, waiver, reason) => {
     const { status, log } = gate([introduced], at(2), waiver)
     expect(status).not.toBe(0)
@@ -193,10 +220,100 @@ describe("#given a platform_red_waiver on a release whose source carries the red
     expect(log).toContain(reason)
   })
 
+  posixBashTest.each([
+    ["ran on a commit newer than the release source", { head: at(3), conclusion: "failure" }, "not a strict ancestor"],
+    ["ran on the release source itself", { head: at(2), conclusion: "failure" }, "not a strict ancestor"],
+    ["succeeded", { head: at(0), conclusion: "success" }, "concluded 'success'"],
+    ["was cancelled", { head: at(0), conclusion: "cancelled" }, "concluded 'cancelled'"],
+  ])(
+    "#when the base run %s #then it is not pre-release evidence and the release is refused",
+    (_case, baseRun, reason) => {
+      const { status, log } = gate([introduced], at(2), { baseRun })
+      expect(status).not.toBe(0)
+      expect(log).toContain("::error::waiver base_run not a pre-release red")
+      expect(log).toContain(reason)
+    },
+  )
+
   posixBashTest("#when a second open tracker is not waived #then its red still refuses the release", () => {
     const { status, log } = gate({ 15784: [introduced], 15800: [introduced] }, at(2), {})
     expect(status).not.toBe(0)
     expect(log).toContain("#15784: waived")
     expect(log).toContain("#15800 is red from")
+  })
+})
+
+// The record job (publish.yml record-platform-red-waiver) runs from the parsed workflow against the same fake gh, fed
+// the gate's own GITHUB_OUTPUT, so the posted body is what the gate admitted, not a fixture.
+type WorkflowStep = { name?: string; run?: string }
+type WorkflowJob = { if?: string; permissions?: Record<string, string>; steps?: WorkflowStep[] }
+const publish = Bun.YAML.parse(
+  readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8").replace(/\r\n/g, "\n"),
+) as { jobs: Record<string, WorkflowJob> }
+const recordJob = publish.jobs["record-platform-red-waiver"]
+
+function gateOutputs(dir: string) {
+  const lines = readFileSync(join(dir, "output"), "utf8").split("\n")
+  const values: Record<string, string> = {}
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index] ?? ""
+    const heredoc = /^(\w+)<<(.+)$/.exec(line)
+    if (heredoc) {
+      const end = lines.indexOf(heredoc[2] ?? "", index + 1)
+      values[heredoc[1] ?? ""] = lines.slice(index + 1, end).join("\n")
+      index = end
+    } else if (line.includes("=")) {
+      values[line.slice(0, line.indexOf("="))] = line.slice(line.indexOf("=") + 1)
+    }
+  }
+  return values
+}
+
+function record(dir: string) {
+  const outputs = gateOutputs(dir)
+  writeFileSync(join(dir, "record.sh"), recordJob?.steps?.[0]?.run ?? "exit 9")
+  const run = spawnSync("bash", [join(dir, "record.sh")], {
+    cwd: dir,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PATH: `${dir}:${process.env["PATH"]}`,
+      FAKE_DIR: dir,
+      GH_REPO: "o/p",
+      WAIVER_ISSUE: outputs["waiver_issue"] ?? "",
+      WAIVER_RECORD: outputs["waiver_record"] ?? "",
+      RUN_ID: "4242",
+    },
+  })
+  const posted = join(dir, "posted.md")
+  return { status: run.status, posted: existsSync(posted) ? readFileSync(posted, "utf8") : "" }
+}
+
+describe("#given an admitted platform_red_waiver #when the parent run records its use", () => {
+  posixBashTest(
+    "#then one tracker comment names the source, publish run, base run and tests, and a rerun adds none",
+    () => {
+      const admitted = gate([introduced], at(2), {})
+      expect(admitted.status).toBe(0)
+      expect(gateOutputs(admitted.dir)["waiver_issue"]).toBe("15784")
+      const first = record(admitted.dir)
+      expect(first.status).toBe(0)
+      expect(first.posted).toContain(`Release source: \`${at(2)}\``)
+      expect(first.posted).toContain("Publish run: https://github.com/o/p/actions/runs/4242")
+      expect(first.posted).toContain(`Base run: https://github.com/o/p/actions/runs/7 (\`failure\` at \`${at(0)}\`)`)
+      expect(first.posted).toContain("  - `a`\n  - `b`")
+      writeFileSync(join(admitted.dir, "issue-comments.json"), JSON.stringify([{ body: first.posted }]))
+      const rerun = record(admitted.dir)
+      expect(rerun.status).toBe(0)
+      expect(rerun.posted.split("<!-- platform-red-waiver-use run=4242 -->")).toHaveLength(2)
+    },
+  )
+
+  // Release security contract: only the parent posts (the child re-admits the same waiver), and only this job may write
+  // issues; the gate's own job keeps read.
+  test("#then only the parent's record job holds issues: write", () => {
+    expect(recordJob?.if).toContain("inputs.prepared_release_sha == ''")
+    expect(recordJob?.permissions).toEqual({ issues: "write" })
+    expect(publish.jobs["gate-reuse"]?.permissions?.["issues"]).toBe("read")
   })
 })

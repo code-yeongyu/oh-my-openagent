@@ -207,6 +207,8 @@ jobs:
       emergency_base_tag: ${{ steps.emergency.outputs.base_tag }}
       emergency_base_sha: ${{ steps.emergency.outputs.base_sha }}
       emergency_picks: ${{ steps.emergency.outputs.picks }}
+      platform_red_waiver_issue: ${{ steps.platform_red.outputs.waiver_issue }}
+      platform_red_waiver_record: ${{ steps.platform_red.outputs.waiver_record }}
     permissions:
       actions: read
       contents: read
@@ -349,6 +351,7 @@ jobs:
       # release is pinned to a source that predates every red it records (platform-red-release-gate.sh logs each one),
       # or a maintainer's platform_red_waiver comment on one tracker names this exact source (#15695).
       - name: Refuse while a dev macOS/Windows job is red
+        id: platform_red
         if: inputs.emergency_prs == ''
         shell: bash
         env:
@@ -359,6 +362,7 @@ jobs:
           PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
           ACTOR: ${{ github.actor }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash .github/scripts/platform-red-release-gate.sh
 
       - name: Require successful CI for prepared release source
@@ -702,6 +706,36 @@ jobs:
             - Fails closed when CI fails, is cancelled, times out, or cannot be read.
           JOB_SUMMARY_NEXT: Rerun CI on the prepared SHA or fix its failed workflow before publishing.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  # A platform_red_waiver's use is recorded on its tracker once per release (#15695): only the parent run posts (the
+  # tag-dispatched child re-admits the same waiver), and a rerun finds its own run marker and skips. gate-reuse keeps
+  # issues: read; this job holds the only issues: write.
+  record-platform-red-waiver:
+    needs: [gate-reuse]
+    if: inputs.prepared_release_sha == '' && needs.gate-reuse.outputs.platform_red_waiver_issue != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Record the waiver's use on its tracker
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          WAIVER_ISSUE: ${{ needs.gate-reuse.outputs.platform_red_waiver_issue }}
+          WAIVER_RECORD: ${{ needs.gate-reuse.outputs.platform_red_waiver_record }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          marker="<!-- platform-red-waiver-use run=${RUN_ID} -->"
+          existing="$(gh api --paginate "repos/${GH_REPO}/issues/${WAIVER_ISSUE}/comments" --jq '.[].body')"
+          if grep -qF "$marker" <<< "$existing"; then
+            echo "#${WAIVER_ISSUE} already records this run's waiver use; not posting again."
+            exit 0
+          fi
+          gh api --method POST "repos/${GH_REPO}/issues/${WAIVER_ISSUE}/comments" -f body="${WAIVER_RECORD}"$'\n'"${marker}" > /dev/null
+          echo "Recorded the waiver's use on #${WAIVER_ISSUE}."
 
   # The release-ci ref only names the run's commit; the run and its record stay after the ref is gone. Runs on every
   # outcome once pin-ci owned the ref (including a failed or cancelled release), deletes the ref only while it still
