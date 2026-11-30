@@ -658,12 +658,14 @@ describe("thread SDK runtime", () => {
     ).toEqual([])
     const refused = Object.entries(answers).filter(([, outcome]) => outcome.code === "internal_error")
     expect(refused.filter(([, outcome]) => outcome.message !== threadClientRefusal)).toEqual([])
-    // Every member that reaches a host; the store-only members (extensions, warmDaemon) and release answer their own way.
-    // backlog (#15187) reads the session listing through the host before it touches the store.
+    // Every member that reaches a host, and handOver and setMetadata, whose refusal of their missing arguments renders a
+    // template that ships only in the thread client (#15812); the store-only members (extensions, warmDaemon) and release
+    // answer their own way. backlog (#15187) reads the session listing through the host before it touches the store.
     expect(refused.map(([key]) => key).sort()).toEqual([
       "backlog",
       "close",
       "create",
+      "handOver",
       "interrupt",
       "list",
       "locate",
@@ -671,6 +673,7 @@ describe("thread SDK runtime", () => {
       "rename",
       "resume",
       "send",
+      "setMetadata",
       "set_model",
     ])
   }
