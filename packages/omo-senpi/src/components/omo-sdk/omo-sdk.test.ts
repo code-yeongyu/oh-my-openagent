@@ -10,7 +10,8 @@ import {
 } from "@oh-my-opencode/omo-opencode/service-auth"
 import { LocalApiError } from "@oh-my-opencode/device-service-core"
 import { closeClients, fakeClock, startOwner } from "../remote/testing/fake-service"
-import { createOmoSdk, type OmoResult, type OmoSdkPorts } from "."
+import { type OmoResult, type OmoSdkPorts } from "."
+import { testOmoSdk } from "./sdk-root.test-support"
 
 const ORIGIN = "https://accounts.example.test"
 const ACCESS = "access-token-fixture-value"
@@ -66,7 +67,7 @@ function fakes(overrides: Partial<{ store: Credentials | null; request: (path: s
 // The env names a home of its own: an SDK given an env resolves its device service there, never this process's home.
 const SANDBOX_HOME = join(tmpdir(), "omo-sdk-test-home")
 const sdkWith = (ports: OmoSdkPorts) =>
-  createOmoSdk({
+  testOmoSdk({
     env: { OMO_SERVICE_API_URL: ORIGIN, HOME: SANDBOX_HOME, USERPROFILE: SANDBOX_HOME },
     cwd: tmpdir(),
     ports,
@@ -129,7 +130,7 @@ describe("createOmoSdk reads", () => {
     homes.push(home)
     const owner = await startOwner()
     const env = { OMO_SERVICE_API_URL: ORIGIN, HOME: home, OMO_DEVICE_SERVICE_STATE_DIR: owner.stateDir }
-    const sdk = createOmoSdk({ env, cwd: home, home, ports: { ...ports, remoteTimers: fakeClock() } })
+    const sdk = testOmoSdk({ env, cwd: home, home, ports: { ...ports, remoteTimers: fakeClock() } })
     const values = [
       await sdk.account.whoami(),
       await sdk.devices.list(),
@@ -246,7 +247,7 @@ describe("deviceService.status", () => {
   test("#given OMO_DEVICE_SERVICE_STATE_DIR #when status runs #then the probe reads that state dir", async () => {
     const { ports } = fakes()
     const stateDirs: string[] = []
-    const sdk = createOmoSdk({
+    const sdk = testOmoSdk({
       env: { OMO_DEVICE_SERVICE_STATE_DIR: "/var/lib/omo-device-service" },
       ports: {
         ...ports,
@@ -281,7 +282,7 @@ describe("config.status", () => {
     homes.push(home)
     mkdirSync(join(home, ".omo"))
     writeFileSync(join(home, ".omo", "omo.jsonc"), "{ not json")
-    const status = valueOf(await createOmoSdk({ env: { HOME: home }, cwd: home }).config.status())
+    const status = valueOf(await testOmoSdk({ env: { HOME: home }, cwd: home }).config.status())
     expect(status.files).toContainEqual({ scope: "user", exists: true, loaded: false })
     expect(status.diagnostics).toContainEqual({ kind: "parse", count: 1 })
   })
@@ -304,7 +305,7 @@ describe("config.status", () => {
       }),
     )
     writeFileSync(join(project, ".omo", "omo.jsonc"), '{ "zz_canary_parse_excerpt": ')
-    const status = valueOf(await createOmoSdk({ env: { HOME: home }, cwd: project }).config.status())
+    const status = valueOf(await testOmoSdk({ env: { HOME: home }, cwd: project }).config.status())
     expect(JSON.stringify(status).match(/zz[_-]canary[\w-]*/g) ?? []).toEqual([])
     expect(status.files.every((file) => Object.keys(file).sort().join() === "exists,loaded,scope")).toBe(true)
     expect(status.diagnostics.every((entry) => Object.keys(entry).sort().join() === "count,kind")).toBe(true)
@@ -355,7 +356,7 @@ describe("config.status", () => {
         },
       },
     )
-    expect(await createOmoSdk({ env, cwd: home }).config.status()).toEqual({
+    expect(await testOmoSdk({ env, cwd: home }).config.status()).toEqual({
       kind: "error",
       error: {
         code: "internal_error",
@@ -377,7 +378,7 @@ describe("config.status", () => {
       writeFileSync(join(project, ".omo", "omo.jsonc"), body)
       let answer: unknown
       try {
-        answer = await createOmoSdk({ env: { HOME: home }, cwd: project }).config.status()
+        answer = await testOmoSdk({ env: { HOME: home }, cwd: project }).config.status()
       } catch (error) {
         answer = { threw: error instanceof Error ? error.message : String(error) }
       }
