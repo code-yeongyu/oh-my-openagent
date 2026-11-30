@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 import { gatedSecrets } from "../service-auth/keychain-helper/secrets-gate"
 
@@ -205,7 +205,7 @@ function createLibsecretKeyStore(name: string, run: RunSecretCommand): KeyStore 
  */
 function createDpapiKeyStore(name: string, run: RunSecretCommand): KeyStore {
   const safeName = name.replace(/[^A-Za-z0-9._-]/g, "-")
-  const directory = join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "omo")
+  const directory = join(process.env.LOCALAPPDATA ?? join(userHomeDir(), "AppData", "Local"), "omo")
   const file = join(directory, `device-keys-${safeName}.bin`)
   const ps = (literal: string) => `'${literal.replace(/'/g, "''")}'`
   const prelude = "Add-Type -AssemblyName System.Security; "

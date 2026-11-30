@@ -135,14 +135,6 @@ export function findProjectClaudeSkillDirs(startDirectory: string, stopDirectory
   )
 }
 
-export function findProjectAgentsSkillDirs(startDirectory: string, stopDirectory?: string): string[] {
-  return findAncestorDirectories(
-    startDirectory,
-    [[".agents", "skills"]],
-    stopDirectory ?? detectWorktreePath(startDirectory),
-  )
-}
-
 export function findProjectOpencodeSkillDirs(startDirectory: string, stopDirectory?: string): string[] {
   return findAncestorDirectories(
     startDirectory,

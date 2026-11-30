@@ -1,0 +1,76 @@
+name: Dev pinned platforms
+
+# macOS/Windows proof for dev (#15542). Every landed dev head gets its Linux legs on InstaBox (the dev-postmerge/linux
+# commit status); this schedule dispatches ci.yml with platforms=non-linux on a pinned ref, dev-platforms/<sha>, that no
+# later merge can cancel. script/dev-pinned-platforms.mjs decides: dispatch only when dev moved since the last pinned run,
+# no pinned run is still going and no dev push run is executing, so one hosted platform run is live at a time.
+# The repository variable DEV_PINNED_PLATFORMS=on turns the schedule on; anything else leaves the job skipped.
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: dev-pinned-platforms
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    if: vars.DEV_PINNED_PLATFORMS == 'on'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 3
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            script/dev-pinned-platforms.mjs
+            .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Dispatch ci.yml macOS/Windows on the pinned dev head
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          dev_sha="$(gh api "repos/$GH_REPO/git/ref/heads/dev" --jq .object.sha)"
+          pinned_refs="$(gh api --paginate "repos/$GH_REPO/git/matching-refs/heads/dev-platforms/" --jq '[.[].ref]' | jq -sc 'add // []')"
+          active_pinned="$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=workflow_dispatch&per_page=100" \
+            --jq '[.workflow_runs[] | select(.status != "completed" and (.head_branch | startswith("dev-platforms/"))) | .head_branch]')"
+          executing_push="$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=push&branch=dev&status=in_progress&per_page=20" --jq '.total_count')"
+          decision="$(node script/dev-pinned-platforms.mjs --dev-sha "$dev_sha" --pinned-refs "$pinned_refs" \
+            --active-pinned-branches "$active_pinned" --executing-dev-push "$executing_push")"
+          echo "$decision" | jq .
+          ref="$(jq -r .ref <<< "$decision")"
+          if [ "$(jq -r .dispatch <<< "$decision")" = true ]; then
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref="$ref" -f sha="$dev_sha" --silent
+            run_id="$(gh api --method POST "repos/$GH_REPO/actions/workflows/ci.yml/dispatches" -f ref="${ref#refs/heads/}" \
+              -f 'inputs[platforms]=non-linux' -F return_run_details=true --jq '.workflow_run_id // empty')"
+            echo "Dispatched ci.yml run ${run_id:-unknown} (macOS/Windows) on ${ref#refs/heads/}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No dispatch: $(jq -r .reason <<< "$decision")." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # A finished pinned run keeps its record after its ref is gone.
+          jq -r '.stale[]' <<< "$decision" | while IFS= read -r stale; do
+            gh api --method DELETE "repos/$GH_REPO/git/${stale}" --silent || echo "::warning::could not delete ${stale}"
+          done
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Dev pinned platforms
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Dispatches ci.yml with platforms=non-linux on dev-platforms/<dev sha> when dev moved and no pinned or executing dev push run covers macOS/Windows.
+            - The Linux legs of every landed dev head are the dev-postmerge/linux commit status (#15542).
+          JOB_SUMMARY_NEXT: Read the decision JSON in the dispatch step; a dispatched run is linked above.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

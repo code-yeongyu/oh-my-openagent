@@ -36,7 +36,7 @@ export interface ReflectionReservationPort {
   }>
 }
 
-export interface ReflectionRunResult {
+export interface ReflectionRunSettledResult {
   readonly runId: string
   readonly outcome: ReflectionOutcome
   readonly reason?: string
@@ -44,7 +44,24 @@ export interface ReflectionRunResult {
   readonly completion: ReflectionCompletionRecord
   readonly launch?: ReservedRun
   readonly park?: ReflectionParkTransition
+  readonly integrationPending?: undefined
 }
+
+/** A dirty parent deferred the integration: the run keeps its reservation and records no completion yet. */
+export interface ReflectionRunIntegrationPendingResult {
+  readonly runId: string
+  readonly outcome: "parent_dirty"
+  readonly integrationPending: true
+  readonly detail?: string
+  /** The one parent_dirty notice, present only on the run's first deferral. */
+  readonly notice?: ReflectionCompletionRecord
+  readonly reason?: undefined
+  readonly completion?: undefined
+  readonly launch?: undefined
+  readonly park?: undefined
+}
+
+export type ReflectionRunResult = ReflectionRunSettledResult | ReflectionRunIntegrationPendingResult
 
 export interface ReflectionRunner {
   launch(request: ReservedRun): Promise<ReflectionRunResult>
