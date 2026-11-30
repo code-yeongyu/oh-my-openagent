@@ -134,7 +134,7 @@ describe("thread tool registration", () => {
     expect(f.setModel.mock.calls[0]).toEqual(["route-peer", "openai", "gpt-x", "dur-peer"])
   })
 
-  // FAP host contract (sisyphuslabs/fap docs/protocol/thread-setup.mdx): the one omo row, and a fork only where the
+  // FAP host contract (the FAP spec's thread setup): the one omo row, and a fork only where the
   // engine forks, so a caller never picks a fork_from that thread_create would refuse.
   test.each([
     ["forks on open_session", ["open_session_fork"], true],

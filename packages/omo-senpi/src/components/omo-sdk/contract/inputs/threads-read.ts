@@ -1,7 +1,6 @@
 import { Type } from "typebox"
 
-import { HarnessesParams } from "../../../thread/contracts/harnesses"
-import { ThreadListParams, ThreadReadParams } from "../../../thread/contracts/params"
+import { HarnessesParams, ThreadListParams, ThreadReadParams } from "../../../thread/contracts/params"
 import { DeadlineMs, PositiveInteger, SendAnchor, Thread } from "./thread-fields"
 
 // The reading calls of first-party design 6.1. thread_read is three branches (7.2), each its own call taking the part

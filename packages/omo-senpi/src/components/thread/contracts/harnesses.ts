@@ -1,18 +1,8 @@
-import { Type } from "typebox"
-
 import type { ThreadDataError, ThreadThinkingLevel } from "./results"
 
-// FAP `harnesses` (sisyphuslabs/fap docs/protocol/thread-setup.mdx, "Discovering agents and models"): the agents this
-// host can run a thread on, each with what it supports. omo is a FAP host whose one harness is omo itself.
-
-export const HarnessesParams = Type.Object({
-  account: Type.Optional(
-    Type.Boolean({
-      description:
-        "Add each harness's sign-in state where it can be read without a turn; the omo harness cannot tell, so its row carries none.",
-    }),
-  ),
-})
+// FAP `harnesses` (the FAP spec's thread setup, "Discovering agents and models"): the agents this
+// host can run a thread on, each with what it supports. omo is a FAP host whose one harness is omo itself. Plain types
+// only: omo-ai's published declarations import this file and must resolve without typebox (its schema is in ./params).
 
 /** FAP's permission presets; omo's own modes add `workspace` and `ask`, which FAP does not name. */
 export type HarnessPreset = "full-access" | "auto" | "accept-edits" | "read-only"

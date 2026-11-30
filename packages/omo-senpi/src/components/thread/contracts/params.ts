@@ -13,7 +13,6 @@ import {
   ThreadDeliveryMode,
   thinkingLevel,
 } from "./fields"
-import { HarnessesParams } from "./harnesses"
 import { ThreadCreateParams } from "./create-params"
 
 export { ThreadCreateParams }
@@ -238,6 +237,16 @@ export const ThreadSetReasoningParams = Type.Object({
   ),
   all_scope: AllScope,
   idempotency_key: IdempotencyKey,
+})
+
+/** FAP `harnesses` (./harnesses): the agents this host can start a thread on. */
+export const HarnessesParams = Type.Object({
+  account: Type.Optional(
+    Type.Boolean({
+      description:
+        "Add each harness's sign-in state where it can be read without a turn; the omo harness cannot tell, so its row carries none.",
+    }),
+  ),
 })
 
 const ThreadArchiveParams = Type.Object({
