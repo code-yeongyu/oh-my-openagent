@@ -162,17 +162,17 @@ export async function renameAlias(
 // What a caller does about a device whose listing did not finish, per cause (#15258): retry shortly, wait for the device,
 // or address its threads directly when retrying cannot help.
 const LISTING_NEXT_ACTIONS: Readonly<Record<ListingCause, string>> = {
-  slow: "The device was still sending its threads when this listing round ended; call thread_list again shortly.",
+  slow: "The device was still sending its threads when this listing round ended; call thread_list again shortly (tool.thread_list({ all_scope: true }) in an eval cell).",
   no_answer:
-    "The device sent nothing this listing round; call thread_list again, and if it stays silent check the device service on that device (omo remote status there).",
+    "The device sent nothing this listing round; call thread_list again (tool.thread_list({ all_scope: true }) in an eval cell), and if it stays silent check the device service on that device (omo remote status there).",
   row_cap:
     "The device holds more threads than one listing round carries (the relay's page limit), so retrying lists the same part; address its other threads directly as <device>/<thread id>.",
   listing_loop:
-    "The device repeated a listing page, so the relay stopped asking it; update omo on that device, then call thread_list again.",
+    "The device repeated a listing page, so the relay stopped asking it; update omo on that device, then call thread_list again (tool.thread_list({ all_scope: true }) in an eval cell).",
   undelivered:
-    "The listing request never reached the device; call thread_list again, and if it repeats check this device's relay connection (omo remote status).",
+    "The listing request never reached the device; call thread_list again (tool.thread_list({ all_scope: true }) in an eval cell), and if it repeats check this device's relay connection (omo remote status).",
   skipped:
-    "The relay did not ask the device this round (it is away); any rows shown are the relay's last snapshot. Call thread_list again once it is back.",
+    "The relay did not ask the device this round (it is away); any rows shown are the relay's last snapshot. Once it is back, call thread_list again (tool.thread_list({ all_scope: true }) in an eval cell).",
 }
 
 // `threads` counts the threads THIS result lists on the device, so it reads the same for every row: this device's are

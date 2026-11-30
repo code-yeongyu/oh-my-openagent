@@ -135,7 +135,7 @@ test("one host missing the listing deadline cannot turn its claimed session inac
     expect(refused.threads.find((item: { thread: string }) => item.thread === "slow")).toMatchObject({
       state: "inactive",
       liveness: { kind: "not_running" },
-      error_note: `host_unavailable:${slow}`,
+      error_note: "dead",
     })
     // Then as POSIX sees it: its socket file goes with it.
     slowSocket = false
@@ -148,7 +148,7 @@ test("one host missing the listing deadline cannot turn its claimed session inac
     expect(gone.threads.find((item: { thread: string }) => item.thread === "slow")).toMatchObject({
       state: "inactive",
       liveness: { kind: "not_running" },
-      error_note: `host_unavailable:${slow}`,
+      error_note: "dead",
     })
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()))
