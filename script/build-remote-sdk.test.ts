@@ -109,6 +109,24 @@ describe("the omo SDK's published namespace types", () => {
 })
 
 describe("omo-ai SDK builds", () => {
+  // Package size contract (#15641): omo-ai/sdk serves the shipped surface and the launcher cores, so its bundle reaches no
+  // module of the thread component's implementation, the graph the thread namespace would add to every install. The root's
+  // call table still validates the thread rows' inputs, so the thread contract schemas and error codes stay (~17 KB).
+  const THREAD_CONTRACT = /omo-senpi\/src\/components\/thread\/(?:contracts\/|errors\.ts$)/
+  test("#given the omo-ai/sdk entry #when it is bundled #then no thread implementation module is in it", async () => {
+    const built = await Bun.build({
+      entrypoints: [join(root, "packages/omo-native/sdk.ts")],
+      target: "node",
+      format: "esm",
+      metafile: true,
+    })
+    expect(built.success).toBe(true)
+    const inputs = Object.keys(built.metafile?.inputs ?? {})
+    expect(inputs.length).toBeGreaterThan(0)
+    const thread = inputs.filter((path) => path.includes("omo-senpi/src/components/thread/"))
+    expect(thread.filter((path) => !THREAD_CONTRACT.test(path))).toEqual([])
+  })
+
   test("every bundle and its declarations match their source", async () => {
     await buildSdkBundles(true)
   })

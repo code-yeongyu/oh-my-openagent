@@ -1,10 +1,11 @@
 import { createAccountAccess } from "./access"
 import type { OmoSdk, OmoSdkOptions } from "./options"
+import type { OmoPrincipal } from "./contract"
 import { assembleRoot } from "./root/assemble"
 import { agentGates } from "./root/agent-gate"
 import { boundaryRefusals } from "./root/authority"
 import { rootPrincipal } from "./root-principal"
-import { type CoreLoaders, LAUNCHER_NAMESPACES } from "./root/members"
+import { type CoreLoaders, LAUNCHER_NAMESPACES, type NamespaceServing } from "./root/members"
 import { shippedNamespaces } from "./root/shipped"
 import type { RuntimeFileLoaders } from "./root/runtime-file"
 import { threadsServing } from "./thread-assembly"
@@ -61,6 +62,27 @@ const callerOrigin = (options: OmoSdkOptions, processEnv: Readonly<Record<string
 
 /** The root over this package's cores and the launcher-side cores the shipping entry supplies. Building it opens nothing. */
 export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly): OmoSdk {
+  return assemble(options, assembly, (env, cwd, principal) => [
+    threadsServing(options, env, cwd, principal, true, assembly),
+  ])
+}
+
+/**
+ * omo-ai/sdk's root (#15641): the members its published type names (the shipped surface and the launcher cores), without
+ * the thread namespace, so a script's bundle does not carry the thread graph. A thread call answers not_implemented there.
+ */
+export function assembleScriptOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly): OmoSdk {
+  return assemble(options, assembly, () => [])
+}
+
+// The namespaces beside the shipped surface come in as a function, so the script root's bundle never reaches theirs.
+type MoreServings = (
+  env: Readonly<Record<string, string | undefined>>,
+  cwd: string,
+  principal: OmoPrincipal,
+) => readonly NamespaceServing[]
+
+function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreServings): OmoSdk {
   const given = options.env ?? process.env
   const env = options.accounts === undefined ? given : { ...given, OMO_SERVICE_ACCOUNTS_URL: options.accounts }
   const cwd = options.cwd ?? process.cwd()
@@ -82,9 +104,8 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
     ...(assembly.loadEnrollRuntime === undefined ? {} : { loadEnrollRuntime: assembly.loadEnrollRuntime }),
     ...(ports.onUnexpected === undefined ? {} : { onUnexpected: ports.onUnexpected }),
   })
-  const threads = threadsServing(options, env, cwd, principal, true, assembly)
   const root = assembleRoot(
-    [shipped, threads],
+    [shipped, ...more(env, cwd, principal)],
     cores,
     {
       env,

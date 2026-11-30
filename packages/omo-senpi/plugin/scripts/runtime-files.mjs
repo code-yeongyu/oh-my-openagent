@@ -67,7 +67,9 @@ export const SDK_RUNTIME_FILES = [
     // inputs/results +154, codes/code-sources/result +164), #15643 +157 (custody results +139, inputs +18), #14990 +2,521
     // (root/threads.ts +2,695, root/remote-failures.ts +871 new, principal-matrix/threads.ts +804), #15664 +501 (refusals
     // +223, allowlist +278), #15669 +1,721; #15661 and #15678 add 0 B.
-    ceiling: 644_750,
+    // 644,807 with #15737 (+57 B, LEAD-accepted): the shared root assembly takes the namespaces beside the shipped surface as
+    // a callback, so omo-ai/sdk's script root (assembly.ts assembleScriptOmoSdk) reaches no thread implementation.
+    ceiling: 644_807,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
