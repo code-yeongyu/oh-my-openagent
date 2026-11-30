@@ -45,7 +45,7 @@ describe("instabox boxes", () => {
       release: async () => undefined,
     }
     const boxes = createInstaboxBoxes({
-      ub: { boxes: { claim: async () => box, get: async () => box } },
+      ub: { boxes: { claim: async () => box, get: async () => ({ delete: async () => undefined }) } },
       snapshot: "s",
       runnerScript: "",
       leaseSeconds: 3600,
@@ -76,7 +76,7 @@ describe("instabox boxes", () => {
           },
           get: async (name) => {
             if (!existing.has(name)) throw Object.assign(new Error(`no box ${name}`), { kind: "not_found" })
-            return box
+            return { delete: async () => undefined }
           },
         },
       },
@@ -90,6 +90,37 @@ describe("instabox boxes", () => {
     await boxes.poll("omo-postmerge-1", target)
     await boxes.poll("omo-postmerge-2", target)
     expect(paid).toEqual(["omo-postmerge-2"])
+  })
+
+  // Never-skip contract (#15542): a box that stops answering must not hold its head pending until the run timeout;
+  // after 10 minutes unreachable the run counts as lost (the watcher queues the part again) and the box is replaced.
+  test("#given a box that stays unreachable #when polled past ten minutes #then the run is lost and the box is deleted", async () => {
+    let now = 0
+    const deleted: string[] = []
+    const box: UniboxBox = {
+      exec: async () => {
+        throw Object.assign(new Error("machine unreachable"), { kind: "unreachable" })
+      },
+      resume: async () => undefined,
+      files: { write: async () => undefined },
+      release: async () => undefined,
+    }
+    const boxes = createInstaboxBoxes({
+      ub: { boxes: { claim: async () => box, get: async (name) => ({ delete: async () => void deleted.push(name) }) } },
+      snapshot: "s",
+      runnerScript: "",
+      leaseSeconds: 3600,
+      now: () => now,
+      onPaidStart: () => {},
+    })
+    const target = { sha: "e".repeat(40), part: 1, parts: 3 }
+    await expect(boxes.poll("omo-postmerge-1", target)).rejects.toMatchObject({ kind: "unreachable" })
+    now = 9 * 60_000
+    await expect(boxes.poll("omo-postmerge-1", target)).rejects.toMatchObject({ kind: "unreachable" })
+    expect(deleted).toEqual([])
+    now = 10 * 60_000
+    expect(await boxes.poll("omo-postmerge-1", target)).toEqual({ kind: "lost" })
+    expect(deleted).toEqual(["omo-postmerge-1"])
   })
 })
 

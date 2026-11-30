@@ -46,7 +46,61 @@ for (const [code, status, reason] of KNOWN) {
     }
     expect(await f.call("pending", owner("a").context)).toEqual({ kind: "refused", reason, code })
   })
+
+  test(`#given the service refuses the devices read with ${code} #when devices is read #then it reports that code with its own copy`, async () => {
+    const f = await setup()
+    const original = f.account.forOperation
+    f.account.forOperation = async (authority) => ({
+      ...(await original(authority)),
+      devices: async () => {
+        throw new AccountHttpError(code, status)
+      },
+    })
+    expect(await f.call("devices", owner("a").context)).toEqual({ kind: "refused", reason, code })
+  })
+
+  test(`#given the service refuses approve before a pending row with ${code} #when approve begins #then it reports that code with its own copy`, async () => {
+    const f = await setup()
+    f.runtime.approveDevice = async () => {
+      throw new AccountHttpError(code, status)
+    }
+    expect(await f.call("approve", owner("a").context, { action: "begin", pendingId: "p" })).toEqual({
+      kind: "refused",
+      reason,
+      code,
+    })
+  })
+
+  test(`#given the service refuses approve after a pending row with ${code} #when the approval settles #then its outcome carries that code with its own copy`, async () => {
+    const f = await setup()
+    f.runtime.approveDevice = refuseAfterPendingRow(code, status)
+    expect(await settledApproval(f)).toMatchObject({ outcome: { kind: "refused", reason, code } })
+  })
 }
+
+/** An approval that sees its pending row, shows the code, and is then refused by the service. */
+const refuseAfterPendingRow =
+  (code: string, status: number): Awaited<ReturnType<typeof setup>>["runtime"]["approveDevice"] =>
+  async (input) => {
+    input.onAnswered({ id: input.pendingId, expires_at: Date.now() + 60_000 })
+    await input.confirmCode("012345")
+    throw new AccountHttpError(code, status)
+  }
+
+const settledApproval = async (f: Awaited<ReturnType<typeof setup>>): Promise<unknown> => {
+  const { context } = owner("a")
+  await f.call("approve", context, { action: "begin", pendingId: "p" })
+  return f.call("approve", context, { action: "confirm", pendingId: "p", code: "012345" })
+}
+
+test("#given a service code outside the contract #when an approval is refused after its pending row #then the outcome is the shared generic refusal (#13678)", async () => {
+  const f = await setup()
+  f.runtime.approveDevice = refuseAfterPendingRow("private-detail", 403)
+  const result = await settledApproval(f)
+  expect(result).toMatchObject({ code: null })
+  expect((result as { readonly outcome: unknown }).outcome).toEqual({ kind: "refused", reason: GENERIC })
+  expect(JSON.stringify(result)).not.toContain("private-detail")
+})
 
 test("#given a service code outside the contract #when enable settles #then the generic refusal carries no code or service text", async () => {
   const f = await setup()

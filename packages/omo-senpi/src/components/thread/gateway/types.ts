@@ -323,8 +323,13 @@ export type GatewayDeliveryDelivery =
  * lifts it). `device` is the account device it waits on; absent when this install has no device identity (#13014).
  */
 export type DeliveryWait =
-  | { readonly kind: "approval" | "hold" | "wake" | "host_identity_unproven"; readonly device?: string }
-  | ({ readonly kind: "engine_turn_cap"; readonly device?: string } & EngineTurnCap)
+  | {
+      readonly kind: "approval" | "hold" | "wake" | "host_identity_unproven"
+      readonly device?: string
+      /** On a `hold`: how the message can move, the guarded resume of an interrupted run (contract row 30). */
+      readonly next_action?: string
+    }
+  | ({ readonly kind: "engine_turn_cap"; readonly device?: string; readonly next_action?: string } & EngineTurnCap)
 
 export type GatewayDeliverySuccess = {
   readonly kind: "ok"

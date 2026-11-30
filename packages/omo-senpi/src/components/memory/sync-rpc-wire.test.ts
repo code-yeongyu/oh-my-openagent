@@ -252,6 +252,7 @@ test("#given a member device with sync on #when the registered disable handler r
   const device = `service-${world.owner.principal.id}`
   const session = {
     account: world.account,
+    serviceDeviceId: device,
     keyring: world.owner.keyring,
     pinDir: member.pinDir,
     spaceId: new Uint8Array(16),
@@ -267,7 +268,7 @@ test("#given a member device with sync on #when the registered disable handler r
   expect(server.switches.at(-1)).toMatch(
     new RegExp(`^/v1/devices/${device}/sync \\{"enabled":false,"confirmToken":"[A-Za-z0-9_-]{43}"\\}$`),
   )
-  expect(await isDeviceSyncOff(member.pinDir, world.account)).toBe(true)
+  expect(await isDeviceSyncOff(member.pinDir, world.account, device)).toBe(true)
   expect(await openAccountSession(session)).toEqual({ ok: false, reason: "sync_off" })
   // The trust pin is untouched, so turning sync on again needs no new approval.
   expect((await loadTrustAnchor(member.pinDir, world.account)).ok).toBe(true)
@@ -277,6 +278,6 @@ test("#given a member device with sync on #when the registered disable handler r
 
   expect(await member.call("enable")).toMatchObject({ kind: "joined" })
   expect(server.enabled(device)).toBe(true)
-  expect(await isDeviceSyncOff(member.pinDir, world.account)).toBe(false)
+  expect(await isDeviceSyncOff(member.pinDir, world.account, device)).toBe(false)
   expect((await openAccountSession(session)).ok).toBe(true)
 })

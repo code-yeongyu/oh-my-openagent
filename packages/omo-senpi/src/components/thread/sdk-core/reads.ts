@@ -9,6 +9,8 @@ import { listThreads, readThread, withBacklog } from "../tools/read-ops"
 import type { ThreadCoreContext } from "./context"
 import { type Failure, fail, guarded } from "./failures"
 import { unknownKeys } from "../contracts"
+import { isReadCursor } from "../../../../../omo-native/bin/lib/thread-read-cursor.js"
+import { invalidReadCursor } from "../reader"
 
 type Scoped = { readonly all_scope?: boolean }
 
@@ -60,6 +62,7 @@ export function createReads(context: ThreadCoreContext) {
     guarded(
       async () =>
         unknownKeys(request, READ_KEYS) ??
+        (request.cursor !== undefined && !isReadCursor(request.cursor) ? invalidReadCursor() : undefined) ??
         withReadParentage(
           surface.store,
           await readThread(
