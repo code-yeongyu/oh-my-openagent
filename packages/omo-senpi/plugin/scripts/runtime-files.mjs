@@ -70,6 +70,10 @@ export const SDK_RUNTIME_FILES = [
     // 644,904 with the device service client's endpoints() and unregisterEndpoints() (#15666): 644,750 -> 644,904, +154 B,
     // measured: the two members of connectDeviceService's object, which the root inlines through device-service-core.
     // 604,188 at omo train 2026-11-30 train 17 (re-landed train 15 + its cars), measured at the train head; #15298 moves config to its own row (-47,762); +#14984 176, #15166 139, #15631 3,719, #15666 154, #15280 607, #15691 201, #15698 2,370 (each LEAD-ruled per input); #14998/#15660/#15717 0
+    // +1,360 B with A1c (#15560, #14523) on A1b c6eba86090 (610,223 -> 611,583): devices/index.ts +553 (rename's signal and
+    // deadline), account/sign-in.ts +360 and sign-in-process.ts +119 (onUserCode failure), access-failure.ts +320 and
+    // protocol-request.ts +207 (a 404 names its resource), shipped.ts +128, devices.ts +83, inputs/account.ts +48 (the
+    // rename name bound), protocol.ts +45, codes.ts +10.
     // +6,001 B with A1b (#14996, design amendment 36), measured against t17 f67b70b8af built (604,222 -> 610,223) and
     // LEAD-ruled per input: the sign-in boundary (root/account-sign-in.ts +3,517), the account namespace's declarations
     // (root/account.ts +2,425), failure() moved to access-failure.ts (net +409 with access.ts), the keychain test-run guard
@@ -163,7 +167,9 @@ export const SDK_RUNTIME_FILES = [
     // recovery clock), B4's behaviour-change table and the keychain store switch; the car that introduces a file sets its
     // pin. Its only node package is zod; the rest is the account core and the account view it shares with the root.
     // 345,754 on t17 f67b70b8af: +252 B base-brought, all contract/codes.ts (the code registry t17 grew, 12,134 -> 12,386).
-    ceiling: 345_754,
+    // 346,082 with A1c (#15560, #14523) on A1b c6eba86090: +328 B, access-failure.ts +322 (a 404 names its resource),
+    // protocol.ts +45 and codes.ts +10 (the refusal's resource field).
+    ceiling: 346_082,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },
