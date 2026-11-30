@@ -55,7 +55,12 @@ describe("threads.unload on the root (#14951)", () => {
       dropped_user_messages: ["queued"],
     })
     expect(s.unloads).toEqual([
-      expect.objectContaining({ type: "unload_session", sessionId: "route-local", clearQueue: true, children: "detach" }),
+      expect.objectContaining({
+        type: "unload_session",
+        sessionId: "route-local",
+        clearQueue: true,
+        children: "detach",
+      }),
     ])
     expect(s.unloads[0]?.["interrupt"]).toBeUndefined()
   })

@@ -117,7 +117,10 @@ export function hostPort(
       return await answered(result, () => ({ interrupted: true }))
     },
     unloadSession: async (sessionId, durable, options = {}) => {
-      const { result } = recorder.record("host", "unload_session", { thread: durableOf(sessionId, durable), ...options })
+      const { result } = recorder.record("host", "unload_session", {
+        thread: durableOf(sessionId, durable),
+        ...options,
+      })
       return await answered(result, () => ({
         outcome: "unloaded" as const,
         dropped_deliveries: [],

@@ -129,12 +129,10 @@ describe("negative controls of the P1a checks", () => {
 
   test("#given a row naming a scenario id the table lacks #then the scenario check names it", () => {
     const patched = rows.map((row) =>
-      row.id === "threads.archive"
-        ? { ...row, scenarios: { effect: ["threads.archive/missing"], refusal: [] } }
-        : row,
+      row.id === "threads.archive" ? { ...row, scenarios: { effect: ["threads.archive/not-in-any-table"], refusal: [] } } : row,
     )
     const problems = scenarioProblems(patched, contract, scenarios).join("\n")
-    expect(problems).toContain("scenario threads.archive/missing is not in the scenario table")
+    expect(problems).toContain("scenario threads.archive/not-in-any-table is not in the scenario table")
     expect(problems).toContain("row threads.archive: scenarios stays empty in P1a")
   })
 

@@ -121,13 +121,16 @@ const codeOf = (answer: unknown): unknown => (answer as { error?: { code?: unkno
 const timeless = (answer: unknown) => ({ ...(answer as object), created_at: "<time>", updated_at: "<time>" })
 
 describe("a thread control's wait options on the root (#14951)", () => {
-  test.each(CONTROLS)("#given %s whose signal has already aborted #then cancelled and no write", async (_name, call) => {
-    const { root, writes } = world()
-    const controller = new AbortController()
-    controller.abort()
-    expect(codeOf(await call(root, {}, { signal: controller.signal }))).toBe("cancelled")
-    expect(writes).toEqual([])
-  })
+  test.each(CONTROLS)(
+    "#given %s whose signal has already aborted #then cancelled and no write",
+    async (_name, call) => {
+      const { root, writes } = world()
+      const controller = new AbortController()
+      controller.abort()
+      expect(codeOf(await call(root, {}, { signal: controller.signal }))).toBe("cancelled")
+      expect(writes).toEqual([])
+    },
+  )
 
   test.each(CONTROLS)(
     "#given %s whose signal aborts while it reads #then cancelled and no write",
@@ -180,10 +183,13 @@ describe("a thread control's wait options on the root (#14951)", () => {
     },
   )
 
-  test.each(CONTROLS)("#given %s with a wait it never loses #then the same answer as without options", async (_name, call) => {
-    const withWait = await call(world().root, {}, { signal: new AbortController().signal, deadline_ms: 60_000 })
-    const without = await call(world().root, {})
-    expect(timeless(withWait)).toEqual(timeless(without))
-    expect(withWait).toMatchObject({ kind: "ok" })
-  })
+  test.each(CONTROLS)(
+    "#given %s with a wait it never loses #then the same answer as without options",
+    async (_name, call) => {
+      const withWait = await call(world().root, {}, { signal: new AbortController().signal, deadline_ms: 60_000 })
+      const without = await call(world().root, {})
+      expect(timeless(withWait)).toEqual(timeless(without))
+      expect(withWait).toMatchObject({ kind: "ok" })
+    },
+  )
 })

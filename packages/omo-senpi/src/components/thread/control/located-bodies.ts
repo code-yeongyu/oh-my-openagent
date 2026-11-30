@@ -63,7 +63,11 @@ export async function unloadThread(
     const reason = controlRefusalOf(error)?.details?.["reason"]
     if (typeof reason !== "string" || !SESSION_GONE.has(reason)) throw error
     return failureResult(
-      refusal("control.unload_not_held", { thread: control.thread_id, reason }, { ...device, command: "unload_session", reason }),
+      refusal(
+        "control.unload_not_held",
+        { thread: control.thread_id, reason },
+        { ...device, command: "unload_session", reason },
+      ),
     )
   }
   const { outcome, dropped_deliveries, dropped_user_messages } = await control.unload(unloadOptions(value))

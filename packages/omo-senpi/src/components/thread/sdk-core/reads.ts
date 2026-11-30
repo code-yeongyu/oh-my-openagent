@@ -128,20 +128,24 @@ export function createReads(context: ThreadCoreContext) {
       const scoped = workspace === undefined ? surface : { ...surface, callerWorkspaceRoot: () => workspace }
       // archived: true asks for the rows the default states leave out; the filter then keeps only those.
       const states = request.archived === true && request.state === undefined ? ARCHIVED_ONLY : request.state
-      return await context.keyed("thread_list", request, request.idempotency_key, async () =>
-        filtered(
-          await withParentage(
-            surface.store,
-            await listAcross(
-              options.remote,
-              await withBacklog(surface.store, listThreads(scoped, await view(), request.all_scope, states)),
-              request.all_scope === true,
-              states,
+      return await context.keyed(
+        "thread_list",
+        request,
+        request.idempotency_key,
+        async () =>
+          filtered(
+            await withParentage(
+              surface.store,
+              await listAcross(
+                options.remote,
+                await withBacklog(surface.store, listThreads(scoped, await view(), request.all_scope, states)),
+                request.all_scope === true,
+                states,
+              ),
+              request.children_of,
             ),
-            request.children_of,
+            request,
           ),
-          request,
-        ),
         { read: true },
       )
     })

@@ -59,9 +59,9 @@ describe("threads.setReasoning and threads.archive: the tools' bodies on the roo
 
   test("#given a keyed reasoning change #when it is repeated under the key with another level #then idempotency_conflict and no second change", async () => {
     const { root } = world()
-    expect(await root.threads.setReasoning({ thread: "dur-local", level: "high", idempotency_key: "k-r" })).toMatchObject(
-      { kind: "ok" },
-    )
+    expect(
+      await root.threads.setReasoning({ thread: "dur-local", level: "high", idempotency_key: "k-r" }),
+    ).toMatchObject({ kind: "ok" })
     expect(
       await root.threads.setReasoning({ thread: "dur-local", level: "low", idempotency_key: "k-r" }),
     ).toMatchObject({ kind: "error", error: { code: "idempotency_conflict" } })
