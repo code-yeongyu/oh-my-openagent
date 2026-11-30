@@ -75,7 +75,8 @@ export const SDK_RUNTIME_FILES = [
     // 609,323 with #15449 on train 18b (8a819db78a), measured with bun 1.4.4 and node 24.22.0: +2,723 B, #15449's config
     // namespace shell (config.edit and config.revert call-table entries, input checks, refusal codes, the config-write
     // matrix line and call answers); edit and revert run in the config runtime row, so their code adds nothing here.
-    ceiling: 609_323,
+    // 616,795 at omo train 2026-11-30 train 19, measured = ruled exactly: train 18b 606,600 + #15449 +2,723 + #14996 +6,112 + #15560 +1,360 (each LEAD-ruled)
+    ceiling: 616_795,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -114,7 +115,8 @@ export const SDK_RUNTIME_FILES = [
     // admit through, behind the lazy boundary (per input, pre-minify: thread/control/receipts.ts +5,618 new,
     // thread/tools/thread-row.ts +2,129, thread/gateway/hash-args.ts +498 new, sdk-core/controls.ts +389); LEAD-ruled.
     // 332,121 at train 18b: dev's 327,291 (with #15715) + #15691 +4,830 (LEAD-ruled); measured, exact
-    ceiling: 332_121,
+    // 333,504 at train 19, measured = ruled exactly: 332,121 + #15735 +1,173 + #14490 +1,308 + #15786 -89 + #15519 -1,009 (each LEAD-ruled)
+    ceiling: 333_504,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
@@ -160,7 +162,8 @@ export const SDK_RUNTIME_FILES = [
     // 276,768 at train 17: train-15 276,565 + #15666 154 + #15166 49 (each LEAD-ruled)
     // 290,697 at train 18a: train 17 276,768 + #15631 +13,578 (LEAD-ruled) + 351 B from #15631's later commits (to the LEAD)
     // 294,236 at train 18b: 290,697 + #15762 +3,539 (LEAD-ruled)
-    ceiling: 294_236,
+    // 294,161 at train 19: 294,236 + #14996 -105 + #15560 +30 (LEAD-ruled)
+    ceiling: 294_161,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },
@@ -179,7 +182,8 @@ export const SDK_RUNTIME_FILES = [
     // 346,670 on #15737's car 2e12b7c8be: +952 B, all #15762-brought (contract/codes.ts +1,041); A1b net -112.
     // 335,753 with the review fixes on 7ec85ea539 (-10,917 B): the file no longer carries a default loader that imported
     // itself, so its modules are no longer wrapped for lazy init; account.show gains background-setup.ts (+1,570).
-    ceiling: 335_753,
+    // 337,444 at train 19: #14996 335,753 + #15560 +328 + #15449 +1,363 (contract/codes.ts registry, 11 codes; LEAD-signed table)
+    ceiling: 337_444,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },
