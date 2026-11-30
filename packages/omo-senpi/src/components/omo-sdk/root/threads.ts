@@ -34,8 +34,8 @@ export type ThreadPorts = {
   readonly store?: GatewayStore
   readonly remote?: RemoteThreadSurface
   readonly now?: () => number
-  /** The clock a call's deadline_ms runs on (the root's remoteTimers port, a test's virtual clock); absent, wall time. */
-  readonly timers?: Timers
+  /** The clock a call's deadline_ms runs on (a test's virtual clock); absent, wall time. The root's port of that name. */
+  readonly remoteTimers?: Timers
   /**
    * Where an unexpected exception goes (security ruling B8): its message and stack reach this port only, never an answer,
    * a stream event or a log line the caller sees. Absent, nothing is written (the CLI's standard error is an output too).
@@ -206,7 +206,7 @@ export function threadsNamespace(options: {
     call: CallOptions,
     run: (core: ThreadCore, stop: AbortSignal | undefined) => Promise<{ readonly kind: string }>,
   ) => {
-    const stop = waitSignal(call, options.ports?.timers)
+    const stop = waitSignal(call, options.ports?.remoteTimers)
     if (stop?.aborted) return stoppedBy(stop)
     return answered(
       await use(async (core) => {
