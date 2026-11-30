@@ -45,6 +45,7 @@ export const THREAD_ERROR_CODES = [
   "relay_requires_paid_plan",
   "alias_taken",
   "gateway_schema_too_new",
+  "cancelled",
   "not_creator",
   "metadata_too_large",
 ] as const
