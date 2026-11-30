@@ -33,8 +33,14 @@ function world(options: { readonly omoInputs?: readonly string[]; readonly pinne
       calls.push(line)
       const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" })
       if (line.includes("/compare/")) return ok("ahead")
-      if (line.includes("publish-npm.yml?ref=main")) return ok(Buffer.from(workflow(["version", "sha", "ci_basis_receipt", "ci_basis_head", "force_tests"])).toString("base64"))
-      if (line.includes("publish.yml?ref=dev")) return ok(Buffer.from(workflow(options.omoInputs ?? ["bump", "source_sha"])).toString("base64"))
+      if (line.includes("publish-npm.yml?ref=main"))
+        return ok(
+          Buffer.from(workflow(["version", "sha", "ci_basis_receipt", "ci_basis_head", "force_tests"])).toString(
+            "base64",
+          ),
+        )
+      if (line.includes("publish.yml?ref=dev"))
+        return ok(Buffer.from(workflow(options.omoInputs ?? ["bump", "source_sha"])).toString("base64"))
       if (line.startsWith("npm view")) return ok(JSON.stringify(npm[command[2] ?? ""] ?? []))
       if (line.startsWith("gh workflow run publish-npm.yml")) npm["@code-yeongyu/senpi"]?.push("2026.11.30")
       if (line.startsWith("gh workflow run publish.yml")) npm["omo-ai"]?.push("5.1.89")
@@ -43,7 +49,9 @@ function world(options: { readonly omoInputs?: readonly string[]; readonly pinne
       if (line.includes("contents/package.json?ref=dev")) {
         polls += 1
         const pinned = polls > (options.pinnedAfterPolls ?? 0) ? "2026.11.30" : "2026.11.29-4"
-        return ok(Buffer.from(JSON.stringify({ devDependencies: { "@code-yeongyu/senpi": pinned } })).toString("base64"))
+        return ok(
+          Buffer.from(JSON.stringify({ devDependencies: { "@code-yeongyu/senpi": pinned } })).toString("base64"),
+        )
       }
       if (line.includes("commits/dev")) return ok(OMO_DEV)
       if (line.startsWith("gh run list")) return ok("[]")
@@ -109,9 +117,9 @@ describe("runChain", () => {
   test("a step that times out names the step to resume from", async () => {
     const { deps } = world({ pinnedAfterPolls: 10_000 })
     const state: State = { senpi: { version: "2026.11.30", commit: SENPI_RELEASE } }
-    await expect(runChain(deps, { ...options, from: "omo-pin", waitMinutes: 1 }, state, async () => {})).rejects.toThrow(
-      "resume with --from omo-pin",
-    )
+    await expect(
+      runChain(deps, { ...options, from: "omo-pin", waitMinutes: 1 }, state, async () => {}),
+    ).rejects.toThrow("resume with --from omo-pin")
   })
 
   test("refuses an incident that is not a GitHub issue before any call", async () => {
