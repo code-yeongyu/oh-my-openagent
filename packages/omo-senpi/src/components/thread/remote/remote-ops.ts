@@ -29,7 +29,7 @@ const RELAY_STATE_NEXT: Readonly<Record<string, string>> = {
 const SIGN_IN_CAUSES: Readonly<Record<string, { readonly why: string; readonly next: string }>> = {
   not_adopted: {
     why: "its device service holds no device for the account omo is signed in to (not_adopted)",
-    next: "Hand this device's sign-in to the device service (omo account adopt), then retry; omo account show tells whether omo itself is signed in.",
+    next: "Hand this device's sign-in to the device service again (omo remote bootstrap), then retry; omo account show tells whether omo itself is signed in.",
   },
   device_revoked: {
     why: "this device was removed from the account (device_revoked)",
@@ -47,7 +47,7 @@ function signInRequired(reason: string | undefined): Failure {
     return fail(
       "signed_out",
       "This device's device service asks for sign-in (sign_in_required) and did not say why, so it reaches no other device.",
-      "Run omo account show: if omo is signed out, sign in (omo login); if it is signed in, hand the sign-in to the device service (omo account adopt). Then retry.",
+      "Run omo account show: if omo is signed out, sign in (omo login); if it is signed in, hand the sign-in to the device service again (omo remote bootstrap). Then retry.",
       { state: "sign_in_required" },
     )
   return fail("signed_out", `This device's device service reaches no other device: ${cause.why}.`, cause.next, {

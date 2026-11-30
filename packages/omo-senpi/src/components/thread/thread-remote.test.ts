@@ -1366,7 +1366,7 @@ describe("a create on another device refused by its cause", () => {
   // #15863: a sign_in_required service names why (0.1.31+); each cause gets its own remedy, and only a lapsed or revoked
   // sign-in is sent to log in again. The remedy is the command a caller runs, so the next_action is matched on it.
   test.each([
-    ["not_adopted", "omo account adopt"],
+    ["not_adopted", "omo remote bootstrap"],
     ["device_revoked", "omo login --replace"],
     ["reauth_required", "omo login"],
   ] as const)(
@@ -1393,7 +1393,7 @@ describe("a create on another device refused by its cause", () => {
       error: { code: "signed_out", details: { state: "sign_in_required" } },
     })
     const next = result.kind === "error" ? result.error.next_action : ""
-    expect(next).toContain("omo account adopt")
+    expect(next).toContain("omo remote bootstrap")
     expect(next).toContain("omo login")
   })
 
