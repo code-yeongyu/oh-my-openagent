@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
-import { readdir, rm, utimes } from "node:fs/promises"
+import { mkdir, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import { readMemoryReceipts, type ReservedRun } from "@oh-my-opencode/memory-core"
@@ -113,18 +113,49 @@ describe("a run queued behind a stale reservation (#15917)", () => {
   })
 
   test("#given a lone queued run whose file was last written over a day ago #when the session reconciles #then it is set aside with a receipt, not launched", async () => {
-    const item = await reconciliationFixture("dream")
-    await rm(join(item.identity.paths.reflection, "active.lock"))
+    const item = await loneQueueWrittenDaysAgo()
     await rm(item.runDir, { recursive: true })
-    await queuePendingReservation(item)
-    const now = Date.now()
-    const written = new Date(now - 2 * DAY)
-    await utimes(join(item.identity.paths.reflection, "pending.json"), written, written)
 
-    const { launched, state } = await reconcileAt(item, now)
+    const { launched, state } = await reconcileAt(item, Date.now())
 
     expect(launched).toEqual([])
     expect(state).toEqual({})
     expect(await setAside(item.identity.paths.reflection)).toHaveLength(1)
   })
+
+  test("#given a queued run over a day old behind a still-running reservation whose launcher is on another host #when the session reconciles #then the reservation and the queued run are kept", async () => {
+    const item = await staleDreamWithQueuedRun({ hardDeadlineAt: RESERVED_AT + 15 * 60_000 })
+    const activePath = join(item.identity.paths.reflection, "active.lock")
+    const active = JSON.parse(await readFile(activePath, "utf8")) as ReservedRun
+    await writeFile(activePath, `${JSON.stringify({ ...active, launcherHostname: "other-host" }, null, 2)}\n`)
+    const written = new Date(RESERVED_AT)
+    await utimes(join(item.identity.paths.reflection, "pending.json"), written, written)
+
+    const { launched, state } = await reconcileAt(item, RESERVED_AT + 19 * DAY, new Set([SUPERVISOR_PID]))
+
+    expect(launched).toEqual([])
+    expect(state.active?.runId).toBe(item.ledger.runId)
+    expect(state.pending?.runId).toBe("run-pending")
+    expect(await setAside(item.identity.paths.reflection)).toEqual([])
+  })
+
+  test("#given a lone queued run over a day old while a run dir still holds an unfinished run #when the session reconciles #then the queued run is not set aside", async () => {
+    const item = await loneQueueWrittenDaysAgo()
+    const unfinished = join(item.identity.paths.reflection, "runs", "run-elsewhere")
+    await mkdir(unfinished, { recursive: true })
+    await writeRunJsonAtomic(join(unfinished, "ledger.json"), { ...item.ledger, runId: "run-elsewhere" })
+
+    await reconcileAt(item, Date.now(), new Set([SUPERVISOR_PID]))
+
+    expect(await setAside(item.identity.paths.reflection)).toEqual([])
+  })
 })
+
+async function loneQueueWrittenDaysAgo() {
+  const item = await reconciliationFixture("dream")
+  await rm(join(item.identity.paths.reflection, "active.lock"))
+  await queuePendingReservation(item)
+  const written = new Date(Date.now() - 2 * DAY)
+  await utimes(join(item.identity.paths.reflection, "pending.json"), written, written)
+  return item
+}
