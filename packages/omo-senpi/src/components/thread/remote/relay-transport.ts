@@ -639,11 +639,7 @@ export function createRelayTransport(
       const recovered = retryUnlisted(sent, ids)
       if (recovered !== undefined) return recovered
     }
-    if (
-      sent.kind === "refused" &&
-      engineNotReady(sent) === undefined &&
-      engineLacksRecord(sent.reason)
-    )
+    if (sent.kind === "refused" && engineNotReady(sent) === undefined && engineLacksRecord(sent.reason))
       return fail(
         "relay.admit_unsupported",
         { device: row.device, reason: escapeForDisplay(sent.reason) },
