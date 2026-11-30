@@ -2,14 +2,12 @@ import { threadToolFailure, type ThreadErrorCode } from "../errors"
 import type { GatewayEndpointKind } from "./adapter"
 import type { DeliveryRow, DeliveryWait, GatewayDeliveryResult } from "./types"
 
-/** The recovery steps of a not_steerable and a turn_conflict refusal: the gateway's and the relay texts' one wording. */
-export const NOT_STEERABLE_NEXT = "Send with delivery auto or follow_up; a steer needs a running turn."
-export const TURN_CONFLICT_NEXT =
-  "Read the target again and retry with its current turn id, or send with delivery auto."
-
 export const REFUSAL_CODES: Readonly<Record<string, { readonly code: ThreadErrorCode; readonly next: string }>> = {
-  not_steerable: { code: "not_steerable", next: NOT_STEERABLE_NEXT },
-  turn_conflict: { code: "turn_conflict", next: TURN_CONFLICT_NEXT },
+  not_steerable: { code: "not_steerable", next: "Send with delivery auto or follow_up; a steer needs a running turn." },
+  turn_conflict: {
+    code: "turn_conflict",
+    next: "Read the target again and retry with its current turn id, or send with delivery auto.",
+  },
   expired: {
     code: "not_resumable",
     next: "The target did not take the message within its lifetime; send it again if it still matters.",
