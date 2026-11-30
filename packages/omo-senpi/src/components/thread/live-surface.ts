@@ -38,6 +38,13 @@ import { retireRefusalOf } from "./remote/holder-retire"
 import { acceptedControls, LEGACY_TUI_COMMANDS, tuiCommandsFrom } from "./endpoint-controls"
 import { fencedCommand } from "./attachment-fence"
 import { closeLadder, SESSION_GONE } from "./control/close-ladder"
+import { installRefusalTexts } from "./refusal-texts"
+import { REFUSAL_TEXTS } from "./refusal-texts-table"
+
+// The refusal and guidance templates ship in this sidecar alone (#15812): its own code renders from them once it is
+// evaluated, and every other bundle installs them from this export (refusal-texts.ts loadRefusalTexts).
+installRefusalTexts(REFUSAL_TEXTS)
+export { REFUSAL_TEXTS }
 
 export type RpcFrame = {
   readonly success?: boolean
