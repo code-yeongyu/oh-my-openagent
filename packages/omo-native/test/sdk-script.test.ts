@@ -46,7 +46,7 @@ sdk.close()
 console.log(JSON.stringify(answers))
 `
 
-// Every SDK runtime file of the installed package, each imported by its file URL; each answers its build stamp.
+// Every SDK runtime file of the installed package, each imported by its file URL with the chunks it reaches.
 const EVERY_ROW = `import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -54,7 +54,10 @@ const runtime = join(process.cwd(), "node_modules", "omo-ai", "plugin", "runtime
 const { stamp } = JSON.parse(readFileSync(join(runtime, "stamp.json"), "utf8"))
 const rows = {}
 for (const file of readdirSync(runtime).filter((name) => name.endsWith(".js") && !name.startsWith("chunk-")).sort())
-  rows[file] = (await import(pathToFileURL(join(runtime, file)).href)).RUNTIME_STAMP === stamp
+  // The root (sdk.js) answers the SDK; every other file answers the stamp the root checks.
+  rows[file] = await import(pathToFileURL(join(runtime, file)).href).then((module) =>
+    file === "sdk.js" ? typeof module.createOmoSdk === "function" : module.RUNTIME_STAMP === stamp,
+  )
 console.log(JSON.stringify(rows))
 `
 
