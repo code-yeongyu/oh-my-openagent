@@ -93,8 +93,9 @@ describe("instabox boxes", () => {
   })
 
   // Never-skip contract (#15542): a box that stops answering must not hold its head pending until the run timeout;
-  // after 10 minutes unreachable the run counts as lost (the watcher queues the part again) and the box is replaced.
-  test("#given a box that stays unreachable #when polled past ten minutes #then the run is lost and the box is deleted", async () => {
+  // after 10 minutes unreachable the run counts as lost (the watcher queues the part again). The box is never deleted:
+  // a create spends the account's daily start quota, a resume does not (InstaBox limits).
+  test("#given a box that stays unreachable #when polled past ten minutes #then the run is lost and the box is kept", async () => {
     let now = 0
     const deleted: string[] = []
     const box: UniboxBox = {
@@ -120,7 +121,7 @@ describe("instabox boxes", () => {
     expect(deleted).toEqual([])
     now = 10 * 60_000
     expect(await boxes.poll("omo-postmerge-1", target)).toEqual({ kind: "lost" })
-    expect(deleted).toEqual(["omo-postmerge-1"])
+    expect(deleted).toEqual([])
   })
 })
 

@@ -111,7 +111,8 @@ export function parseSteps(steps: string): {
 const errorKind = (error: unknown): unknown =>
   typeof error === "object" && error !== null && "kind" in error ? error.kind : undefined
 const isSuspended = (error: unknown): boolean => errorKind(error) === "wrong_state"
-// A box that stays unreachable this long has lost its run: it is deleted so the part runs again on a fresh one.
+// A box that stays unreachable this long has lost its run; the part is queued again. The box is kept: the next claim
+// resumes it, because creating a box spends the account's daily start quota and resuming one does not.
 const unreachableLostMs = 10 * 60_000
 
 export function createInstaboxBoxes(options: InstaboxOptions) {
@@ -195,7 +196,6 @@ export function createInstaboxBoxes(options: InstaboxOptions) {
         if (options.now() - since < unreachableLostMs) throw error
         unreachableSince.delete(name)
         claims.delete(name)
-        await (await options.ub.boxes.get(name)).delete()
         return { kind: "lost" }
       }
     },
