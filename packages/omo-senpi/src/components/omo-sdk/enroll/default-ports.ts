@@ -1,11 +1,12 @@
-import { readDeviceServiceDevices } from "@oh-my-opencode/device-service-core"
+import { readDeviceServiceDevices, readDeviceServiceStatus } from "@oh-my-opencode/device-service-core"
 import { deviceServiceStateDir } from "@oh-my-opencode/device-service-core/state-dir"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { mintDeviceInvite, signWithDeviceKey } from "@oh-my-opencode/account-core"
 import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import type { AccountAccess } from "../access"
 import { deviceRevoked, liveDevices } from "../account"
 import type { OmoResult } from "../result"
-import type { EnrollPorts, MachineSighting } from "."
+import type { EnrollPorts, MachineSightings } from "."
 import { StepRefusal } from "./outcome"
 
 const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
@@ -22,14 +23,30 @@ const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
     )
   })
 
+// The states in which this device's device service will not see the new machine come online however long read_back waits:
+// the relay refuses the account, nobody is signed in, the service is off, locked out of its keychain or held for an update.
+const STOPPED: ReadonlySet<string> = new Set([
+  "plan_required",
+  "signed_out",
+  "sign_in_required",
+  "disabled",
+  "not_configured",
+  "keychain_locked",
+  "update_required",
+  "fail_closed",
+])
+
 /**
  * This device's device service's answer as read_back sightings. Only a service that is not running is "unavailable"
- * (no wait can succeed); one that did not answer in time is unknown, never offline, so it is no sighting yet.
+ * (no wait can succeed), and one whose status is a stopped state names it; one that did not answer in time is unknown,
+ * never offline, so it is no sighting yet.
  */
 export function sightingsOf(
+  status: Awaited<ReturnType<typeof readDeviceServiceStatus>>,
   rows: Awaited<ReturnType<typeof readDeviceServiceDevices>>,
-): readonly MachineSighting[] | "unavailable" {
-  if (rows === "not_running") return "unavailable"
+): MachineSightings {
+  if (status === "not_running" || rows === "not_running") return "unavailable"
+  if (status !== "no_answer" && STOPPED.has(status.state)) return { stopped: status.state }
   if (rows === "no_answer") return []
   return rows.map((row) => ({ id: row.id, state: row.online ? "online" : "offline" }))
 }
@@ -53,8 +70,20 @@ export function defaultEnrollPorts(options: {
     origin: access.origin,
     liveDeviceIds: async () => (await signedIn(liveDevices(access)())).map((device) => device.id),
     isDeviceRevoked: (id) => signedIn(deviceRevoked(access, id)),
-    machines: async () =>
-      sightingsOf(await readDeviceServiceDevices({ stateDir, version: createOmoNativeProductConfig().packageVersion })),
+    // The key goes from the caller's credentials to the signature and nowhere else.
+    mintInvite: (body) =>
+      signedIn(
+        access.signedIn(({ session, withSigningKey, refusalOf }) =>
+          mintDeviceInvite(session, body, {
+            sign: (text) => withSigningKey((key) => signWithDeviceKey(key, text)),
+            refusalOf,
+          }),
+        ),
+      ),
+    machines: async () => {
+      const read = { stateDir, version: createOmoNativeProductConfig().packageVersion }
+      return sightingsOf(await readDeviceServiceStatus(read), await readDeviceServiceDevices(read))
+    },
     clock: { now: Date.now, sleep },
   }
 }

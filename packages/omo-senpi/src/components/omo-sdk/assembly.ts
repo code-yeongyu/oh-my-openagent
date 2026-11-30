@@ -77,6 +77,7 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
     ...(options.home === undefined ? {} : { home: options.home }),
     ...(ports.signInProcess === undefined ? {} : { signInProcess: ports.signInProcess }),
     ...(ports.deviceServiceStatus === undefined ? {} : { deviceServiceStatus: ports.deviceServiceStatus }),
+    ...(ports.fileSystem === undefined ? {} : { fileSystem: ports.fileSystem }),
     ...(ports.remoteTimers === undefined ? {} : { remoteTimers: ports.remoteTimers }),
     ...(ports.enroll === undefined ? {} : { enrollPorts: ports.enroll }),
     ...(assembly.loadEnrollRuntime === undefined ? {} : { loadEnrollRuntime: assembly.loadEnrollRuntime }),

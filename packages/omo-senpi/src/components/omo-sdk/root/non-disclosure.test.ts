@@ -191,6 +191,7 @@ const PORT_NAMES = {
   onUnexpected: true,
   deviceServiceStatus: true,
   signInProcess: true,
+  fileSystem: true,
   remoteTimers: true,
   enroll: true,
 } as const satisfies Record<keyof OmoSdkPorts, true>
@@ -318,6 +319,17 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
     },
     deviceServiceStatus: fault ? failing(CANARIES.providerKey) : async () => "not_running",
     signInProcess: fault ? (failing(CANARIES.userCode) as never) : healthySignIn,
+    // config.status's file-system port: healthy, no config file exists; faulting, every read throws holding a secret.
+    fileSystem: fault
+      ? {
+          existsSync: () => {
+            throw new Error(`port failed while holding ${CANARIES.providerKey}`)
+          },
+          readFileSync: () => {
+            throw new Error(`port failed while holding ${CANARIES.providerKey}`)
+          },
+        }
+      : { existsSync: () => false, readFileSync: () => "" },
     host: canaryHost(fault),
     // With ports faulting the gateway store faults too; healthy, it is a store the scan builds in its own scratch agent
     // dir, so its file is read column by column.
@@ -474,15 +486,12 @@ const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, 
 // Built, permitted calls that answer without touching a port, with every port faulting (observed; each with its reason).
 // Permitted, built calls that still answer without a port: GAPS, each with the slice that gives the call its port. The
 // list is closed and self-retiring: once the call touches a port, the exact-list check below fails until its entry is
-// removed. config.status reads the config files under the home directly; daemon.warm opens the daemon's socket directly.
+// removed. daemon.warm opens the daemon's socket directly.
 const PORT_GAPS: readonly {
   readonly call: RootCallKey
   readonly principals: readonly string[]
   readonly owner: string
-}[] = [
-  { call: "config.status", principals: ["script", "person"], owner: "C1b" },
-  { call: "daemon.warm", principals: ["script", "person"], owner: "C1a" },
-]
+}[] = [{ call: "daemon.warm", principals: ["script", "person"], owner: "C1a" }]
 const ANSWERED_WITHOUT_A_PORT: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
   ["script", "person", "session", "connector", "service"].map((kind) => [
     kind,
@@ -543,7 +552,8 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     scanned: true,
   },
   "devices.enroll": {
-    kinds: { script: ["ok"], person: ["ok"] },
+    // The input with only the required fields takes the code route with no onUserCode: the root refuses it (#14368).
+    kinds: { script: ["invalid_arguments", "ok"], person: ["invalid_arguments", "ok"] },
     port: "ports.enroll",
     scanned: true,
   },
@@ -558,6 +568,13 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     scanned: false,
     owner: "T1a",
     reason: "the scan's fake roster holds no device with the sample id",
+  },
+  "devices.revoke": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    port: "ports.session",
+    scanned: false,
+    owner: "A1c",
+    reason: "the scan's fake account lists no device the sample reference names, so nothing is revoked",
   },
   "threads.close": {
     kinds: { script: ["caller_context_missing", "not_found"], person: ["caller_context_missing", "not_found"] },
@@ -650,6 +667,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
+      "devices.revoke",
     ],
     person: [
       "threads.resolve",
@@ -664,9 +682,11 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
+      "devices.revoke",
     ],
     // A session's resolution calls name the address or device the session itself sent in their refusal (security design 4.6).
-    // The rename answers the device it renamed, whose id is the caller's own input.
+    // The rename answers the device it renamed, whose id is the caller's own input; a revoke that names no device or
+    // more than one answers the reference the caller typed (the resolver's details), likewise the caller's own input.
     session: ["threads.resolve", "threads.locate", "devices.rename", "devices.resolve"],
   },
   fault: {},

@@ -81,6 +81,7 @@ export const PORT_OPERATIONS = {
     "devices.list",
     "devices.rename",
     "devices.revoke",
+    "devices.invite",
     "sign_out",
     "sync.status",
     "sync.disable",
@@ -188,6 +189,7 @@ export const PORT_EFFECTS: { readonly [P in Port]: readonly (typeof PORT_OPERATI
   session: [
     "devices.rename",
     "devices.revoke",
+    "devices.invite",
     "sign_out",
     "sync.disable",
     "sync.approve",

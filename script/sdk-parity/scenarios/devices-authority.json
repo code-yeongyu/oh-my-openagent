@@ -249,6 +249,98 @@
           "count": 0
         }
       ]
+    },
+    {
+      "id": "devices.enroll/enroll-invite-refuses-connector",
+      "row": "devices.enroll",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "count": 0
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/enroll-invite-refuses-session",
+      "row": "devices.enroll",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "count": 0
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/enroll-invite-refuses-service",
+      "row": "devices.enroll",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "count": 0
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "count": 0
+        }
+      ]
     }
   ]
 }

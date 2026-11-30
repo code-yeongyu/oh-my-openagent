@@ -182,28 +182,59 @@ describe("the agent-session gate", () => {
     await plain.dispose()
   })
 
-  test("#given devices.enroll #when it runs under the marker #then it is refused and the target machine is never driven", async () => {
-    const driven: string[] = []
-    const target = {
-      name: "box",
-      exec: async (command: string) => {
-        driven.push(command)
-        return { exitCode: 0, stdout: "", stderr: "" }
-      },
-      spawn: () => {
-        driven.push("spawn")
-        throw new Error("not driven in this test")
-      },
-    }
+  test.each([
+    ["code", { onUserCode: () => undefined }],
+    ["invite", { via: "invite" }],
+  ] as const)(
+    "#given devices.enroll via %s and no grant #when it runs under the marker #then it is refused and the target machine is never driven",
+    async (_route, route) => {
+      const driven: string[] = []
+      const target = {
+        name: "box",
+        exec: async (command: string) => {
+          driven.push(command)
+          return { exitCode: 0, stdout: "", stderr: "" }
+        },
+        spawn: () => {
+          driven.push("spawn")
+          throw new Error("not driven in this test")
+        },
+      }
+      const home = freshHome()
+      const root = testOmoSdk(
+        { env: { HOME: home }, cwd: home, home, ports: { desktopLaunch: () => false } },
+        { markerEnv: MARKED },
+      )
+      expect(reasonOf(await root.devices.enroll({ target: target as never, ...route }))).toBe("agent_session")
+      expect(driven).toEqual([])
+      await root.dispose()
+    },
+  )
+
+  test("#given devices.revoke #when it runs under the marker #then it is refused before the credential store or the account is read", async () => {
+    const picked = countingOrigin()
     const home = freshHome()
+    let reads = 0
     const root = testOmoSdk(
-      { env: { HOME: home }, cwd: home, home, ports: { desktopLaunch: () => false } },
+      {
+        env: { HOME: home },
+        cwd: home,
+        home,
+        api: picked.url,
+        ports: {
+          desktopLaunch: () => false,
+          credentialStore: {
+            read: async () => {
+              reads += 1
+              return SIGNED_IN
+            },
+          },
+        },
+      },
       { markerEnv: MARKED },
     )
-    expect(reasonOf(await root.devices.enroll({ target: target as never, onUserCode: () => undefined }))).toBe(
-      "agent_session",
-    )
-    expect(driven).toEqual([])
+    expect(reasonOf(await root.devices.revoke({ device: "d-2", confirm_name: "desktop" }))).toBe("agent_session")
+    expect({ reads, requests: picked.seen }).toEqual({ reads: 0, requests: [] })
     await root.dispose()
   })
 

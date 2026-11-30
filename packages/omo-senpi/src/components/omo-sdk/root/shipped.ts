@@ -1,10 +1,10 @@
 import type { AccountAccess } from "../access"
 import { createAccountApi, type SignInProcess } from "../account"
 import { launcherSignInProcess } from "../account/sign-in-process"
-import { createConfigApi } from "../config"
+import { type ConfigFileSystemPort, createConfigApi } from "../config"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { deviceServiceStateDir, deviceServiceStateDirIn } from "@oh-my-opencode/device-service-core/state-dir"
-import type { CallOptions } from "../contract"
+import type { CallOptions, OmoFailure } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import { createDeviceServiceApi, type DeviceServiceApi, type DeviceServiceStatusPort } from "../device-service"
 import { createDevicesApi, type DeviceListing } from "../devices"
@@ -77,23 +77,39 @@ function devicesEnroll(
   ports: (defaults: Pick<EnrollRuntime, "defaultEnrollPorts">) => EnrollPorts,
 ): MemberOf<"devices.enroll"> {
   return async (input, options = {}) => {
+    const { onUserCode } = input
+    if (input.via !== "invite" && onUserCode === undefined)
+      return {
+        kind: "error",
+        error: {
+          code: "invalid_arguments",
+          message: "onUserCode is required unless via is invite.",
+          next_action: OMO_CODE_REGISTRY.invalid_arguments.next_action,
+          details: { problem: "missing_on_user_code" },
+        },
+      }
     const loaded = await load()
     if ("kind" in loaded) return loaded
     const signal = waitSignal(options)
+    const common = {
+      target: input.target,
+      ...(input.deviceName === undefined ? {} : { deviceName: input.deviceName }),
+      ...(signal === undefined ? {} : { signal }),
+    }
     const outcome = await loaded.enrollDevice(
-      {
-        target: input.target,
-        onUserCode: (code) =>
-          input.onUserCode({
-            verification_uri: code.verificationUri,
-            user_code: code.userCode,
-            matching_code: code.matchingCode,
-            expires_at: code.expiresAt,
-          }),
-        ...(input.deviceName === undefined ? {} : { deviceName: input.deviceName }),
-        ...(input.replace === undefined ? {} : { replace: input.replace }),
-        ...(signal === undefined ? {} : { signal }),
-      },
+      input.via === "invite"
+        ? { ...common, via: "invite" }
+        : {
+            ...common,
+            ...(input.replace === undefined ? {} : { replace: input.replace }),
+            onUserCode: (code) =>
+              onUserCode?.({
+                verification_uri: code.verificationUri,
+                user_code: code.userCode,
+                matching_code: code.matchingCode,
+                expires_at: code.expiresAt,
+              }),
+          },
       ports(loaded),
     )
     if (outcome.kind === "enrolled") {
@@ -116,6 +132,7 @@ export function shippedNamespaces(options: {
   readonly home?: string
   readonly signInProcess?: SignInProcess
   readonly deviceServiceStatus?: DeviceServiceStatusPort
+  readonly fileSystem?: ConfigFileSystemPort
   readonly remoteTimers?: DeviceListing["timers"]
   readonly enrollPorts?: Partial<Omit<EnrollPorts, "origin">>
   readonly loadEnrollRuntime?: RuntimeFileLoaders["loadEnrollRuntime"]
@@ -141,8 +158,10 @@ export function shippedNamespaces(options: {
     ...(options.deviceServiceStatus === undefined ? {} : { status: options.deviceServiceStatus }),
   })
   let enrollPorts: EnrollPorts | undefined
+  // One loader for the enroll row: devices.enroll and devices.revoke both take their body from it.
+  const loadEnroll = enrollRuntime(options.loadEnrollRuntime, options.onUnexpected)
   const enroll = devicesEnroll(
-    enrollRuntime(options.loadEnrollRuntime, options.onUnexpected),
+    loadEnroll,
     (loaded) =>
       (enrollPorts ??= {
         ...loaded.defaultEnrollPorts({
@@ -153,7 +172,11 @@ export function shippedNamespaces(options: {
         ...options.enrollPorts,
       }),
   )
-  const config = createConfigApi({ cwd: options.cwd, env: options.env })
+  const config = createConfigApi({
+    cwd: options.cwd,
+    env: options.env,
+    ...(options.fileSystem === undefined ? {} : { fileSystem: options.fileSystem }),
+  })
   return {
     members: {
       "account.whoami": account.whoami,
@@ -162,6 +185,15 @@ export function shippedNamespaces(options: {
       "devices.list": devices.list,
       "devices.enroll": enroll,
       "devices.rename": devices.rename,
+      "devices.revoke": async (input) => {
+        const loaded = await loadEnroll()
+        if ("kind" in loaded) return loaded
+        const answer = await loaded.devicesRevoke(options.access)(input)
+        if (answer.kind === "ok") return answer
+        const { error } = answer
+        if ("next_action" in error) return { kind: "error", error }
+        return { kind: "error", error: { ...error, next_action: OMO_CODE_REGISTRY[error.code].next_action } }
+      },
       "deviceService.status": serviceStatus(deviceService),
       "config.status": config.status,
     },

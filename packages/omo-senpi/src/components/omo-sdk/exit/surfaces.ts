@@ -1,5 +1,6 @@
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type { SurfaceExits } from "."
+import { DOCTOR } from "./diagnostics"
 
 /** `omo thread` (omo-native bin/lib/thread.js threadExitCode, THREAD_EXIT): 3 unavailable, 5 internal_error. */
 const THREAD: SurfaceExits = {
@@ -7,6 +8,7 @@ const THREAD: SurfaceExits = {
   refused: {
     exit: 1,
     codes: [
+      "access_not_open",
       "account_mismatch",
       "accounts_unreachable",
       "alias_taken",
@@ -17,6 +19,7 @@ const THREAD: SurfaceExits = {
       "caller_context_missing",
       "cancelled",
       "chain_count_limit",
+      "clock_skew",
       "conflict",
       "count_changed",
       "credential_store_locked",
@@ -30,6 +33,7 @@ const THREAD: SurfaceExits = {
       "device_revoked_here",
       "device_service_off",
       "device_service_unavailable",
+      "email_unverified",
       "foreign_live_owner",
       "gateway_schema_too_new",
       "host_error",
@@ -39,6 +43,11 @@ const THREAD: SurfaceExits = {
       "idempotency_uncertain",
       "install_failed",
       "invalid_arguments",
+      "invite_refused",
+      "invites_off",
+      "invites_unavailable",
+      "issuer_mismatch",
+      "key_known",
       "local_only",
       "loop_detected",
       "machine_exists",
@@ -48,6 +57,7 @@ const THREAD: SurfaceExits = {
       "model_not_found",
       "name_conflict",
       "no_transport",
+      "not_a_machine_device",
       "not_creator",
       "not_found",
       "not_online_before_deadline",
@@ -57,6 +67,7 @@ const THREAD: SurfaceExits = {
       "pair_loop_guard",
       "partial_commit",
       "queue_full",
+      "rate_limited",
       "relay_requires_paid_plan",
       "scope_denied",
       "sender_not_allowed",
@@ -66,7 +77,9 @@ const THREAD: SurfaceExits = {
       "signed_in_elsewhere",
       "signed_out",
       "target_auth_failed",
+      "target_device_service_install_failed",
       "target_host_unverified",
+      "target_omo_outdated",
       "target_retired",
       "target_unreachable",
       "thinking_level_unsupported",
@@ -92,6 +105,7 @@ const REMOTE: SurfaceExits = {
   refused: {
     exit: 1,
     codes: [
+      "access_not_open",
       "account_mismatch",
       "accounts_unreachable",
       "alias_taken",
@@ -101,6 +115,7 @@ const REMOTE: SurfaceExits = {
       "approval_expired",
       "caller_context_missing",
       "chain_count_limit",
+      "clock_skew",
       "conflict",
       "count_changed",
       "credential_store_locked",
@@ -113,6 +128,7 @@ const REMOTE: SurfaceExits = {
       "device_revoked_here",
       "device_service_off",
       "device_service_unavailable",
+      "email_unverified",
       "foreign_live_owner",
       "gateway_schema_too_new",
       "host_error",
@@ -122,6 +138,11 @@ const REMOTE: SurfaceExits = {
       "install_failed",
       "internal_error",
       "invalid_arguments",
+      "invite_refused",
+      "invites_off",
+      "invites_unavailable",
+      "issuer_mismatch",
+      "key_known",
       "local_only",
       "loop_detected",
       "machine_exists",
@@ -130,6 +151,7 @@ const REMOTE: SurfaceExits = {
       "model_ambiguous",
       "model_not_found",
       "name_conflict",
+      "not_a_machine_device",
       "not_creator",
       "not_found",
       "not_online_before_deadline",
@@ -139,6 +161,7 @@ const REMOTE: SurfaceExits = {
       "pair_loop_guard",
       "partial_commit",
       "queue_full",
+      "rate_limited",
       "scope_denied",
       "sender_not_allowed",
       "service_refused",
@@ -146,7 +169,9 @@ const REMOTE: SurfaceExits = {
       "signed_in_elsewhere",
       "signed_out",
       "target_auth_failed",
+      "target_device_service_install_failed",
       "target_host_unverified",
+      "target_omo_outdated",
       "target_retired",
       "target_unreachable",
       "thinking_level_unsupported",
@@ -180,6 +205,7 @@ const SYNC: SurfaceExits = {
 }
 
 export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
+  doctor: DOCTOR,
   "thread list": THREAD,
   "thread read": THREAD,
   "thread send": THREAD,

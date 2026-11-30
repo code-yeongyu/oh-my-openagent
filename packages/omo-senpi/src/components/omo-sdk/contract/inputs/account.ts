@@ -35,7 +35,11 @@ export const DevicesEnroll = Type.Object({
   }),
   deviceName: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
   replace: Type.Optional(Type.Boolean()),
-  onUserCode: callback<(code: UserCode) => void | Promise<void>>({ args: [UserCodeShape], answer: Nothing }),
+  /** `code` (the default) needs onUserCode; `invite` (#14368) signs the target in with a device invite and takes none. */
+  via: Type.Optional(Type.Union([Type.Literal("code"), Type.Literal("invite")])),
+  onUserCode: Type.Optional(
+    callback<(code: UserCode) => void | Promise<void>>({ args: [UserCodeShape], answer: Nothing }),
+  ),
 })
 export const DevicesResolve = Type.Object({ device: Id })
 export const DevicesRevoke = Type.Object({

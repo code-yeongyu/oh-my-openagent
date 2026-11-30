@@ -92,6 +92,7 @@ export async function requestApi(api: string, path: string, init: RequestInit, s
     {
       ...(machineDevice?.success === true ? { machineDevice: machineDevice.data } : {}),
       replaceMismatch: error.code === "invalid_grant" && replaceMismatchSchema.safeParse(error.detail).success,
+      wire: { code: error.code, detail: error.detail },
     },
   )
 }

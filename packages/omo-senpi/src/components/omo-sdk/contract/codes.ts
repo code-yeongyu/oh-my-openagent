@@ -149,7 +149,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Read the target's current state before repeating; it may have run.",
   },
   internal_error: {
-    namespaces: ["account", "devices", "threads"],
+    namespaces: ["account", "devices", "diagnostics", "threads"],
     next_action: "Retry; if it fails again, report it with the details.",
   },
   invalid_arguments: {
@@ -247,7 +247,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Wait for the target to read its queue (threads.wait), then send again.",
   },
   relay_requires_paid_plan: {
-    namespaces: ["threads"],
+    namespaces: ["devices", "threads"],
     next_action: "The account's plan has no relay; upgrade it, then call deviceService.status.",
   },
   scope_denied: {
@@ -343,6 +343,56 @@ export const OMO_CODE_REGISTRY = {
   unsupported: {
     namespaces: ["account", "daemon", "deviceService", "engine", "install", "threads"],
     next_action: "Update omo and the device service, or use the alternative details.reason names.",
+  },
+  access_not_open: {
+    namespaces: ["devices"],
+    next_action: "The account's access to OmO is not open yet; call devices.enroll again once it is.",
+  },
+  clock_skew: {
+    namespaces: ["devices"],
+    next_action: "A clock is off from the service's (details name which); set it, then call devices.enroll again.",
+  },
+  email_unverified: {
+    namespaces: ["devices"],
+    next_action: "Verify the account's email address, then call devices.enroll again with via invite.",
+  },
+  invite_refused: {
+    namespaces: ["devices"],
+    next_action: "The service refused the device invite; call devices.enroll again for a new one.",
+  },
+  issuer_mismatch: {
+    namespaces: ["devices"],
+    next_action:
+      "The target's OmO service is not the one this account's invite was minted for; point the target at this account's service, then call devices.enroll again.",
+  },
+  invites_off: {
+    namespaces: ["devices"],
+    next_action: "Device invites are turned off for this account; turn them on, or call devices.enroll with via code.",
+  },
+  invites_unavailable: {
+    namespaces: ["devices"],
+    next_action: "The account service takes no device invites; call devices.enroll with via code.",
+  },
+  key_known: {
+    namespaces: ["devices"],
+    next_action: "The account already knows the target's new key; call devices.enroll again.",
+  },
+  not_a_machine_device: {
+    namespaces: ["devices"],
+    next_action: "Only a signed-in CLI or desktop device invites a machine; call devices.enroll from one.",
+  },
+  rate_limited: {
+    namespaces: ["devices"],
+    next_action: "This device minted too many invites; wait details.retryAfterSeconds, then call devices.enroll again.",
+  },
+  target_device_service_install_failed: {
+    namespaces: ["devices"],
+    next_action:
+      "The target signed in but its device service did not install or is held closed (details.state); run omo remote enable on the target to see why, fix it, then call devices.enroll again.",
+  },
+  target_omo_outdated: {
+    namespaces: ["devices"],
+    next_action: "The target's omo takes no device invite; update omo there, or call devices.enroll with via code.",
   },
 } as const satisfies Readonly<Record<string, CodeEntry>>
 
