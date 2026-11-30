@@ -41,7 +41,9 @@ async function main() {
   }
   const targets = runsToCancel(runs, pr)
   for (const run of targets) await github(`/actions/runs/${run.id}/cancel`, { method: "POST" })
-  console.log(`cancelled ${targets.length} run(s) of #${pr.number}: ${targets.map((run) => `${run.name} ${run.id}`).join(", ") || "none"}`)
+  console.log(
+    `cancelled ${targets.length} run(s) of #${pr.number}: ${targets.map((run) => `${run.name} ${run.id}`).join(", ") || "none"}`,
+  )
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) await main()

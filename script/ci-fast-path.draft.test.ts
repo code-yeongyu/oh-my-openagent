@@ -26,7 +26,8 @@ function classify(draft: boolean | undefined): Record<string, unknown> {
   ]
   const stdout = execFileSync("node", args, { encoding: "utf8", input: "packages/utils/src/windows-path.ts\0" })
   const parsed: unknown = JSON.parse(stdout)
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("classifier output must be an object")
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+    throw new Error("classifier output must be an object")
   return { ...parsed }
 }
 
