@@ -68,8 +68,10 @@ const startScript = (
   key: string,
 ) => `set -e; umask 022; sha=${target.sha}; wt=${root}/w/$sha; out=${root}/out/${key}
 cd /data/w/repo
-git worktree list --porcelain | awk '/^worktree \\${root}\\/w\\//{print $2}' | xargs -r -n1 git worktree remove --force
-git worktree prune; rm -rf ${root}/w/* ${root}/out/* /data/tmp/pm.*
+git worktree list --porcelain | sed -n 's#^worktree \\(${root}/w/.*\\)$#\\1#p' | xargs -r -n1 git worktree remove --force
+# A part whose run was lost leaves its worktree registered; the prune after the delete unregisters it, so the same
+# head can be checked out again here.
+rm -rf ${root}/w/* ${root}/out/* /data/tmp/pm.*; git worktree prune
 git cat-file -e $sha^{commit} 2>/dev/null || git fetch -q origin $sha
 # The snapshot's origin/dev is as old as the snapshot; guards that diff against merge-base HEAD origin/dev need it current.
 git fetch -q origin +refs/heads/dev:refs/remotes/origin/dev
