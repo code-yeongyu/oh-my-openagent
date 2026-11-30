@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import type { SecureFile } from "@oh-my-opencode/device-service-core/owner-only"
 import { dirname } from "node:path"
 
@@ -198,5 +198,18 @@ describe("the custody log's owner-only protection (#15784)", () => {
     await log.refused("account.signOut", "sender_not_allowed")
     await log.refused("account.signOut", "sender_not_allowed")
     expect(calls).toEqual(["dir:dir:false", "file:log:true"])
+  })
+
+  test("#given a log deleted after its first record #when the next record recreates it #then the new log is secured again", async () => {
+    const home = await temporaryHome()
+    const calls: string[] = []
+    const secure: SecureFile = async (path, kind) => {
+      calls.push(`${kind}:${path === custodyLogPath(home) ? "log" : "dir"}`)
+    }
+    const log = custodyLog({ home, principal, secure })
+    await log.refused("account.signOut", "sender_not_allowed")
+    rmSync(custodyLogPath(home))
+    await log.refused("account.signOut", "sender_not_allowed")
+    expect(calls).toEqual(["dir:dir", "file:log", "file:log"])
   })
 })
