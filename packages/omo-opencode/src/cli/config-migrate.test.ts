@@ -5,12 +5,12 @@ import { join } from "node:path"
 
 import { runConfigMigrate } from "./config-migrate"
 
-// Obvious fakes. Each must stay unique enough that a 5-character window of it cannot occur in normal output.
-const LEGACY_SECRET = "sk-fake-Qm7vXr2LpZw8"
-const KEPT_SECRET = "sk-fake-Hn4tYc9KdJs3"
-const VARIANT_SECRET = "fake-variant-Wq8Bz5Rx"
-const RENAMED_SECRET = "fake-model-Jv3Np6Tg"
-const JOURNAL_SECRET = "fakeJournalTok9Ux2Mb"
+// Obvious fakes, free of real words, so no 5-character window of one can occur in normal output.
+const LEGACY_SECRET = "FAKEsk9Qm7vXr2LpZw"
+const KEPT_SECRET = "FAKEkt4Hn4tYc9KdJs"
+const VARIANT_SECRET = "FAKEvr8Wq8Bz5RxNq"
+const RENAMED_SECRET = "FAKEmd3Jv3Np6TgLc"
+const JOURNAL_SECRET = "FAKEjr2Zx9Ux2MbQv"
 
 /** Returns the first 5-character slice of `secret` found in `text`; masking that keeps a prefix still leaks. */
 function leakedChunk(text: string, secret: string): string | undefined {
@@ -32,12 +32,14 @@ function createCredentialConflictFixture(): ReturnType<typeof createFixture> {
   writeFileSync(
     fixture.sourcePath,
     JSON.stringify({
-      agents: { oracle: { model: `anthropic/${LEGACY_SECRET}`, reasoningEffort: "xhigh", variant: VARIANT_SECRET } },
+      agents: { oracle: { model: `anthropic/x`, reasoningEffort: "xhigh", variant: VARIANT_SECRET } },
       categories: { quick: { model: `openai-codex/${RENAMED_SECRET}` } },
+      model_fallback: LEGACY_SECRET,
     }),
   )
   mkdirSync(join(fixture.homeDir, ".omo"), { recursive: true })
-  writeFileSync(fixture.targetPath, JSON.stringify({ agents: { oracle: { model: `anthropic/${KEPT_SECRET}` } } }))
+  // Legacy OpenCode keys migrate into the `[opencode]` block, so this kept value collides with the legacy one.
+  writeFileSync(fixture.targetPath, JSON.stringify({ "[opencode]": { model_fallback: KEPT_SECRET } }))
   return fixture
 }
 
@@ -286,7 +288,7 @@ describe("runConfigMigrate", () => {
       // then
       const output = lines.join("\n")
       expect(exitCode).toBe(0)
-      expect(output).toContain("skipped: agents.oracle.model")
+      expect(output).toContain("skipped: [opencode].model_fallback")
       expectNoSecret(output)
       if (!mode.endsWith("dry run")) expect(readFileSync(fixture.targetPath, "utf8")).toContain(KEPT_SECRET)
     })
@@ -346,7 +348,7 @@ describe("runConfigMigrate", () => {
 
     // then
     expect({ exitCode, stderr }).toMatchObject({ exitCode: 0 })
-    expect(stdout).toContain("skipped: agents.oracle.model")
+    expect(stdout).toContain("skipped: [opencode].model_fallback")
     expectNoSecret(stdout)
     expectNoSecret(stderr)
     for (const file of [...listFiles(logRoot), ...listFiles(join(fixture.root, "state"))]) {
