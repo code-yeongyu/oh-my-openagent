@@ -37,7 +37,12 @@ async function pinned(world: World): Promise<string> {
 
 function inputOf(world: World, server: ChainWireServer, who: Device, pinDir: string): MembershipInput {
   const token = server.tokenFor({ ...who.principal })
-  return { account: world.account, keyring: who.keyring, pinDir, chain: createAccountHttp({ baseUrl: server.url, token: () => token }) }
+  return {
+    account: world.account,
+    keyring: who.keyring,
+    pinDir,
+    chain: createAccountHttp({ baseUrl: server.url, token: () => token }),
+  }
 }
 
 test("#given a member device with its trust pin #when the account's members are read #then the chain walked from the pin names that member and not a device that never joined (#15647)", async () => {
