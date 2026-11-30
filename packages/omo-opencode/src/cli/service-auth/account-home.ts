@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { accessSync, constants, mkdirSync, readFileSync, statSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, posix, win32 } from "node:path"
 
 /** What the OS says about the user running this process; tests pass their own (#12978). */
@@ -126,7 +126,7 @@ export const systemPlatformFacts: PlatformFacts = {
 
 export const systemAccountFacts: AccountFacts = {
   recordHome: () => userRecordHome(systemPlatformFacts),
-  homedir,
+  homedir: userHomeDir,
   prepareLockDirectory: (directory) => {
     mkdirSync(directory, { recursive: true, mode: 0o700 })
     accessSync(directory, constants.W_OK)

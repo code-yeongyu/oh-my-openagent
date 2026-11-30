@@ -19,7 +19,7 @@ import {
   type Undecided,
 } from "../memory-core/src/sync/engine/ownership-decision.ts"
 import { type SyncContext, signedInSyncContext } from "./sync-context"
-import { type Admitted, classifyTerminal, type Refused } from "../omo-senpi/src/components/omo-sdk/terminal-check/check"
+import { classifyTerminal, type Refused } from "../omo-senpi/src/components/omo-sdk/terminal-check/check"
 import { TERMINAL_HOSTS } from "../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
 import { realTerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/os/index"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
@@ -50,7 +50,7 @@ export interface SyncCorePorts {
   /** The root's working directory, against which a relative repo resolves. */
   readonly cwd: string
   /** The terminal check of security design 5.2, steps 1 to 3, for this process (terminal-check/check.ts). */
-  readonly terminal: () => Promise<Admitted | Refused>
+  readonly terminal: () => Promise<TerminalAdmission>
 }
 
 export const memoryRepoAt = async (memoryRoot: string, path: string): Promise<string | null> => {
@@ -314,6 +314,11 @@ async function target(
 
 // A use the terminal check refused: the person learns why, and on a platform where the check admits no terminal yet
 // (Windows; macOS until its identity reader lands) that use is unavailable there, not that they did something wrong.
+// A holder the list does not admit (an unlisted emulator, a multiplexer, a remote login) learns which terminals do (the
+// security owner's ruling on #15644): the admitted emulators of each platform, or the desktop app.
+const ADMITTED_TERMINALS =
+  "Run omo sync ownership use yourself in Alacritty, kitty, GNOME Terminal or xterm on this machine (on macOS: Terminal or Ghostty), not over ssh or inside tmux or screen, or use the desktop app."
+
 function terminalRefused(terminal: Refused): OmoFailure {
   const unsupported = terminal.reason === "platform_unsupported"
   return {
@@ -325,7 +330,9 @@ function terminalRefused(terminal: Refused): OmoFailure {
         : "Using this memory with your account needs you at a terminal this device admits.",
       next_action: unsupported
         ? "Leave this memory waiting until a later OmO version supports this platform, or set it aside with sync.ownership.setAside."
-        : "Run omo sync ownership use yourself, in a terminal on this device and outside any agent session.",
+        : terminal.reason === "holder_unlisted"
+          ? ADMITTED_TERMINALS
+          : "Run omo sync ownership use yourself, in a terminal on this device and outside any agent session.",
       details: {
         reason: terminal.reason,
         step: terminal.step,
@@ -435,7 +442,7 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
       // terminal (security design 4.2 and 5.2, steps 1 to 3), checked before the context, the listing or any notice is read.
       // A check that throws (an unreadable process entry, a terminal ioctl) admits nothing: it answers a typed failure
       // without the exception's text, and nothing is read.
-      let terminal: Admitted | Refused
+      let terminal: TerminalAdmission
       try {
         terminal = await ports.terminal()
       } catch (error) {
@@ -454,4 +461,6 @@ export const deviceSyncCore = (root: CoreContext): SyncCore =>
     ownership: deviceOwnership(resolveMemoryRoot({ ...root.env }, root.cwd)),
     cwd: root.cwd,
     terminal: async () => classifyTerminal(await realTerminalPorts(root.env), TERMINAL_HOSTS),
-  })
+  }) // What a terminal port answers: the 5.2 check's admission or refusal. The CLI's port may also admit a held terminal
+// (terminal-hold.ts); nothing here reads where an admitted terminal leads.
+export type TerminalAdmission = { readonly admitted: true } | Refused

@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import { RunnerError } from "../runners/in-process/runner-error"
 import { RpcRequestTimeout } from "../runners/rpc/errors"
@@ -97,7 +97,7 @@ function describeChildExit(exit: NonNullable<RunnerError["failure"]["exit"]>): s
 }
 
 function homeRelative(path: string): string {
-  const home = homedir()
+  const home = userHomeDir()
   return home !== "" && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path
 }
 
