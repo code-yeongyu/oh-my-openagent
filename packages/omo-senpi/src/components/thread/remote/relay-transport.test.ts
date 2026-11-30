@@ -611,6 +611,32 @@ describe("a receiver whose engine holds the delivery answers the hold, never an 
     relay.dispose()
   })
 
+  // #15271: a re-send under the same id (a lost reply, a second sender process) is answered already_admitted; the hold
+  // b's get_state reports still holds the message, so the deduplicated answer names it like the first one did.
+  test("#given b's session is held by an interrupted run and already admitted the delivery #when the retry reaches b #then the deduplicated send still waits on that hold on b", async () => {
+    const a = account({
+      engine: { ...ENGINE, pending: 0 },
+      liveState: { paused: true, holds: [{ kind: "session_hold", key: "interrupted-run" }] },
+      admitOutcome: {
+        kind: "ok" as const,
+        response: {
+          type: "response",
+          command: "admit_external_message",
+          success: true,
+          data: { kind: "already_admitted", turnId: "4" },
+        },
+      },
+    })
+    const { relay } = transport(a.remote)
+    expect(await relay.deliver(delivery("to a held b, again", "k-held-again"))).toMatchObject({
+      kind: "ok",
+      device: "b",
+      deduplicated: true,
+      delivery: { kind: "queued", queue_position: 1, waiting_on: { kind: "hold", device: "b" } },
+    })
+    relay.dispose()
+  })
+
   test("#given b's engine answers held behind its engine-turn cap (senpi#7138) #when a message is sent #then the send is queued waiting on that cap on b, by name, never started", async () => {
     const a = account({
       engine: { ...ENGINE, pending: 0 },

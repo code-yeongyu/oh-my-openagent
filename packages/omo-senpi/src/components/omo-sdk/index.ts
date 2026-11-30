@@ -11,6 +11,10 @@ export type {
   ConfigPorts,
   ConfigScope,
   ConfigStatus,
+  EditFile,
+  EditOptions,
+  EditReceipt,
+  EditResult,
   ExplainedLayer,
   ExplainedValue,
   ModelSwap,
@@ -18,6 +22,7 @@ export type {
   PolicyCheck,
   PolicyFinding,
   PolicyRule,
+  RevertResult,
   RoutingEntry,
 } from "./config"
 export type { OmoSdkRoot } from "./contract"
