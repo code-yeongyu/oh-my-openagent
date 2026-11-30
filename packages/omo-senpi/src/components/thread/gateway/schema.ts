@@ -476,6 +476,13 @@ export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
       PRIMARY KEY (durable_id, notice_id)
     )`,
   ],
+
+  // v19 (#15871): the turn id a queued follow-up was promised at enqueue, and the highest turn id each session reported
+  // issuing, so a reservation never names a turn the session already ran.
+  [
+    "ALTER TABLE deliveries ADD COLUMN reserved_turn_epoch INTEGER",
+    "ALTER TABLE session_meta ADD COLUMN turn_epoch_issued INTEGER",
+  ],
 ]
 
 /**
@@ -494,11 +501,11 @@ export const GATEWAY_TABLE_REBUILDS: ReadonlyMap<number, string> = new Map([
  * code uses means sets it to its own version. Steps up to v14 predate the floor and claim nothing.
  * v15 widens `deliveries.mode_effective` with `start`, which a v14 reader reports as the lane name it is; v16 adds the
  * nullable `collapse_key`, which v14 writers leave NULL (no collapse). v17 adds nullable creation columns and a table
- * older code never reads.
+ * older code never reads. v19 adds nullable reservation columns: an older drain admits a reserved follow-up the old way.
  * Only a binary that reads the floor relies on it (#14622 review M6): binaries released before it, schema 14 included,
  * refuse every store newer than their own schema whatever floor it carries.
  */
-const GATEWAY_READER_FLOORS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14]
+const GATEWAY_READER_FLOORS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14, 14]
 
 export const GATEWAY_READER_FLOOR_KEY = "reader_floor"
 

@@ -38,6 +38,7 @@ import { isClaimantDead, sameProcess } from "./process-identity"
 import { deleteExpiredReceipt, sweepRetentionIfDue } from "./store-retention"
 import { resultFromRow } from "./result"
 import { isProvenance } from "./provenance-record"
+import { NOTE_TURN_ISSUED_SQL, reserveTurn, turnFloor } from "./turn-reservation"
 import {
   isDevBuildRuntime,
   isSharedAgentDir,
@@ -120,6 +121,7 @@ const DELIVERY_COLUMNS = [
   "verbatim_text",
   "verbatim_display_text",
   "collapse_key",
+  "reserved_turn_epoch",
 ] as const
 
 const DURABLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
@@ -165,6 +167,7 @@ function rowFrom(record: SqlRow): DeliveryRow {
     verbatim_text: nullableString(record.verbatim_text),
     verbatim_display_text: nullableString(record.verbatim_display_text),
     collapse_key: nullableString(record.collapse_key),
+    reserved_turn_epoch: nullableNumber(record.reserved_turn_epoch),
   }
 }
 
@@ -418,6 +421,7 @@ function insertDelivery(ctx: StoreContext, row: DeliveryRow): void {
       row.verbatim_text ?? null,
       row.verbatim_display_text ?? null,
       row.collapse_key ?? null,
+      row.reserved_turn_epoch ?? null,
     ],
   )
 }
@@ -875,6 +879,7 @@ export async function enqueue(
       verbatim_text: intakeFields?.verbatim_text ?? null,
       verbatim_display_text: intakeFields?.verbatim_display_text ?? null,
       collapse_key: request.collapse_key ?? null,
+      reserved_turn_epoch: request.mode === "follow_up" ? reserveTurn(ctx, request.target_durable_id) : null,
     }
     insertDelivery(ctx, row)
     const position = queuePosition(ctx, row)
@@ -1412,8 +1417,9 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
       const state = ctx.sql.one(["state"], "SELECT state FROM deliveries WHERE delivery_id = ?", [name])?.state
       if (state !== "queued") unlinkMarker(ctx, target, name)
     }
+    if ((request.turn_epoch ?? 0) > 0) write(ctx, NOTE_TURN_ISSUED_SQL, [target, target, request.turn_epoch ?? 0])
     const queued = selectRows(ctx, "target_durable_id = ? AND state = 'queued'", [target], "seq")
-    return { queued, transitions, dual_runtime: dual }
+    return { queued, transitions, dual_runtime: dual, ...turnFloor(ctx, target) }
   })
 }
 

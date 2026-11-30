@@ -41,6 +41,7 @@ import { accountDevices } from "./address/account"
 import type { DeliveryOutcome, DeliveryTarget } from "./gateway/transport"
 import { createGatewayServices } from "./tools/gateway-services"
 import { listThreads, readThread, withBacklog } from "./tools/read-ops"
+import { withQueuedTurns } from "./tools/queued-turns"
 import { withParentage, withReadParentage } from "./tools/parentage"
 import { archiveThread } from "./tools/archive-ops"
 import { rowState, threadModel } from "./tools/thread-state"
@@ -465,7 +466,10 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         args,
         ectx,
         async (current, value, _operationId, callerId) =>
-          withReadParentage(options.store, await readThread(options, current, value, callerId, signal)),
+          withQueuedTurns(
+            options.store,
+            await withReadParentage(options.store, await readThread(options, current, value, callerId, signal)),
+          ),
         signal,
       ),
   }

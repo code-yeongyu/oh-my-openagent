@@ -90,7 +90,7 @@ test("#given an auto delivery decided as a start #when a run begins before its a
   expect((await row(id))?.mode_effective).toBe("steer")
 })
 
-test("#given an explicit follow-up decided as a start #when a run begins before its admission #then it still queues behind that run", async () => {
+test("#given an explicit follow-up about to start its own turn #when a run begins before its admission #then it waits in the store for its own turn, never joining that run (#15871)", async () => {
   // given
   const { target, send, drainWith, row } = world()
   const id = await send("later", { mode: "follow_up" })
@@ -99,9 +99,9 @@ test("#given an explicit follow-up decided as a start #when a run begins before 
   const result = await drainWith(() => target.beginUserTurn()).drain({ reason: "start" })
 
   // then
-  expect(result.admitted).toEqual([{ delivery_id: id, kind: "queued" }])
-  expect(target.enqueueCalls).toEqual([{ lane: "followUp", delivery_id: id }])
-  expect((await row(id))?.mode_effective).toBe("follow_up")
+  expect(result.admitted).toEqual([])
+  expect(target.enqueueCalls).toEqual([])
+  expect((await row(id))?.state).toBe("queued")
 })
 
 test("#given an auto delivery decided as a start #when the session starts waiting on a question before its admission #then it queues as an approval wait, never steered into the question", async () => {

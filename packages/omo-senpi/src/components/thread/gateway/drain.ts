@@ -63,6 +63,7 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
   const now = options.now ?? options.store.now
   const held = new Map<string, number>()
   const noticed = new Set<string>()
+  let restored = false
   let chain: Promise<unknown> = Promise.resolve()
 
   function noticeQueued(row: DeliveryRow): void {
@@ -84,7 +85,13 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
       self,
       ledger: runtime.listAdmittedDeliveries(),
       session_path: options.sessionPath(),
+      turn_epoch: runtime.admissionGate().turn_epoch,
     })
+    // The engine learns the ids this session issued before it started, once, and every id still promised (#15871).
+    if (!restored && reconciled.turn_epoch_issued > 0) runtime.restoreTurnEpoch?.(reconciled.turn_epoch_issued)
+    restored = true
+    if (reconciled.reserved_through > 0) runtime.reserveTurnsThrough?.(reconciled.reserved_through)
+    const reservedTurns = runtime.reserveTurnsThrough !== undefined
     for (const id of reconciled.dual_runtime)
       options.log?.(`dual_runtime: delivery ${id} is claimed by another live process for ${options.durableId}`)
     const admitted: { delivery_id: string; kind: GatewayAdmissionKind }[] = []
@@ -110,6 +117,8 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
     // The pass's first row that would start the idle session is admitted last, after every later row of the pass has
     // joined it, so that one start carries them all.
     let heldStart: { readonly row: DeliveryRow; readonly claimed: DeliveryRow } | undefined
+    // Follow-ups start one at a time, in order: once one starts or must wait, every later one waits too.
+    let followUpsWait = false
     for (const [index, row] of reconciled.queued.entries()) {
       const gate = runtime.admissionGate()
       const heldRevision = held.get(row.delivery_id)
@@ -129,6 +138,19 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
       if (verdict === "refuse") {
         await options.store.refuseQueued({ now: now(), delivery_id: row.delivery_id, reason: "sender_not_admitted" })
         admitted.push({ delivery_id: row.delivery_id, kind: "sender_not_admitted" })
+        continue
+      }
+      const reservedTurn = reservedTurns ? row.reserved_turn_epoch : null
+      if (row.mode_requested === "follow_up" && reservedTurn != null) {
+        if (followUpsWait || heldStart !== undefined || runtime.phase() !== "idle") {
+          followUpsWait = true
+          noticeQueued(row)
+          continue
+        }
+        followUpsWait = true
+        const claimedFollowUp = await options.store.claim({ now: now(), delivery_id: row.delivery_id, self, lane: "start" })
+        if (claimedFollowUp.kind !== "claimed") continue
+        if ((await admitClaimed(row, claimedFollowUp.row, { startTurn: reservedTurn })) === "stop") break
         continue
       }
       const decision = decideDelivery(runtime.phase(), row.mode_requested, row.expected_turn_id, gate.turn_epoch)

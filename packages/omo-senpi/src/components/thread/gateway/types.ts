@@ -122,6 +122,8 @@ export type DeliveryRow = {
    */
   readonly engine_turn_cap?: EngineTurnCap | null
   readonly turn_epoch: number | null
+  /** The turn id a follow-up was promised at enqueue (#15871); null on every other row. */
+  readonly reserved_turn_epoch?: number | null
   readonly root_id: string
   readonly hop: number
   readonly created_at: number
@@ -259,10 +261,15 @@ export type ReconcileRequest = {
   readonly self: ProcessIdentity
   readonly ledger: AdmissionLedger
   readonly session_path: string | null
+  /** The session's current turn id, recorded as issued so no reservation names it (#15871). */
+  readonly turn_epoch?: number
 }
 
 export type ReconcileOutcome = {
   readonly queued: readonly DeliveryRow[]
+  /** The highest turn id the session reported issuing, and the highest one reserved for its open follow-ups (#15871). */
+  readonly turn_epoch_issued: number
+  readonly reserved_through: number
   readonly transitions: readonly {
     readonly delivery_id: string
     readonly from: DeliveryState
@@ -312,9 +319,21 @@ export type RecordOutcomeRequest = {
 
 export type GatewayDeliveryDelivery =
   | { readonly kind: "started" | "steered"; readonly turn_id: string }
-  | { readonly kind: "queued"; readonly queue_position: number; readonly waiting_on?: DeliveryWait }
+  | {
+      readonly kind: "queued"
+      readonly queue_position: number
+      readonly waiting_on?: DeliveryWait
+      /** A follow-up's own turn id, promised at enqueue (#15871). */
+      readonly turn_id?: string
+    }
   /** `reason: wake_unavailable`: the same-device switch is on and the target was asked to wake, but no carrier runs (#13037). */
-  | { readonly kind: "queued_offline"; readonly queue_position: number; readonly reason?: "wake_unavailable" }
+  | {
+      readonly kind: "queued_offline"
+      readonly queue_position: number
+      readonly reason?: "wake_unavailable"
+      /** A follow-up's own turn id, promised at enqueue (#15871). */
+      readonly turn_id?: string
+    }
 
 /**
  * What the receiver is parked on while the delivery waits (omo#13037 5.1): an approval (a tool permission or question) a

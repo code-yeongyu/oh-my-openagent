@@ -1,5 +1,5 @@
 import { engineTurnCapOf, type GatewayAdmissionKind, type SessionRuntimePort } from "./adapter"
-import { decideDelivery, effectiveLaneOf } from "./decision"
+import { decideDelivery, effectiveLaneOf, type DeliveryDecision } from "./decision"
 import { deliverySender, renderDeliveryDisplayText, renderDeliveryText } from "./provenance"
 import type { GatewayStore } from "./store"
 import type { DeliveryRow, EffectiveLane, ProcessIdentity } from "./types"
@@ -9,8 +9,11 @@ export type AdmitStep = "next" | "stop"
 export type ClaimedAdmitter = (
   row: DeliveryRow,
   claimedRow: DeliveryRow,
-  intent: { readonly joinsStart?: true },
+  intent: { readonly joinsStart?: true; readonly startTurn?: number },
 ) => Promise<AdmitStep>
+
+/** A follow-up promised its own turn opens it alone, whatever the live table would say (#15871). */
+const RESERVED_START: DeliveryDecision = { kind: "admit", deliverAs: "followUp", expect: "started" }
 
 type AdmitterDeps = {
   readonly store: GatewayStore
@@ -40,12 +43,11 @@ export function createClaimedAdmitter(deps: AdmitterDeps): ClaimedAdmitter {
     store.recordOutcome({ now: now(), delivery_id: row.delivery_id, self, outcome })
 
   return async (row, claimedRow, intent) => {
-    const decision = decideDelivery(
-      runtime.phase(),
-      row.mode_requested,
-      row.expected_turn_id,
-      runtime.admissionGate().turn_epoch,
-    )
+    const reserved = intent.startTurn
+    const decision =
+      reserved !== undefined
+        ? RESERVED_START
+        : decideDelivery(runtime.phase(), row.mode_requested, row.expected_turn_id, runtime.admissionGate().turn_epoch)
     if (decision.kind !== "admit") {
       const reason = decision.kind === "refuse" ? decision.reason : "turn_conflict"
       await record(row, { kind: "refused", reason })
@@ -71,6 +73,7 @@ export function createClaimedAdmitter(deps: AdmitterDeps): ClaimedAdmitter {
         deliverAs: joins ? "steer" : decision.deliverAs,
         ...(joins || decision.expected_turn_id === undefined ? {} : { expected_turn_id: decision.expected_turn_id }),
         ...(joins ? { whenIdle: "queue" as const } : {}),
+        ...(reserved === undefined ? {} : { start_turn_epoch: reserved }),
       })
     } catch (error) {
       await record(row, { kind: "requeue" })
@@ -84,6 +87,11 @@ export function createClaimedAdmitter(deps: AdmitterDeps): ClaimedAdmitter {
       deps.noticeQueued(row)
       deps.admitted.push({ delivery_id: row.delivery_id, kind: "held_draft" })
       return "stop"
+    }
+    // A reserved follow-up the session cannot open alone now waits in the store for the next idle pass.
+    if (result.kind === "busy") {
+      await record(row, { kind: "requeue" })
+      return "next"
     }
     if (result.kind === "turn_conflict") {
       await record(

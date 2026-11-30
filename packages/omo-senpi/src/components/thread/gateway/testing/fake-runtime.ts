@@ -30,6 +30,9 @@ export class FakeSessionRuntime implements SessionRuntimePort {
   engineTurnCap: EngineTurnCap | undefined = undefined
   editorRevision = 0
   closedReason: string | undefined
+  /** Reserved turn ids (#15871), as senpi's `TurnEpochs`: ordinary turns skip them, a reserved follow-up starts at its own. */
+  reservedThrough = 0
+  private highWater = 0
   readonly enqueueCalls: { readonly lane: Lane; readonly delivery_id: string }[] = []
   private readonly pending = new Map<string, Lane>()
   private readonly emitted = new Set<string>()
@@ -67,6 +70,17 @@ export class FakeSessionRuntime implements SessionRuntimePort {
     if (this.editorHold !== undefined) return { kind: "held_draft", turn_epoch: turnEpoch }
     if (input.expected_turn_id !== undefined && input.expected_turn_id !== turnEpoch)
       return { kind: "turn_conflict", turn_epoch: turnEpoch }
+    if (input.start_turn_epoch !== undefined) {
+      if (this.isBusy() || this.sessionHolds.length > 0 || this.engineTurnCap !== undefined)
+        return { kind: "busy", turn_epoch: turnEpoch }
+      this.texts.set(id, input.text)
+      this.inputs.set(id, input)
+      this.pending.set(id, "start")
+      this.enqueueCalls.push({ lane: "start", delivery_id: id })
+      this.beginTurn(input.start_turn_epoch)
+      queueMicrotask(() => this.persist(id))
+      return { kind: "started", turn_epoch: input.start_turn_epoch }
+    }
     this.texts.set(id, input.text)
     this.inputs.set(id, input)
     if (!this.isBusy() && this.sessionHolds.length > 0) {
@@ -102,6 +116,15 @@ export class FakeSessionRuntime implements SessionRuntimePort {
     this.followUps.push(id)
     this.enqueueCalls.push({ lane: "followUp", delivery_id: id })
     return { kind: "queued", turn_epoch: turnEpoch }
+  }
+
+  reserveTurnsThrough = (epoch: number): void => {
+    this.reservedThrough = Math.max(this.reservedThrough, epoch)
+  }
+
+  restoreTurnEpoch = (epoch: number): void => {
+    this.highWater = Math.max(this.highWater, epoch)
+    this.epoch = Math.max(this.epoch, epoch)
   }
 
   listAdmittedDeliveries = (): { readonly pending: readonly string[]; readonly emitted: readonly string[] } => ({
@@ -217,8 +240,9 @@ export class FakeSessionRuntime implements SessionRuntimePort {
     return false
   }
 
-  private beginTurn(): void {
-    this.epoch++
+  private beginTurn(at?: number): void {
+    this.epoch = at ?? Math.max(this.highWater, this.epoch, this.reservedThrough) + 1
+    this.highWater = Math.max(this.highWater, this.epoch)
     this.phaseValue = "mid_turn"
   }
 
