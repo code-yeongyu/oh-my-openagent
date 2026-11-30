@@ -69,7 +69,8 @@ export const SDK_RUNTIME_FILES = [
     // +223, allowlist +278), #15669 +1,721; #15661 and #15678 add 0 B.
     // 644,904 with the device service client's endpoints() and unregisterEndpoints() (#15666): 644,750 -> 644,904, +154 B,
     // measured: the two members of connectDeviceService's object, which the root inlines through device-service-core.
-    ceiling: 644_904,
+    // 647,413 at omo train 2026-11-30 train 17 (train 15 re-landed + #15731 #15166 #15660 #15666 #15698), measured at the train head: train-15 644,750 + #15166 139 + #15666 154 + #15698 2,370 (each LEAD-ruled per input)
+    ceiling: 647_413,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -102,7 +103,8 @@ export const SDK_RUNTIME_FILES = [
     // 304,263 with T1a (#14990) on train 14 77e686892a (288,705), measured: +15,558 B, the same as on 4187d8e2dd,
     // LEAD-accepted, reached only through threads.* and devices.resolve (top 3 per input, all new: thread/remote/refusal-texts.ts
     // +7,921, thread/address/contract.ts +2,993, thread/address/refusal-texts.ts +2,361).
-    ceiling: 304_263,
+    // 316,699 at train 17: train-15 304,263 + #15166 12,217 + #15660 175 + #15698 44 (each LEAD-ruled)
+    ceiling: 316_699,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
@@ -122,7 +124,8 @@ export const SDK_RUNTIME_FILES = [
     // -35 B from the train commit that moves enroll/default-ports.ts off os.homedir onto userHomeDir().
     // 276,719 with the device service client's endpoints() and unregisterEndpoints() (#15666): 276,565 -> 276,719, +154 B,
     // measured: the same two members, which the enroll body inlines through device-service-core.
-    ceiling: 276_719,
+    // 276,768 at train 17: train-15 276,565 + #15666 154 + #15166 49 (each LEAD-ruled)
+    ceiling: 276_768,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },
