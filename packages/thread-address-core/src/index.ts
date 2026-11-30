@@ -16,7 +16,14 @@ export {
   type ListingCause,
   type ListingRound,
 } from "./listing"
-export { resolveDevice, type DeviceRef, type DeviceResolution, type DeviceRoster } from "./device"
+export {
+  resolveDevice,
+  resolveDeviceRow,
+  type DeviceRef,
+  type DeviceResolution,
+  type DeviceRoster,
+  type DeviceRowLike,
+} from "./device"
 export {
   listingKey,
   mergeRows,

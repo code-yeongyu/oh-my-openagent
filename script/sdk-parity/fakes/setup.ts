@@ -12,7 +12,7 @@ import { loadScenarioTable } from "../scenario-table"
 import { accountPorts } from "./account"
 import { deviceServicePort } from "./device-service"
 import { hostPort } from "./host"
-import { type FakeFsPort, type FakeProcessPort, fsPort, processPort } from "./process-fs"
+import { configFilesPort, type FakeFsPort, type FakeProcessPort, fsPort, processPort } from "./process-fs"
 import { createRecorder, type Recorder } from "./recorder"
 import { remotePort } from "./remote"
 import { storePort } from "./store"
@@ -112,6 +112,7 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
       remote: remote.remote,
       now: () => FIXED_NOW,
       remoteTimers: deviceService.clock,
+      fileSystem: configFilesPort(recorder, { home, agentDir }),
       // devices.enroll waits on the same virtual clock, so a scenario's abort fires during its waits.
       enroll: {
         clock: {
@@ -121,7 +122,13 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
       },
     },
   }
-  const root = assembleOmoSdk(sdkOptions, options.cores === undefined ? {} : { cores: options.cores(fakes) })
+  // A scenario run inside an agent session states the 5.1 marker through the `process` given's `terminal`; the root's
+  // agent gate reads it from the process environment the public entry passes, never from a caller option.
+  const markerEnv = recorder.given("process")["terminal"] === "agent_marker" ? { PI_CODING_AGENT: "1" } : {}
+  const root = assembleOmoSdk(sdkOptions, {
+    markerEnv,
+    ...(options.cores === undefined ? {} : { cores: options.cores(fakes) }),
+  })
   if (recorder.given("session")["closed"] === true) root.close()
   const begin = async (): Promise<void> => {
     mkdirSync(agentDir, { recursive: true })

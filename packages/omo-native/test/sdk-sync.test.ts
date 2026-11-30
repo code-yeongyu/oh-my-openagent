@@ -6,9 +6,9 @@ import { trustAnchorDir, trustAnchorKey } from "../../memory-core/src/sync/devic
 import { createInMemoryDeviceKeyring } from "../../memory-core/src/sync/keyring-port"
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
-import type { LiveDevice } from "../../omo-opencode/src/cli/service-auth/devices"
-import { ApiRefusal, RequestFailure, SignInError } from "../../omo-opencode/src/cli/service-auth/protocol"
-import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
+import type { LiveDevice } from "../../account-core/src/devices"
+import { ApiRefusal, RequestFailure, SignInError } from "../../account-core/src/protocol"
+import { temporaryHome } from "../../account-core/src/test-support"
 import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
 import type { SyncContext } from "../sync-context"
 
@@ -62,14 +62,15 @@ async function context(
   }
 }
 
-const noOwnership: Pick<SyncCorePorts, "ownership" | "cwd" | "terminal"> = {
+const noOwnership: Pick<SyncCorePorts, "ownership" | "cwd" | "terminal" | "recovery"> = {
   ownership: { waiting: unused, waitingAt: unused, repoAt: unused, decide: unused },
   cwd: "/work",
   terminal: unused,
+  recovery: unused,
 }
 
 function rootOver(given: Pick<SyncCorePorts, "context" | "engineStatus">, principal?: OmoPrincipal) {
-  const ports: SyncCorePorts = { ...noOwnership, ...given }
+  const ports: SyncCorePorts = { ...noOwnership, ...given, enabling: unused }
   return assembleOmoSdk(
     {
       env: { OMO_SERVICE_API_URL: "https://accounts.example.test" },
