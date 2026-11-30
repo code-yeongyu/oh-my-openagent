@@ -1339,6 +1339,10 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
+      # The tests read generated outputs that are no longer tracked (#13192), as on POSIX.
+      - name: Build generated files
+        run: bun script/build-generated.ts
+
       - name: Remove stale self-package test copies
         run: bun run script/remove-stale-self-package-tests.ts
 
@@ -1352,9 +1356,6 @@ jobs:
           WINDOWS_TEST_SHARD: senpi-compatibility
           SENPI_PART: ${{ matrix.part }}
         run: |
-          # #13192: the tests read generated outputs that are no longer tracked, as on POSIX.
-          bun script/build-generated.ts
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           bun run build:senpi-plugin
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $telemetryDirectory = Join-Path $env:RUNNER_TEMP "windows-senpi-compatibility-telemetry"
@@ -1563,6 +1564,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
+      # The plugin build bundles the local launcher, which imports the generated brand logo module, and the EQ cases
+      # load the plugin's generated extensions; none of them is tracked (#13192).
+      - name: Build generated files
+        run: bun script/build-generated.ts
+
       - name: Build the Senpi plugin
         run: bun run build:senpi-plugin
 
@@ -1626,6 +1632,10 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
+
+      # The Senpi tests read generated outputs that are no longer tracked (#13192).
+      - name: Build generated files
+        run: bun script/build-generated.ts
 
       - name: Remove stale self-package test copies
         run: bun run script/remove-stale-self-package-tests.ts

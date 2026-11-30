@@ -63,12 +63,45 @@ describe("codex-compatibility builds the generated files after its --ignore-scri
 // steps that read it. A job loses its guard when the builder disappears, moves after a reader, or its install gains --ignore-scripts.
 const BUILDS = /bun script\/build-generated\.ts|\bbun run build\b(?![:\w-])|bun install(?![^\n]*--ignore-scripts)/
 const READERS: ReadonlyArray<readonly [workflow: string, job: string, builder: string, readers: readonly string[]]> = [
-  ["ci.yml", "test", "Install dependencies", ["Run tests"]],
   [
     "ci.yml",
-    "macos-combined",
+    "test-linux",
     "Install dependencies",
-    ["Run root test shard 1", "Run root test shard 2", "Run Codex platform smoke", "Run Senpi compatibility tests"],
+    [
+      "Run omo-opencode tests",
+      "Run the serial quarantine",
+      "Run the first remainder half",
+      "Run the second remainder half",
+    ],
+  ],
+  [
+    "ci.yml",
+    "test-windows-1",
+    "Install dependencies",
+    ["Run root test shard 1a with Windows telemetry", "Run root test shard 1b with Windows telemetry"],
+  ],
+  [
+    "ci.yml",
+    "test-windows-2",
+    "Install dependencies",
+    ["Run root test shard 2a with Windows telemetry", "Run root test shard 2b with Windows telemetry"],
+  ],
+  [
+    "ci.yml",
+    "macos-combined-1",
+    "Install dependencies",
+    [
+      "Run root test shard 1 memory-core sync",
+      "Run root test shard 1 rest",
+      "Run root test shard 2 light",
+      "Run Codex platform smoke",
+    ],
+  ],
+  [
+    "ci.yml",
+    "macos-combined-2",
+    "Install dependencies",
+    ["Run root test shard 2 heavy", "Run Senpi compatibility tests"],
   ],
   [
     "ci.yml",
@@ -76,13 +109,17 @@ const READERS: ReadonlyArray<readonly [workflow: string, job: string, builder: s
     "Build generated files",
     ["Run full Codex compatibility suite", "Build Codex platform smoke prerequisites"],
   ],
+  // Its one reading step builds every output on its first line, then checks the tree and the bundle inputs.
+  ["ci.yml", "senpi-bundle-check", "Verify generated outputs and committed Senpi files are current", []],
+  ["ci.yml", "senpi-tests-linux", "Build generated files", ["Run Senpi compatibility tests"]],
+  ["ci.yml", "senpi-tests-windows", "Build generated files", ["Run Senpi compatibility tests with Windows telemetry"]],
   [
     "ci.yml",
-    "senpi-compatibility",
-    "Verify generated outputs and committed Senpi files are current",
-    ["Run Senpi compatibility tests"],
+    "senpi-eq",
+    "Build generated files",
+    ["Build the Senpi plugin", "Run omo fused-path equivalence (EQ.omo E21-E24)"],
   ],
-  ["ci.yml", "omo-ai-payload-check", "Install dependencies", ["Build omo-native"]],
+  ["ci.yml", "omo-ai-payload-check", "Build native payload inputs", ["Build omo-native"]],
   [
     "ci.yml",
     "native-binary-parity",
@@ -98,6 +135,12 @@ const READERS: ReadonlyArray<readonly [workflow: string, job: string, builder: s
   ],
   ["publish.yml", "publish-main", "Build generated files", ["Build omo-ai payload"]],
   ["publish.yml", "release", "Build generated files", ["Sync LazyCodex Codex marketplace"]],
+  [
+    "sdk-parity.yml",
+    "sdk-parity",
+    "Install dependencies",
+    ["Registry, inventories, import family and negative controls"],
+  ],
   ["web-ci.yml", "format-lint-typecheck-build", "Install dependencies", ["Unit tests"]],
 ]
 
@@ -113,7 +156,62 @@ describe("every job that reads a generated output builds it first", () => {
 // Every job of every workflow is classified, so a job added later that reads a generated output without building it
 // first cannot pass unnoticed: it is either in READERS above, or listed here with the reason it reads none.
 const NO_READER = "the static reader inventory (#13192) found no command in this job that reaches a listed output"
+const PLATFORM_DECISION = "calls the reusable pr-platform-decision.yml, whose decide job has its own row"
+const SHARD_STATUS =
+  "downloads shard records and runs script/ci-shard-coverage.ts, whose imports (ci-test-discovery.ts) reach only node:fs and node:path"
+const FIXTURE_SELF_TEST =
+  "runs script/qa/computer/conformance/fixtures/self-test.ts, whose import closure (8 files) reaches only zod and node builtins; its install still builds the outputs, so node is pinned first"
 const READS_NOTHING: Readonly<Record<string, string>> = {
+  "ci.yml linux-test-status": SHARD_STATUS,
+  "ci.yml windows-test-1-status": SHARD_STATUS,
+  "ci.yml windows-test-2-status": SHARD_STATUS,
+  "ci.yml linux-senpi-status": SHARD_STATUS,
+  "ci.yml windows-senpi-status": SHARD_STATUS,
+  "ci.yml save-shard-timings": `${SHARD_STATUS}; no install`,
+  "ci-full-matrix-label.yml gate": PLATFORM_DECISION,
+  "compiled-worker.yml platform": PLATFORM_DECISION,
+  "computer-engine.yml platform": PLATFORM_DECISION,
+  "computer-fixtures.yml platform": PLATFORM_DECISION,
+  "computer-live-macos-probe.yml platform": PLATFORM_DECISION,
+  "computer-live-windows-full.yml platform": PLATFORM_DECISION,
+  "computer-sentinel-macos.yml platform": PLATFORM_DECISION,
+  "desktop-engine.yml platform": PLATFORM_DECISION,
+  "desktop-windows-qa.yml platform": PLATFORM_DECISION,
+  "engine-trust-helper.yml platform": PLATFORM_DECISION,
+  "get-worker-ci.yml platform": PLATFORM_DECISION,
+  "git-job-helper.yml platform": PLATFORM_DECISION,
+  "memory-takeover-trace.yml platform": PLATFORM_DECISION,
+  "computer-fixtures.yml native-linux": FIXTURE_SELF_TEST,
+  "computer-fixtures.yml native-macos": FIXTURE_SELF_TEST,
+  "computer-fixtures.yml native-windows": FIXTURE_SELF_TEST,
+  "computer-fixtures.yml electron-linux": FIXTURE_SELF_TEST,
+  "computer-fixtures.yml electron-macos": FIXTURE_SELF_TEST,
+  "computer-fixtures.yml electron-windows": FIXTURE_SELF_TEST,
+  "computer-fixtures.yml webview-linux": FIXTURE_SELF_TEST,
+  "computer-fixtures.yml webview-macos": FIXTURE_SELF_TEST,
+  "computer-fixtures.yml webview-windows": FIXTURE_SELF_TEST,
+  "computer-live-macos-probe.yml probe":
+    "runs script/qa/computer/probes/hosted-macos-live.ts with no install, whose import closure (6 files) reaches only node builtins",
+  "computer-live-macos-probe.yml ledger":
+    "merges and decides with script/qa/computer/probes/hosted-macos-live.ts with no install; its closure reaches only node builtins",
+  "computer-sentinel-macos.yml sentinel-selftest":
+    "runs script/qa/computer/sentinel/sentinel.ts with no install, whose import closure (16 files) reaches only node and bun builtins",
+  "desktop-bench.yml desktop-bench":
+    "installs with --ignore-scripts and runs cu-eval/bench.mjs on the fake engine; its closure (desktop SDK and protocol, utils/home-directory) imports no output",
+  "dev-pinned-platforms.yml dispatch":
+    "runs script/dev-pinned-platforms.mjs, which imports nothing, and dispatches ci.yml; no install",
+  "pr-automation.yml automation":
+    "github-script imports script/pr-automation-context.mjs and script/pr-review-claims.mjs, which reach only node builtins; no install",
+  "pr-platform-decision.yml decide":
+    "runs script/ci-fast-path.mjs, whose two-file import closure reaches only node builtins; no install",
+  "publish-platform.yml operator-darwin":
+    "runs the default branch's .github/workflows/operator-darwin-*.ts verifier with no install; its 5-file closure imports no output",
+  "publish.yml verify-exact-pinned-stamp":
+    "verify-release-stamp-tree.mjs builds every output itself (bun script/build-generated.ts) before its only reader, bundle-inputs:check",
+  "publish.yml publish-wrapper":
+    "packs the registry's oh-my-opencode for its schema and publishes the wrapper's hand-written shims; its scripts reach only node builtins",
+  "publish.yml installer-mirror-assets": "calls the reusable installer-mirror.yml, whose jobs have their own rows",
+  "publish.yml registry-wait": "runs script/wait-registry-versions.mjs, which reaches only node builtins; no install",
   "ci.yml lazycodex-published-smoke":
     "imports install-dist/install-local.mjs from the installed npm package, which ships it",
   "compiled-worker.yml relocated-worker": "copies three source files into a scratch directory and tests only those",
@@ -144,7 +242,6 @@ const READS_NOTHING: Readonly<Record<string, string>> = {
   "ci.yml auto-commit-schema": NO_READER,
   "ci.yml draft-release": NO_READER,
   "cla.yml cla": NO_READER,
-  "cla.yml notice-skipped-signal": NO_READER,
   "computer-engine.yml native-contract": NO_READER,
   "cutover-target-deploy.yml deploy": NO_READER,
   "desktop-linux-qa.yml linux-desktop-qa": NO_READER,
@@ -164,17 +261,21 @@ const READS_NOTHING: Readonly<Record<string, string>> = {
   "memory-takeover-trace.yml trace": NO_READER,
   "npm-deprecate-version.yml deprecate": NO_READER,
   "npm-dist-tag-rollback.yml retag": NO_READER,
-  "package-labels.yml resolve-pr": NO_READER,
   "package-labels.yml ensure-labels": NO_READER,
-  "package-labels.yml label-pull-request": NO_READER,
   "package-labels.yml label-issue": NO_READER,
-  "package-labels.yml notice-skipped-signal": NO_READER,
+  "platform-red-tracker.yml detect": NO_READER,
+  "platform-red-tracker.yml file-issue": NO_READER,
+  "platform-red-tracker.yml close-when-green": NO_READER,
+  "pr-automation.yml notice-skipped-signal": NO_READER,
   "pr-automation-signal.yml signal": NO_READER,
   "publish-platform.yml desktop-engine": NO_READER,
   "publish-platform.yml keychain-helper": NO_READER,
   "publish-platform.yml publish": NO_READER,
   "publish-platform.yml smoke-linux-arm64": NO_READER,
   "publish.yml gate-reuse": NO_READER,
+  "publish.yml pin-ci": NO_READER,
+  "publish.yml unpin-ci": NO_READER,
+  "publish.yml tag-prepared-source": NO_READER,
   "publish.yml preflight-trust": NO_READER,
   "publish.yml release-metadata": NO_READER,
   "publish.yml prepare-release-state": NO_READER,
@@ -189,9 +290,7 @@ const READS_NOTHING: Readonly<Record<string, string>> = {
   "refresh-model-capabilities.yml refresh": NO_READER,
   "release-announce.yml announce": NO_READER,
   "review-claims.yml gate": NO_READER,
-  "review-claims.yml reconcile": NO_READER,
   "review-claims.yml stale-sweep": NO_READER,
-  "review-claims.yml notice-skipped-signal": NO_READER,
   "sisyphus-agent.yml agent": NO_READER,
   "stats.yml stats": NO_READER,
   "trust-mutations.yml mutations": NO_READER,

@@ -89,6 +89,17 @@ const MODULE_GRAPH_EXCEPTIONS: ReadonlyArray<{
     command: /npm publish "\$\{args\[@\]\}"/,
     reason: "consumes the platform packages built by job build (needs: build), which builds the generated files first",
   },
+  {
+    job: "publish.yml publish-wrapper",
+    command: /npm pack "oh-my-opencode@\$VERSION"/,
+    reason: "packs the oh-my-opencode version already on the registry to copy its schema, not the repository tree",
+  },
+  {
+    job: "publish.yml publish-wrapper",
+    command: /^npm publish --ignore-scripts --access public --provenance/,
+    reason:
+      "publishes packages/oh-my-openagent-wrapper, whose hand-written shims only re-export the registry oh-my-opencode",
+  },
 ]
 
 export interface ModuleGraphStep {
