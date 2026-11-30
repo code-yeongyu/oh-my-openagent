@@ -2,10 +2,11 @@ import { existsSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 
 import { PORT_EFFECTS } from "../../packages/omo-senpi/src/components/omo-sdk/contract/ports"
+import { liveInput } from "./bytes-fixtures"
+import { loadScenarioTable } from "./scenario-table"
 import type { ConformanceContext, EffectEvidence } from "./conformance"
 import type { ObservedCall, TableScenario } from "./expectation"
 import { normalizer } from "./normalize"
-import { loadScenarioTable } from "./scenario-table"
 import type { Row } from "./schema"
 
 // The effect-scenario runner of design 7.3. Each table scenario gets a root over fake ports (its setup), the runner calls
@@ -25,6 +26,8 @@ export type ScenarioSetup = {
   readonly after?: (ms: number, fire: () => void) => void
   /** The fixture's own directory, fresh per setup: replaced by a fixed name when two runs' answers are compared. */
   readonly sandbox?: string
+  /** The fakes a table marker in the input stands for (`"$target"`), so the call reaches the scenario's own fakes. */
+  readonly live?: { readonly target?: unknown }
 }
 
 export type ScenarioRun = { readonly scenario: TableScenario; readonly setup: () => ScenarioSetup }
@@ -56,7 +59,7 @@ export async function loadScenarioRuns(dir: string = RUNS_DIR): Promise<Scenario
 // on an unclassified port and fails (conformance.ts), so an empty table can never pass a run silently.
 /**
  * Slice P1a's classification of every port operation (an effect or a read), which the gate and the base probe judge by,
- * and the table's inert fields: an input no scenario can vary (an alias marker, a refusal-only field) needs no pair.
+ * and the table's inert inputs (a signal, for one), which no pair of scenarios can vary.
  */
 export const PORT_CONTEXT: ConformanceContext = {
   effects: PORT_EFFECTS,
@@ -125,6 +128,7 @@ async function invoke(
   member: unknown,
   call: Call,
   signal: AbortSignal,
+  live: ScenarioSetup["live"],
 ): Promise<{
   readonly code?: string
   readonly codeSource?: "root" | "value"
@@ -133,7 +137,10 @@ async function invoke(
 }> {
   try {
     const settled = await settle(
-      Reflect.apply(member as (input: unknown, options: unknown) => unknown, undefined, [call.input, { signal }]),
+      Reflect.apply(member as (input: unknown, options: unknown) => unknown, undefined, [
+        liveInput(call.input, live),
+        { signal },
+      ]),
     )
     if ("broken" in settled) return { threw: settled.broken }
     const { code, source } = refusalOf(settled.answer)
@@ -206,7 +213,7 @@ async function runOnce(
   { scenario, setup }: ScenarioRun,
 ): Promise<{ readonly records: EffectEvidence[]; readonly answers: readonly string[] }> {
   const row = rows.find((candidate) => candidate.id === scenario.row)
-  const { root, calls, after, sandbox } = setup()
+  const { root, calls, after, sandbox, live } = setup()
   const invoked: string[] = []
   const memberOf = (): unknown => {
     let member: unknown = forwarding(root, [], invoked)
@@ -220,7 +227,7 @@ async function runOnce(
   for (const [index, step] of sequence.entries()) {
     const seen = calls().length
     const before = invoked.length
-    const result = await invoke(memberOf(), step, controller.signal)
+    const result = await invoke(memberOf(), step, controller.signal, live)
     records.push({
       scenario: index === 0 ? scenario.id : `${scenario.id}#step${index + 1}`,
       row: scenario.row,

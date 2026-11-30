@@ -7,7 +7,8 @@ import { untilStopped } from "../../thread/control/resume"
 import { createGatewayStore } from "../../thread/gateway/store"
 import type { ThreadHost } from "../../thread/tools/ports"
 
-import { createOmoSdk, type DeviceServiceStatusPort, type OmoSdk } from ".."
+import { type DeviceServiceStatusPort, type OmoSdk } from ".."
+import { testOmoSdk } from "../sdk-root.test-support"
 import type { CallOptions } from "../contract"
 import { ROOT_RACED_CALLS } from "../contract/cancellation"
 import { ROOT_DISPOSED } from "./assemble"
@@ -32,7 +33,7 @@ function signalledPort() {
 describe("deviceService.status keeps both call conventions", () => {
   test("#given the shipped one-argument call with a signal #when it is aborted #then the port got that signal and the answer is no_answer", async () => {
     const { port, handed } = signalledPort()
-    const sdk = createOmoSdk({ env, cwd: tmpdir(), ports: { deviceServiceStatus: port } })
+    const sdk = testOmoSdk({ env, cwd: tmpdir(), ports: { deviceServiceStatus: port } })
     const stop = new AbortController()
     const answer = sdk.deviceService.status({ signal: stop.signal })
     stop.abort()
@@ -42,7 +43,7 @@ describe("deviceService.status keeps both call conventions", () => {
 
   test("#given the root call with its signal in the call options #when it is aborted #then the port's wait stops and the answer is no_answer", async () => {
     const { port, handed } = signalledPort()
-    const sdk = createOmoSdk({ env, cwd: tmpdir(), ports: { deviceServiceStatus: port } })
+    const sdk = testOmoSdk({ env, cwd: tmpdir(), ports: { deviceServiceStatus: port } })
     const stop = new AbortController()
     const answer = sdk.deviceService.status({}, { signal: stop.signal })
     stop.abort()
@@ -52,7 +53,7 @@ describe("deviceService.status keeps both call conventions", () => {
 
   test("#given the root call with a deadline in the call options #when the deadline passes #then the port's wait stops and the answer is no_answer", async () => {
     const { port } = signalledPort()
-    const sdk = createOmoSdk({ env, cwd: tmpdir(), ports: { deviceServiceStatus: port } })
+    const sdk = testOmoSdk({ env, cwd: tmpdir(), ports: { deviceServiceStatus: port } })
     expect(await sdk.deviceService.status({}, { deadline_ms: 1 })).toMatchObject({
       kind: "ok",
       value: { state: "no_answer" },
@@ -77,7 +78,7 @@ const heldRead = () => {
     entered = resolve
   })
   const uses: string[] = []
-  const sdk = createOmoSdk({
+  const sdk = testOmoSdk({
     env,
     cwd: tmpdir(),
     ports: {
@@ -187,7 +188,7 @@ async function heldResume(run: (sdk: OmoSdk, held: { entered: Promise<void>; sto
       return untilStopped(stop, () => new Promise<never>(() => {}))
     },
   } as unknown as ThreadHost
-  const sdk = createOmoSdk({ env, cwd: agentDir, agentDir, ports: { host, store: createGatewayStore({ agentDir }) } })
+  const sdk = testOmoSdk({ env, cwd: agentDir, agentDir, ports: { host, store: createGatewayStore({ agentDir }) } })
   try {
     await run(sdk, { entered, stops })
   } finally {

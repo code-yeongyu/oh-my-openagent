@@ -27,7 +27,7 @@ export type { ThreadTranscriptEntry } from "./reader"
 import { hashArgs } from "./gateway/hash-args"
 import { GATEWAY_RECEIPT_RETENTION_MS } from "./gateway/constants"
 import { isLockWaitExceeded } from "./gateway/lock-wait"
-import { resolveAddress } from "./address/lazy"
+import { resolve } from "./address/lazy"
 import { locate, sendThread, sendToTarget, viewForSend, type DeliveryEnvelopeMarks } from "./sdk-send"
 import { accountDevices } from "./address/account"
 import type { DeliveryOutcome, DeliveryTarget } from "./gateway/transport"
@@ -42,6 +42,7 @@ import { threadSendPermission } from "./tools/reply-permission"
 import { closeLocated, listAcross, readReceipt } from "./remote/lazy-ops"
 import { rowCreatedAt, rowFolder } from "./remote/ports"
 import { locateControl } from "./control/locate"
+import { notLiveAnswer } from "./control/not-live"
 import { createThread } from "./control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "./control/prompt-start"
 import { interruptThread, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
@@ -386,7 +387,15 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
                 "Resume from a session whose host runs the thread client.",
               )
             : (await options.loadResume())(options, current, value, callerId, () =>
-                locate(options, resolveAddress, current, value.thread ?? "", value.all_scope, callerId),
+                locate(
+                  options,
+                  resolve,
+                  current,
+                  value.thread ?? "",
+                  value.all_scope,
+                  { kind: "session", id: callerId },
+                  "exact",
+                ),
               )
         if (value.all_scope !== undefined)
           return failure(
@@ -606,7 +615,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
     const routed = await sendThread(
       options,
       pipeline,
-      resolveAddress,
+      resolve,
       current,
       value,
       idempotencyKey,

@@ -13,7 +13,7 @@ import {
   type ThreadToolResult,
   unknownKeys,
 } from "../contracts"
-import { resolveAddress } from "../address"
+import { resolve } from "../address"
 import { createThread } from "../control/create"
 import { handOverThreadOp, setThreadMetadataOp } from "../control/ledger-ops"
 import { locateControl } from "../control/locate"
@@ -23,7 +23,8 @@ import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAI
 import { renameThread } from "../control/rename"
 import { resumeAddress, ResumeStopped } from "../control/resume"
 import { threadToolFailure } from "../errors"
-import { hostView, sendBookFor } from "../tools/internals"
+import { locate } from "../sdk-send"
+import { hostView } from "../tools/internals"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { waitWithinCallBudget } from "../../call-budget/call-deadline"
 import type { ThreadCoreContext } from "./context"
@@ -64,7 +65,7 @@ type ControlSchema = (typeof threadToolParamSchemas)[
  * itself, never as a session, so `self` is `caller_context_missing` and a created thread records no creator.
  */
 export function createControls(context: ThreadCoreContext) {
-  const { options, principal, store, surface, pipeline, controls, view, resolveContext } = context
+  const { options, principal, store, surface, pipeline, controls, view } = context
   // One session control as its tool runs it: the tool's parameter schema, then its body, a control's typed refusal as data.
   function control<I>(
     schema: ControlSchema,
@@ -83,22 +84,21 @@ export function createControls(context: ThreadCoreContext) {
   // Contract row 30: the guarded resume of an interrupted run, addressed as a send is; a remote row is refused.
   async function resume(value: ThreadCreateInput, stop: AbortSignal | undefined): Promise<ThreadToolResult> {
     const current = await hostView(surface, { offline: true })
-    const localFor = sendBookFor(surface, current)
     return resumeAddress(
       controls,
       current,
       value,
       principal,
-      async () => {
-        const address = value.thread ?? ""
-        const found = await resolveAddress({ ...resolveContext(localFor(address)), localFor }, address, {
-          all_scope: value.all_scope,
-        })
-        if (found.kind === "error") return { kind: "error", error: found }
-        return found.where.kind === "device"
-          ? { kind: "remote", row: found.where.row }
-          : { kind: "local", thread_id: found.thread }
-      },
+      () =>
+        locate(
+          controls,
+          resolve,
+          current,
+          value.thread ?? "",
+          value.all_scope,
+          { kind: "operator", uid: options.uid, user: options.user },
+          "exact",
+        ),
       stop,
     )
   }

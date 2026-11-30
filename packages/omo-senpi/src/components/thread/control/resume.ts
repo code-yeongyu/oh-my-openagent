@@ -1,4 +1,4 @@
-import type { Failed } from "../address/refusals"
+import type { Failed } from "../errors"
 import { threadToolFailure } from "../errors"
 import { authenticateRpcHost, withRpcSocket, type RpcObject } from "@oh-my-opencode/senpi-task/rpc-socket-client"
 import { fencedCommand } from "../attachment-fence"
