@@ -30,11 +30,11 @@ type TokenStore = Record<string, OAuthTokenData>
 const STORAGE_DIR_NAME = "mcp-oauth"
 const LEGACY_STORAGE_FILE_NAME = "mcp-oauth.json"
 
-export function getMcpOauthStorageDir(): string {
+function getMcpOauthStorageDir(): string {
   return join(getOpenCodeCliConfigDir(), STORAGE_DIR_NAME)
 }
 
-export function getMcpOauthServerHash(serverHost: string, resource: string): string {
+function getMcpOauthServerHash(serverHost: string, resource: string): string {
   return createHash("sha256").update(buildKey(serverHost, resource)).digest("hex").slice(0, 32)
 }
 

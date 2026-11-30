@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process"
 
-import { offenderGrowth } from "../remote-import-guard-adapter"
+import type { offenderGrowth } from "../remote-import-guard-adapter"
+import { moveTrees, offenderBaseGrowth } from "../remote-import-guard-moves"
 import { type Baseline, baselineProblems, ORIGINAL_PATH, PIN_PATH, UNRESOLVED_PATH } from "./baseline"
 import { conformanceProblems, type EffectEvidence } from "./conformance"
-import { P0_CONTEXT } from "./conformance-run"
+import { PORT_CONTEXT } from "./conformance-run"
 import { REPO_ROOT } from "./registry"
 import type { Row } from "./schema"
 
@@ -76,8 +77,8 @@ export function registryBaseProblems(git: GitPort, head: HeadRecord, ref: string
   const open = new Set(head.unresolved.entries.map((entry) => entry.id))
   return {
     problems: [
-      ...baselineProblems({ ...head, context: P0_CONTEXT, atBase }),
-      ...conformanceProblems(head.rows, open, head.evidence, P0_CONTEXT),
+      ...baselineProblems({ ...head, context: PORT_CONTEXT, atBase }),
+      ...conformanceProblems(head.rows, open, head.evidence, PORT_CONTEXT),
     ],
   }
 }
@@ -88,5 +89,21 @@ export function offenderBaseProblems(git: GitPort, head: OffenderRecord, ref: st
   const probe = probeBase(git, ref)
   if (!probe.readable) return { skipped: probe.reason }
   const recorded = showAt(git, probe.base, "script/remote-import-guard-adapter-offenders.json")
-  return { problems: offenderGrowth(recorded === undefined ? undefined : JSON.parse(recorded), head) }
+  return {
+    problems: offenderBaseGrowth(
+      recorded === undefined ? undefined : JSON.parse(recorded),
+      head,
+      moveTrees(
+        (args) => {
+          try {
+            return git(args)
+          } catch {
+            return undefined
+          }
+        },
+        probe.base,
+        REPO_ROOT,
+      ),
+    ),
+  }
 }

@@ -27,7 +27,7 @@ export function readTokenIndex(storageDir: string): TokenIndex {
   }
 }
 
-export function writeTokenIndex(storageDir: string, index: TokenIndex): boolean {
+function writeTokenIndex(storageDir: string, index: TokenIndex): boolean {
   try {
     const indexPath = getIndexPath(storageDir)
     const tempPath = `${indexPath}.tmp.${Date.now()}`

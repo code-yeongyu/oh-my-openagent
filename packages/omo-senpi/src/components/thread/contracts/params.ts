@@ -42,6 +42,13 @@ export const ThreadListParams = Type.Object({
       },
     ),
   ),
+  children_of: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description:
+        "List only the threads this thread opened (a row's created_by.thread). Each listed row names its opener as created_by.",
+    }),
+  ),
   idempotency_key: IdempotencyKey,
 })
 
@@ -61,7 +68,7 @@ export const ThreadReadParams = Type.Object({
   cursor: Type.Optional(
     Type.String({
       description:
-        "Opaque cursor from an earlier thread_read (tool.thread_read() in an eval cell) to page the older messages of a truncated read (a read without one returns the newest messages that fit max_bytes); a transcript revision that moved past it returns cursor_stale.",
+        "Omit for the newest messages; pass next_cursor for another page. After message_too_large on a file tail, pass error.details.next_cursor to scan from the beginning, at most 1 MiB per call. Recovery skips records larger than the scan window or max_bytes; follow next_cursor even on empty pages. A changed transcript returns cursor_stale.",
     }),
   ),
   max_bytes: Type.Optional(
@@ -117,6 +124,27 @@ const ThreadCloseParams = Type.Object({
   thread: SelfOrThread,
   idempotency_key: IdempotencyKey,
   all_scope: AllScope,
+  role: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 200,
+      description:
+        "The role or seat the thread held, when a takeover retires it; a send to the retired thread is refused naming it.",
+    }),
+  ),
+  successor: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 200,
+      description: "The thread that holds the role now; a send to the retired thread is refused pointing at it.",
+    }),
+  ),
+  mine: Type.Optional(
+    Type.Boolean({
+      description:
+        "Close only a thread this session opened (its created_by); any other is refused not_creator and nothing is closed.",
+    }),
+  ),
   force: Type.Optional(
     Type.Boolean({
       description:

@@ -4,25 +4,7 @@ import type { ConfigContext } from "."
 import { type AllowedPath, allowedPath, pathNotAllowed, segmentsOf, shapedValue } from "./allowlist"
 import { ENGINE_DEFAULT_FALLBACK_CHAINS } from "./engine-fallback-chains"
 import { ENGINE_DEFAULTS, readEngineLayers, resolvedChains, valueAt } from "./engine"
-
-export type ConfigScope = "user" | "project" | "global"
-
-/** A value as the SDK shows it: unset, the value, or `value_withheld` when it lacks the shape its key promises. */
-export type ExplainedValue =
-  | { readonly set: false }
-  | { readonly set: true; readonly value: unknown }
-  | { readonly set: true; readonly value_withheld: true }
-
-export type ExplainedLayer = ExplainedValue & { readonly scope: ConfigScope }
-
-export type ConfigExplanation = ExplainedValue & {
-  readonly path: string
-  readonly source: ConfigScope | "default" | "unset"
-  /** The engine's default for an `engine:` key, when it has one. */
-  readonly default?: unknown
-  /** Each existing file's value for the key by scope, lowest precedence first. */
-  readonly layers: readonly ExplainedLayer[]
-}
+import type { ConfigExplanation, ExplainedValue } from "./types"
 
 function shown(allowed: AllowedPath, value: unknown): ExplainedValue {
   if (value === undefined) return { set: false }
@@ -70,7 +52,7 @@ function explainRouting(
   allowed: Extract<AllowedPath, { kind: "routing" }>,
 ): OmoResult<ConfigExplanation> {
   const segments = segmentsOf(allowed)
-  const loaded = loadSenpiOmoConfig({ cwd: context.cwd, env: context.env })
+  const loaded = loadSenpiOmoConfig({ cwd: context.cwd, env: context.env, fileSystem: context.files })
   const rawValues = loaded.layers.map((layer) => ({ layer, value: valueAt(layer.config, segments) }))
   const winner = rawValues.findLast((entry) => entry.value !== undefined)
   const value = winner?.value ?? valueAt(loaded.config, segments)

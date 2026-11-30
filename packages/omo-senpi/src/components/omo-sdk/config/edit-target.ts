@@ -1,26 +1,44 @@
-import {
-  closeSync,
-  fchmodSync,
-  fsyncSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  renameSync,
-  rmSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs"
 import { randomBytes } from "node:crypto"
 import { dirname, join, relative, sep } from "node:path"
 
 import { resolveOmoConfigPaths } from "@oh-my-opencode/omo-config-core"
-import lockfile from "proper-lockfile"
 import type { ConfigContext } from "."
 import { engineSettingsPath, type EngineLocation, locationHome } from "./engine"
 import { omoFilePath } from "./policy"
+import type { ConfigFiles, EditFile } from "./types"
 
-const EDIT_FILES = ["omo_user", "omo_project", "engine_global", "engine_project"] as const
-export type EditFile = (typeof EDIT_FILES)[number]
+const EDIT_FILES = ["omo_user", "omo_project", "engine_global", "engine_project"] as const satisfies readonly EditFile[]
+
+/** The file-system port `config.edit` and `config.revert` use: every member, stats included. */
+export type EditFiles = Required<ConfigFiles>
+
+export type EditContext = ConfigContext & { readonly files: EditFiles }
+
+// Every member of the port: a port that lacks one is never used half, so no stat it lacks skips a refusal.
+const PORT_MEMBERS = {
+  existsSync: true,
+  readFileSync: true,
+  lstatSync: true,
+  realpathSync: true,
+  entry: true,
+  readBytes: true,
+  makeDirectory: true,
+  setMode: true,
+  createDurably: true,
+  rename: true,
+  remove: true,
+  syncDirectory: true,
+  lockSettings: true,
+} as const satisfies Record<keyof ConfigFiles, true>
+
+/** The context with its port checked whole, before any read or write; a port without a member throws. */
+export function editContext(context: ConfigContext): EditContext {
+  const missing = Object.keys(PORT_MEMBERS).find(
+    (name) => typeof context.files[name as keyof ConfigFiles] !== "function",
+  )
+  if (missing !== undefined) throw new Error(`the config file-system port has no ${missing}`)
+  return context as EditContext
+}
 
 export const isEditFile = (value: unknown): value is EditFile => EDIT_FILES.some((file) => file === value)
 
@@ -44,7 +62,11 @@ export function editTarget(context: ConfigContext, file: EditFile): EditTarget {
   const engine = file === "engine_global" || file === "engine_project"
   const path = engine
     ? engineSettingsPath(scope === "user" ? "global" : "project", context)
-    : omoFilePath(resolveOmoConfigPaths({ cwd: context.cwd, env: context.env }), context.cwd, scope)
+    : omoFilePath(
+        resolveOmoConfigPaths({ cwd: context.cwd, env: context.env, fileSystem: context.files }),
+        context.cwd,
+        scope,
+      )
   return { file, path, root: scopeRoot(context, path, scope), scope, engine }
 }
 
@@ -55,35 +77,27 @@ function scopeRoot(location: EngineLocation, path: string, scope: "user" | "proj
 }
 
 /** Whether the file, or a directory between the scope's root and the file, is a symlink. */
-export function crossesSymlink(path: string, root: string): boolean {
+export function crossesSymlink(files: EditFiles, path: string, root: string): boolean {
   const parts = relative(root, path).split(sep)
   let current = root
   for (const part of parts) {
     current = join(current, part)
-    const stats = lstatSync(current, { throwIfNoEntry: false })
-    if (stats === undefined) return false
-    if (stats.isSymbolicLink()) return true
+    const entry = files.entry(current)
+    if (entry === undefined) return false
+    if (entry.kind === "symlink") return true
   }
   return false
 }
 
-/**
- * The engine's settings-file lock: its settings manager takes `proper-lockfile` on the settings path with
- * `FILE_STORAGE_LOCK_OPTIONS` (`lockfile-policy.js`, read at engine 2026.11.28-1) around its own read-merge-write. The
- * wait is the engine's async budget (about 5.5 s: 100 ms doubling to 1 s). omo's own config writer holds no lock.
- */
-const ENGINE_SETTINGS_LOCK = {
-  realpath: false,
-  stale: 30_000,
-  update: 10_000,
-  retries: { retries: 8, factor: 2, minTimeout: 100, maxTimeout: 1_000 },
-} as const
-
 /** Runs `write` under the engine's settings lock for an engine file; an omo file has no lock to share. */
-export async function underTargetLock<T>(target: Pick<EditTarget, "path" | "engine">, write: () => T): Promise<T> {
+export async function underTargetLock<T>(
+  files: EditFiles,
+  target: Pick<EditTarget, "path" | "engine">,
+  write: () => T,
+): Promise<T> {
   if (!target.engine) return write()
-  mkdirSync(dirname(target.path), { recursive: true })
-  const release = await lockfile.lock(target.path, ENGINE_SETTINGS_LOCK)
+  files.makeDirectory(dirname(target.path))
+  const release = await files.lockSettings(target.path)
   try {
     return write()
   } finally {
@@ -91,41 +105,19 @@ export async function underTargetLock<T>(target: Pick<EditTarget, "path" | "engi
   }
 }
 
-/** fsyncs a directory so a rename or removal in it survives a crash; Windows cannot open a directory to sync it. */
-export function syncDirectory(directory: string): void {
-  if (process.platform === "win32") return
-  const descriptor = openSync(directory, "r")
-  try {
-    fsyncSync(descriptor)
-  } finally {
-    closeSync(descriptor)
-  }
-}
-
-export function writeNewFileDurably(path: string, content: string | Uint8Array, mode?: number): void {
-  const descriptor = openSync(path, "wx", mode ?? 0o666)
-  try {
-    writeFileSync(descriptor, content)
-    if (mode !== undefined) fchmodSync(descriptor, mode)
-    fsyncSync(descriptor)
-  } finally {
-    closeSync(descriptor)
-  }
-}
-
-export function replaceFileDurably(path: string, content: Uint8Array, mode: number): void {
+export function replaceFileDurably(files: EditFiles, path: string, content: Uint8Array, mode: number): void {
   const temp = `${path}.${randomBytes(8).toString("hex")}.tmp`
-  writeNewFileDurably(temp, content, mode)
+  files.createDurably(temp, content, mode)
   try {
-    renameSync(temp, path)
+    files.rename(temp, path)
   } catch (error) {
-    rmSync(temp, { force: true })
+    files.remove(temp, { force: true })
     throw error
   }
-  syncDirectory(dirname(path))
+  files.syncDirectory(dirname(path))
 }
 
-export function removeFileDurably(path: string): void {
-  unlinkSync(path)
-  syncDirectory(dirname(path))
+export function removeFileDurably(files: EditFiles, path: string): void {
+  files.remove(path)
+  files.syncDirectory(dirname(path))
 }

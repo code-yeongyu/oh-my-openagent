@@ -18,7 +18,7 @@ import {
   PEER,
   SESSION_ID,
 } from "../../device-service-core/test/local-api/conformance/world.ts"
-import { createCredentialStore } from "../../omo-opencode/src/cli/service-auth/keystore"
+import { createCredentialStore } from "../../account-core/src/keystore"
 import type { RemoteClient } from "../../omo-senpi/src/components/remote/index"
 import { runAccountVerb } from "../account-cli"
 import { deviceServiceBootstrapSetup } from "../remote-bootstrap"
@@ -514,7 +514,7 @@ describe("omo remote attach", () => {
 
   // Every omo remote verb needs its device online (#14305): an offline device named by its name is refused at resolution,
   // so no attach reaches the service.
-  // (The device_offline code itself is pinned at the resolver seam, remote/device-address.test.ts.)
+  // (The device_offline code itself is pinned at the resolver seam, thread/address/typed-address.test.ts.)
   test("#given an offline device named by its name #when attach addresses a session on it #then it fails and nothing is attached", async () => {
     const { prepared } = await attach([`Laptop/${SESSION_ID}`])
     expect(prepared).toBe(REMOTE_EXIT.failed)

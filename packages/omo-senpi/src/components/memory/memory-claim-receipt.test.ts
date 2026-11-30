@@ -58,8 +58,9 @@ async function dispatchMemoryCall(
   const ctx = {
     sessionManager: {
       getSessionId: () => "s",
-      getEntries: () => TRANSCRIPT,
-      ...(branch === undefined ? {} : { getBranch: () => branch }),
+      getEntryCount: () => TRANSCRIPT.length,
+      getEntries: async () => TRANSCRIPT,
+      ...(branch === undefined ? {} : { getBranch: async () => branch }),
     },
   }
   await pi.dispatch("session_start", {}, ctx)
@@ -220,7 +221,13 @@ describe("memory tool claim receipts", () => {
     }
 
     // when
-    await pi.dispatch("tool_call", call, { sessionManager: { getSessionId: () => "s", getEntries: () => TRANSCRIPT } })
+    await pi.dispatch("tool_call", call, {
+      sessionManager: {
+        getSessionId: () => "s",
+        getEntryCount: () => TRANSCRIPT.length,
+        getEntries: async () => TRANSCRIPT,
+      },
+    })
 
     // then
     expect(call.input["provenance"]).toBeUndefined()

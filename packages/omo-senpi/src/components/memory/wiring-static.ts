@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 
 import {
@@ -230,12 +230,13 @@ export function registerMemoryStatic(input: {
       },
     },
   )
-  registerMemoryFilesystemPolicy(
+  const policy = registerMemoryFilesystemPolicy(
     pi,
     () => (activeSession.current === undefined ? undefined : resolveContext(activeSession.current)),
     resolveMemoryRoot(options.env, options.cwd()),
   )
   registerMemoryGuard(pi, ctx, {
+    hostPrunesWalks: policy.status === "registered" && policy.entryPruning,
     getContext: (eventContext) => {
       const sessionId = sessionIdFrom(eventContext)
       return sessionId === undefined ? undefined : resolveContext(sessionId)
@@ -331,7 +332,7 @@ export function registerMemoryStatic(input: {
         if (identity !== undefined) factsWiringFor(identity).launchExtractor()
       },
     },
-    sessionsDir: () => join(options.env.SENPI_CODING_AGENT_DIR ?? join(homedir(), ".senpi", "agent"), "sessions"),
+    sessionsDir: () => join(options.env.SENPI_CODING_AGENT_DIR ?? join(userHomeDir(), ".senpi", "agent"), "sessions"),
   })
   const triggerWiring = createReflectionTriggerWiring({
     resolveSession: triggerSessionFor,

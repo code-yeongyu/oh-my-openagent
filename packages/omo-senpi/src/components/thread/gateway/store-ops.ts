@@ -29,6 +29,7 @@ import {
   OPEN_STATES,
 } from "./constants"
 import { pairLoopGuardMessage } from "../errors"
+import { engineTurnCapOf, type EngineTurnCap } from "./adapter"
 import { backlogRefusal } from "./backlog"
 import { findDiskSessions } from "../address-book"
 import { readLegacyMailbox } from "./legacy-mailbox"
@@ -153,6 +154,7 @@ function rowFrom(record: SqlRow): DeliveryRow {
     attempt: Number(record.attempt),
     admission_kind: record.admission_kind === null ? null : String(record.admission_kind),
     wait_kind: record.wait_kind === "approval" ? "approval" : null,
+    engine_turn_cap: storedEngineTurnCap(record),
     turn_epoch: nullableNumber(record.turn_epoch),
     root_id: String(record.root_id),
     hop: Number(record.hop),
@@ -164,6 +166,25 @@ function rowFrom(record: SqlRow): DeliveryRow {
     verbatim_display_text: nullableString(record.verbatim_display_text),
     collapse_key: nullableString(record.collapse_key),
   }
+}
+
+/**
+ * An admitted `held` row keeps the engine-turn cap it waits behind in `reason` (senpi#7138), a column only a refused row
+ * otherwise uses: no schema step, and an older binary, which reads `reason` on refused rows only, still reads the row as
+ * a held one.
+ */
+function storedEngineTurnCap(record: Record<string, unknown>): EngineTurnCap | null {
+  if ((record.state !== "admitted" && record.state !== "applied") || record.admission_kind !== "held") return null
+  if (typeof record.reason !== "string") return null
+  try {
+    return engineTurnCapOf((JSON.parse(record.reason) as { engine_turn_cap?: unknown }).engine_turn_cap) ?? null
+  } catch {
+    return null
+  }
+}
+
+function storedReasonOf(cap: EngineTurnCap | undefined): string | null {
+  return cap === undefined ? null : JSON.stringify({ engine_turn_cap: cap })
 }
 
 function nullableString(value: unknown): string | null {
@@ -830,6 +851,7 @@ export async function enqueue(
         hop: placement.hop,
         delivery_id: request.delivery_id,
         ...(request.authority === undefined ? {} : { authority: request.authority }),
+        ...(request.notice === undefined ? {} : { notice: request.notice }),
       },
       body: request.body,
       bytes,
@@ -1066,8 +1088,10 @@ export function claimFingerprint(row: DeliveryRow): string {
   return `${JSON.stringify(row.admitted_by)}#${row.attempt}`
 }
 
+// A requeued row drops the cap its last admission stored in `reason` (see storedEngineTurnCap); SQLite reads the old
+// admission_kind on the right-hand side, so the CASE sees the row as it was.
 const CLEARED_CLAIM =
-  "admitted_by = NULL, claimed_at = NULL, mode_effective = NULL, admission_kind = NULL, wait_kind = NULL, turn_epoch = NULL"
+  "admitted_by = NULL, claimed_at = NULL, mode_effective = NULL, admission_kind = NULL, wait_kind = NULL, turn_epoch = NULL, reason = CASE WHEN admission_kind = 'held' THEN NULL ELSE reason END"
 
 function transition(
   ctx: StoreContext,
@@ -1114,6 +1138,7 @@ function currentReceiptOutcome(ctx: StoreContext, row: DeliveryRow | undefined, 
       switch (row.reason) {
         case "expired":
         case "target_closed":
+        case "target_retired":
         case "turn_conflict":
         case "not_steerable":
           return { kind: "refused", reason: row.reason }
@@ -1146,7 +1171,7 @@ export function refusalNotices(ctx: StoreContext, now: number): readonly Refusal
   const rows = ctx.sql
     .all(
       DELIVERY_COLUMNS,
-      `SELECT ${DELIVERY_COLUMNS.join(", ")} FROM deliveries WHERE state = 'refused' AND reason IN ('expired', 'not_steerable', 'turn_conflict', 'target_closed') AND ledger_id IS NOT NULL AND updated_at > ? AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.operation = 'outcome_notice' AND r.delivery_id = deliveries.delivery_id) ORDER BY updated_at LIMIT 32`,
+      `SELECT ${DELIVERY_COLUMNS.join(", ")} FROM deliveries WHERE state = 'refused' AND reason IN ('expired', 'not_steerable', 'turn_conflict', 'target_closed', 'target_retired') AND ledger_id IS NOT NULL AND updated_at > ? AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.operation = 'outcome_notice' AND r.delivery_id = deliveries.delivery_id) ORDER BY updated_at LIMIT 32`,
       [now - GATEWAY_RECEIPT_RETENTION_MS],
     )
     .map(rowFrom)
@@ -1222,7 +1247,11 @@ export async function claimRefusalNotice(
 }
 
 /** Query-only. It writes no receipt, admission, marker, or wake, even after retention. */
-export async function receiptOutcome(ctx: StoreContext, request: ReceiptOutcomeRequest): Promise<ReceiptOutcome> {
+export async function receiptOutcome(
+  ctx: StoreContext,
+  request: ReceiptOutcomeRequest,
+  transcripts: Map<string, string> = new Map(),
+): Promise<ReceiptOutcome> {
   const key = request.principal.startsWith("device:")
     ? `${request.principal}/${request.delivery_id}`
     : request.delivery_id
@@ -1239,7 +1268,7 @@ export async function receiptOutcome(ctx: StoreContext, request: ReceiptOutcomeR
     // still authoritative application evidence; absence proves neither expiry nor admission.
     if (request.principal.startsWith("device:") && request.session_path !== undefined) {
       try {
-        if (sessionHasToken(request.session_path, key, new Map())) return { kind: "applied" }
+        if (sessionHasToken(request.session_path, key, transcripts)) return { kind: "applied" }
       } catch {
         return { kind: "outcome_unavailable" }
       }
@@ -1270,7 +1299,7 @@ export async function receiptOutcome(ctx: StoreContext, request: ReceiptOutcomeR
   let written = false
   if (paths.length === 1) {
     try {
-      written = sessionHasToken(paths[0]?.session_path ?? null, engineKey(before), new Map())
+      written = sessionHasToken(paths[0]?.session_path ?? null, engineKey(before), transcripts)
     } catch {
       return { kind: "outcome_unavailable" }
     }
@@ -1289,6 +1318,21 @@ export async function receiptOutcome(ctx: StoreContext, request: ReceiptOutcomeR
     }
     return remember(row, currentReceiptOutcome(ctx, row, request.now))
   })
+}
+
+/**
+ * `receiptOutcome` for several deliveries of one session, reading its transcript once (#15241 review L2): the holder's
+ * deadline settlement asks this for every expired intake row of a session, as the drain's reconcile pass shares one
+ * transcript read for its rows.
+ */
+export async function receiptOutcomes(
+  ctx: StoreContext,
+  requests: readonly ReceiptOutcomeRequest[],
+): Promise<readonly ReceiptOutcome[]> {
+  const transcripts = new Map<string, string>()
+  const outcomes: ReceiptOutcome[] = []
+  for (const request of requests) outcomes.push(await receiptOutcome(ctx, request, transcripts))
+  return outcomes
 }
 
 /**
@@ -1409,10 +1453,11 @@ export async function recordOutcome(ctx: StoreContext, request: RecordOutcomeReq
     else {
       write(
         ctx,
-        "UPDATE deliveries SET admission_kind = ?, wait_kind = ?, turn_epoch = ?, mode_effective = COALESCE(?, mode_effective), updated_at = ? WHERE delivery_id = ?",
+        "UPDATE deliveries SET admission_kind = ?, wait_kind = ?, reason = ?, turn_epoch = ?, mode_effective = COALESCE(?, mode_effective), updated_at = ? WHERE delivery_id = ?",
         [
           outcome.admission_kind,
           outcome.wait_kind ?? null,
+          storedReasonOf(outcome.admission_kind === "held" ? outcome.engine_turn_cap : undefined),
           outcome.turn_epoch,
           outcome.mode_effective ?? null,
           request.now,

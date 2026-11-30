@@ -1,4 +1,3 @@
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 
 import type { OmoConfigPathCandidate, OmoConfigReadFileSystem } from "@oh-my-opencode/omo-config-core"
@@ -9,23 +8,8 @@ import type { ConfigContext } from "."
 import { type AllowedPath, allowedPath, pathNotAllowed, segmentsOf } from "./allowlist"
 import { ENGINE_DEFAULTS, engineView, isRecord, readEngineLayers, valueAt } from "./engine"
 import { readModelSwaps, sessionFileFor } from "./model-swaps"
-import { type PolicyFinding, policyFindings, type RoutingChange } from "./policy-rules"
-
-export type ConfigEdit = {
-  /** An allowlisted key: a dotted routing key or its segments, or an `engine:` key; a `value` of undefined removes it. */
-  readonly path: string | readonly string[]
-  readonly value: unknown
-  /** The layer the edit lands in; `user` (the default) is the engine's global file for an `engine:` key. */
-  readonly scope?: "user" | "project"
-}
-
-export type CheckOptions = {
-  readonly edits?: readonly ConfigEdit[]
-  /** A session record path or id for the fallback rules; the calling session's when omitted. */
-  readonly session?: string
-}
-
-export type PolicyCheck = { readonly findings: readonly PolicyFinding[] }
+import { policyFindings, type RoutingChange } from "./policy-rules"
+import type { CheckOptions, ConfigFiles, PolicyCheck } from "./types"
 
 type Doc = Record<string, unknown>
 type ParsedEdit = { readonly allowed: AllowedPath; readonly value: unknown; readonly scope: "user" | "project" }
@@ -51,14 +35,17 @@ function withValue(document: Doc, path: readonly string[], value: unknown): Doc 
 
 const differs = (before: unknown, after: unknown): boolean => JSON.stringify(before) !== JSON.stringify(after)
 
-export function overlayFileSystem(overlay: ReadonlyMap<string, string>): OmoConfigReadFileSystem {
+export function overlayFileSystem(overlay: ReadonlyMap<string, string>, files: ConfigFiles): OmoConfigReadFileSystem {
   return {
-    existsSync: (path) => overlay.has(path) || existsSync(path),
-    readFileSync: (path, encoding) => overlay.get(path) ?? readFileSync(path, encoding),
-    lstatSync: (path) => (overlay.has(path) && !existsSync(path) ? { isSymbolicLink: () => false } : lstatSync(path)),
+    existsSync: (path) => overlay.has(path) || files.existsSync(path),
+    readFileSync: (path, encoding) => overlay.get(path) ?? files.readFileSync(path, encoding),
+    lstatSync: (path) =>
+      overlay.has(path) && !files.existsSync(path)
+        ? { isSymbolicLink: () => false }
+        : (files.lstatSync?.(path) ?? { isSymbolicLink: () => false }),
     realpathSync: (path) => {
       try {
-        return realpathSync(path)
+        return files.realpathSync?.(path) ?? path
       } catch {
         return path
       }
@@ -80,14 +67,14 @@ export function omoFilePath(
 }
 
 function applyOmoEdits(context: ConfigContext, edits: readonly ParsedEdit[]) {
-  const base = loadSenpiOmoConfig({ cwd: context.cwd, env: context.env })
+  const base = loadSenpiOmoConfig({ cwd: context.cwd, env: context.env, fileSystem: context.files })
   const docs = new Map<string, OmoDocs>()
   for (const { allowed, value, scope } of edits) {
     if (allowed.kind !== "routing") continue
     const path = omoFilePath(base.sources, context.cwd, scope)
     let entry = docs.get(path)
     if (entry === undefined) {
-      const before = existsSync(path) ? parseDocument(readFileSync(path, "utf-8")) : {}
+      const before = context.files.existsSync(path) ? parseDocument(context.files.readFileSync(path, "utf-8")) : {}
       entry = { before, after: before, edited: new Map() }
       docs.set(path, entry)
     }
@@ -98,7 +85,11 @@ function applyOmoEdits(context: ConfigContext, edits: readonly ParsedEdit[]) {
   const config =
     overlay.size === 0
       ? base.config
-      : loadSenpiOmoConfig({ cwd: context.cwd, env: context.env, fileSystem: overlayFileSystem(overlay) }).config
+      : loadSenpiOmoConfig({
+          cwd: context.cwd,
+          env: context.env,
+          fileSystem: overlayFileSystem(overlay, context.files),
+        }).config
   const routingChanges = [...docs.values()].flatMap(({ before, after, edited }) =>
     [...edited.values()].filter((change) => {
       const segments = change.path.split(".")
@@ -139,7 +130,7 @@ export function checkPolicy(context: ConfigContext, options: CheckOptions = {}):
       config,
       engine: engineView(engineAfter.global, engineAfter.project),
       installedEngineVersion: context.engineVersion(),
-      ...(sessionFile === undefined ? {} : { swaps: readModelSwaps(sessionFile) }),
+      ...(sessionFile === undefined ? {} : { swaps: readModelSwaps(sessionFile, context.files) }),
     }),
   })
 }

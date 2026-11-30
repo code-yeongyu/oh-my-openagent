@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { observedLaunch, RAW_HOST_LAUNCH_ENV, takeRawHostLaunch } from "../bin/lib/host-launch.js"
 import { capturedStdoutHandoffFor } from "../bin/lib/private-fd-table.js"
-import { formatDoctorLines, formatEndpointLines } from "../bin/lib/daemon-status.js"
+import { endpointFindings, formatEndpointLines } from "../bin/lib/daemon-status.js"
 import { buildSenpiArgs } from "../compile-args"
 
 test("npm daemon run, host ensure, host handoff and host session open give the engine the product launch spec", () => {
@@ -17,7 +17,7 @@ test("npm daemon run, host ensure, host handoff and host session open give the e
     const engine = join(root, "node_modules", "@code-yeongyu", "senpi")
     const spec = join(root, "plugin", "daemon-launch-spec.json")
     const capture = join(root, "calls")
-    mkdirSync(join(engine, "dist/core"), { recursive: true })
+    mkdirSync(join(engine, "dist/bundle"), { recursive: true })
     mkdirSync(join(root, "plugin"))
     mkdirSync(home)
     cpSync(join(import.meta.dir, "../bin"), join(root, "bin"), { recursive: true })
@@ -25,13 +25,17 @@ test("npm daemon run, host ensure, host handoff and host session open give the e
     writeFileSync(spec, "{}")
     writeFileSync(
       join(engine, "package.json"),
-      JSON.stringify({ name: "@code-yeongyu/senpi", type: "module", exports: "./dist/index.js" }),
+      JSON.stringify({
+        name: "@code-yeongyu/senpi",
+        type: "module",
+        exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
+      }),
     )
     writeFileSync(join(engine, ".omo-engine-prepared"), "1.0.0\n")
     writeFileSync(join(engine, "dist/index.js"), "")
-    writeFileSync(join(engine, "dist/core/brand.js"), "")
+    writeFileSync(join(engine, "dist/bundle/runtime-manifest.json"), "{}\n")
     writeFileSync(
-      join(engine, "dist/cli.js"),
+      join(engine, "dist/bundle/cli.js"),
       `
       import { appendFileSync } from "node:fs"
       const args = process.argv.slice(2)
@@ -135,6 +139,6 @@ test("status and doctor distinguish the live primary's reported extensions from 
   ] as const) {
     const endpoints = [{ reachable: true, socket: "/agent/rpc/rpc.sock", launchProfile: { core: { extensions } } }]
     expect(formatEndpointLines(endpoints)[0]).toContain(`product plugin: ${expected}`)
-    expect(formatDoctorLines(endpoints)[0]).toContain(`product plugin: ${expected}`)
+    expect(endpointFindings(endpoints)[0]?.message).toContain(`product plugin: ${expected}`)
   }
 })

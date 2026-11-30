@@ -1,3 +1,4 @@
+import { dispatchCall, preparesMutation } from "../call-budget/call-deadline"
 import { createConnection, type Socket } from "node:net"
 import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -15,7 +16,7 @@ import { isIdentityRefusal } from "./tools/session-error"
 import type { SenpiExtensionAPI } from "../../extension/types"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { readDiskSessionAsync, type AddressBookHost, type DiskSession } from "./address-book"
-import { INITIAL_SKILLS_CONTEXT_KEY } from "./initial-skills"
+import { openContext } from "./opened-by"
 import {
   claimedSessionPaths,
   controlSocketSecretPath,
@@ -25,7 +26,7 @@ import {
   type EndpointKind,
   type RegistryEndpoint,
 } from "./endpoint-registry"
-import type { EndpointLiveness, GatewayEndpointPort, GatewayEndpointRef } from "./gateway/adapter"
+import type { GatewayEndpointPort, GatewayEndpointRef } from "./gateway/adapter"
 import { releaseReply, wakeReply } from "./gateway-replies"
 import type { ThreadTranscriptEntry, ThreadHost, ThreadHostSession } from "./tools"
 import type { ThreadHostView, ThreadHostViewRequest, ThreadSessionPort } from "./tools/ports"
@@ -146,7 +147,11 @@ export async function requestFrame(
     socketPath,
     { connect, secret: options.secret, timeoutMs: options.timeoutMs ?? REQUEST_TIMEOUT_MS, readCommand: command.type },
     async (request) => {
-      if (options.rpcHost !== true) return await request(command)
+      const send = () =>
+        typeof command.type === "string" && (command.type.startsWith("get_") || command.type === "list_sessions")
+          ? request(command)
+          : dispatchCall(() => request(command))
+      if (options.rpcHost !== true) return await send()
       const protocolRequest = command.type === "get_protocol_info" ? command : undefined
       const info =
         options.secret === undefined
@@ -164,7 +169,7 @@ export async function requestFrame(
         capabilities,
         options.durableSessionId,
         async () => {
-          const result = await request(command)
+          const result = await send()
           if (command.type === "open_session" && result.success === true && options.openedName?.trim()) {
             const opened = dataRecord(result, "open_session")
             dataRecord(
@@ -279,6 +284,11 @@ export type LiveThreadSurfaceOptions = {
   readonly env?: Readonly<Record<string, string | undefined>>
   readonly exists?: (path: string) => boolean
   /**
+   * Whose endpoint transport this surface speaks: the process's own by default. On win32 a host is reached through a
+   * pipe named from its `<socket>.secret` record, never a socket file.
+   */
+  readonly platform?: NodeJS.Platform
+  /**
    * An engine `host status --all` report to enumerate from instead of the registry (the thread SDK's `engineStatusAll`).
    * The default never runs it: that command is a full diagnostic pass (a /proc walk per endpoint) that took 8.4-8.7 s
    * on a 49-endpoint host, paid by every thread tool call. The registry names the same sockets, and each
@@ -334,9 +344,14 @@ function isConnectRefusal(error: unknown): boolean {
   return code === "ENOENT" || code === "ECONNREFUSED"
 }
 
-/** `dialFor` found nothing to dial: the socket file (POSIX) or the pipe record (Windows) is gone. */
-function isHostUnavailable(error: unknown): boolean {
-  return error instanceof Error && error.message.startsWith("host_unavailable:")
+/**
+ * `dialFor` found nothing to dial: the host's socket file (POSIX) or its pipe record, `<socket>.secret` (Windows), is
+ * gone, and a host removes it when it exits. It answers `host_unavailable:<socket>` as any unavailable host does.
+ */
+class HostGone extends Error {
+  constructor(socket: string) {
+    super(`host_unavailable:${socket}`)
+  }
 }
 
 /**
@@ -350,11 +365,11 @@ function isHostUnavailable(error: unknown): boolean {
  */
 export function createLiveThreadSurface(
   _pi: SenpiExtensionAPI | undefined,
-  options: LiveThreadSurfaceOptions = {},
+  { connect = (path: string) => createConnection(path), ...options }: LiveThreadSurfaceOptions = {},
 ): LiveThreadSurface {
   const env = options.env ?? process.env
   const exists = options.exists ?? existsSync
-  const connect = options.connect ?? ((path: string) => createConnection(path))
+  const platform = options.platform ?? process.platform
   const now = options.now ?? Date.now
   const monotonic = options.monotonic ?? (() => performance.now())
   const statusAll = options.statusAll ?? (async () => undefined)
@@ -409,9 +424,13 @@ export function createLiveThreadSurface(
         throw new Error(`host_unavailable:${socket}`)
       }
     } else {
-      const transport = await resolveRpcSocketTransport(socket)
-      if (transport === undefined || (process.platform !== "win32" && !exists(socket)))
-        throw new Error(`host_unavailable:${socket}`)
+      const transport = await resolveRpcSocketTransport(socket, platform)
+      // On win32 the pipe is named from `<socket>.secret`: with no such record the host is gone. A record that is there
+      // but could not be read whole (another process holds it, or the host is still writing it) does not prove that:
+      // the host did not answer this time, and the call may be retried.
+      if (transport === undefined)
+        throw exists(`${socket}.secret`) ? new Error(`host_unavailable:${socket}`) : new HostGone(socket)
+      if (platform !== "win32" && !exists(socket)) throw new HostGone(socket)
       secret = transport.secret
       if (transport.address !== socket) dial = () => connect(transport.address)
     }
@@ -796,12 +815,12 @@ export function createLiveThreadSurface(
       // A terminal or a host removes its socket when it exits, so an endpoint whose socket is gone has ended: it holds
       // nothing (`dead`), never a host that did not answer. A host keeps its `host_unavailable:<socket>` error, which is
       // the answer when nothing answers at all. A Windows pipe is no file, so only a terminal is judged by it there.
-      if ((tui || process.platform !== "win32") && !exists(endpoint.socket))
+      if ((tui || platform !== "win32") && !exists(endpoint.socket))
         return degraded(endpoint, tui ? new Error("dead") : error, "dead")
-      // A host that is gone and is judged by its dial instead (a Windows pipe, or a socket file nobody serves) holds
-      // nothing either: it keeps the same `host_unavailable:<socket>` answer, never the dialed address, and is `dead`
-      // as the gateway's `liveness()` judges it, unless the host's own verdict says otherwise.
-      if (!tui && (isConnectRefusal(error) || isHostUnavailable(error)))
+      // A host that is gone and is judged by its dial instead (its Windows pipe record is gone, or nobody serves its
+      // pipe or socket file) holds nothing either: it keeps the same `host_unavailable:<socket>` answer, never the
+      // dialed address, and is `dead` unless the host's own verdict says otherwise.
+      if (!tui && (isConnectRefusal(error) || error instanceof HostGone))
         return degraded(endpoint, new Error(`host_unavailable:${endpoint.socket}`), endpoint.verdict.reason ?? "dead")
       if (isIdentityRefusal(error)) return degraded(endpoint, error, "identity_unproven")
       const timedOut = error instanceof Error && error.message === "thread RPC request timed out"
@@ -837,16 +856,19 @@ export function createLiveThreadSurface(
     getState: (sessionId, durableId) => send("get_state", { sessionId }, durableId),
     watchSession: (sessionId, handlers) => watchOn(socket ?? legacy, sessionId, handlers),
     prompt: (sessionId, message, options, durableId) => send("prompt", { sessionId, message, ...options }, durableId),
-    interrupt: (sessionId, request, durableId) => send("interrupt", { sessionId, ...request }, durableId),
-    setSessionName: async (sessionId, name, durableId) => {
+    interrupt: preparesMutation((sessionId, request, durableId) =>
+      send("interrupt", { sessionId, ...request }, durableId),
+    ),
+    setSessionName: preparesMutation(async (sessionId, name, durableId) => {
       await send("set_session_name", { sessionId, name }, durableId)
-    },
-    setSessionArchived: async (sessionId, archived, durableId) => {
+    }),
+    setSessionArchived: preparesMutation(async (sessionId, archived, durableId) => {
       await send("set_session_archived", { sessionId, archived }, durableId)
-    },
+    }),
     // `scope: "session"` switches only this session; without it the engine persists the device's default model.
-    setModel: (sessionId, provider, modelId, durableId) =>
+    setModel: preparesMutation((sessionId, provider, modelId, durableId) =>
       send("set_model", { sessionId, provider, modelId, scope: "session" }, durableId),
+    ),
     getAvailableModels: async (sessionId) => {
       const { models } = await send<{ models: Awaited<ReturnType<ThreadHost["getAvailableModels"]>> }>(
         "get_available_models",
@@ -854,9 +876,9 @@ export function createLiveThreadSurface(
       )
       return models.map(({ provider, id, name }) => ({ provider, id, ...(name === undefined ? {} : { name }) }))
     },
-    setThinkingLevel: async (sessionId, level, scope, durableId) => {
+    setThinkingLevel: preparesMutation(async (sessionId, level, scope, durableId) => {
       await send("set_thinking_level", { sessionId, level, ...(scope === "turn" ? { scope } : {}) }, durableId)
-    },
+    }),
     getAvailableThinkingLevels: async (sessionId) =>
       (await send<{ levels: string[] }>("get_available_thinking_levels", { sessionId })).levels,
     wake: async (sessionId, deliveryIds, durableId) =>
@@ -867,7 +889,7 @@ export function createLiveThreadSurface(
       ),
     // Every rung of the ladder is sent attached (`durableId`), the `get_state` probe included although the host exempts
     // that read from its gate: the probe's attach itself answers whether the engine still holds the session.
-    closeSession: (sessionId, durableId, options) =>
+    closeSession: preparesMutation((sessionId, durableId, options) =>
       closeLadder(
         sessionId,
         async ({ type, ...data }, record) => {
@@ -907,25 +929,8 @@ export function createLiveThreadSurface(
         },
         options,
       ),
+    ),
   })
-
-  const liveness = async (endpoint: GatewayEndpointRef): Promise<EndpointLiveness> => {
-    const known = (await endpoints()).find((candidate) => resolve(candidate.socket) === resolve(endpoint.socket))
-    if (known?.verdict.alive === true) return "routable"
-    if (known?.verdict.reason === "live_unresponsive" || known?.verdict.reason === "dead") return known.verdict.reason
-    try {
-      await callOn(
-        endpoint.socket,
-        "get_protocol_info",
-        {},
-        endpoint.kind === "tui" ? TUI_REQUEST_TIMEOUT_MS : ENDPOINT_LIST_TIMEOUT_MS,
-      )
-      return "routable"
-    } catch (error) {
-      if (isHostUnavailable(error)) return "dead"
-      return isConnectRefusal(error) ? "dead" : "live_unresponsive"
-    }
-  }
 
   /**
    * The routing id of an rpc_host session. A multi-session host refuses every session command that names
@@ -987,7 +992,6 @@ export function createLiveThreadSurface(
         ),
       )
     },
-    classifyLiveness: liveness,
   }
 
   return {
@@ -1038,14 +1042,14 @@ export function createLiveThreadSurface(
      * one was asked for, then read the session list back and merge the entry the host now reports.
      * A created thread lives on the legacy endpoint, so its reply names that socket.
      */
-    openSession: async (params) => {
+    openSession: preparesMutation(async (params) => {
       // `retain_on_disconnect` (host capability of the same name, wire default false) makes the
       // host DETACH instead of closing when a connection drops. This client is one-shot - the
       // connection that opens the session ends immediately - so without the flag the new session
       // goes straight to `closing` and every later call answers `session_closing`.
       // `initialSkills` rides on the open_session context (`initial-skills.ts`), never as a wire field; `cwd`,
       // `sessionPath`, `forkFrom` and `permissionPreset` (the mode the session starts in, #12884) are wire fields.
-      const { initialSkills, name, ...openParams } = params
+      const { initialSkills, refuseApprovals, openedBy, metadata, name, ...openParams } = params
       const result = dataRecord(
         await callFrame(
           legacy,
@@ -1053,9 +1057,7 @@ export function createLiveThreadSurface(
           {
             ...openParams,
             retain_on_disconnect: true,
-            ...(initialSkills === undefined
-              ? {}
-              : { context: { [INITIAL_SKILLS_CONTEXT_KEY]: JSON.stringify(initialSkills) } }),
+            ...openContext(initialSkills, openedBy, metadata, refuseApprovals),
           },
           undefined,
           undefined,
@@ -1067,7 +1069,7 @@ export function createLiveThreadSurface(
       const { sessions } = await call<{ sessions: readonly ThreadHostSession[] }>("list_sessions", OBSERVE)
       const listed = sessions.find((session) => session.sessionId === routingId)
       return { ...result.state, ...(listed ?? {}), sessionId: routingId, socket: legacy, endpoint_kind: "rpc_host" }
-    },
+    }),
     ...sessionMethods(undefined, call),
   }
 }
@@ -1082,7 +1084,8 @@ export { outcomeFailure } from "./remote/outcome"
 export { createRelayTransport } from "./remote/relay-transport"
 export { createRelayControl } from "./control/relay-control"
 export { reopenParkedRow } from "./remote/reopen-parked"
-export { resolveAddress } from "./address"
+export { closeLocated } from "./control/close-located"
+export { resolve, resolveAddress } from "./address"
 // thread_create's folder and worktree code (#13450): the local open and the worktree request another device sends.
-export { openLocally } from "./control/local-open"
+export { discardOpenedWorktree, openLocally } from "./control/local-open"
 export { answerWorktreeRequest } from "./worktree/worktree-rpc"

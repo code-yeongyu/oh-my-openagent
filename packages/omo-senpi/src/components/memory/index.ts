@@ -189,7 +189,7 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
       // block follows on the next one.
       pi.on(
         "before_agent_start",
-        (payload, eventCtx) => {
+        async (payload, eventCtx) => {
           if (isRecord(payload) && payload.preview === true) return undefined
           const surface = readSessionSurface(eventCtx)
           if (surface.id === "unknown-session") return undefined
@@ -198,7 +198,7 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
           if (state !== undefined && !state.enabled) return undefined
           syncRpc?.retireBinding()
           syncSessionId = surface.id
-          bindSession(surface, eventCtx, { existing: state, verifyRepository: true })
+          await bindSession(surface, eventCtx, { existing: state, verifyRepository: true })
           return undefined
         },
         { previewSafe: true },
@@ -223,13 +223,13 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
         }
       })
 
-      pi.on("session_start", (_payload, eventCtx) => {
+      pi.on("session_start", async (_payload, eventCtx) => {
         const surface = readSessionSurface(eventCtx)
         syncRpc?.retireBinding()
         syncSessionId = surface.id
         wiring.clearStatus(eventCtx)
         releaseSession(sessions.get(surface.id), syncRunner)
-        bindSession(surface, eventCtx, { existing: undefined, verifyRepository: false })
+        await bindSession(surface, eventCtx, { existing: undefined, verifyRepository: false })
       })
 
       pi.on("session_shutdown", async (payload, eventCtx) => {

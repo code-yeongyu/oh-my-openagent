@@ -1,47 +1,29 @@
-import { readFileSync, realpathSync, statSync } from "node:fs"
-import { homedir } from "node:os"
 import { isAbsolute, join, relative, resolve } from "node:path"
 
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { resolveAgentHome } from "@oh-my-opencode/senpi-task/agent-home"
 import { findDiskSessions } from "../../thread/address-book"
 import { type JsonRecord, parseSessionLines } from "../../thread/session-facts"
 import type { ConfigContext } from "."
 import { isModelId } from "./allowlist"
-
-/** A model swap; a model id that is missing or fails the SDK's model-id shape is `null`. */
-export type ModelSwap = {
-  readonly time: string | null
-  readonly reason: "fallback" | "fallback-revert"
-  readonly from: string | null
-  readonly to: string | null
-}
-
-export type ModelSwaps = {
-  /** The first `model_change` with no reason, else the first assistant turn's model. */
-  readonly launchModel: string | null
-  readonly currentModel: string | null
-  readonly swaps: readonly ModelSwap[]
-  readonly turnsPerModel: Readonly<Record<string, number>>
-  /** The last model change was a fallback that has not been reverted. */
-  readonly fallbackWindowOpen: boolean
-}
+import type { ConfigFiles, ModelSwap, ModelSwaps } from "./types"
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/
 
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined)
 const shown = (model: string | null | undefined): string | null => (isModelId(model) ? model : null)
 
-const isFile = (path: string): boolean => {
+const isFile = (files: ConfigFiles, path: string): boolean => {
   try {
-    return statSync(path).isFile()
+    return files.lstatSync?.(path).isFile() ?? false
   } catch {
     return false
   }
 }
 
-const realPath = (path: string): string | undefined => {
+const realPath = (files: ConfigFiles, path: string): string | undefined => {
   try {
-    return realpathSync(path)
+    return files.realpathSync?.(path)
   } catch {
     return undefined
   }
@@ -52,13 +34,13 @@ const realPath = (path: string): string | undefined => {
  * does, so the call cannot tell a caller whether some other file exists or parse it.
  */
 function resolveSessionFile(reference: string, context: ConfigContext): string | undefined {
-  const agentDir = resolveAgentHome({ env: context.env, homeDir: context.env["HOME"] ?? homedir() })
+  const agentDir = resolveAgentHome({ env: context.env, homeDir: userHomeDir(context.env) })
   const sessions = join(agentDir, "sessions")
   const looksLikePath = reference.endsWith(".jsonl") || isAbsolute(reference) || /[\\/]/.test(reference)
   if (!looksLikePath) return findDiskSessions(sessions, reference, { id_only: true })[0]?.session_path
-  const root = realPath(sessions)
-  const path = realPath(resolve(context.cwd, reference))
-  if (root === undefined || path === undefined || !isFile(path)) return undefined
+  const root = realPath(context.files, sessions)
+  const path = realPath(context.files, resolve(context.cwd, reference))
+  if (root === undefined || path === undefined || !isFile(context.files, path)) return undefined
   const inside = relative(root, path)
   return inside !== "" && !inside.startsWith("..") && !isAbsolute(inside) ? path : undefined
 }
@@ -84,8 +66,8 @@ function assistantModel(entry: JsonRecord): string | undefined {
   return record["role"] === "assistant" ? modelOf(record["provider"], record["model"]) : undefined
 }
 
-export function readModelSwaps(path: string): ModelSwaps {
-  const entries = parseSessionLines(readFileSync(path, "utf-8"))
+export function readModelSwaps(path: string, files: ConfigFiles): ModelSwaps {
+  const entries = parseSessionLines(files.readFileSync(path, "utf-8"))
   let launchModel: string | null = null
   let currentModel: string | null = null
   let lastChangeWasFallback = false

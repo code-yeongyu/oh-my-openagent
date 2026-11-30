@@ -18,6 +18,7 @@ import { dirname, join } from "node:path"
 
 import type { OmoResult } from ".."
 import { configSandbox, type ConfigSandbox, errorOf, LAUNCH, valueOf } from "./config-sandbox.test-support"
+import { NODE_CONFIG_FILES } from "./files"
 
 let sandbox: ConfigSandbox
 afterEach(() => sandbox.cleanup())
@@ -262,6 +263,24 @@ describe("config.edit", () => {
 
     expect(error.code).toBe("not_editable_here")
     expect(JSON.stringify(error)).not.toContain(sandbox.root)
+    expect(sandbox.snapshot()).toEqual(before)
+  })
+
+  // The port contract: the read port's stats are optional, so edit and revert take only a whole port; one without a stat
+  // is never used half, which would let the loader's no-link fallback stand in for a symlink check.
+  test("#given a file-system port without lstatSync #when an edit runs #then it answers internal_error and writes nothing", async () => {
+    sandbox = configSandbox()
+    sandbox.userConfig(USER_JSONC)
+    const before = sandbox.snapshot()
+    const { lstatSync: _withoutStat, ...fileSystem } = NODE_CONFIG_FILES
+
+    const error = errorOf(
+      await sandbox
+        .config({ ports: { fileSystem } })
+        .edit({ file: "omo_user", edits: [{ path: "categories.quick.model", value: GPT_55 }] }),
+    )
+
+    expect(error.code).toBe("internal_error")
     expect(sandbox.snapshot()).toEqual(before)
   })
 })

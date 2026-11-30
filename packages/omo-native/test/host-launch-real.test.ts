@@ -2,7 +2,7 @@ import { expect, setDefaultTimeout, test } from "bun:test"
 import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { RpcClient } from "../../../node_modules/@code-yeongyu/senpi/dist/modes/rpc/rpc-client.js"
+import { RpcClient } from "@code-yeongyu/senpi"
 import { resolveSenpi } from "../bin/lib/package-paths.js"
 import {
   createDaemonTestRunner,

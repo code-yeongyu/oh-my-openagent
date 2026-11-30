@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs"
 import { isAbsolute } from "node:path"
 
 import {
@@ -70,6 +71,8 @@ export type RunningThreadWake = {
   readonly admitIntake: (device: string) => Promise<IntakeAdmission>
   /** Settles once the consumer has declared itself, or decided it serves nothing. */
   readonly ready: Promise<void>
+  /** The carrier's host ensure: the engine's `host ensure` for the operator host `thread_create` opens on. */
+  readonly ensureHost: () => Promise<void>
   readonly stop: () => Promise<void>
 }
 
@@ -174,6 +177,21 @@ export function processIntakeAdmission(
 ): (device: string) => Promise<IntakeAdmission> {
   const latch = options.latch ?? processLatch()
   return async (device) => (await latch.running?.get(agentDir())?.admitIntake(device)) ?? "unknown"
+}
+
+/**
+ * The thread tools' host ensure (omo#15650): with nothing serving the operator host - its socket file (POSIX) or its pipe
+ * record (Windows) gone, as the live surface reads a host that is gone - the process's running wake asks the engine for
+ * one through the carrier's own ensure, so a terminal session's first `thread_create` finds a host. A host that is there
+ * costs no engine call; no running wake (a task child, CI, an engine below the minimum) ensures nothing.
+ */
+export function processHostEnsure(options: ThreadWakeOptions, agentDir: () => string): () => Promise<void> {
+  const latch = options.latch ?? processLatch()
+  return async () => {
+    const socket = resolveThreadSocket(options.env ?? process.env)
+    if (existsSync(process.platform === "win32" ? `${socket}.secret` : socket)) return
+    await latch.running?.get(agentDir())?.ensureHost()
+  }
 }
 
 export type ThreadWakeStart = {
@@ -293,7 +311,7 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
         throw error
       })
       // The rows a close settled during this wake leave drained marks no carry ending will report (#14273 follow-up).
-      if (outcome.kind === "nothing_queued") await reportDrained()
+      if (outcome.kind === "nothing_queued" || outcome.kind === "retired") await reportDrained()
       if (outcome.kind === "failed")
         input.warn(`thread wake: ${durableId} was not started after ${outcome.attempts} attempts`)
       options.onWake?.(durableId, outcome)
@@ -359,6 +377,7 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
         options.chainCountLimit ??
         (async (cwd) => (await loadSenpiBarrel()).SettingsManager.create(cwd, agentDir).getThreadChainCountLimit()),
       sameDevice: (cwd) => input.settings(cwd).sameDevice,
+      schedule: options.schedule ?? unrefSchedule,
       log: reportConsumerFailure,
     }).catch((error: unknown) => {
       // A rejected start (an injected deliveries that throws) is a death like the others: reported once and retried
@@ -390,6 +409,7 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
       return serving === undefined ? "unknown" : await serving.admitIntake(device)
     },
     ready,
+    ensureHost,
     stop: async () => {
       consumerStopped = true
       cancelConsumerRetry?.()

@@ -9,6 +9,11 @@ describe("remote/lazy.ts", () => {
     const built = await Bun.build({ entrypoints: [entry], target: "bun", metafile: true, packages: "external" })
     expect(built.success).toBe(true)
     const inputs = Object.keys(built.metafile?.inputs ?? {}).map((path) => path.replace(/^.*components\/remote\//, ""))
-    expect(inputs.sort()).toEqual(["lazy.ts", "port/lazy-remote.ts"])
+    // call-deadline is the shared call budget (node:async_hooks only, no client); the eager thread tools load it anyway (#13426).
+    expect(inputs.sort()).toEqual([
+      "lazy.ts",
+      "packages/omo-senpi/src/components/call-budget/call-deadline.ts",
+      "port/lazy-remote.ts",
+    ])
   })
 })

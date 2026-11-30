@@ -16,6 +16,7 @@ import {
   toPortableBuildPath,
 } from "./build-extension.mjs"
 import { COMPUTER_RUN_WASM_NAME } from "./build-extension-core.mjs"
+import { sdkRuntimeOutputPaths } from "./runtime-files.mjs"
 import { npmPackStage, runBoundedStage, systemTar } from "./bounded-stage.test-support.mjs"
 import { createBuildFixture, outputPathsIn, BUILD_HOOK_OUTER_BOUND_MS } from "./build-extension.test-support.mjs"
 import {
@@ -278,7 +279,8 @@ describe("checkExtensionCurrent", () => {
 
     // when
     const carriers = probes.map(() => [])
-    for (const [name, path] of Object.entries(outputPathsIn(outputs.root))) {
+    const { sdkRuntimeRoot, ...files } = outputPathsIn(outputs.root)
+    for (const [name, path] of Object.entries({ ...files, ...sdkRuntimeOutputPaths(sdkRuntimeRoot) })) {
       const bundle = await readFile(path, "utf8")
       probes.forEach((probe, index) => {
         if (bundle.includes(probe)) carriers[index].push(name)
@@ -574,8 +576,8 @@ describe("checkExtensionCurrent", () => {
     const { mainInputs, deviceAccountInputs } = await sharedOutputs()
     for (const suffix of [
       "packages/omo-senpi/src/components/memory/device-session/account-source.ts",
-      "packages/omo-opencode/src/cli/service-auth/keystore.ts",
-      "packages/omo-opencode/src/cli/service-auth/session.ts",
+      "packages/account-core/src/keystore.ts",
+      "packages/account-core/src/session.ts",
     ]) {
       expect(
         mainInputs.some((input) => toPortableBuildPath(input).endsWith(suffix)),
@@ -852,6 +854,9 @@ describe("checkExtensionCurrent", () => {
       "#omo-claim-receipt-runtime": "./extensions/omo-claim-receipt.js",
       "#omo-thread-client-runtime": "./extensions/omo-thread-client.js",
       "#omo-wake-runtime": "./extensions/omo-wake.js",
+      "#omo-sdk-enroll-runtime": "./runtime/omo-sdk/enroll.js",
+      "#omo-sdk-threads-runtime": "./runtime/omo-sdk/threads.js",
+      "#omo-sdk-config-runtime": "./runtime/omo-sdk/config.js",
       "#omo-telemetry-recovery-runtime": "./extensions/omo-telemetry-recovery.js",
       "#telemetry-immediate-send": "./extensions/omo-telemetry-recovery.js",
       "#omo-agent-toolkit-sdk": "./runtime/agent-toolkit-sdk/sdk.js",
