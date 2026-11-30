@@ -54,6 +54,7 @@ test("#15647 #given the service reports this device as syncing #when it has not 
     terminal: async () => ({ admitted: true }),
     recovery: unused,
     enabling: unused,
+    retiring: unused,
   }
   const root = assembleOmoSdk(
     { env: { OMO_SERVICE_API_URL: "https://accounts.example.test" }, cwd: "/work" },
