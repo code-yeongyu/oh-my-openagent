@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { readdirSync, statSync } from "node:fs"
+import { chmodSync, readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
-import type { SecureFile } from "@oh-my-opencode/device-service-core/owner-only"
+import { platformSecure, type SecureFile } from "@oh-my-opencode/device-service-core/owner-only"
 import { generateDeviceKeys } from "./device-keys"
 import { pendingInviteKeysFile } from "./device-invite-redeem"
 import { temporaryHome } from "./test-support"
@@ -45,6 +45,48 @@ describe("pending invite keys at rest (#15784)", () => {
     const file = pendingInviteKeysFile(API, home, recording(home, "file").secure)
 
     await expect(file.write(generateDeviceKeys())).rejects.toThrow("refused file")
+
+    expect(readdirSync(join(home, ".omo", "device-invite"))).toEqual([])
+  })
+
+  // A file as an older build left it: written with no protection step, so it holds only what it inherited (the
+  // LEAD's condition on #15834). On POSIX the inherited state is modelled as group/world-readable modes.
+  const olderBuildFile = async (home: string, keys: ReturnType<typeof generateDeviceKeys>): Promise<string> => {
+    await pendingInviteKeysFile(API, home, async () => undefined).write(keys)
+    const dir = join(home, ".omo", "device-invite")
+    const [name = ""] = readdirSync(dir)
+    if (process.platform !== "win32") {
+      chmodSync(dir, 0o755)
+      chmodSync(join(dir, name), 0o644)
+    }
+    return name
+  }
+
+  test("#given keys an older build left with a wider protection #when they are read #then the dir and file are re-secured in place and the keys still read", async () => {
+    const home = await temporaryHome()
+    const keys = generateDeviceKeys()
+    const { secure, seen } = recording(home)
+    const file = await olderBuildFile(home, keys)
+    const both: SecureFile = async (path, kind, origin) => {
+      await secure(path, kind, origin)
+      if (process.platform !== "win32") await platformSecure(path, kind, origin)
+    }
+
+    expect(await pendingInviteKeysFile(API, home, both).read()).toEqual(keys)
+
+    expect(seen.map(({ entry, kind }) => [entry, kind])).toEqual([
+      [".omo/device-invite", "dir"],
+      [`.omo/device-invite/${file}`, "file"],
+    ])
+    if (process.platform !== "win32")
+      expect(statSync(join(home, ".omo", "device-invite", file)).mode & 0o777).toBe(0o600)
+  })
+
+  test("#given keys an older build left that cannot be secured #when they are read #then the file is removed and the keys step must run again", async () => {
+    const home = await temporaryHome()
+    await olderBuildFile(home, generateDeviceKeys())
+
+    expect(await pendingInviteKeysFile(API, home, recording(home, "file").secure).read()).toBeNull()
 
     expect(readdirSync(join(home, ".omo", "device-invite"))).toEqual([])
   })
