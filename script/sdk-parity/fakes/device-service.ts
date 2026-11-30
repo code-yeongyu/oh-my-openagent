@@ -10,7 +10,6 @@ import {
   type FakeOwner,
   startFakeOwner,
 } from "../../../packages/device-service-core/test/local-api/conformance/fake-owner.ts"
-import { refuse } from "../../../packages/device-service-core/test/local-api/conformance/fake-owner-state.ts"
 import { defaultWorld } from "../../../packages/device-service-core/test/local-api/conformance/world.ts"
 import type { Recorder } from "./recorder"
 
@@ -19,8 +18,7 @@ import type { Recorder } from "./recorder"
 // injectable port but the clock, so the owner's answered requests are the trace, recorded as port `deviceService` with
 // the request's type as the operation. The scenario's given state picks the service: `running` (the default world),
 // `absent` (no owner: the state dir holds no socket), `silent` (the owner never completes its handshake; the call ends
-// at the clock's deadline) or `signed_out` (the owner refuses the listing with the local API's signed_out, through its
-// intercept: the device service holds no sign-in, a declared answer of devices.list since omo#14881).
+// at the clock's deadline) or `signed_out` (the owner's world holds no sign-in, so the listing is refused).
 
 export type DeviceServiceState = "running" | "absent" | "silent" | "signed_out"
 
@@ -41,18 +39,14 @@ export function deviceServicePort(recorder: Recorder, needed: boolean): DeviceSe
     clock,
     start: async () => {
       if (!needed || service === "absent" || owner !== undefined) return
+      const world = defaultWorld()
       owner = await startFakeOwner({
         stateDir,
-        world: defaultWorld(),
+        world:
+          service === "signed_out"
+            ? { ...world, status: { ...world.status, state: "signed_out", device: null } }
+            : world,
         now: clock.now,
-        ...(service === "signed_out"
-          ? {
-              intercept: (_state, _conn, request) =>
-                request.type === "devices.list"
-                  ? refuse("signed_out", "this device service holds no sign-in")
-                  : undefined,
-            }
-          : {}),
         ...(service === "silent"
           ? {
               mode: "silent-handshake" as const,

@@ -129,6 +129,12 @@ describe("P1b scenario drivers over the real omo SDK root", () => {
   test("#given a refusal scenario #then its record names the code and where it was read", () => {
     const of = (id: string) => evidence.find((record) => record.scenario === id)
     expect(of("devices.list/no-sdk-credential")).toMatchObject({ code: "signed_out", codeSource: "root" })
+    expect(of("devices.list/device-service-signed-out")).toMatchObject({
+      code: "signed_out",
+      codeSource: "root",
+      answered: { error: { details: { local_api_code: "signed_out" } } },
+      observed: expect.arrayContaining([{ port: "deviceService", op: "devices.list", args: {} }]),
+    })
     expect(of("threads.rename/device-offline")).toMatchObject({ code: "device_offline", codeSource: "root" })
     expect(of("threads.release/on-other-device")).toMatchObject({
       code: "unsupported",
