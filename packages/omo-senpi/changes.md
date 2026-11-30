@@ -1,3 +1,18 @@
+## 2026-11-29 - the omo SDK enrolls a machine given as a box dialect core target (#15572)
+
+`src/components/omo-sdk/enroll/`: steps `request`, `reach`, `preflight`, `install`, `account_state`, `sign_in` (the target's `omo account sign-in` verb, spawned in an owner-only work dir and read back by `exec`), `device_service` and `read_back` on the SDK clock. `ssh-target.ts` is the ssh adapter: OpenSSH with an argument array, BatchMode, a strictly checked host key, and a host or user starting with `-` refused. The root declares `devices.enroll`; its body is the `enroll` row of the runtime-file table, loaded through the generic runtime-file loader. Fixes #14365.
+
+## 2026-11-29 - The task-host pre-warm waits for the delegation intent by default (#15558)
+
+`packages/omo-config-core/src/schema/task.ts`: `host_shard_prewarm` is `off | intent | first-turn | session-start` and defaults to
+`intent`. `src/components/task/host-prewarm.ts` is unchanged in logic: the `intent` wiring that sessions inside a Desktop
+thread host already used (`message_update` with a `task` or `task_send` `toolcall_start`, `host-prewarm-intent.ts`) now gets
+its mode straight from settings for every root session, and an explicit `first-turn` still maps to it inside a Desktop
+thread host. The first-prompt default booted one task host (a supervisor and a second engine process) per prompted
+session whether or not it delegated: on the 5.1.86 binary ten such sessions held 21 processes and 2,239 MB of anonymous
+memory below their host, against 1 process and 7 MB without the pre-warm. `assets/omo.schema.json` is regenerated;
+`docs/reference/omo-daemon.md` states the default and the measurement. The plugin bundles are not regenerated here.
+
 ## 2026-11-27 - The DAG runtime takes a run only through the shared acquisition and reservation (#15125)
 
 `ensureScheduled` (`dag-scheduler-registry.ts`) acquires a run only while it is still `pending` and builds the scheduler from the acquired record; a `running` run it does not hold goes to recovery. One reservation per run is shared by every entry and held for its whole operation: recovery from claim until adoption, retry, send, amend, guidance and node cancel (`dag-runtime-controls.ts`, refusing a reserved run with `run_busy`), cancel (`dag-run-cancel.ts`: it reserves first, waiting if needed, and only then decides whether there is anything to cancel), the user Stop (from retirement through its pause write, `dag-runtime-pause-wiring.ts`), the Resume's guidance dispatch, and the committed shutdown (every run it retires or pauses, `dag-runtime-shutdown.ts`). `pauseForShutdown` also closes recovery and lease watches first (`dag-recovery-sweeps.ts`). Only a running or installed scheduler means the runtime holds a run (`holdsRun`), and control verbs build no scheduler for a run it does not hold.

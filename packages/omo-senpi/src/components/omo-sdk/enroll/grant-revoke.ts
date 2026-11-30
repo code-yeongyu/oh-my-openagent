@@ -1,4 +1,4 @@
-import { type GrantDeviceRevokeAnswer, revokeGrantDevice } from "@oh-my-opencode/omo-opencode/service-auth"
+import { type GrantDeviceRevokeAnswer, revokeGrantDevice } from "@oh-my-opencode/account-core"
 import type { AccountAccess } from "../access"
 import type { OmoResult } from "../result"
 import type { GrantSpent } from "./outcome"

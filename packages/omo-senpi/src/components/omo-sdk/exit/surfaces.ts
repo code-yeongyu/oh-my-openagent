@@ -1,5 +1,6 @@
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type { SurfaceExits } from "."
+import { DOCTOR } from "./diagnostics"
 
 /** `omo thread` (omo-native bin/lib/thread.js threadExitCode, THREAD_EXIT): 3 unavailable, 5 internal_error. */
 const THREAD: SurfaceExits = {
@@ -31,7 +32,6 @@ const THREAD: SurfaceExits = {
       "device_offline",
       "device_revoked_here",
       "device_service_off",
-      "device_service_unavailable",
       "email_unverified",
       "foreign_live_owner",
       "gateway_schema_too_new",
@@ -71,6 +71,7 @@ const THREAD: SurfaceExits = {
       "overloaded",
       "pair_loop_guard",
       "partial_commit",
+      "path_not_allowed",
       "queue_full",
       "rate_limited",
       "relay_requires_paid_plan",
@@ -79,8 +80,8 @@ const THREAD: SurfaceExits = {
       "service_refused",
       "service_unreachable",
       "session_ended",
+      "session_not_found",
       "signed_in_elsewhere",
-      "signed_out",
       "target_auth_failed",
       "target_device_service_install_failed",
       "target_host_unverified",
@@ -100,6 +101,8 @@ const THREAD: SurfaceExits = {
   },
   rules: [
     { code: "host_unavailable", exit: 3 },
+    { code: "device_service_unavailable", exit: 3 },
+    { code: "signed_out", exit: 3 },
     { code: "internal_error", exit: 5 },
   ],
 }
@@ -132,7 +135,6 @@ const REMOTE: SurfaceExits = {
       "device_limit",
       "device_revoked_here",
       "device_service_off",
-      "device_service_unavailable",
       "email_unverified",
       "foreign_live_owner",
       "gateway_schema_too_new",
@@ -171,14 +173,15 @@ const REMOTE: SurfaceExits = {
       "overloaded",
       "pair_loop_guard",
       "partial_commit",
+      "path_not_allowed",
       "queue_full",
       "rate_limited",
       "scope_denied",
       "sender_not_allowed",
       "service_refused",
       "service_unreachable",
+      "session_not_found",
       "signed_in_elsewhere",
-      "signed_out",
       "target_auth_failed",
       "target_device_service_install_failed",
       "target_host_unverified",
@@ -197,6 +200,8 @@ const REMOTE: SurfaceExits = {
   },
   rules: [
     { code: "host_unavailable", exit: 3 },
+    { code: "device_service_unavailable", exit: 3 },
+    { code: "signed_out", exit: 3 },
     { code: "relay_requires_paid_plan", exit: 3 },
     { code: "host_not_answering", exit: 3 },
     { code: "no_transport", exit: 3 },
@@ -216,10 +221,12 @@ const SYNC: SurfaceExits = {
 }
 
 export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
+  doctor: DOCTOR,
   "thread list": THREAD,
   "thread read": THREAD,
   "thread send": THREAD,
   "thread close": THREAD,
+  "thread resume": THREAD,
   "remote open": REMOTE,
   "remote send": REMOTE,
   "remote model": REMOTE,

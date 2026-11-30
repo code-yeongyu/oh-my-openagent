@@ -1,4 +1,4 @@
-import type { GrantSpendBody, MintAnswer, InviteMintBody } from "@oh-my-opencode/omo-opencode/service-auth"
+import type { GrantSpendBody, MintAnswer, InviteMintBody } from "@oh-my-opencode/account-core"
 import { deviceServiceHost } from "@oh-my-opencode/device-service-core"
 import { signInWithCode } from "./code-sign-in"
 import {

@@ -4,7 +4,7 @@ import type {
   InviteMintBody,
   MintAnswer,
   MintRefusalCode,
-} from "@oh-my-opencode/omo-opencode/service-auth"
+} from "@oh-my-opencode/account-core"
 import { type EnrollCode, type EnrollPorts, type EnrollTarget, enrollDevice } from "."
 import { createAccountAccess } from "../access"
 import { revokeUnderGrant } from "./grant-revoke"

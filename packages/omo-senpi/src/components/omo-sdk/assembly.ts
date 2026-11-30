@@ -6,7 +6,8 @@ import { agentMarkerSet } from "./terminal-check/agent-markers"
 import { boundaryRefusals } from "./root/authority"
 import { rootPrincipal } from "./root-principal"
 import { type CoreLoaders, LAUNCHER_NAMESPACES } from "./root/members"
-import { shippedNamespaces } from "./root/shipped"
+import { rootStateDir, shippedNamespaces } from "./root/shipped"
+import { createOmoNativeProductConfig } from "../telemetry/product-identity"
 import type { RuntimeFileLoaders } from "./root/runtime-file"
 import { threadsServing } from "./thread-assembly"
 
@@ -71,10 +72,11 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
   assertLauncherCores(cores)
   const principal = rootPrincipal(options)
   const access = createAccountAccess({ ...(options.api === undefined ? {} : { api: options.api }), env, cwd, ports })
+  const stateDir = rootStateDir(env, options.env !== undefined, options.home)
   const shipped = shippedNamespaces({
     access,
     env,
-    envGiven: options.env !== undefined,
+    stateDir,
     cwd,
     ...(options.home === undefined ? {} : { home: options.home }),
     ...(ports.signInProcess === undefined ? {} : { signInProcess: ports.signInProcess }),
@@ -84,8 +86,21 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
     ...(assembly.loadEnrollRuntime === undefined ? {} : { loadEnrollRuntime: assembly.loadEnrollRuntime }),
     ...(ports.onUnexpected === undefined ? {} : { onUnexpected: ports.onUnexpected }),
     agentSession: { marked: agentMarkerSet(markerEnv), id: markerEnv["PI_SESSION_ID"] },
+    ...(assembly.loadConfigRuntime === undefined ? {} : { loadConfigRuntime: assembly.loadConfigRuntime }),
+    configPorts: {
+      ...(ports.engineVersion === undefined ? {} : { engineVersion: ports.engineVersion }),
+      ...(ports.currentSession === undefined ? {} : { currentSession: ports.currentSession }),
+      ...(ports.fileSystem === undefined ? {} : { fileSystem: ports.fileSystem }),
+    },
   })
-  const threads = threadsServing(options, env, cwd, principal, true, assembly)
+  // With no remote port of the caller's, the threads reach the account's other devices through the service stateDir names,
+  // signed in through this root's own access (#15689); the surface itself is built in the thread runtime file.
+  const threads = threadsServing(options, env, cwd, principal, true, assembly, {
+    version: createOmoNativeProductConfig().packageVersion,
+    origin: access.origin,
+    signedIn: access.signedIn,
+    stateDir,
+  })
   const root = assembleRoot(
     [shipped, threads],
     cores,

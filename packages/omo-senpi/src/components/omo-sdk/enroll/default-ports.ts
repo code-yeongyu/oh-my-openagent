@@ -8,7 +8,7 @@ import {
   mintDeviceInvite,
   signWithDeviceKey,
   spendEnrollmentGrant,
-} from "@oh-my-opencode/omo-opencode/service-auth"
+} from "@oh-my-opencode/account-core"
 import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import type { AccountAccess } from "../access"
 import type { SessionPort } from "../access-types"

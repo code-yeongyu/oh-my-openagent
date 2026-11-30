@@ -1,6 +1,6 @@
-import type { PendingInviteKeys } from "../omo-opencode/src/cli/service-auth/device-invite-redeem"
-import type { CredentialStore } from "../omo-opencode/src/cli/service-auth/keystore"
-import type { DeviceServiceHandoff, Session } from "../omo-opencode/src/cli/service-auth/session"
+import type { PendingInviteKeys } from "../account-core/src/device-invite-redeem"
+import type { CredentialStore } from "../account-core/src/keystore"
+import type { DeviceServiceHandoff, Session } from "../account-core/src/session"
 import { type DeviceServiceOutcome, refusal, type SignInEvent } from "./account-sign-in-events"
 
 export interface SignInVerbDependencies {
