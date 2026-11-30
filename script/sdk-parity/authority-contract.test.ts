@@ -27,6 +27,7 @@ import {
   documentRowProblems,
   inventoryProblems,
   matrixProblems,
+  overlapProblems,
   refusalScenarioProblems,
   sectionFourRows,
   withoutAwaited,
@@ -49,7 +50,6 @@ import {
   pinnedEngineExportsContract,
   sessionShapeProblems,
 } from "./engine-snapshot-check"
-import { REPO_ROOT } from "./registry"
 import {
   type AUTHORITY_ROOT_OPTIONS,
   calls,
@@ -111,22 +111,19 @@ describe("principals of slice P1a-s (#14949)", () => {
 
   test("#given the root #then it has the five principals of section 3, each with its id, and no call takes one", () => {
     expect([...PRINCIPAL_KINDS]).toEqual(["person", "script", "connector", "session", "service"])
+    // A person or a script is its OS account: the POSIX uid, or on Windows the account SID (#15571, owner and LEAD ruling).
     expect(PRINCIPAL_ID).toEqual({
-      person: "uid",
-      script: "uid",
-      connector: "binding",
-      session: "session_id",
-      service: undefined,
+      person: ["uid", "sid"],
+      script: ["uid", "sid"],
+      connector: ["binding"],
+      session: ["session_id"],
+      service: [],
     })
     expect(principalInputProblems(calls)).toEqual([])
   })
 
-  // Run against the tree's document and against revision 22 (PR 15033) as a fixture, so the matrix holds before and after
-  // that document merges; awaiting entries are inert where their row is absent and validated exactly against the fixture.
-  test.each([
-    ["the tree's document", securityDesign, false],
-    ["revision 22", readFileSync(join(import.meta.dir, "fixtures/security-design-rev22.md"), "utf8"), true],
-  ] as const)(
+  // The tree's document is revision 22 (PR 15033), so awaiting entries are validated exactly against it.
+  test.each([["the tree's document", securityDesign, true]] as const)(
     "#given section 4 of %s #then every refused cell has its code and a scenario answering it before any side effect",
     (_name, document, exact) => {
       const ids = new Set(rows.filter((row) => row.kind === "capability").map((row) => row.id))
@@ -140,6 +137,10 @@ describe("principals of slice P1a-s (#14949)", () => {
       expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, files)).toEqual([])
     },
   )
+
+  test("#given two lines on one registry row #then they never disagree, allow against refuse, unless an input or root option tells them apart", () => {
+    expect(overlapProblems(PRINCIPAL_MATRIX)).toEqual([])
+  })
 
   test("#given section 10 #then B1 to B6 are data and each scenario asserts what its evidence flag selects", () => {
     expect(behaviourChangeProblems(BEHAVIOUR_CHANGES, files)).toEqual([])
@@ -185,11 +186,11 @@ describe("custody of slice P1a-s (#14949)", () => {
     expect<readonly string[]>([...AUTH_ACCOUNT_CHECK_CODES]).toEqual([...snapshot.check_codes])
   })
 
-  test("#given omo's engine pin #then it does not export the contract yet, or the snapshot is stale and must be replaced", () => {
-    const manifest = JSON.parse(readFileSync(join(REPO_ROOT, "node_modules/@code-yeongyu/senpi/package.json"), "utf8"))
+  test("#given omo's engine pin #then it does not export the contract yet, or the snapshot is stale and must be replaced", async () => {
+    const engineExports = await import("@code-yeongyu/senpi/engine")
     // The engine pin's pull request owns the swap: delete the snapshot and import the engine's contract.
     expect({
-      exportsContract: pinnedEngineExportsContract(manifest.exports ?? {}),
+      exportsContract: pinnedEngineExportsContract(engineExports),
       why: AWAITING_ENGINE_PIN.why,
     }).toEqual({
       exportsContract: false,

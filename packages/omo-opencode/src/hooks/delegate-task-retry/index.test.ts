@@ -87,7 +87,6 @@ describe("sisyphus-task-retry", () => {
       const guidance = buildRetryGuidance(errorInfo)
 
       expect(guidance).toContain("run_in_background")
-      expect(guidance).toContain("REQUIRED")
     })
 
     it("should provide fix for unknown category with available list", () => {

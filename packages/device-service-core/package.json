@@ -12,6 +12,9 @@
     "./local-only": "./src/local-only.ts",
     "./state-dir": "./src/state-dir.ts"
   },
+  "dependencies": {
+    "@oh-my-opencode/utils": "workspace:*"
+  },
   "scripts": {
     "typecheck": "bun check --no-script --all -p tsconfig.json",
     "test": "bun test test"

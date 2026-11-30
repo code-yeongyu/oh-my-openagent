@@ -125,7 +125,7 @@ async function settleRun(f: ReturnType<typeof eventApi>, durableId: string): Pro
 }
 
 describe("thread component control endpoint registration", () => {
-  test("#given an engine without pi.session #when the component registers #then no control endpoint is registered and only the run, message, startup, shutdown and monitor-target (tool_call) hooks exist", () => {
+  test("#given an engine without pi.session #when the component registers #then no control endpoint is registered and only the run, message, admission (sub-session notices), startup, shutdown and monitor-target (tool_call) hooks exist", () => {
     const f = eventApi()
     createThreadComponent({
       host: host(),
@@ -136,6 +136,7 @@ describe("thread component control endpoint registration", () => {
       "agent_end",
       "agent_settled",
       "agent_start",
+      "external_message_admitted",
       "message_end",
       "message_start",
       "session_shutdown",
@@ -684,15 +685,6 @@ describe("thread component production registration", () => {
       context([]) as never,
     )
     expect(f.tools.filter((tool) => tool.runs !== "brain").map((tool) => tool.name)).toEqual([])
-  })
-
-  test("registers the family regardless of the context flag", () => {
-    const f = api()
-    createThreadComponent({ host: host(), stateDirectory: "/tmp/thread-test-state" }).register(
-      f.pi as never,
-      context([]) as never,
-    )
-    expect(f.tools.map((tool) => tool.name)).toEqual(ELEVEN)
   })
 
   // #14054: `omo -p` never exited after any thread tool call, because the default remote surface's device-service

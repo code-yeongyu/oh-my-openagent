@@ -14,7 +14,19 @@ export type OmoErrorCode =
   | "device_limit"
   | "machine_exists"
   | "accounts_unreachable"
+  | "account_mismatch"
+  | "conflict"
+  | "count_changed"
   | "internal_error"
+  | "device_revoked_here"
+  | "device_service_off"
+  | "install_failed"
+  | "not_online_before_deadline"
+  | "signed_in_elsewhere"
+  | "target_auth_failed"
+  | "target_host_unverified"
+  | "target_unreachable"
+  | "unsupported_platform"
 
 export type OmoError = {
   readonly code: OmoErrorCode

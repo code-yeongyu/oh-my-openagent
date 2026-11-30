@@ -2,6 +2,8 @@ import { existsSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 
 import { PORT_EFFECTS } from "../../packages/omo-senpi/src/components/omo-sdk/contract/ports"
+import { liveInput } from "./bytes-fixtures"
+import { loadScenarioTable } from "./scenario-table"
 import type { ConformanceContext, EffectEvidence } from "./conformance"
 import type { ObservedCall, TableScenario } from "./expectation"
 import { normalizer } from "./normalize"
@@ -24,6 +26,8 @@ export type ScenarioSetup = {
   readonly after?: (ms: number, fire: () => void) => void
   /** The fixture's own directory, fresh per setup: replaced by a fixed name when two runs' answers are compared. */
   readonly sandbox?: string
+  /** The fakes a table marker in the input stands for (`"$target"`), so the call reaches the scenario's own fakes. */
+  readonly live?: { readonly target?: unknown }
 }
 
 export type ScenarioRun = { readonly scenario: TableScenario; readonly setup: () => ScenarioSetup }
@@ -53,8 +57,14 @@ export async function loadScenarioRuns(dir: string = RUNS_DIR): Promise<Scenario
 
 // P0 has no run and no port list of its own: slice P1a's PORT_EFFECTS replaces this, and until then any observed call is
 // on an unclassified port and fails (conformance.ts), so an empty table can never pass a run silently.
-/** Slice P1a's classification of every port operation (an effect or a read), which the gate and the base probe judge by. */
-export const PORT_CONTEXT: ConformanceContext = { effects: PORT_EFFECTS }
+/**
+ * Slice P1a's classification of every port operation (an effect or a read), which the gate and the base probe judge by,
+ * and the table's inert inputs (a signal, for one), which no pair of scenarios can vary.
+ */
+export const PORT_CONTEXT: ConformanceContext = {
+  effects: PORT_EFFECTS,
+  inert: new Set(loadScenarioTable().flatMap((file) => Object.keys(file.inert))),
+}
 
 function forwarding(target: unknown, path: readonly string[], invoked: string[]): unknown {
   return new Proxy(() => undefined, {
@@ -118,6 +128,7 @@ async function invoke(
   member: unknown,
   call: Call,
   signal: AbortSignal,
+  live: ScenarioSetup["live"],
 ): Promise<{
   readonly code?: string
   readonly codeSource?: "root" | "value"
@@ -126,7 +137,10 @@ async function invoke(
 }> {
   try {
     const settled = await settle(
-      Reflect.apply(member as (input: unknown, options: unknown) => unknown, undefined, [call.input, { signal }]),
+      Reflect.apply(member as (input: unknown, options: unknown) => unknown, undefined, [
+        liveInput(call.input, live),
+        { signal },
+      ]),
     )
     if ("broken" in settled) return { threw: settled.broken }
     const { code, source } = refusalOf(settled.answer)
@@ -177,16 +191,29 @@ const fixtureSetup = (scenario: TableScenario): { readonly setup?: Readonly<Reco
   return Object.keys(setup).length === 0 ? {} : { setup }
 }
 
+// The fixture's own directory under a fixed name, in every string of the answer and in either separator form, before the
+// answer is serialised: a match against the serialised text misses a Windows path, whose backslashes JSON escapes (#15584).
+const redacted = (value: unknown, forms: readonly string[]): unknown => {
+  if (typeof value === "string") return forms.reduce((text, form) => text.split(form).join("<sandbox>"), value)
+  if (Array.isArray(value)) return value.map((item) => redacted(item, forms))
+  if (typeof value === "object" && value !== null)
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redacted(item, forms)]))
+  return value
+}
+
 // Each record's answer as the goldens normalise it: the fixture's own directory under a fixed name.
-const answerText = (answered: unknown, sandbox: string | undefined): string =>
-  normalizer(sandbox === undefined ? [] : [[sandbox, "<sandbox>"]])(JSON.stringify(answered ?? null))
+const answerText = (answered: unknown, sandbox: string | undefined): string => {
+  const forms =
+    sandbox === undefined ? [] : [...new Set([sandbox, sandbox.replaceAll("\\", "/"), sandbox.replaceAll("/", "\\")])]
+  return normalizer([])(JSON.stringify(redacted(answered ?? null, forms)))
+}
 
 async function runOnce(
   rows: readonly Row[],
   { scenario, setup }: ScenarioRun,
 ): Promise<{ readonly records: EffectEvidence[]; readonly answers: readonly string[] }> {
   const row = rows.find((candidate) => candidate.id === scenario.row)
-  const { root, calls, after, sandbox } = setup()
+  const { root, calls, after, sandbox, live } = setup()
   const invoked: string[] = []
   const memberOf = (): unknown => {
     let member: unknown = forwarding(root, [], invoked)
@@ -200,7 +227,7 @@ async function runOnce(
   for (const [index, step] of sequence.entries()) {
     const seen = calls().length
     const before = invoked.length
-    const result = await invoke(memberOf(), step, controller.signal)
+    const result = await invoke(memberOf(), step, controller.signal, live)
     records.push({
       scenario: index === 0 ? scenario.id : `${scenario.id}#step${index + 1}`,
       row: scenario.row,

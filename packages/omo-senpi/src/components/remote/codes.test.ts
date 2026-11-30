@@ -12,8 +12,10 @@ describe("the remote code list", () => {
     // #12766 and #13927: the thread taxonomy gained chain_count_limit and gateway_schema_too_new, and #13469 turn_active, so the remote list carries all three; #14130 added delivered_unconfirmed.
     // The pair loop guard got its own truthful code (pair_loop_guard) in place of overloaded.
     // thread_create's first prompt that did not start is its own code (prompt_not_started).
-    // #14939: not_applied, a control the holder acknowledged and did not apply.
-    expect(THREAD_ERROR_CODES).toHaveLength(42)
+    // #15221 row 25 added not_creator (a close limited to the caller's own threads) and metadata_too_large (over 4 KB);
+    // #15211 added target_retired: a retired thread takes no delivery. #14939 added not_applied, a control the holder
+    // acknowledged and did not apply.
+    expect(THREAD_ERROR_CODES).toHaveLength(45)
     expect(exitCodeOf(remoteFailure("gateway_schema_too_new", "refused", "update omo"))).toBe(1)
     expect(REMOTE_CODES.slice(THREAD_ERROR_CODES.length)).toEqual([
       "timeout",

@@ -6,6 +6,7 @@ import {
   normalizeRendererText,
   stripTerminalControls,
 } from "@oh-my-opencode/senpi-task/renderer-text"
+import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 
 import type { ThreadToolName, ThreadToolResult } from "../contracts"
 import type { AnyTool } from "./internals"
@@ -32,6 +33,9 @@ const LINK = /^\[((?:\\.|[^\]\\])*)\]\(omo-thread:\/\/v1\/[^)]*\)$/
 const UNNAMED_LINK_LABEL = "thread"
 
 /** Installs the thread family's call and result renderers on one tool definition. */
+/** A line shown to a person: terminal sequences removed, then the shared display escaping (the result itself is untouched). */
+const shownLine = (line: string): string => escapeForDisplay(stripTerminalControls(line))
+
 export function withThreadRenderers(tool: AnyTool): AnyTool {
   const name = tool.name as ThreadToolName
   return { ...tool, renderCall: renderThreadCall(name), renderResult: renderThreadResult(name) }
@@ -39,7 +43,7 @@ export function withThreadRenderers(tool: AnyTool): AnyTool {
 
 export function renderThreadCall(name: ThreadToolName) {
   return (args: unknown, theme: Theme, _context?: unknown): RenderComponent => {
-    const tail = stripTerminalControls(callTail(name, argsOf(args)))
+    const tail = shownLine(callTail(name, argsOf(args)))
     const head = theme.fg("toolTitle", theme.bold(name))
     return new Text(tail.length === 0 ? head : `${head} ${theme.fg("accent", tail)}`, 0, 0)
   }
@@ -57,14 +61,14 @@ export function renderThreadResult(name: ThreadToolName) {
     // Every printed field can come from a peer, a device or the model's own arguments: a row is cleaned whole, so no
     // field that skipped `text()` can carry a terminal escape to the screen.
     const lines = [
-      theme.fg(view.tone, stripTerminalControls(view.headline)),
-      ...view.details.map((line) => theme.fg("muted", `  ${stripTerminalControls(line)}`)),
+      theme.fg(view.tone, shownLine(view.headline)),
+      ...view.details.map((line) => theme.fg("muted", `  ${shownLine(line)}`)),
     ]
     if (options.expanded && result !== undefined)
       lines.push(
         ...JSON.stringify(result, null, 2)
           .split("\n")
-          .map((line) => theme.fg("dim", line)),
+          .map((line) => theme.fg("dim", escapeForDisplay(line))),
       )
     return new Text(lines.join("\n"), 0, 0)
   }
@@ -203,7 +207,12 @@ function resultView(name: ThreadToolName, result: ThreadToolResult, args: Args):
 
 function queuedLine(delivery: {
   readonly queue_position?: number
-  readonly waiting_on?: { readonly kind?: string; readonly device?: string }
+  readonly waiting_on?: {
+    readonly kind?: string
+    readonly device?: string
+    readonly reason?: string
+    readonly count?: number
+  }
 }): string {
   const position = delivery.queue_position
   const waiting = delivery.waiting_on
@@ -215,6 +224,10 @@ function queuedLine(delivery: {
       return `queued #${position}: thread is paused or stopped${where}; delivers when it resumes`
     case "wake":
       return `queued #${position}: no engine is running the thread${where}; it starts to take the message`
+    case "engine_turn_cap":
+      return `queued #${position}: automatic turns paused (${excerptRendererText(String(waiting.reason), LABEL_WIDTH)} at ${Number(waiting.count)})${where}; runs when a person sends a message or resumes the thread`
+    case "host_identity_unproven":
+      return `queued #${position}: stored for the thread's host, which takes it itself; this caller could not prove that host (host_identity_unproven)`
     default:
       return `queued #${position}: waits for the running turn`
   }
@@ -250,18 +263,19 @@ function sendView(r: Readonly<Record<string, unknown>>, args: Args): ResultView 
     delivery.kind === "started"
       ? `${mode}delivered (turn ${short(delivery.turn_id)})`
       : delivery.kind === "steered"
-        ? `steered into the running turn (turn ${short(delivery.turn_id)})`
+        ? `steer queued for turn ${short(delivery.turn_id)}: delivers at its next tool boundary`
         : delivery.kind === "queued"
           ? queuedLine(delivery)
           : delivery.kind === "queued_offline"
             ? `queued #${delivery.queue_position}: thread is offline, delivers when it starts`
-            : "sent"
+            : `delivery state unknown${delivery.kind === undefined ? "" : ` (${text(delivery.kind)})`}`
   return {
-    tone: delivery.kind === "started" || delivery.kind === "steered" ? "success" : "warning",
+    // Only a started turn has taken the message; a steer waits in the target's queue until its next tool boundary.
+    tone: delivery.kind === "started" ? "success" : "warning",
     headline: `-> ${target}  ${outcome}`,
     details: [
       ...(r.resolved_by === "fuzzy" ? ["matched by fuzzy name"] : []),
-      ...(r.deduplicated === true ? ["already sent under this key; not delivered twice"] : []),
+      ...(r.deduplicated === true ? ["already accepted under this key; not delivered twice"] : []),
       ...device(r),
     ],
   }

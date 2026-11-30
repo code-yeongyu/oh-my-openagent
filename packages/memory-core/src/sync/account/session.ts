@@ -13,6 +13,7 @@ import { openAccountChain } from "./account-chain.ts"
 import { createFreezeSettler } from "./freeze-settler.ts"
 import { isDeviceSyncOff } from "./device-switch.ts"
 import { createAccountHttp, type AccountHttp } from "./http.ts"
+import { loadWriteHold } from "../recovery/write-hold.ts"
 import { createRevocationView, type RevocationView } from "./revocation-view.ts"
 import { createChainSealer } from "./sealer.ts"
 import { createChainVerifier } from "./verifier.ts"
@@ -105,7 +106,9 @@ export async function openAccountSession(options: AccountSessionOptions): Promis
     ok: true,
     session: {
       ...(freeze === undefined ? {} : { freeze }),
+      writeHeld: async () => (await loadWriteHold(options.pinDir, options.account)).held,
       space: Buffer.from(options.spaceId).toString("hex"),
+      account: options.account,
       transport:
         options.transport ??
         createHttpTransport({

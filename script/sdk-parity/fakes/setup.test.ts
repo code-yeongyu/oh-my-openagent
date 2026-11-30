@@ -18,7 +18,7 @@ import type { ThreadHost } from "../../../packages/omo-senpi/src/components/thre
 import { createRecorder } from "./recorder"
 import { FAKE_HOME_PREFIX, scenarioSetup } from "./setup"
 
-// P1b's eight rows judged as isBuilt will judge them once the rows list their scenarios: each row's `scenarios` filled
+// P1b's nine rows and devices.enroll judged as isBuilt will judge them once the rows list their scenarios: each row's `scenarios` filled
 // from the table, the real effect classification (PORT_EFFECTS) and the table's inert fields. Every scenario the real
 // root answers differently from the table is an entry of the closed record scenario-differences.json, checked both
 // ways: a difference with no entry fails, and an entry whose scenario now passes fails as stale.
@@ -40,13 +40,17 @@ const UNRESOLVED = new Set(
 const ROWS = [
   "devices.list",
   "devices.rename",
+  "devices.resolve",
+  "devices.enroll",
   "threads.extensions.call",
   "threads.extensions.register",
   "threads.locate",
   "threads.release",
   "threads.rename",
+  "threads.resolve",
   "threads.setModel",
   "config.status",
+  "account.devices",
 ]
 const table = loadScenarioTable()
 const scenarios = table.flatMap((file) => file.scenarios).filter((scenario) => ROWS.includes(scenario.row))
@@ -93,9 +97,9 @@ async function judged(changed: TableScenario): Promise<string[]> {
 }
 
 describe("P1b scenario drivers over the real omo SDK root", () => {
-  test("#given the three runs modules #then every table scenario of the driven rows has exactly one run", () => {
+  test("#given the three runs modules #then every table scenario of the eleven rows has exactly one run", () => {
     expect(RUNS.map((run) => run.scenario.id).toSorted()).toEqual(scenarios.map((s) => s.id).toSorted())
-    expect(RUNS).toHaveLength(93)
+    expect(RUNS).toHaveLength(155)
   })
 
   test("#given the differences record #then it is sorted, complete per entry, and names only rows still unresolved", () => {
@@ -126,7 +130,7 @@ describe("P1b scenario drivers over the real omo SDK root", () => {
 
   test("#given a refusal scenario #then its record names the code and where it was read", () => {
     const of = (id: string) => evidence.find((record) => record.scenario === id)
-    expect(of("devices.list/signed-out")).toMatchObject({ code: "signed_out", codeSource: "root" })
+    expect(of("devices.list/no-sdk-credential")).toMatchObject({ code: "signed_out", codeSource: "root" })
     expect(of("threads.rename/device-offline")).toMatchObject({ code: "device_offline", codeSource: "root" })
     expect(of("threads.release/on-other-device")).toMatchObject({
       code: "unsupported",

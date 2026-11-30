@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto"
+import { createRelayControl } from "../thread/control/relay-control"
+import { createRelaySessionHost } from "../thread/control/relay-session-host"
 import { userInfo } from "node:os"
 import type { DeviceService } from "@oh-my-opencode/device-service-core/device-service"
 import type { ThreadThinkingLevel, ThreadToolResult } from "../thread/contracts"
@@ -6,14 +8,12 @@ import { DEFAULT_THREAD_DELIVERY } from "../thread/contracts/fields"
 import { isPermissionPreset, presetWithin } from "../thread/contracts/permission-presets"
 import { answered, closeOptions, closeThread, setModelOn, setThinkingLevelOn } from "../thread/control/operations"
 import { ControlRefusal, type SessionControl } from "../thread/control/port"
-import { createRelayControl } from "../thread/control/relay-control"
-import { createRelaySessionHost } from "../thread/control/relay-session-host"
 import type { SessionOpenRequest } from "../thread/control/session-host"
 import type { ThreadToolFailure } from "../thread/errors"
 import { hashArgs } from "../thread/gateway/hash-args"
 import { resolveProvenance } from "../thread/gateway/provenance-resolver"
 import type { ToolReceiptBegin } from "../thread/gateway/store-tool-receipts"
-import type { GatewaySender } from "../thread/gateway/types"
+import { senderClass, type GatewaySender } from "../thread/gateway/types"
 import { namedDeviceRow } from "../thread/remote/address-book"
 import { outcomeFailure } from "../thread/remote/outcome"
 import type { JsonObject, RemoteThreadSurface } from "../thread/remote/ports"
@@ -27,9 +27,11 @@ import { createDeviceServiceSessions } from "./port/device-service"
 import { idShaped } from "@oh-my-opencode/thread-address-core"
 import { budget, listingIncomplete, resolveRemoteDevice, type Stage } from "./resolve"
 import { canonicalizeThreadHandle, handleOf } from "./seams"
-import { clientMessageIdOf } from "./client-message-id"
+import { clientMessageIdOf, keyedMessageId, type KeyedThread } from "../thread/remote/client-message-id"
+import { held } from "../thread/remote/held-answers"
 import type { LocalSessions } from "./local-sessions"
 import { sessionDetail } from "./session-detail"
+import { attachPreSend, followsSend, type PreSend, preSendView, SEND_TAIL } from "./send-transcript"
 import type {
   DeviceRow,
   SessionRow,
@@ -42,8 +44,28 @@ import type {
   RemoteFailure,
   SendReceipt,
   SendRequest,
+  ReadPage,
   ThreadHandle,
 } from "./types"
+
+/** One page of a session's history on another device, through a short-lived attach. */
+async function readOn(
+  svc: DeviceService,
+  target: Target,
+  page?: { readonly before?: string; readonly tail?: number },
+): R<ReadPage> {
+  const attached = await svc.attach(target.device, target.session)
+  try {
+    return await attached
+      .read({
+        ...(page?.before === undefined ? {} : { before: page.before }),
+        ...(page?.tail === undefined ? {} : { tail: page.tail }),
+      })
+      .then(ok, readFailureFromError)
+  } finally {
+    await attached.detach()
+  }
+}
 
 type SessionMembers = Pick<
   RemoteClient["sessions"],
@@ -141,6 +163,12 @@ const unknownSession = (device: string, session?: string): RemoteFailure =>
 const NO_SESSION: ReadonlySet<unknown> = new Set(["unknown_session", "session_not_found"])
 
 /** A resolved session: the device's row, the session part a member sends to it, and its listing row when listed. */
+const keyedThreadOf = (target: SessionTarget): KeyedThread => ({
+  device: target.device,
+  session: target.session,
+  durable: target.row?.durable_id,
+})
+
 export type SessionTarget = {
   readonly device: string
   readonly session: string
@@ -149,12 +177,12 @@ export type SessionTarget = {
 }
 
 /**
- * A person's one identity on a send, as `omo remote send` builds it: the client's fixed uid (this process's own when
- * it is not numeric) and this user's name; the receipt principal is that uid.
+ * A person's one identity on a send, as `omo remote send` builds it: the client's fixed account (a numeric uid, or a
+ * Windows account SID) and this user's name; the receipt principal is that account.
  */
 export function personIdentity(uid: string): { readonly sender: GatewaySender; readonly caller: string } {
-  const numeric = /^\d+$/.test(uid) ? Number(uid) : (process.getuid?.() ?? 0)
-  return { sender: { kind: "person", uid: numeric, user: userInfo().username }, caller: `person:${uid}` }
+  const account = /^\d+$/.test(uid) ? Number(uid) : uid
+  return { sender: { kind: "person", uid: account, user: userInfo().username }, caller: `person:${uid}` }
 }
 
 /** A session's message to a session on its own device: its thread tools deliver it, never this client. */
@@ -175,7 +203,13 @@ const selfDelivery = (device: string): RemoteFailure =>
     { details: { device } },
   )
 
-/** How many idempotency keys a client remembers for replay, in each of its stores (opens, sends, send receipts). */
+/**
+ * How many idempotency keys a client remembers for replay, in each of its stores (opens, sends, send receipts). These
+ * stores are a CACHE held by this process (#15011): a hit answers a repeat without a round trip, and a miss (an evicted
+ * key, a fresh process) must be safe. It is for a send: the prompt's client message id and a delivery's id are derived
+ * from the thread and the key (#15021), and the holder's engine admits each once. A keyed open has no such id at the holder yet
+ * (code-yeongyu/senpi#7475), so its at-most-once rests on this cache within the process.
+ */
 const KEYS_KEPT = 256
 
 /**
@@ -192,7 +226,8 @@ function keepNewest<V extends { readonly settled: boolean }>(held: Map<string, V
 
 /**
  * The receipts of this client's sends and opens: a repeat under one idempotency key replays the first answer. A send
- * without a key keeps a receipt under a fresh one nobody can retry, so the store keeps the newest (keepNewest).
+ * without a key keeps a receipt under a fresh one nobody can retry, so the store keeps the newest (keepNewest). A full
+ * store never refuses: it forgets the oldest settled receipt.
  */
 function createReceipts(now: () => number): RelayTransportOptions["store"] {
   type Receipt = { readonly hash: string; settled: boolean; result?: unknown; note?: string }
@@ -281,6 +316,8 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       connect: async () => ({ conn: svc, owned: false }),
       dialEndpoint: async () => ({ conn: await core.dial(), owned: true }),
     })
+    // The port's held attaches and their idle timers end with the client, not only with the borrowed connection.
+    core.onClose(() => void port.close?.())
     const remote: RemoteThreadSurface = {
       // The thread bodies this member runs read the account through the client they belong to (#13414 U5).
       client: core.self(),
@@ -349,7 +386,15 @@ export function sessionMembers(core: ClientCore): SessionMembers {
   ): Promise<Outcome<SendReceipt>> => {
     const run = () =>
       onThisDevice(target.device, (local) =>
-        local.send(target, thread, device, request, clientMessageIdOf(caller, request.idempotency_key)),
+        local.send(
+          target,
+          thread,
+          device,
+          request,
+          held("send-derived-id-remote")
+            ? clientMessageIdOf(caller, request.idempotency_key)
+            : keyedMessageId(keyedThreadOf(target), "first_party", request.idempotency_key),
+        ),
       )
     const key = request.idempotency_key
     if (key === undefined) return await run()
@@ -483,7 +528,8 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     const from = gatewaySender()
     if ("kind" in from) return from
     const device = target.deviceRow
-    return core.member<SendReceipt>(stage(), DEADLINES.drive, true, async (svc) => {
+    let preSend: PreSend | undefined
+    const sent = await core.member<SendReceipt>(stage(), DEADLINES.drive, true, async (svc) => {
       if (await isThisDevice(svc, target.device))
         return from.sender.kind === "person"
           ? await localSend(thread, target, device, request, from.caller)
@@ -495,8 +541,14 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       // answers it carries it too. The relay's steer record carries none, so a steer names none.
       const clientMessageId =
         from.sender.kind === "person" && mode !== "steer"
-          ? clientMessageIdOf(from.caller, request.idempotency_key)
+          ? held("send-derived-id-remote")
+            ? clientMessageIdOf(from.caller, request.idempotency_key)
+            : keyedMessageId(keyedThreadOf(target), senderClass(from.sender), request.idempotency_key)
           : undefined
+      // A follow waits on this send: what the session held before it went out tells an engine's id-less turn from an
+      // earlier identical send's (send-transcript.ts). A send nobody follows reads nothing.
+      if (clientMessageId !== undefined && followsSend(core, thread))
+        preSend = await preSendView(request.text, () => readOn(svc, target, { tail: SEND_TAIL }))
       const sent = await legOf(svc).relay.deliver({
         sender: from.sender,
         caller_id: from.caller,
@@ -527,27 +579,29 @@ export function sessionMembers(core: ClientCore): SessionMembers {
         case "started":
         case "steered":
           return ok({ ...base, lane: delivery.kind, ...(delivery.turn_id === "" ? {} : { turn_id: delivery.turn_id }) })
-        case "queued":
-          // A delivery that waits on a wake is offline there; one behind an approval names it; a hold is plain queued.
-          if (delivery.waiting_on?.kind === "wake")
+        case "queued": {
+          // A delivery that waits on a wake is offline there; one behind an approval, a hold or the engine-turn cap names it;
+          // any other wait is plain queued.
+          const wait = delivery.waiting_on
+          if (wait?.kind === "wake")
             return ok({ ...base, lane: "queued_offline", queue_position: delivery.queue_position, wake: "started" })
           return ok({
             ...base,
             lane: "queued",
             queue_position: delivery.queue_position,
-            ...(delivery.waiting_on?.kind === "approval"
-              ? {
-                  waiting_on: {
-                    kind: "approval",
-                    ...(delivery.waiting_on.device === undefined ? {} : { device: delivery.waiting_on.device }),
-                  },
-                }
-              : {}),
+            ...(wait?.kind === "engine_turn_cap"
+              ? { waiting_on: wait }
+              : wait?.kind === "approval" || wait?.kind === "hold"
+                ? { waiting_on: { kind: wait.kind, ...(wait.device === undefined ? {} : { device: wait.device }) } }
+                : {}),
           })
+        }
         case "queued_offline":
           return ok({ ...base, lane: "queued_offline", queue_position: delivery.queue_position, wake: "none" })
       }
     })
+    if (sent.kind === "ok" && preSend !== undefined) attachPreSend(sent.value, preSend)
+    return sent
   }
 
   const open = async (request: OpenRequest, opts?: Opts): R<OpenResult> => {
@@ -700,17 +754,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       return core.member(stage(), DEADLINES.observeRead, false, async (svc) => {
         if (await isThisDevice(svc, target.device))
           return await onThisDevice(target.device, (local) => local.read(target, page))
-        const attached = await svc.attach(target.device, target.session)
-        try {
-          return await attached
-            .read({
-              ...(page?.before === undefined ? {} : { before: page.before }),
-              ...(page?.tail === undefined ? {} : { tail: page.tail }),
-            })
-            .then(ok, readFailureFromError)
-        } finally {
-          await attached.detach()
-        }
+        return await readOn(svc, target, page)
       })
     },
     // The engine's interrupt record itself (relay-control's body drops the background report InterruptResult carries).
@@ -770,6 +814,26 @@ export function sessionMembers(core: ClientCore): SessionMembers {
           ),
         (result) => ({
           model: "model" in result && isObject(result.model) ? `${result.model.provider}/${result.model.id}` : model,
+          // #14939: a switch the holder keeps until its next compaction is not in effect yet; say so, never "now uses".
+          ...("model_switch" in result
+            ? {
+                model_switch: result.model_switch,
+                in_effect: {
+                  model: `${result.in_effect.model.provider}/${result.in_effect.model.id}`,
+                  thinking_level: result.in_effect.thinking_level,
+                },
+                ...("pending" in result
+                  ? {
+                      pending: {
+                        model: `${result.pending.model.provider}/${result.pending.model.id}`,
+                        ...(result.pending.thinking_level === undefined
+                          ? {}
+                          : { thinking_level: result.pending.thinking_level }),
+                      },
+                    }
+                  : {}),
+              }
+            : {}),
         }),
         // This device's host sets a model only as its default for every session, never this session's own.
         async ({ device }) =>

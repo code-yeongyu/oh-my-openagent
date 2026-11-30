@@ -7,7 +7,6 @@ import {
   RecoveryPending,
   RequestFailure,
   SecretServiceUnavailableError,
-  type Session,
   SessionEnded,
   SignInError,
   serviceOrigin,
@@ -15,29 +14,20 @@ import {
 import { launchCarriedPrivateTable } from "../memory/desktop-sync/launchClassification"
 import { DEFAULT_SERVICE_API } from "../memory/device-session/account-source"
 import { cliCredentialStore, openCliSession } from "../memory/device-session/cli-session"
+import type { AccessPorts, CredentialStorePort, SessionPort, SignedIn } from "./access-types"
 import { ok, type OmoResult, refused } from "./result"
 
-export type SessionPort = Pick<Session, "accessToken" | "request">
-export type CredentialStorePort = Pick<CredentialStore, "read">
+export type { AccessPorts, CredentialStorePort, SessionPort, SignedIn }
+
 type Env = Readonly<Record<string, string | undefined>>
-
-export type AccessPorts = {
-  readonly session?: SessionPort
-  readonly credentialStore?: CredentialStorePort
-  /** Whether this engine was launched by the desktop app, which signs in on its own and never shares this store. */
-  readonly desktopLaunch?: () => boolean
-}
-
-export type SignedIn = {
-  readonly device: { readonly id: string; readonly name: string }
-  readonly session: SessionPort
-}
 
 export type AccountAccess = {
   readonly origin: string
   /** Why no account call may run here at all (a closed SDK, a desktop launch); undefined when one may. */
   readonly blockedReason: () => OmoResult<never> | undefined
   readonly signedIn: <T>(read: (signedIn: SignedIn) => Promise<T>) => Promise<OmoResult<T>>
+  /** Aborted by `close`: every call checks it before it starts and passes it to what it waits on. */
+  readonly signal: AbortSignal
   readonly close: () => void
 }
 
@@ -139,6 +129,7 @@ export function createAccountAccess(options: {
         return failure(error)
       }
     },
+    signal: lifetime.signal,
     close: () => lifetime.abort(),
   }
 }
