@@ -183,6 +183,81 @@ describe("custody records at the root", () => {
     })
   })
 
+  // H3 of the review at 7ec85ea539: signIn answers audit_unavailable like signOut, forget and the store switch, on the
+  // session's child-backed run (the root writes those records) and on the in-process run (account-core's audited call).
+  const SIGNED_IN_LINE = JSON.stringify({
+    event: "signed_in",
+    device: { id: "dev-1", name: "laptop" },
+    deviceService: "on",
+  })
+  const childRoot = (custody: CustodyLog) =>
+    assembleOmoSdk(
+      {
+        principal: { kind: "session", session_id: "01-session" },
+        env: { OMO_SERVICE_API_URL: "https://accounts.example.test" },
+        cwd: "/work",
+        ports: {
+          desktopLaunch: () => false,
+          custody,
+          signInProcess: async ({ onLine }) => {
+            onLine(SIGNED_IN_LINE)
+            return { code: 0 }
+          },
+        },
+      },
+      {},
+    )
+  test.each([
+    ["the started record", false, true],
+    ["the terminal record", true, false],
+  ])(
+    "#given a session's child-backed sign-in whose custody log cannot write %s #then both answer shapes carry audit_unavailable",
+    async (_record, recorded, ended) => {
+      const custody: CustodyLog = {
+        begin: async () => ({ recorded, end: async () => ended }),
+        refused: async () => false,
+      }
+      expect(
+        await childRoot(custody).account.signIn({ method: "device_code", onUserCode: () => undefined }),
+      ).toMatchObject({
+        kind: "ok",
+        value: { device: { id: "dev-1" }, audit_unavailable: true },
+      })
+      expect(await childRoot(custody).account.signIn({ onUserCode: () => undefined })).toMatchObject({
+        kind: "ok",
+        value: { device: { id: "dev-1" }, audit_unavailable: true },
+      })
+    },
+  )
+
+  test("#given a session's child-backed sign-in whose records are written #then the answer carries no audit note", async () => {
+    const { log } = recorder()
+    const answer = await childRoot(log).account.signIn({ method: "device_code", onUserCode: () => undefined })
+    expect(answer).toMatchObject({ kind: "ok" })
+    expect(answer.kind === "ok" && "audit_unavailable" in answer.value).toBe(false)
+  })
+
+  test("#given the in-process sign-in answers auditUnavailable #then both answer shapes carry audit_unavailable", async () => {
+    const audited: NonNullable<Parameters<typeof assembleOmoSdk>[1]["signIn"]> = async () => ({
+      kind: "ok",
+      value: {
+        api: "https://accounts.example.test",
+        device: { id: "dev-1", name: "laptop" },
+        deviceService: "on",
+        auditUnavailable: true,
+      },
+    })
+    const { sdk } = rootOf({ kind: "script", uid: 501 }, {}, audited)
+    expect(await sdk.account.signIn({ method: "device_code", onUserCode: () => undefined })).toMatchObject({
+      kind: "ok",
+      value: { device: { id: "dev-1" }, audit_unavailable: true },
+    })
+    expect(await sdk.account.signIn({ onUserCode: () => undefined })).toMatchObject({
+      kind: "ok",
+      value: { device: { id: "dev-1" }, audit_unavailable: true },
+    })
+  })
+
   test("#given the store switch #then enable and disable write their records", async () => {
     const ports: OmoSdkPorts = {
       accountStore: {

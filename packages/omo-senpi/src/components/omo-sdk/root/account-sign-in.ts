@@ -1,6 +1,6 @@
 import type { SignedIn as CoreSignedIn, SignInFailure, SignInRequest } from "@oh-my-opencode/account-core/calls/sign-in"
 import type { CallOutcome } from "@oh-my-opencode/account-core/calls/outcome"
-import type { CustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
+import type { Audited, CustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
 import type { AccountAccess } from "../access"
 import type { AccountApi, SignedIn, SignInOptions } from "../account"
 import type { CallOptions, OmoFailure, OmoPrincipal, OmoValue, RootCallInput } from "../contract"
@@ -25,7 +25,7 @@ export type InProcessSignIn = (
   api: string,
   request: SignInRequest,
   custody: CustodyLog,
-) => Promise<CallOutcome<CoreSignedIn, SignInFailure>>
+) => Promise<CallOutcome<Audited<CoreSignedIn>, SignInFailure>>
 
 // B4 (security design 10): replace from a session is decided by the behaviour-change table, which the account runtime
 // file carries (design amendment 36), so the root and its scenario never disagree and the table stays off the root's own
@@ -70,6 +70,9 @@ function refusalOf(refused: SignInFailure): OmoFailure {
     },
   }
 }
+
+const auditNote = (auditUnavailable: true | undefined) =>
+  auditUnavailable === true ? { audit_unavailable: true as const } : {}
 
 const shippedService = (outcome: CoreSignedIn["deviceService"]) => (outcome === "not_run" ? "not_on" : outcome)
 
@@ -138,13 +141,14 @@ export function accountSignIn(
         custody,
       )
       if (answer.kind === "refused") return refusalOf(answer) as OmoResult<SignedIn>
-      const { device, replacedDeviceId, deviceService } = answer.value
+      const { device, replacedDeviceId, deviceService, auditUnavailable } = answer.value
       return {
         kind: "ok",
         value: {
           device,
           ...(replacedDeviceId === undefined ? {} : { replacedDeviceId }),
           deviceService: shippedService(deviceService),
+          ...auditNote(auditUnavailable),
         },
       }
     }
@@ -184,8 +188,8 @@ export function accountSignIn(
         signal,
       )
       if (answer.kind === "error") return answer
-      const { device, replacedDeviceId, deviceService } = answer.value
-      return rootValue({ device, replacedDeviceId, deviceService })
+      const { device, replacedDeviceId, deviceService, audit_unavailable } = answer.value
+      return rootValue({ device, replacedDeviceId, deviceService, auditUnavailable: audit_unavailable })
     }
     const { onOpenUrl } = given
     const answer = await inProcess(
@@ -211,7 +215,8 @@ export function accountSignIn(
     if (answer.kind === "refused") return refusalOf(answer)
     return rootValue(answer.value)
   }
-  // The launcher child writes no custody record (the parent records the call it serves), so the root records it here.
+  // The launcher child writes no custody record (the parent records the call it serves), so the root records it here,
+  // and an answer whose started or terminal record could not be written says so, as the in-process sign-in's does.
   async function childSignIn(
     run: () => Promise<OmoResult<SignedIn>>,
     signal: AbortSignal | undefined,
@@ -224,10 +229,13 @@ export function accountSignIn(
       await operation.end("failed", "internal_error")
       throw error
     }
-    if (answer.kind === "ok") await operation.end("ok")
-    else if (signal?.aborted === true) await operation.end("cancelled", "cancelled")
-    else await operation.end("refused", answer.error.code)
-    return answer
+    if (answer.kind !== "ok") {
+      if (signal?.aborted === true) await operation.end("cancelled", "cancelled")
+      else await operation.end("refused", answer.error.code)
+      return answer
+    }
+    const ended = await operation.end("ok")
+    return { kind: "ok", value: { ...answer.value, ...auditNote(operation.recorded && ended ? undefined : true) } }
   }
   function principalIsSession(): boolean {
     return options.principal.kind === "session"
@@ -236,6 +244,7 @@ export function accountSignIn(
     readonly device: { readonly id: string; readonly name: string }
     readonly replacedDeviceId?: string | undefined
     readonly deviceService: CoreSignedIn["deviceService"]
+    readonly auditUnavailable?: true | undefined
   }): OmoValue<RootSignedIn> {
     return {
       kind: "ok",
@@ -244,6 +253,7 @@ export function accountSignIn(
         device: value.device,
         ...(value.replacedDeviceId === undefined ? {} : { replaced_device: value.replacedDeviceId }),
         device_service: value.deviceService,
+        ...auditNote(value.auditUnavailable),
       },
     }
   }
