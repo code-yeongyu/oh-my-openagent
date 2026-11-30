@@ -190,7 +190,9 @@ function terminalPhraseSurface(
             ? `Word ${retry.position} is not a recovery-phrase word. Try again.\r\n`
             : retry.reason === "wrong-word-count"
               ? "A recovery phrase has exactly 24 words. Try again.\r\n"
-              : "Those words do not form a valid recovery phrase; check for a typo. Try again.\r\n",
+              : retry.reason === "unenrolled"
+                ? `That is a valid recovery phrase, but not one this account enrolled. Check that it is this account's phrase. ${retry.attemptsLeft === 1 ? "1 try" : `${retry.attemptsLeft} tries`} left.\r\n`
+                : "Those words do not form a valid recovery phrase; check for a typo. Try again.\r\n",
         )
       terminal.write("Type your 24-word recovery phrase, then press Enter (Ctrl+C cancels):\r\n")
       const line = await terminal.readLine(true)

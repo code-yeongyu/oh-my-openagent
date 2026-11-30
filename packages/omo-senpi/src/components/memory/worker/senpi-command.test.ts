@@ -4,6 +4,8 @@ import { realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
+import { declaredSenpiCli } from "@oh-my-opencode/senpi-task/rpc-spawn"
+
 import { resolveSenpiLaunch, type SenpiLaunchRuntime, withoutForeignPackageDirEnv } from "./senpi-command"
 
 // Windows resolution scans PATH for `senpi.exe`; an extension-less `senpi` there is an npm shim,
@@ -128,8 +130,13 @@ describe("resolveSenpiLaunch", () => {
     // given
     const root = await tempRoot()
     const shim = join(root, "senpi.cmd")
-    const cli = join(root, "node_modules", "@code-yeongyu", "senpi", "dist", "cli.js")
+    const pkg = join(root, "node_modules", "@code-yeongyu", "senpi")
+    const cli = join(pkg, "dist", "bundle", "cli.js")
     await mkdir(dirname(cli), { recursive: true })
+    await writeFile(
+      join(pkg, "package.json"),
+      JSON.stringify({ name: "@code-yeongyu/senpi", bin: { senpi: "dist/bundle/cli.js" } }),
+    )
     await writeFile(shim, "@echo off\r\n")
     await writeFile(cli, "console.log('senpi')\n")
 
@@ -206,17 +213,8 @@ describe("resolveSenpiLaunch", () => {
     if (probe.exitCode !== 0) throw new Error(`node -p process.execPath failed: ${probe.stderr.toString()}`)
     const node = probe.stdout.toString().trim()
     const nodeDir = dirname(node)
-    const cli = join(
-      import.meta.dir,
-      "..",
-      "..",
-      "..",
-      "..",
-      "node_modules",
-      "@code-yeongyu",
-      "senpi",
-      "dist",
-      "cli.js",
+    const cli = declaredSenpiCli(
+      join(import.meta.dir, "..", "..", "..", "..", "node_modules", "@code-yeongyu", "senpi"),
     )
     const launch = resolveSenpiLaunch(
       { PATH: nodeDir },
