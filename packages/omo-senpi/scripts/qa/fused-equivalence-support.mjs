@@ -128,7 +128,7 @@ export function dropTimestampOffsets(node) {
  * once, in fused-equivalence-golden/runtime-build.json, which fused-equivalence-golden-freshness.test.mjs checks
  * against the pinned and installed senpi: a pin changes that one file, never the case goldens.
  */
-export const RUNTIME_BUILD_TOKEN = "<senpi-build>"
+const RUNTIME_BUILD_TOKEN = "<senpi-build>"
 const BUILD_ID = /^[A-Za-z0-9._-]+$/
 
 /** The runtime build id of the senpi package at `packageDir`; undefined when it ships no runtime manifest. */

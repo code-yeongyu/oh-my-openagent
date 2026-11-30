@@ -31,6 +31,7 @@
         "script/desktop-engine-ci-proof.ts",
         "script/desktop-engine-release.ts",
         "script/dev-pinned-platforms.mjs",
+        "script/emergency.ts",
         "script/engine-trust-helper-smoke.ts",
         "script/generate-changelog.ts",
         "script/install-codex-dev.ts",
