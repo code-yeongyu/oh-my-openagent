@@ -109,8 +109,8 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
   return runners
 }
 
-// This repository's InstaBox runners are Linux (self-hosted, label instabox).
-const nonLinux = (runners: string[]) => runners.filter((runner) => !/: (ubuntu-|self-hosted,instabox$)/.test(runner))
+// InstaBox CI machines are Linux; their runs-on label is a size alone (instabox-small, -medium, -large).
+const nonLinux = (runners: string[]) => runners.filter((runner) => !/: (ubuntu-|instabox-(small|medium|large)$)/.test(runner))
 
 function pullRequestWorkflows(): string[] {
   return readdirSync(workflowsDir)
@@ -302,12 +302,12 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
   }
 
   test("#then a pull request from a branch of this repository runs them on the InstaBox runners", () => {
-    expect(new Set(testLinux(pullRequest(["bug"])))).toEqual(new Set(["test-linux: self-hosted,instabox"]))
+    expect(new Set(testLinux(pullRequest(["bug"])))).toEqual(new Set(["test-linux: instabox-large"]))
   })
 
   test("#then a master push runs them on the InstaBox runners", () => {
     expect(new Set(testLinux({ ...push, ref: "refs/heads/master" }))).toEqual(
-      new Set(["test-linux: self-hosted,instabox"]),
+      new Set(["test-linux: instabox-large"]),
     )
   })
 

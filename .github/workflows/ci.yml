@@ -78,8 +78,8 @@ jobs:
 
   ci-mode:
     # Same routing as its linux_runner output below (a job cannot read its own output): every heavy job waits on this
-    # one, so it must not wait for a GitHub-hosted slot either.
-    runs-on: ${{ ((github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","instabox"]') || 'ubuntu-26.04' }}
+    # one, so it must not wait for a GitHub-hosted slot either. It only classifies the change, so the smallest size does.
+    runs-on: ${{ ((github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 3
     # actions: read lets base-platform-green.sh read the base's dev push run.
     permissions:
@@ -97,9 +97,10 @@ jobs:
       only_job: ${{ steps.classify.outputs.only_job }}
       shard_timings_key: ${{ steps.shard-timings.outputs.cache-matched-key }}
       # Runner of the heavy Linux jobs. Pushes to dev/master, workflow_dispatch and PRs whose head branch lives in this
-      # repository run on this repository's own ephemeral InstaBox runners (one job per box, wiped after it); fork PRs,
-      # merge_group and every other event stay on GitHub-hosted runners, so fork code never reaches a self-hosted box.
-      linux_runner: ${{ ((github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","instabox"]' || '"ubuntu-26.04"' }}
+      # repository run on InstaBox CI (a fresh 8 vCPU / 16 GiB machine per job, deleted after it; the label must be a
+      # size alone, https://instabox.sh/docs/use-cases/ci); fork PRs, merge_group and every other event stay on
+      # GitHub-hosted runners, so fork code never reaches a self-hosted box.
+      linux_runner: ${{ ((github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && '"instabox-large"' || '"ubuntu-26.04"' }}
     steps:
       - uses: actions/checkout@v7
         with:
