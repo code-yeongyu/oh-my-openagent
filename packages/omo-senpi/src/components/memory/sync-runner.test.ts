@@ -14,6 +14,7 @@ import type {
 } from "@oh-my-opencode/memory-core/sync-engine"
 
 import { selectedDeviceAccountSource } from "./device-session/account-runtime-loader"
+import { SyncSessionDeferredError } from "./sync-session-deferred"
 import { createDeviceSessionResolver } from "./device-session/resolver"
 import {
   SYNC_CLOSE_WAIT_EXCEEDED,
@@ -681,4 +682,141 @@ test("#given a held repo whose device is still off #when the runner resumes #the
   expect(await runner.status(paths.repo)).toBeNull()
   expect(reported).toEqual([])
   await runner.release(paths.repo)
+})
+
+/** The runner's timers held until the test fires them by delay, so no test waits on real time. */
+function manualTimers() {
+  const armed: { ms: number; run: (() => void) | null }[] = []
+  return {
+    timers: {
+      setTimeout: (run: () => void, ms: number) => {
+        armed.push({ ms, run })
+        return armed.length as unknown as ReturnType<typeof setTimeout>
+      },
+      clearTimeout: (handle: ReturnType<typeof setTimeout> | undefined) => {
+        const entry = handle === undefined ? undefined : armed[Number(handle) - 1]
+        if (entry !== undefined) entry.run = null
+      },
+    },
+    armed: (ms: number) => armed.filter((t) => t.ms === ms && t.run !== null).length,
+    fire: (ms: number) => {
+      for (const t of armed.filter((entry) => entry.ms === ms && entry.run !== null)) {
+        const run = t.run
+        t.run = null
+        run?.()
+      }
+    },
+  }
+}
+
+test("#given an engine whose turn-off close is still pending #when sync is turned on again #then the resumed engine opens only after that close (#14148 L1)", async () => {
+  const paths = await identity()
+  let off = false
+  let opens = 0
+  const secondOpen = Promise.withResolvers<"opened">()
+  const closeWaitArmed = Promise.withResolvers<"waiting">()
+  const close = Promise.withResolvers<void>()
+  const closeStarted = Promise.withResolvers<void>()
+  const runner = createSyncRunner({
+    logger,
+    resolveSession: async () => ({ ...session, turnedOff: async () => off }),
+    open: async (): Promise<DeviceSync> => {
+      opens += 1
+      if (opens === 2) secondOpen.resolve("opened")
+      return {
+        engine: { start: () => undefined } as unknown as DeviceSync["engine"],
+        status: async (): Promise<EngineStatus> => ({ kind: "never_synced" }),
+        notifyLocalCommit: () => undefined,
+        close: () => {
+          closeStarted.resolve()
+          return close.promise
+        },
+      }
+    },
+    watchHead: () => () => undefined,
+    closeWaitMs: 7_000,
+    timers: {
+      setTimeout: (_run, ms) => {
+        if (ms === 7_000) closeWaitArmed.resolve("waiting")
+        return 0 as unknown as ReturnType<typeof setTimeout>
+      },
+      clearTimeout: () => undefined,
+    },
+  })
+  await runner.acquire("agent", paths, { enabled: true })
+  off = true
+  const idled = runner.idleTurnedOff()
+  await closeStarted.promise
+  off = false
+  const resumed = runner.resumeIdle()
+  expect(await Promise.race([secondOpen.promise, closeWaitArmed.promise])).toBe("waiting")
+  expect(opens).toBe(1)
+  close.resolve()
+  await Promise.all([idled, resumed])
+  expect(opens).toBe(2)
+  expect(await runner.status(paths.repo)).toEqual({ kind: "never_synced" })
+})
+
+test("#given a held repo waiting on its own deferred retry #when sync is turned on again #then resumeIdle leaves it to that retry (#14148 L2)", async () => {
+  const paths = await identity()
+  const clock = manualTimers()
+  let reads = 0
+  const runner = createSyncRunner({
+    logger,
+    resolveSession: async () => {
+      reads += 1
+      throw new SyncSessionDeferredError("the memory repository has no first commit yet.", undefined)
+    },
+    watchHead: () => () => undefined,
+    deferredRetryMs: 15_000,
+    timers: clock.timers,
+  })
+  await runner.acquire("agent", paths, { enabled: true })
+  expect(clock.armed(15_000)).toBe(1)
+  await runner.resumeIdle()
+  expect(reads).toBe(1)
+  expect(clock.armed(15_000)).toBe(1)
+  clock.fire(15_000)
+  expect(reads).toBe(2)
+})
+
+test("#given a start replaced at its deadline whose replacement runs #when the device is turned off and on again #then resumeIdle relaunches the repo (#14148 review L1)", async () => {
+  const paths = await identity()
+  const clock = manualTimers()
+  let off = false
+  let reads = 0
+  const opened: string[] = []
+  const runner = createSyncRunner({
+    logger,
+    resolveSession: async () => {
+      reads += 1
+      if (reads === 1) return new Promise<never>(() => undefined)
+      return { ...session, turnedOff: async () => off }
+    },
+    open: async (o: OpenDeviceSyncOptions): Promise<DeviceSync> => {
+      opened.push(o.repoDir)
+      return {
+        engine: { start: () => undefined } as unknown as DeviceSync["engine"],
+        status: async (): Promise<EngineStatus> => ({ kind: "never_synced" }),
+        notifyLocalCommit: () => undefined,
+        close: async () => undefined,
+      }
+    },
+    watchHead: () => () => undefined,
+    startPassDeadlineMs: 1_000,
+    deferredRetryMs: 2_000,
+    timers: clock.timers,
+  })
+  const acquired = runner.acquire("agent", paths, { enabled: true })
+  clock.fire(1_000)
+  await acquired
+  clock.fire(2_000)
+  expect(await runner.status(paths.repo)).toEqual({ kind: "never_synced" })
+  off = true
+  await runner.idleTurnedOff()
+  expect(await runner.status(paths.repo)).toBeNull()
+  off = false
+  await runner.resumeIdle()
+  expect(await runner.status(paths.repo)).toEqual({ kind: "never_synced" })
+  expect(opened).toEqual([paths.repo, paths.repo])
 })

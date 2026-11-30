@@ -17,6 +17,9 @@ const SANCTIONED: ReadonlySet<string> = new Set([
   // publishes OMO_SDK_ROOT into the local engine's environment for its eval cells
   "packages/omo-senpi/src/extension/compose.ts",
   "packages/omo-senpi/src/extension/sdk-root-provisioning.ts",
+  // the omo-ai/sdk script entry (script/build-remote-sdk.ts): the owner's own in-process import, same audience as
+  // omo-sdk.ts (#15737); LEAD security sign-off on train 18b
+  "packages/omo-native/bin/lib/omo-sdk.generated.js",
 ])
 
 async function sourcesReferencingTheSdk(): Promise<readonly string[]> {
