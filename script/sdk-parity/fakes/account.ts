@@ -7,7 +7,8 @@ import type { Recorder } from "./recorder"
 // The account ports (credentialStore, session) over one recorder. The session port is the account service's HTTP
 // client, so each request is named by the operation its path and method are: GET /v1/devices is `devices.list`, PATCH
 // /v1/devices/<id> is `devices.rename {id, name}`, DELETE /v1/devices/<id> is `devices.revoke {id}`, GET /v1/me is `me`,
-// POST /v1/device-invites is `devices.invite {signingKey, platform, name}` (it answers a fixed invite unless stated).
+// POST /v1/device-invites is `devices.invite {signingKey, platform, name}` (it answers a fixed invite unless stated), and
+// POST /v1/device-invites/grant is `devices.grantSpend {signingKey, platform, name, grant, session, provider}` (likewise).
 // A stated stimulus becomes the service's own answer: a device list, `{ error: { status, code } }` an ApiRefusal,
 // `{ error: "request_failed" }` a RequestFailure. With no stated list the account holds the scenario table's roster
 // (laptop, desktop, mini), and a revoke the fake answered leaves it, so a read-back sees the device gone.
@@ -65,6 +66,11 @@ function operation(path: string, init: RequestInit): { op: string; args: Record<
       args: { signingKey: body["signingKey"], platform: body["platform"], name: body["name"] },
     }
   }
+  if (path === "/v1/device-invites/grant" && method === "POST") {
+    const body = typeof init.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {}
+    const { signingKey, platform, name, grant, session, provider } = body
+    return { op: "devices.grantSpend", args: { signingKey, platform, name, grant, session, provider } }
+  }
   const named = /^\/v1\/devices\/([^/]+)$/.exec(path)
   const id = decodeURIComponent(named?.[1] ?? "")
   if (named !== null && method === "PATCH") {
@@ -97,7 +103,7 @@ export function accountPorts(recorder: Recorder, options: { readonly desktopLaun
         if (op === "devices.list")
           return listed(Array.isArray(result) ? result : ROSTER.filter((device) => !revoked.has(device.id)))
         if (op === "devices.revoke") revoked.add(args["id"])
-        if (op === "devices.invite") return result ?? INVITE
+        if (op === "devices.invite" || op === "devices.grantSpend") return result ?? INVITE
         return result ?? {}
       },
     },

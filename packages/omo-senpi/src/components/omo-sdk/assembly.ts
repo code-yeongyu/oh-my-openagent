@@ -81,6 +81,9 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
     ...(ports.enroll === undefined ? {} : { enrollPorts: ports.enroll }),
     ...(assembly.loadEnrollRuntime === undefined ? {} : { loadEnrollRuntime: assembly.loadEnrollRuntime }),
     ...(ports.onUnexpected === undefined ? {} : { onUnexpected: ports.onUnexpected }),
+    ...(assembly.markerEnv?.["PI_SESSION_ID"] === undefined
+      ? {}
+      : { callerSession: assembly.markerEnv["PI_SESSION_ID"] }),
   })
   const threads = threadsServing(options, env, cwd, principal, true, assembly)
   const root = assembleRoot(

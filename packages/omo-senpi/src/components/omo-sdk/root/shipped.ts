@@ -72,9 +72,11 @@ function answeredInTime<T>(read: () => Promise<T>): (input?: unknown, options?: 
 // devices.enroll answers the root's shape: the enrolled device, or a refusal whose code is enroll's own, with the step it
 // stopped at and every step's receipt in details. The codes go to the caller's callback in the root's field names. The
 // enroll body is its own runtime file: a file that cannot load answers the loader's refusal before anything is reached.
+// A grant's spend is signed for the calling agent session: the input's, else the one this process runs in.
 function devicesEnroll(
   load: ReturnType<typeof enrollRuntime>,
   ports: (defaults: Pick<EnrollRuntime, "defaultEnrollPorts">) => EnrollPorts,
+  callerSession: string | undefined,
 ): MemberOf<"devices.enroll"> {
   return async (input, options = {}) => {
     const { onUserCode } = input
@@ -96,9 +98,17 @@ function devicesEnroll(
       ...(input.deviceName === undefined ? {} : { deviceName: input.deviceName }),
       ...(signal === undefined ? {} : { signal }),
     }
+    const { grant, provider } = input
+    const session = input.session ?? (grant === undefined ? undefined : callerSession)
     const outcome = await loaded.enrollDevice(
       input.via === "invite"
-        ? { ...common, via: "invite" }
+        ? {
+            ...common,
+            via: "invite",
+            ...(grant === undefined ? {} : { grant }),
+            ...(session === undefined ? {} : { session }),
+            ...(provider === undefined ? {} : { provider }),
+          }
         : {
             ...common,
             ...(input.replace === undefined ? {} : { replace: input.replace }),
@@ -136,6 +146,8 @@ export function shippedNamespaces(options: {
   readonly enrollPorts?: Partial<Omit<EnrollPorts, "origin">>
   readonly loadEnrollRuntime?: RuntimeFileLoaders["loadEnrollRuntime"]
   readonly onUnexpected?: UnexpectedPort
+  /** The agent session this process runs in (its PI_SESSION_ID), read from the process environment, never a caller's. */
+  readonly callerSession?: string
 }): NamespaceServing {
   const account = createAccountApi(options.access, {
     process: options.signInProcess ?? launcherSignInProcess(options.env["OMO_BIN"]),
@@ -170,6 +182,7 @@ export function shippedNamespaces(options: {
         }),
         ...options.enrollPorts,
       }),
+    options.callerSession,
   )
   const config = createConfigApi({ cwd: options.cwd, env: options.env })
   return {

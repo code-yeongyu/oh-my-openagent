@@ -1,4 +1,4 @@
-import type { MintAnswer, InviteMintBody } from "@oh-my-opencode/omo-opencode/service-auth"
+import type { GrantSpendBody, MintAnswer, InviteMintBody } from "@oh-my-opencode/omo-opencode/service-auth"
 import { deviceServiceHost } from "@oh-my-opencode/device-service-core"
 import { signInWithCode } from "./code-sign-in"
 import {
@@ -12,11 +12,18 @@ import {
 } from "./events"
 import { signInWithInvite } from "./invite-sign-in"
 import { probeTarget, stoppedRefusal, TARGET_PROBE_MS } from "./read-back"
-import { type EnrolledDevice, type EnrollOutcome, type EnrollStep, type StepReceipt, StepRefusal } from "./outcome"
+import {
+  type EnrolledDevice,
+  type EnrollOutcome,
+  type EnrollStep,
+  type GrantSpent,
+  type StepReceipt,
+  StepRefusal,
+} from "./outcome"
 import { type EnrollRequest, requestProblem } from "./request"
 import { cancelled, targetSession } from "./target-session"
 
-export type { EnrollCode, EnrollOutcome, EnrollStep, StepReceipt } from "./outcome"
+export type { EnrollCode, EnrollOutcome, EnrollStep, GrantSpent, StepReceipt } from "./outcome"
 export type { EnrollRequest, EnrollWithCode, EnrollWithInvite } from "./request"
 export type { SshDestination } from "./ssh-target"
 export type { EnrollTarget, TargetExecOptions, TargetExecResult } from "./target"
@@ -43,6 +50,10 @@ export type EnrollPorts = {
    * The invite it answers goes to the target's redeem and nowhere else.
    */
   readonly mintInvite: (body: InviteMintBody) => Promise<MintAnswer>
+  /** The same mint spent from a person's enrollment grant, signed for the spending session too (agent-skills#309). */
+  readonly spendGrant: (body: GrantSpendBody) => Promise<MintAnswer>
+  /** The device-name prefix the account lists for a grant; undefined when it lists no such grant. */
+  readonly grantNamePrefix: (grant: string) => Promise<string | undefined>
   readonly clock: EnrollClock
 }
 
@@ -185,9 +196,20 @@ export async function enrollDevice(request: EnrollRequest, ports: EnrollPorts): 
     if (device === undefined) {
       begin("sign_in")
       let outcome: SignedInEvent
+      let spent: GrantSpent | undefined
       if (request.via === "invite") {
-        outcome = await signInWithInvite(session, request.deviceName)
-        pass("sign_in", "invite")
+        spent =
+          request.grant === undefined || request.session === undefined
+            ? undefined
+            : { id: request.grant, session: request.session }
+        outcome = await signInWithInvite(
+          session,
+          request.deviceName,
+          spent === undefined
+            ? undefined
+            : { ...spent, ...(request.provider === undefined ? {} : { provider: request.provider }) },
+        )
+        pass("sign_in", spent === undefined ? "invite" : "grant")
       } else {
         const options = JSON.stringify({
           ...(request.deviceName === undefined ? {} : { deviceName: request.deviceName }),
@@ -197,7 +219,12 @@ export async function enrollDevice(request: EnrollRequest, ports: EnrollPorts): 
         outcome = signedIn.event
         pass("sign_in", signedIn.workDirLeft ? "work_dir_left" : undefined)
       }
-      device = { id: outcome.device.id, name: outcome.device.name, platform }
+      device = {
+        id: outcome.device.id,
+        name: outcome.device.name,
+        platform,
+        ...(spent === undefined ? {} : { grant: spent }),
+      }
 
       begin("device_service")
       if (outcome.deviceService === "kept_off" || outcome.deviceService === "not_on")

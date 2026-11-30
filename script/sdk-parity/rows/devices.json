@@ -90,6 +90,18 @@
               }
             ]
           },
+          "grant": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "session": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,128}$"
+          },
+          "provider": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          },
           "onUserCode": {
             "x-callback": {
               "args": [
@@ -142,7 +154,10 @@
           "devices.enroll/replaces-the-machine-device",
           "devices.enroll/already-enrolled",
           "devices.enroll/enrolls-by-invite",
-          "devices.enroll/via-code"
+          "devices.enroll/via-code",
+          "devices.enroll/enrolls-under-a-grant",
+          "devices.enroll/grant-admitted-in-agent-session",
+          "devices.enroll/grant-without-provider"
         ],
         "refusal": [
           "devices.enroll/machine-exists",
@@ -187,7 +202,17 @@
           "devices.enroll/issuer-mismatch",
           "devices.enroll/invite-refused-in-agent-session",
           "devices.enroll/caller-relay-plan-required",
-          "devices.enroll/target-device-service-install-failed"
+          "devices.enroll/target-device-service-install-failed",
+          "devices.enroll/grant-unknown",
+          "devices.enroll/grant-revoked",
+          "devices.enroll/grant-expired",
+          "devices.enroll/grant-exhausted",
+          "devices.enroll/grant-name-prefix",
+          "devices.enroll/grant-provider",
+          "devices.enroll/enroll-grant-refuses-connector",
+          "devices.enroll/enroll-grant-refuses-session",
+          "devices.enroll/enroll-grant-refuses-service",
+          "devices.enroll/grant-without-session"
         ]
       },
       "modules": []

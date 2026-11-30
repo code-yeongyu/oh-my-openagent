@@ -5,6 +5,7 @@ import { join } from "node:path"
 import type { Credentials } from "@oh-my-opencode/omo-opencode/service-auth"
 import { createOmoSdk } from ".."
 import { PRINCIPAL_MATRIX } from "../contract/principal-matrix"
+import type { EnrollPorts, EnrollTarget } from "../enroll"
 import type { OmoSdk } from "../options"
 import { testOmoSdk } from "../sdk-root.test-support"
 import { GATE_EXCEPTIONS, GATED_LINES } from "./agent-gate"
@@ -74,6 +75,66 @@ function signedInRoot(origin: string, markerEnv: Readonly<Record<string, string>
   )
 }
 
+const AGENT_SESSION = "01a229e9-32f8-7629-b517-601149b3ab95"
+
+/** A machine that plays the invite route's target side: keys, then a redeem that signs it in. */
+function inviteBox() {
+  const driven: string[] = []
+  const ok = (lines: readonly string[], exitCode = 0) => ({ exitCode, stdout: lines.join("\n"), timedOut: false })
+  const target: EnrollTarget = {
+    name: "box.example.test",
+    exec: async (command, options) => {
+      driven.push(command)
+      if (command.startsWith("uname -s")) return ok(["Linux", "x86_64", "omo:present", "Linger=yes"])
+      if (command.includes("account sign-in --check"))
+        return ok([JSON.stringify({ event: "ready", via: ["code", "invite"] })])
+      if (command.includes("account show")) return ok([JSON.stringify({ signedIn: false })], 4)
+      if (!command.includes("account sign-in --stdin")) return ok([])
+      const asked = JSON.parse(options?.stdin ?? "{}") as Record<string, unknown>
+      if (asked["step"] === "keys")
+        return ok([
+          JSON.stringify({
+            event: "invite_keys",
+            signingKey: "K".repeat(43),
+            platform: "linux",
+            name: asked["deviceName"],
+          }),
+        ])
+      return ok([
+        JSON.stringify({ event: "signed_in", device: { id: "dev-box", name: "agent-box" }, deviceService: "on" }),
+      ])
+    },
+    spawn: async () => {
+      driven.push("spawn")
+      return {}
+    },
+  }
+  return { target, driven }
+}
+
+/** A root under the marker, in an agent session, whose enroll reaches a fake account service. */
+function enrollRoot(spent: unknown[]): OmoSdk {
+  const home = freshHome()
+  const enroll: Partial<Omit<EnrollPorts, "origin">> = {
+    liveDeviceIds: async () => ["dev-box"],
+    isDeviceRevoked: async () => false,
+    machines: async () => [{ id: "dev-box", state: "online" }],
+    mintInvite: async () => {
+      throw new Error("a grant's enroll never mints a plain invite")
+    },
+    spendGrant: async (body) => {
+      spent.push(body)
+      return { kind: "minted", invite: `dit1.YWNjLTE.${"g".repeat(43)}`, issuer: "https://api.example.test/v1" }
+    },
+    grantNamePrefix: async () => "agent-",
+    clock: { now: () => 0, sleep: async () => undefined },
+  }
+  return testOmoSdk(
+    { env: { HOME: home }, cwd: home, home, ports: { desktopLaunch: () => false, enroll } },
+    { markerEnv: { ...MARKED, PI_SESSION_ID: AGENT_SESSION } },
+  )
+}
+
 const reasonOf = (answer: { readonly kind: string; readonly error?: { readonly details?: unknown } }): unknown => {
   const details = answer.kind === "error" ? answer.error?.details : undefined
   return typeof details === "object" && details !== null ? Reflect.get(details, "reason") : undefined
@@ -91,7 +152,7 @@ describe("the agent-session gate", () => {
         !GATE_EXCEPTIONS.includes(line.slug),
     )
     expect(missing.map((line) => line.slug)).toEqual([])
-    expect(GATE_EXCEPTIONS).toEqual([])
+    expect(GATE_EXCEPTIONS).toEqual(["enroll-grant"])
   })
 
   test("#given an origin the caller chose #when account calls run under the marker #then each is refused and no request reaches that origin", async () => {
@@ -183,33 +244,39 @@ describe("the agent-session gate", () => {
   })
 
   test.each([
-    ["code", { onUserCode: () => undefined }],
-    ["invite", { via: "invite" }],
+    ["by code", { onUserCode: (): void => undefined }],
+    ["by invite without a grant", { via: "invite" }],
+    ["by code with a grant", { onUserCode: (): void => undefined, grant: "grant-1", session: AGENT_SESSION }],
   ] as const)(
-    "#given devices.enroll via %s and no grant #when it runs under the marker #then it is refused and the target machine is never driven",
-    async (_route, route) => {
-      const driven: string[] = []
-      const target = {
-        name: "box",
-        exec: async (command: string) => {
-          driven.push(command)
-          return { exitCode: 0, stdout: "", stderr: "" }
-        },
-        spawn: () => {
-          driven.push("spawn")
-          throw new Error("not driven in this test")
-        },
-      }
-      const home = freshHome()
-      const root = testOmoSdk(
-        { env: { HOME: home }, cwd: home, home, ports: { desktopLaunch: () => false } },
-        { markerEnv: MARKED },
-      )
-      expect(reasonOf(await root.devices.enroll({ target: target as never, ...route }))).toBe("agent_session")
+    "#given devices.enroll %s #when it runs under the marker #then it is refused and the target machine is never driven",
+    async (_route, input) => {
+      const { target, driven } = inviteBox()
+      const spent: unknown[] = []
+      const root = enrollRoot(spent)
+      expect(reasonOf(await root.devices.enroll({ target, ...input }))).toBe("agent_session")
       expect(driven).toEqual([])
+      expect(spent).toEqual([])
       await root.dispose()
     },
   )
+
+  // The r3 LEAD's ruling: a person-minted, bounded enrollment grant is the authorization, so an enroll that spends one is
+  // admitted in an agent session; the service holds the spend to the grant's bounds.
+  test("#given devices.enroll via invite with a grant #when it runs under the marker #then it reaches the service, signed for the process's agent session", async () => {
+    const { target, driven } = inviteBox()
+    const spent: { readonly grant: string; readonly session: string }[] = []
+    const root = enrollRoot(spent)
+    const answer = await root.devices.enroll({ target, via: "invite", grant: "grant-1", deviceName: "agent-box" })
+    expect(answer).toMatchObject({
+      kind: "ok",
+      value: { device: { id: "dev-box", grant: { id: "grant-1", session: AGENT_SESSION } } },
+    })
+    expect(spent.map(({ grant, session }) => ({ grant, session }))).toEqual([
+      { grant: "grant-1", session: AGENT_SESSION },
+    ])
+    expect(driven.length).toBeGreaterThan(0)
+    await root.dispose()
+  })
 
   test("#given devices.revoke #when it runs under the marker #then it is refused before the credential store or the account is read", async () => {
     const picked = countingOrigin()

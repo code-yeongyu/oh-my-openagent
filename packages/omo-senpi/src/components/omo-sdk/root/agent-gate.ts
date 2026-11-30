@@ -22,9 +22,10 @@ const DEFAULT_SECTIONS: readonly string[] = ["4.2", "4.3", "4.4"]
 const CONDITIONS: Readonly<Record<string, Applies>> = {
   "sign-in-replace": (input) => input["replace"] === true,
   origin: (_input, facts) => facts.callerOrigin,
-  // devices.enroll's two routes, one line each; a call without `via` takes the code route.
+  // devices.enroll's routes, one line each; a call without `via` takes the code route. An invite that spends a person's
+  // enrollment grant is the enroll-grant line's, which the r3 LEAD exempted below.
   enroll: (input) => input["via"] !== "invite",
-  "enroll-invite": (input) => input["via"] === "invite",
+  "enroll-invite": (input) => input["via"] === "invite" && input["grant"] === undefined,
 }
 
 /** Calls a default line covers beyond its rows: every account call carries this device's credentials to the origin. */
@@ -43,8 +44,12 @@ const NAMED_LINES: Readonly<Record<string, { readonly rows: readonly RootCallKey
   extension: { rows: ["threads.extensions.register"], applies: ALWAYS },
 }
 
-/** Default lines the r3 LEAD exempted from the gate; each needs that ruling. */
-export const GATE_EXCEPTIONS: readonly string[] = []
+/**
+ * Default lines the r3 LEAD exempted from the gate; each needs that ruling. enroll-grant: an enroll via invite that spends
+ * a person's enrollment grant is admitted in an agent session, the person-minted, bounded grant being the authorization
+ * and the service enforcing its bounds; enroll without one and devices.revoke stay a person's.
+ */
+export const GATE_EXCEPTIONS: readonly string[] = ["enroll-grant"]
 
 const needsPerson = (line: MatrixLine): boolean =>
   line.cells.script.outcome === "allow" && line.cells.session.outcome === "refuse"

@@ -1,9 +1,17 @@
 import { readDeviceServiceDevices, readDeviceServiceStatus } from "@oh-my-opencode/device-service-core"
 import { deviceServiceStateDir } from "@oh-my-opencode/device-service-core/state-dir"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
-import { mintDeviceInvite, signWithDeviceKey } from "@oh-my-opencode/omo-opencode/service-auth"
+import {
+  enrollmentGrantPrefix,
+  type MintAnswer,
+  type MintOptions,
+  mintDeviceInvite,
+  signWithDeviceKey,
+  spendEnrollmentGrant,
+} from "@oh-my-opencode/omo-opencode/service-auth"
 import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import type { AccountAccess } from "../access"
+import type { SessionPort } from "../access-types"
 import { deviceRevoked, liveDevices } from "../account"
 import type { OmoResult } from "../result"
 import type { EnrollPorts, MachineSightings } from "."
@@ -66,20 +74,22 @@ export function defaultEnrollPorts(options: {
     })
   }
   const stateDir = deviceServiceStateDir(process.platform, options.env, options.home ?? userHomeDir())
+  // The key goes from the caller's credentials to the signature and nowhere else.
+  const minting =
+    <B>(mint: (session: SessionPort, body: B, options: MintOptions) => Promise<MintAnswer>) =>
+    (body: B) =>
+      signedIn(
+        access.signedIn(({ session, withSigningKey, refusalOf }) =>
+          mint(session, body, { sign: (text) => withSigningKey((key) => signWithDeviceKey(key, text)), refusalOf }),
+        ),
+      )
   return {
     origin: access.origin,
     liveDeviceIds: async () => (await signedIn(liveDevices(access)())).map((device) => device.id),
     isDeviceRevoked: (id) => signedIn(deviceRevoked(access, id)),
-    // The key goes from the caller's credentials to the signature and nowhere else.
-    mintInvite: (body) =>
-      signedIn(
-        access.signedIn(({ session, withSigningKey, refusalOf }) =>
-          mintDeviceInvite(session, body, {
-            sign: (text) => withSigningKey((key) => signWithDeviceKey(key, text)),
-            refusalOf,
-          }),
-        ),
-      ),
+    mintInvite: minting(mintDeviceInvite),
+    spendGrant: minting(spendEnrollmentGrant),
+    grantNamePrefix: (grant) => signedIn(access.signedIn(({ session }) => enrollmentGrantPrefix(session, grant))),
     machines: async () => {
       const read = { stateDir, version: createOmoNativeProductConfig().packageVersion }
       return sightingsOf(await readDeviceServiceStatus(read), await readDeviceServiceDevices(read))
