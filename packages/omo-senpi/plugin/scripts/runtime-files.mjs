@@ -70,7 +70,7 @@ export const SDK_RUNTIME_FILES = [
     // 644,904 with the device service client's endpoints() and unregisterEndpoints() (#15666): 644,750 -> 644,904, +154 B,
     // measured: the two members of connectDeviceService's object, which the root inlines through device-service-core.
     // 604,188 at omo train 2026-11-30 train 17 (re-landed train 15 + its cars), measured at the train head; #15298 moves config to its own row (-47,762); +#14984 176, #15166 139, #15631 3,719, #15666 154, #15280 607, #15691 201, #15698 2,370 (each LEAD-ruled per input); #14998/#15660/#15717 0
-    // +6,005 B with A1b (#14996, design amendment 36), MEASURE_ON_F67 and
+    // +6,001 B with A1b (#14996, design amendment 36), measured against t17 f67b70b8af built (604,222 -> 610,223) and
     // LEAD-ruled per input: the sign-in boundary (root/account-sign-in.ts +3,517), the account namespace's declarations
     // (root/account.ts +2,425), failure() moved to access-failure.ts (net +409 with access.ts), the keychain test-run guard
     // beside the credential store's keychain code (+622) and the account file's loader (+363); the bodies are the account
@@ -162,7 +162,8 @@ export const SDK_RUNTIME_FILES = [
     // bodies over the account core (account-members.ts), whoami's body, the custody log (lock, recovery, process scope,
     // recovery clock), B4's behaviour-change table and the keychain store switch; the car that introduces a file sets its
     // pin. Its only node package is zod; the rest is the account core and the account view it shares with the root.
-    ceiling: 345_502,
+    // 345,754 on t17 f67b70b8af: +252 B base-brought, all contract/codes.ts (the code registry t17 grew, 12,134 -> 12,386).
+    ceiling: 345_754,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },

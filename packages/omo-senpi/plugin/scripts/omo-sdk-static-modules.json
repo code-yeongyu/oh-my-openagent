@@ -1,6 +1,7 @@
 {
   "definition": "modules of runtime/omo-sdk/sdk.js that keep bytes in its output and are reached from the entry by static edges only, plus the node builtins a kept module imports; named by real path, layout-independent",
   "modules": [
+    "node:@oh-my-opencode/memory-core/sync-capabilities",
     "node:async_hooks",
     "node:buffer",
     "node:child_process",
@@ -15,6 +16,7 @@
     "node:url",
     "node:util",
     "node:worker_threads",
+    "node:zod",
     "node_modules/typebox/build/guard/emit.mjs",
     "node_modules/typebox/build/guard/globals.mjs",
     "node_modules/typebox/build/guard/guard.mjs",
