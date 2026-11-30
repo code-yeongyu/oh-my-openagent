@@ -495,7 +495,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       })
       pi.on("agent_start", () => {
         run.turn++
-        registrant.noteTurnStarted()
+        registrant?.noteTurnStarted()
       })
       // #15221 row 25: a sub-session notice admitted into this session goes on to its openers, once per delivery id. An
       // engine without the event never emits it, and the notice then stops here.
