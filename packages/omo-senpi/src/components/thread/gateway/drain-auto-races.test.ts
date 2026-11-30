@@ -171,11 +171,12 @@ test("#given an auto delivery the engine answers turn_conflict #when the pass en
   expect(target.enqueueCount(id)).toBe(1)
 })
 
-test("#given an explicit-mode delivery the engine answers turn_conflict #when the pass ends #then it is refused turn_conflict, not queued again like an auto one", async () => {
+test("#given an explicit steer the engine answers turn_conflict #when the pass ends #then it is refused turn_conflict, not queued again like an auto one", async () => {
   // given
   const { target, send, drainWith, row } = world((path, dir) => new ConflictingRuntime(path, dir))
+  target.beginUserTurn()
   target.conflicts = 1
-  const id = await send("later", { mode: "follow_up" })
+  const id = await send("now", { mode: "steer", expected_turn_id: target.epoch })
 
   // when
   const result = await drainWith().drain({ reason: "inbox" })

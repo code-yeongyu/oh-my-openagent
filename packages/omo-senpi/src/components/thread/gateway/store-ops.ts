@@ -601,7 +601,13 @@ function classifyReceipt(ctx: StoreContext, request: ReceiptRetry, receipt: Rece
   // The row is read before the owner: a decided row proves the outcome whoever began the receipt,
   // including this process when both of its receipt writes failed (the receipt then stays prepared).
   const row = receipt.delivery_id === null ? undefined : selectRow(ctx, receipt.delivery_id)
-  const decided = row !== undefined && (row.state === "admitted" || row.state === "applied" || row.state === "refused")
+  // A follow-up a live receiver holds behind the question it waits on is decided too: the receiver named the wait (#15871).
+  const decided =
+    row !== undefined &&
+    (row.state === "admitted" ||
+      row.state === "applied" ||
+      row.state === "refused" ||
+      (row.state === "queued" && row.wait_kind != null))
   if (receipt.status === "prepared" && !decided && receipt.owner_instance === ctx.config.instance_id) {
     return refused("idempotency_in_progress", "The same delivery is already in progress.")
   }

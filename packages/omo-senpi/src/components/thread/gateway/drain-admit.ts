@@ -56,8 +56,16 @@ export function createClaimedAdmitter(deps: AdmitterDeps): ClaimedAdmitter {
     }
     // Only a row the live decision would start joins the held start: a turn-pinned steer or anything else keeps its own lane.
     const joins = intent.joinsStart === true && decision.expect === "started"
-    // A promised follow-up opens its own turn: the lane its sender asked for is the lane it took.
-    const lane: EffectiveLane = reserved !== undefined ? "follow_up" : joins ? "steer" : effectiveLaneOf(decision)
+    // A promised follow-up opens its own turn: it keeps the lane its sender was answered (a start when the session was
+    // idle, a follow-up when it waited for this turn).
+    const lane: EffectiveLane =
+      reserved !== undefined
+        ? row.mode_effective === "follow_up"
+          ? "follow_up"
+          : "start"
+        : joins
+          ? "steer"
+          : effectiveLaneOf(decision)
     // A row taken in from another device is admitted under the engine's ledger key with the sender's text as written,
     // so the engine's own dedupe also covers the same delivery arriving live (#13037, design 5.5).
     const ledgerId = claimedRow.ledger_id ?? null
