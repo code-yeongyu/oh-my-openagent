@@ -690,7 +690,7 @@
                 "gpt-6.1-sol",
                 "gpt-5.6-sol",
                 "claude-sonnet-5",
-                "qwen3.8-max-preview",
+                "qwen3.8-max",
                 "deepseek-v4-pro",
                 "mimo-v2.5-pro"
               ]

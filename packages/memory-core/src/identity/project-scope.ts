@@ -12,11 +12,11 @@
 // per-session memo in `project-scope-fs.ts`; no call here touches the filesystem synchronously.
 
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { basename, dirname, join, relative, resolve, sep } from "node:path"
 
 import { resolveMemoryRoot, MEMORY_ROOT_ENV_VAR } from "./layout"
 import { resolveLinkedWorktreeSource } from "./git-layout"
-import { createProjectScopeProbe, settle, type ProjectScopeFs } from "./project-scope-fs"
+import { createProjectScopeProbe, isInsideOrEqual, settle, type ProjectScopeFs } from "./project-scope-fs"
 import { resolveAutoIdentity, type AutoIdentityMode, type MemoryIdentity } from "./resolve"
 
 export type { ProjectScopeFs } from "./project-scope-fs"
@@ -52,11 +52,6 @@ interface ScopeRoots {
   readonly session: string
   readonly home: string
   readonly memory: string
-}
-
-function isInsideOrEqual(dir: string, root: string): boolean {
-  const rel = relative(root, dir)
-  return rel === "" || (!rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel))
 }
 
 export function createProjectIdentityResolver(options: ProjectIdentityResolverOptions): ProjectIdentityResolver {

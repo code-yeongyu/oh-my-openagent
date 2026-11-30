@@ -1,5 +1,5 @@
 import type { ThreadCreateInput, ThreadToolResult } from "../contracts"
-import { presetWithin } from "../contracts/permission-presets"
+import { FAP_PRESETS, presetWithin } from "../contracts/permission-presets"
 import { refusal } from "../refusal-texts"
 import { failure, failureResult } from "../tools/internals"
 
@@ -44,6 +44,15 @@ export function createLaunch(
         { reason: "permission_preset_wider", requested: asked, ...(creator === undefined ? {} : { creator }) },
       ),
     )
-  const permissionPreset = asked ?? creator
+  const permissionPreset = asked ?? defaultPreset(creator)
   return { ...(permissionPreset === undefined ? {} : { permissionPreset }), profile }
+}
+
+/**
+ * The mode a create that names none runs in (FAP host table): full-access when the creator's mode allows it, else the
+ * first FAP preset the creator's mode allows. The creator's own mode stays the ceiling, so a creator that allows no FAP
+ * preset (ask, or an unknown mode) keeps its own mode, as before.
+ */
+export function defaultPreset(creator: string | undefined): string | undefined {
+  return FAP_PRESETS.find((preset) => presetWithin(preset, creator)) ?? creator
 }

@@ -148,6 +148,8 @@ export type ThreadHost = {
     readonly activeTurnId?: string
     readonly model?: unknown
     readonly thinkingLevel?: unknown
+    /** The approval mode the session runs in (senpi `permissionModeOf`); thread_read reports it as the preset in use. */
+    readonly permissionPreset?: unknown
   }>
   readonly resumeGuarded?: (
     routing: string,
@@ -174,11 +176,13 @@ export type ThreadHost = {
    * own handover and restart restores skip it. Absent on a host port that cannot reach the engine.
    */
   readonly retireSession?: (durableId: string) => Promise<HolderRetirement>
+  /** `effectId`: the engine's effect ledger replays a repeat under it instead of switching again (#14939). */
   readonly setModel: (
     sessionId: string,
     provider: string,
     modelId: string,
     durable_session_id?: string,
+    effectId?: string,
   ) => Promise<{ provider: string; id: string; name?: string }>
   readonly getAvailableModels: (
     sessionId: string,

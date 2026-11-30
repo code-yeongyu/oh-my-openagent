@@ -79,7 +79,9 @@ export const SDK_RUNTIME_FILES = [
     // 622,526 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +637 (LEAD-approved)
     // 623,485 at omo train 2026-11-30 train 21: 622,526 + #15729 +585 + #15189 +162 + #15816 +212 (LEAD-approved)
     // 623,743 at omo train 2026-11-30 train 22 (measured; #15741, #15880, #15834 as LEAD-approved)
-    ceiling: 623_743,
+    // 80,243 at omo train 2026-11-30 train 23 (measured entry; #15882 moved shared code into chunks)
+    // 81,014 at train 23's final head (measured; #15924's root reads +771)
+    ceiling: 81_014,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -122,7 +124,9 @@ export const SDK_RUNTIME_FILES = [
     // 333,579 at train 20: 333,504 + #15805 +72 + 3 B (LEAD-approved)
     // 335,935 at train 21: 333,579 + #15189 +2,356 (kept list + thread/tools/backlog-ops.ts) (LEAD-approved)
     // 337,129 at train 22 (measured; #15880's sign_in_required relabel reaches the thread runtime, LEAD-approved)
-    ceiling: 337_129,
+    // 112,977 at train 23 (measured entry; the #14951 stack, #15886/#15936/#15883/#15931 thread tools, #15858's lazy table)
+    // 115,210 at train 23's final head (measured; #15924 +2,280, #14997 +115, #15931 -162)
+    ceiling: 115_210,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
@@ -146,7 +150,8 @@ export const SDK_RUNTIME_FILES = [
     // (config/files.ts, which leaves the root), omo-config-core's writer and jsonc-parser's edit and format, and
     // proper-lockfile for the engine settings lock (with graceful-fs, retry and signal-exit).
     // 319,781 at train 22 (measured; #15853 owner-only config records, #15849 junction refusal, LEAD-approved)
-    ceiling: 319_781,
+    // 140,403 at train 23 (measured entry after #15882's chunks)
+    ceiling: 140_403,
     staticSet: "omo-sdk-config-static-modules.json",
     packages: ["graceful-fs", "jsonc-parser", "proper-lockfile", "retry", "signal-exit", "zod"],
   },
@@ -173,7 +178,8 @@ export const SDK_RUNTIME_FILES = [
     // 295,036 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +599 (LEAD-approved)
     // 295,248 at train 21: 295,036 + #15816 +212 (LEAD-approved)
     // 295,420 at train 22 (measured; #15834, #15880, LEAD-approved)
-    ceiling: 295_420,
+    // 24,884 at train 23 (measured entry after #15882's chunks)
+    ceiling: 24_884,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },
@@ -196,7 +202,8 @@ export const SDK_RUNTIME_FILES = [
     // 343,266 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +601
     // 343,478 at train 21: 343,266 + #15816 +212 (LEAD-approved)
     // 344,244 at train 22 (measured; #15872 +659, #15880 +59, LEAD-approved)
-    ceiling: 344_244,
+    // 9,622 at train 23 (measured entry after #15882's chunks)
+    ceiling: 9_622,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },
@@ -214,7 +221,8 @@ export const SDK_RUNTIME_FILES = [
     // +54 codes.ts (#15803's codes), -18 custody/hand-over.ts (the terminal opened after admission); LEAD-ruled.
     // 53,955 at train 20: 52,592 + #15449's code registry +1,363 (LEAD-approved)
     // 54,548 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +593
-    ceiling: 54_548,
+    // 35,010 at train 23 (measured entry after #15882's chunks)
+    ceiling: 35_010,
     staticSet: "omo-sdk-custody-static-modules.json",
     packages: [],
   },
@@ -231,7 +239,8 @@ export const SDK_RUNTIME_FILES = [
     // 454,060 at train 20: 450,115 (450,102 + 13 B train-19 thread inputs) + #15805 -26 + #15702 +3,223 + #15709 +748 (LEAD-approved; the credential lock and owed revokes live in this runtime)
     // 454,620 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +560
     // 454,766 at train 22 (measured; #15834, #15872, #15880, LEAD-approved)
-    ceiling: 454_766,
+    // 27,292 at train 23 (measured entry after #15882's chunks)
+    ceiling: 27_292,
     staticSet: "omo-sdk-sign-in-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -254,7 +263,9 @@ export const sdkRuntimeOutputPaths = (root, table = SDK_RUNTIME_FILES) =>
 export const SDK_RUNTIME_CHUNKS = {
   name: "chunks",
   // CEILING_PLACEHOLDER
-  ceiling: 716_979,
+  // 710,359 at train 23 (measured; the shared chunks, LEAD-approved kept unexpected-port.ts + owner-only.ts)
+  // 714,595 at train 23's final head (measured; #14997 +3,869, #15931 +348, #15924 +19)
+  ceiling: 714_595,
   staticSet: "omo-sdk-chunks-static-modules.json",
 }
 
