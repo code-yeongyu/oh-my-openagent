@@ -12,6 +12,10 @@ on:
     workflows: [CI, Computer conformance fixtures, Computer engine, Desktop engine, Desktop Windows QA, Engine trust helper, get.omo.dev CI, Git job helper]
     types: [completed]
     branches: [dev, "dev-platforms/**"]
+  # Only close-when-green may close the tracker; reopen-unproven-close reopens any other close (a closing keyword in a
+  # merged pull request, a person).
+  issues:
+    types: [closed]
 
 permissions:
   actions: read
@@ -174,3 +178,33 @@ jobs:
           JOB_SUMMARY_NEXT: If the issue stayed open, the step log names the job that is still red, skipped its tests, or has not re-run since its red commit.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
+  reopen-unproven-close:
+    if: github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'ci:platform-red')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/platform-red-reopen-unproven.sh
+            .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Reopen a tracker closed without close-when-green proof
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: bash .github/scripts/platform-red-reopen-unproven.sh
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Platform red tracker - unproven close
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - #${{ github.event.issue.number }} was closed; it is reopened unless close-when-green closed it with its proof comment.
+          JOB_SUMMARY_NEXT: If this failed, the issue events could not be read; reopen the tracker by hand if a merge closed it.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
