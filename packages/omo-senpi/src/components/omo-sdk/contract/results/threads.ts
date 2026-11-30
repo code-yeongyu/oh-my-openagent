@@ -73,7 +73,15 @@ export type ThreadLocateResult = Ok<{ readonly located: LocatedThread | SessionL
 
 export type ThreadEntriesResult = Ok<{ readonly page: ReadPage }>
 
-export type ThreadMessagesResult = Ok<{ readonly messages: readonly JsonObject[] }>
+/** The engine's message list cut to the budget from the newest message back, oldest first; `truncated` when older ones did not fit. */
+export type ThreadMessagesResult = Ok<{
+  readonly messages: readonly JsonObject[]
+  readonly truncated: boolean
+  readonly total_items: number
+  readonly max_bytes: number
+  /** The asked max_bytes passed the 1 MiB cap: `max_bytes` is the cap the read took (never a refusal). */
+  readonly clamped?: true
+}>
 
 export type ThreadGetResult = Ok<{ readonly session: SessionDetail }>
 

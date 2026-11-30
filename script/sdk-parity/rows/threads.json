@@ -1655,7 +1655,7 @@
       "id": "threads.messages",
       "kind": "capability",
       "sdk": "threads.messages",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "T1b"
       ],
@@ -1663,6 +1663,10 @@
         "properties": {
           "thread": {
             "type": "string"
+          },
+          "max_bytes": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": [
@@ -1694,8 +1698,18 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.messages/list",
+          "threads.messages/budget",
+          "threads.messages/budget-over-cap-clamped",
+          "threads.messages/on-other-device"
+        ],
+        "refusal": [
+          "threads.messages/missing",
+          "threads.messages/messages-refuses-session",
+          "threads.messages/messages-refuses-connector",
+          "threads.messages/messages-refuses-service"
+        ]
       },
       "modules": []
     },

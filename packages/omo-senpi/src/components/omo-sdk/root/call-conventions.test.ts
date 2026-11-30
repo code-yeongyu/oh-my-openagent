@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -66,18 +66,71 @@ describe("deviceService.status keeps both call conventions", () => {
 // by that list, so a call added to it without its cases does not compile.
 type RacedCall = (typeof ROOT_RACED_CALLS)[number]
 const signedIn = { device: { id: "dev-1", name: "laptop" }, accessToken: "t" }
-const RACED: Readonly<
-  Record<RacedCall, { readonly call: (sdk: OmoSdk, options?: CallOptions) => Promise<unknown>; readonly late: unknown }>
-> = {
-  "account.devices": { call: (sdk, options) => sdk.account.devices({}, options), late: { devices: [] } },
+type Outcome = { ok: unknown } | { fail: unknown }
+type HeldRead = {
+  readonly sdk: OmoSdk
+  readonly inRead: Promise<void>
+  readonly uses: string[]
+  readonly settle: (outcome: Outcome) => void
 }
-const heldRead = () => {
-  let settle: ((outcome: { ok: unknown } | { fail: unknown }) => void) | undefined
+// One read held open: `uses` records each time the port is reached, `inRead` resolves when it is, `settle` answers it.
+const holding = () => {
+  let settle: ((outcome: Outcome) => void) | undefined
   let entered: (() => void) | undefined
   const inRead = new Promise<void>((resolve) => {
     entered = resolve
   })
   const uses: string[] = []
+  const held = (use: string) => {
+    uses.push(use)
+    entered?.()
+    return new Promise((resolve, reject) => {
+      settle = (outcome) => ("ok" in outcome ? resolve(outcome.ok) : reject(outcome.fail))
+    })
+  }
+  return { inRead, uses, held, settle: (outcome: Outcome) => settle?.(outcome) }
+}
+const heldDirs: string[] = []
+afterAll(() => {
+  for (const dir of heldDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+// threads.messages: the engine's getMessages for a session this device's host lists is the held read.
+const heldMessages = (): HeldRead => {
+  const agentDir = mkdtempSync(join(tmpdir(), "omo-sdk-messages-held-"))
+  heldDirs.push(agentDir)
+  const { inRead, uses, held, settle } = holding()
+  const session = { sessionId: "rpc-t-1", durableSessionId: "t-1", cwd: agentDir, name: "lane", status: "open" }
+  const host = {
+    socket: join(agentDir, "rpc.sock"),
+    listSessions: async () => [session],
+    getMessages: (sessionId: string) => held(`getMessages ${sessionId}`),
+  } as unknown as ThreadHost
+  const sdk = testOmoSdk({ env, cwd: agentDir, agentDir, ports: { host, store: createGatewayStore({ agentDir }) } })
+  return { sdk, inRead, uses, settle }
+}
+const RACED: Readonly<
+  Record<
+    RacedCall,
+    {
+      readonly call: (sdk: OmoSdk, options?: CallOptions) => Promise<unknown>
+      readonly late: unknown
+      readonly held: () => HeldRead
+    }
+  >
+> = {
+  "account.devices": {
+    call: (sdk, options) => sdk.account.devices({}, options),
+    late: { devices: [] },
+    held: () => heldRead(),
+  },
+  "threads.messages": {
+    call: (sdk, options) => sdk.threads.messages({ thread: "t-1" }, options),
+    late: [],
+    held: heldMessages,
+  },
+}
+const heldRead = (): HeldRead => {
+  const { inRead, uses, held, settle } = holding()
   const sdk = testOmoSdk({
     env,
     cwd: tmpdir(),
@@ -86,17 +139,11 @@ const heldRead = () => {
       credentialStore: { read: async () => signedIn as never },
       session: {
         accessToken: async () => "t",
-        request: (async (path: string) => {
-          uses.push(path)
-          entered?.()
-          return new Promise((resolve, reject) => {
-            settle = (outcome) => ("ok" in outcome ? resolve(outcome.ok) : reject(outcome.fail))
-          })
-        }) as never,
+        request: (async (path: string) => await held(path)) as never,
       },
     },
   })
-  return { sdk, inRead, uses, settle: (outcome: { ok: unknown } | { fail: unknown }) => settle?.(outcome) }
+  return { sdk, inRead, uses, settle }
 }
 const unhandled: unknown[] = []
 const onUnhandled = (reason: unknown) => unhandled.push(reason)
@@ -109,11 +156,11 @@ test("#given the contract's raced-call list #then it holds account.devices and t
 })
 
 for (const key of ROOT_RACED_CALLS) {
-  const { call, late } = RACED[key]
+  const { call, late, held } = RACED[key]
   describe(`${key} honours signal and deadline_ms on its answer`, () => {
     // An already-aborted signal answers cancelled without starting the read (security review 6083883051, L1).
     test("#given a signal aborted before the call #then the answer is cancelled and the read never starts", async () => {
-      const { sdk, uses } = heldRead()
+      const { sdk, uses } = held()
       const stop = new AbortController()
       stop.abort()
       expect(await call(sdk, { signal: stop.signal })).toMatchObject({ kind: "error", error: { code: "cancelled" } })
@@ -123,7 +170,7 @@ for (const key of ROOT_RACED_CALLS) {
     test("#given a read in flight #when the caller's signal aborts #then the answer is cancelled and a late answer of the read is dropped", async () => {
       process.on("unhandledRejection", onUnhandled)
       try {
-        const { sdk, inRead, settle } = heldRead()
+        const { sdk, inRead, settle } = held()
         const stop = new AbortController()
         const answer = call(sdk, { signal: stop.signal })
         await inRead
@@ -140,7 +187,7 @@ for (const key of ROOT_RACED_CALLS) {
     test("#given a read in flight #when the deadline passes and the read then fails #then the answer is timeout and the failure surfaces nowhere", async () => {
       process.on("unhandledRejection", onUnhandled)
       try {
-        const { sdk, inRead, settle } = heldRead()
+        const { sdk, inRead, settle } = held()
         const answer = call(sdk, { deadline_ms: 1 })
         await inRead
         expect(await answer).toMatchObject({ kind: "error", error: { code: "timeout" } })
@@ -153,7 +200,7 @@ for (const key of ROOT_RACED_CALLS) {
     })
 
     test("#given a read in flight #when the root is disposed and the port then answers #then the call answers what the port did and the next call is refused with no port use", async () => {
-      const { sdk, inRead, uses, settle } = heldRead()
+      const { sdk, inRead, uses, settle } = held()
       const answer = call(sdk)
       await inRead
 

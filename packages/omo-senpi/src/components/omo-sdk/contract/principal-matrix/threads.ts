@@ -45,6 +45,32 @@ export const THREAD_LINES: readonly MatrixLine[] = [
     }),
   },
   {
+    section: "4.6",
+    capability: "`threads.readAfterWait`: wait for the turn to end, then read",
+    slug: "read-after-wait",
+    rows: ["threads.readAfterWait"],
+    cells: columns({
+      people: allow("new: no command has it yet"),
+      session: allow("as the thread_read tool's wait branch today"),
+      connector: refuse("sender_not_allowed", { note: "new in revision 22" }),
+      service: refuse("sender_not_allowed", { note: "new in revision 22" }),
+    }),
+  },
+  {
+    section: "4.6",
+    capability: "`threads.messages`: the engine's own message list of a session on this device",
+    slug: "messages",
+    rows: ["threads.messages"],
+    cells: columns({
+      people: allow(),
+      session: refuse("sender_not_allowed", {
+        note: "new in revision 22: a session reads a thread through thread_read",
+      }),
+      connector: refuse("sender_not_allowed", { note: "new in revision 22" }),
+      service: refuse("sender_not_allowed", { note: "new in revision 22" }),
+    }),
+  },
+  {
     section: "4.1",
     capability: "Read a delivery receipt",
     slug: "receipt",
