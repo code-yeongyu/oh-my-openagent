@@ -63,6 +63,7 @@
     "test": "bun test src/"
   },
   "dependencies": {
+    "@oh-my-opencode/utils": "workspace:*",
     "loro-crdt": "1.16.4",
     "yaml": "2.9.1",
     "zod": "^4.6.6"

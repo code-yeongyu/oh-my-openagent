@@ -18,7 +18,7 @@ export type ReadableHandle = Readable | ReadableStream<Uint8Array>
 const Handle = Type.Unsafe<ReadableHandle>({ type: "object" })
 
 const Signal = Optional(Type.Unsafe<AbortSignal>({}))
-const UserCodeShape = Type.Object({
+export const UserCodeShape = Type.Object({
   verification_uri: Type.String(),
   user_code: Type.String(),
   matching_code: Type.String(),

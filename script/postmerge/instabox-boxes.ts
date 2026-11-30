@@ -69,6 +69,8 @@ cd /data/w/repo
 git worktree list --porcelain | awk '/^worktree \\${root}\\/w\\//{print $2}' | xargs -r -n1 git worktree remove --force
 git worktree prune; rm -rf ${root}/w/* ${root}/out/* /data/tmp/pm.*
 git cat-file -e $sha^{commit} 2>/dev/null || git fetch -q origin $sha
+# The snapshot's origin/dev is as old as the snapshot; guards that diff against merge-base HEAD origin/dev need it current.
+git fetch -q origin +refs/heads/dev:refs/remotes/origin/dev
 git worktree add -q --detach $wt $sha
 cd $wt; mkdir -p $out
 runner=script/postmerge/linux-suite.sh; [ -f $runner ] || runner=${root}/linux-suite.sh
@@ -79,6 +81,7 @@ echo "started $(git rev-parse HEAD)"`
 const runnerPids = (key: string) => `pgrep -f '[l]inux-suite.sh ${root}/out/${key} '`
 
 const summaryScript = (key: string) => `cd ${root}/out/${key}
+echo '## Box'; echo; sed 's/^/    /' logs/box_environment.log; echo
 echo '## Steps'; echo; sed 's/^/    /' steps; echo
 grep -vE ' rc=0 | soft$|^DONE' steps | sed -E 's/ rc=[0-9]+ secs=[0-9]+$//' | while IFS= read -r label; do
   log="logs/$(printf '%s' "$label" | tr -c 'A-Za-z0-9._-' '_').log"

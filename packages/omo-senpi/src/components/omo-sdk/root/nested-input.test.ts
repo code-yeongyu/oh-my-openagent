@@ -267,6 +267,14 @@ describe("nested input at the root's boundary", async () => {
       input: (value) => ({ name: "probe.ext", op: "ping", args: value }),
       at: (own) => own["args"],
     },
+    // A box or a machine instance is kept as it is; a plain target object (sshTarget's) is copied with its functions kept.
+    {
+      key: "devices.enroll",
+      path: "target",
+      mode: "copy",
+      input: (value) => ({ target: value, onUserCode: () => undefined }),
+      at: (own) => own["target"],
+    },
     {
       key: "threads.create",
       path: "metadata",
@@ -394,6 +402,8 @@ describe("nested input at the root's boundary", async () => {
         "account.signIn:onUserCode",
         "account.signIn:signal",
         "daemon.warm:context.*",
+        "devices.enroll:onUserCode",
+        "devices.enroll:target",
         "engine.schedule.run:signal",
         "sync.enable:confirm",
         "sync.enable:onCode",

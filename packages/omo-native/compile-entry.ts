@@ -3,7 +3,7 @@
 // time on argv buildSenpiArgs already rewrote (senpi#7493, senpi#7537).
 import "@code-yeongyu/senpi/program-resume-startup"
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "../utils/src/home-directory"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
@@ -510,7 +510,7 @@ async function main(): Promise<void> {
   const manifest = JSON.parse(await embeddedText(manifestFile)) as EmbeddedManifest
   const runningExecutable = runningExecutablePath()
   const expected = join(
-    homedir(),
+    userHomeDir(),
     ".omo",
     "binary-runtime",
     manifest.omoAiVersion,

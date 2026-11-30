@@ -1,5 +1,5 @@
 import { syncRequestHeaders } from "@oh-my-opencode/memory-core/sync-capabilities"
-import { type LiveDevice, listLiveDevices } from "@oh-my-opencode/account-core"
+import { isDeviceRevoked, type LiveDevice, listLiveDevices } from "@oh-my-opencode/account-core"
 import { z } from "zod"
 import type { AccountAccess } from "../access"
 import { type OmoResult, refused } from "../result"
@@ -38,6 +38,13 @@ const meSchema = z.object({
     .optional(),
 })
 
+// The account service's device listing is read only here: the account's live devices, and (for enroll, so the root
+// never carries it) whether the listing names an id as revoked.
+export const liveDevices = (access: AccountAccess) => () => access.signedIn(({ session }) => listLiveDevices(session))
+
+export const deviceRevoked = (access: AccountAccess, id: string) =>
+  access.signedIn(({ session }) => isDeviceRevoked(session, id))
+
 export function createAccountApi(
   access: AccountAccess,
   signIn: { readonly process: SignInProcess | undefined; readonly env: Readonly<Record<string, string | undefined>> },
@@ -54,7 +61,7 @@ export function createAccountApi(
         )
       return runSignIn(signIn.process, { origin: access.origin, env: signIn.env }, options)
     },
-    devices: () => access.signedIn(({ session }) => listLiveDevices(session)),
+    devices: liveDevices(access),
     whoami: () =>
       access.signedIn(async ({ device, session }) => {
         const body = await session.request("/v1/me", { headers: syncRequestHeaders(await session.accessToken()) })
