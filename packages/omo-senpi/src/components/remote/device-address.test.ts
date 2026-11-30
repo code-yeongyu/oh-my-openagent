@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import type { DeviceRow, RemoteClient, RemoteFailure } from "../../remote"
-import { resolveTypedDevice } from "./device"
-import { B, createTwoDevices, NAMES, T } from "./testing/two-devices"
-import { resolveTypedAddress } from "./typed-address"
+import { B, createTwoDevices, NAMES, T } from "../thread/address/testing/two-devices"
+import type { RemoteClient } from "./client"
+import { resolveTypedDevice } from "../thread/address"
+import { resolveTypedAddress } from "./device-address"
+import type { DeviceRow, RemoteFailure } from "./types"
 
 // resolveTypedDevice (thread/address/device.ts) reads the account's devices once (host_unavailable when it cannot) and
 // hands thread_create's resolver failures through by their own type (#13432).
