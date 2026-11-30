@@ -25,7 +25,7 @@ import type { JsonObject, RemoteCommandOutcome, RemoteSessionRow, RemoteThreadSu
 import { replyData } from "./remote-ops"
 import { resolveTypedDevice } from "../address/device"
 import { chainCountLimitFailure, engineNotReady, LOST_ANSWER, outcomeFailure } from "./outcome"
-import { holderView } from "./find-session"
+import { holderLookup } from "./find-session"
 import { promptDeliveryId } from "./prompt-delivery-id"
 import { reopenParkedRow } from "./reopen-parked"
 import { retiredFailure, type Retirement } from "../retired-failure"
@@ -460,8 +460,11 @@ export function createRelayTransport(
     // The row as a caller addresses it (its thread id, else <device id>/<listing key>); locate reads the thread id itself.
     const thread = rowKey(listed)
     const details = { device: listed.device, thread }
-    const view = await holderView(remote, listed)
-    if (typeof view !== "string") return view
+    const looked = await holderLookup(remote, listed)
+    if (!("view" in looked)) return looked
+    const { view, retirement } = looked
+    // omo#15268: the holder's engine retired it (a close from any device): it takes no delivery, here as there.
+    if (retirement !== undefined && view !== "running") return retiredFailure(thread, retirement, listed.device)
     if (view === "absent") return fail("relay.no_session_file", { device: listed.device, thread }, details)
     if (parked !== undefined && view === "unknown") return parked
     // #15004: b's host did not route the live-listed thread, and b did not answer whether it runs it: nothing proves it
@@ -518,7 +521,9 @@ export function createRelayTransport(
       retry === undefined &&
       rowStatus(listed) === "live" &&
       outcome.kind === "refused" &&
-      outcome.reason === "route_unlisted"
+      // A host that no longer holds the listed key parked it (`route_unlisted`), or never held it under that key: the
+      // device service answers `unknown_session` for a session its engine unloaded (measured on omo#15268's two-device run).
+      (outcome.reason === "route_unlisted" || outcome.reason === "unknown_session")
         ? send(delivery, listed, later, { ids, refusal: outcomeFailure(outcome, listed.device) })
         : undefined
     const addressed = await addressOf(listed, delivery.sender.kind === "person", retry?.refusal)

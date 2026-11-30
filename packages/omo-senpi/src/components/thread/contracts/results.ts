@@ -411,6 +411,11 @@ export type ThreadCloseResult =
       readonly closed: boolean
       /** `retired`: nothing ran it and the close retired it; `already_retired`: an earlier close had (`retired.ts`). */
       readonly reason: "closed" | "not_live" | "retired" | "already_retired"
+      /**
+       * `false` when the thread's own device was asked to retire it and its engine did not record that (an engine that
+       * cannot retire a session by id, omo#15268): it is retired for this device only. Absent when the engine did.
+       */
+      readonly engine_retired?: false
       readonly dropped_deliveries: readonly string[]
       readonly graceful?: {
         readonly turn: number
