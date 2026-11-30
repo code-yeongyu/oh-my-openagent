@@ -28,6 +28,7 @@ const HONOURED = new Set<string>([
   "threads.aliases.set",
   "threads.aliases.clear",
   "devices.enroll",
+  "devices.rename",
   "devices.resolve",
   // Up to the DELETE: a revoke already sent is waited for (omo-sdk/devices/revoke.ts).
   "devices.revoke",
@@ -42,6 +43,8 @@ const HONOURED = new Set<string>([
   "deviceService.bootstrap",
   "sync.status",
   "sync.disable",
+  "sync.approve",
+  "sync.confirmApproval",
   "sync.ownership.list",
   "sync.ownership.setAside",
   "sync.ownership.use",

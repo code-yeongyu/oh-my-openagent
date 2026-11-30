@@ -7,6 +7,7 @@
     "config.modelSwaps": "config file-system port",
     "config.edit": "config file-system port",
     "config.revert": "config file-system port",
+    "devices.rename": "A1c",
     "devices.resolve": "T1a",
     "devices.enroll": "A1c",
     "sync.disable": "A2b",
@@ -19,6 +20,8 @@
     "sync.recover": "A2c",
     "sync.enable": "A2b",
     "devices.revoke": "A1c",
-    "account.signInCheck": "A1b"
+    "account.signInCheck": "A1b",
+    "sync.approve": "A2b",
+    "sync.confirmApproval": "A2b"
   }
 }

@@ -81,7 +81,14 @@ function rootOver(
   given: Pick<SyncCorePorts, "context" | "engineStatus"> & Partial<Pick<SyncCorePorts, "members" | "retiring">>,
   principal?: OmoPrincipal,
 ) {
-  const ports: SyncCorePorts = { ...noOwnership, members: MEMBERS, retiring: unused, ...given, enabling: unused }
+  const ports: SyncCorePorts = {
+    ...noOwnership,
+    members: MEMBERS,
+    retiring: unused,
+    ...given,
+    enabling: unused,
+    approving: { clock: { now: unused }, run: unused, schedule: unused },
+  }
   return assembleOmoSdk(
     {
       env: { OMO_SERVICE_API_URL: "https://accounts.example.test" },

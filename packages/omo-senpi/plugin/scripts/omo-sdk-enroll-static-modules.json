@@ -1,6 +1,7 @@
 {
   "definition": "modules of runtime/omo-sdk/enroll.js that keep bytes in its output and are reached from the entry by static edges only, plus the node builtins a kept module imports; named by real path, layout-independent",
   "modules": [
+    "node:@oh-my-opencode/memory-core/sync-capabilities",
     "node:async_hooks",
     "node:buffer",
     "node:child_process",
@@ -12,6 +13,7 @@
     "node:path",
     "node:url",
     "node:util",
+    "node:zod",
     "node_modules/zod/v4/classic/errors.js",
     "node_modules/zod/v4/classic/parse.js",
     "node_modules/zod/v4/classic/schemas.js",
@@ -46,6 +48,7 @@
     "packages/account-core/src/keychain-helper/recovery.ts",
     "packages/account-core/src/keychain-helper/runtime-capabilities.ts",
     "packages/account-core/src/machine-reconcile.ts",
+    "packages/account-core/src/owed-revoke.ts",
     "packages/account-core/src/protocol-request.ts",
     "packages/account-core/src/protocol.ts",
     "packages/account-core/src/refresh-attempt.ts",
@@ -119,6 +122,7 @@
     "packages/device-service-core/src/unsettled-command.ts",
     "packages/memory-core/src/fs/resilient.ts",
     "packages/memory-core/src/fs/retry.ts",
+    "packages/memory-core/src/git/win32-executable.ts",
     "packages/memory-core/src/locks/process-identity.ts",
     "packages/memory-core/src/locks/process-start-time.ts",
     "packages/memory-core/src/sync/contract-version.ts",

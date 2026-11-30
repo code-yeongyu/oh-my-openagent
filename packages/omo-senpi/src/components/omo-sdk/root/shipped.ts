@@ -10,11 +10,14 @@ import { createDeviceServiceApi, type DeviceServiceApi, type DeviceServiceStatus
 import { createDevicesApi, type DeviceListing } from "../devices"
 import type { EnrollPorts } from "../enroll"
 import type { UnexpectedPort } from "../unexpected-port"
+import type { AccountRuntime } from "./account-runtime-file"
 import { type EnrollRuntime, enrollRuntime } from "./enroll-runtime-file"
 import type { MemberOf } from "./members"
-import { accountSignIn } from "./account-sign-in"
+import type { OmoPrincipal } from "../contract"
+import { accountSignIn, type InProcessSignIn } from "./account-sign-in"
 import { configNamespace } from "./config"
 import type { NamespaceServing } from "./members"
+import type { CustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
 import type { RuntimeFileLoaders } from "./runtime-file"
 import { stoppedBy, waitSignal } from "./wait-signal"
 
@@ -153,13 +156,20 @@ export function shippedNamespaces(options: {
   readonly enrollPorts?: Partial<Omit<EnrollPorts, "origin">>
   readonly loadEnrollRuntime?: RuntimeFileLoaders["loadEnrollRuntime"]
   readonly onUnexpected?: UnexpectedPort
+  readonly principal: OmoPrincipal
+  readonly signIn?: InProcessSignIn
+  readonly custody: CustodyLog
+  /** The root's one account runtime file loader (design amendment 36): whoami's body and B4's table. */
+  readonly accountFile: () => Promise<AccountRuntime | OmoFailure>
   /** The agent session this process runs in, read from the process environment, never from a caller. */
   readonly agentSession?: AgentSession
 }): NamespaceServing {
-  const account = createAccountApi(options.access, {
-    process: options.signInProcess ?? launcherSignInProcess(options.env["OMO_BIN"]),
-    env: options.env,
-  })
+  const { accountFile } = options
+  const account = createAccountApi(
+    options.access,
+    { process: options.signInProcess ?? launcherSignInProcess(options.env["OMO_BIN"]), env: options.env },
+    accountFile,
+  )
   const { stateDir } = options
   const devices = createDevicesApi(options.access, {
     stateDir,
@@ -196,12 +206,21 @@ export function shippedNamespaces(options: {
     members: {
       "account.whoami": account.whoami,
       "account.devices": answeredInTime(account.devices),
-      "account.signIn": accountSignIn(account, options.access.origin),
+      "account.signIn": accountSignIn(account, {
+        access: options.access,
+        principal: options.principal,
+        custody: options.custody,
+        accountFile,
+        ...(options.signIn === undefined ? {} : { inProcess: options.signIn }),
+      }),
       // A probe that the sign-in call exists (first-party design 6.4), as `omo account sign-in --check` is: it touches nothing.
       "account.signInCheck": async () => ({ kind: "ok", value: { ready: true } }),
       "devices.list": devices.list,
       "devices.enroll": enroll,
-      "devices.rename": devices.rename,
+      "devices.rename": (input: Parameters<typeof devices.rename>[0], callOptions?: CallOptions) => {
+        const signal = callOptions === undefined ? undefined : waitSignal(callOptions, options.remoteTimers)
+        return devices.rename(input, signal === undefined ? {} : { signal })
+      },
       "devices.revoke": async (input, callOptions = {}) => {
         const loaded = await loadEnroll()
         if ("kind" in loaded) return loaded

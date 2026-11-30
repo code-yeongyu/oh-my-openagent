@@ -55,6 +55,7 @@ test("#15647 #given the service reports this device as syncing #when it has not 
     recovery: unused,
     enabling: unused,
     retiring: unused,
+    approving: { clock: { now: unused }, run: unused, schedule: unused },
   }
   const root = assembleOmoSdk(
     { env: { OMO_SERVICE_API_URL: "https://accounts.example.test" }, cwd: "/work" },

@@ -26,8 +26,15 @@ export const AccountStoreEnable = None
 export const AccountStoreDisable = Type.Object({ discard: Type.Optional(Type.Boolean()) })
 
 export const DevicesList = None
-/** The name's bound is the one the sign-in applies (#14523, slice A1c); today the service decides. */
-export const DevicesRename = Type.Object({ id: Id, name: Id })
+/**
+ * The name's bound is the one `omo account sign-in` applies to a device name (#14523, slice A1c): trimmed first, then 1 to
+ * 128 characters, so surrounding whitespace never counts (the pattern bounds the text from its first to its last
+ * non-whitespace character); the member sends it trimmed, as the sign-in does.
+ */
+export const DevicesRename = Type.Object({
+  id: Id,
+  name: Type.String({ pattern: "^\\s*(?:\\S|\\S[\\s\\S]{0,126}\\S)\\s*$" }),
+})
 /** The target is a live object (a unibox box, a Doriterm machine, `sshTarget(...)`): any value, kept by identity. */
 export const DevicesEnroll = Type.Object({
   target: Type.Unsafe<EnrollTarget>({
@@ -71,9 +78,10 @@ export const DeviceServiceBootstrap = Type.Object({
 
 export const SyncStatus = None
 export const SyncDisable = None
-export const SyncApprove = Type.Object({
-  id: Type.Optional(Id),
-  confirmCode: Type.String({ minLength: 1, description: "The code the person compared on both screens." }),
+export const SyncApprove = Type.Object({ id: Type.Optional(Id) })
+export const SyncConfirmApproval = Type.Object({
+  token: Type.String({ minLength: 1, description: "The token sync.approve answered with the code." }),
+  accept: Type.Boolean({ description: "Whether the person saw the same code on both screens." }),
 })
 export const SyncRetirePin = Type.Object({ account: Id })
 const OwnershipRepo = Type.Optional(
