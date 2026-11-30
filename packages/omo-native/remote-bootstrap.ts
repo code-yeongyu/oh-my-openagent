@@ -84,8 +84,9 @@ export function omoBinaryPath(
 ): string {
   const execPath = running.execPath ?? process.execPath
   const argv1 = running.argv1 ?? process.argv[1]
-  const bun: unknown = Reflect.get(globalThis, "Bun")
-  const embedded: unknown = typeof bun === "object" && bun !== null ? Reflect.get(bun, "embeddedFiles") : undefined
+  // A member read of embeddedFiles on the runtime global, never the global as a value: the SDK's sign-in runtime file
+  // inlines this, and the shipped SDK runtimes carry no raw TLS client hit (script/omo-sdk-runtime-connect-seams.test.ts).
+  const embedded: unknown = (globalThis as typeof globalThis & { Bun?: { embeddedFiles?: unknown } }).Bun?.embeddedFiles
   if (running.compiled ?? (Array.isArray(embedded) && embedded.length > 0)) return execPath
   if (argv1 !== undefined && isNpmLauncher(argv1)) return resolve(argv1)
   const declared = env.OMO_BIN

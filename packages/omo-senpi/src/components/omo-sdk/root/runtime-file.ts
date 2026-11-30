@@ -1,6 +1,9 @@
 import type * as ThreadsRuntimeEntry from "../../thread/sdk-core/runtime-entry"
+import type * as AccountRuntimeEntry from "../account/runtime-entry"
 import type * as ConfigRuntimeEntry from "../config/runtime-entry"
+import type * as CustodyRuntimeEntry from "../custody/runtime-entry"
 import type * as EnrollRuntimeEntry from "../enroll/runtime-entry"
+import type { InProcessSignIn } from "./account-sign-in"
 import type { OmoFailure } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import { RUNTIME_STAMP } from "../runtime-stamp"
@@ -33,6 +36,13 @@ export type RuntimeFileExports = {
     typeof EnrollRuntimeEntry,
     "RUNTIME_STAMP" | "enrollDevice" | "defaultEnrollPorts" | "sshTarget" | "devicesRevoke"
   >
+  readonly account: Pick<
+    typeof AccountRuntimeEntry,
+    "RUNTIME_STAMP" | "accountMembers" | "accountWhoami" | "openCustodyLog" | "replaceFromSessionExpectation"
+  >
+  readonly custody: Pick<typeof CustodyRuntimeEntry, "RUNTIME_STAMP" | "custodyHandOver">
+  /** The sign-in file (account/sign-in-runtime-entry.ts), typed by its contract so the root never types the launcher. */
+  readonly signIn: { readonly RUNTIME_STAMP: string; readonly signInInLauncher: InProcessSignIn }
 }
 
 type RuntimeFileName = keyof RuntimeFileExports

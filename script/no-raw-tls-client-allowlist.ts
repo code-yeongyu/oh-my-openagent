@@ -79,14 +79,6 @@ export const ALLOWLIST: readonly AllowlistEntry[] = [
     reason:
       "getBunRuntime() returns the runtime global; it is not exported and every caller uses the result for spawn or spawnSync only (script/no-raw-tls-client-runtime-getter.test.ts holds that); no client member is reached",
   },
-  {
-    file: "packages/omo-native/remote-bootstrap.ts",
-    call: "bun",
-    count: 1,
-    bundles: ["packages/omo-native/bin/lib/service-auth.generated.js"],
-    reason:
-      'the runtime global read reflectively and passed to Reflect.get(bun, "embeddedFiles"): a member read of embeddedFiles to detect a compiled binary; no client member is reached',
-  },
   ...["accounts-closed", "cli-keystore", "closed-device-login", "state-file-cli"].map((fixture) => ({
     file: `packages/omo-opencode/src/cli/service-auth/${fixture}.fixture.ts`,
     call: "Bun",
