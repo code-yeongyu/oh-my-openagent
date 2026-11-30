@@ -7,11 +7,13 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { LockLease } from "@oh-my-opencode/team-core/team-state-store/locks"
 import { withCredentialLock } from "./credential-lock"
+import { SignInError } from "./protocol"
 
 const API = "https://api.omo.dev"
-// Longer than the file lock's 15 s wait bound: a holder that keeps the lock this long used to time out every
-// same-process caller that was already polling behind it.
-const LONG_HOLD_MS = 20_000
+// Each hold stays under the 15 s wait bound, but eight in a row add up to far more: every same-process caller polling
+// behind them used to run out its own bound while the lock kept changing hands.
+const MOVING_HOLD_MS = 10_000
+const STUCK_HOLD_MS = 16_000
 const homes: string[] = []
 afterEach(() => {
   setSystemTime()
@@ -24,12 +26,12 @@ function tempHome(): string {
   return home
 }
 
-function holdLongerThanTheWaitBound(): void {
-  setSystemTime(new Date(Date.now() + LONG_HOLD_MS))
+function advance(ms: number): void {
+  setSystemTime(new Date(Date.now() + ms))
 }
 
 describe("withCredentialLock with same-process contenders", () => {
-  test("#given eight independent callers of one origin that each hold the lock past the wait bound #when they contend #then all run in call order and none times out", async () => {
+  test("#given eight independent callers of one origin whose holds together far outlast the wait bound #when they contend #then all run in call order and none times out", async () => {
     const home = tempHome()
     const count = 8
     const entered = Array.from({ length: count }, () => Promise.withResolvers<void>())
@@ -41,7 +43,7 @@ describe("withCredentialLock with same-process contenders", () => {
         API,
         async () => {
           order.push(index)
-          holdLongerThanTheWaitBound()
+          advance(MOVING_HOLD_MS)
           signal.resolve()
           await released[index]?.promise
           return index
@@ -137,5 +139,32 @@ describe("withCredentialLock with same-process contenders", () => {
     await Promise.all([outer, queued])
     expect(nestedLease).toBe(outerLease)
     expect(order).toEqual(["nested", "outer", "queued"])
+  }, 30_000)
+
+  test("#given a same-process holder that keeps the lock past the wait bound #when another caller is queued behind it #then that caller fails with the sign-in lock error instead of waiting forever", async () => {
+    const home = tempHome()
+    const stuck = Promise.withResolvers<void>()
+    const entered = Promise.withResolvers<void>()
+    const holder = withCredentialLock(
+      API,
+      async () => {
+        entered.resolve()
+        await stuck.promise
+      },
+      home,
+    )
+    await entered.promise
+    const waiter = withCredentialLock(API, async () => "entered", home).then(
+      (value) => value,
+      (error: unknown) => error,
+    )
+    advance(STUCK_HOLD_MS)
+
+    const outcome = await waiter
+    stuck.resolve()
+    await holder
+
+    expect(outcome).toBeInstanceOf(SignInError)
+    expect(await withCredentialLock(API, async () => "after", home)).toBe("after")
   }, 30_000)
 })
