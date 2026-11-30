@@ -196,7 +196,7 @@ export async function loadThreadSdk({
       env,
       ...(remote === undefined ? {} : { remote }),
       // B8: an unexpected exception's text goes only to this owner-only file, which the fixed message names.
-      onUnexpected: agentDirUnexpectedLog(agentDir),
+      ...(typeof agentDir === "string" ? { onUnexpected: agentDirUnexpectedLog(agentDir) } : {}),
     }),
   }
 }
