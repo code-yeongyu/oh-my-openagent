@@ -1,5 +1,5 @@
 import { processAccountId } from "../../process-account"
-import type { RemoteClient } from "../client"
+import type { RemoteClient, RemoteClientDeps } from "../client"
 import {
   remoteClientForCli,
   remoteClientForConnector,
@@ -16,21 +16,27 @@ import { remoteSessionsPort } from "./sessions-port"
 
 export { remoteSessionsPort }
 
-// Built through its sender's factory, as every client is (remote/index.ts).
-export function remoteClient(version: string, sender: RemoteSender): RemoteClient {
+// Built through its sender's factory, as every client is (remote/index.ts). `stateDir`: the device service the caller
+// names (the SDK root's, #15689); absent, this process's own.
+export function remoteClient(
+  version: string,
+  sender: RemoteSender,
+  { stateDir }: Pick<RemoteClientDeps, "stateDir"> = {},
+): RemoteClient {
+  const deps = { version, ...(stateDir === undefined ? {} : { stateDir }) }
   switch (sender.kind) {
     case "session":
-      return remoteClientForSession(sender.id, { version })
+      return remoteClientForSession(sender.id, deps)
     case "cli":
-      return remoteClientForCli(sender.uid, { version })
+      return remoteClientForCli(sender.uid, deps)
     case "person":
       // A person client acts as the OS user running this process; any other uid is refused, never silently replaced.
       if (sender.uid !== String(processAccountId()))
         throw new Error("A person client is built for the user running omo.")
-      return remoteClientForPerson({ version })
+      return remoteClientForPerson(deps)
     case "connector":
-      return remoteClientForConnector(sender.binding, { version })
+      return remoteClientForConnector(sender.binding, deps)
     case "service":
-      return remoteClientForService({ version })
+      return remoteClientForService(deps)
   }
 }
