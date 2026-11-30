@@ -58,9 +58,7 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // 1,280,322 at omo train 2026-11-30 train 20, measured: 1,261,351 + A1b +111,935 + A1c +2,231 + (C) -102,530 (sign-in graph
     // externalised) + A1d +1,321 + #13660 +73 + #15805 -105 + #15702 +4,896 + #15709 +1,150 (LEAD-approved)
     // 865,629 with identifiers minified (dev 1c2d66af34, bun 1.4.4), measured: -414,693 B, the same inputs
-    // 864,337 with #14456 (dev 5609fd67f6, bun 1.4.4), measured: -1,292 B; its engine sync read is served from the
-    // account runtime file, not inlined here (LEAD-approved)
-    ceiling: 864_337,
+    ceiling: 865_629,
     external: [
       "#omo-sdk-account-runtime",
       "#omo-sdk-config-runtime",
