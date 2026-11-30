@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { createOmoSdk, sshTarget } from ".."
+import { sshTarget } from ".."
 import { assembleOmoSdk } from "../assembly"
 import { RUNTIME_FILE_UNAVAILABLE } from "../root/runtime-file"
+import { testOmoSdk } from "../sdk-root.test-support"
 import type { UserCode } from "../contract/results/custody"
 import type { EnrollPorts, TargetExecOptions, TargetExecResult } from "."
 import { SIGN_IN_EXITED } from "./remote"
@@ -54,7 +55,7 @@ const ports: Partial<Omit<EnrollPorts, "origin">> = {
   clock: { now: () => 0, sleep: async () => undefined },
 }
 const sdk = () =>
-  createOmoSdk({ env: { OMO_SERVICE_API_URL: ORIGIN }, ports: { desktopLaunch: () => false, enroll: ports } })
+  testOmoSdk({ env: { OMO_SERVICE_API_URL: ORIGIN }, ports: { desktopLaunch: () => false, enroll: ports } })
 
 describe("devices.enroll on the root", () => {
   test("#given a box object #when enrolled through the root #then enroll drives that same object, the code reaches onUserCode in the root's fields and the answer is the device with its receipts", async () => {
@@ -119,6 +120,64 @@ describe("devices.enroll on the root", () => {
       error: { code: "internal_error", details: { reason: RUNTIME_FILE_UNAVAILABLE, file: "enroll" } },
     })
     expect(box.drivenAs).toEqual([])
+  })
+
+  test("#given an enroll runtime file that cannot load #when a device is revoked through the root #then the same loader's runtime_file_unavailable refusal for the enroll file answers and nothing is read", async () => {
+    let reads = 0
+    const root = assembleOmoSdk(
+      {
+        env: { OMO_SERVICE_API_URL: ORIGIN },
+        ports: {
+          desktopLaunch: () => false,
+          credentialStore: {
+            read: async () => {
+              reads += 1
+              return null
+            },
+          },
+        },
+      },
+      { loadEnrollRuntime: () => Promise.reject(new Error("ENOENT: runtime/omo-sdk/enroll.js")) },
+    )
+    const answer = await root.devices.revoke({ device: "dev-2", confirm_name: "desktop" })
+    expect(answer).toMatchObject({
+      kind: "error",
+      error: { code: "internal_error", details: { reason: RUNTIME_FILE_UNAVAILABLE, file: "enroll" } },
+    })
+    expect(reads).toBe(0)
+  })
+  test("#given no agent-session marker #when enrolled via invite #then the box is driven", async () => {
+    const box = new Box("Linux")
+    await sdk().devices.enroll({ target: box, via: "invite" })
+    expect(box.drivenAs.length).toBeGreaterThan(0)
+  })
+
+  test("#given a box with a property whose getter throws (a unibox box's files) #when enrolled through the root #then enroll drives that same object and the getter is never read", async () => {
+    // A unibox box handle is a plain object whose files accessor throws by design.
+    const inner = new Box("Linux")
+    let reads = 0
+    const box = {
+      name: inner.name,
+      exec: (command: string, options?: TargetExecOptions) => inner.exec(command, options),
+      spawn: () => inner.spawn(),
+      get files(): never {
+        reads += 1
+        throw new Error("box.files is not readable here")
+      },
+    }
+    const driven: unknown[] = []
+    const answer = await sdk().devices.enroll({
+      target: new Proxy(box, {
+        get(object, key, receiver) {
+          if (key === "exec" || key === "spawn") driven.push(receiver)
+          return Reflect.get(object, key, receiver)
+        },
+      }),
+      onUserCode: () => undefined,
+    })
+    expect(answer).toMatchObject({ kind: "ok", value: { device: { id: "dev-box" } } })
+    expect(driven.length).toBeGreaterThan(0)
+    expect(reads).toBe(0)
   })
 
   test("#given an ssh destination #when the package's sshTarget builds it #then the enroll runtime file answers a target named by its host", async () => {

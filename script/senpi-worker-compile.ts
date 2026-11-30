@@ -7,6 +7,8 @@ const SENPI_COMPILE_ENTRIES = [
   { define: "SENPI_RPC_SESSION_WORKER_ENTRY", specifier: "@code-yeongyu/senpi/session-worker" },
   // The kill guard's judge, imported by URL from codemode kernels (senpi#5358).
   { define: "SENPI_KILL_GUARD_ENTRY", specifier: "@code-yeongyu/senpi/kill-guard" },
+  // The permission system's path identity resolver; without it path rules match by spelling only.
+  { define: "SENPI_PATH_IDENTITY_WORKER_ENTRY", specifier: "@code-yeongyu/senpi/path-identity-worker" },
 ] as const
 
 function resolveEntry(specifier: string, repoRoot: string): string | undefined {
