@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs"
 
-import { basename, dirname, join } from "node:path"
+import { posix, win32 } from "node:path"
 
 import lockfile from "proper-lockfile"
 
@@ -39,6 +39,7 @@ export function entryKind(
   if (stats.isSymbolicLink()) return "symlink"
   if (stats.isFile()) return "file"
   if (!stats.isDirectory()) return "other"
+  const { basename, dirname, join } = platform === "win32" ? win32 : posix
   const own = join(realpath(dirname(path)), basename(path))
   return samePath(realpath(path), own, platform) ? "directory" : "symlink"
 }
