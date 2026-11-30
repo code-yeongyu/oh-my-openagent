@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -251,7 +251,7 @@ function loadDaemonLaunchSpec(
 /** omo-native `bun-runtime.js` semantics, POSIX half: this process is bun, or a bun is installed. */
 function bunRuntimeAvailable(env: Readonly<Record<string, string | undefined>>): boolean {
   if (process.versions.bun !== undefined) return true
-  const roots = [env["BUN_INSTALL"] ?? join(homedir(), ".bun"), join(homedir(), ".bun")]
+  const roots = [env["BUN_INSTALL"] ?? join(userHomeDir(), ".bun"), join(userHomeDir(), ".bun")]
   if (roots.some((root) => existsSync(join(root, "bin", "bun")))) return true
   return (env["PATH"] ?? "").split(":").some((entry) => entry !== "" && existsSync(join(entry, "bun")))
 }
@@ -263,7 +263,7 @@ function hostUnavailableReason(reason: string): HostUnavailableReason {
 }
 
 function sanitize(error: unknown): string {
-  const home = homedir()
+  const home = userHomeDir()
   const raw = error instanceof Error ? error.message : String(error)
   const masked = home === "" ? raw : raw.replaceAll(home, "~")
   // Control bytes and stack newlines never reach the operator line the fallback warning carries.

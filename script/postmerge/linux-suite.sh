@@ -72,6 +72,7 @@ box_environment() {
   if grep -q ' /proc/sys/kernel/random/boot_id ' /proc/self/mountinfo; then sudo -n umount /proc/sys/kernel/random/boot_id; fi
   if unshare -Upf --mount-proc --map-current-user true; then echo USERNS_OK; else echo USERNS_REFUSED; fi
   echo "node $(node --version)"
+  echo "origin/dev $(git rev-parse --short=10 origin/dev 2>/dev/null || echo none) merge-base $(git merge-base HEAD origin/dev 2>/dev/null | cut -c1-10)"
   case "$(node --version)" in v24.*) ;; *) echo "ci.yml runs node 24" >&2; return 1 ;; esac
 }
 step "box environment" box_environment || finish
