@@ -166,7 +166,7 @@ jobs:
             --base-platform-green "$BASE_PLATFORM_GREEN" \
             --ref "${CI_REF:-}" \
             --platforms "${CI_PLATFORMS:-}" \
-            --draft "$PR_DRAFT" \
+            --draft "${PR_DRAFT:-false}" \
             < "$PATHS_FILE")"
 
           jq -r '"generated_release_push=\(.generatedReleasePush)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"

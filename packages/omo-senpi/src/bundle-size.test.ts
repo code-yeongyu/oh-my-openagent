@@ -227,6 +227,19 @@ describe("omo-senpi thread SDK runtime size budget", () => {
   })
 })
 
+// The gateway store worker (extensions/gateway-store-worker.mjs) holds every gateway store statement and grows with
+// each schema step; #15871 (follow-up turn ids, schema v19) measured it at 125,289 B (+2,297 over its dev base 122,992,
+// linux/amd64, bun 1.4.5; LEAD-ruled) and set its first ceiling at that measurement + 2,048 B, so the next growth is
+// ruled instead of passing unseen. A trip here means a measured table and a ruling, never a raise to the failing value.
+const builtGatewayStoreWorkerPath = join(packageRoot, "plugin", "extensions", "gateway-store-worker.mjs")
+
+describe("omo-senpi gateway store worker size budget", () => {
+  it("#given the built gateway store worker #when its byte size is measured #then it stays within its ceiling", () => {
+    expect(existsSync(builtGatewayStoreWorkerPath), `missing built worker at ${builtGatewayStoreWorkerPath}`).toBe(true)
+    expect(statSync(builtGatewayStoreWorkerPath).size).toBeLessThanOrEqual(bundleBudget.gatewayStoreWorkerBytes)
+  })
+})
+
 describe("omo-senpi bundle size budget has one source", () => {
   it("#given the two omo.js size checks #when their limits are read #then both come from bundle-budget.json", () => {
     // One number from one source (lead ruling, batch #20): the build-extension check must not carry its own byte literal.

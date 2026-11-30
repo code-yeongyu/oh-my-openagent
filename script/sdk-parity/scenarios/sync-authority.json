@@ -142,7 +142,7 @@
       ]
     },
     {
-      "id": "sync.recover/phrase-refuses-connector",
+      "id": "sync.recover/phrase-recover-refuses-connector",
       "row": "sync.recover",
       "input": {
         "confirm": {
@@ -164,7 +164,7 @@
       ]
     },
     {
-      "id": "sync.recover/phrase-refuses-session",
+      "id": "sync.recover/phrase-recover-refuses-session",
       "row": "sync.recover",
       "input": {
         "confirm": {
@@ -186,7 +186,7 @@
       ]
     },
     {
-      "id": "sync.recover/phrase-refuses-service",
+      "id": "sync.recover/phrase-recover-refuses-service",
       "row": "sync.recover",
       "input": {
         "confirm": {
