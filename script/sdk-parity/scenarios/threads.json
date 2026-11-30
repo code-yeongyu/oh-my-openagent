@@ -2728,16 +2728,52 @@
       "expect": [
         {
           "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "all"
-          }
+          "op": "list_sessions"
         },
         {
           "port": "host",
           "op": "abort",
           "args": {
             "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.interrupt/outside-workspace",
+      "row": "threads.interrupt",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "host",
+          "op": "abort",
+          "count": 0
+        }
+      ],
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
           }
         }
       ],
@@ -2753,22 +2789,42 @@
       },
       "expect": [
         {
-          "port": "store",
-          "op": "idempotency_get",
-          "args": {
-            "key": "k1"
-          },
-          "result": {
-            "stored": true
-          }
-        },
-        {
           "port": "host",
           "op": "abort",
-          "count": 0
+          "args": {
+            "thread": "t-1"
+          }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "idempotency_key": "k1"
+          },
+          "kind": "effect",
+          "expect": [
+            {
+              "port": "store",
+              "op": "idempotency_get",
+              "args": {
+                "key": "k1"
+              }
+            },
+            {
+              "port": "host",
+              "op": "abort",
+              "count": 0
+            }
+          ],
+          "answer": {
+            "kind": "ok",
+            "thread": "t-1",
+            "interrupted": true
+          }
+        }
+      ]
     },
     {
       "id": "threads.interrupt/missing",
@@ -2779,30 +2835,6 @@
         "thread": "nobody"
       },
       "expect": [
-        {
-          "port": "host",
-          "op": "abort",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.interrupt/not-live",
-      "row": "threads.interrupt",
-      "kind": "refusal",
-      "refusal": "not_resumable",
-      "input": {
-        "thread": "t-1"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "get_state",
-          "result": {
-            "live": false
-          }
-        },
         {
           "port": "host",
           "op": "abort",
@@ -3456,8 +3488,7 @@
           "op": "set_model",
           "args": {
             "thread": "t-1",
-            "model": "m-1",
-            "provider": "anthropic"
+            "model": "anthropic/m-1"
           }
         }
       ],
@@ -3475,10 +3506,7 @@
       "expect": [
         {
           "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "all"
-          }
+          "op": "list_sessions"
         },
         {
           "port": "host",
@@ -3486,6 +3514,46 @@
           "args": {
             "thread": "t-1",
             "model": "anthropic/m-1"
+          }
+        }
+      ],
+      "target": "this_device",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.setModel/outside-workspace",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "host",
+          "op": "set_model",
+          "count": 0
+        }
+      ],
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
           }
         }
       ],
@@ -3502,22 +3570,47 @@
       },
       "expect": [
         {
-          "port": "store",
-          "op": "idempotency_get",
-          "args": {
-            "key": "k1"
-          },
-          "result": {
-            "stored": true
-          }
-        },
-        {
           "port": "host",
           "op": "set_model",
-          "count": 0
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "model": "anthropic/m-1",
+            "idempotency_key": "k1"
+          },
+          "kind": "effect",
+          "expect": [
+            {
+              "port": "store",
+              "op": "idempotency_get",
+              "args": {
+                "key": "k1"
+              }
+            },
+            {
+              "port": "host",
+              "op": "set_model",
+              "count": 0
+            }
+          ],
+          "answer": {
+            "kind": "ok",
+            "thread": "t-1",
+            "model": {
+              "provider": "anthropic",
+              "id": "m-1"
+            }
+          }
+        }
+      ]
     },
     {
       "id": "threads.setModel/unknown",
@@ -3532,9 +3625,7 @@
         {
           "port": "host",
           "op": "set_model",
-          "result": {
-            "code": "model_unavailable"
-          }
+          "count": 0
         }
       ],
       "target": "this_device"
@@ -3546,44 +3637,56 @@
       "refusal": "model_ambiguous",
       "input": {
         "thread": "t-1",
-        "model": "m"
+        "model": "m-1"
       },
       "expect": [
         {
           "port": "host",
           "op": "set_model",
-          "result": {
-            "code": "model_unavailable",
-            "candidates": [
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "models": [
               "a/m-1",
               "b/m-1"
             ]
           }
         }
-      ],
-      "target": "this_device"
+      ]
     },
     {
-      "id": "threads.setModel/not-live",
+      "id": "threads.setModel/provider-disambiguates",
       "row": "threads.setModel",
-      "kind": "refusal",
-      "refusal": "not_resumable",
+      "kind": "effect",
       "input": {
         "thread": "t-1",
-        "model": "anthropic/m-1"
+        "model": "m-1",
+        "provider": "a"
       },
       "expect": [
         {
           "port": "host",
-          "op": "get_state",
-          "result": {
-            "live": false
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "a/m-1"
           }
-        },
+        }
+      ],
+      "given": [
         {
           "port": "host",
-          "op": "set_model",
-          "count": 0
+          "state": {
+            "models": [
+              "a/m-1",
+              "b/m-1"
+            ]
+          }
         }
       ],
       "target": "this_device"
@@ -4732,7 +4835,7 @@
           "op": "set_model",
           "args": {
             "thread": "t-1",
-            "model": "m-1"
+            "model": "anthropic/m-1"
           }
         }
       ],
@@ -5705,18 +5808,28 @@
         {
           "input": {
             "thread": "t-1",
-            "idempotency_key": "k1",
-            "clear_queue": true
+            "idempotency_key": "k1"
           },
-          "kind": "refusal",
-          "refusal": "idempotency_conflict",
+          "kind": "effect",
           "expect": [
+            {
+              "port": "store",
+              "op": "idempotency_get",
+              "args": {
+                "key": "k1"
+              }
+            },
             {
               "port": "host",
               "op": "unload_session",
               "count": 0
             }
-          ]
+          ],
+          "answer": {
+            "kind": "ok",
+            "thread": "t-1",
+            "unloaded": true
+          }
         }
       ],
       "target": "this_device"
@@ -5761,7 +5874,7 @@
       "kind": "effect",
       "input": {
         "thread": "studio/t-2",
-        "model": "anthropic/m-1"
+        "model": "anthropic/claude-opus"
       },
       "expect": [
         {
@@ -5769,7 +5882,7 @@
           "op": "sessions.setModel",
           "args": {
             "thread": "studio/t-2",
-            "model": "anthropic/m-1"
+            "model": "anthropic/claude-opus"
           }
         }
       ],

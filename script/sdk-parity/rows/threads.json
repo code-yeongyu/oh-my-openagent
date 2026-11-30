@@ -1470,7 +1470,7 @@
       "id": "threads.interrupt",
       "kind": "capability",
       "sdk": "threads.interrupt",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1b"
       ],
@@ -1546,8 +1546,24 @@
         "receipt_expires_at": "the SDK only: the tool omits it, because the tool answer is the persisted thread contract the design keeps unmoved (4.4); one receipt book, two projections"
       },
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.interrupt/newest-turn",
+          "threads.interrupt/named-turn",
+          "threads.interrupt/all-scope",
+          "threads.interrupt/idempotent-repeat",
+          "threads.interrupt/on-other-device",
+          "threads.interrupt/session-live"
+        ],
+        "refusal": [
+          "threads.interrupt/control-refuses-connector",
+          "threads.interrupt/control-refuses-service",
+          "threads.interrupt/outside-workspace",
+          "threads.interrupt/missing",
+          "threads.interrupt/session-ended",
+          "threads.interrupt/device-offline",
+          "threads.interrupt/caller-cancels",
+          "threads.interrupt/deadline-passes"
+        ]
       },
       "modules": []
     },
@@ -2772,7 +2788,7 @@
       "id": "threads.setModel",
       "kind": "capability",
       "sdk": "threads.setModel",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1b"
       ],
@@ -2856,8 +2872,27 @@
         "receipt_expires_at": "the SDK only: the tool omits it, because the tool answer is the persisted thread contract the design keeps unmoved (4.4); one receipt book, two projections"
       },
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.setModel/exact",
+          "threads.setModel/provider",
+          "threads.setModel/all-scope",
+          "threads.setModel/idempotent-repeat",
+          "threads.setModel/provider-disambiguates",
+          "threads.setModel/fragment",
+          "threads.setModel/on-other-device",
+          "threads.setModel/session-live"
+        ],
+        "refusal": [
+          "threads.setModel/control-refuses-connector",
+          "threads.setModel/control-refuses-service",
+          "threads.setModel/outside-workspace",
+          "threads.setModel/unknown",
+          "threads.setModel/several",
+          "threads.setModel/session-ended",
+          "threads.setModel/device-offline",
+          "threads.setModel/caller-cancels",
+          "threads.setModel/deadline-passes"
+        ]
       },
       "modules": []
     },
@@ -2965,7 +3000,7 @@
       "id": "threads.unload",
       "kind": "capability",
       "sdk": "threads.unload",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "T1b"
       ],
@@ -3034,8 +3069,28 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.unload/idle",
+          "threads.unload/interrupt",
+          "threads.unload/force",
+          "threads.unload/clear-queue",
+          "threads.unload/detach-children",
+          "threads.unload/children-refuse",
+          "threads.unload/on-other-device",
+          "threads.unload/all-scope",
+          "threads.unload/idempotent-repeat"
+        ],
+        "refusal": [
+          "threads.unload/unload-refuses-connector",
+          "threads.unload/unload-refuses-session",
+          "threads.unload/unload-refuses-service",
+          "threads.unload/missing",
+          "threads.unload/running",
+          "threads.unload/unknown-on-other-device",
+          "threads.unload/caller-cancels",
+          "threads.unload/deadline-passes",
+          "threads.unload/outside-workspace"
+        ]
       },
       "modules": [],
       "addressReason": "the host command unloads a session of this device's session host only. On another device the host answers its generic unknown_session (not_found): the call cannot tell another device from a mistyped reference (engine dist/modes/rpc/session-registry.js:141,147)"
