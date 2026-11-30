@@ -35,8 +35,7 @@ const declaredBeforeClaim = launchCarriedPrivateTable()
 releaseSidecar()
 await source()
 const captured = Reflect.get(globalThis, Symbol.for("senpi.private-fds.v3")) as
-  | { readonly present: boolean; readonly declared: ReadonlySet<string> }
-  | undefined
+  { readonly present: boolean; readonly declared: ReadonlySet<string> } | undefined
 process.stdout.write(
   `${JSON.stringify({
     afterRegister,

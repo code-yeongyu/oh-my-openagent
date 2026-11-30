@@ -25,7 +25,11 @@ function deferred<T>(): { readonly promise: Promise<T>; resolve(value: T): void 
   return { promise, resolve }
 }
 
-function virtualDeadline(): { readonly deadline: (settled: AbortSignal) => Promise<void>; pass(): void; released(): boolean } {
+function virtualDeadline(): {
+  readonly deadline: (settled: AbortSignal) => Promise<void>
+  pass(): void
+  released(): boolean
+} {
   const bound = deferred<void>()
   let signal: AbortSignal | undefined
   return {
@@ -53,14 +57,20 @@ describe("selectHostMemorySyncSource bootstrap deadline", () => {
   test("#given a declared launch whose sidecar import stalls #when the bootstrap bound passes #then the selection answers unavailable and the claim that lands later is closed", async () => {
     const clock = virtualDeadline()
     const sidecar = deferred<HostMemorySyncSidecar>()
-    const host = selectHostMemorySyncSource({ declared: () => true, sidecar: () => sidecar.promise, deadline: clock.deadline })
+    const host = selectHostMemorySyncSource({
+      declared: () => true,
+      sidecar: () => sidecar.promise,
+      deadline: clock.deadline,
+    })
 
     clock.pass()
     const answer = await host.selection
 
     expect(answer).toEqual({ kind: "unavailable", reason: "private_channel_unavailable" })
     const late = wire()
-    const closed = new Promise<void>((resolve) => late.signal.addEventListener("abort", () => resolve(), { once: true }))
+    const closed = new Promise<void>((resolve) =>
+      late.signal.addEventListener("abort", () => resolve(), { once: true }),
+    )
     sidecar.resolve({
       claimInheritedDesktopSync: async (): Promise<MemorySyncSelection> => ({ kind: "desktop", channel: late }),
       serveWorkerPort,
