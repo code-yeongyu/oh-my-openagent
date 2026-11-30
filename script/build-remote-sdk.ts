@@ -29,7 +29,7 @@ type SdkOutput = {
   readonly external?: readonly string[]
   readonly define?: Readonly<Record<string, string>>
 }
-const OUTPUTS: readonly SdkOutput[] = [
+export const OUTPUTS: readonly SdkOutput[] = [
   // 586,603 at train 17 (f67b70b8af), measured: #15737's export map +92 B and its config-runtime import map +115 B (the
   // remote bundle embeds omo-ai's package.json), the rest train 17's remote-source growth.
   { name: "remote-sdk", entry: "remote-sdk.ts", api: "remote-sdk-api.ts", ceiling: 586_603 },

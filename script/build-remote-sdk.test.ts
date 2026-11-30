@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeF
 import { tmpdir } from "node:os"
 import { join, posix, relative, sep, win32 } from "node:path"
 import { fileURLToPath } from "node:url"
-import { buildSdkBundles, emitDeclarations, indexedFiles, staleArtifacts } from "./build-remote-sdk"
+import { buildSdkBundles, emitDeclarations, indexedFiles, OUTPUTS, staleArtifacts } from "./build-remote-sdk"
 
 const root = fileURLToPath(new URL("..", import.meta.url))
 const lib = join(root, "packages/omo-native/bin/lib")
@@ -115,11 +115,14 @@ describe("omo-ai SDK builds", () => {
   // call table still validates the thread rows' inputs, so the thread contract schemas and error codes stay (~17 KB).
   const THREAD_CONTRACT = /omo-senpi\/src\/components\/thread\/(?:contracts\/|errors\.ts$)/
   test("#given the omo-ai/sdk entry #when it is bundled #then no thread implementation module is in it", async () => {
+    const row = OUTPUTS.find((output) => output.name === "omo-sdk")
     const built = await Bun.build({
       entrypoints: [join(root, "packages/omo-native/sdk.ts")],
       target: "node",
       format: "esm",
       metafile: true,
+      external: [...(row?.external ?? [])],
+      define: { ...row?.define },
     })
     expect(built.success).toBe(true)
     const inputs = Object.keys(built.metafile?.inputs ?? {})
