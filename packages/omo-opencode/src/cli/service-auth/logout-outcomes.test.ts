@@ -287,4 +287,4 @@ test("#given a credential store the logout cannot read #when omo logout runs #th
   expect(result.code).toBe(9)
   expect(result.stderr).toContain("Stored credentials and device keys were left untouched")
   expect(h.calls).toEqual([])
-}, 15_000)
+})

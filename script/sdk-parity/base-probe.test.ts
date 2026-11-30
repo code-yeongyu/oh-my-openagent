@@ -39,6 +39,8 @@ const readable =
     if (args[0] === "ls-tree")
       return args.includes("HEAD") ? listed.join("\n") : args.includes(LAST_MOVE) ? atLastMove.join("\n") : ""
     if (args[0] === "cat-file") return ""
+    // No renames in these fixtures: every file the layer gains after the last move is a plain addition.
+    if (args[0] === "diff") return ""
     const path = String(args[1]).split(":")[1] ?? ""
     if (files[path] === undefined) throw new Error(`fatal: path '${path}' does not exist`)
     return files[path]
