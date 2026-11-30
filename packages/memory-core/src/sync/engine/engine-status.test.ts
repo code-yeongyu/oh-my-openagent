@@ -183,12 +183,11 @@ test(
       kind: "failing",
       failure: { kind: "unknown", cause: { errorClass: "NonError", stage: "load" } },
     })
-    await b.engine.stop()
     load.mockRestore()
-    // A stopped engine refuses cycles (#15752); started again, its startup cycle runs.
-    b.engine.start()
-    await b.engine.nextCycle()
+    await b.engine.runCycle()
     expect(await b.engine.status()).toMatchObject({ kind: "synced" })
+    // Last: a stopped engine refuses further cycles (#15752).
+    await b.engine.stop()
   },
   GIT_TEST_TIMEOUT,
 )
