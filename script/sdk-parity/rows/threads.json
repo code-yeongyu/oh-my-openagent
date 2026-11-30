@@ -248,6 +248,87 @@
       "modules": []
     },
     {
+      "id": "threads.harnesses",
+      "kind": "capability",
+      "sdk": "threads.harnesses",
+      "today": "yes",
+      "slices": [
+        "T1b"
+      ],
+      "input": {
+        "properties": {
+          "account": {
+            "type": "boolean"
+          }
+        },
+        "required": []
+      },
+      "cli": [],
+      "tool": [
+        {
+          "name": "harnesses",
+          "branch": "harnesses",
+          "when": {
+            "present": [],
+            "absent": []
+          },
+          "reads": [
+            "account"
+          ]
+        }
+      ],
+      "planned": {},
+      "omitted": {
+        "cli": "a FAP host op the thread tool answers; omo thread has no harness verb"
+      },
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "threads.harnesses/fork",
+          "threads.harnesses/no-fork"
+        ],
+        "refusal": []
+      },
+      "modules": []
+    },
+    {
+      "id": "threads.devices",
+      "kind": "capability",
+      "sdk": "threads.devices",
+      "today": "yes",
+      "slices": [
+        "T1b"
+      ],
+      "input": {
+        "properties": {},
+        "required": []
+      },
+      "cli": [],
+      "tool": [
+        {
+          "name": "devices",
+          "branch": "devices",
+          "when": {
+            "present": [],
+            "absent": []
+          },
+          "reads": []
+        }
+      ],
+      "planned": {},
+      "omitted": {
+        "cli": "a FAP host op the thread tool answers; omo remote devices is the person's verb for the same roster"
+      },
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "threads.devices/roster"
+        ],
+        "refusal": []
+      },
+      "modules": []
+    },
+    {
       "id": "threads.attach",
       "kind": "capability",
       "sdk": "threads.attach",

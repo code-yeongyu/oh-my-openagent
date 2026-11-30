@@ -46,7 +46,7 @@ async function probe(mode: "first-use" | "concurrent" | "load-fails-once"): Prom
 
 test("#given the shipped extension #when the first sync verb is called #then eagerly discovered handlers load the RPC sidecar only on use", async () => {
   expect(await probe("first-use")).toEqual({
-    registered: ["acknowledge", "approve", "devices", "disable", "enable", "features", "pending", "status"].map(
+    registered: ["acknowledge", "approve", "devices", "disable", "enable", "features", "pending", "recover", "status"].map(
       (verb) => `omo.memory.sync.${verb}`,
     ),
     registrationLoads: 0,

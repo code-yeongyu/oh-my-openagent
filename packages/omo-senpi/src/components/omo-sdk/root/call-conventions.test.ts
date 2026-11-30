@@ -1,10 +1,11 @@
-import { afterAll, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { untilStopped } from "../../thread/control/resume"
 import { createGatewayStore } from "../../thread/gateway/store"
+import type { RemoteThreadSurface } from "../../thread/remote/ports"
 import type { ThreadHost } from "../../thread/tools/ports"
 
 import { type DeviceServiceStatusPort, type OmoSdk } from ".."
@@ -65,48 +66,97 @@ describe("deviceService.status keeps both call conventions", () => {
 // their core is not handed the signal, so a late result and a late rejection must never surface. The harness map is keyed
 // by that list, so a call added to it without its cases does not compile.
 type RacedCall = (typeof ROOT_RACED_CALLS)[number]
-const signedIn = { device: { id: "dev-1", name: "laptop" }, accessToken: "t" }
-type Outcome = { ok: unknown } | { fail: unknown }
-type HeldRead = {
+type Held = {
   readonly sdk: OmoSdk
   readonly inRead: Promise<void>
-  readonly uses: string[]
-  readonly settle: (outcome: Outcome) => void
+  readonly uses: readonly string[]
+  readonly settle: (outcome: { ok: unknown } | { fail: unknown }) => void
 }
-// One read held open: `uses` records each time the port is reached, `inRead` resolves when it is, `settle` answers it.
-const holding = () => {
-  let settle: ((outcome: Outcome) => void) | undefined
+// One read the test holds open: it records its use, says when it was entered and settles when the test says so.
+const heldPort = () => {
+  let settle: ((outcome: { ok: unknown } | { fail: unknown }) => void) | undefined
   let entered: (() => void) | undefined
   const inRead = new Promise<void>((resolve) => {
     entered = resolve
   })
   const uses: string[] = []
-  const held = (use: string) => {
+  const read = (use: string): Promise<never> => {
     uses.push(use)
     entered?.()
     return new Promise((resolve, reject) => {
-      settle = (outcome) => ("ok" in outcome ? resolve(outcome.ok) : reject(outcome.fail))
+      settle = (outcome) => ("ok" in outcome ? resolve(outcome.ok as never) : reject(outcome.fail))
     })
   }
-  return { inRead, uses, held, settle: (outcome: Outcome) => settle?.(outcome) }
+  return { inRead, uses, read, settle: (outcome: { ok: unknown } | { fail: unknown }) => settle?.(outcome) }
 }
-const heldDirs: string[] = []
-afterAll(() => {
-  for (const dir of heldDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+const signedIn = { device: { id: "dev-1", name: "laptop" }, accessToken: "t" }
+const heldAccountRead = (): Held => {
+  const { read, ...held } = heldPort()
+  const sdk = testOmoSdk({
+    env,
+    cwd: tmpdir(),
+    ports: {
+      desktopLaunch: () => false,
+      credentialStore: { read: async () => signedIn as never },
+      session: { accessToken: async () => "t", request: (async (path: string) => await read(path)) as never },
+    },
+  })
+  return { sdk, ...held }
+}
+const heldRoots: { readonly sdk: OmoSdk; readonly agentDir: string }[] = []
+afterEach(async () => {
+  for (const { sdk, agentDir } of heldRoots.splice(0)) {
+    await sdk.dispose()
+    rmSync(agentDir, { recursive: true, force: true })
+  }
 })
+// threads.harnesses reads the host's protocol capabilities (tools/harnesses.ts), which take no signal.
+const heldCapabilitiesRead = (): Held => {
+  const { read, ...held } = heldPort()
+  const agentDir = mkdtempSync(join(tmpdir(), "omo-sdk-raced-harnesses-"))
+  const host = {
+    socket: join(agentDir, "rpc.sock"),
+    listSessions: async () => [],
+    capabilities: async () => await read("get_protocol_info"),
+  } as unknown as ThreadHost
+  const sdk = testOmoSdk({ env, cwd: agentDir, agentDir, ports: { host, store: createGatewayStore({ agentDir }) } })
+  heldRoots.push({ sdk, agentDir })
+  return { sdk, ...held }
+}
+// threads.devices reads the account roster through the remote port (tools/devices.ts), which takes no signal.
+const heldRosterRead = (): Held => {
+  const { read, ...held } = heldPort()
+  const agentDir = mkdtempSync(join(tmpdir(), "omo-sdk-raced-devices-"))
+  const host = { socket: join(agentDir, "rpc.sock"), listSessions: async () => [] } as unknown as ThreadHost
+  const remote = {
+    client: {
+      service: { status: async () => ({ kind: "ok", value: { state: "connected", device: { id: "here" } } }) },
+    },
+    sessions: { devices: async () => await read("devices.list"), thisDeviceName: async () => "this mac" },
+    chain: {},
+  } as unknown as RemoteThreadSurface
+  const sdk = testOmoSdk({
+    env,
+    cwd: agentDir,
+    agentDir,
+    ports: { host, remote, store: createGatewayStore({ agentDir }) },
+  })
+  heldRoots.push({ sdk, agentDir })
+  return { sdk, ...held }
+}
 // threads.messages: the engine's getMessages for a session this device's host lists is the held read.
-const heldMessages = (): HeldRead => {
-  const agentDir = mkdtempSync(join(tmpdir(), "omo-sdk-messages-held-"))
-  heldDirs.push(agentDir)
-  const { inRead, uses, held, settle } = holding()
+const heldMessagesRead = (): Held => {
+  const { read, ...held } = heldPort()
+  const agentDir = mkdtempSync(join(tmpdir(), "omo-sdk-raced-messages-"))
   const session = { sessionId: "rpc-t-1", durableSessionId: "t-1", cwd: agentDir, name: "lane", status: "open" }
   const host = {
     socket: join(agentDir, "rpc.sock"),
     listSessions: async () => [session],
-    getMessages: (sessionId: string) => held(`getMessages ${sessionId}`),
+    getMessages: async (sessionId: string) => await read(`getMessages ${sessionId}`),
   } as unknown as ThreadHost
   const sdk = testOmoSdk({ env, cwd: agentDir, agentDir, ports: { host, store: createGatewayStore({ agentDir }) } })
-  return { sdk, inRead, uses, settle }
+  heldRoots.push({ sdk, agentDir })
+  return { sdk, ...held }
 }
 const RACED: Readonly<
   Record<
@@ -114,36 +164,30 @@ const RACED: Readonly<
     {
       readonly call: (sdk: OmoSdk, options?: CallOptions) => Promise<unknown>
       readonly late: unknown
-      readonly held: () => HeldRead
+      readonly held: () => Held
     }
   >
 > = {
   "account.devices": {
     call: (sdk, options) => sdk.account.devices({}, options),
     late: { devices: [] },
-    held: () => heldRead(),
+    held: heldAccountRead,
   },
   "threads.messages": {
     call: (sdk, options) => sdk.threads.messages({ thread: "t-1" }, options),
     late: [],
-    held: heldMessages,
+    held: heldMessagesRead,
   },
-}
-const heldRead = (): HeldRead => {
-  const { inRead, uses, held, settle } = holding()
-  const sdk = testOmoSdk({
-    env,
-    cwd: tmpdir(),
-    ports: {
-      desktopLaunch: () => false,
-      credentialStore: { read: async () => signedIn as never },
-      session: {
-        accessToken: async () => "t",
-        request: (async (path: string) => await held(path)) as never,
-      },
-    },
-  })
-  return { sdk, inRead, uses, settle }
+  "threads.harnesses": {
+    call: (sdk, options) => sdk.threads.harnesses({}, options),
+    late: ["open_session_fork"],
+    held: heldCapabilitiesRead,
+  },
+  "threads.devices": {
+    call: (sdk, options) => sdk.threads.devices({}, options),
+    late: [],
+    held: heldRosterRead,
+  },
 }
 const unhandled: unknown[] = []
 const onUnhandled = (reason: unknown) => unhandled.push(reason)
@@ -156,7 +200,7 @@ test("#given the contract's raced-call list #then it holds account.devices and t
 })
 
 for (const key of ROOT_RACED_CALLS) {
-  const { call, late, held } = RACED[key]
+  const { call, late, held: heldRead } = RACED[key]
   describe(`${key} honours signal and deadline_ms on its answer`, () => {
     // An already-aborted signal answers cancelled without starting the read (security review 6083883051, L1).
     test("#given a signal aborted before the call #then the answer is cancelled and the read never starts", async () => {

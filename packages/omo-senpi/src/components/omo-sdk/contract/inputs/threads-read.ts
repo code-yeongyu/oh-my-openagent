@@ -1,6 +1,6 @@
 import { Type } from "typebox"
 
-import { ThreadListParams, ThreadReadParams } from "../../../thread/contracts/params"
+import { DevicesParams, HarnessesParams, ThreadListParams, ThreadReadParams } from "../../../thread/contracts/params"
 import { DeadlineMs, PositiveInteger, SendAnchor, Thread } from "./thread-fields"
 
 // The reading calls of first-party design 6.1. thread_read is three branches (7.2), each its own call taking the part
@@ -62,3 +62,7 @@ export const ThreadsWait = Type.Object({
 export const ThreadsFollow = Type.Object({ thread: Thread, from: SendAnchor })
 
 export const ThreadsLocate = Type.Object({ thread: Thread, all_scope: AllScope })
+
+export const ThreadsHarnesses = HarnessesParams
+
+export const ThreadsDevices = DevicesParams

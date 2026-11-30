@@ -23,8 +23,10 @@ const pins: [
   Exact<Inputs.ThreadSetModelInput, Static<Schemas["thread_set_model"]>>,
   Exact<Inputs.ThreadSetReasoningInput, Static<Schemas["thread_set_reasoning"]>>,
   Exact<Inputs.ThreadArchiveInput, Static<Schemas["thread_archive"]>>,
+  Exact<Inputs.HarnessesInput, Static<Schemas["harnesses"]>>,
+  Exact<Inputs.DevicesInput, Static<Schemas["devices"]>>,
   Exact<Inputs.ThreadToolName, keyof Schemas>,
-] = [true, true, true, true, true, true, true, true, true, true, true, true]
+] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true]
 
 /** thread_create's preset is exactly senpi's modes as PERMISSION_PRESETS lists them; a mapped union read as never (#15765). */
 const presetPin: Exact<NonNullable<Static<Schemas["thread_create"]>["permission_preset"]>, PermissionPreset> = true
