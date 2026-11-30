@@ -165,7 +165,9 @@ describe("maskRuntimeBuild", () => {
 
     expect(newer).toEqual(older)
     expect(newer.prompt).toBe("<r0><sandbox>/agent/runtime/<senpi-build>-ce5344790fa1/dist</r0>")
-    expect(maskRuntimeBuild({ note: "build 55f410bb8ac7bfea" }, "55f410bb8ac7bfea")).toEqual({ note: "build 55f410bb8ac7bfea" })
+    expect(maskRuntimeBuild({ note: "build 55f410bb8ac7bfea" }, "55f410bb8ac7bfea")).toEqual({
+      note: "build 55f410bb8ac7bfea",
+    })
     expect(maskRuntimeBuild(observed("55f410bb8ac7bfea"), undefined)).toEqual(observed("55f410bb8ac7bfea"))
   })
 })
