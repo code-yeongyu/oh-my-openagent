@@ -11,6 +11,7 @@ import type { EngineDeps } from "./engine-deps"
 import { logCycleFailure, type SyncStage } from "./failure-cause"
 import { batchBudget, heldShown, recordHeld } from "./held"
 import { type EngineState, SyncJournal } from "./journal"
+import { keptBackChange, keptBackKey } from "./kept-back"
 import { type CaptureHolds, capture } from "./local-capture"
 import { pushCycle } from "./push-cycle"
 import { receive } from "./receive"
@@ -70,7 +71,7 @@ export class SyncEngine {
   private readonly cycleLog: CycleLog
   /** The next cycle settles a service freeze before it pushes: startup, a poll, a state event, or a stream event while frozen. */
   private settleNext = true
-  /** The shown key of the items the last successful cycle held, mirrored for announcements. */
+  /** The shown key of the items the last successful cycle held or kept back, mirrored for announcements. */
   private heldKey: string | null = null
   /** The held key the running cycle recorded, adopted when it succeeds. */
   private nextHeldKey: string | null = null
@@ -98,8 +99,8 @@ export class SyncEngine {
 
   /**
    * What a UI shows: a shown failure until a cycle succeeds, paused at a refused entry (carrying any
-   * held items along), the items held out of the push (with the last successful sync) while any is, else the
-   * last successful sync.
+   * held items along), the files kept back by their name (#15912, carrying any held items along), the items held
+   * out of the push (with the last successful sync) while any is, else the last successful sync.
    */
   async status(): Promise<EngineStatus> {
     // Failing outranks paused on purpose: while no cycle completes nothing moves at all, and a paused refusal shows again after the first good cycle.
@@ -110,6 +111,14 @@ export class SyncEngine {
     // A refused entry is never hidden behind a held item (#12284 review L3); the pause carries the hold along.
     if (s.paused !== null)
       return { kind: "paused", seq: s.paused.seq, code: s.paused.code, ...(held === null ? {} : { held }) }
+    if (s.keptBack !== null)
+      return {
+        kind: "kept_back",
+        files: s.keptBack.files,
+        since: s.keptBack.since,
+        at: s.lastSyncedAt,
+        ...(held === null ? {} : { held }),
+      }
     if (held !== null) return { kind: "held", at: s.lastSyncedAt, held }
     if (s.lastSyncedAt === null) return { kind: "never_synced" }
     return {
@@ -241,7 +250,7 @@ export class SyncEngine {
     return run
   }
 
-  /** The shown failure or the freeze (the tracker's key), else the held items: a new held key changes the action too. */
+  /** The shown failure or the freeze (the tracker's key), else the held and kept-back items: a new key changes the action too. */
   private statusKey(): string | null {
     return this.tracker.key() ?? this.heldKey
   }
@@ -300,7 +309,7 @@ export class SyncEngine {
     const eventHead = Math.max(this.eventHead, current.eventHead)
     // An unchanged event cursor is not written again: an idle poll costs no state write for it (#12393).
     const before = eventHead === current.eventHead ? current : await journal.updateState({ eventHead })
-    let holds: CaptureHolds = { held: new Map(), withheld: new Set(), joining: new Set() }
+    let holds: CaptureHolds = { held: new Map(), withheld: new Set(), joining: new Set(), keptBack: [] }
     if (before.cycle !== null) {
       this.stage = "resume"
       const resumed = before.cycle
@@ -363,15 +372,23 @@ export class SyncEngine {
     // received nothing leaves it as it is (the cycle right after a start would otherwise erase it unread).
     const count =
       this.gap !== null ? { updatedWhileOffline: this.gap.applied } : memories > 0 ? { updatedWhileOffline: null } : {}
-    const settled = refused === 0 ? { lastSyncedAt: deps.clock.now(), ...count } : {}
+    const now = deps.clock.now()
+    const settled = {
+      ...(refused === 0 ? { lastSyncedAt: now, ...count } : {}),
+      ...keptBackChange((await journal.state()).keptBack, holds.keptBack, now),
+    }
     // A refused entry was recorded in the state this cycle (receive.ts), so a hold is written with it.
     const heldKeys = await recordHeld(deps, journal, { holds, settled, wroteState: refused > 0 })
     if (refused === 0) this.gap = null
-    const heldNow = (await journal.state()).held
-    this.nextHeldKey = heldNow === null ? null : failureKey(heldShown(heldNow, batchBudget(deps).limit).failure)
-    this.appliedMirror = (await journal.state()).applied
+    const after = await journal.state()
+    const shownKeys = [
+      after.held === null ? null : failureKey(heldShown(after.held, batchBudget(deps).limit).failure),
+      keptBackKey(after.keptBack),
+    ].filter((key) => key !== null)
+    this.nextHeldKey = shownKeys.length === 0 ? null : shownKeys.join("\n\n")
+    this.appliedMirror = after.applied
     this.cyclesRun += 1
-    const rejectedItems = (await journal.state()).rejectedItems - before.rejectedItems
+    const rejectedItems = after.rejectedItems - before.rejectedItems
     return this.cycleLog.completed({ applied, refused, rejectedItems, pushed, snapshot, held: heldKeys })
   }
 }

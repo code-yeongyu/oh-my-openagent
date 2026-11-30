@@ -46,10 +46,13 @@ export function createSyncStatusNotifier(read: SyncStatusReader): SyncStatusNoti
       // A failed read says nothing about sync, so it changes no notice; the next change reads again.
       const status = await read(repo).catch(() => undefined)
       if (status === undefined) return
+      // A freeze's and a kept-back file's words exist only while the engine runs, so they ship in the sync sidecar.
       const shown =
         status?.kind === "frozen"
           ? { failure: (await import("#omo-memory-sync-runtime")).freezeFailure(status), held: false }
-          : shownSyncFailure(status)
+          : status?.kind === "kept_back"
+            ? { failure: (await import("#omo-memory-sync-runtime")).keptBackFailure(status), held: true }
+            : shownSyncFailure(status)
       const previous = announced.get(repo)
       if (shown === undefined) {
         announced.delete(repo)

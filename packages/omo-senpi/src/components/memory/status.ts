@@ -231,6 +231,8 @@ async function readSyncState(
     const status = await syncStatus(context.identityPaths.repo)
     // A service freeze blocks every push (#12280), like a failing cycle; a held file alone only holds (#12284).
     if (status?.kind === "frozen") return { syncBlocked: true, syncHeld: false }
+    // A file kept back by its name (#15912) only holds that file, like a held one.
+    if (status?.kind === "kept_back") return { syncBlocked: false, syncHeld: true }
     const shown = shownSyncFailure(status)
     if (shown === undefined) return none
     return { syncBlocked: !shown.held, syncHeld: shown.held }

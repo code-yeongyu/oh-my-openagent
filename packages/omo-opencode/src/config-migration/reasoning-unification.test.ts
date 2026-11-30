@@ -19,9 +19,7 @@ describe("2026-08 reasoning unification migration", () => {
     // then
     expect(REASONING_UNIFICATION_MIGRATION_ID).toBe("2026-08-reasoning-unification")
     expect(result.document).toEqual(fixtureExpected)
-    expect(result.diagnostics).toContain(
-      "conflict: categories.conflict dropped variant kept reasoningEffort",
-    )
+    expect(result.diagnostics).toContain("conflict: categories.conflict dropped variant kept reasoningEffort")
   })
 
   test("#given canonical reasoning outranking legacy keys #when transformed #then the journal reports reasoning as the winner", () => {
@@ -78,9 +76,7 @@ describe("2026-08 reasoning unification migration", () => {
       expect(dryRun.preview?.transform).toEqual(fixtureExpected)
       expect(migrated.status).toBe("migrated")
       expect(document).toEqual({ ...fixtureExpected, _migrations: [REASONING_UNIFICATION_MIGRATION_ID] })
-      expect(journalDiagnostics).toContain(
-        "conflict: categories.conflict dropped variant kept reasoningEffort",
-      )
+      expect(journalDiagnostics).toContain("conflict: categories.conflict dropped variant kept reasoningEffort")
       expect(readdirSync(join(homeDir, ".omo")).some((name) => name.startsWith("omo.jsonc.bak."))).toBe(true)
     } finally {
       rmSync(root, { force: true, recursive: true })

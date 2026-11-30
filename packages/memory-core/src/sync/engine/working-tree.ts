@@ -8,7 +8,7 @@
 import { join } from "node:path"
 
 import { readdir } from "../../fs/resilient"
-import { isSyncItemKey } from "../item"
+import { isSyncItemKey, type SyncKeyProblem } from "../item/key"
 import { TEMP_MARK } from "./atomic"
 
 export interface TreeEntry {
@@ -53,12 +53,12 @@ export interface ItemPaths {
   /** Item key -> its file's on-disk path; null when two files normalize to the key. */
   readonly byKey: ReadonlyMap<string, string | null>
   /** Files that are no item, with the rule (an ambiguous key is named once, by the key). */
-  readonly problems: readonly { readonly path: string; readonly rule: string }[]
+  readonly problems: readonly { readonly path: string; readonly rule: SyncKeyProblem | "ambiguous-normalization" }[]
 }
 
 export function itemPaths(files: readonly string[]): ItemPaths {
   const byKey = new Map<string, string | null>()
-  const problems: { path: string; rule: string }[] = []
+  const problems: { path: string; rule: SyncKeyProblem | "ambiguous-normalization" }[] = []
   for (const path of files) {
     const key = path.normalize("NFC")
     const problem = isSyncItemKey(key)
