@@ -9,8 +9,15 @@ export {
 } from "./parse"
 export { normalizeName } from "./name"
 export { matchThread, type LadderMatch, type LadderOptions, type LadderStep, type LadderView } from "./ladder"
-export { deviceListing, type DeviceListing, type ListingRound } from "./listing"
-export { resolveDevice, type DeviceRef, type DeviceResolution, type DeviceRoster } from "./device"
+export { deviceListing, deviceListingCause, type DeviceListing, type ListingCause, type ListingRound } from "./listing"
+export {
+  resolveDevice,
+  resolveDeviceRow,
+  type DeviceRef,
+  type DeviceResolution,
+  type DeviceRoster,
+  type DeviceRowLike,
+} from "./device"
 export {
   listingKey,
   mergeRows,

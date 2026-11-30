@@ -1,3 +1,4 @@
+import { ADMITTED_TERMINAL_HOSTS } from "../admitted-terminals"
 import { describe, expect, test } from "bun:test"
 import { mkdir, readFile, rename, symlink, writeFile } from "node:fs/promises"
 import { realpathSync } from "node:fs"
@@ -8,7 +9,7 @@ import { createInMemoryDeviceKeyring } from "../../memory-core/src/sync/keyring-
 import { DECISION_FILE, UNDECIDED_FILE } from "../../memory-core/src/sync/engine/ownership-decision.ts"
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
-import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
+import { temporaryHome } from "../../account-core/src/test-support"
 import { classifyTerminal } from "../../omo-senpi/src/components/omo-sdk/terminal-check/check"
 import {
   listedEmulatorWorld,
@@ -70,9 +71,16 @@ function rootOver(
     authority: { signal: new AbortController().signal, admit: <T>(dispatch: () => T): T => dispatch() },
   }
   const ports: SyncCorePorts = {
+    retiring: unused,
+    enabling: async () => {
+      throw new Error("enabling is not used by the ownership calls")
+    },
+    recovery: async () => {
+      throw new Error("recovery is not used by the ownership calls")
+    },
     context: async () => {
       if (options.signedOut === true) {
-        const { SignInError } = await import("../../omo-opencode/src/cli/service-auth/protocol")
+        const { SignInError } = await import("../../account-core/src/protocol")
         throw new SignInError("Not signed in. Run omo login first.")
       }
       return context
@@ -255,6 +263,8 @@ describe("sync.ownership.use", () => {
     if (answer.kind !== "error") throw new Error("expected a refusal")
     for (const host of ["Alacritty", "kitty", "GNOME Terminal", "xterm", "Terminal", "Ghostty", "desktop app"])
       expect(answer.error.next_action).toContain(host)
+    // The one list recover names too (admitted-terminals.ts; sync-cli-recover.test.ts asserts the same constant).
+    expect(answer.error.next_action).toContain(ADMITTED_TERMINAL_HOSTS)
     expect(await decision(memory.repo("a"))).toBeNull()
   })
 

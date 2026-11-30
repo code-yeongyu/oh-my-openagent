@@ -13,6 +13,9 @@
 #   - is at or after the job's red commit, so a run that has not re-run since the red cannot close it.
 # Anything short of that leaves the issue open and says why in the step log.
 #
+# A dev push runs no CI macOS/Windows legs since #15542, so the scheduled pinned runs (ci.yml dispatched on
+# dev-platforms/<sha>) are read beside the dev push runs, newest first.
+#
 # env: GH_REPO, RUN_URL (the run that triggered this check), OUT_DIR
 set -euo pipefail
 
@@ -53,7 +56,10 @@ while IFS=$'\t' read -r job red_run red_sha; do
   # substitution would hide it), and nothing is closed. Fewer runs, or none, just means fewer candidates.
   runs="$OUT_DIR/runs-$workflow"
   gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?branch=dev&event=push&status=completed&per_page=20" \
-    --jq '.workflow_runs[] | "\(.id) \(.head_sha) \(.html_url)"' > "$runs"
+    --jq '.workflow_runs[] | "\(.created_at) \(.id) \(.head_sha) \(.html_url)"' > "$runs.push"
+  gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?event=workflow_dispatch&status=completed&per_page=20" \
+    --jq '.workflow_runs[] | select(.head_branch | startswith("dev-platforms/")) | "\(.created_at) \(.id) \(.head_sha) \(.html_url)"' > "$runs.pinned"
+  sort -r "$runs.push" "$runs.pinned" | head -n 20 | cut -d' ' -f2- > "$runs"
   run="" result=""
   while read -r candidate candidate_sha candidate_url; do
     jobs="$OUT_DIR/jobs-$candidate"

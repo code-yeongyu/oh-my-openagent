@@ -261,9 +261,9 @@ describe("thread tools across host endpoints", () => {
     // then
     const threads = (listed as Extract<ThreadToolResult, { kind: "ok"; threads: unknown }>).threads as ReadonlyArray<{ thread: string; status: string; surface?: string; error_note?: string }>
     const desktop = threads.find((thread) => thread.thread === "dur-desktop")
-    expect(desktop).toMatchObject({ status: "resumable", surface: "desktop", error_note: `host_unavailable:${shard}` })
+    expect(desktop).toMatchObject({ status: "resumable", surface: "desktop", error_note: "dead" })
     expect(threads.find((thread) => thread.thread === "dur-terminal")).toMatchObject({ status: "live", surface: "daemon" })
-    expect(read).toMatchObject({ kind: "ok", source: "session_jsonl", source_incomplete: true, error_note: `host_unavailable:${shard}` })
+    expect(read).toMatchObject({ kind: "ok", source: "session_jsonl", source_incomplete: true, error_note: "dead" })
     expect((read as { items: ReadonlyArray<{ seq: number; role: string; content: string }> }).items).toEqual([
       { seq: 1, role: "user", content: JSON.stringify("hello from disk") },
       { seq: 2, role: "assistant", content: JSON.stringify([{ type: "toolCall", id: "c1", name: "read", arguments: {} }]) },
@@ -322,7 +322,7 @@ describe("thread tools across host endpoints", () => {
 
     // then
     const threads = (listed as Extract<ThreadToolResult, { kind: "ok"; threads: unknown }>).threads as ReadonlyArray<{ thread: string; status: string; surface?: string; error_note?: string }>
-    expect(threads.find((thread) => thread.thread === "dur-terminal")).toMatchObject({ status: "resumable", surface: "daemon", error_note: `host_unavailable:${legacy}` })
+    expect(threads.find((thread) => thread.thread === "dur-terminal")).toMatchObject({ status: "resumable", surface: "daemon", error_note: "dead" })
     expect(threads.find((thread) => thread.thread === "dur-desktop")).toMatchObject({ status: "live", surface: "desktop" })
     expect(read).toMatchObject({ kind: "ok", source: "session_jsonl", items: [{ seq: 1, role: "user", content: JSON.stringify("hello from the legacy host") }, expect.anything(), expect.anything()] })
   })

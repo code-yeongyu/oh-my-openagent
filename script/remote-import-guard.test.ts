@@ -18,6 +18,12 @@ import {
   S3_OFFENDERS,
 } from "./remote-import-guard-rules"
 import { scanRepository } from "./remote-import-guard-scan"
+import {
+  ADDRESS_PURITY_OFFENDERS,
+  ADDRESS_PURITY_RULES,
+  addressPurityGrowth,
+  STALE_ROUTE_RULES,
+} from "./address-purity-rules"
 
 // Guard G1 of the "one remote module" design (v6 sections 1 and 12): the vendored local-API client (L0) is imported only
 // by device-service-core (L1), and the functions that open a local-API connection or a relay transport are called only
@@ -57,6 +63,98 @@ describe("remote import guard G1 over packages/**", () => {
   test("#given non-literal import() outside tests #then no file gains one", () => {
     const outsideTests = [...repo.nonLiteralImports].filter(([file]) => !REMOTE_IMPORT_RULES.testFile(file))
     expect(Object.fromEntries(outsideTests)).toEqual(NON_LITERAL_IMPORT_OFFENDERS)
+  })
+})
+
+describe("address purity (#14943 T1a, design section 5)", () => {
+  test("#given every entry and adapter #then only the listed ones still hold a ladder, a locator or a device lookup", () => {
+    // An architecture contract: a new holder fails here, and a removed one must leave ADDRESS_PURITY_OFFENDERS in the same PR.
+    const repo = checkImports(repoFacts, createResolver(REPO_ROOT), ADDRESS_PURITY_RULES)
+    expect(asRecord(repo.s2)).toEqual(usesOf(ADDRESS_PURITY_OFFENDERS))
+    expect(addressPurityGrowth(ADDRESS_PURITY_OFFENDERS)).toEqual([])
+  })
+
+  test("#given a holder added past T1a's baseline #then it fails unless it carries the LEAD's recorded approval", () => {
+    // A security architecture contract: the list cannot grow silently; every +1 names who approved it and what removes it.
+    const baseline = { "a.ts": ["resolveDevice"] }
+    const approval = { by: "LEAD", on: "2026-11-30", ruling: "one exception", tracking: "issue #1, deliverable 4" }
+    const listed = { uses: ["resolveDevice"], removedBy: "deliverable 4" }
+    expect(addressPurityGrowth({ "a.ts": listed }, baseline)).toEqual([])
+    expect(addressPurityGrowth({ "a.ts": listed, "b.ts": { ...listed, approval } }, baseline)).toEqual([])
+    expect(addressPurityGrowth({ "a.ts": listed, "b.ts": listed }, baseline)).toEqual([
+      "b.ts is a new holder (resolveDevice) with no recorded approval; resolve through devices.resolve",
+    ])
+    expect(
+      addressPurityGrowth({ "b.ts": { ...listed, approval: { ...approval, tracking: "" } } }, baseline),
+    ).toHaveLength(1)
+    expect(addressPurityGrowth({ "a.ts": { ...listed, uses: ["resolveDevice", "matchThread"] } }, baseline)).toEqual([
+      "a.ts gained matchThread with no recorded approval",
+    ])
+  })
+
+  test("#given an adapter that imports the ladder directly or through a barrel #then it is named; the address core is not", () => {
+    const root = mkdtempSync(join(tmpdir(), "address-purity-"))
+    try {
+      const thread = "packages/omo-senpi/src/components/thread"
+      const put = (path: string, text: string): void => {
+        mkdirSync(dirname(join(root, path)), { recursive: true })
+        writeFileSync(join(root, path), text)
+      }
+      put("packages/omo-senpi/package.json", '{"name":"@oh-my-opencode/omo-senpi"}')
+      put(`${thread}/address/resolve.ts`, "export const resolveAddress = () => 1\n")
+      put(
+        `${thread}/address/contract.ts`,
+        'import { resolveAddress } from "./resolve.ts"\nexport const resolve = () => resolveAddress()\n',
+      )
+      put(`${thread}/barrel.ts`, 'export { resolveAddress } from "./address/resolve.ts"\n')
+      put(`${thread}/tools.ts`, 'import { resolveAddress } from "./barrel.ts"\nresolveAddress()\n')
+      put(`${thread}/sdk.ts`, 'import { resolve } from "./address/contract.ts"\nresolve()\n')
+      execFileSync("git", ["init", "-q"], { cwd: root })
+      execFileSync("git", ["add", "packages"], { cwd: root })
+      const found = checkImports(scanRepository(root), createResolver(root), ADDRESS_PURITY_RULES)
+      expect(asRecord(found.s2)).toEqual({
+        [`${thread}/barrel.ts`]: ["resolveAddress"],
+        [`${thread}/tools.ts`]: ["resolveAddress"],
+      })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("stale-route recovery once, in the core's send path (#14943 T1a deliverable 6, #14937)", () => {
+  test("#given every entry and adapter #then none asks the holder or reopens a parked row itself", () => {
+    const repo = checkImports(repoFacts, createResolver(REPO_ROOT), STALE_ROUTE_RULES)
+    expect(asRecord(repo.s2)).toEqual({})
+  })
+
+  test("#given an adapter that re-implements the recovery #then it is named; the relay transport is not", () => {
+    const root = mkdtempSync(join(tmpdir(), "stale-route-"))
+    try {
+      const thread = "packages/omo-senpi/src/components/thread"
+      const put = (path: string, text: string): void => {
+        mkdirSync(dirname(join(root, path)), { recursive: true })
+        writeFileSync(join(root, path), text)
+      }
+      put("packages/omo-senpi/package.json", '{"name":"@oh-my-opencode/omo-senpi"}')
+      put(`${thread}/remote/find-session.ts`, "export const holderView = () => 1\n")
+      put(`${thread}/remote/reopen-parked.ts`, "export const reopenParkedRow = () => 1\n")
+      put(
+        `${thread}/remote/relay-transport.ts`,
+        'import { holderView } from "./find-session.ts"\nimport { reopenParkedRow } from "./reopen-parked.ts"\nholderView(); reopenParkedRow()\n',
+      )
+      put(`${thread}/tools.ts`, 'import { reopenParkedRow } from "./remote/reopen-parked.ts"\nreopenParkedRow()\n')
+      put(`${thread}/sdk-send.ts`, 'import { holderView } from "./remote/find-session.ts"\nholderView()\n')
+      execFileSync("git", ["init", "-q"], { cwd: root })
+      execFileSync("git", ["add", "packages"], { cwd: root })
+      const found = checkImports(scanRepository(root), createResolver(root), STALE_ROUTE_RULES)
+      expect(asRecord(found.s2)).toEqual({
+        [`${thread}/sdk-send.ts`]: ["holderView"],
+        [`${thread}/tools.ts`]: ["reopenParkedRow"],
+      })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 
@@ -122,7 +220,7 @@ describe("the omo SDK's one device listing", () => {
         .map((edge) => `${fact.file} <- ${edge.specifier}`),
     )
     expect(listings).toEqual([
-      "packages/omo-senpi/src/components/omo-sdk/account/index.ts <- @oh-my-opencode/omo-opencode/service-auth",
+      "packages/omo-senpi/src/components/omo-sdk/account/index.ts <- @oh-my-opencode/account-core",
     ])
   })
 
@@ -211,6 +309,18 @@ describe("adapter import family A (#14943 design 7.5)", () => {
     // An architecture contract: a new reach fails here, and a removed one must leave ADAPTER_OFFENDERS in the same PR.
     const found = checkAdapterImports(repoFacts, createResolver(REPO_ROOT), ADAPTER_RULES)
     expect(Object.fromEntries(found)).toEqual(usesOf(ADAPTER_OFFENDERS))
+  })
+
+  test("#given a layer whose code moved #then a base row naming it also admits the new layer, and nothing else does", () => {
+    const base = { "a.ts": { uses: ["old/", "L1"] } }
+    expect(offenderGrowth(base, { "a.ts": { uses: ["new/", "L1"] } }, { "old/": "new/" })).toEqual([])
+    expect(offenderGrowth(base, { "a.ts": { uses: ["new/", "old/"] } }, { "old/": "new/" })).toEqual([])
+    expect(offenderGrowth(base, { "a.ts": { uses: ["new/", "L2"] } }, { "old/": "new/" })).toEqual([
+      "a.ts gained L2, which the merge base's record does not list; route it through the SDK",
+    ])
+    expect(offenderGrowth(base, { "a.ts": { uses: ["new/"] } })).toEqual([
+      "a.ts gained new/, which the merge base's record does not list; route it through the SDK",
+    ])
   })
 
   test("#given a record that drops a reach #then it passes; one that adds a file or a layer #then each is named", () => {

@@ -2,11 +2,11 @@
   "native-thread-usage": {
     "exit": 2,
     "stdout": "",
-    "stderr": "omo thread: expects a subcommand\nusage: omo thread <list|send|read|close> [options] [--json]\n\n  list      [--all-scope] [--state opening|running|idle|inactive|archived[,...]]  (repeatable; default: all but archived)\n  send      <target> <text> [--mode auto|steer|follow_up] [--expected-turn <n>] [--idempotency-key <k>] [--collapse-key <k>]\n  read      <target> [--limit <items>] [--max-bytes <n>] [--cursor <c>]\n  close     <target> [--force | --graceful [--wait-ms <n>]] [--idempotency-key <k>]\n\n  <target>/<session> takes a thread id, session id, alias, exact name, unique id prefix,\n                or <device>/<thread> (device: id, here, name or unique device id prefix)\n\n  --all-scope  resolve sessions in every workspace, not only this directory's\n  --json       print the result as one JSON value\n"
+    "stderr": "omo thread: expects a subcommand\nusage: omo thread <list|send|read|close|resume> [options] [--json]\n\n  list      [--all-scope] [--state opening|running|idle|inactive|archived[,...]]  (repeatable; default: all but archived)\n  send      <target> <text> [--mode auto|steer|follow_up] [--expected-turn <n>] [--idempotency-key <k>] [--collapse-key <k>]\n  read      <target> [--limit <items>] [--max-bytes <n>] [--cursor <c>]\n  close     <target> [--force | --graceful [--wait-ms <n>]] [--idempotency-key <k>]\n  resume    <target>  (interrupted runs only)\n\n  <target>/<session> takes a thread id, session id, alias, exact name, unique id prefix,\n                or <device>/<thread> (device: id, here, name or unique device id prefix)\n\n  --all-scope  resolve sessions in every workspace, not only this directory's\n  --json       print the result as one JSON value\n"
   },
   "native-thread-help": {
     "exit": 0,
-    "stdout": "usage: omo thread <list|send|read|close> [options] [--json]\n\n  list      [--all-scope] [--state opening|running|idle|inactive|archived[,...]]  (repeatable; default: all but archived)\n  send      <target> <text> [--mode auto|steer|follow_up] [--expected-turn <n>] [--idempotency-key <k>] [--collapse-key <k>]\n  read      <target> [--limit <items>] [--max-bytes <n>] [--cursor <c>]\n  close     <target> [--force | --graceful [--wait-ms <n>]] [--idempotency-key <k>]\n\n  <target>/<session> takes a thread id, session id, alias, exact name, unique id prefix,\n                or <device>/<thread> (device: id, here, name or unique device id prefix)\n\n  --all-scope  resolve sessions in every workspace, not only this directory's\n  --json       print the result as one JSON value\n",
+    "stdout": "usage: omo thread <list|send|read|close|resume> [options] [--json]\n\n  list      [--all-scope] [--state opening|running|idle|inactive|archived[,...]]  (repeatable; default: all but archived)\n  send      <target> <text> [--mode auto|steer|follow_up] [--expected-turn <n>] [--idempotency-key <k>] [--collapse-key <k>]\n  read      <target> [--limit <items>] [--max-bytes <n>] [--cursor <c>]\n  close     <target> [--force | --graceful [--wait-ms <n>]] [--idempotency-key <k>]\n  resume    <target>  (interrupted runs only)\n\n  <target>/<session> takes a thread id, session id, alias, exact name, unique id prefix,\n                or <device>/<thread> (device: id, here, name or unique device id prefix)\n\n  --all-scope  resolve sessions in every workspace, not only this directory's\n  --json       print the result as one JSON value\n",
     "stderr": ""
   },
   "native-thread-list-bad-state": {
@@ -36,18 +36,18 @@
   },
   "native-remote-help": {
     "exit": 0,
-    "stdout": "usage: omo remote <command> [--json]\n  status                                   the device service's connection state\n  devices                                  the devices on this account\n  sessions [--device D] [--project P] [--state running|idle|ended]\n                                           sessions across the account's devices\n  enable | disable                         turn remote sessions on or off for this device\n  control [on|off]                         whether your other signed-in devices can view and command this\n                                           device's sessions (on unless you turn it off)\n  wake [on|off|default]                    whether sessions on this device that are not running may be started\n                                           by a message from your other signed-in devices; on unless turned off\n  bootstrap                                set up this device's service for your sign-in (every omo start runs it)\n  attach <session>                         open a session in the terminal UI; also takes <device>/<session>\n  open <device> [--project P] [--model provider/id] [--thinking LEVEL] [--permission-preset MODE]\n       [--worktree [--branch B] [--base REF]] [--prompt TEXT [--steer|--follow-up]]\n                                           start a session on another device; prints <device>/<session>; it runs\n                                           in MODE (default: this device's own setting, else full-access), on the\n                                           model and thinking level given (a model it cannot run opens nothing),\n                                           in a new git worktree of P with --worktree, and is handed TEXT first\n  send <session> <text|-> [--steer|--follow-up] [--no-wait]\n                                           send a message and print the answer as it arrives (--steer: into the\n                                           running turn; --no-wait: return once the session took it).\n                                           Use the thread value from open --json, or <device>/<session>.\n  model <session> <provider/id>            switch the model; also takes <device>/<session>\n  interrupt <session>                      stop the running turn; also takes <device>/<session>\n  close <session> [--force]                end the session; --force also drops messages it has not read\n",
+    "stdout": "usage: omo remote <command> [--json]\n  status                                   the device service's connection state\n  devices                                  the devices on this account\n  sessions [--device D] [--project P] [--state running|idle|ended]\n                                           sessions across the account's devices\n  enable | disable                         turn remote sessions on or off for this device\n  control [on|off]                         whether your other signed-in devices can view and command this\n                                           device's sessions (on unless you turn it off)\n  wake [on|off|default]                    whether sessions on this device that are not running may be started\n                                           by a message from your other signed-in devices; on unless turned off\n  bootstrap                                set up this device's service for your sign-in (every omo start runs it)\n  attach <session>                         open a session in the terminal UI; also takes <device>/<session>\n  open <device> --project P [--model provider/id] [--thinking LEVEL] [--permission-preset MODE]\n       [--worktree [--branch B] [--base REF]] [--prompt TEXT [--steer|--follow-up]]\n                                           start a session on another device; prints <device>/<session>; it runs\n                                           in MODE (default: this device's own setting, else full-access), on the\n                                           model and thinking level given (a model it cannot run opens nothing),\n                                           in a new git worktree of P with --worktree, and is handed TEXT first\n  send <session> <text|-> [--steer|--follow-up] [--no-wait]\n                                           send a message and print the answer as it arrives (--steer: into the\n                                           running turn; --no-wait: return once the session took it).\n                                           Use the thread value from open --json, or <device>/<session>.\n  model <session> <provider/id>            switch the model; also takes <device>/<session>\n  interrupt <session>                      stop the running turn; also takes <device>/<session>\n  close <session> [--force]                end the session; --force also drops messages it has not read\n",
     "stderr": ""
   },
   "native-remote-unknown": {
     "exit": 2,
     "stdout": "",
-    "stderr": "omo remote: unknown command bogus\nusage: omo remote <command> [--json]\n  status                                   the device service's connection state\n  devices                                  the devices on this account\n  sessions [--device D] [--project P] [--state running|idle|ended]\n                                           sessions across the account's devices\n  enable | disable                         turn remote sessions on or off for this device\n  control [on|off]                         whether your other signed-in devices can view and command this\n                                           device's sessions (on unless you turn it off)\n  wake [on|off|default]                    whether sessions on this device that are not running may be started\n                                           by a message from your other signed-in devices; on unless turned off\n  bootstrap                                set up this device's service for your sign-in (every omo start runs it)\n  attach <session>                         open a session in the terminal UI; also takes <device>/<session>\n  open <device> [--project P] [--model provider/id] [--thinking LEVEL] [--permission-preset MODE]\n       [--worktree [--branch B] [--base REF]] [--prompt TEXT [--steer|--follow-up]]\n                                           start a session on another device; prints <device>/<session>; it runs\n                                           in MODE (default: this device's own setting, else full-access), on the\n                                           model and thinking level given (a model it cannot run opens nothing),\n                                           in a new git worktree of P with --worktree, and is handed TEXT first\n  send <session> <text|-> [--steer|--follow-up] [--no-wait]\n                                           send a message and print the answer as it arrives (--steer: into the\n                                           running turn; --no-wait: return once the session took it).\n                                           Use the thread value from open --json, or <device>/<session>.\n  model <session> <provider/id>            switch the model; also takes <device>/<session>\n  interrupt <session>                      stop the running turn; also takes <device>/<session>\n  close <session> [--force]                end the session; --force also drops messages it has not read\n"
+    "stderr": "omo remote: unknown command bogus\nusage: omo remote <command> [--json]\n  status                                   the device service's connection state\n  devices                                  the devices on this account\n  sessions [--device D] [--project P] [--state running|idle|ended]\n                                           sessions across the account's devices\n  enable | disable                         turn remote sessions on or off for this device\n  control [on|off]                         whether your other signed-in devices can view and command this\n                                           device's sessions (on unless you turn it off)\n  wake [on|off|default]                    whether sessions on this device that are not running may be started\n                                           by a message from your other signed-in devices; on unless turned off\n  bootstrap                                set up this device's service for your sign-in (every omo start runs it)\n  attach <session>                         open a session in the terminal UI; also takes <device>/<session>\n  open <device> --project P [--model provider/id] [--thinking LEVEL] [--permission-preset MODE]\n       [--worktree [--branch B] [--base REF]] [--prompt TEXT [--steer|--follow-up]]\n                                           start a session on another device; prints <device>/<session>; it runs\n                                           in MODE (default: this device's own setting, else full-access), on the\n                                           model and thinking level given (a model it cannot run opens nothing),\n                                           in a new git worktree of P with --worktree, and is handed TEXT first\n  send <session> <text|-> [--steer|--follow-up] [--no-wait]\n                                           send a message and print the answer as it arrives (--steer: into the\n                                           running turn; --no-wait: return once the session took it).\n                                           Use the thread value from open --json, or <device>/<session>.\n  model <session> <provider/id>            switch the model; also takes <device>/<session>\n  interrupt <session>                      stop the running turn; also takes <device>/<session>\n  close <session> [--force]                end the session; --force also drops messages it has not read\n"
   },
   "native-remote-open-no-device": {
     "exit": 2,
     "stdout": "",
-    "stderr": "omo remote open: the device is required (the DEVICE column of omo remote devices)\nusage: omo remote <command> [--json]\n  status                                   the device service's connection state\n  devices                                  the devices on this account\n  sessions [--device D] [--project P] [--state running|idle|ended]\n                                           sessions across the account's devices\n  enable | disable                         turn remote sessions on or off for this device\n  control [on|off]                         whether your other signed-in devices can view and command this\n                                           device's sessions (on unless you turn it off)\n  wake [on|off|default]                    whether sessions on this device that are not running may be started\n                                           by a message from your other signed-in devices; on unless turned off\n  bootstrap                                set up this device's service for your sign-in (every omo start runs it)\n  attach <session>                         open a session in the terminal UI; also takes <device>/<session>\n  open <device> [--project P] [--model provider/id] [--thinking LEVEL] [--permission-preset MODE]\n       [--worktree [--branch B] [--base REF]] [--prompt TEXT [--steer|--follow-up]]\n                                           start a session on another device; prints <device>/<session>; it runs\n                                           in MODE (default: this device's own setting, else full-access), on the\n                                           model and thinking level given (a model it cannot run opens nothing),\n                                           in a new git worktree of P with --worktree, and is handed TEXT first\n  send <session> <text|-> [--steer|--follow-up] [--no-wait]\n                                           send a message and print the answer as it arrives (--steer: into the\n                                           running turn; --no-wait: return once the session took it).\n                                           Use the thread value from open --json, or <device>/<session>.\n  model <session> <provider/id>            switch the model; also takes <device>/<session>\n  interrupt <session>                      stop the running turn; also takes <device>/<session>\n  close <session> [--force]                end the session; --force also drops messages it has not read\n"
+    "stderr": "omo remote open: the device is required (the DEVICE column of omo remote devices)\nusage: omo remote <command> [--json]\n  status                                   the device service's connection state\n  devices                                  the devices on this account\n  sessions [--device D] [--project P] [--state running|idle|ended]\n                                           sessions across the account's devices\n  enable | disable                         turn remote sessions on or off for this device\n  control [on|off]                         whether your other signed-in devices can view and command this\n                                           device's sessions (on unless you turn it off)\n  wake [on|off|default]                    whether sessions on this device that are not running may be started\n                                           by a message from your other signed-in devices; on unless turned off\n  bootstrap                                set up this device's service for your sign-in (every omo start runs it)\n  attach <session>                         open a session in the terminal UI; also takes <device>/<session>\n  open <device> --project P [--model provider/id] [--thinking LEVEL] [--permission-preset MODE]\n       [--worktree [--branch B] [--base REF]] [--prompt TEXT [--steer|--follow-up]]\n                                           start a session on another device; prints <device>/<session>; it runs\n                                           in MODE (default: this device's own setting, else full-access), on the\n                                           model and thinking level given (a model it cannot run opens nothing),\n                                           in a new git worktree of P with --worktree, and is handed TEXT first\n  send <session> <text|-> [--steer|--follow-up] [--no-wait]\n                                           send a message and print the answer as it arrives (--steer: into the\n                                           running turn; --no-wait: return once the session took it).\n                                           Use the thread value from open --json, or <device>/<session>.\n  model <session> <provider/id>            switch the model; also takes <device>/<session>\n  interrupt <session>                      stop the running turn; also takes <device>/<session>\n  close <session> [--force]                end the session; --force also drops messages it has not read\n"
   },
   "native-update-all-refused": {
     "exit": 2,
@@ -76,7 +76,7 @@
   },
   "native-sign-in-check": {
     "exit": 0,
-    "stdout": "{\"event\":\"ready\"}\n",
+    "stdout": "{\"event\":\"ready\",\"via\":[\"code\",\"invite\"]}\n",
     "stderr": ""
   },
   "native-sync-help": {
@@ -361,10 +361,12 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_create({}). It takes: thread, device, alias, name, cwd, worktree, metadata, fork_from, skills, model, reasoning, permission_preset, prompt, delivery, idempotency_key.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_create({}). It takes: resume, all_scope, thread, device, alias, name, cwd, worktree, metadata, fork_from, skills, model, reasoning, permission_preset, prompt, delivery, idempotency_key.",
         "details": {
           "field": "unknown_field",
           "accepted": [
+            "resume",
+            "all_scope",
             "thread",
             "device",
             "alias",
@@ -589,7 +591,209 @@
             "kind": "parse",
             "count": 1
           }
-        ]
+        ],
+        "routing": {
+          "categories": [
+            {
+              "name": "architect",
+              "source": "builtin",
+              "chain": [
+                "claude-fable-5-2",
+                "claude-fable-5-1"
+              ]
+            },
+            {
+              "name": "artistry",
+              "source": "builtin",
+              "chain": [
+                "claude-fable-5-2",
+                "claude-fable-5-1",
+                "claude-opus-5-5",
+                "kimi-k3.1-pro"
+              ]
+            },
+            {
+              "name": "deep-high",
+              "source": "builtin",
+              "chain": [
+                "gpt-6.2-astra"
+              ]
+            },
+            {
+              "name": "deep-low",
+              "source": "builtin",
+              "chain": [
+                "gpt-6.2-sol"
+              ]
+            },
+            {
+              "name": "quick",
+              "source": "builtin",
+              "chain": [
+                "gpt-6-luna-fast",
+                "claude-haiku-5-5",
+                "deepseek-flash",
+                "qwen3.6-flash",
+                "minimax-m3",
+                "minimax-m2.7",
+                "grok-4.20-0309-non-reasoning",
+                "glm-5.3-flash",
+                "mimo-v2.6-flash"
+              ]
+            },
+            {
+              "name": "ultrabrain",
+              "source": "builtin",
+              "chain": [
+                "gpt-6.2-astra"
+              ]
+            },
+            {
+              "name": "unspecified-high",
+              "source": "builtin",
+              "chain": [
+                "claude-opus-5-5",
+                "glm-5.3",
+                "kimi-k3.1-pro"
+              ]
+            },
+            {
+              "name": "unspecified-low",
+              "source": "builtin",
+              "chain": [
+                "claude-sonnet-5-5",
+                "mimo-v2.6-pro",
+                "grok-4.7",
+                "glm-5.3",
+                "gpt-6.2-sol",
+                "gpt-6.1-sol",
+                "gpt-5.6-sol",
+                "claude-sonnet-5",
+                "qwen3.8-max-preview",
+                "deepseek-v4-pro",
+                "mimo-v2.5-pro"
+              ]
+            },
+            {
+              "name": "visual-engineering",
+              "source": "builtin",
+              "chain": [
+                "gemini-4-argon",
+                "claude-fable-5-2",
+                "claude-fable-5-1",
+                "claude-opus-5-5",
+                "kimi-k3.1-pro"
+              ]
+            },
+            {
+              "name": "writing",
+              "source": "builtin",
+              "chain": [
+                "gemini-4-argon",
+                "claude-opus-5-5",
+                "claude-opus-4-6"
+              ]
+            }
+          ],
+          "agents": [
+            {
+              "name": "explore",
+              "source": "builtin",
+              "chain": [
+                "kimi-for-coding-highspeed",
+                "gpt-6-luna-fast",
+                "claude-haiku-5-5",
+                "deepseek-flash",
+                "qwen3.7-plus",
+                "minimax-m2.7"
+              ]
+            },
+            {
+              "name": "librarian",
+              "source": "builtin",
+              "chain": [
+                "kimi-for-coding-highspeed",
+                "gpt-6-luna-fast",
+                "claude-haiku-5-5",
+                "deepseek-flash",
+                "qwen3.7-plus",
+                "minimax-m2.7"
+              ]
+            },
+            {
+              "name": "omo-native-code-reviewer",
+              "source": "builtin",
+              "chain": []
+            },
+            {
+              "name": "omo-native-gate-reviewer",
+              "source": "builtin",
+              "chain": []
+            },
+            {
+              "name": "omo-native-qa-executor",
+              "source": "builtin",
+              "chain": []
+            },
+            {
+              "name": "plan-consultant",
+              "source": "builtin",
+              "chain": [
+                "claude-fable-5-2",
+                "claude-fable-5-1",
+                "claude-opus-5-5",
+                "kimi-k3.1-pro",
+                "kimi-k3"
+              ]
+            },
+            {
+              "name": "plan-reviewer",
+              "source": "builtin",
+              "chain": [
+                "gpt-6.2-astra",
+                "gpt-6-astra",
+                "claude-opus-5-5",
+                "gemini-4-argon",
+                "gemini-3.1-pro",
+                "glm-5.2"
+              ]
+            }
+          ]
+        },
+        "engine": {
+          "compaction": {
+            "enabled": true,
+            "speculativeEnabled": true,
+            "speculativeFraction": 0.75,
+            "speculativeCooldownMs": 30000,
+            "idleCompactionEnabled": true,
+            "reserveTokens": 16384,
+            "keepRecentTokens": 20000
+          },
+          "retry": {
+            "modelFallback": true,
+            "fallbackRevertPolicy": "cooldown-expiry",
+            "fallbackChains": {
+              "claude-fable-5-2": [
+                "claude-opus-5-5",
+                "claude-opus-5"
+              ],
+              "claude-fable-5-1": [
+                "claude-opus-5-5",
+                "claude-opus-5"
+              ],
+              "claude-fable-5": [
+                "claude-opus-5-5",
+                "claude-opus-5"
+              ],
+              "claude-opus-5-5": [
+                "claude-fable-5-2:medium",
+                "kimi-k3.1-pro:max"
+              ]
+            }
+          },
+          "readAtEngineVersion": "2026.11.19-5"
+        }
       }
     }
   }

@@ -48,7 +48,7 @@ Verification procedure (npmjs.com, may need one Touch ID or security-key approva
 - `Guard omo-ai dist-tags` asserts the channel tag points at the new version, and that a prerelease never lands on `latest`.
 - `Verify omo-ai live install` installs the channel's own spelling in a fresh prefix (`omo-ai` for stable, `omo-ai@beta` for a prerelease) and requires the new version.
 - After a stable release, move `beta` to it with `npm-dist-tag-rollback.yml` (`version=X.Y.Z`, `dist_tag=beta`) so users still on `@beta` get the stable build.
-- Remediation if a prerelease ever reaches `latest`: `npm dist-tag add omo-ai@<last stable> latest`.
+- Rollback of a broken stable release, or remediation if a prerelease ever reaches `latest`: dispatch `npm-dist-tag-rollback.yml` on `dev` with `version=<last good stable>`, `dist_tag=latest`, `confirm=<the same version>` and a `reason` (admin or maintain only). It moves `latest` on every omo package, moves omo-ai `beta` along when it sat on the same version, reads every tag back, and recreates the get.omo.dev installer channels. `dry_run=true` prints the plan first. Copies that already updated keep the bad version, so a fixed release follows.
 
 ## Release checklist
 
