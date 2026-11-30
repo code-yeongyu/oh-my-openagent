@@ -22,7 +22,8 @@ export const KNOWN_MODELS = Object.freeze({
   anthropic: Object.freeze([
     "claude-fable-5",
     "claude-fable-5-1",
-    "claude-fable-5-2", "claude-fable-5-5",
+    "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-4-6",
@@ -34,7 +35,8 @@ export const KNOWN_MODELS = Object.freeze({
   "anthropic-api": Object.freeze([
     "claude-fable-5",
     "claude-fable-5-1",
-    "claude-fable-5-2", "claude-fable-5-5",
+    "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-4-6",
@@ -50,7 +52,8 @@ export const KNOWN_MODELS = Object.freeze({
   "anthropic-subscription": Object.freeze([
     "claude-fable-5",
     "claude-fable-5-1",
-    "claude-fable-5-2", "claude-fable-5-5",
+    "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-4-6",
@@ -80,7 +83,8 @@ export const KNOWN_MODELS = Object.freeze({
   "claude-sdk-oauth": Object.freeze([
     "claude-fable-5",
     "claude-fable-5-1",
-    "claude-fable-5-2", "claude-fable-5-5",
+    "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-4-6",
@@ -96,7 +100,8 @@ export const KNOWN_MODELS = Object.freeze({
   "github-copilot": Object.freeze([
     "claude-fable-5",
     "claude-fable-5-1",
-    "claude-fable-5-2", "claude-fable-5-5",
+    "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-4-6",
@@ -169,7 +174,8 @@ export const KNOWN_MODELS = Object.freeze({
   opencode: Object.freeze([
     "claude-fable-5",
     "claude-fable-5-1",
-    "claude-fable-5-2", "claude-fable-5-5",
+    "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-opus-4-6",
     "claude-opus-5",
     "claude-opus-5-5",
@@ -205,7 +211,8 @@ export const KNOWN_MODELS = Object.freeze({
   vercel: Object.freeze([
     "claude-fable-5",
     "claude-fable-5-1",
-    "claude-fable-5-2", "claude-fable-5-5",
+    "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-5",
