@@ -138,6 +138,8 @@ export type RefusalCode =
   | "object_binding"
   | "replayed_content"
   | "sequence_gap"
+  /** The service's answers for one row disagree (its `/entries` row and its `/keys` record), so the row is held. */
+  | "server_inconsistent"
   | "malformed"
 
 export type Verdict =

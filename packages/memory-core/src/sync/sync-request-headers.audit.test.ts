@@ -34,7 +34,10 @@ const nameOf = (key: unknown): string | null => {
   return null
 }
 
-/** Each place `source` sets an authorization header (object key, member write, Headers.set/append) or builds a bearer value. */
+/**
+ * Each place `source` sets an authorization header (object key, member write, Headers.set/append, a `[name, value]`
+ * entry tuple as `new Headers([...])` and `Object.fromEntries` take) or builds a bearer value.
+ */
 function authorizationSites(file: string, source: string): string[] {
   const sites: string[] = []
   const visit = (node: unknown): void => {
@@ -47,6 +50,9 @@ function authorizationSites(file: string, source: string): string[] {
       const method = nameOf(node["callee"]["property"])
       const first = Array.isArray(node["arguments"]) ? node["arguments"][0] : undefined
       if ((method === "set" || method === "append") && AUTHORIZATION.test(nameOf(first) ?? "")) sites.push(at)
+    }
+    if (node.type === "ArrayExpression" && Array.isArray(node["elements"]) && node["elements"].length === 2) {
+      if (AUTHORIZATION.test(nameOf(node["elements"][0]) ?? "")) sites.push(at)
     }
     if (node.type === "Literal" && typeof node["value"] === "string" && BEARER.test(node["value"])) sites.push(at)
     if (node.type === "TemplateElement" && isNode(node["value"]) && BEARER.test(String(node["value"]["cooked"])))
@@ -67,6 +73,8 @@ test.each([
   ["Headers.append", 'headers.append("authorization", t)'],
   ["a bearer template", "const v = `Bearer ${t}`"],
   ["a bearer concatenation", 'const v = "Bearer " + t'],
+  ["a Headers entry tuple", 'const h = new Headers([["authorization", token]])'],
+  ["a fromEntries entry tuple", 'const h = Object.fromEntries([["Authorization", token]])'],
 ])("the audit catches a hand-built authorization header: %s", (_name, source) => {
   expect(authorizationSites("probe.ts", source)).not.toEqual([])
 })
