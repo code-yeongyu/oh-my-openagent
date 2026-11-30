@@ -235,6 +235,8 @@ export function shippedNamespaces(options: {
       "config.explain": config.explain,
       "config.check": config.check,
       "config.modelSwaps": config.modelSwaps,
+      "config.edit": config.edit,
+      "config.revert": config.revert,
     },
     legacy: ["account.signIn"],
     close: options.access.close,

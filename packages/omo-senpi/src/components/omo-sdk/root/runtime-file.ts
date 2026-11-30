@@ -26,6 +26,9 @@ export type RuntimeFileExports = {
     | "readModelSwaps"
     | "sessionFileFor"
     | "installedEngineVersion"
+    | "editConfig"
+    | "revertConfig"
+    | "nodeConfigFiles"
   >
   readonly enroll: Pick<
     typeof EnrollRuntimeEntry,
