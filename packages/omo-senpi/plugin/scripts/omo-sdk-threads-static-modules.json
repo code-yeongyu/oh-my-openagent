@@ -587,6 +587,7 @@
     "packages/omo-senpi/src/components/thread/sdk-send.ts",
     "packages/omo-senpi/src/components/thread/session-facts.ts",
     "packages/omo-senpi/src/components/thread/thread-link.ts",
+    "packages/omo-senpi/src/components/thread/tools/backlog-ops.ts",
     "packages/omo-senpi/src/components/thread/tools/extension-tools.ts",
     "packages/omo-senpi/src/components/thread/tools/gateway-services.ts",
     "packages/omo-senpi/src/components/thread/tools/internals.ts",
