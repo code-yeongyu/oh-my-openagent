@@ -25,11 +25,12 @@ const SANCTIONED: ReadonlySet<string> = new Set([
 async function sourcesReferencingTheSdk(): Promise<readonly string[]> {
   const found: string[] = []
   const glob = new Bun.Glob("packages/*/{src,bin}/**/*.{ts,mts,mjs,js}")
-  for await (const path of glob.scan({ cwd: REPO_ROOT, onlyFiles: true })) {
+  for await (const scanned of glob.scan({ cwd: REPO_ROOT, onlyFiles: true })) {
+    // POSIX-shaped on every platform: on Windows the glob yields "\\" separators, which no rule below matches (#15784).
+    const path = relative(REPO_ROOT, join(REPO_ROOT, scanned)).replaceAll("\\", "/")
     if (/\.test\.|\/node_modules\/|\.d\.ts$/u.test(path)) continue
     if (path.startsWith("packages/omo-senpi/src/components/omo-sdk/")) continue
-    if (SDK_REFERENCE.test(await readFile(join(REPO_ROOT, path), "utf8")))
-      found.push(relative(REPO_ROOT, join(REPO_ROOT, path)))
+    if (SDK_REFERENCE.test(await readFile(join(REPO_ROOT, path), "utf8"))) found.push(path)
   }
   return found.sort()
 }

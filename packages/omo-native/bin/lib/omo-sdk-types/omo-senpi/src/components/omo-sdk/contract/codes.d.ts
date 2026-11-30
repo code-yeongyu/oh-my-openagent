@@ -202,8 +202,8 @@ export declare const OMO_CODE_REGISTRY: {
         readonly next_action: "edit omo_user, omo_project, engine_global or engine_project; under a desktop launch, change the engine's settings in the desktop app";
     };
     readonly not_found: {
-        readonly namespaces: readonly ["boulder", "daemon", "devices", "diagnostics", "engine", "sync", "threads", "worktrees"];
-        readonly next_action: "Call threads.list or devices.list for the current ids, then call it again.";
+        readonly namespaces: readonly ["account", "boulder", "daemon", "devices", "diagnostics", "engine", "sync", "threads", "worktrees"];
+        readonly next_action: "Call threads.list or devices.list for the current ids, then call it again; for the account, sign this device in again.";
     };
     readonly not_online_before_deadline: {
         readonly namespaces: readonly ["devices"];
@@ -310,7 +310,7 @@ export declare const OMO_CODE_REGISTRY: {
         readonly next_action: "Pick a level from details.supported.";
     };
     readonly timeout: {
-        readonly namespaces: readonly ["daemon"];
+        readonly namespaces: readonly ["daemon", "devices"];
         readonly next_action: "Retry the call; if it changes something, read the current state first.";
     };
     readonly transport_expired: {
