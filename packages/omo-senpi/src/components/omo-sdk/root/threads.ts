@@ -2,6 +2,7 @@ import type { GatewayStore } from "../../thread/gateway/store"
 import type { ProvenanceWorkspaces } from "../../thread/gateway/provenance-resolver"
 import type { DeviceRow } from "../../remote/types"
 import type { RemoteThreadSurface } from "../../thread/remote/ports"
+import type { RootRemoteSource } from "../../thread/remote/root-remote"
 import type { ThreadCore } from "../../thread/sdk-core"
 import type { ThreadHost } from "../../thread/tools/ports"
 import type { Endpoint, OmoFailure, OmoPrincipal, RootCallKey } from "../contract"
@@ -154,7 +155,8 @@ export function threadsNamespace(options: {
   readonly env: Readonly<Record<string, string | undefined>>
   readonly principal: OmoPrincipal
   readonly endpoint?: Endpoint
-  readonly threads?: ThreadNamespaceOptions
+  /** `remoteSource`: what the core builds its remote surface from when the caller passed no `ports.remote` (the public root only). */
+  readonly threads?: ThreadNamespaceOptions & { readonly remoteSource?: RootRemoteSource }
   readonly ports?: ThreadPorts
   /** The public root refuses a module URL that is not an absolute file URL before any effect; the shipped facade does not. */
   readonly checkModuleUrl?: boolean

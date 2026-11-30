@@ -45,3 +45,18 @@ b4904ca00ac80568910c87f4db8775f16332dfeb:packages/omo-senpi/plugin/extensions/om
 b4904ca00ac80568910c87f4db8775f16332dfeb:packages/omo-senpi/plugin/extensions/omo.js:generic-api-key:2
 224044fb8c7879f573b4cd1da1239f7e6383b88f:packages/omo-senpi/plugin/extensions/omo.js:generic-api-key:2
 224044fb8c7879f573b4cd1da1239f7e6383b88f:packages/omo-native/bin/lib/remote-sdk.generated.js:generic-api-key:70
+# generic-api-key in #15737's first omo-ai/sdk bundle (f9b050b823), from a commit-range scan of train-car/15737: two are the
+# minified local variable compared with the undefined value (remote-sdk.generated.js line 70, omo-sdk.generated.js line
+# 1043), one is a minified read of a delivery's idempotency key (line 1047), and one is telemetry-core's default PostHog
+# key, the public ingestion key in src/components/telemetry/product-identity.ts that omo.js already ships (line 1011; same
+# value, compared by hash). Code and a public client key, not credentials.
+f9b050b8235e85a17f27e698a55e9b91d15d1a1e:packages/omo-native/bin/lib/remote-sdk.generated.js:generic-api-key:70
+f9b050b8235e85a17f27e698a55e9b91d15d1a1e:packages/omo-native/bin/lib/omo-sdk.generated.js:generic-api-key:1011
+f9b050b8235e85a17f27e698a55e9b91d15d1a1e:packages/omo-native/bin/lib/omo-sdk.generated.js:generic-api-key:1043
+f9b050b8235e85a17f27e698a55e9b91d15d1a1e:packages/omo-native/bin/lib/omo-sdk.generated.js:generic-api-key:1047
+# generic-api-key in #15737's regeneration on train 17 (ace0a73bc0): the minified local variable compared with the
+# undefined value (remote-sdk.generated.js line 70) and telemetry-core's default PostHog key, the public ingestion key in
+# src/components/telemetry/product-identity.ts (omo-sdk.generated.js line 1014; same value, compared by hash). Code and a
+# public client key, not credentials.
+ace0a73bc0d06429779436178f2a091d75e43cf9:packages/omo-native/bin/lib/remote-sdk.generated.js:generic-api-key:70
+ace0a73bc0d06429779436178f2a091d75e43cf9:packages/omo-native/bin/lib/omo-sdk.generated.js:generic-api-key:1014
