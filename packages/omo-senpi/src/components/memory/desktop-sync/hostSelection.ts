@@ -32,6 +32,8 @@ export interface HostMemorySync {
 }
 
 export const MEMORY_SYNC_CHANNEL = "memory-sync"
+/** The bootstrap bound (account-transport-api v11 section 7.3): the whole selection, sidecar load included (#12048). */
+export const MEMORY_SYNC_BOOTSTRAP_MS = 10_000
 export const MEMORY_SYNC_WORKER_DATA = "omo.memory-sync.v1"
 
 const HOST_KEY = Symbol.for("omo.memory-sync.host-selection.v10")
@@ -68,8 +70,28 @@ export function selectHostMemorySyncSource(options: {
 
 async function select(options: Parameters<typeof selectHostMemorySyncSource>[0]): Promise<MemorySyncSelection> {
   try {
-    return options.declared() ? await (await options.sidecar()).claimInheritedDesktopSync() : { kind: "cli" }
+    if (!options.declared()) return { kind: "cli" }
+    return await withinBootstrap((async () => (await options.sidecar()).claimInheritedDesktopSync())())
   } catch {
     return { kind: "unavailable", reason: "selection_failed" }
   }
+}
+
+/** The bound starts before the sidecar loads; a claim that lands after it is discarded and its channel closed. */
+async function withinBootstrap(claim: Promise<MemorySyncSelection>): Promise<MemorySyncSelection> {
+  let expired = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const bound = new Promise<MemorySyncSelection>((resolve) => {
+    timer = setTimeout(() => {
+      expired = true
+      resolve({ kind: "unavailable", reason: "private_channel_unavailable" })
+    }, MEMORY_SYNC_BOOTSTRAP_MS)
+  })
+  void claim.then(
+    (late) => {
+      if (expired && late.kind === "desktop") late.channel.close()
+    },
+    () => undefined,
+  )
+  return await Promise.race([claim, bound]).finally(() => clearTimeout(timer))
 }

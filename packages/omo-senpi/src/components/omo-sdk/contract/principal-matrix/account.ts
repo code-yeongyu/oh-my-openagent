@@ -94,10 +94,10 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
       service: refuse(),
     }),
   },
-  // devices.enroll per route: an agent-session marker (5.1) refuses each before anything is read (root/agent-gate.ts
-  // conditions each line on its route). The first line, with no input, also holds every principal's cell for both routes
-  // at the boundary; the invite line states its own. The invite route's grant-admitted cell arrives with the grant input
-  // in the next pull request.
+  // devices.enroll per route: an agent-session marker (5.1) refuses the code route and an invite without a grant before
+  // anything is read (root/agent-gate.ts conditions each line on its route). The first line, with no input, also holds
+  // every principal's cell for every route at the boundary; the invite and grant lines state their own. An invite that
+  // spends a person's enrollment grant is admitted under the marker (the r3 LEAD's ruling, agent-skills#309).
   {
     section: "4.2",
     capability: "`devices.enroll` (signs another machine into this account; its codes reach a callback a person reads)",
@@ -119,6 +119,20 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
     input: { via: "invite" },
     cells: columns({
       people: allow("via invite: refused under an agent-session marker (5.1), before anything is read"),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
+  },
+  {
+    section: "4.2",
+    capability: "`devices.enroll` via invite spending a person's bounded enrollment grant (agent-skills#309)",
+    docRow: "`devices.enroll` (signs another machine into this account; its codes reach a callback a person reads)",
+    slug: "enroll-grant",
+    rows: ["devices.enroll"],
+    input: { via: "invite", grant: "grant-1" },
+    cells: columns({
+      people: allow("admitted under an agent-session marker (5.1): the grant is the authorization (r3 LEAD)"),
       session: refuse(),
       connector: refuse(),
       service: refuse(),

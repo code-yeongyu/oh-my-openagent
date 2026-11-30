@@ -274,15 +274,24 @@ const healthySignIn: NonNullable<OmoSdkPorts["signInProcess"]> = async ({ onLine
 
 // devices.enroll's target is a live object no schema sample builds, so the driver hands the call this one: a machine that
 // signs in and whose every output line carries a canary beside the fields enroll reads, so nothing the target prints may
-// reach an answer. Its user code goes only to onUserCode, by design.
+// reach an answer. Its user code goes only to onUserCode, by design, and the invite the mint or a grant's spend answers
+// (a canary too) only to the redeem's stdin.
 const ENROLL_DIR = "/tmp/omo-enroll.Canary01"
+const ENROLL_INVITE = `dit1.Q0FOQVJZ.${CANARIES.socketSecret}`
 const canaryLine = (value: Record<string, unknown>) => JSON.stringify({ ...value, token: CANARIES.oauthToken })
 const canaryTarget = {
   name: "target.example.test",
-  exec: async (command: string) => {
+  exec: async (command: string, options?: { readonly stdin?: string }) => {
     const answer = (lines: readonly string[], exitCode = 0) => ({ exitCode, stdout: lines.join("\n"), timedOut: false })
     if (command.startsWith("uname -s")) return answer(["Linux", "x86_64", "omo:present", "Linger=yes"])
-    if (command.includes("account sign-in --check")) return answer([canaryLine({ event: "ready" })])
+    if (command.includes("account sign-in --check"))
+      return answer([canaryLine({ event: "ready", via: ["code", "invite"] })])
+    if (command.includes("account sign-in --stdin"))
+      return answer([
+        JSON.parse(options?.stdin ?? "{}").step === "keys"
+          ? canaryLine({ event: "invite_keys", signingKey: "K".repeat(43), platform: "linux", name: "agent-box" })
+          : canaryLine({ event: "signed_in", device: { id: "dev-1", name: "agent-box" }, deviceService: "on" }),
+      ])
     if (command.includes("account show")) return answer([canaryLine({ signedIn: false })], 4)
     if (command.includes("mktemp -d")) return answer([ENROLL_DIR])
     if (command.includes("events.jsonl; if"))
@@ -301,8 +310,13 @@ const canaryTarget = {
   },
   spawn: async () => ({ secret: CANARIES.socketSecret }),
 }
+// devices.enroll runs the invite route with every optional field (so it spends a grant) and with the required ones only
+// (a plain invite), and the code route once with its callback and once without.
 const LIVE_INPUTS: Partial<Record<RootCallKey, Readonly<Record<string, unknown>>>> = {
-  "devices.enroll": { target: canaryTarget },
+  "devices.enroll": { target: canaryTarget, via: "invite" },
+}
+const EXTRA_INPUTS: Partial<Record<RootCallKey, readonly Readonly<Record<string, unknown>>[]>> = {
+  "devices.enroll": [{ target: canaryTarget }, { target: canaryTarget, onUserCode: () => undefined }],
 }
 
 function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
@@ -360,6 +374,13 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
       liveDeviceIds: fault ? failing(CANARIES.oauthToken) : async () => ["dev-1"],
       isDeviceRevoked: fault ? failing(CANARIES.oauthToken) : async () => false,
       machines: fault ? failing(CANARIES.providerKey) : async () => [{ id: "dev-1", state: "online" }],
+      mintInvite: fault
+        ? failing(CANARIES.privateKey)
+        : async () => ({ kind: "minted", invite: ENROLL_INVITE, issuer: "https://api.example.test/v1" }),
+      spendGrant: fault
+        ? failing(CANARIES.privateKey)
+        : async () => ({ kind: "minted", invite: ENROLL_INVITE, issuer: "https://api.example.test/v1" }),
+      grantNamePrefix: fault ? failing(CANARIES.providerKey) : async () => "agent-",
       clock: { now: () => 1_764_000_000_000, sleep: async () => undefined },
     },
     // devices.list's clock: real deadlines, so a device service that never answers still settles.
@@ -449,6 +470,7 @@ async function drive(key: RootCallKey, member: unknown, captured: Captured[]): P
       ...(sampleOf(ROOT_CALLS[key].input as never, INPUT_CANARY, "", optional) as object),
       ...LIVE_INPUTS[key],
     })
+  for (const input of EXTRA_INPUTS[key] ?? []) await driveOnce(key, member, captured, input)
 }
 
 async function driveOnce(key: RootCallKey, member: unknown, captured: Captured[], input: unknown): Promise<void> {
