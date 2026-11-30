@@ -712,6 +712,7 @@
     "packages/account-core/src/machine-device.ts",
     "packages/account-core/src/machine-digest.ts",
     "packages/account-core/src/machine-reconcile.ts",
+    "packages/account-core/src/owed-revoke.ts",
     "packages/account-core/src/protocol-request.ts",
     "packages/account-core/src/protocol.ts",
     "packages/account-core/src/recovery-clock.ts",

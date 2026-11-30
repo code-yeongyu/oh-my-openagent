@@ -65,6 +65,7 @@
     "packages/account-core/src/keychain-helper/test-preload.ts",
     "packages/account-core/src/keystore.ts",
     "packages/account-core/src/machine-reconcile.ts",
+    "packages/account-core/src/owed-revoke.ts",
     "packages/account-core/src/owned-refresh.ts",
     "packages/account-core/src/protocol-request.ts",
     "packages/account-core/src/protocol.ts",

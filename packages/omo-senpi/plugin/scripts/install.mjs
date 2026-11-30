@@ -268,6 +268,36 @@ var SDK_RUNTIME_FILES = [
     ceiling: 294236,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"]
+  },
+  {
+    name: "account",
+    entry: "src/components/omo-sdk/account/runtime-entry.ts",
+    output: "runtime/omo-sdk/account.js",
+    specifier: "#omo-sdk-account-runtime",
+    lazy: true,
+    ceiling: 335753,
+    staticSet: "omo-sdk-account-static-modules.json",
+    packages: ["zod"]
+  },
+  {
+    name: "custody",
+    entry: "src/components/omo-sdk/custody/runtime-entry.ts",
+    output: "runtime/omo-sdk/custody.js",
+    specifier: "#omo-sdk-custody-runtime",
+    lazy: true,
+    ceiling: 52592,
+    staticSet: "omo-sdk-custody-static-modules.json",
+    packages: []
+  },
+  {
+    name: "signIn",
+    entry: "src/components/omo-sdk/account/sign-in-runtime-entry.ts",
+    output: "runtime/omo-sdk/sign-in.js",
+    specifier: "#omo-sdk-sign-in-runtime",
+    lazy: true,
+    ceiling: 450102,
+    staticSet: "omo-sdk-sign-in-static-modules.json",
+    packages: ["typebox", "zod"]
   }
 ];
 var runtimeArtifactPaths = (table = SDK_RUNTIME_FILES) => table.map((row) => join3(...row.output.split("/")));
