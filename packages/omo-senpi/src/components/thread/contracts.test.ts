@@ -313,6 +313,8 @@ describe("thread error taxonomy", () => {
       "chain_count_limit",
       "device_offline",
       "relay_requires_paid_plan",
+      "device_service_unavailable",
+      "signed_out",
       "alias_taken",
       "gateway_schema_too_new",
       "cancelled",

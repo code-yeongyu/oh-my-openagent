@@ -7,6 +7,8 @@ import type { Platform } from "./protocol"
 
 const MINT_DOMAIN = "omo-device-invite-mint/v1"
 const REDEEM_DOMAIN = "omo-device-invite-redeem/v1"
+// The enrollment grant's spend (the service's contract `enrollment-grant-spend.ts`, agent-skills#309).
+const GRANT_SPEND_DOMAIN = "omo-enrollment-grant-spend/v1"
 
 /** `dit1.<account segment>.<32 random bytes, base64url>`: the only shape an invite is ever passed on in. */
 export const DEVICE_INVITE = /^dit1\.[A-Za-z0-9_-]{1,172}\.[A-Za-z0-9_-]{43}$/
@@ -41,6 +43,27 @@ export const inviteMintTranscript = (
     String(claims.iat),
     claims.jti,
     sha256Hex(`${body.signingKey}\n${body.platform}\n${body.name}`),
+  ])
+
+/** What a grant spend signs beyond the mint's body: the grant, the spending session and the provider, if any. */
+export type GrantSpendBody = InviteMintBody & {
+  readonly grant: string
+  readonly session: string
+  readonly provider?: string
+}
+
+/** The seven lines the spending device signs with its registered key; no provider is an empty line in the digest. */
+export const grantSpendTranscript = (
+  issuer: string,
+  claims: { readonly acc: string; readonly dev: string; readonly iat: number; readonly jti: string },
+  body: GrantSpendBody,
+): string =>
+  transcript(GRANT_SPEND_DOMAIN, issuer, [
+    claims.acc,
+    claims.dev,
+    String(claims.iat),
+    claims.jti,
+    sha256Hex([body.signingKey, body.platform, body.name, body.grant, body.session, body.provider ?? ""].join("\n")),
   ])
 
 /** The eight lines the new machine signs with the key the invite names; no digest is an empty line. */

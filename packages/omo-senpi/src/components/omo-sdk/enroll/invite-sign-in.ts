@@ -7,18 +7,23 @@ import {
   type SignedInEvent,
   TARGET_REFUSALS,
 } from "./events"
-import { StepRefusal } from "./outcome"
+import { type GrantSpent, StepRefusal } from "./outcome"
 import type { TargetSession } from "./target-session"
 
 // The invite route (#14368): the target makes its device keys and reports the public signing key, this device mints an
 // invite for exactly that key (mintInvite, which proves this device's registered key), and the target redeems it. The
 // invite exists only between the mint and the redeem: it goes to the target in the redeem's stdin and nowhere else, and
-// no refusal, note or detail here carries it.
+// no refusal, note or detail here carries it. With a person's enrollment grant (agent-skills#309) the mint is the grant's
+// spend, signed for the spending agent session; the grant id is an account-listed id, never sent to the target.
 
 // The device service's first install on a new machine can take minutes (omo-native/remote-bootstrap.ts).
 const REDEEM_TIMEOUT_SECONDS = 900
 
 const AGAIN = "enroll again"
+const NEW_GRANT = "ask the person to mint a new enrollment grant on the account page, then enroll with it"
+
+// The longest device name the account service takes (its contract's DEVICE_NAME).
+const DEVICE_NAME_MAX = 64
 
 const MINT_REFUSALS: Readonly<Record<Exclude<MintRefusalCode, "invalid_response">, RefusalEntry>> = {
   invites_unavailable: [
@@ -60,6 +65,24 @@ const MINT_REFUSALS: Readonly<Record<Exclude<MintRefusalCode, "invalid_response"
     "accounts_unreachable",
     "this device could not reach OmO accounts",
     "check this device's network, then retry",
+  ],
+  grant_unknown: ["grant_unknown", "the account has no such enrollment grant", NEW_GRANT],
+  grant_revoked: ["grant_revoked", "the person revoked this enrollment grant", NEW_GRANT],
+  grant_expired: ["grant_expired", "this enrollment grant expired", NEW_GRANT],
+  grant_exhausted: [
+    "grant_exhausted",
+    "this enrollment grant enrolled all the devices it allows (details.used of details.limit)",
+    NEW_GRANT,
+  ],
+  grant_name_prefix: [
+    "grant_name_prefix",
+    "the device name does not start with the grant's prefix (details.namePrefix)",
+    "enroll again with a device name that starts with details.namePrefix, or with none",
+  ],
+  grant_provider: [
+    "grant_provider",
+    "this enrollment grant is for another box provider",
+    "enroll again with the provider the grant names, or ask the person for a grant for this one",
   ],
 }
 
@@ -111,18 +134,37 @@ async function inviteStep(session: TargetSession, options: object, timeoutSecond
   return event
 }
 
-export async function signInWithInvite(session: TargetSession, deviceName: string | undefined): Promise<SignedInEvent> {
+/** The enrollment grant an invite is spent from: its id, the spending session, and the box provider, if the grant names one. */
+export type GrantSpend = GrantSpent & { readonly provider?: string }
+
+/** The target's own name under the grant's prefix, at most DEVICE_NAME_MAX characters. */
+const prefixedName = (prefix: string, name: string): string =>
+  [...(name.startsWith(prefix) ? name : `${prefix}${name}`)].slice(0, DEVICE_NAME_MAX).join("")
+
+export async function signInWithInvite(
+  session: TargetSession,
+  deviceName: string | undefined,
+  grant?: GrantSpend,
+): Promise<SignedInEvent> {
+  // Under a grant every device's name starts with its prefix, so one the caller left out takes it.
+  const prefix =
+    grant === undefined || deviceName !== undefined ? undefined : await session.ports.grantNamePrefix(grant.id)
+  const name = prefix === undefined ? deviceName : prefixedName(prefix, session.target.name)
   const keys = await inviteStep(session, {
     via: "invite",
     step: "keys",
-    ...(deviceName === undefined ? {} : { deviceName }),
+    ...(name === undefined ? {} : { deviceName: name }),
   })
   if (keys.event !== "invite_keys") throw new StepRefusal("internal_error", "unexpected sign-in answer", AGAIN)
-  const minted = await session.ports.mintInvite({
-    signingKey: keys.signingKey,
-    platform: keys.platform,
-    name: keys.name,
-  })
+  const body = { signingKey: keys.signingKey, platform: keys.platform, name: keys.name }
+  const minted = await (grant === undefined
+    ? session.ports.mintInvite(body)
+    : session.ports.spendGrant({
+        ...body,
+        grant: grant.id,
+        session: grant.session,
+        ...(grant.provider === undefined ? {} : { provider: grant.provider }),
+      }))
   if (minted.kind === "refused") throw mintRefusal(minted)
   session.begin("sign_in")
   const signedIn = await inviteStep(
