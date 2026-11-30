@@ -1053,5 +1053,5 @@ describe("memory wiring notice warnings", () => {
     expect(warnings.some((call) => call.message.includes("soul watermark directory sync failed"))).toBe(true)
     expect(warnings.some((call) => call.message.includes("agreements watermark directory sync failed"))).toBe(true)
     expect(warnings.every((call) => call.details === "EIO")).toBe(true)
-  }, 30_000)
+  })
 })
