@@ -78,7 +78,7 @@
         "knip": "6.43.0",
         "libsodium-wrappers": "^0.8.4",
         "node-pty": "^1.1.0",
-        "omowright": "^0.3.10",
+        "omowright": "^0.3.13",
         "oxc-parser": "0.148.0",
         "oxlint": "1.89.0",
         "picocolors": "^1.1.1",
@@ -415,6 +415,7 @@
         "@oh-my-opencode/thread-address-core": "workspace:*",
         "@oh-my-opencode/utils": "workspace:*",
         "@sinclair/typebox": "0.34.52",
+        "proper-lockfile": "4.1.2",
         "typebox": "1.3.34",
       },
       "devDependencies": {
@@ -423,6 +424,7 @@
         "@earendil-works/pi-ai": "npm:@code-yeongyu/senpi-ai@2026.11.29-4",
         "@oh-my-opencode/senpi-desktop-sdk": "workspace:*",
         "@types/node": "26.6.2",
+        "@types/proper-lockfile": "4.1.4",
         "bun-types": "1.4.4",
         "terser": "5.51.2",
       },
@@ -1855,7 +1857,7 @@
 
     "omo-ai": ["omo-ai@workspace:packages/omo-native"],
 
-    "omowright": ["omowright@0.3.10", "", { "dependencies": { "ws": "^8.23.0", "zod": "^4.6.7" }, "bin": { "omowright-cloak": "dist/bin/omowright-cloak.js" } }, "sha512-/mY4xr9JE2BVcwIT2MONr5sAWaBnQcnANvu5yfGSeOeHK9a0FhPneybvuMMnOq+7fKCBBDFibuqz+wfJ3/tRdQ=="],
+    "omowright": ["omowright@0.3.13", "", { "dependencies": { "ws": "^8.23.0", "zod": "^4.6.7" }, "bin": { "omowright-cloak": "dist/bin/omowright-cloak.js" } }, "sha512-E6IPTtqDGxwFN6pQqVcug+mlLUKw8id1aGx/TT8amuuLuAYNVAzVX2mClfyanef4Eno5RCZj0nBKLooZLacPLg=="],
 
     "on-finished": ["on-finished@2.4.1", "", { "dependencies": { "ee-first": "1.1.1" } }, "sha512-oVlzkg3ENAhCk2zdv7IJwd/QUD4z2RxRwpkcGY8psCVcCYZNq4wYnVWALHM+brtuJjePWiYF/ClmuDr8Ch5+kg=="],
 
