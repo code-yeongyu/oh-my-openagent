@@ -19,8 +19,6 @@ omo remote enable | disable [--json]   # set this device up and turn remote sess
 omo remote control [on|off]      # whether your other devices may view and command this device's sessions
 omo remote wake [on|off|default] # whether a message from your other devices may start a session here that is not running
 omo remote bootstrap [--json]    # set up the device service for your sign-in (every omo start runs it)
-omo remote endpoints [forget <agent-dir> [--force]] [--json]
-                                 # the agent dirs this device's service scans; forget withdraws one
 omo remote attach <session>      # open a session in the terminal UI, to watch and type
 omo remote open <device> [--project P] [--model provider/id] [--thinking LEVEL] [--permission-preset MODE]
                 [--worktree [--branch B] [--base REF]] [--prompt TEXT [--steer|--follow-up]] [--json]
@@ -31,15 +29,6 @@ omo remote model <session> <provider/id> [--json]   # switch the session's model
 omo remote interrupt <session> [--json]   # stop the session's running turn
 omo remote close <session> [--force] [--json]  # end the session on its device; --force also drops messages it has not read
 ```
-
-`endpoints` lists the agent dirs registered with this device's service, one per line (`--json`: the array; a device
-service before 0.1.35 cannot list them, exit `3`). Every omo engine registers its own agent dir when it starts, and
-nothing withdraws one by itself, so a test run's or a deleted profile's dir stays scanned. `endpoints forget <agent-dir>`
-withdraws exactly that one: the path must be absolute with no `..`, as `endpoints` lists it. A dir that is not listed
-is reported `not registered`, nothing is sent, and it exits `4`. The running omo's own agent dir is refused unless
-`--force` is given, because its next start registers it again. After the withdrawal the list is read again, and the
-command fails unless exactly that dir left it. Only the registration changes: the directory on disk is never read,
-changed or removed (`packages/omo-native/remote-endpoints.ts`).
 
 `send <session> -` reads the message from stdin, so its text never appears in the process list; an empty stdin is a usage error. `close` exits 0 only when it closed the session; a session its device no longer holds is a `not_found` error with a non-zero exit.
 

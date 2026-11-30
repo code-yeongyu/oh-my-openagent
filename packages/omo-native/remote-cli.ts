@@ -2,7 +2,6 @@ import { handleOf, relayUnavailable, resolveTypedAddress } from "../omo-senpi/sr
 import { serveRemoteAttach } from "./remote-attach"
 import { type BootstrapSetup, type DeviceLink, runBootstrapVerb, runEnableVerb } from "./remote-bootstrap"
 import { applyColdWake, type ColdWake } from "./remote-cold-wake"
-import { runEndpointsVerb } from "./remote-endpoints"
 import type { RemoteOptOut } from "./remote-opt-out"
 import { REMOTE_EXIT, UsageError } from "./remote-exit"
 import { refusalLines } from "./remote-render"
@@ -44,9 +43,6 @@ export async function runRemoteVerb(dependencies: RemoteVerbDependencies, args: 
     dependencies.output(REMOTE_USAGE)
     return REMOTE_EXIT.ok
   }
-  // `endpoints` takes a path and --force, so it parses its own arguments, as `attach` does (omo#15665). Its own agent
-  // dir is the one this omo's bootstrap registers.
-  if (first === "endpoints") return runEndpointsVerb(dependencies, dependencies.bootstrap.agentDir, afterFirst)
   // Only the options before a `--` terminator count: after it, `--help` is text (a message to send). The `--` terminator itself lands with #13431.
   const terminator = afterFirst.indexOf("--")
   const options = terminator === -1 ? afterFirst : afterFirst.slice(0, terminator)

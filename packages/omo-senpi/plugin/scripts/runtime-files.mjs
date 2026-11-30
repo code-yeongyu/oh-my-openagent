@@ -55,7 +55,9 @@ export const SDK_RUNTIME_FILES = [
     // 639,677 with the account view's device listing shared with enroll (#15572's audits): 639,665 -> 639,677, +12 B,
     // measured: account.devices reads through account/index.ts liveDevices, the one listing reader enroll.js also uses;
     // the revoked read it adds is enroll's alone and stays out of the root.
-    ceiling: 639_677,
+    // 639,831 with the device service client's endpoints() and unregisterEndpoints() (#15666): 639,677 -> 639,831, +154 B,
+    // measured: the two members of connectDeviceService's object, which the root inlines through device-service-core.
+    ceiling: 639_831,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["jsonc-parser", "typebox", "zod"],
   },
@@ -97,7 +99,9 @@ export const SDK_RUNTIME_FILES = [
     // 276,505 with #15572's audits satisfied: 275,562 -> 276,505, +943 B, measured: the ssh adapter spawns through
     // node:child_process with windowsHide (no Bun.spawn), and the device reads go through the account view
     // (account/index.ts, which brings account/sign-in.ts) instead of importing the account service's listing.
-    ceiling: 276_505,
+    // 276,659 with the device service client's endpoints() and unregisterEndpoints() (#15666): 276,505 -> 276,659, +154 B,
+    // measured: the same two members, which the enroll body inlines through device-service-core.
+    ceiling: 276_659,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },

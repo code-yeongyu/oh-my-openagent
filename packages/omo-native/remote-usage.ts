@@ -36,12 +36,6 @@ const USAGE_ENTRIES: readonly { readonly verbs: readonly string[]; readonly text
     text: "  bootstrap                                set up this device's service for your sign-in (every omo start runs it)",
   },
   {
-    verbs: ["endpoints"],
-    text: `  endpoints [forget <agent-dir> [--force]]
-                                           the agent dirs this device's service scans; forget withdraws one (an
-                                           absolute path; --force also this omo's own) and leaves the dir as it is`,
-  },
-  {
     verbs: ["attach"],
     text: "  attach <session>                         open a session in the terminal UI; also takes <device>/<session>",
   },
