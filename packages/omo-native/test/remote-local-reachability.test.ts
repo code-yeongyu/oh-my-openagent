@@ -46,6 +46,8 @@ const SPAWN_IMPORTERS = [
   "packages/omo-opencode/src/cli/service-auth/secret-service-lock.ts",
   "packages/omo-opencode/src/shared/bun-file-shim.ts",
   "packages/omo-opencode/src/shared/bun-spawn-shim.ts",
+  // Windows only: the process token's user SID through whoami (the account behind a principal, #15571).
+  "packages/omo-senpi/src/components/process-account.ts",
   "packages/omo-senpi/src/components/thread/addressing.ts",
   "packages/omo-senpi/src/components/thread/gateway/provenance-resolver.ts",
   "packages/utils/src/runtime/spawn.ts",
@@ -103,6 +105,9 @@ const SPAWN_CALL_SITES = [
   "packages/omo-opencode/src/cli/service-auth/secret-service-lock.ts: readLocked(PROBE_TIMEOUT_MS; -)",
   "packages/omo-opencode/src/cli/service-auth/secret-service-lock.ts: readLocked(UNLOCK_TIMEOUT_MS; -)",
   'packages/omo-opencode/src/cli/service-auth/secret-service-lock.ts: node:child_process#spawn("gdbus"; ["call", "--session", "--dest", "org.freedesktop.secrets", ...args])',
+  "packages/omo-senpi/src/components/process-account.ts: node:child_process#execFileSync(file; args)",
+  "packages/omo-senpi/src/components/process-account.ts: readProcessAccount(systemSource(); -)",
+  'packages/omo-senpi/src/components/process-account.ts: source.run(whoami; ["/user", "/fo", "csv", "/nh"])',
   "packages/omo-senpi/src/components/thread/addressing.ts: gitWorktreeRoot(dir; -)",
   "packages/omo-senpi/src/components/thread/addressing.ts: gitWorktreeRoot(root; -)",
   'packages/omo-senpi/src/components/thread/addressing.ts: node:child_process#execFileSync("git"; ["-C", dir, "rev-parse", "--show-toplevel"])',

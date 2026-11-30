@@ -1292,6 +1292,8 @@ export function createRemoteThreadFixture() {
     }
     return {
       run,
+      host,
+      options: toolOptions,
       /** What a `monitor({type: "rpc", target})` call by the caller arms on this surface (#14294). */
       monitorTarget: async (target: string) => await resolveMonitorTarget(target, caller),
       permission,

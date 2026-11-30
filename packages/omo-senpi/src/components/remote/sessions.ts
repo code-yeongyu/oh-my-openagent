@@ -170,12 +170,12 @@ export type SessionTarget = {
 }
 
 /**
- * A person's one identity on a send, as `omo remote send` builds it: the client's fixed uid (this process's own when
- * it is not numeric) and this user's name; the receipt principal is that uid.
+ * A person's one identity on a send, as `omo remote send` builds it: the client's fixed account (a numeric uid, or a
+ * Windows account SID) and this user's name; the receipt principal is that account.
  */
 export function personIdentity(uid: string): { readonly sender: GatewaySender; readonly caller: string } {
-  const numeric = /^\d+$/.test(uid) ? Number(uid) : (process.getuid?.() ?? 0)
-  return { sender: { kind: "person", uid: numeric, user: userInfo().username }, caller: `person:${uid}` }
+  const account = /^\d+$/.test(uid) ? Number(uid) : uid
+  return { sender: { kind: "person", uid: account, user: userInfo().username }, caller: `person:${uid}` }
 }
 
 /** A session's message to a session on its own device: its thread tools deliver it, never this client. */
@@ -555,23 +555,23 @@ export function sessionMembers(core: ClientCore): SessionMembers {
         case "started":
         case "steered":
           return ok({ ...base, lane: delivery.kind, ...(delivery.turn_id === "" ? {} : { turn_id: delivery.turn_id }) })
-        case "queued":
-          // A delivery that waits on a wake is offline there; one behind an approval names it; a hold is plain queued.
-          if (delivery.waiting_on?.kind === "wake")
+        case "queued": {
+          // A delivery that waits on a wake is offline there; one behind an approval, a hold or the engine-turn cap names it;
+          // any other wait is plain queued.
+          const wait = delivery.waiting_on
+          if (wait?.kind === "wake")
             return ok({ ...base, lane: "queued_offline", queue_position: delivery.queue_position, wake: "started" })
           return ok({
             ...base,
             lane: "queued",
             queue_position: delivery.queue_position,
-            ...(delivery.waiting_on?.kind === "approval"
-              ? {
-                  waiting_on: {
-                    kind: "approval",
-                    ...(delivery.waiting_on.device === undefined ? {} : { device: delivery.waiting_on.device }),
-                  },
-                }
-              : {}),
+            ...(wait?.kind === "engine_turn_cap"
+              ? { waiting_on: wait }
+              : wait?.kind === "approval" || wait?.kind === "hold"
+                ? { waiting_on: { kind: wait.kind, ...(wait.device === undefined ? {} : { device: wait.device }) } }
+                : {}),
           })
+        }
         case "queued_offline":
           return ok({ ...base, lane: "queued_offline", queue_position: delivery.queue_position, wake: "none" })
       }

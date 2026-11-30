@@ -1,5 +1,5 @@
-export const GITHUB_REPOSITORY = "code-yeongyu/oh-my-openagent"
-export const CHANNELS = ["latest", "beta"] as const
+const GITHUB_REPOSITORY = "code-yeongyu/oh-my-openagent"
+const CHANNELS = ["latest", "beta"] as const
 export type Channel = (typeof CHANNELS)[number]
 
 // Same shape as script/release-latest-flag.ts: X.Y.Z with an optional dotted pre-release.
@@ -16,10 +16,6 @@ export function isChannel(value: string): value is Channel {
 
 export function isReleaseVersion(value: string): boolean {
   return VERSION.test(value)
-}
-
-export function isBetaVersion(version: string): boolean {
-  return version.includes("-")
 }
 
 export function assetKind(name: string): AssetKind | null {

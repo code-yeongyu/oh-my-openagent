@@ -20,21 +20,32 @@ export const REFUSAL_CODES: Readonly<Record<string, { readonly code: ThreadError
     code: "not_resumable",
     next: "The thread was closed before it read this message; reopen it (tool.thread_create({ thread }) in an eval cell) and send again if it still matters.",
   },
+  target_retired: {
+    code: "target_retired",
+    next: "The thread was retired (closed, or its seat taken over); send to the session that holds its role now.",
+  },
   superseded: {
     code: "not_resumable",
     next: "A newer message from the same sender with the same collapse_key replaced this one before the target read it; nothing to do.",
   },
 }
 
-/** What a row the receiver admitted to its queue waits on, if anything: the hold it was kept under, or the approval its receiver was parked on. */
+/**
+ * What a row the receiver admitted to its queue waits on, if anything: the engine-turn cap or the hold it was kept under,
+ * or the approval its receiver was parked on.
+ */
 export function admittedWait(row: DeliveryRow): DeliveryWait | undefined {
   // A row here was sent and is received on this install, so the device its sender stamped (#13004) is the one the
   // receiver waits on (#13014); a row with no stamped device names none, so a replayed answer reads the same.
   const device = row.envelope.provenance?.device
+  const where = device === undefined ? {} : { device }
+  // senpi#7138: a `held` answer that named the engine-turn cap is kept behind that cap, which no hold release lifts.
+  if (row.admission_kind === "held" && row.engine_turn_cap)
+    return { kind: "engine_turn_cap", ...row.engine_turn_cap, ...where }
   // An engine that keeps the delivery as a held notice (senpi#7014: a Stop, an interrupted run or a parent's hold) answers
   // `held`: the delivery waits on that hold, and the sender is told so instead of a bare queued.
   const waitKind = row.admission_kind === "held" ? "hold" : row.wait_kind
-  return waitKind === null ? undefined : { kind: waitKind, ...(device === undefined ? {} : { device }) }
+  return waitKind === null ? undefined : { kind: waitKind, ...where }
 }
 
 export function resultFromRow(

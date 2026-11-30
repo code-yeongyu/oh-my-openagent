@@ -9,7 +9,14 @@ type WaitingCallKey = {
   [Key in RootCallKey]: (typeof ROOT_CALLS)[Key]["waits"] extends true ? Key : never
 }[RootCallKey]
 
+/**
+ * Calls whose core takes neither option, honoured by the root racing the answer (design lane ruling (A) on account.devices):
+ * root/call-conventions.test.ts generates its cancel, deadline and dispose cases over this list.
+ */
+export const ROOT_RACED_CALLS = ["account.devices"] as const
+
 const HONOURED = new Set<string>([
+  ...ROOT_RACED_CALLS,
   "threads.resolve",
   "threads.entries",
   "threads.get",
@@ -19,6 +26,7 @@ const HONOURED = new Set<string>([
   "threads.aliases.resolve",
   "threads.aliases.set",
   "threads.aliases.clear",
+  "devices.enroll",
   "devices.resolve",
   "deviceService.status",
   "deviceService.info",
@@ -29,6 +37,11 @@ const HONOURED = new Set<string>([
   "deviceService.wake",
   "deviceService.setWake",
   "deviceService.bootstrap",
+  "sync.status",
+  "sync.disable",
+  "sync.ownership.list",
+  "sync.ownership.setAside",
+  "sync.ownership.use",
 ])
 
 export type Cancellation = "honoured" | "gap"

@@ -65,4 +65,6 @@ export interface EngineDeps {
   readonly random?: () => number
   /** Ends a service freeze (rotation on revoke); absent, a frozen push is retried as a plain stale base. */
   readonly freeze?: FreezeSettler
+  /** Whether this device's writes are held (#15423: its recovery's rotation is not stored yet); read once per push half. */
+  readonly writeHeld?: () => Promise<boolean>
 }

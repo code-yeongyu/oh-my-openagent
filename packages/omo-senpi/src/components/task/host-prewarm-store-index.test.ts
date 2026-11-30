@@ -7,13 +7,13 @@ const posixPrewarmTest = test.skipIf(process.platform === "win32")
 
 describe("the pre-warm is admitted like a spawn: its store is in the agent-dir store index before any host exists", () => {
   posixPrewarmTest(
-    "#given a writable store index #when the first prompt warms the host #then the session's store is registered before the shard is ensured",
+    "#given a writable store index #when the first delegation intent warms the host #then the session's store is registered before the shard is ensured",
     async () => {
       // given
       const w = world({ prewarm: "default" })
 
       // when
-      await w.prompt("root-1")
+      await w.toolCallStart("root-1", "task")
       await w.settled("root-1")
 
       // then

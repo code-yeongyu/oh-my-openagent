@@ -1,6 +1,10 @@
 import { Type } from "typebox"
 
 import type { AccountShowResult } from "../../../remote/types"
+import type { EnrollTarget } from "../../enroll"
+import { callback, Nothing } from "../callback"
+import type { UserCode } from "../results/custody"
+import { UserCodeShape } from "./custody"
 
 // The account, devices, device service and sync calls of first-party design 6.3 to 6.6 that carry no credential. The
 // account service origin is a root option the security design holds (contract/gated.ts), never an input here.
@@ -8,6 +12,7 @@ const Id = Type.String({ minLength: 1 })
 const None = Type.Object({})
 
 export const AccountWhoami = None
+export const AccountDevices = None
 export const AccountShow = Type.Object({ account: Type.Optional(Id) })
 export const AccountSignInCheck = None
 export const AccountSignOut = None
@@ -23,6 +28,15 @@ export const AccountStoreDisable = Type.Object({ discard: Type.Optional(Type.Boo
 export const DevicesList = None
 /** The name's bound is the one the sign-in applies (#14523, slice A1c); today the service decides. */
 export const DevicesRename = Type.Object({ id: Id, name: Id })
+/** The target is a live object (a unibox box, a Doriterm machine, `sshTarget(...)`): any value, kept by identity. */
+export const DevicesEnroll = Type.Object({
+  target: Type.Unsafe<EnrollTarget>({
+    description: "The machine to enroll: an object with the box dialect core's name, exec and spawn.",
+  }),
+  deviceName: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+  replace: Type.Optional(Type.Boolean()),
+  onUserCode: callback<(code: UserCode) => void | Promise<void>>({ args: [UserCodeShape], answer: Nothing }),
+})
 export const DevicesResolve = Type.Object({ device: Id })
 export const DevicesRevoke = Type.Object({
   device: Type.String({ minLength: 1, description: "A device id, name or unique id prefix; never this device." }),
@@ -52,3 +66,12 @@ export const SyncApprove = Type.Object({
   confirmCode: Type.String({ minLength: 1, description: "The code the person compared on both screens." }),
 })
 export const SyncRetirePin = Type.Object({ account: Id })
+const OwnershipRepo = Type.Optional(
+  Type.String({ minLength: 1, description: "The memory repository; needed only when more than one waits." }),
+)
+export const SyncOwnershipList = Type.Object({ repo: OwnershipRepo })
+export const SyncOwnershipSetAside = Type.Object({ repo: OwnershipRepo })
+export const SyncOwnershipUse = Type.Object({
+  repo: OwnershipRepo,
+  files: Type.Integer({ minimum: 0, description: "The file count sync.ownership.list showed the person." }),
+})

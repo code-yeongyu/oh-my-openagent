@@ -21,7 +21,7 @@ const userField = s.optional(
   s.string({ description: "Member whose codespace it is; used with org." }),
 );
 
-export const codespaceSummary = (c: unknown) => ({
+const codespaceSummary = (c: unknown) => ({
   name: str(c, "name"),
   displayName: optStr(c, "display_name"),
   state: str(c, "state"),
