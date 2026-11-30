@@ -171,6 +171,8 @@ const CLONED_AT: Partial<Record<RootCallKey, readonly string[]>> = {
 // design), and the member drives that very object (contract/inputs/account.ts).
 const KEPT_AT: Partial<Record<RootCallKey, readonly string[]>> = {
   "devices.enroll": ["target"],
+  // account.adopt's credential is a stream the caller opened (security design 5.3); the member reads it once.
+  "account.adopt": ["credential"],
 }
 
 function copyFields(

@@ -17,6 +17,9 @@ import type { ObservedCall, TableScenario } from "./expectation"
 import { rows } from "./gate-fixture"
 import { tableProblems } from "./scenario-rules"
 import { rowProblems, type Row } from "./schema"
+import { PORT_EFFECTS } from "../../packages/omo-senpi/src/components/omo-sdk/contract/ports"
+import { allRows, loadDomainFiles } from "./registry"
+import { runs as deviceRuns } from "./runs/devices"
 
 // Negative controls for review 6061874518 H1, H2, M3 and the design lane's rulings on the scenario table: a complete
 // trace of effect operations, the effect/refusal split, an answer that never replaces an effect, a refusal read where
@@ -199,6 +202,53 @@ describe("conformance: streams and the caller's signal (M3)", () => {
     const target = withLocate({ scenarios: { effect: [], refusal: ["threads.locate/by-id"] } })
     const [record] = await runEffectScenarios(target, runs)
     expect([record?.code, record?.codeSource]).toEqual(["cancelled", "root"])
+  })
+})
+
+// The account fakes end a request only on the request's own signal (SDK contract owner, #15560): a core that drops the
+// caller's signal must fail both of devices.rename's cancellation scenarios, never pass on a cancellation it ignored.
+describe("the account fakes abort only on a signal the core passed on (devices.rename)", () => {
+  const CANCELLING = ["devices.rename/caller-cancels", "devices.rename/deadline-passes"]
+  const realRows = allRows(loadDomainFiles())
+  const renameRow = realRows.filter((row) => row.id === "devices.rename")
+  const cancelling = deviceRuns.filter((entry) => CANCELLING.includes(entry.scenario.id))
+  // The same root with a devices.rename that calls through with its input alone, so no signal reaches the core.
+  const signalDropped = (entry: ScenarioRun): ScenarioRun => ({
+    scenario: entry.scenario,
+    setup: () => {
+      const setup = entry.setup()
+      const root = setup.root as { readonly devices: Record<string, unknown> }
+      const rename = root.devices["rename"] as (input: unknown) => unknown
+      const devices = new Proxy(root.devices, {
+        get: (target, key) => (key === "rename" ? (input: unknown) => rename(input) : Reflect.get(target, key)),
+      })
+      return {
+        ...setup,
+        root: new Proxy(root, { get: (target, key) => (key === "devices" ? devices : Reflect.get(target, key)) }),
+      }
+    },
+  })
+  const cancellingProblems = async (runs: readonly ScenarioRun[]) =>
+    conformanceProblems(renameRow, new Set(), await runEffectScenarios(realRows, runs), {
+      effects: PORT_EFFECTS,
+    }).filter((problem) => CANCELLING.some((id) => problem.includes(id)))
+
+  test("#given the real root #then both cancellation scenarios pass", async () => {
+    expect(await cancellingProblems(cancelling)).toEqual([])
+  })
+
+  test("#given a core that drops the caller's signal #then both cancellation scenarios fail and the rename was sent", async () => {
+    const evidence = await runEffectScenarios(realRows, cancelling.map(signalDropped))
+    expect(evidence.map((record) => [record.scenario, record.code ?? "ok"])).toEqual([
+      // With the signal dropped the rename goes through, and the read-back finds dev-2 in the fake roster.
+      ["devices.rename/caller-cancels", "ok"],
+      ["devices.rename/deadline-passes", "internal_error"],
+    ])
+    expect(evidence[0]?.observed.some((call) => call.op === "devices.rename")).toBe(true)
+    expect(await cancellingProblems(cancelling.map(signalDropped))).toEqual([
+      "row devices.rename: scenario devices.rename/caller-cancels answered success, not the refusal cancelled",
+      "row devices.rename: scenario devices.rename/deadline-passes answered internal_error, not the refusal timeout",
+    ])
   })
 })
 
