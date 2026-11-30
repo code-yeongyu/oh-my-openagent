@@ -46,6 +46,7 @@
         // rule modules are its static imports and stay reachable (and flaggable) through this entry (#14208)
         "script/oxlint/testing.ts",
         "script/patch-node-require-shim.ts",
+        "script/platform-red-bisect.mjs",
         // the dev post-merge watcher, run by a systemd user unit on a fleet host (#15542)
         "script/postmerge/main.ts",
         "script/preflight-trust.mjs",
@@ -136,6 +137,9 @@
         "script/npm-pack-paths.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/npm-payload-required-paths.d.mts",
+        // type declarations for script/platform-red-bisect*.mjs, which dev-pinned-platforms.yml runs by path and only a test imports
+        "script/platform-red-bisect-plan.d.mts",
+        "script/platform-red-bisect.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/preflight-trust.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
