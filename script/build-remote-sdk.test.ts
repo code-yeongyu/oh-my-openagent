@@ -92,17 +92,23 @@ const consumerTypecheck = (subpath: keyof typeof SUBPATHS, moduleResolution: "no
 }
 
 // Published-types contract (#15641): the omo SDK's namespace types are read from leaf files, so the declarations omo-ai
-// will publish for them reach no npm dependency and not the engine. The rest of the SDK (contract, threads) joins later.
+// will publish for them reach no npm dependency and not the engine. The thread contract's types (results, plain inputs,
+// the resume answer, the located thread) are leaves too, ready for the threads namespace; the rest of the SDK contract
+// joins later.
 const SDK_CONTRACT_LEAVES = [
   "omo-senpi/src/components/omo-sdk/access-types.ts",
   "omo-senpi/src/components/omo-sdk/account/types.ts",
   "omo-senpi/src/components/omo-sdk/config/types.ts",
   "omo-senpi/src/components/omo-sdk/device-service/types.ts",
   "omo-senpi/src/components/omo-sdk/devices/types.ts",
+  "omo-senpi/src/components/thread/contracts/param-types.ts",
+  "omo-senpi/src/components/thread/contracts/results.ts",
+  "omo-senpi/src/components/thread/control/resume-types.ts",
+  "omo-senpi/src/components/thread/sdk-core/located-types.ts",
 ]
 
 describe("the omo SDK's published namespace types", () => {
-  test("#given the access, account, config, device-service and devices leaf types #when their declarations are emitted #then every one resolves from omo-ai alone", async () => {
+  test("#given the access, account, config, device-service, devices and thread contract leaf types #when their declarations are emitted #then every one resolves from omo-ai alone", async () => {
     const emitted = await emitDeclarations(SDK_CONTRACT_LEAVES.map((leaf) => join(root, "packages", leaf)))
     for (const leaf of SDK_CONTRACT_LEAVES)
       expect(emitted.has(leaf.replace(/\.ts$/, ".d.ts").split("/").join(sep))).toBe(true)

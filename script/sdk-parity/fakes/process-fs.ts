@@ -33,13 +33,17 @@ export function processPort(recorder: Recorder): FakeProcessPort {
 
 type Roots = { readonly home: string; readonly agentDir: string }
 
+// A recorded path is POSIX-shaped on every platform: on Windows the core joins with "\\", which would never match a
+// scenario's "~/.omo/omo.jsonc" (#15784).
+const posix = (path: string): string => path.replaceAll("\\", "/")
+
 const namedIn =
   (roots: Roots) =>
   (path: string): string =>
     path.startsWith(roots.agentDir)
-      ? `/agent${path.slice(roots.agentDir.length)}`
+      ? `/agent${posix(path.slice(roots.agentDir.length))}`
       : path.startsWith(roots.home)
-        ? `~${path.slice(roots.home.length)}`
+        ? `~${posix(path.slice(roots.home.length))}`
         : path
 
 export function fsPort(recorder: Recorder, roots: Roots): FakeFsPort {

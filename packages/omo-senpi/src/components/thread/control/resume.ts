@@ -8,6 +8,7 @@ import type { ThreadHostView, ThreadToolSurfaceOptions } from "../tools/ports"
 import { sessionPort, targetSession } from "../tools/internals"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { holdFamily } from "../tools/row-liveness"
+import type { ResumeAnswer } from "./resume-types"
 
 type RecordData = Readonly<Record<string, unknown>>
 type Refusal =
@@ -19,15 +20,7 @@ type Refusal =
   | "stale"
   | "engine_turn_cap"
   | "unrecognized_hold"
-export type ResumeAnswer =
-  | {
-      readonly kind: "ok"
-      readonly thread: string
-      readonly resumed: true
-      readonly turn_started: boolean
-      readonly held_deliveries?: number | null
-    }
-  | { readonly kind: "error"; readonly error: ReturnType<typeof threadToolFailure> }
+export type { ResumeAnswer } from "./resume-types"
 
 /**
  * A resume its caller's signal or deadline stopped. `sent` is true once the request it stopped was written: for
