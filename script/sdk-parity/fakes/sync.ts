@@ -175,6 +175,11 @@ export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
     members: async () => null,
     ownership: ownership(recorder, join(home, ".omo", "memory")),
     cwd: home,
+    // Retiring sets the account's pin aside (memory-core device-retire.ts, with its own tests): the pin leaves its place,
+    // an fs remove named by the account's pin key.
+    retiring: async () => {
+      recorder.record("fs", "remove", { path: pinPath("trust-anchor") })
+    },
     // The terminal check is its own core (A1d, terminal-check/check.ts, with its own fakes and tests); a scenario states
     // the check's answer through the `process` given's `terminal` (a 5.2 refusal reason), and the default admits.
     terminal: async () => {

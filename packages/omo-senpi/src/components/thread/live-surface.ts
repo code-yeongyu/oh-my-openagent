@@ -34,6 +34,7 @@ import type { ThreadTranscriptEntry, ThreadHost, ThreadHostSession } from "./too
 import type { ThreadHostView, ThreadHostViewRequest, ThreadSessionPort } from "./tools/ports"
 import type { SessionWatchHandlers, SessionWatchOutcome } from "./control/wait-settled"
 import type { JsonObject } from "./remote/ports"
+import { retireRefusalOf } from "./remote/holder-retire"
 import { acceptedControls, LEGACY_TUI_COMMANDS, tuiCommandsFrom } from "./endpoint-controls"
 import { fencedCommand } from "./attachment-fence"
 import { closeLadder, SESSION_GONE } from "./control/close-ladder"
@@ -1084,6 +1085,15 @@ export function createLiveThreadSurface(
      * one was asked for, then read the session list back and merge the entry the host now reports.
      * A created thread lives on the legacy endpoint, so its reply names that socket.
      */
+    retireSession: async (durableId) => {
+      const frame = await callFrame(legacy, "retire_session", { durableSessionId: durableId })
+      if (frame.success !== false)
+        return { kind: "retired", already: record(frame.data) && frame.data["alreadyRetired"] === true }
+      const reason = String(frame.errorCode ?? frame.error)
+      const refused = retireRefusalOf(reason)
+      if (refused === undefined) throw new Error(`retire_session: ${reason}`)
+      return refused
+    },
     openSession: preparesMutation(async (params) => {
       // `retain_on_disconnect` (host capability of the same name, wire default false) makes the
       // host DETACH instead of closing when a connection drops. This client is one-shot - the
@@ -1127,6 +1137,7 @@ export { createRelayTransport } from "./remote/relay-transport"
 export { createRelayControl } from "./control/relay-control"
 export { resumeAddress } from "./control/resume"
 export { reopenParkedRow } from "./remote/reopen-parked"
+export { holderPort } from "./remote/holder-retire"
 export { closeLocated } from "./control/close-located"
 export { resolve, resolveAddress } from "./address"
 // thread_create's folder and worktree code (#13450): the local open and the worktree request another device sends.
