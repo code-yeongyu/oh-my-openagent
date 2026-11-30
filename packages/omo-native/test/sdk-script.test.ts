@@ -115,7 +115,9 @@ const refusedAtTerminal = {
   error: {
     code: "sender_not_allowed",
     details: {
-      reason: TERMINAL_IDENTITY_PLATFORMS.includes(process.platform) ? "no_controlling_terminal" : "platform_unsupported",
+      reason: TERMINAL_IDENTITY_PLATFORMS.includes(process.platform)
+        ? "no_controlling_terminal"
+        : "platform_unsupported",
     },
   },
 }
