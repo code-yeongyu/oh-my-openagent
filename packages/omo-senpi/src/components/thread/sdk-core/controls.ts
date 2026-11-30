@@ -141,7 +141,7 @@ export function createControls(context: ThreadCoreContext) {
         if (value.mine === true) return MINE_WITHOUT_SESSION
         const found = await located(value.thread ?? "self", value.all_scope)
         if (found.kind === "error") return found.result
-        return await closeLocated(found, value, { sessions: join(options.agentDir, "sessions"), now: Date.now })
+        return await closeLocated(found, value, { sessions: join(options.agentDir, "sessions"), now: Date.now }, store)
       }),
     handOver: (request: Scoped & { readonly thread: string; readonly to: string }): Promise<ThreadToolResult> =>
       guarded(

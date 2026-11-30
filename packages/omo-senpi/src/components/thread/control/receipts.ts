@@ -6,10 +6,20 @@ import { isLockWaitExceeded } from "../gateway/lock-wait"
 import type { GatewayStore } from "../gateway/store"
 import { failure, uncertainFailure, uncertainNote } from "../tools/internals"
 import { currentResult } from "../tools/thread-row"
+import { controlRefusalOf } from "./port"
 import { isUnacted } from "./unacted"
 
 /** How many keys a surface keeps for recovering receipts whose admission reply was lost. */
 export const RECEIPT_RECOVERY_MAX_KEYS = 4_096
+
+/** #13426: the caller cancelled the call before it started; nothing ran. */
+export const CANCELLED_BEFORE_START = failure(
+  "cancelled",
+  "The call was cancelled before it started; nothing ran.",
+  "Call it again if it is still wanted.",
+)
+/** #13426: the note a reserved create recovery keeps when it is cancelled before it started and had no first cause. */
+const CANCELLED_NOTE = "the recovery was cancelled before it started"
 
 /** The calls that may run again under a key whose earlier run is uncertain: the call itself finds what the first run did. */
 const RETRIES_UNCERTAIN: ReadonlySet<ThreadToolName> = new Set(["thread_create"])
@@ -24,6 +34,12 @@ export type Retrying = { readonly error_note: string | null } | undefined
 
 export type Admission =
   { readonly kind: "run"; readonly retrying: Retrying } | { readonly kind: "answer"; readonly result: ThreadToolResult }
+
+/**
+ * `inspect` only reads the key (#13426): a mutation looks its key up before any work and is admitted at its first write,
+ * so a call cancelled in between holds nothing. `cancelled` turns a store failure into the cancellation it raced.
+ */
+export type AdmitOptions = { readonly inspect?: boolean; readonly cancelled?: () => boolean }
 
 /**
  * The one receipt protocol of a keyed thread control call (#14995): a call is admitted through the gateway store's
@@ -75,7 +91,8 @@ export function createReceipts(
     unsettled.set(keyOf(scope), `${what}, and its receipt could not be recorded`)
   }
 
-  async function admit(scope: ReceiptScope, value: unknown): Promise<Admission> {
+  async function admit(scope: ReceiptScope, value: unknown, options: AdmitOptions = {}): Promise<Admission> {
+    const inspect = options.inspect === true
     // Nothing has run yet, so a store that cannot admit the receipt fails the call as data: the store lock held past its
     // wait bound is `overloaded`, any other store failure `internal_error`.
     const key = keyOf(scope)
@@ -92,16 +109,20 @@ export function createReceipts(
         ),
       }
     let admission: Awaited<ReturnType<typeof store.toolReceiptBegin>>
-    admitting.set(key, (admitting.get(key) ?? 0) + 1)
+    if (!inspect) admitting.set(key, (admitting.get(key) ?? 0) + 1)
     try {
       admission = await store.toolReceiptBegin({
         ...scope,
         now: at,
         args_hash: hashArgs(value),
-        retry_uncertain: RETRIES_UNCERTAIN.has(scope.operation),
+        ...(inspect ? { inspect: true } : { retry_uncertain: RETRIES_UNCERTAIN.has(scope.operation) }),
       })
     } catch (error) {
-      if (isLockWaitExceeded(error))
+      const locked = isLockWaitExceeded(error)
+      const schema = gatewaySchemaRefusal(error)
+      if (!inspect && !locked && schema === undefined) unanswered.set(key, at + GATEWAY_RECEIPT_RETENTION_MS)
+      if (options.cancelled?.() === true) return { kind: "answer", result: CANCELLED_BEFORE_START }
+      if (locked)
         return {
           kind: "answer",
           result: failure(
@@ -110,9 +131,7 @@ export function createReceipts(
             "Wait a few seconds, then retry the call.",
           ),
         }
-      const schema = gatewaySchemaRefusal(error)
       if (schema !== undefined) return { kind: "answer", result: { kind: "error", error: schema } }
-      unanswered.set(key, at + GATEWAY_RECEIPT_RETENTION_MS)
       return {
         kind: "answer",
         result: failure(
@@ -123,7 +142,7 @@ export function createReceipts(
       }
     } finally {
       // The slot passes to the key's recovery entry when the failure left one; otherwise it is free again.
-      releaseAdmitting(key)
+      if (!inspect) releaseAdmitting(key)
     }
     // The store committed this key's reservation for a call whose reply was lost, so nothing ran under it: the call resumes
     // as the reservation it found, a recovery keeping its first cause (#14623 review round 2 H1).
@@ -132,7 +151,7 @@ export function createReceipts(
         admission.recovery === undefined
           ? { kind: "accepted" }
           : { kind: "retry", error_note: admission.recovery.error_note }
-    unanswered.delete(key)
+    if (!inspect || admission.kind === "replay" || admission.kind === "uncertain") unanswered.delete(key)
     if (admission.kind === "replay") {
       const result = currentResult(admission.result as ThreadToolResult)
       return {
@@ -170,10 +189,16 @@ export function createReceipts(
       }
     }
     // #14060: a create that failed after it may have made its thread recovers by running again; the create itself refuses
-    // unless it finds that thread. The store reserved the receipt for this retry alone (#14623 H1).
-    if (admission.kind === "uncertain") return { kind: "answer", result: uncertainFailure(admission.error_note) }
-    running.add(key)
-    return { kind: "run", retrying: admission.kind === "retry" ? { error_note: admission.error_note } : undefined }
+    // unless it finds that thread. The lookup only notes the recovery; the store reserved the receipt for this retry alone
+    // (#14623 H1), so its answer settles it like a new call's.
+    if (admission.kind === "uncertain") {
+      if (!inspect || !RETRIES_UNCERTAIN.has(scope.operation))
+        return { kind: "answer", result: uncertainFailure(admission.error_note) }
+      return { kind: "run", retrying: { error_note: admission.error_note } }
+    }
+    const retrying = admission.kind === "retry" ? { error_note: admission.error_note } : undefined
+    if (!inspect) running.add(key)
+    return { kind: "run", retrying }
   }
 
   /** The call answered `result`; a create that may have acted without an answer stays uncertain under its note. */
@@ -216,7 +241,40 @@ export function createReceipts(
     running.delete(keyOf(scope))
   }
 
-  return { admit, settle, fail, dispose: () => unanswered.clear() }
+  /**
+   * #13426: the admitted call was cancelled before anything mutating left this device. Nothing ran, so the receipt is
+   * dropped and the same key runs again; a release the store cannot record leaves the key recoverable instead of
+   * uncertain. A reserved recovery that ran nothing hands the receipt back as it was: uncertain under its first cause.
+   */
+  async function abandon(scope: ReceiptScope, retrying: Retrying): Promise<void> {
+    const key = keyOf(scope)
+    if (retrying === undefined) {
+      const released = await store.toolReceiptRelease(scope).catch(() => false)
+      if (!released) unanswered.set(key, now() + GATEWAY_RECEIPT_RETENTION_MS)
+    } else
+      await store
+        .toolReceiptSettle({ ...scope, now: now(), error_note: retrying.error_note ?? CANCELLED_NOTE })
+        .catch(unrecorded(scope, "the recovery was cancelled before it started"))
+    running.delete(key)
+  }
+
+  /**
+   * #13426: the call was cancelled after its command left this device. The key stays held until the run itself settles
+   * and then records what it actually did, so a same-key retry waits (in progress) or replays the real outcome.
+   */
+  function settleLate(scope: ReceiptScope, run: Promise<ThreadToolResult>, retrying: Retrying): void {
+    void run.then(
+      (late) => settle(scope, late, retrying),
+      async (error: unknown) => {
+        const refusal = controlRefusalOf(error)
+        if (refusal !== undefined) return await settle(scope, { kind: "error", error: refusal }, retrying)
+        const message = error instanceof Error ? error.message : String(error)
+        await fail(scope, `the call failed after it was cancelled (${message})`)
+      },
+    )
+  }
+
+  return { admit, settle, fail, abandon, settleLate, dispose: () => unanswered.clear() }
 }
 
 export type Receipts = ReturnType<typeof createReceipts>

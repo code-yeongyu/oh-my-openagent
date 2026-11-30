@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import type { UserCode } from "../account/sign-in"
+import type { UserCode } from "../account/types"
 import { type EnrollPorts, type EnrollTarget, enrollDevice, READ_BACK_DEADLINE_MS } from "."
 import { INSTALL_LINE, remoteCommand, SIGN_IN_EXITED } from "./remote"
 import { TargetError } from "./target"
