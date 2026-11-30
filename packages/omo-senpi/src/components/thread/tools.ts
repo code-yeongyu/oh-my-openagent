@@ -58,7 +58,7 @@ import { createThread } from "./control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "./control/prompt-start"
 import { interruptThread, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
 import { renameThread } from "./control/rename"
-import { sessionErrorText } from "./tools/session-error"
+import { isHostTimeout, sessionErrorText } from "./tools/session-error"
 import { controlIdentity, controlRefusalOf } from "./control/port"
 import { registerExtensionTools, resolveCallerDurableId, type ExtensionToolHost } from "./tools/extension-tools"
 import { originateSubsessionNotice, type SubsessionNoticeDeps } from "./subsession-notice"
@@ -413,6 +413,20 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
             "host_unavailable",
             `The thread host is unavailable at ${message.slice("host_unavailable:".length)}.`,
             "Retry when the shared Senpi host is running.",
+          ),
+        )
+      }
+      // #15636: a host that did not answer is a host refusal, never an internal error. A create's receipt already keeps
+      // what the open may have done (settled above), so a same-key retry finds that thread instead of opening another.
+      if (isHostTimeout(error)) {
+        return output(
+          failure(
+            "host_unavailable",
+            "The thread host on this device took the connection but did not answer within the call's time.",
+            scope.idempotency_key.startsWith("call:")
+              ? "Retry when the shared Senpi host answers again; check it with thread_list (tool.thread_list() in an eval cell) first."
+              : `Retry with the same idempotency_key (${scope.idempotency_key}) when the shared Senpi host answers again.`,
+            { reason: "request_timeout" },
           ),
         )
       }
