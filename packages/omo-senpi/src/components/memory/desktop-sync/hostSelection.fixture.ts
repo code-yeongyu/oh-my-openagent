@@ -5,7 +5,7 @@ import type { DesktopSyncAccount } from "../device-session/account-source"
 import type { DesktopSyncEngineWire } from "./desktopSyncAccount"
 import type { DesktopSyncEvent, DesktopSyncRequest } from "./desktopSyncProtocol"
 import { claimDesktopSync, type DesktopSyncAttachment } from "./desktopClaim"
-import { MEMORY_SYNC_WORKER_DATA, selectHostMemorySyncSource } from "./hostSelection"
+import { bootstrapDeadlineAfter, MEMORY_SYNC_WORKER_DATA, selectHostMemorySyncSource } from "./hostSelection"
 import { serveWorkerPort, workerMemorySyncSource } from "./workerPort"
 
 // An engine process in miniature, wired the way senpi provideSessionWorkerData hands each session Worker its value:
@@ -109,6 +109,11 @@ async function inMain(scenario: string): Promise<void> {
             if (scenario === "throwing") throw new Error("stub failure")
             return scenario !== "cli"
           },
+          ...(scenario === "hang"
+            ? { deadline: bootstrapDeadlineAfter(500) }
+            : scenario === "late-connected"
+              ? { deadline: bootstrapDeadlineAfter(200) }
+              : {}),
           sidecar: async () => ({
             serveWorkerPort,
             claimInheritedDesktopSync: () =>
@@ -120,11 +125,6 @@ async function inMain(scenario: string): Promise<void> {
                     ? new PassThrough()
                     : undefined
                 },
-                ...(scenario === "hang"
-                  ? { attachDeadlineMs: 500 }
-                  : scenario === "late-connected"
-                    ? { attachDeadlineMs: 200 }
-                    : {}),
                 attach: async (stream): Promise<DesktopSyncAttachment> => {
                   if (scenario === "late" || scenario === "late-connected") await attachGate
                   if (scenario === "hang") await new Promise(() => {})

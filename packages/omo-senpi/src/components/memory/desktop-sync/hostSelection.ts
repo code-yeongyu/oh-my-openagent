@@ -34,6 +34,17 @@ export interface HostMemorySync {
 export const MEMORY_SYNC_CHANNEL = "memory-sync"
 export const MEMORY_SYNC_WORKER_DATA = "omo.memory-sync.v1"
 
+/** The bootstrap bound's clock: resolves once the bound has passed; an aborted signal releases its timer. */
+export type BootstrapDeadline = (settled: AbortSignal) => Promise<void>
+
+export function bootstrapDeadlineAfter(ms: number): BootstrapDeadline {
+  return (settled) =>
+    new Promise((resolve) => {
+      const timer = setTimeout(resolve, ms)
+      settled.addEventListener("abort", () => clearTimeout(timer), { once: true })
+    })
+}
+
 const HOST_KEY = Symbol.for("omo.memory-sync.host-selection.v10")
 type HostGlobal = typeof globalThis & { [HOST_KEY]?: HostMemorySync }
 
@@ -43,6 +54,11 @@ export function selectHostMemorySyncSource(options: {
   readonly declared: () => boolean
   /** Loaded only for a declared launch's claim or a Worker's port; a failed load is selection_failed or a closed port. */
   readonly sidecar: () => Promise<HostMemorySyncSidecar>
+  /**
+   * The bootstrap exchange bound (v11 section 7.3), started with the selection: a declared launch is answered within it
+   * however long the sidecar import, the capture or the attachment takes (#12048). Default 10 s.
+   */
+  readonly deadline?: BootstrapDeadline
 }): HostMemorySync {
   const host = globalThis as HostGlobal
   if (host[HOST_KEY] !== undefined) return host[HOST_KEY]
@@ -67,9 +83,27 @@ export function selectHostMemorySyncSource(options: {
 }
 
 async function select(options: Parameters<typeof selectHostMemorySyncSource>[0]): Promise<MemorySyncSelection> {
+  let declared: boolean
   try {
-    return options.declared() ? await (await options.sidecar()).claimInheritedDesktopSync() : { kind: "cli" }
+    declared = options.declared()
   } catch {
     return { kind: "unavailable", reason: "selection_failed" }
   }
+  if (!declared) return { kind: "cli" }
+  const settled = new AbortController()
+  const expired = (options.deadline ?? bootstrapDeadlineAfter(10_000))(settled.signal).then(() => "expired" as const)
+  const claim = options.sidecar().then((loaded) => loaded.claimInheritedDesktopSync())
+  const answer = await Promise.race([
+    claim.catch((): MemorySyncSelection => ({ kind: "unavailable", reason: "selection_failed" })),
+    expired,
+  ]).finally(() => settled.abort())
+  if (answer !== "expired") return answer
+  // A late claim is discarded: close it so the claimed channel cannot outlive the unavailable answer.
+  void claim.then(
+    (late) => {
+      if (late.kind === "desktop") late.channel.close()
+    },
+    () => undefined,
+  )
+  return { kind: "unavailable", reason: "private_channel_unavailable" }
 }
