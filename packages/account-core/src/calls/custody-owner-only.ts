@@ -1,7 +1,7 @@
 import { lstat, readFile, rm, writeFile } from "node:fs/promises"
 import { userInfo } from "node:os"
 import { join } from "node:path"
-import type { OwnerOnlyPass } from "@oh-my-opencode/device-service-core/owner-only"
+import type { OwnerOnlyEntry, OwnerOnlyPass } from "@oh-my-opencode/device-service-core/owner-only"
 
 // The custody log's owner-only protection on Windows (#15784), where mode bits restrict nothing. The verified pass (the
 // exact protected DACL on the log's directory and the log, read back, in one PowerShell process) runs only when this
@@ -72,8 +72,8 @@ export function custodyOwnerOnly(options: {
   return {
     async ensure(dir, file) {
       if (await current(dir)) return
-      const entries = [{ path: dir, kind: "dir" as const }]
-      if ((await identityOf(file)) !== undefined) entries.push({ path: file, kind: "file" as const })
+      const entries: OwnerOnlyEntry[] = [{ path: dir, kind: "dir" }]
+      if ((await identityOf(file)) !== undefined) entries.push({ path: file, kind: "file" })
       try {
         const verified = await options.pass(entries)
         const id = await identityOf(dir)
