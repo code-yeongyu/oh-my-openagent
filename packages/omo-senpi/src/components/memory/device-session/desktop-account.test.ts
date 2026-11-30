@@ -101,7 +101,11 @@ function fixture() {
       verifyEntry: async () => ({ ok: true, payload: { items: [] }, batchId: "batch" }),
       verifySnapshot: async () => ({ ok: true, payload: { items: [] }, batchId: "batch" }),
     },
-    sealer: { seal: async () => ({ bytes: new Uint8Array(), epoch: 1, link: "", recordSig: "" }) },
+    sealer: {
+      limitBytes: 8 * 1024 * 1024,
+      recordBytes: (_key, bodyBytes) => bodyBytes,
+      seal: async () => ({ bytes: new Uint8Array(), epoch: 1, link: "", recordSig: "" }),
+    },
   }
   const runtime: DeviceSessionRuntime = {
     ...syncRuntime,
