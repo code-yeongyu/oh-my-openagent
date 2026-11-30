@@ -2632,7 +2632,7 @@ The task was re-queued on a fallback model after a retryable failure.
         clearDelegatedChildSessionBootstrap(task.sessionId)
         SessionCategoryRegistry.remove(task.sessionId)
         const deleteSession = this.client.session.delete?.bind(this.client.session)
-        if (typeof deleteSession === "function") {
+        if (this.config?.retainFinishedSessions !== true && typeof deleteSession === "function") {
           await deleteSession({ path: { id: task.sessionId } }).catch((error: unknown) => {
             log("[background-agent] Failed to delete completed subagent session:", {
               sessionID: task.sessionId,

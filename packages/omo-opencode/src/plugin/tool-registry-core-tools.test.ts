@@ -208,7 +208,7 @@ describe("#given core skill tools are registered", () => {
     },
   )
 
-  test("#when a cleanup delay is configured #then delegate task receives it", () => {
+  test("#when cleanup options are configured #then delegate task receives them", () => {
     const createDelegateTask = mock((options: Parameters<ToolRegistryFactories["createDelegateTask"]>[0]) => fakeTool)
     const factories = {
       ...createFactories(() => fakeTool),
@@ -219,7 +219,7 @@ describe("#given core skill tools are registered", () => {
       ctx: unsafeTestValue({ directory: "/tmp/project", client: {} }),
       pluginConfig: unsafeTestValue({
         disabled_agents: ["multimodal-looker"],
-        background_task: { taskCleanupDelayMs: 120000 },
+        background_task: { taskCleanupDelayMs: 120000, retainFinishedSessions: true },
       }),
       managers: unsafeTestValue({
         backgroundManager: {},
@@ -238,5 +238,6 @@ describe("#given core skill tools are registered", () => {
     })
 
     expect(createDelegateTask.mock.calls[0]?.[0].taskCleanupDelayMs).toBe(120000)
+    expect(createDelegateTask.mock.calls[0]?.[0].retainFinishedSessions).toBe(true)
   })
 })
