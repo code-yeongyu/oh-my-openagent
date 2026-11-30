@@ -858,6 +858,7 @@ describe("checkExtensionCurrent", () => {
       "#omo-sdk-threads-runtime": "./runtime/omo-sdk/threads.js",
       "#omo-sdk-config-runtime": "./runtime/omo-sdk/config.js",
       "#omo-sdk-account-runtime": "./runtime/omo-sdk/account.js",
+      "#omo-sdk-custody-runtime": "./runtime/omo-sdk/custody.js",
       "#omo-telemetry-recovery-runtime": "./extensions/omo-telemetry-recovery.js",
       "#telemetry-immediate-send": "./extensions/omo-telemetry-recovery.js",
       "#omo-agent-toolkit-sdk": "./runtime/agent-toolkit-sdk/sdk.js",

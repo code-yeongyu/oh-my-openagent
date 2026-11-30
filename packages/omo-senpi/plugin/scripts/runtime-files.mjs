@@ -176,6 +176,19 @@ export const SDK_RUNTIME_FILES = [
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },
+  {
+    name: "custody",
+    entry: "src/components/omo-sdk/custody/runtime-entry.ts",
+    output: "runtime/omo-sdk/custody.js",
+    specifier: "#omo-sdk-custody-runtime",
+    lazy: true,
+    // 51,459 at its introduction (A1d #15551, on A1b 216197bb03): account.credentials.handOver's body with the terminal
+    // check it runs (security design 5.2), loaded only after the root's boundary admits the principal. Largest inputs:
+    // memory-core's BIP-39 wordlist 13,397 (through the shared terminal reader), codes.ts 12,350, the terminal check.
+    ceiling: 51_459,
+    staticSet: "omo-sdk-custody-static-modules.json",
+    packages: [],
+  },
 ]
 
 export const runtimeArtifactPaths = (table = SDK_RUNTIME_FILES) => table.map((row) => join(...row.output.split("/")))

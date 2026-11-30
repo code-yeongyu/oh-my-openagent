@@ -82,6 +82,9 @@ describe("defaultEnrollPorts spendGrant", () => {
       account: () => {
         throw new Error("the grant spend opened the account session")
       },
+      adopt: () => {
+        throw new Error("the grant spend opened account.adopt's session")
+      },
       cliAccount: false,
       signedIn: async (read) => ({
         kind: "ok",

@@ -1,6 +1,7 @@
 import type * as ThreadsRuntimeEntry from "../../thread/sdk-core/runtime-entry"
 import type * as AccountRuntimeEntry from "../account/runtime-entry"
 import type * as ConfigRuntimeEntry from "../config/runtime-entry"
+import type * as CustodyRuntimeEntry from "../custody/runtime-entry"
 import type * as EnrollRuntimeEntry from "../enroll/runtime-entry"
 import type { OmoFailure } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
@@ -35,6 +36,7 @@ export type RuntimeFileExports = {
     typeof AccountRuntimeEntry,
     "RUNTIME_STAMP" | "accountMembers" | "accountWhoami" | "openCustodyLog" | "replaceFromSessionExpectation"
   >
+  readonly custody: Pick<typeof CustodyRuntimeEntry, "RUNTIME_STAMP" | "custodyHandOver">
 }
 
 type RuntimeFileName = keyof RuntimeFileExports

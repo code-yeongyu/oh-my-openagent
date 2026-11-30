@@ -9,6 +9,9 @@ import { type OmoPrincipal, ROOT_CALLS, type RootCallKey } from "../contract"
 import { inputAccepts } from "../contract/validate"
 import type { OmoSdkPorts } from "../options"
 import { assembleOmoSdk } from "../assembly"
+import * as custodyEntry from "../custody/runtime-entry"
+import { confirmWorld, listedEmulatorWorld, terminalPorts } from "../terminal-check/fake.test-support"
+import { TERMINAL_HOSTS } from "../terminal-check/hosts"
 import { NODE_CONFIG_FILES } from "../config/files"
 import { createGatewayStore, type GatewayStore } from "../../thread/gateway/store"
 import type { RemoteThreadSurface } from "../../thread/remote/ports"
@@ -202,6 +205,7 @@ const PORT_NAMES = {
   currentSession: true,
   enroll: true,
   accountSession: true,
+  accountAdopt: true,
   accountStore: true,
   custody: true,
 } as const satisfies Record<keyof OmoSdkPorts, true>
@@ -313,10 +317,28 @@ const canaryTarget = {
   },
   spawn: async () => ({ secret: CANARIES.socketSecret }),
 }
+// A credential handed over to account.adopt, its secrets canaries; read once, so each drive gets a fresh stream.
+const handedOverCredential = () =>
+  new Response(
+    JSON.stringify({
+      device: { id: "dev-adopted", name: "adopted-laptop" },
+      accessToken: CANARIES.accessToken,
+      accessTokenExpiresAt: "2026-12-31T00:00:00.000Z",
+      refreshToken: CANARIES.refreshToken,
+      signingPrivateKey: CANARIES.privateKey,
+      sealingPrivateKey: CANARIES.privateKey,
+    }),
+  ).body
 // devices.enroll runs the invite route with every optional field (so it spends a grant) and with the required ones only
 // (a plain invite), and the code route once with its callback and once without.
 const LIVE_INPUTS: Partial<Record<RootCallKey, Readonly<Record<string, unknown>>>> = {
   "devices.enroll": { target: canaryTarget, via: "invite" },
+  "account.adopt": {
+    get credential() {
+      return handedOverCredential()
+    },
+  },
+  "account.credentials.handOver": { what: "stored_credential", destination: { kind: "terminal" } },
 }
 const EXTRA_INPUTS: Partial<Record<RootCallKey, readonly Readonly<Record<string, unknown>>[]>> = {
   "devices.enroll": [{ target: canaryTarget }, { target: canaryTarget, onUserCode: () => undefined }],
@@ -332,6 +354,7 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
             ({
               device: { id: "dev-1", name: "laptop" },
               accessToken: CANARIES.accessToken,
+              accessTokenExpiresAt: "2026-12-31T00:00:00.000Z",
               refreshToken: CANARIES.refreshToken,
               privateKey: CANARIES.privateKey,
             }) as never,
@@ -355,6 +378,18 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
         discard: async () => undefined,
       },
       store: { clear: fault ? failing(CANARIES.refreshToken) : async () => undefined },
+    },
+    // Slice A1d's adopt: the session it adopts under and the store it writes; faulting, each throws holding a secret.
+    accountAdopt: {
+      session: {
+        update: fault
+          ? failing(CANARIES.refreshToken)
+          : async <T>(change: (current: null) => Promise<T>): Promise<T> => change(null),
+        discard: async () => undefined,
+        clearSignedOutMarker: async () => undefined,
+      },
+      store: { write: fault ? failing(CANARIES.privateKey) : async () => undefined },
+      deviceService: { adopt: async () => undefined },
     },
     accountStore: {
       platform: "darwin",
@@ -598,6 +633,12 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
   "account.devices": {
     kinds: { script: ["ok"], person: ["ok"], session: ["ok"] },
     port: "ports.session",
+    scanned: true,
+  },
+  "account.adopt": { kinds: { script: ["ok"], person: ["ok"] }, port: "ports.accountAdopt", scanned: true },
+  "account.credentials.handOver": {
+    kinds: { script: ["ok"], person: ["ok"] },
+    port: "ports.credentialStore",
     scanned: true,
   },
   "account.forget": { kinds: { script: ["ok"], person: ["ok"] }, port: "ports.accountSession", scanned: true },
@@ -921,7 +962,26 @@ describe("the non-disclosure scan over the whole root", () => {
           ports: recorded(scanPorts(fault, home), "ports"),
         }
         try {
-          const root = assembleOmoSdk(options, {})
+          // The real hand-over body over a fake admitted terminal whose code is typed back: it runs classify, started,
+          // confirm, read and the one display, and the scan never prompts whatever terminal runs it. The display is the
+          // one place the secret may go; it is not a place the scan looks.
+          const root = assembleOmoSdk(options, {
+            loadCustodyRuntime: async () => ({
+              ...custodyEntry,
+              custodyHandOver: (input) =>
+                custodyEntry.custodyHandOver({
+                  ...input,
+                  terminal: {
+                    ports: async () => terminalPorts(listedEmulatorWorld()),
+                    hosts: {
+                      ...TERMINAL_HOSTS,
+                      admitted: [{ kind: "linux_file", path: "/usr/bin/fake-listed-emulator" }],
+                    },
+                    open: () => ({ ports: confirmWorld({ answers: ["493817", ""] }).ports, close: () => undefined }),
+                  },
+                }),
+            }),
+          })
           for (const key of Object.keys(ROOT_CALLS) as RootCallKey[])
             await drive(
               key,

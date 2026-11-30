@@ -92,14 +92,23 @@ describe("nested input at the root's boundary", async () => {
       (ROOT_CALLS[key].input as { readonly properties?: Record<string, Schema> }).properties ?? {},
     )) {
       const kind = structured(schema)
-      if (kind !== undefined) fields.push({ key, name, kind })
+      // A field the boundary keeps by identity (assemble.ts KEPT_AT) is the caller's live object: pinned on its own below.
+      if (kind !== undefined && !(await inputShape(key)).kept.has(name)) fields.push({ key, name, kind })
     }
   const nest = (kind: "object" | "array", inner: unknown) => (kind === "array" ? [inner] : inner)
   const readsBeforeInput = async (sdk: ReturnType<typeof root>, key: RootCallKey) =>
     BEFORE_INPUT.includes((await failureOf(callOf(sdk, key)({})))?.code ?? "")
 
-  test("#given the call table #then 67 input fields are objects or arrays", () => {
-    expect(fields.length).toBe(67)
+  // account.adopt's credential is the stream the caller opened (security design 5.3): the boundary passes that very object
+  // and never reads into it, while text, which would put the secret in the caller's arguments, is refused by the schema.
+  test("#given account.adopt's credential #then a stream passes by identity and text is refused", async () => {
+    const stream = new Response("{}").body
+    expect((await admitted("account.adopt", { credential: stream }))?.["credential"]).toBe(stream)
+    expect(await admitted("account.adopt", { credential: '{"accessToken":"secret"}' })).toBeUndefined()
+  })
+
+  test("#given the call table #then 66 input fields are objects or arrays the boundary copies", () => {
+    expect(fields.length).toBe(66)
   })
 
   test("#given a nested counting getter in each object or array field #when the call runs #then the field is read once", async () => {

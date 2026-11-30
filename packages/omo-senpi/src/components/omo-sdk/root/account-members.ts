@@ -4,11 +4,13 @@ import {
   storeDisable,
   storeEnable,
   storeStatus,
+  storeOf,
   storeSwitchPort,
 } from "@oh-my-opencode/account-core/calls/store"
 import { helperAccess } from "@oh-my-opencode/account-core/keychain-helper/darwin-backend"
 import { dedicatedStoreState } from "@oh-my-opencode/account-core/keychain-helper/dedicated-store"
 import type { CustodyCapability, CustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
+import { accountAdopt } from "@oh-my-opencode/account-core/calls/adopt"
 import { accountForget } from "@oh-my-opencode/account-core/calls/forget"
 import { InvalidCredentialState } from "@oh-my-opencode/account-core/keystore"
 import { accountShow, type SyncState } from "@oh-my-opencode/account-core/calls/show"
@@ -17,8 +19,10 @@ import { deviceServiceStateDir } from "@oh-my-opencode/device-service-core/state
 import { accountSignOut } from "@oh-my-opencode/account-core/calls/sign-out"
 import { resolveMemoryRoot, syncPinDir } from "@oh-my-opencode/memory-core/sync-device-retire"
 import { loadTrustAnchor } from "@oh-my-opencode/memory-core/sync-trust-pin-read"
-import { type AccountAccess, type AccountSessionPort, failure } from "../access"
+import { type AccountAccess, type AccountAdoptPort, type AccountSessionPort, failure } from "../access"
+import { cliDeviceServiceHandoff } from "../../../../../omo-native/device-service-handoff.ts"
 import { cliSessionDeviceService } from "../../memory/device-session/cli-session"
+import { readHandle } from "../account/read-handle"
 import type { OmoFailure, OmoValue } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import { type AccountNamespaceOptions, launchBlocked, NO_LOG } from "./account"
@@ -88,6 +92,14 @@ const accountPort = (access: AccountAccess): AccountSessionPort => {
     : port
 }
 
+// An adopted sign-in reaches this machine's device service the way `omo account adopt`'s does (the CLI's own handoff): only
+// a service that is already running receives the keys, and none is installed or started from here.
+const adoptPort = (access: AccountAccess): AccountAdoptPort => {
+  const port = access.adopt()
+  if (!access.cliAccount || port.deviceService !== undefined) return port
+  return { ...port, deviceService: cliDeviceServiceHandoff({ api: access.origin, log: () => undefined }) }
+}
+
 export function accountMembers(options: AccountNamespaceOptions): NamespaceServing["members"] {
   const { access, custody } = options
   const logged = (capability: CustodyCapability) => ({ log: custody, capability })
@@ -100,6 +112,42 @@ export function accountMembers(options: AccountNamespaceOptions): NamespaceServi
       access: () => helperAccess("account.store"),
     })
   return {
+    "account.adopt": (input) =>
+      answer(
+        access,
+        async () => {
+          const port = adoptPort(access)
+          const adopted = await accountAdopt(
+            {
+              read: () => readHandle(input.credential),
+              session: port.session,
+              store: port.store,
+              ...(port.deviceService === undefined ? {} : { deviceService: port.deviceService }),
+              storage: () => storeOf(dedicatedStoreState()),
+              custody,
+            },
+            input.replace === undefined ? {} : { replace: input.replace },
+          )
+          if (adopted.kind === "ok") {
+            const { auditUnavailable: _note, ...value } = adopted.value
+            return { kind: "ok", value: { ...value, ...auditNote(adopted.value) } }
+          }
+          switch (adopted.code) {
+            case "invalid_credential":
+              return failed("invalid_arguments", "The handed-over credential is not one OmO can adopt.", {
+                field: "credential",
+                reason: "invalid_credential",
+              })
+            case "conflict":
+              return failed(
+                "already_signed_in",
+                "Another device is signed in here; pass replace: true to replace it with the handed-over one.",
+                { reason: "other_device", device: adopted.device },
+              )
+          }
+        },
+        logged("account.adopt"),
+      ),
     "account.signOut": () =>
       answer(
         access,

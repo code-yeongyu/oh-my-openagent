@@ -15,6 +15,7 @@
     "#omo-wake-runtime": "./src/components/thread/wake/wake-runtime.ts",
     "#omo-sdk-enroll-runtime": "./src/components/omo-sdk/enroll/runtime-entry.ts",
     "#omo-sdk-account-runtime": "./src/components/omo-sdk/account/runtime-entry.ts",
+    "#omo-sdk-custody-runtime": "./src/components/omo-sdk/custody/runtime-entry.ts",
     "#omo-sdk-threads-runtime": "./src/components/thread/sdk-core/runtime-entry.ts",
     "#omo-sdk-config-runtime": "./src/components/omo-sdk/config/runtime-entry.ts",
     "#omo-memory-memfs-runtime": "./src/components/memory/commands/memfs-runtime.ts",

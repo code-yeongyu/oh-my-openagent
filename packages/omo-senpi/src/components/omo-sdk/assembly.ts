@@ -2,6 +2,7 @@ import { createAccountAccess } from "./access"
 import type { OmoSdk, OmoSdkOptions } from "./options"
 import { accountNamespace, fileCustodyLog, rootCustodyLog } from "./root/account"
 import { accountRuntime } from "./root/account-runtime-file"
+import { custodyRuntime } from "./root/custody-runtime-file"
 import type { InProcessSignIn } from "./root/account-sign-in"
 import type { OmoPrincipal } from "./contract"
 import { assembleRoot } from "./root/assemble"
@@ -143,6 +144,7 @@ function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreSe
     cwd,
     ...(ports.accountStore === undefined ? {} : { store: ports.accountStore }),
     load: accountFile,
+    loadCustody: custodyRuntime(assembly.loadCustodyRuntime, ports.onUnexpected),
   })
   const root = assembleRoot(
     [shipped, account, ...more({ env, cwd, principal, access, stateDir })],

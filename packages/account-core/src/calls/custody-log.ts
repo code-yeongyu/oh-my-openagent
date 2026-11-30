@@ -20,7 +20,13 @@ export type CustodyPrincipal = {
   readonly id: string
 }
 export type CustodyCapability =
-  "account.signIn" | "account.signOut" | "account.forget" | "account.store.enable" | "account.store.disable"
+  | "account.signIn"
+  | "account.signOut"
+  | "account.forget"
+  | "account.store.enable"
+  | "account.store.disable"
+  | "account.adopt"
+  | "account.credentials.handOver"
 export type CustodyOutcome = "ok" | "refused" | "cancelled" | "partial" | "failed" | "interrupted"
 
 export type CustodyRecord = {

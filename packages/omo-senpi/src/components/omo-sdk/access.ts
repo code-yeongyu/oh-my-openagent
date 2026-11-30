@@ -16,6 +16,13 @@ export type AccountSessionPort = {
   readonly deviceService?: Pick<DeviceServiceHandoff, "forget">
 }
 
+/** What account.adopt changes: the session it adopts under and the store it writes the handed-over sign-in to. */
+export type AccountAdoptPort = {
+  readonly session: Pick<Session, "update" | "discard" | "clearSignedOutMarker">
+  readonly store: Pick<CredentialStore, "write">
+  readonly deviceService?: Pick<DeviceServiceHandoff, "adopt">
+}
+
 /** This device's credential store as the account calls read it: account.show reads the whole stored credential. */
 export type AccountStorePort = CredentialStorePort & Pick<CredentialStore, "read" | "storage">
 
@@ -27,6 +34,8 @@ export type AccountAccessPorts = Omit<AccessPorts, "credentialStore"> & {
   readonly credentialStore?: AccountStorePort
   /** The session and store account.signOut and account.forget act on; absent, this device's CLI session. */
   readonly accountSession?: AccountSessionPort
+  /** The session and store account.adopt acts on; absent, this device's CLI session. */
+  readonly accountAdopt?: AccountAdoptPort
 }
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -42,6 +51,7 @@ export type AccountAccess = {
   readonly store: () => AccountStorePort
   readonly session: () => SessionPort
   readonly account: () => AccountSessionPort
+  readonly adopt: () => AccountAdoptPort
   /**
    * Whether account() is this device's own CLI session (no port given): its sign-out and forget also hand off to the
    * engine's device service, which the account runtime file adds so the root never carries it (design amendment 36).
@@ -111,6 +121,7 @@ export function createAccountAccess(options: {
     store: openStore,
     session: openSession,
     account: openAccount,
+    adopt: () => options.ports.accountAdopt ?? { session: openCli(), store: openCliStore() },
     cliAccount: options.ports.accountSession === undefined,
     close: () => lifetime.abort(),
   }

@@ -21,8 +21,9 @@ const DeliveredTo = Type.Union([
       leader_pid: Pid,
       leader_started_at: Text,
       host_identity: Text,
-      host_pid: Pid,
-      host_started_at: Text,
+      // Absent for a Linux virtual console, which the terminal check admits with no holder process (check.ts step 3).
+      host_pid: Type.Optional(Pid),
+      host_started_at: Type.Optional(Text),
       uid: Type.Integer({ minimum: 0 }),
     },
     closed,

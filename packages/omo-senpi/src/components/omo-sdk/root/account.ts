@@ -1,10 +1,12 @@
 import type { StorePort } from "@oh-my-opencode/account-core/calls/store"
 import type { CustodyCapability, CustodyLog, CustodyPrincipal } from "@oh-my-opencode/account-core/calls/custody-log"
 import type { AccountAccess } from "../access"
+import { failure } from "../access-failure"
 import { type OmoResult, refused } from "../result"
 import type { OmoPrincipal, RootCallKey } from "../contract"
 import type { OmoFailure } from "../contract"
 import type { AccountRuntime } from "./account-runtime-file"
+import type { CustodyRuntime } from "./custody-runtime-file"
 import type { MemberOf, NamespaceServing } from "./members"
 
 // The account calls of first-party design 6.4 that slice A1b serves on the root, each over its one body in the account
@@ -20,6 +22,8 @@ const CUSTODY_CALLS: Partial<Record<RootCallKey, CustodyCapability>> = {
   "account.forget": "account.forget",
   "account.store.enable": "account.store.enable",
   "account.store.disable": "account.store.disable",
+  "account.adopt": "account.adopt",
+  "account.credentials.handOver": "account.credentials.handOver",
 }
 
 const ACCOUNT_CALLS = [
@@ -29,6 +33,7 @@ const ACCOUNT_CALLS = [
   "account.store.status",
   "account.store.enable",
   "account.store.disable",
+  "account.adopt",
 ] as const satisfies readonly RootCallKey[]
 
 function principalId(principal: OmoPrincipal): string {
@@ -106,10 +111,16 @@ export type AccountNamespaceOptions = {
   readonly store?: StorePort
   /** How the call bodies load: the root's one account runtime file loader (design amendment 36), or a test's own. */
   readonly load: () => Promise<AccountRuntime | OmoFailure>
+  /** How the hand-over loads: the root's custody runtime file loader (slice A1d), or a test's own. */
+  readonly loadCustody: () => Promise<CustodyRuntime | OmoFailure>
 }
 
 // A load that fails answers this, never the loader's own words or a module path (security design 6).
-const UNLOADED = refused("internal_error", "the account calls could not be loaded", "retry; report it if it repeats")
+const UNLOADED = refused<never>(
+  "internal_error",
+  "the account calls could not be loaded",
+  "retry; report it if it repeats",
+)
 
 export function accountNamespace(options: AccountNamespaceOptions): NamespaceServing {
   const { load } = options
@@ -141,8 +152,22 @@ export function accountNamespace(options: AccountNamespaceOptions): NamespaceSer
       },
     ]),
   ) as { [Key in (typeof ACCOUNT_CALLS)[number]]: MemberOf<Key> }
+  // The hand-over and its terminal check load only once the boundary has admitted the principal and no desktop launch
+  // refuses it, so a call refused earlier never loads either (security design 5.2).
+  const custodyFile = options.loadCustody
+  const handOver: MemberOf<"account.credentials.handOver"> = async (input) => {
+    const blocked = await launchBlocked(options.access, options.custody, "account.credentials.handOver")
+    if (blocked !== undefined) return blocked
+    const file = await custodyFile().catch(() => undefined)
+    if (file === undefined) return UNLOADED
+    if ("kind" in file) return file
+    // A store, terminal or log that throws answers like any account call's failure: by its class, never its message.
+    return file
+      .custodyHandOver({ env: options.env, store: options.access.store(), custody: options.custody, input })
+      .catch((error: unknown) => failure(error))
+  }
   return {
-    members,
+    members: { ...members, "account.credentials.handOver": handOver },
     recordRefusal: (key, code) => {
       const capability = CUSTODY_CALLS[key]
       return capability === undefined ? undefined : options.custody.refused(capability, code).then(() => undefined)

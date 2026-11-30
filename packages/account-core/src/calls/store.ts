@@ -54,7 +54,8 @@ export type StoreDependencies = {
   readonly home?: string
 }
 
-const storeOf = (state: DedicatedStoreState): "omo" | "login" => (state === "active" ? "omo" : "login")
+/** Which keychain holds the sign-in: OmO's own while the dedicated store is active, else the login keychain. */
+export const storeOf = (state: DedicatedStoreState): "omo" | "login" => (state === "active" ? "omo" : "login")
 
 /** The switch over the keychain helper, under the credential lock every refresh write takes. */
 export function storeSwitchPort(deps: StoreDependencies): StorePort {

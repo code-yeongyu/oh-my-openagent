@@ -78,6 +78,9 @@ describe("a failed load of the account call bodies", () => {
       env: {},
       cwd: "/work",
       load: load as never,
+      loadCustody: async () => {
+        throw new Error("an account call never loads the custody runtime file")
+      },
     })
     return { namespace, refusals }
   }
@@ -176,6 +179,9 @@ describe("a failed load of the root's custody log", () => {
       cwd: "/work",
       load: async () => {
         throw new Error("a boundary refusal never loads the call bodies")
+      },
+      loadCustody: async () => {
+        throw new Error("a boundary refusal never loads the custody runtime file")
       },
     })
     await expect(namespace.recordRefusal?.("account.signOut", "sender_not_allowed")).resolves.toBeUndefined()
