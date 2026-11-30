@@ -1,5 +1,5 @@
 import { closeSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "./agent-dir.js"
 import { delimiter, dirname, isAbsolute, join, normalize, win32 } from "node:path"
 import { parseJsonc } from "./jsonc.js"
 import { releaseChannel } from "./package-paths.js"
@@ -455,7 +455,7 @@ export function openCodeRoutingReport({ env, homeDir }) {
 /** The doctor's migration section. `options.env` / `homeDir` / `platform` keep tests off the real machine. */
 export function migrationReport(options, restoreCommand) {
   const env = options.env ?? process.env
-  const homeDir = options.homeDir ?? homedir()
+  const homeDir = options.homeDir ?? userHomeDir()
   const environment = resolveMigrationEnvironment({ env, platform: options.platform ?? process.platform, homeDir })
   const bins = scanOmoBins(environment)
   const omoInstalls = omoInstallsOnPath(bins)

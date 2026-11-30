@@ -1,6 +1,6 @@
-import { homedir } from "node:os"
 import { readDeviceServiceDevices } from "@oh-my-opencode/device-service-core"
 import { deviceServiceStateDir } from "@oh-my-opencode/device-service-core/state-dir"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import type { AccountAccess } from "../access"
 import { deviceRevoked, liveDevices } from "../account"
@@ -48,7 +48,7 @@ export function defaultEnrollPorts(options: {
       code: result.error.code,
     })
   }
-  const stateDir = deviceServiceStateDir(process.platform, options.env, options.home ?? homedir())
+  const stateDir = deviceServiceStateDir(process.platform, options.env, options.home ?? userHomeDir())
   return {
     origin: access.origin,
     liveDeviceIds: async () => (await signedIn(liveDevices(access)())).map((device) => device.id),

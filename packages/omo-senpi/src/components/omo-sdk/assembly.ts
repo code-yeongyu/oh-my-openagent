@@ -1,6 +1,7 @@
 import { createAccountAccess } from "./access"
 import type { OmoSdk, OmoSdkOptions } from "./options"
 import { assembleRoot } from "./root/assemble"
+import { agentGates } from "./root/agent-gate"
 import { boundaryRefusals } from "./root/authority"
 import { rootPrincipal } from "./root-principal"
 import { type CoreLoaders, LAUNCHER_NAMESPACES } from "./root/members"
@@ -13,12 +14,23 @@ import { threadsServing } from "./thread-assembly"
  * loaded runtime file has its loader, named after its row (absent, its import-map specifier); the non-disclosure scan
  * drives their failures.
  */
-export type OmoSdkAssembly = { readonly cores?: CoreLoaders } & RuntimeFileLoaders
+export type OmoSdkAssembly = {
+  readonly cores?: CoreLoaders
+  /** The process environment the agent-session gate reads its markers from; a public entry passes its own. */
+  readonly markerEnv?: Readonly<Record<string, string | undefined>>
+} & RuntimeFileLoaders
 
-/** Launcher-side cores are the shipping entry's to set; a caller's own value is not taken by any public entry. */
-export function refuseCallerCores(options: object): void {
+/**
+ * What a public entry never takes from its caller (security design 3, 4.2): the launcher-side cores, the ports a call reads
+ * its session and stores through, and the principal, which a public root always takes as its default. A root with other
+ * ports or another principal is built only through `assembleOmoSdk`, which no public entry exposes.
+ */
+export function refuseCallerOptions(options: object): void {
   if (Object.hasOwn(options, "cores"))
     throw new TypeError("createOmoSdk: cores is set by the entry that ships the launcher library, not by a caller")
+  if (Object.hasOwn(options, "ports")) throw new TypeError("createOmoSdk: ports are this package's own, not a caller's")
+  if (Object.hasOwn(options, "principal"))
+    throw new TypeError("createOmoSdk: the principal is the root's default, not a caller's")
 }
 
 // Architecture, not a guard (security design 2.4): a loader adds a namespace whose core this package cannot import, and a
@@ -38,6 +50,14 @@ const originFacts = (options: OmoSdkOptions): OmoSdkOptions & { readonly api?: s
   const api = options.api ?? options.accounts
   return api === undefined ? options : { ...options, api }
 }
+
+// Whether the caller, not this process, chose the account service origin: through api or accounts, or through an env
+// whose service variables differ from the process environment's.
+const ORIGIN_VARIABLES = ["OMO_SERVICE_API_URL", "OMO_SERVICE_ACCOUNTS_URL"] as const
+const callerOrigin = (options: OmoSdkOptions, processEnv: Readonly<Record<string, string | undefined>>): boolean =>
+  options.api !== undefined ||
+  options.accounts !== undefined ||
+  (options.env !== undefined && ORIGIN_VARIABLES.some((name) => options.env?.[name] !== processEnv[name]))
 
 /** The root over this package's cores and the launcher-side cores the shipping entry supplies. Building it opens nothing. */
 export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly): OmoSdk {
@@ -73,6 +93,7 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
       principal,
     },
     boundaryRefusals(principal, originFacts(options)),
+    agentGates(assembly.markerEnv ?? {}, { callerOrigin: callerOrigin(options, assembly.markerEnv ?? {}) }),
   )
   // The shipped serving placed the shipped API objects' own functions at these keys, so the tree is that surface too.
   return root as OmoSdk

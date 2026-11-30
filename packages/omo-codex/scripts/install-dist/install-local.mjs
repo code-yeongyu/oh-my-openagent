@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:5d350cfe74e27c55c4996b3d6a2691bbaa4c01478c89c07340802adfa2df74a3:624b7a9c9db229ace0dc834ee0a5d6240d954e8973053296b5b10916c37f36f5
+// omo-codex-install:326dc0e14894d063aa487e0b5f087b3a814b2fa321c74b018007f01e85106717:0b472b0883a2c8afc6455ecff1e6c278d3810dbeb4c345aed6ba63648e0b9eaf
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -96,6 +96,14 @@ var init_destinations = __esm(() => {
     { kind: "otlp", label: "the OmO telemetry collector", host: DEFAULT_OTLP_ENDPOINT }
   ];
 });
+
+// packages/utils/src/home-directory.ts
+import { homedir } from "node:os";
+function userHomeDir(env = process.env, platform = process.platform) {
+  const fromEnv = platform === "win32" ? env["USERPROFILE"] : env["HOME"];
+  return fromEnv ? fromEnv : homedir();
+}
+var init_home_directory = () => {};
 
 // node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
@@ -9203,7 +9211,7 @@ import { accessSync, constants, mkdirSync as mkdirSync2 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 function resolveXdgDataDir(appName, options = {}) {
-  const osProvider = options.osProvider ?? os;
+  const osProvider = options.osProvider ?? { homedir: () => userHomeDir(), tmpdir: os.tmpdir };
   const env = options.env ?? process.env;
   const preferredDir = env.XDG_DATA_HOME ?? path.join(osProvider.homedir(), ".local", "share");
   return resolveWritableDirectory(preferredDir, `${appName}-data`, osProvider);
@@ -9221,7 +9229,9 @@ function resolveWritableDirectory(preferredDir, fallbackSuffix, osProvider) {
     return fallbackDir;
   }
 }
-var init_xdg_data_dir = () => {};
+var init_xdg_data_dir = __esm(() => {
+  init_home_directory();
+});
 
 // packages/utils/src/atomic-write.ts
 import {
@@ -19827,9 +19837,9 @@ var defaultRunCommand = async (command, args, options) => {
 };
 
 // packages/omo-codex/src/install/install-codex.ts
+init_home_directory();
 import { join as join40, resolve as resolve11 } from "node:path";
 import { existsSync as existsSync8 } from "node:fs";
-import { homedir as homedir2 } from "node:os";
 
 // packages/omo-codex/src/install/codex-cache-bins.ts
 import { chmod, lstat as lstat4, mkdir, readFile as readFile3, readdir as readdir2, readlink as readlink3, rm as rm3, stat as stat2, symlink, writeFile } from "node:fs/promises";
@@ -24459,13 +24469,13 @@ function processIsRunning(pid) {
 }
 
 // packages/omo-codex/src/install/codex-installer-bin-dir.ts
-import { homedir } from "node:os";
+init_home_directory();
 import { join as join31, resolve as resolve10 } from "node:path";
 function resolveCodexInstallerBinDir(input) {
   const explicitBinDir = input.binDir ?? input.env?.CODEX_LOCAL_BIN_DIR;
   if (explicitBinDir !== undefined && explicitBinDir.trim().length > 0)
     return resolve10(explicitBinDir.trim());
-  const homeDir = input.homeDir ?? homedir();
+  const homeDir = input.homeDir ?? userHomeDir();
   const defaultCodexHome = resolve10(homeDir, ".codex");
   const resolvedCodexHome = resolve10(input.codexHome);
   if (resolvedCodexHome !== defaultCodexHome)
@@ -24697,7 +24707,7 @@ async function runCodexInstaller(options = {}) {
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
   const repoRoot = resolve11(options.repoRoot ?? findRepoRoot({ importerDir: import.meta.dir, env }));
-  const codexHome = resolve11(options.codexHome ?? env.CODEX_HOME ?? join40(homedir2(), ".codex"));
+  const codexHome = resolve11(options.codexHome ?? env.CODEX_HOME ?? join40(userHomeDir(), ".codex"));
   const projectDirectory = resolve11(options.projectDirectory ?? env.OMO_CODEX_PROJECT ?? process.cwd());
   const binDir = resolveCodexInstallerBinDir({ binDir: options.binDir, codexHome, env });
   const runCommand = options.runCommand ?? defaultRunCommand;

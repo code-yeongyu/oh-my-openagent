@@ -34,15 +34,33 @@ describe("the rollout holds of the shipped CLI verbs", () => {
     [refusal(2, "agent_harness_on_walk"), "refuse"],
     [refusal(1, "no_controlling_terminal"), "refuse"],
     [refusal(1, "not_foreground"), "refuse"],
-  ] as const)("#given %o with no agent marker #then the verb answers %s", (answer, expected) => {
-    expect(heldForShippedVerb(answer, {})).toBe(expected)
+  ] as const)("#given %o with no agent marker on macOS #then the verb answers %s", (answer, expected) => {
+    expect(heldForShippedVerb(answer, {}, "darwin")).toBe(expected)
+  })
+
+  test("#given Windows, where 5.2 admits no terminal #then the verbs keep today's behaviour", () => {
+    expect(heldForShippedVerb(refusal(3, "platform_unsupported"), {}, "win32")).toBe("today")
+  })
+
+  // The security owner's ruling on #15644: the change that admits the first Linux terminal hosts retires the holds on
+  // Linux for every verb that uses them, so a refused Linux terminal refuses, whatever the refusal.
+  test.each([
+    [refusal(3, "holder_unlisted", "unlisted")],
+    [refusal(3, "holder_unlisted", "multiplexer")],
+    [refusal(3, "holder_unlisted", "remote_login")],
+    [refusal(3, "holder_unlisted", "editor_terminal")],
+    [refusal(3, "platform_unsupported")],
+  ] as const)("#given %o on Linux #then the verb refuses", (answer) => {
+    expect(heldForShippedVerb(answer, {}, "linux")).toBe("refuse")
   })
 
   test.each([["PI_CODING_AGENT"], ["AI_AGENT"], ["CI"]])(
     "#given the %s marker in a held context #then the verb refuses",
     (marker) => {
-      expect(heldForShippedVerb(refusal(3, "platform_unsupported"), { [marker]: "" })).toBe("refuse")
-      expect(heldForShippedVerb(refusal(3, "holder_unlisted", "multiplexer"), { [marker]: "1" })).toBe("refuse")
+      expect(heldForShippedVerb(refusal(3, "platform_unsupported"), { [marker]: "" }, "darwin")).toBe("refuse")
+      expect(heldForShippedVerb(refusal(3, "holder_unlisted", "multiplexer"), { [marker]: "1" }, "darwin")).toBe(
+        "refuse",
+      )
     },
   )
 })

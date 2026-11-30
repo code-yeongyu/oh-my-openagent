@@ -1,6 +1,6 @@
 import { accessSync, constants, existsSync } from "node:fs"
 import { createRequire } from "node:module"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { delimiter, isAbsolute, join } from "node:path"
 
 import { explicitAgentDir, resolveAgentDirOnly } from "@oh-my-opencode/omo-config-core"
@@ -59,7 +59,7 @@ export function defaultCommentCheckerCacheDir(
   const agentDir = explicitAgentDir(env)
   if (agentDir !== undefined && resolveAgentDirOnly({ env, agentDir }))
     return join(agentDir, "cache", "comment-checker")
-  return commentCheckerCacheDir({ platform, env, homedir: homedir(), cacheDirName })
+  return commentCheckerCacheDir({ platform, env, homedir: userHomeDir(), cacheDirName })
 }
 
 function findExecutableOnPath(binaryName: string): string | null {
