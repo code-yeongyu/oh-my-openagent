@@ -24,6 +24,7 @@ import type {
 import type { ThreadTranscriptEntry } from "./reader"
 import { answerGetEntries, senpiProjector, type FakeEntryLog } from "./thread-remote-entries-fixture"
 import { createLookupGate } from "./testing/lookup-gate"
+import { createThreadSdk } from "./sdk"
 import { createThreadTools, type ThreadHost, type ThreadHostSession } from "./tools"
 import type { ThreadCloseOptions, ThreadCloseOutcome } from "./tools/ports"
 import type { SessionWatchHandlers } from "./control/wait-settled"
@@ -988,8 +989,16 @@ export function createRemoteThreadFixture() {
     const endWatches = (reason: RemoteWatchEnd) => {
       for (const end of [...ends]) end(reason)
     }
+    /** The device comes online or goes offline in the account's roster, as its service would report it. */
+    const setOnline = (device: string, online: boolean): void => {
+      const at = devices.findIndex((known) => known.device === device)
+      const known = devices[at]
+      if (known === undefined) throw new Error(`${device} is not in the roster`)
+      devices[at] = { ...known, online }
+    }
     return {
       remote,
+      setOnline,
       sent,
       hops,
       aliases,
@@ -1290,8 +1299,21 @@ export function createRemoteThreadFixture() {
       if (parse === undefined) throw new Error("thread_send declares no permission parser")
       return parse(args, process.cwd())
     }
+    /** The thread SDK as a script runs it, over the same host, store and account as the tools. */
+    const sdk = () =>
+      createThreadSdk({
+        agentDir,
+        cwd: toolOptions.callerWorkspaceRoot(),
+        uid: 501,
+        user: "tester",
+        host,
+        store: countedStore,
+        ...(remote === undefined ? {} : { remote }),
+        firstPromptWaitMs: toolOptions.firstPromptWaitMs ?? 0,
+      })
     return {
       run,
+      sdk,
       host,
       options: toolOptions,
       /** What a `monitor({type: "rpc", target})` call by the caller arms on this surface (#14294). */
