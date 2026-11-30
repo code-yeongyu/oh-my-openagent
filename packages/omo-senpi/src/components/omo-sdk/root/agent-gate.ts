@@ -22,6 +22,9 @@ const DEFAULT_SECTIONS: readonly string[] = ["4.2", "4.3", "4.4"]
 const CONDITIONS: Readonly<Record<string, Applies>> = {
   "sign-in-replace": (input) => input["replace"] === true,
   origin: (_input, facts) => facts.callerOrigin,
+  // devices.enroll's two routes, one line each; a call without `via` takes the code route.
+  enroll: (input) => input["via"] !== "invite",
+  "enroll-invite": (input) => input["via"] === "invite",
 }
 
 /** Calls a default line covers beyond its rows: every account call carries this device's credentials to the origin. */

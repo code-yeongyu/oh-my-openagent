@@ -7,6 +7,9 @@ import type * as ocResult from "../results/opencode"
 // The config, daemon, diagnostics, install, boulder, worktrees and toolkit calls (first-party design 6.7, 6.11).
 export const HOST_CALLS = {
   "config.status": valueCall<result.ConfigStatus>()(input.ConfigStatus),
+  "config.explain": instantCall<result.ConfigExplanation>()(input.ConfigExplain),
+  "config.check": instantCall<result.PolicyCheck>()(input.ConfigCheck),
+  "config.modelSwaps": instantCall<result.ModelSwaps>()(input.ConfigModelSwaps),
   "config.migrate": valueCall<ocResult.ConfigMigrated>()(input.ConfigMigrate),
   "config.modelCapabilities.refresh": valueCall<ocResult.ModelCapabilitiesRefreshed>()(
     input.ConfigModelCapabilitiesRefresh,
@@ -22,7 +25,7 @@ export const HOST_CALLS = {
   "daemon.rollbackPrepare": valueCall<result.DaemonRollbackPrepare>()(input.DaemonRollbackPrepare),
   "daemon.shardPath": instantCall<result.DaemonShardPath>()(input.DaemonShardPath),
   "diagnostics.run": valueCall<result.Diagnostics>()(input.DiagnosticsRun),
-  "diagnostics.models": valueCall<result.Diagnostics>()(input.DiagnosticsModels),
+  "diagnostics.models": valueCall<result.ModelChains>()(input.DiagnosticsModels),
   "diagnostics.fixReflectionLock": valueCall<result.FixReflectionLock>()(input.DiagnosticsFixReflectionLock),
   "diagnostics.reapStaleEngines": valueCall<result.ReapStaleEngines>()(input.DiagnosticsReapStaleEngines),
   "install.setup.detect": valueCall<result.SetupInventory>()(input.InstallSetupDetect),

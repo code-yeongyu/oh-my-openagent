@@ -3,15 +3,20 @@ import type { EnrollTarget, SshDestination } from "../enroll"
 import type { UnexpectedPort } from "../unexpected-port"
 import { type RuntimeFileExports, type RuntimeFileLoaders, runtimeFileAccess } from "./runtime-file"
 
-// The enroll body (enrollDevice, defaultEnrollPorts, the ssh adapter) is its own lazily loaded runtime file, so the root
-// keeps only devices.enroll's declaration and this loader; the file loads on the first enroll or sshTarget call.
+// The enroll body (enrollDevice, defaultEnrollPorts, the ssh adapter) and devices.revoke's serving are their own lazily
+// loaded runtime file, so the root keeps only their declarations and this loader; the file loads on the first enroll,
+// revoke or sshTarget call.
 
-export type EnrollRuntime = Pick<RuntimeFileExports["enroll"], "enrollDevice" | "defaultEnrollPorts" | "sshTarget">
+export type EnrollRuntime = Pick<
+  RuntimeFileExports["enroll"],
+  "enrollDevice" | "defaultEnrollPorts" | "sshTarget" | "devicesRevoke"
+>
 
 function checkEnroll(file: Readonly<Record<string, unknown>>): EnrollRuntime | string {
   if (typeof file.enrollDevice !== "function") return "it has no enrollDevice function"
   if (typeof file.defaultEnrollPorts !== "function") return "it has no defaultEnrollPorts function"
   if (typeof file.sshTarget !== "function") return "it has no sshTarget function"
+  if (typeof file.devicesRevoke !== "function") return "it has no devicesRevoke function"
   return file as unknown as EnrollRuntime
 }
 
