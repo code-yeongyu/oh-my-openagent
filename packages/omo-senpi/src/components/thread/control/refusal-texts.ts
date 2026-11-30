@@ -285,4 +285,3 @@ export const CONTROL_TEXTS = {
       "The prompt is recorded but {thread} paused its automatic turns ({reason} at {count}): it runs when a person sends it a message or resumes it. Do not send it again; check it with thread_read (tool.thread_read({{ thread }}) in an eval cell).",
   },
 } as const satisfies Readonly<Record<`control.${string}`, RefusalText | GuidanceText>>
-} as const satisfies Readonly<Record<`control.${string}`, RefusalText | GuidanceText>>
