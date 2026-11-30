@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { ACCOUNT_CORE_MOVES, movedLayerRenames } from "../remote-import-guard-moves"
+import { ACCOUNT_CORE_MOVES, movedBy, movedLayerRenames } from "../remote-import-guard-moves"
 import { type GitPort, offenderBaseProblems, probeBase, registryBaseProblems } from "./base-probe"
 import { type Baseline, ORIGINAL_PATH, PIN_PATH, UNRESOLVED_PATH } from "./baseline"
 import { headEvidence } from "./conformance-fixture"
@@ -98,9 +98,7 @@ describe("the merge-base probe and the checks it gates", () => {
       problems: [],
     })
     expect(offenderBaseProblems(readable(record, [extra]), { "a.ts": { uses: [movedTo] } }, "origin/dev")).toEqual({
-      problems: [
-        `${extra} is new in ${movedTo} and is not one of the files moved by ${ACCOUNT_CORE_MOVES.commit.slice(0, 10)}`,
-      ],
+      problems: [`${extra} is new in ${movedTo} and is not one of the files moved by ${movedBy(ACCOUNT_CORE_MOVES)}`],
     })
   })
 })

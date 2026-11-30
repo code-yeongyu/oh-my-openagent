@@ -9,7 +9,7 @@ import { type MoveSet, movedFileReport } from "./remote-import-guard-moves"
 
 const from = "packages/omo-opencode/src/cli/service-auth/a.ts"
 const to = "packages/account-core/src/a.ts"
-const set: MoveSet = { commit: "c".repeat(40), pairs: { [from]: to } }
+const set: MoveSet = { moves: [{ commit: "c".repeat(40), pairs: { [from]: to } }] }
 const base = "d".repeat(40)
 const listing =
   (head: readonly string[], baseFiles: readonly string[] | undefined): GitReader =>

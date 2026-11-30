@@ -5,15 +5,35 @@ import { blankModuleSpecifiers, specifierIdentity } from "./remote-import-guard-
 import { ADAPTER_RULES } from "./remote-import-guard-rules"
 
 // A layer whose code moved keeps its offenders, file by file (#14364, the LEAD's ruling on review 6065350035 and the
-// design lane's on the next round). The moved files are git's own renames at the move commit, pinned by its full sha and
-// committed as data (remote-import-guard-account-moves.json); the gate fails when that commit is absent or git disagrees.
+// design lane's on the next round). The moved files are git's own renames at the recorded move commits, an ordered list
+// pinned by full sha and committed as data (remote-import-guard-account-moves.json; a later commit records a file that
+// joined the layer after the first move, the LEAD's ruling on #14998 r3). The gate fails when a commit is absent, git
+// disagrees with its pairs, or a commit does not descend from the one recorded before it.
 // A base row naming a layer a moved file left admits the layer it moved to ONLY while every new file of that layer is one
 // of those moves, equal to its source with module specifiers blanked, each changed specifier naming the same module
 // (remote-import-guard-move-identity.ts). Any other new file fails, except a test or a non-code file that no non-test
 // source file imports by any edge form: one no adapter can reach.
 
-export type MoveSet = { readonly commit: string; readonly pairs: Readonly<Record<string, string>> }
-export const ACCOUNT_CORE_MOVES: MoveSet = moves
+export type MoveCommit = { readonly commit: string; readonly pairs: Readonly<Record<string, string>> }
+/** The recorded moves, oldest first. */
+export type MoveSet = { readonly moves: readonly MoveCommit[] }
+// The JSON's inferred element type differs per entry (each pairs object has its own keys); rebuild each pairs record
+// from its string entries so the committed data is read as the MoveSet it records.
+export const ACCOUNT_CORE_MOVES: MoveSet = {
+  moves: moves.moves.map(({ commit, pairs }) => ({
+    commit,
+    pairs: Object.fromEntries(
+      Object.entries(pairs).flatMap(([from, to]: [string, unknown]) => (typeof to === "string" ? [[from, to]] : [])),
+    ),
+  })),
+}
+
+/** Every recorded pair, from its source to where it moved. */
+export const movedPairs = (set: MoveSet): Readonly<Record<string, string>> =>
+  Object.fromEntries(set.moves.flatMap((move) => Object.entries(move.pairs)))
+
+/** The recorded move commits, short, in order: how a report names them. */
+export const movedBy = (set: MoveSet): string => set.moves.map((move) => move.commit.slice(0, 10)).join(", ")
 
 const CODE = /\.[cm]?[jt]sx?$/
 const lines = (text: string | undefined): string[] => (text ?? "").split("\n").filter(Boolean)
@@ -21,15 +41,32 @@ const lines = (text: string | undefined): string[] => (text ?? "").split("\n").f
 /** The trees for the moved-file check, prefetching every manifest, both ends of every pair and the moved-to layers. */
 export function moveTrees(git: GitReader, base: string, repoRoot: string, set: MoveSet = ACCOUNT_CORE_MOVES): Trees {
   const layers = [...new Set(Object.values(movedLayerRenames(set)))]
-  const ends = [...Object.keys(set.pairs), ...Object.values(set.pairs)]
+  const pairs = movedPairs(set)
+  const ends = [...Object.keys(pairs), ...Object.values(pairs)]
   return gitTrees(git, base, repoRoot, (files) => [
     ...ends,
     ...[...files].filter((file) => file.endsWith("package.json") || layers.some((layer) => file.startsWith(layer))),
   ])
 }
 
-/** The committed pairs against every rename git reports at the pinned commit; an absent commit fails. */
+/** Each recorded commit's pairs against every rename git reports there, in order; an absent commit fails. */
 export function moveListProblems(set: MoveSet, git: GitReader): string[] {
+  return set.moves.flatMap((move, index) => {
+    const previous = set.moves[index - 1]
+    const problems = moveCommitProblems(move, git)
+    if (problems.length > 0) return problems
+    // A recorded move must be in this tree's history (the LEAD's read on #14998): a commit merely present in the object
+    // store, from another branch or a fetched PR, never admits a file across layers.
+    if (git(["merge-base", "--is-ancestor", move.commit, "HEAD"]) === undefined)
+      return [`the move commit ${move.commit} is not an ancestor of HEAD, so this history never made that move`]
+    if (previous === undefined) return []
+    return git(["merge-base", "--is-ancestor", previous.commit, move.commit]) === undefined
+      ? [`the move commit ${move.commit} does not descend from the move recorded before it, ${previous.commit}`]
+      : []
+  })
+}
+
+function moveCommitProblems(set: MoveCommit, git: GitReader): string[] {
   const commit = set.commit
   if (git(["cat-file", "-e", `${commit}^{commit}`]) === undefined) {
     return [
@@ -55,7 +92,7 @@ const layerOf = (file: string): string | undefined => ADAPTER_RULES.forbidden.fi
 
 export function movedLayerRenames(set: MoveSet): Readonly<Record<string, string>> {
   const renames: Record<string, string> = {}
-  for (const [from, to] of Object.entries(set.pairs)) {
+  for (const [from, to] of Object.entries(movedPairs(set))) {
     const before = layerOf(from)
     const after = layerOf(to)
     if (before !== undefined && after !== undefined && before !== after) renames[before] = after
@@ -72,7 +109,8 @@ export type MovedFileReport = {
 }
 
 export function movedFileReport(set: MoveSet, trees: Trees): MovedFileReport {
-  const origin = new Map(Object.entries(set.pairs).map(([from, to]) => [to, from]))
+  const pairs = movedPairs(set)
+  const origin = new Map(Object.entries(pairs).map(([from, to]) => [to, from]))
   const problems: string[] = []
   const hops: string[] = []
   const exempt: string[] = []
@@ -82,8 +120,7 @@ export function movedFileReport(set: MoveSet, trees: Trees): MovedFileReport {
       const from = origin.get(file)
       if (from === undefined) {
         const reachable = (CODE.test(file) && !ADAPTER_RULES.testFile(file)) || trees.isImported(file)
-        if (reachable)
-          problems.push(`${file} is new in ${layer} and is not one of the files moved by ${set.commit.slice(0, 10)}`)
+        if (reachable) problems.push(`${file} is new in ${layer} and is not one of the files moved by ${movedBy(set)}`)
         else exempt.push(file)
         continue
       }
@@ -98,7 +135,7 @@ export function movedFileReport(set: MoveSet, trees: Trees): MovedFileReport {
           resolveBase: trees.resolver(trees.base),
           resolveHead: trees.resolver("HEAD"),
           readBase: (path) => trees.read(trees.base, path),
-          pairs: set.pairs,
+          pairs,
         })
         problems.push(...identity.problems)
         hops.push(...identity.hops)
