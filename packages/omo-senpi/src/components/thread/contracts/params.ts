@@ -103,8 +103,7 @@ export const ThreadSendParams = Type.Object({
 export const ThreadRetractParams = Type.Object({
   thread: ThreadAddress,
   turn_id: Type.String({
-    description:
-      "The queued follow-up turn to withdraw, as thread_send answered it (delivery.turn_id) or thread_read lists it.",
+    description: "The queued turn to withdraw: the turn_id its send answered.",
   }),
   all_scope: AllScope,
   idempotency_key: IdempotencyKey,
