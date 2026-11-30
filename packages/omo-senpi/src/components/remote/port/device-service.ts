@@ -334,6 +334,8 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
             .map(([device]) => device),
         ]),
       ],
+      // Kept as named, so a device's row can say why its listing did not finish (#15258).
+      ...(listed.devices === undefined ? {} : { states: listed.devices }),
     }
   }
   // Only the unfiltered account listing waits on every device, so only it is shared; a one-device listing goes out as asked.
