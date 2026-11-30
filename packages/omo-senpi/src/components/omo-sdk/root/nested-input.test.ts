@@ -98,8 +98,8 @@ describe("nested input at the root's boundary", async () => {
   const readsBeforeInput = async (sdk: ReturnType<typeof root>, key: RootCallKey) =>
     BEFORE_INPUT.includes((await failureOf(callOf(sdk, key)({})))?.code ?? "")
 
-  test("#given the call table #then 66 input fields are objects or arrays", () => {
-    expect(fields.length).toBe(66)
+  test("#given the call table #then 67 input fields are objects or arrays", () => {
+    expect(fields.length).toBe(67)
   })
 
   test("#given a nested counting getter in each object or array field #when the call runs #then the field is read once", async () => {
@@ -244,11 +244,12 @@ describe("nested input at the root's boundary", async () => {
     })
 
   // Security review 6080461306, L1 and L2: one case per any-value field that holds free data (not a callback, a signal or
-  // bytes). "clone" fields get the store's structured clone; "copy" fields the plain copy with the cycle and depth refusal.
+  // bytes). "clone" fields get the store's structured clone; "copy" fields the plain copy with the cycle and depth refusal;
+  // "keep" fields (a live object) reach the member as the same object, never read into.
   const FREE_PATHS: readonly {
     key: RootCallKey
     path: string
-    mode: "clone" | "copy"
+    mode: "clone" | "copy" | "keep"
     input: (value: unknown) => Record<string, unknown>
     at: (own: Record<string, unknown>) => unknown
   }[] = [
@@ -267,11 +268,12 @@ describe("nested input at the root's boundary", async () => {
       input: (value) => ({ name: "probe.ext", op: "ping", args: value }),
       at: (own) => own["args"],
     },
-    // A box or a machine instance is kept as it is; a plain target object (sshTarget's) is copied with its functions kept.
+    // The target is a live object kept by identity, whatever its shape: a unibox box is a plain object whose accessors
+    // throw by design, so the boundary never reads into it (contract/inputs/account.ts, root/assemble.ts KEPT_AT).
     {
       key: "devices.enroll",
       path: "target",
-      mode: "copy",
+      mode: "keep",
       input: (value) => ({ target: value, onUserCode: () => undefined }),
       at: (own) => own["target"],
     },
@@ -281,6 +283,13 @@ describe("nested input at the root's boundary", async () => {
       mode: "copy",
       input: (value) => ({ metadata: value }),
       at: (own) => own["metadata"],
+    },
+    {
+      key: "config.check",
+      path: "edits[].value",
+      mode: "copy",
+      input: (value) => ({ edits: [{ path: "categories.quick.model", value }] }),
+      at: (own) => (own["edits"] as readonly Record<string, unknown>[])[0]?.["value"],
     },
     {
       key: "daemon.warm",
@@ -308,6 +317,22 @@ describe("nested input at the root's boundary", async () => {
   })
 
   for (const { key, path, mode, input, at } of FREE_PATHS) {
+    if (mode === "keep") {
+      test(`#given a plain object with a throwing accessor under ${key}:${path} #when the boundary admits it #then the member receives that same object and nothing in it is read`, async () => {
+        let reads = 0
+        const value = {
+          get files(): never {
+            reads += 1
+            throw new Error("not readable")
+          },
+          nested: { list: [1] },
+        }
+        const received = at((await admitted(key, input(value))) ?? {})
+        expect(received).toBe(value)
+        expect(reads).toBe(0)
+      })
+      continue
+    }
     test(`#given nested plain data under ${key}:${path} #when the boundary admits it #then every object and array level is a copy`, async () => {
       // given
       const value = { outer: { list: [{ leaf: 1 }] } }
@@ -401,6 +426,7 @@ describe("nested input at the root's boundary", async () => {
         "account.signIn:onOpenUrl",
         "account.signIn:onUserCode",
         "account.signIn:signal",
+        "config.check:edits[].value",
         "daemon.warm:context.*",
         "devices.enroll:onUserCode",
         "devices.enroll:target",
