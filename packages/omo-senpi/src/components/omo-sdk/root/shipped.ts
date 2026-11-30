@@ -10,6 +10,7 @@ import { createDeviceServiceApi, type DeviceServiceApi, type DeviceServiceStatus
 import { createDevicesApi, type DeviceListing } from "../devices"
 import type { EnrollPorts } from "../enroll"
 import type { UnexpectedPort } from "../unexpected-port"
+import { type AccountRuntime, accountRuntime } from "./account-runtime-file"
 import { type EnrollRuntime, enrollRuntime } from "./enroll-runtime-file"
 import type { RuntimeFileLoaders } from "./runtime-file"
 import type { MemberOf } from "./members"
@@ -17,16 +18,9 @@ import type { OmoPrincipal } from "../contract"
 import { accountSignIn, type InProcessSignIn } from "./account-sign-in"
 import type { NamespaceServing } from "./members"
 import type { CustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
+import { stoppedBy, waitSignal } from "./wait-signal"
 
 type Env = Readonly<Record<string, string | undefined>>
-
-const waitSignal = (options: CallOptions): AbortSignal | undefined => {
-  const signals = [
-    ...(options.signal === undefined ? [] : [options.signal]),
-    ...(options.deadline_ms === undefined ? [] : [AbortSignal.timeout(options.deadline_ms)]),
-  ]
-  return signals.length === 0 ? undefined : AbortSignal.any(signals)
-}
 
 // The shipped call takes its signal in the first argument; the root's call takes its input there and its wait options
 // (signal, deadline_ms) in the second. A call with a second argument is the root's.
@@ -45,22 +39,7 @@ function answeredInTime<T>(read: () => Promise<T>): (input?: unknown, options?: 
   return (_input, options = {}) => {
     const signal = waitSignal(options)
     if (signal === undefined) return read()
-    const stopped = (): T =>
-      ({
-        kind: "error",
-        error:
-          signal.reason instanceof DOMException && signal.reason.name === "TimeoutError"
-            ? {
-                code: "timeout",
-                message: "The call passed its deadline_ms.",
-                next_action: OMO_CODE_REGISTRY.timeout.next_action,
-              }
-            : {
-                code: "cancelled",
-                message: "The call was cancelled by its signal.",
-                next_action: OMO_CODE_REGISTRY.cancelled.next_action,
-              },
-      }) as T
+    const stopped = (): T => stoppedBy(signal) as T
     if (signal.aborted) return Promise.resolve(stopped())
     const reading = read()
     reading.catch(() => undefined)
@@ -142,11 +121,15 @@ export function shippedNamespaces(options: {
   readonly principal: OmoPrincipal
   readonly signIn?: InProcessSignIn
   readonly custody: CustodyLog
+  /** The account runtime file (design amendment 36): whoami's body and B4's table; the real file unless a test passes one. */
+  readonly accountFile?: () => Promise<AccountRuntime | OmoFailure>
 }): NamespaceServing {
-  const account = createAccountApi(options.access, {
-    process: options.signInProcess ?? launcherSignInProcess(options.env["OMO_BIN"]),
-    env: options.env,
-  })
+  const accountFile = options.accountFile ?? accountRuntime(undefined, options.onUnexpected)
+  const account = createAccountApi(
+    options.access,
+    { process: options.signInProcess ?? launcherSignInProcess(options.env["OMO_BIN"]), env: options.env },
+    accountFile,
+  )
   // The state dir rule the fleet SDK's transport picker uses (#13597): status and devices.list read the same service. A
   // root given an environment reaches the service that environment names (its state dir, else its home), never this
   // process's own home; one with neither has no device service and refuses with no_home (#15214).
@@ -190,6 +173,7 @@ export function shippedNamespaces(options: {
         access: options.access,
         principal: options.principal,
         custody: options.custody,
+        accountFile,
         ...(options.signIn === undefined ? {} : { inProcess: options.signIn }),
       }),
       "devices.list": devices.list,

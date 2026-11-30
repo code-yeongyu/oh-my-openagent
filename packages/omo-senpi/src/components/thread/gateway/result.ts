@@ -33,6 +33,26 @@ export const REFUSAL_CODES: Readonly<Record<string, { readonly code: ThreadError
 }
 
 /**
+ * A delivery waiting on a hold or on the engine-turn cap says how it can move (contract row 30). The message is already
+ * stored, so it is never sent again: an interrupted run is lifted by the guarded resume, a person's Stop only by that
+ * person, and the engine-turn cap only by a person (senpi#7138), so a peer's resume of it is refused.
+ */
+export function waitWithNext(wait: DeliveryWait, thread: string): DeliveryWait {
+  if (wait.kind === "hold")
+    return {
+      ...wait,
+      next_action: `The message is stored and runs once the hold lifts: do not send it again. If the session's run was interrupted, resume it with tool.thread_create({ thread: "${thread}", resume: true }) in an eval cell; a person's Stop is released only by that person.`,
+    }
+  if (wait.kind === "engine_turn_cap")
+    return {
+      ...wait,
+      next_action:
+        "The message is stored and runs once a person lifts the engine-turn cap with their own message or Resume on that session: do not send it again, and do not resume it from another session (that is refused).",
+    }
+  return wait
+}
+
+/**
  * What a row the receiver admitted to its queue waits on, if anything: the engine-turn cap or the hold it was kept under,
  * or the approval its receiver was parked on.
  */
@@ -43,11 +63,11 @@ export function admittedWait(row: DeliveryRow): DeliveryWait | undefined {
   const where = device === undefined ? {} : { device }
   // senpi#7138: a `held` answer that named the engine-turn cap is kept behind that cap, which no hold release lifts.
   if (row.admission_kind === "held" && row.engine_turn_cap)
-    return { kind: "engine_turn_cap", ...row.engine_turn_cap, ...where }
+    return waitWithNext({ kind: "engine_turn_cap", ...row.engine_turn_cap, ...where }, row.target_durable_id)
   // An engine that keeps the delivery as a held notice (senpi#7014: a Stop, an interrupted run or a parent's hold) answers
   // `held`: the delivery waits on that hold, and the sender is told so instead of a bare queued.
   const waitKind = row.admission_kind === "held" ? "hold" : row.wait_kind
-  return waitKind === null ? undefined : { kind: waitKind, ...where }
+  return waitKind === null ? undefined : waitWithNext({ kind: waitKind, ...where }, row.target_durable_id)
 }
 
 export function resultFromRow(
@@ -71,7 +91,11 @@ export function resultFromRow(
   if (sessionWait !== undefined && (row.state === "queued" || row.state === "admitted"))
     return {
       ...base,
-      delivery: { kind: "queued", queue_position: Math.max(queuePosition, 1), waiting_on: sessionWait },
+      delivery: {
+        kind: "queued",
+        queue_position: Math.max(queuePosition, 1),
+        waiting_on: waitWithNext(sessionWait, row.target_durable_id),
+      },
     }
   if (row.state === "admitted" || row.state === "applied") {
     if (row.admission_kind === "started" || row.admission_kind === "steered") {

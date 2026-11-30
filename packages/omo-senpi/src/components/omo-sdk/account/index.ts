@@ -1,6 +1,9 @@
 import { isDeviceRevoked, type LiveDevice, listLiveDevices, revokeDevice } from "@oh-my-opencode/account-core"
-import { type AccountAccess, failure, SIGN_IN } from "../access"
+import type { AccountAccess } from "../access"
+import { failure, SIGN_IN } from "../access-failure"
+import type { OmoFailure } from "../contract"
 import { ok, refused } from "../result"
+import { type AccountRuntime, accountRuntime } from "../root/account-runtime-file"
 import { runSignIn } from "./sign-in"
 import type { AccountApi, SignInProcess } from "./types"
 
@@ -33,6 +36,8 @@ export const revokeListed = <Refusal>(
 export function createAccountApi(
   access: AccountAccess,
   signIn: { readonly process: SignInProcess | undefined; readonly env: Readonly<Record<string, string | undefined>> },
+  /** The account runtime file (design amendment 36), which carries whoami's body; the real file unless a test passes one. */
+  accountFile: () => Promise<Pick<AccountRuntime, "accountWhoami"> | OmoFailure> = accountRuntime(undefined, undefined),
 ): AccountApi {
   return {
     signIn: async (options) => {
@@ -51,9 +56,12 @@ export function createAccountApi(
       const blocked = access.blockedReason()
       if (blocked !== undefined) return blocked
       try {
-        // The body loads on the first whoami, off the SDK runtime's static import path (P1b cold-import decision).
-        const { accountWhoami } = await import("@oh-my-opencode/account-core/calls/whoami")
-        const read = await accountWhoami({ store: access.store(), session: access.session() })
+        // The body is the account runtime file's, off the root's own file (P1b cold-import decision, amendment 36).
+        const file = await accountFile()
+        // The runtime-file loader answers only internal_error, with its own words and details.
+        if ("kind" in file)
+          return refused("internal_error", file.error.message, file.error.next_action, file.error.details)
+        const read = await file.accountWhoami({ store: access.store(), session: access.session() })
         if (read.kind === "refused") return refused("signed_out", "this device is not signed in", SIGN_IN)
         const { device, account } = read.value
         if (account.kind === "unread") return failure(account.error)

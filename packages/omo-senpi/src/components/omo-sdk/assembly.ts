@@ -1,6 +1,7 @@
 import { createAccountAccess } from "./access"
 import type { OmoSdk, OmoSdkOptions } from "./options"
-import { accountNamespace, rootCustodyLog } from "./root/account"
+import { accountNamespace, fileCustodyLog, rootCustodyLog } from "./root/account"
+import { accountRuntime } from "./root/account-runtime-file"
 import type { InProcessSignIn } from "./root/account-sign-in"
 import { assembleRoot } from "./root/assemble"
 import { agentGates } from "./root/agent-gate"
@@ -73,10 +74,13 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
   assertLauncherCores(cores)
   const principal = rootPrincipal(options)
   const access = createAccountAccess({ ...(options.api === undefined ? {} : { api: options.api }), env, cwd, ports })
-  const custody = ports.custody ?? rootCustodyLog(principal)
+  // One loader of the account runtime file (design amendment 36) for the custody log, the account calls, whoami and B4.
+  const accountFile = accountRuntime(assembly.loadAccountRuntime, ports.onUnexpected)
+  const custody = ports.custody ?? rootCustodyLog(principal, fileCustodyLog(accountFile))
   const shipped = shippedNamespaces({
     access,
     custody,
+    accountFile,
     env,
     envGiven: options.env !== undefined,
     cwd,
@@ -97,6 +101,7 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
     env,
     cwd,
     ...(ports.accountStore === undefined ? {} : { store: ports.accountStore }),
+    load: accountFile,
   })
   const threads = threadsServing(options, env, cwd, principal, true, assembly)
   const root = assembleRoot(

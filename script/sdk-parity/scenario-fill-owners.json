@@ -10,6 +10,7 @@
     "sync.ownership.list": "A2b",
     "sync.ownership.setAside": "A2b",
     "sync.ownership.use": "A2b",
+    "threads.resume": "T1b",
     "sync.recover": "A2c",
     "sync.enable": "A2b"
   }
