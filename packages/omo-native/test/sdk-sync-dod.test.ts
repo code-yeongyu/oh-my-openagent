@@ -3,7 +3,6 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { approveDevice } from "../../memory-core/src/sync/account/index.ts"
 import { openAccountSession } from "../../memory-core/src/sync/account/session.ts"
 import {
   type ChainWireServer,
@@ -21,7 +20,7 @@ import { gitRepo } from "../../memory-core/src/sync/engine/engine-harness.test-s
 import { openDeviceSync, type SyncSession } from "../../memory-core/src/sync/engine/open.ts"
 import type { World } from "../../memory-core/src/sync/recovery/testing/world.test-support.ts"
 import { deviceRecovery } from "../sdk-sync-recover"
-import { ceremonyClock, contextOver, deviceSection, rootOver, until } from "./sdk-sync-dod.test-support"
+import { contextOver, deviceSection, rootOver, until } from "./sdk-sync-dod.test-support"
 import { ENROLLED, recoverWorld, typing } from "./sync-cli-recover.test-support"
 
 // The memory-sync definition of done (#10178), SDK half: a device is turned on, off and recovered only through the omo
@@ -48,22 +47,23 @@ describe("memory sync through the omo SDK root", () => {
     expect(await deviceSection(root)).toEqual({ ok: true, joined: false, switch: "on" })
 
     const approverContext = contextOver(server, world, world.owner, await pinnedDir(world))
+    const approver = rootOver(async () => approverContext)
     const shown: string[] = []
-    const approval = until(() => server.pending()[0], "the joining device's pending pairing").then((pending) =>
-      approveDevice({
-        ...approverContext,
-        clock: ceremonyClock,
-        pendingId: pending.id,
-        confirmCode: async (code) => shown.includes(code),
-      }),
-    )
+    // The approving member's two SDK calls: approve answers the code, and only accept appends to the chain.
+    const approval = until(() => server.pending()[0], "the joining device's pending pairing").then(async () => {
+      const ready = await approver.sync.approve({})
+      if (ready.kind !== "ok") throw new Error(`sync.approve answered ${JSON.stringify(ready)}`)
+      await until(() => shown[0], "the joining device's code")
+      expect(ready.value.code).toBe(shown[0] ?? "")
+      return approver.sync.confirmApproval({ token: ready.value.token, accept: true })
+    })
     const enabled = await root.sync.enable({
       confirm: async () => true,
       onCode: async (code) => {
         shown.push(code)
       },
     })
-    expect(await approval).toMatchObject({ kind: "approved" })
+    expect(await approval).toMatchObject({ kind: "ok" })
     expect(enabled).toMatchObject({ kind: "ok", value: { enabled: true } })
     expect(shown).toHaveLength(1)
     expect(await deviceSection(root)).toEqual({ ok: true, joined: true, switch: "on" })
@@ -74,6 +74,7 @@ describe("memory sync through the omo SDK root", () => {
       baseUrl: server.url,
       token: () => server.tokenFor({ ...joiner.principal }),
       account: world.account,
+      serviceDeviceId: joiner.principal.id,
       keyring: joiner.keyring,
       pinDir: joinerPins,
       spaceId: new Uint8Array(16),
@@ -127,6 +128,7 @@ async function memberEngine(server: ChainWireServer, world: World, who: Device, 
     baseUrl: server.url,
     token: () => server.tokenFor({ ...who.principal }),
     account: world.account,
+    serviceDeviceId: who.principal.id,
     keyring: who.keyring,
     pinDir,
     spaceId: space,

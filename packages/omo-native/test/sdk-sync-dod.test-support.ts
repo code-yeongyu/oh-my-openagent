@@ -2,6 +2,7 @@ import { type CeremonyClock, createAccountHttp, createPairingHttp } from "../../
 import type { ChainWireServer } from "../../memory-core/src/sync/account/testing/chain-wire-server.test-support.ts"
 import type { Device, World } from "../../memory-core/src/sync/recovery/testing/world.test-support.ts"
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
+import { deviceApprove } from "../sdk-sync-approve"
 import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
 import { deviceEnable } from "../sdk-sync-enable"
 import type { SyncContext } from "../sync-context"
@@ -49,6 +50,8 @@ export function rootOver(context: () => Promise<SyncContext>, recovery: SyncCore
     terminal: async () => ({ admitted: true }),
     recovery,
     enabling: deviceEnable({ clock: ceremonyClock, open: () => null }),
+    approving: deviceApprove(ceremonyClock),
+    retiring: unused,
   }
   return assembleOmoSdk(
     { env: { OMO_SERVICE_API_URL: "https://accounts.example.test" }, cwd: "/work" },
