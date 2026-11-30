@@ -13,6 +13,7 @@ const THREAD_TOOL_NAMES = [
   "thread_read",
   "thread_send",
   "thread_interrupt",
+  "thread_retract",
   "thread_close",
   "thread_handoff",
   "thread_rename",
@@ -47,7 +48,7 @@ function entryToolInfos(): ToolInfo[] {
 
 describe("thread tools and the real tool-search service", () => {
   test("eval-exposed entries are not in the catalog and a session query finds none of them", () => {
-    // given the eleven tools registered with their shipped metadata
+    // given the twelve tools registered with their shipped metadata
     const active: string[] = []
     const service = new ToolSearchService({
       getAllTools: () => entryToolInfos(),
@@ -68,7 +69,7 @@ describe("thread tools and the real tool-search service", () => {
 })
 
 describe("thread family metadata shape", () => {
-  test("the family carries eleven entries with unique names", () => {
+  test("the family carries twelve entries with unique names", () => {
     expect(THREAD_TOOL_METADATA.map((entry) => entry.name)).toEqual([...THREAD_TOOL_NAMES])
     const names = THREAD_TOOL_METADATA.map((entry) => entry.name)
     expect(new Set(names).size).toBe(names.length)
@@ -81,6 +82,7 @@ describe("thread family metadata shape", () => {
       "Read session",
       "Send message to session",
       "Interrupt session turn",
+      "Withdraw queued follow-up",
       "Close session",
       "Hand off session",
       "Rename session",

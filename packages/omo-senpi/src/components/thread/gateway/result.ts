@@ -28,7 +28,7 @@ export const REFUSAL_CODES: Readonly<Record<string, { readonly code: ThreadError
   },
   retracted: {
     code: "not_resumable",
-    next: "This follow-up was withdrawn with thread_retract before its turn started; send it again if it still matters.",
+    next: "Its sender withdrew it before its turn started; send it again if it still matters.",
   },
   superseded: {
     code: "not_resumable",
@@ -110,7 +110,10 @@ export function resultFromRow(
     }
     const wait = admittedWait(row)
     const waiting: { readonly waiting_on?: DeliveryWait } = wait === undefined ? {} : { waiting_on: wait }
-    return { ...base, delivery: { kind: "queued", queue_position: Math.max(queuePosition, 1), ...waiting, ...promised } }
+    return {
+      ...base,
+      delivery: { kind: "queued", queue_position: Math.max(queuePosition, 1), ...waiting, ...promised },
+    }
   }
   if (row.state === "refused") {
     const mapped = REFUSAL_CODES[row.reason ?? ""] ?? {

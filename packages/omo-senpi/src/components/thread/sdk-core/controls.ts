@@ -8,6 +8,7 @@ import {
   type ThreadCreateInput,
   type ThreadInterruptInput,
   type ThreadRenameInput,
+  type ThreadRetractInput,
   type ThreadSetModelInput,
   type ThreadToolResult,
   unknownKeys,
@@ -17,6 +18,7 @@ import { createThread } from "../control/create"
 import { handOverThreadOp, setThreadMetadataOp } from "../control/ledger-ops"
 import { locateControl } from "../control/locate"
 import { answered, interruptThread, NOT_LIVE, setModelOn } from "../control/operations"
+import { RetractStopped, retractThread } from "../control/retract"
 import { closeLocated, holderPort } from "../remote/lazy-ops"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
 import { createReceipts, type Retrying } from "../control/receipts"
@@ -33,8 +35,8 @@ import { type Failure, fail, guarded } from "./failures"
 type Scoped = { readonly all_scope?: boolean }
 
 /** A resume its caller stopped before resume_session was written; only the omo SDK root passes a stop. */
-type ResumeStoppedAnswer = { readonly kind: "stopped" }
-const RESUME_STOPPED: ResumeStoppedAnswer = { kind: "stopped" }
+type StoppedAnswer = { readonly kind: "stopped" }
+const STOPPED: StoppedAnswer = { kind: "stopped" }
 
 const MINE_WITHOUT_SESSION: ThreadToolResult = {
   kind: "error",
@@ -56,7 +58,8 @@ function missingText(request: Readonly<Record<string, unknown>>, fields: readonl
     : fail("invalid_arguments", `${missing} must be a non-empty string.`, `Pass ${missing}.`, { field: missing })
 }
 
-type ControlName = "thread_create" | "thread_interrupt" | "thread_close" | "thread_rename" | "thread_set_model"
+type ControlName =
+  "thread_create" | "thread_interrupt" | "thread_retract" | "thread_close" | "thread_rename" | "thread_set_model"
 
 /**
  * The session controls of the agent tools (thread_create, thread_interrupt, thread_close, thread_rename,
@@ -90,7 +93,9 @@ export function createControls(context: ThreadCoreContext) {
       try {
         result = await answered(() => body(value, scope.idempotency_key, admission.retrying))
       } catch (error) {
-        await receipts.fail(scope, error instanceof Error ? error.message : String(error))
+        // A retract stopped before its refusal was written changed nothing: the key is free to run again.
+        if (error instanceof RetractStopped) await receipts.abandon(scope, admission.retrying)
+        else await receipts.fail(scope, error instanceof Error ? error.message : String(error))
         throw error
       }
       await receipts.settle(scope, result, admission.retrying)
@@ -129,14 +134,14 @@ export function createControls(context: ThreadCoreContext) {
     resume: (
       request: Scoped & { readonly thread: string; readonly resume?: true },
       stop?: AbortSignal,
-    ): Promise<ThreadToolResult | ResumeStoppedAnswer> =>
+    ): Promise<ThreadToolResult | StoppedAnswer> =>
       guarded(async () => {
         const parsed = parseThreadParams(threadToolParamSchemas.thread_create, { ...request, resume: true as const })
         if (parsed.kind === "error") return parsed as ThreadToolResult
         try {
           return await answered(() => resume(parsed.value as ThreadCreateInput, stop))
         } catch (error) {
-          if (error instanceof ResumeStopped) return RESUME_STOPPED
+          if (error instanceof ResumeStopped) return STOPPED
           throw error
         }
       }),
@@ -190,6 +195,18 @@ export function createControls(context: ThreadCoreContext) {
         if (found.kind === "not_live") return NOT_LIVE
         return await interruptThread(found.control, value.turn_id)
       }),
+    // FAP thread_retract (#15871): the tool's body, so the SDK and the tool withdraw the same queued follow-up the same way.
+    // `stop` is the omo SDK root's signal and deadline: one that fires before the refusal is written answers `stopped`.
+    retract: async (request: ThreadRetractInput, stop?: AbortSignal): Promise<ThreadToolResult | StoppedAnswer> => {
+      try {
+        return await control("thread_retract", request, async (value) =>
+          retractThread(controls, await view(), value, UNKNOWN_CALLER, stop),
+        )
+      } catch (error) {
+        if (error instanceof RetractStopped) return STOPPED
+        throw error
+      }
+    },
     close: (request: ThreadCloseInput) =>
       control("thread_close", request, async (value) => {
         // mine limits a close to the caller's own threads; a script acts as itself, opened none, and has no such set.

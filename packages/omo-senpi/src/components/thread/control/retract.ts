@@ -9,6 +9,9 @@ import { unacted } from "./unacted"
 
 export type RetractStatus = "queued" | "running" | "completed" | "canceled"
 
+/** The caller's signal or deadline fired before the refusal was written: nothing was withdrawn. */
+export class RetractStopped extends Error {}
+
 function statusOf(row: DeliveryRow): RetractStatus {
   switch (row.state) {
     case "queued":
@@ -33,10 +36,20 @@ export async function retractQueuedTurn(
   store: Pick<GatewayStore, "list" | "refuseQueued" | "deliveryView" | "now">,
   thread: string,
   turnId: string,
+  stop?: AbortSignal,
 ): Promise<ThreadToolResult> {
-  const row = (await store.list({ target_durable_id: thread })).find(
+  const rows = await store.list({ target_durable_id: thread })
+  const row = rows.find(
     (candidate) => candidate.reserved_turn_epoch != null && String(candidate.reserved_turn_epoch) === turnId,
   )
+  // FAP: a steer joined the running turn, so there is no queued turn to withdraw; interrupting that turn is the remedy.
+  if (row === undefined && rows.some((c) => c.admission_kind === "steered" && String(c.turn_epoch) === turnId))
+    return failure(
+      "invalid_arguments",
+      `Turn ${turnId} of thread ${thread} is a steer, not a queued turn.`,
+      "A steer goes into the running turn: interrupt that turn instead (tool.thread_interrupt({ thread, turn_id }) in an eval cell).",
+      { thread, turn_id: turnId, reason: "steer_not_retractable" },
+    )
   if (row === undefined)
     return failure(
       "not_found",
@@ -53,6 +66,7 @@ export async function retractQueuedTurn(
       reason: retracted ? "retracted" : "too_late",
       status: statusOf(latest),
     }) as ThreadToolResult
+  if (stop?.aborted === true) throw new RetractStopped()
   if (await store.refuseQueued({ now: store.now(), delivery_id: row.delivery_id, reason: "retracted" }))
     return answer(true, { ...row, state: "refused" })
   const latest = (await store.deliveryView(row.delivery_id))?.row ?? row
@@ -65,6 +79,7 @@ export async function retractThread(
   current: ThreadHostView,
   value: ThreadRetractInput,
   callerId: string,
+  stop?: AbortSignal,
 ): Promise<ThreadToolResult> {
   const resolved = await resolve(
     { remote: options.remote, workspace: options.callerWorkspaceRoot(), book: sendBookFor(options, current) },
@@ -81,5 +96,5 @@ export async function retractThread(
         { reason: "retract_remote_unsupported", thread: value.thread },
       ),
     )
-  return await retractQueuedTurn(options.store, resolved.id, value.turn_id)
+  return await retractQueuedTurn(options.store, resolved.id, value.turn_id, stop)
 }

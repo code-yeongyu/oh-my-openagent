@@ -134,7 +134,7 @@ describe("thread tool registration", () => {
     expect(f.setModel.mock.calls[0]).toEqual(["route-peer", "openai", "gpt-x", "dur-peer"])
   })
 
-  test("registers exactly the eleven contract tools with eval exposure", () => {
+  test("registers exactly the twelve contract tools with eval exposure", () => {
     const tools: Record<string, unknown>[] = []
     const f = fixture()
     registerThreadTools(
@@ -147,6 +147,7 @@ describe("thread tool registration", () => {
       "thread_read",
       "thread_send",
       "thread_interrupt",
+      "thread_retract",
       "thread_close",
       "thread_handoff",
       "thread_rename",
