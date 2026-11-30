@@ -95,68 +95,27 @@ export function createRelaySessionHost(
     details?: Readonly<Record<string, unknown>>,
   ): SessionOpenOutcome => ({ kind: "error", error: threadToolFailure(code, message, next, details) })
   /**
-   * A create whose new session b's route does not reach (#14394): end it on b through the endpoint that opened it, so
-   * nothing is left behind, and refuse typed. `created` says whether a thread still exists there (the end failed).
+   * A create whose new session b's route does not reach (#14394): refused typed, naming what is left on b. Nothing on
+   * this device can end that session (#15393): a record naming a session travels only on that session's route, which
+   * does not list it, and the relay refuses one on the endpoint route (decision H1). The worktree a create made for it
+   * stays too (#14397 review M1, #14623 review M5): the session may run in it.
    */
-  const unreachable = async (
-    reason: string,
-    routingId: string | undefined,
-    thread: string,
-    worktree: ThreadWorktree | undefined,
-  ): Promise<SessionOpenOutcome> => {
-    const ended =
-      routingId === undefined
-        ? undefined
-        : await remote.sessions.endpointCommand(device, {
-            type: "unload_session",
-            sessionId: routingId,
-            force: true,
-            children: "detach",
-          })
-    const created = !(ended?.kind === "ok" && replyData(ended.response)["outcome"] === "unloaded")
-    // #14397 review M1: a worktree this call made on b for the session is removed with it; one b does not remove is
-    // named in the answer, never covered by "nothing was left behind". #14623 review M5: only once b's engine confirms
-    // the session is unloaded. The removal checks git state, not whether an engine still holds the folder, so after a
-    // refused, timed-out or unknown unload the folder stays (the session may still run in it) and is named.
-    const left = worktree === undefined || created ? undefined : await removeRemoteWorktree(remote, device, worktree)
+  const unreachable = (reason: string, thread: string, worktree: ThreadWorktree | undefined): SessionOpenOutcome => {
     const shown = escapeForDisplay(reason)
-    const session = created
-      ? routingId === undefined
-        ? `Device ${device} made thread ${thread}, but its route does not reach it (${shown}), and its open named no routing id to end it by: it is left with no live owner.`
-        : `Device ${device} made thread ${thread}, but its route does not reach it (${shown}), and ending it there failed: it is left with no live owner.`
-      : `Device ${device} took the open, but its route does not reach the session it made (${shown}): no thread host there that this account reaches takes new threads.`
-    const kept = worktree !== undefined && (created || left !== undefined)
-    const remains =
-      kept && worktree !== undefined
-        ? ` The worktree ${worktree.path} made for it is still on that device.`
-        : created
-          ? ""
-          : " Nothing was left behind."
+    const kept = worktree === undefined ? "" : ` The worktree ${worktree.path} made for it is still on that device.`
     return fail(
       "host_unavailable",
-      `${session}${remains}`,
-      "Start omo on that device (an omo session, or omo daemon run), or create the thread on another device.",
+      `Device ${device} made thread ${thread}, but its route does not reach it (${shown}), and no command from this device can reach it to end it: it is left there with no live owner.${kept}`,
+      `Close thread ${thread} on that device itself, then start omo there (an omo session, or omo daemon run), or create the thread on another device.`,
       {
         device,
         reason: shown,
-        created,
-        ...(created ? { thread } : {}),
-        ...(created && routingId === undefined ? { unload: "no_routing_id" } : {}),
-        ...(kept ? { worktree, ...(left === undefined ? {} : { cleanup: left.error }) } : {}),
+        created: true,
+        thread,
+        unload: "no_route",
+        ...(worktree === undefined ? {} : { worktree }),
       },
     )
-  }
-  /**
-   * The routing id b's engine holds a session under, from its own session list: an open whose reply named none, or a
-   * create adopted after its reply was lost (#14569), is still ended by it. Undefined when b's engine lists no such session.
-   */
-  const heldUnder = async (durable: string | undefined): Promise<string | undefined> => {
-    if (durable === undefined) return undefined
-    const listedHere = await remote.sessions.endpointCommand(device, { type: "list_sessions" })
-    if (listedHere.kind !== "ok") return undefined
-    const rows = replyData(listedHere.response)["sessions"]
-    const row = (Array.isArray(rows) ? rows : []).map(recordOf).find((entry) => entry["durableSessionId"] === durable)
-    return nonEmpty(row?.["sessionId"])
   }
   type Finish = {
     readonly name?: string
@@ -251,12 +210,7 @@ export function createRelaySessionHost(
         reached = await firstStep(threadId)
       }
       if (reached?.kind === "refused" && reached.reason === ROUTE_UNLISTED)
-        return await unreachable(
-          reached.reason,
-          nonEmpty(data["sessionId"]) ?? (await heldUnder(nonEmpty(state["durableSessionId"]))),
-          nonEmpty(state["durableSessionId"]) ?? threadId,
-          step.worktree,
-        )
+        return unreachable(reached.reason, nonEmpty(state["durableSessionId"]) ?? threadId, step.worktree)
     }
     const named = step.name === undefined ? undefined : reached
     if (named !== undefined) {
@@ -307,8 +261,8 @@ export function createRelaySessionHost(
    *
    * Only fresh evidence adopts it (#14623 review M4): a `cache` row is b's last snapshot, served because b did not
    * answer this round, so it proves nothing now; and the live row must answer one observing read through b's route.
-   * A read that does not reach b leaves the create uncertain; `route_unlisted` goes on to `finish`, which ends the
-   * orphan where b's engine holds it once a second route_unlisted confirms it. Only a successful observation through
+   * A read that does not reach b leaves the create uncertain; `route_unlisted` goes on to `finish`, which refuses it
+   * naming the orphan left on b once a second route_unlisted confirms it. Only a successful observation through
    * b's route makes the adoption a success (#14623 review round 2 M4): after a first route_unlisted, `finish` answering
    * ok means its later steps never reached b (a timeout, a lost route), so the create stays uncertain.
    */
