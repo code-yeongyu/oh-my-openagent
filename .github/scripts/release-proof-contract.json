@@ -615,6 +615,10 @@
       "steps": [
         "Run root test shard 2a with Windows telemetry"
       ]
+    },
+    {
+      "job": "lazycodex-published-smoke",
+      "reason": "Smokes the already-published lazycodex-ai on dev pushes only; a dispatched release-ci run has nothing published to smoke."
     }
   ]
 }

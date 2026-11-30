@@ -1,4 +1,4 @@
-import { LocalApiError, readDeviceServiceStatus } from "@oh-my-opencode/device-service-core"
+import { LocalApiError, readBackgroundSetup, readDeviceServiceStatus } from "@oh-my-opencode/device-service-core"
 import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import { ok, type OmoResult, refused } from "../result"
 import type { DeviceServiceApi, DeviceServiceStatus, DeviceServiceStatusPort } from "./types"
@@ -38,6 +38,10 @@ export function createDeviceServiceApi(options: {
           stateDir,
           ...(callOptions.signal === undefined ? {} : { signal: callOptions.signal }),
         })
+        if (answer === "not_running") {
+          const setup = readBackgroundSetup(stateDir)
+          if (setup?.state === "setup_failed") return ok({ state: setup.state, connected: false, device: null, setup })
+        }
         if (answer === "not_running" || answer === "no_answer")
           return ok({ state: answer, connected: false, device: null })
         return ok({

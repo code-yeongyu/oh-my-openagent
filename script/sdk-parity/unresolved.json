@@ -44,12 +44,6 @@
       "issue": "#14364"
     },
     {
-      "id": "account.signInCheck",
-      "gap": "no SDK call",
-      "slice": "A1b",
-      "issue": "#14364"
-    },
-    {
       "id": "account.signOut",
       "gap": "no SDK call",
       "slice": "A1b",
@@ -172,12 +166,6 @@
     {
       "id": "devices.rename",
       "gap": "no conformance scenario of its inputs yet",
-      "slice": "A1c",
-      "issue": "#14523"
-    },
-    {
-      "id": "devices.revoke",
-      "gap": "no SDK call",
       "slice": "A1c",
       "issue": "#14523"
     },

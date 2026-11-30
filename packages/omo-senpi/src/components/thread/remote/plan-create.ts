@@ -42,7 +42,14 @@ export type LocalExisting =
    * `name`: the name the thread had, so a reopen keeps it (#14274). `cwd`: the folder its session records, which the
    * reopen names so the engine does not probe the file's path on its loop (#14296).
    */
-  | { readonly kind: "file"; readonly sessionPath: string; readonly name?: string; readonly cwd?: string }
+  | {
+      readonly kind: "file"
+      readonly sessionPath: string
+      readonly name?: string
+      readonly cwd?: string
+      /** The thread the file holds, as the address resolved it. */
+      readonly thread?: string
+    }
   | { readonly kind: "error"; readonly result: ThreadToolResult }
 
 /** This device's side of placement: its name ladder, what it knows of an existing thread, and its SessionHost. */
@@ -64,7 +71,7 @@ export type LocalPlacement = {
  * for an existing thread's file); `done` is a refusal, or an existing thread that is live already and needs no open
  * (`deduplicated`), with the device that holds it.
  */
-type OpenFields = Pick<SessionOpenRequest, "cwd" | "sessionPath" | "forkFrom">
+type OpenFields = Pick<SessionOpenRequest, "cwd" | "sessionPath" | "forkFrom" | "worktree">
 
 /**
  * Why an alias stays the thread's name on its own device (#13104): no account holds it - the registry asks for a sign-in
@@ -140,6 +147,7 @@ export async function planCreate(
       request: { sessionPath: existing.sessionPath, ...(existing.cwd === undefined ? {} : { cwd: existing.cwd }) },
       creates: false,
       ...(existing.name === undefined ? {} : { previousName: existing.name }),
+      ...(existing.thread === undefined ? {} : { reopenedId: existing.thread }),
     }
   }
   if (value.thread !== undefined && value.device !== undefined)
@@ -159,15 +167,17 @@ export async function planCreate(
       ),
     }
   if (remote === undefined) {
+    // No remote surface is no device service to reach the account through: never a sign-in, which nothing here read.
     if (value.device !== undefined || (value.alias !== undefined && value.thread !== undefined))
       return {
         kind: "done",
         result: {
           kind: "error",
           error: threadToolFailure(
-            "host_unavailable",
-            "Aliases and other devices need this device signed in to the account's device service.",
-            "Sign in, or create the thread on this device without an alias.",
+            "device_service_unavailable",
+            "Other devices and account aliases are reached through a device service, and this caller has none.",
+            "Create the thread on this device without an alias, or call from where this device's device service runs.",
+            { reason: "no_device_service" },
           ),
         },
       }

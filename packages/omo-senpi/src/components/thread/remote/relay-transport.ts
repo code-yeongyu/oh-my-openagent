@@ -29,7 +29,7 @@ import { holderView } from "./find-session"
 import { promptDeliveryId } from "./prompt-delivery-id"
 import { reopenParkedRow } from "./reopen-parked"
 import { retiredFailure, type Retirement } from "../retired-failure"
-import { outsideCallDeadline } from "../../call-budget/call-deadline"
+import { callMutation, observeCallDispatch, outsideCallDeadline } from "../../call-budget/call-deadline"
 import { reconcileRemoteReceipt } from "./receipt"
 
 export type RelayTransportOptions = {
@@ -80,6 +80,22 @@ const ADMIT_UNSUPPORTED: ReadonlySet<string> = new Set([
   "unsupported_command",
   "method_unknown",
 ])
+
+const ROUTE_UNLISTED = "route_unlisted"
+
+// #15004: the device service's own refusals of a send before any engine there took it: its host routed no key to the
+// session, or did not answer within its bound (local-api.md: `host_not_answering` may be sent again). Neither changed
+// anything on that device.
+const UNDISPATCHED: ReadonlySet<string> = new Set([ROUTE_UNLISTED, "host_not_answering"])
+
+const undispatched = (result: SendOutcome): boolean =>
+  result.kind === "error" &&
+  (result.error.code === "host_unavailable" || result.error.code === "not_resumable") &&
+  UNDISPATCHED.has(String(result.error.details?.["reason"]))
+
+/** #15004: a thread b's engine may still run, which b's host did not route just now (a host too busy to route it). */
+const busyHost = (device: string, thread: string): Failure =>
+  fail("relay.busy_host", { device, thread }, { device, thread, reason: ROUTE_UNLISTED })
 
 // About half an hour of background re-sends while the receiver's user keeps a draft open (the engine admits nothing then);
 // the same delivery id each time, so the engine answers already_admitted once it took one.
@@ -274,10 +290,12 @@ export function createRelayTransport(
       )
       await retryDelay(wait, disposed.signal)
       if (disposed.signal.aborted) return
-      const sent = await remote.sessions.sessionCommand(row.device, row.session_id, record).catch((error: unknown) => ({
-        kind: "uncertain" as const,
-        reason: error instanceof Error ? error.message : String(error),
-      }))
+      const sent = await callMutation(remote.sessions.sessionCommand, row.device, row.session_id, record).catch(
+        (error: unknown) => ({
+          kind: "uncertain" as const,
+          reason: error instanceof Error ? error.message : String(error),
+        }),
+      )
       const conflict = steerConflict(sent)
       if (conflict !== undefined) {
         // An explicit steer the draft held until its turn ended, answered as reply data or as a refused command (#14320).
@@ -325,7 +343,7 @@ export function createRelayTransport(
     callerId: string,
     idempotencyKey: string,
     args: unknown,
-    run: (later: Later, sending: () => void) => Promise<SendOutcome>,
+    run: (later: Later) => Promise<SendOutcome>,
   ): Promise<SendOutcome> {
     const scope = { principal: `session:${callerId}`, operation: "thread_send:remote", idempotency_key: idempotencyKey }
     const admission = await store.toolReceiptBegin({ ...scope, now: now(), args_hash: hashArgs(args) })
@@ -353,13 +371,14 @@ export function createRelayTransport(
       if (!(await store.toolReceiptRelease(scope).catch(() => false))) await settle()
     }
     try {
-      result = await run(
-        (task) => {
-          tasks.push(task)
-        },
+      result = await observeCallDispatch(
         () => {
           sent = true
         },
+        () =>
+          run((task) => {
+            tasks.push(task)
+          }),
       )
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -370,7 +389,9 @@ export function createRelayTransport(
       await (sent ? settle() : release(settle))
       throw error
     }
-    if (!sent) {
+    // #15004: a send b refused before any engine there took it holds no key, so the retry its answer advises is a fresh
+    // send under the same key (its optional fields may differ), never a replay of the refusal or an idempotency_conflict.
+    if (!sent || undispatched(result)) {
       await release(() => store.toolReceiptSettle({ ...scope, now: now(), result }).catch(unrecorded("the send ran")))
       return result
     }
@@ -426,8 +447,9 @@ export function createRelayTransport(
    * holding it on disk: an ended row takes the wake path when there is one, anything else is `not_resumable`.
    * `parked` (#14240): the row reads live but its host refused a command to it `route_unlisted` (it parked the session),
    * so the listing is stale: `parked` is the answer that refusal maps to. The holder is asked as for a not-live row, and a
-   * session it holds on disk takes the wake path whatever the row's state. A holder that cannot say (find_session refused,
-   * unsupported or unanswered) taught nothing new, so the answer stays `parked`.
+   * session it holds on disk takes the wake path whatever the row's state. A holder that did not answer find_session
+   * (refused `route_unlisted` or timed out: `silent`, #15004) is a busy host, answered `host_unavailable` with a retry; a
+   * device whose engine predates find_session (unsupported) taught nothing new, so the answer stays `parked`.
    */
   async function addressOf(
     listed: RemoteSessionRow,
@@ -442,6 +464,9 @@ export function createRelayTransport(
     if (typeof view !== "string") return view
     if (view === "absent") return fail("relay.no_session_file", { device: listed.device, thread }, details)
     if (parked !== undefined && view === "unknown") return parked
+    // #15004: b's host did not route the live-listed thread, and b did not answer whether it runs it: nothing proves it
+    // stopped (a host starved past its routing deadline answers neither), and nothing was dispatched.
+    if (parked !== undefined && view === "silent") return busyHost(listed.device, thread)
     if (view !== "running") {
       const retired = listed.durable_id === undefined ? undefined : options.retired?.(listed.durable_id)
       if (retired !== undefined) return retiredFailure(thread, retired, listed.device)
@@ -457,6 +482,9 @@ export function createRelayTransport(
       return fail("relay.reopen_no_row", { device: listed.device, thread }, details)
     }
     const located = await remote.sessions.locate(listed.device, listed.durable_id ?? "")
+    // #15004: b says an engine runs it, yet its host routes no key to it now (an engine that missed its routing deadline
+    // on a starved host): a busy host to retry, never "not running".
+    if (located.kind !== "ok" && located.reason === ROUTE_UNLISTED) return busyHost(listed.device, thread)
     if (located.kind !== "ok")
       return fail(
         "relay.running_key_unlocated",
@@ -476,7 +504,6 @@ export function createRelayTransport(
     delivery: OutboundDelivery,
     listed: RemoteSessionRow,
     later: Later,
-    sending: () => void,
     retry?: {
       readonly ids: Awaited<ReturnType<typeof chain>> | undefined
       readonly refusal: SendOutcome
@@ -492,13 +519,13 @@ export function createRelayTransport(
       rowStatus(listed) === "live" &&
       outcome.kind === "refused" &&
       outcome.reason === "route_unlisted"
-        ? send(delivery, listed, later, sending, { ids, refusal: outcomeFailure(outcome, listed.device) })
+        ? send(delivery, listed, later, { ids, refusal: outcomeFailure(outcome, listed.device) })
         : undefined
     const addressed = await addressOf(listed, delivery.sender.kind === "person", retry?.refusal)
     if (!("row" in addressed)) return addressed
     // `ended`: the wake path (no lane probe; its state is offline in the decision table, so a steer is turn_conflict).
     const { row, ended } = addressed
-    if (delivery.sender.kind === "person") return prompt(delivery, row, sending, retryUnlisted)
+    if (delivery.sender.kind === "person") return prompt(delivery, row, retryUnlisted)
     if (ended && delivery.mode === "steer")
       return fail(
         "relay.steer_not_running",
@@ -603,16 +630,15 @@ export function createRelayTransport(
       delivery_id,
       effective_mode: resentLane ?? effectiveLaneOfAnswer(kind),
     })
-    sending()
     if (ended) return wakeAnswer(await woken(row, record), row, delivery_id, ok)
-    let sent = await remote.sessions.sessionCommand(row.device, row.session_id, record)
+    let sent = await callMutation(remote.sessions.sessionCommand, row.device, row.session_id, record)
     if (delivery.mode === "auto" && lane === "steer" && steerConflict(sent) !== undefined) {
       // The turn the probe saw ended before the record arrived. The default never fails on that race: it takes the lane the
       // target has now (started when idle, queued behind a turn that began since), as a local drain re-decides at admission.
       // The receiver may answer it as reply data or as a refused command (#14320); both take this one re-send.
       lane = "follow_up"
       record = recordFor(lane)
-      sent = await remote.sessions.sessionCommand(row.device, row.session_id, record)
+      sent = await callMutation(remote.sessions.sessionCommand, row.device, row.session_id, record)
     }
     // The retry re-stamps its own record (a wake addresses the durable id on the follow-up lane); `stamp` is a pure
     // function of (record, hop) and the ids are the first attempt's, so the receiver sees one delivery.
@@ -711,8 +737,9 @@ export function createRelayTransport(
   }
 
   const woken = (row: RemoteSessionRow, record: JsonObject) =>
-    remote.sessions.wake?.(row.device, row.durable_id ?? row.session_id, record) ??
-    Promise.resolve({ kind: "unavailable" as const })
+    remote.sessions.wake === undefined
+      ? Promise.resolve({ kind: "unavailable" as const })
+      : callMutation(remote.sessions.wake, row.device, row.durable_id ?? row.session_id, record)
 
   /** The wake path's answers (5.1), mapped once: the consumer's envelope, the service's own refusals, a lost reply. */
   function wakeAnswer(
@@ -778,7 +805,6 @@ export function createRelayTransport(
   const prompt = async (
     delivery: OutboundDelivery,
     row: RemoteSessionRow,
-    sending: () => void,
     retryUnlisted: (outcome: Exclude<RemoteCommandOutcome, { kind: "ok" }>) => Promise<SendOutcome> | undefined,
   ): Promise<SendOutcome> => {
     // #15093, #15374: the id the prompt answers by (the one sent, else a bounded one the engine minted), once replied.
@@ -825,8 +851,7 @@ export function createRelayTransport(
         },
         1,
       )
-      sending()
-      const steered = await remote.sessions.sessionCommand(row.device, row.session_id, steer)
+      const steered = await callMutation(remote.sessions.sessionCommand, row.device, row.session_id, steer)
       const refusal = refusedSteer(steered)
       if (refusal !== undefined)
         return fail(
@@ -840,8 +865,8 @@ export function createRelayTransport(
       return ok({ kind: "steered", turn_id: String(engine.turnEpoch) })
     }
     // One round trip: the engine starts a followUp prompt on an idle session and queues it behind a running turn.
-    sending()
-    const sent = await remote.sessions.sessionCommand(
+    const sent = await callMutation(
+      remote.sessions.sessionCommand,
       row.device,
       row.session_id,
       remote.chain.stamp(
@@ -914,8 +939,8 @@ export function createRelayTransport(
       if (delivery.sender.kind !== "person" && delivery.mode === "steer" && delivery.expected_turn_id === undefined)
         return fail("relay.steer_needs_turn")
       if (delivery.caller_id === UNKNOWN_CALLER) return fail("relay.caller_context_missing")
-      return await once(delivery.caller_id, delivery.idempotency_key, delivery.args, (later, sending) =>
-        send(delivery, row, later, sending),
+      return await once(delivery.caller_id, delivery.idempotency_key, delivery.args, (later) =>
+        send(delivery, row, later),
       )
     },
     dispose: () => disposed.abort(),

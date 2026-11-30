@@ -1,3 +1,4 @@
+import { callMutation } from "../../call-budget/call-deadline"
 import { mergeRows, rowKey, type DeviceListing } from "@oh-my-opencode/thread-address-core"
 import type { ThreadDevice, ThreadState, ThreadToolResult } from "../contracts"
 import { threadToolFailure } from "../errors"
@@ -6,7 +7,7 @@ import { threadRow } from "../tools/thread-row"
 import { listedStates } from "../tools/thread-state"
 import { hostCountsFor } from "./listing-liveness"
 import { type AliasRegistry, type RemoteDevice, type RemoteSessionRow, type RemoteThreadSurface } from "./ports"
-import { remoteNotSetUp } from "./address-book"
+import { relayNotSetUp } from "./address-book"
 import { readAccount } from "../address/account"
 import type { WorktreeRequest } from "../worktree/thread-worktree"
 import { placeFolder } from "./create-folder"
@@ -103,7 +104,7 @@ export async function claimCreatedAlias(
   let claimed: Awaited<ReturnType<AliasRegistry["claim"]>>
   try {
     const holderDevice = device ?? (await accountDevices(remote.client)).here ?? ""
-    claimed = await remote.aliases.claim({
+    claimed = await callMutation(remote.aliases.claim, {
       alias,
       holder: { session_id: result.thread, device: holderDevice },
       idempotency_key: `create:${result.thread}`,
@@ -148,12 +149,12 @@ export async function renameAlias(
   const holderDevice = device ?? (await accountDevices(remote.client)).here ?? ""
   const changed =
     from === undefined
-      ? await remote.aliases.claim({
+      ? await callMutation(remote.aliases.claim, {
           alias,
           holder: { session_id: threadId, device: holderDevice },
           idempotency_key: key,
         })
-      : await remote.aliases.rename({ session_id: threadId, from, to: alias, idempotency_key: key })
+      : await callMutation(remote.aliases.rename, { session_id: threadId, from, to: alias, idempotency_key: key })
   if (changed.kind !== "error") return undefined
   // The account can be gone by the claim or rename even when aliasesOf answered (a token that expired in between).
   return signedOut(changed.error) ? { local: "sign_in" } : aliasFailure(changed.error)
@@ -227,7 +228,7 @@ export async function listAcross(
   const status = remoteReady(remote)
   const ready = await status
   if ("kind" in ready) {
-    const notSetUp = ready.error.code === "host_unavailable" && remoteNotSetUp(ready.error.details?.["state"])
+    const notSetUp = relayNotSetUp(ready.error)
     const listed = !allScope && notSetUp ? local : { ...local, remote_unavailable: ready.error.code }
     // The registry is asked only while the account's other devices can be reached (#12833): not while the device service is
     // not connected, nor on a plan without a relay (plan_required). A row's missing alias is then unknown, never "holds none" (#13923).

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { createSession } from "../../omo-opencode/src/cli/service-auth/session"
+import { createSession } from "../../account-core/src/session"
 import {
   clock,
   fakeApi,
@@ -9,7 +9,7 @@ import {
   minted,
   refusal,
   temporaryHome,
-} from "../../omo-opencode/src/cli/service-auth/test-support"
+} from "../../account-core/src/test-support"
 import { ACCOUNT_EXIT, runAccountVerb } from "../account-cli"
 import { runSignInVerb, type SignInEvent } from "../account-sign-in"
 
@@ -203,10 +203,10 @@ describe("omo account sign-in", () => {
     expect(names).toEqual(["device-b"])
   })
 
-  test("#given --check #when it runs #then it answers ready and contacts nobody", async () => {
+  test("#given --check #when it runs #then it answers ready with both routes and contacts nobody", async () => {
     const run = await signIn(() => undefined, ["--check"])
     expect(run.code).toBe(ACCOUNT_EXIT.ok)
-    expect(run.events).toEqual([{ event: "ready" }])
+    expect(run.events).toEqual([{ event: "ready", via: ["code", "invite"] }])
     expect(run.requests).toEqual([])
     expect(run.setups).toEqual([])
   })

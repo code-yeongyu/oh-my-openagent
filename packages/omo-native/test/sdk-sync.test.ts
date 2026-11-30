@@ -11,9 +11,9 @@ import {
 import { createInMemoryDeviceKeyring } from "../../memory-core/src/sync/keyring-port"
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
-import type { LiveDevice } from "../../omo-opencode/src/cli/service-auth/devices"
-import { ApiRefusal, RequestFailure, SignInError } from "../../omo-opencode/src/cli/service-auth/protocol"
-import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
+import type { LiveDevice } from "../../account-core/src/devices"
+import { ApiRefusal, RequestFailure, SignInError } from "../../account-core/src/protocol"
+import { temporaryHome } from "../../account-core/src/test-support"
 import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
 import type { SyncContext } from "../sync-context"
 
