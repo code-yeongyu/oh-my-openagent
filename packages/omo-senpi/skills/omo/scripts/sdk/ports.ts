@@ -40,7 +40,10 @@ export type PolicyCheck = { readonly findings: readonly PolicyFinding[] }
 /** The four files an edit can target, by name; the SDK resolves the file, a caller never names a path. */
 export type EditFile = "omo_user" | "omo_project" | "engine_global" | "engine_project"
 
-/** An allowlisted path (`categories.<name>.<key>`, `agents.<name>.<key>`, `engine:<key>`); `value: undefined` removes it. */
+/**
+ * An allowlisted path (`categories.<name>.<key>`, `agents.<name>.<key>`, `engine:<key>`) and its value. `check` reads
+ * `value: undefined` as removing the key; `edit` refuses it with `invalid_value`.
+ */
 export type ConfigEdit = { readonly path: string; readonly value: unknown }
 
 export type CheckEdit = ConfigEdit & { readonly scope: "user" | "project" }

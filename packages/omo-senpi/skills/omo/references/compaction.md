@@ -4,7 +4,7 @@ Compaction is the engine's work, so its keys live in the engine's settings files
 
 ## Which engine these facts were read at
 
-The SDK states its defaults and the two behaviours below as read at engine **2026.11.19-5** (`status().value.engine.readAtEngineVersion`). This page re-read them in the installed engine **2026.11.28-1** (the version omo pins), and every default and both behaviours are the same there. A newer engine may differ: when a finding's `details.installedEngineDiffers` is `true`, say that the behaviour was read at an older engine before you rely on it.
+The SDK states its defaults and the two behaviours below as read at engine **2026.11.19-5** (`status().value.engine.readAtEngineVersion`). This page re-read them in the installed engine **2026.11.29-4** (the version omo pins), and every default and both behaviours are the same there. A newer engine may differ: when a finding's `details.installedEngineDiffers` is `true`, say that the behaviour was read at an older engine before you rely on it.
 
 ## The keys
 

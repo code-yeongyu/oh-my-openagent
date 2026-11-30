@@ -18,11 +18,11 @@ The value holds `launchModel`, `currentModel`, `turnsPerModel`, `fallbackWindowO
 
 `fallbackWindowOpen: true` means the last change was a fallback that has not been reverted: the session runs on a substitute right now.
 
-A session with no record answers `session_not_found`. Say so; do not guess from the configuration.
+A session with no record answers `session_not_found`, and so does a record path outside the engine's sessions directory. Say so; do not guess from the configuration.
 
 ## The three settings
 
-Engine keys, read with `status` (`engine.retry`) or `explain` on the `engine:` path. Defaults as the SDK states them for engine 2026.11.19-5, and re-read at the installed engine 2026.11.28-1, where they are the same.
+Engine keys, read with `status` (`engine.retry`) or `explain` on the `engine:` path. Defaults as the SDK states them for engine 2026.11.19-5, and re-read at the installed engine 2026.11.29-4, where they are the same.
 
 | Key | Default | What it does |
 |---|---|---|
