@@ -1,5 +1,14 @@
-import { chmodSync, lstatSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
-import { homedir as osHomedir } from "node:os"
+import {
+  chmodSync,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
+import { userHomeDir } from "./agent-dir.js"
 import { dirname, join, relative } from "node:path"
 import { bunRoot, findBunBinary, isUnderBunGlobalTree } from "./bun-runtime.js"
 
@@ -73,7 +82,7 @@ function repairBinEntry(entry, root, io) {
  */
 export function ensureBunBinShim(input) {
   const env = input.env ?? process.env
-  const homedir = input.homedir ?? osHomedir
+  const homedir = input.homedir ?? userHomeDir
   const platform = input.platform ?? process.platform
   const io = {
     env,
@@ -90,7 +99,8 @@ export function ensureBunBinShim(input) {
     warn: input.warn ?? ((message) => console.error(message)),
   }
 
-  if (platform !== "darwin" && platform !== "linux") return { action: "skipped-platform", error: undefined, entries: [] }
+  if (platform !== "darwin" && platform !== "linux")
+    return { action: "skipped-platform", error: undefined, entries: [] }
   if (!isUnderBunGlobalTree(input.scriptPath, { env, homedir, platform, realpath: io.realpath })) {
     return { action: "skipped-install", error: undefined, entries: [] }
   }

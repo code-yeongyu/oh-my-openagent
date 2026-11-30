@@ -1,19 +1,31 @@
 import { accessSync, constants, existsSync } from "node:fs"
 import { createRequire } from "node:module"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { delimiter, isAbsolute, join } from "node:path"
 
-import { commentCheckerBinaryName, commentCheckerCacheDir, isCachedCommentCheckerCurrent } from "@oh-my-opencode/comment-checker-core"
+import { explicitAgentDir, resolveAgentDirOnly } from "@oh-my-opencode/omo-config-core"
+import {
+  commentCheckerBinaryName,
+  commentCheckerCacheDir,
+  isCachedCommentCheckerCurrent,
+} from "@oh-my-opencode/comment-checker-core"
 
 import { COMMENT_CHECKER_CACHE_DIR_NAME, COMMENT_CHECKER_ENV_KEY, COMMENT_CHECKER_PACKAGE_NAME } from "./constants"
 import type { SenpiCommentCheckerBinaryResolverOptions } from "./types"
 import { isCommentCheckerPackage, isMissingModuleValue } from "./utils"
 
-export function resolveSenpiCommentCheckerBinary(options: SenpiCommentCheckerBinaryResolverOptions = {}): string | null {
+export function resolveSenpiCommentCheckerBinary(
+  options: SenpiCommentCheckerBinaryResolverOptions = {},
+): string | null {
   const checkExists = options.existsSync ?? existsSync
   const env = options.env ?? process.env
   const envBinaryPath = env[COMMENT_CHECKER_ENV_KEY]?.trim()
-  if (envBinaryPath !== undefined && envBinaryPath.length > 0 && isAbsolute(envBinaryPath) && checkExists(envBinaryPath)) {
+  if (
+    envBinaryPath !== undefined &&
+    envBinaryPath.length > 0 &&
+    isAbsolute(envBinaryPath) &&
+    checkExists(envBinaryPath)
+  ) {
     return envBinaryPath
   }
 
@@ -43,7 +55,11 @@ export function defaultCommentCheckerCacheDir(
   env: Record<string, string | undefined> = process.env,
   cacheDirName: string = COMMENT_CHECKER_CACHE_DIR_NAME,
 ): string {
-  return commentCheckerCacheDir({ platform, env, homedir: homedir(), cacheDirName })
+  // #15471: an engine run from its own agent directory under agentDirOnly keeps its tool cache there.
+  const agentDir = explicitAgentDir(env)
+  if (agentDir !== undefined && resolveAgentDirOnly({ env, agentDir }))
+    return join(agentDir, "cache", "comment-checker")
+  return commentCheckerCacheDir({ platform, env, homedir: userHomeDir(), cacheDirName })
 }
 
 function findExecutableOnPath(binaryName: string): string | null {

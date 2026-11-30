@@ -37,11 +37,41 @@ function sharedState(): SenpiBarrelSharedState {
 
 export function loadSenpiBarrel(): Promise<SenpiBarrelModule> {
   const state = sharedState()
-  state.promise ??= import("@code-yeongyu/senpi").then((loaded) => {
-    state.module = loaded
-    return loaded
-  })
+  state.promise ??= import("@code-yeongyu/senpi").then(
+    (loaded) => {
+      state.module = loaded
+      return loaded
+    },
+    (error: unknown) => {
+      throw senpiBarrelLoadFailure(error)
+    },
+  )
   return state.promise
+}
+
+/** The engine's own refusal code when its process-wide redaction registry slot is foreign or incompatible (#12965). */
+const REDACTION_SLOT_REFUSAL = "SENPI_REDACTION_SLOT_INCOMPATIBLE"
+
+/**
+ * The engine refuses to load next to a redaction registry it did not pin, and the refusal is permanent for the
+ * process (a failed module evaluation is cached), so the only remedy is a restart. Child starts await this load and
+ * fail with this error, naming that remedy.
+ */
+export class SenpiEngineRestartRequiredError extends Error {
+  override readonly name = "SenpiEngineRestartRequiredError"
+  readonly code = REDACTION_SLOT_REFUSAL
+
+  constructor(cause: unknown) {
+    super(
+      "The @code-yeongyu/senpi engine refused to load because an incompatible engine copy is already loaded in this process. Restart omo to start task children again.",
+      { cause },
+    )
+  }
+}
+
+function senpiBarrelLoadFailure(error: unknown): unknown {
+  const code = typeof error === "object" && error !== null ? Reflect.get(error, "code") : undefined
+  return code === REDACTION_SLOT_REFUSAL ? new SenpiEngineRestartRequiredError(error) : error
 }
 
 /**
@@ -112,6 +142,8 @@ export interface HostDecision {
 export interface EnsureHostInput {
   readonly socket: string
   readonly agentDir?: string
+  // Where the engine's own ensure proves the host it reaches (senpi#7568); omo names the agent dir it launches the host in.
+  readonly keyRoot?: string
   // senpi #3044: the host stops shortly after this caller exits once no peer or turn remains, instead of
   // waiting out the idle window. Engine pins before 2026.10.10-12 ignore it.
   readonly owner?: "caller"
@@ -136,7 +168,10 @@ export interface EnsuredSenpiHost {
   readonly release?: () => void
 }
 
-export type ProbeHostFn = (input: { readonly socket: string }) => Promise<SenpiHostProtocolInfo | undefined>
+export type ProbeHostFn = (input: {
+  readonly socket: string
+  readonly keyRoot?: string
+}) => Promise<SenpiHostProtocolInfo | undefined>
 export type EnsureHostFn = (input: EnsureHostInput) => Promise<EnsuredSenpiHost>
 export type StopHostFn = (input: {
   readonly socket: string
@@ -219,7 +254,9 @@ export function senpiEngineBuildIdentity(): EngineBuildIdentityFn {
   return requireHostSymbol<EngineBuildIdentityFn>("engineBuildIdentity")
 }
 
-export type CreateHostDaemonPathsFn = (target: { readonly socket: string; readonly agentDir?: string }) => { readonly dir: string }
+export type CreateHostDaemonPathsFn = (target: { readonly socket: string; readonly agentDir?: string }) => {
+  readonly dir: string
+}
 
 /**
  * The engine's own answer to "which directory holds this endpoint's daemon state". Undefined while

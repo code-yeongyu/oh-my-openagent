@@ -22,8 +22,7 @@ function occurrences(text: string, needle: string): number {
 }
 
 function exampleCommitCommand(directive: string): string {
-  const block = /```bash\n([\s\S]*?)```/.exec(directive)?.[1] ?? ""
-  const line = block.split("\n").find((candidate) => candidate.includes(" commit "))
+  const line = /`([^`]*\bgit\b[^`]* commit [^`]*)`/.exec(directive)?.[1]
   if (line === undefined) throw new Error("directive carries no commit example")
   return line
 }
@@ -113,9 +112,10 @@ describe("omo-senpi git-master attribution directive", () => {
 
   test("#given the footer on and the co-author off #when the example command runs #then the commit has the footer and no co-author", () => {
     // given
-    const directive = buildGitMasterAttributionDirective(
-      OmoGitMasterSettingsSchema.parse({ commit_footer: "Shipped with omo", include_co_authored_by: false }),
-    ) ?? ""
+    const directive =
+      buildGitMasterAttributionDirective(
+        OmoGitMasterSettingsSchema.parse({ commit_footer: "Shipped with omo", include_co_authored_by: false }),
+      ) ?? ""
     const repo = scratchRepo()
 
     // when
@@ -128,9 +128,8 @@ describe("omo-senpi git-master attribution directive", () => {
 
   test("#given the footer and the co-author on #when the example command runs #then the commit has the footer and one trailer", () => {
     // given
-    const directive = buildGitMasterAttributionDirective(
-      OmoGitMasterSettingsSchema.parse({ commit_footer: "Shipped with omo" }),
-    ) ?? ""
+    const directive =
+      buildGitMasterAttributionDirective(OmoGitMasterSettingsSchema.parse({ commit_footer: "Shipped with omo" })) ?? ""
     const repo = scratchRepo()
 
     // when

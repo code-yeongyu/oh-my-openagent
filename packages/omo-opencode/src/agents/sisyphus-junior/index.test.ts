@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import {
-  createSisyphusJuniorAgentWithOverrides,
-  SISYPHUS_JUNIOR_DEFAULTS,
-  buildSisyphusJuniorPrompt,
-} from "./index"
+import { createSisyphusJuniorAgentWithOverrides, SISYPHUS_JUNIOR_DEFAULTS, buildSisyphusJuniorPrompt } from "./index"
 
 describe("createSisyphusJuniorAgentWithOverrides", () => {
   describe("honored fields", () => {
@@ -150,21 +146,21 @@ describe("createSisyphusJuniorAgentWithOverrides", () => {
       const result = createSisyphusJuniorAgentWithOverrides(override)
 
       // then
-      expect(result.reasoningEffort).toBe("high")
+      expect(result.reasoningEffort).toBe("medium")
       expect(result.thinking).toBeUndefined()
     })
 
     test("#given GPT model with variant override #when agent is created #then respects user variant", () => {
       const override = {
         model: "openai/gpt-5.6-sol",
-        variant: "high",
-        reasoningEffort: "high" as const,
+        variant: "xhigh",
+        reasoningEffort: "xhigh" as const,
       }
 
       const result = createSisyphusJuniorAgentWithOverrides(override)
 
-      expect(result.variant).toBe("high")
-      expect(result.reasoningEffort).toBe("high")
+      expect(result.variant).toBe("xhigh")
+      expect(result.reasoningEffort).toBe("xhigh")
     })
 
     test("#given GPT model with reasoningEffort override only #when agent is created #then honors reasoningEffort without injecting variant", () => {
@@ -181,25 +177,25 @@ describe("createSisyphusJuniorAgentWithOverrides", () => {
 
     test("#given GPT model with variant override only #when agent is created #then keeps default reasoningEffort", () => {
       // given
-      const override = { model: "openai/gpt-5.6-sol", variant: "high" }
+      const override = { model: "openai/gpt-5.6-sol", variant: "xhigh" }
 
       // when
       const result = createSisyphusJuniorAgentWithOverrides(override)
 
       // then
-      expect(result.variant).toBe("high")
-      expect(result.reasoningEffort).toBe("high")
+      expect(result.variant).toBe("xhigh")
+      expect(result.reasoningEffort).toBe("medium")
     })
 
     test("#given GPT model with distinct variant and reasoningEffort #when agent is created #then applies each independently", () => {
       // given
-      const override = { model: "openai/gpt-5.6-sol", variant: "high", reasoningEffort: "low" as const }
+      const override = { model: "openai/gpt-5.6-sol", variant: "xhigh", reasoningEffort: "low" as const }
 
       // when
       const result = createSisyphusJuniorAgentWithOverrides(override)
 
       // then
-      expect(result.variant).toBe("high")
+      expect(result.variant).toBe("xhigh")
       expect(result.reasoningEffort).toBe("low")
     })
 
@@ -255,20 +251,11 @@ describe("createSisyphusJuniorAgentWithOverrides", () => {
       // when
       const result = createSisyphusJuniorAgentWithOverrides(override)
 
-      // then
-      const tools = result.tools as Record<string, boolean> | undefined
+      // then - the tools override is migrated into permission; call_omo_agent stays allowed for explore/librarian
       const permission = result.permission as Record<string, string> | undefined
-      if (tools) {
-        expect(tools.task).toBe(false)
-        // call_omo_agent is NOW ALLOWED for subagents to spawn explore/librarian
-        expect(tools.call_omo_agent).toBe(true)
-        expect(tools.read).toBe(true)
-      }
-      if (permission) {
-        expect(permission.task).toBe("deny")
-        // call_omo_agent is NOW ALLOWED for subagents to spawn explore/librarian
-        expect(permission.call_omo_agent).toBe("allow")
-      }
+      expect(permission?.task).toBe("deny")
+      expect(permission?.call_omo_agent).toBe("allow")
+      expect(permission?.read).toBe("allow")
     })
 
     test("task remains blocked when using permission format override", () => {
@@ -282,19 +269,14 @@ describe("createSisyphusJuniorAgentWithOverrides", () => {
       } as { permission: Record<string, string> }
 
       // when
-      const result = createSisyphusJuniorAgentWithOverrides(override as Parameters<typeof createSisyphusJuniorAgentWithOverrides>[0])
+      const result = createSisyphusJuniorAgentWithOverrides(
+        override as Parameters<typeof createSisyphusJuniorAgentWithOverrides>[0],
+      )
 
       // then - task blocked, but call_omo_agent allowed for explore/librarian spawning
-      const tools = result.tools as Record<string, boolean> | undefined
       const permission = result.permission as Record<string, string> | undefined
-      if (tools) {
-        expect(tools.task).toBe(false)
-        expect(tools.call_omo_agent).toBe(true)
-      }
-      if (permission) {
-        expect(permission.task).toBe("deny")
-        expect(permission.call_omo_agent).toBe("allow")
-      }
+      expect(permission?.task).toBe("deny")
+      expect(permission?.call_omo_agent).toBe("allow")
     })
 
     test("tools override migrates boolean tools to permission (issue #5193)", () => {
@@ -303,7 +285,9 @@ describe("createSisyphusJuniorAgentWithOverrides", () => {
         tools: { grep: false, write: false, read: true } as Record<string, boolean>,
       }
       // when
-      const result = createSisyphusJuniorAgentWithOverrides(override as Parameters<typeof createSisyphusJuniorAgentWithOverrides>[0])
+      const result = createSisyphusJuniorAgentWithOverrides(
+        override as Parameters<typeof createSisyphusJuniorAgentWithOverrides>[0],
+      )
       // then
       const permission = result.permission as Record<string, string>
       expect(permission.grep).toBe("deny")
@@ -320,7 +304,9 @@ describe("createSisyphusJuniorAgentWithOverrides", () => {
         } as Record<string, string>,
       }
       // when
-      const result = createSisyphusJuniorAgentWithOverrides(override as Parameters<typeof createSisyphusJuniorAgentWithOverrides>[0])
+      const result = createSisyphusJuniorAgentWithOverrides(
+        override as Parameters<typeof createSisyphusJuniorAgentWithOverrides>[0],
+      )
       // then
       const permission = result.permission as Record<string, string>
       expect(permission["mcp__context7__resolve-library-id"]).toBe("allow")
@@ -453,5 +439,4 @@ describe("buildSisyphusJuniorPrompt", () => {
     expect(prompt).toContain("todowrite")
     expect(prompt).not.toContain("task_create")
   })
-
 })

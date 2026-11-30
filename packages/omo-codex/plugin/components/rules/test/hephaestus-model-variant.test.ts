@@ -68,7 +68,7 @@ describe("Hephaestus bundled rule model variants", () => {
 		expect(paths).not.toContain(GPT_55_VARIANT_PATH);
 	});
 
-	it.each(["gpt-6-astra", "gpt-6-astra-fast"])(
+	it.each(["gpt-6.2-astra", "gpt-6-astra", "gpt-6-astra-fast"])(
 		"#given packaged bundled rules #when discovering with %s #then only the gpt-6 variant is included",
 		(model) => {
 			const candidates = findPluginBundledCandidates({ pluginRoot: process.cwd(), model });
@@ -78,7 +78,7 @@ describe("Hephaestus bundled rule model variants", () => {
 		},
 	);
 
-	it.each(["gpt-6-astra", "gpt-6-astra-fast"])(
+	it.each(["gpt-6.2-astra", "gpt-6-astra", "gpt-6-astra-fast"])(
 		"#given a %s session #when SessionStart runs #then the shipped gpt-6 body is injected in full",
 		async (model) => {
 			const { root, pluginData } = makeProject();
@@ -111,7 +111,7 @@ describe("Hephaestus bundled rule model variants", () => {
 		expect(paths).not.toContain(GPT_56_VARIANT_PATH);
 	});
 
-	it("#given a gpt-5.5 session #when SessionStart runs #then the gpt-5.5 identity is injected in full", async () => {
+	it("#given a gpt-5.5 session #when SessionStart runs #then only the gpt-5.5 variant is injected in full", async () => {
 		const { root, pluginData } = makeProject();
 
 		const output = await runSessionStartHook(sessionStartInput(root, "gpt-5.5"), {
@@ -120,12 +120,11 @@ describe("Hephaestus bundled rule model variants", () => {
 		});
 
 		expect(output).toContain(`Instructions from: ${join(process.cwd(), GPT_55_VARIANT_PATH)}`);
-		expect(output).toContain("based on GPT-5.5");
-		expect(output).not.toContain("based on GPT-5.6");
+		expect(output).not.toContain(GPT_56_VARIANT_PATH);
 		expect(output).not.toContain("[Truncated. Full:");
 	});
 
-	it("#given a gpt-5.6 session #when SessionStart runs #then the gpt-5.6 identity is injected in full", async () => {
+	it("#given a gpt-5.6 session #when SessionStart runs #then only the gpt-5.6 variant is injected in full", async () => {
 		const { root, pluginData } = makeProject();
 
 		const output = await runSessionStartHook(sessionStartInput(root, "gpt-5.6-codex"), {
@@ -134,8 +133,7 @@ describe("Hephaestus bundled rule model variants", () => {
 		});
 
 		expect(output).toContain(`Instructions from: ${join(process.cwd(), GPT_56_VARIANT_PATH)}`);
-		expect(output).toContain("based on GPT-5.6");
-		expect(output).not.toContain("based on GPT-5.5");
+		expect(output).not.toContain(GPT_55_VARIANT_PATH);
 		expect(output).not.toContain("[Truncated. Full:");
 	});
 });
