@@ -1,11 +1,13 @@
 import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { builtinModules, createRequire } from "node:module"
-import { basename, dirname, join } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { attachBuildMarker, minifyBundle, normalizeBuiltinImports } from "./build-artifact.mjs"
+import { attachBuildMarker, minifyBundle, normalizeBuiltinImports, toPortableBuildPath } from "./build-artifact.mjs"
 import { stageRuntimePersonas } from "./persona-artifacts.mjs"
+import { SDK_RUNTIME_FILES, sdkRuntimeOutputPaths } from "./runtime-files.mjs"
 
 export function resolveBunExecutable(platform = process.platform) {
   return platform === "win32" ? "bun.exe" : "bun"
@@ -76,8 +78,11 @@ const toolkitSdkOutputPath = join(
   "agent-toolkit-sdk",
   "sdk.js",
 )
-const bunshinTsEntryPath = join(packageRoot, "src", "extension", "bunshin-ts-sdk.ts")
+const bunshinTsEntryPath = join(packageRoot, "src", "components", "remote", "bunshin-ts", "bunshin-ts-sdk.ts")
 const bunshinTsOutputPath = join(process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot, "runtime", "bunshin-ts", "sdk.js")
+// The account, device, device-service and configuration SDK eval cells import from OMO_SDK_ROOT. The SDK runtime files
+// (runtime-files.mjs) are written at their table outputs under one plugin output root.
+const sdkRuntimeRootPath = process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot
 // The `omo thread` CLI and connector scripts import this SDK without an agent session; it points
 // the gateway store at the worker sidecar in `extensions/` (two levels up from its own file).
 export const THREAD_SDK_RELATIVE_PATH = join("runtime", "thread-sdk", "sdk.js")
@@ -139,6 +144,7 @@ const telemetryOtlpEntryPath = join(packageRoot, "src", "components", "telemetry
 // The sync engine sidecar carries the Loro runtime; its wasm is emitted beside it under this fixed name
 // (the engine's loader reads it relative to its own module), so omo.js never pulls Loro in.
 const memorySyncEntryPath = join(packageRoot, "src", "components", "memory", "sync-runtime.ts")
+const memorySyncRpcEntryPath = join(packageRoot, "src", "components", "memory", "sync-rpc-runtime.ts")
 export const MEMORY_SYNC_WASM_NAME = "loro_wasm_bg.wasm"
 // Every file the sync sidecar loads from beside itself; a build test fails on any undeclared asset.
 export const MEMORY_SYNC_ASSET_NAMES = [MEMORY_SYNC_WASM_NAME, "CaseFolding.txt"]
@@ -157,6 +163,7 @@ export function loroWasmSourcePath() {
   )
 }
 const threadClientEntryPath = join(packageRoot, "src", "components", "thread", "live-surface.ts")
+const wakeEntryPath = join(packageRoot, "src", "components", "thread", "wake", "wake-runtime.ts")
 const telemetryRecoveryEntryPath = join(packageRoot, "src", "components", "telemetry", "session-summary-recovery.ts")
 const feedbackEntryPath = join(packageRoot, "src", "components", "feedback", "runtime.ts")
 const desktopToolkitEntryPath = join(packageRoot, "src", "components", "desktop-toolkit", "runtime.ts")
@@ -212,11 +219,17 @@ const telemetryOtlpOutputPath = join(
   "omo-telemetry-otlp.js",
 )
 const memorySyncOutputPath = join(process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot, "extensions", "omo-memory-sync.js")
+const memorySyncRpcOutputPath = join(
+  process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot,
+  "extensions",
+  "omo-memory-sync-rpc.js",
+)
 const threadClientOutputPath = join(
   process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot,
   "extensions",
   "omo-thread-client.js",
 )
+const wakeOutputPath = join(process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot, "extensions", "omo-wake.js")
 const telemetryRecoveryOutputPath = join(
   process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot,
   "extensions",
@@ -263,7 +276,9 @@ const externalSpecifiers = [
   "#omo-telemetry-posthog-runtime",
   "#omo-telemetry-otlp-runtime",
   "#omo-memory-sync-runtime",
+  "#omo-memory-sync-rpc-runtime",
   "#omo-thread-client-runtime",
+  "#omo-wake-runtime",
   "#omo-telemetry-recovery-runtime",
   // telemetry-core loads its immediate sender through this import; the plugin manifest maps it to the recovery sidecar.
   "#telemetry-immediate-send",
@@ -276,6 +291,14 @@ const externalSpecifiers = [
   ...builtinModuleNames.map((moduleName) => `node:${moduleName}`),
 ]
 const sdkExternalSpecifiers = [...builtinModuleNames, ...builtinModuleNames.map((name) => `node:${name}`)]
+// #14204: `omo thread` and `omo daemon` import the thread client with a plain dynamic import, outside any engine, and
+// the compiled runtime ships no node_modules, so a bare `typebox` there cannot resolve. The sidecar inlines TypeBox
+// instead of leaning on the engine's loader alias. TypeBox 1.x tags schemas with plain `~kind` string keys, so the
+// sidecar's copy produces schemas the engine's TypeBox reads as its own.
+const TYPEBOX_LOADER_ALIASES = new Set(
+  SENPI_LOADER_ALIASES.filter((specifier) => /^(@sinclair\/)?typebox(\/|$)/.test(specifier)),
+)
+const threadClientExternalSpecifiers = externalSpecifiers.filter((specifier) => !TYPEBOX_LOADER_ALIASES.has(specifier))
 const BUILD_SETTINGS = JSON.stringify({
   target: "node",
   format: "esm",
@@ -285,6 +308,16 @@ const BUILD_SETTINGS = JSON.stringify({
   secondaryMinifier: "terser@5.44.0",
   loaderAliases: SENPI_LOADER_ALIASES,
 })
+// #13155: the externals list carries the running node's builtinModules (node 26 adds node:ffi), and it
+// feeds the marker digest, so a byte-identical bundle built under another node read as stale. The digest
+// therefore records the builtin family as ONE stable token and digests only the source-derived
+// externals, which is what freshness must track.
+const NODE_BUILTIN_SET_MARKER = "<node-builtins>"
+export function digestSettingsFor(externals, builtinNames) {
+  const builtins = new Set(builtinNames)
+  const sourceDerived = externals.filter((specifier) => !builtins.has(specifier) && !specifier.startsWith("node:"))
+  return JSON.stringify({ settings: BUILD_SETTINGS, externals: [...sourceDerived, NODE_BUILTIN_SET_MARKER] })
+}
 
 export const extensionBuildPaths = {
   scriptDir,
@@ -297,6 +330,7 @@ export const extensionBuildPaths = {
   supervisorOutputPath,
   toolkitSdkOutputPath,
   bunshinTsOutputPath,
+  sdkRuntimeRootPath,
   threadSdkOutputPath,
   advisorRuntimeOutputPath,
   sidePanelRuntimeOutputPath,
@@ -315,6 +349,7 @@ export const extensionBuildPaths = {
   telemetryOtlpOutputPath,
   memorySyncOutputPath,
   threadClientOutputPath,
+  wakeOutputPath,
   telemetryRecoveryOutputPath,
   feedbackOutputPath,
   desktopToolkitOutputPath,
@@ -353,6 +388,10 @@ export function resolveOutputs(options) {
       join("runtime", "agent-toolkit-sdk", "sdk.js"),
     ),
     bunshinTsOutput: sibling(options.bunshinTsOutputPath, bunshinTsOutputPath, join("runtime", "bunshin-ts", "sdk.js")),
+    // Named explicitly or, with only `outputPath` set, beside it; never derived from another file's path.
+    sdkRuntimeOutputs: sdkRuntimeOutputPaths(
+      options.sdkRuntimeRoot ?? (options.outputPath === undefined ? sdkRuntimeRootPath : dirname(output)),
+    ),
     threadSdkOutput: sibling(options.threadSdkOutputPath, threadSdkOutputPath, THREAD_SDK_RELATIVE_PATH),
     rollbackRuntimeOutput: sibling(
       options.rollbackRuntimeOutputPath,
@@ -374,7 +413,9 @@ export function resolveOutputs(options) {
     ),
     telemetryOtlpOutput: sibling(options.telemetryOtlpOutputPath, telemetryOtlpOutputPath, "omo-telemetry-otlp.js"),
     memorySyncOutput: sibling(options.memorySyncOutputPath, memorySyncOutputPath, "omo-memory-sync.js"),
+    memorySyncRpcOutput: sibling(options.memorySyncRpcOutputPath, memorySyncRpcOutputPath, "omo-memory-sync-rpc.js"),
     threadClientOutput: sibling(options.threadClientOutputPath, threadClientOutputPath, "omo-thread-client.js"),
+    wakeOutput: sibling(options.wakeOutputPath, wakeOutputPath, "omo-wake.js"),
     telemetryRecoveryOutput: sibling(
       options.telemetryRecoveryOutputPath,
       telemetryRecoveryOutputPath,
@@ -392,15 +433,27 @@ export function resolveOutputs(options) {
   }
 }
 
+export const omoSenpiBuildDefines = (version) => ({ OMO_SENPI_PACKAGE_VERSION: version, OMO_SENPI_BUNDLED: true })
+
+// The base externals of every SDK runtime file: node builtins, the wake sidecar the thread core carries like the thread SDK
+// below (#14972), and the thread client sidecar, which the thread core loads on its first host operation (P1b size
+// ruling: an external file takes bytes out, a dynamic import inside a file does not). The plugin manifest maps both to
+// their shipped extensions. plugin/scripts/omo-sdk-static-set.mjs builds with the same list.
+const OMO_SDK_EXTERNALS = [...sdkExternalSpecifiers, "#omo-wake-runtime", "#omo-thread-client-runtime"]
+
+// Every SDK runtime file also leaves every OTHER SDK runtime file of the table external, lazy or not, so no file inlines
+// another (slice P1c, #15031; review 6076881626).
+export const runtimeFileExternals = (row, table = SDK_RUNTIME_FILES) => [
+  ...OMO_SDK_EXTERNALS,
+  ...table.filter((other) => other !== row).map((other) => other.specifier),
+]
+
 export async function buildExtension(options = {}) {
   const packageManifest = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8"))
   if (typeof packageManifest.version !== "string" || packageManifest.version.length === 0) {
     throw new Error("omo-senpi package manifest must contain a version")
   }
-  const buildDefines = {
-    OMO_SENPI_PACKAGE_VERSION: packageManifest.version,
-    OMO_SENPI_BUNDLED: true,
-  }
+  const buildDefines = omoSenpiBuildDefines(packageManifest.version)
   const {
     output,
     taskOutput,
@@ -411,6 +464,7 @@ export async function buildExtension(options = {}) {
     onboardingScanRuntimeOutput,
     toolkitSdkOutput,
     bunshinTsOutput,
+    sdkRuntimeOutputs,
     threadSdkOutput,
     rollbackRuntimeOutput,
     computerUseOutput,
@@ -425,7 +479,9 @@ export async function buildExtension(options = {}) {
     telemetryPosthogOutput,
     telemetryOtlpOutput,
     memorySyncOutput,
+    memorySyncRpcOutput,
     threadClientOutput,
+    wakeOutput,
     telemetryRecoveryOutput,
     feedbackOutput,
     desktopToolkitOutput,
@@ -434,6 +490,8 @@ export async function buildExtension(options = {}) {
   } = resolveOutputs(options)
   const toolkitSdkInputs = await buildEntry(toolkitSdkEntryPath, toolkitSdkOutput, buildDefines, sdkExternalSpecifiers)
   const bunshinTsInputs = await buildEntry(bunshinTsEntryPath, bunshinTsOutput, buildDefines, sdkExternalSpecifiers)
+  // The root's thread core carries the same parked-session wake as the thread SDK below (#14972), loaded the same way.
+  const sdkRuntimeInputs = await buildSdkRuntimeFiles(sdkRuntimeOutputs, buildDefines)
   const mainInputs = await buildEntry(entryPath, output, buildDefines)
   const taskInputs = await buildEntry(taskEntryPath, taskOutput, buildDefines)
   const memberInputs = await buildEntry(memberEntryPath, memberOutput, buildDefines)
@@ -464,7 +522,14 @@ export async function buildExtension(options = {}) {
   const memorySyncInputs = await buildEntry(memorySyncEntryPath, memorySyncOutput, buildDefines, externalSpecifiers, {
     assets: true,
   })
-  const threadClientInputs = await buildEntry(threadClientEntryPath, threadClientOutput, buildDefines)
+  const memorySyncRpcInputs = await buildEntry(memorySyncRpcEntryPath, memorySyncRpcOutput, buildDefines)
+  const threadClientInputs = await buildEntry(
+    threadClientEntryPath,
+    threadClientOutput,
+    buildDefines,
+    threadClientExternalSpecifiers,
+  )
+  const wakeInputs = await buildEntry(wakeEntryPath, wakeOutput, buildDefines)
   const telemetryRecoveryInputs = await buildEntry(telemetryRecoveryEntryPath, telemetryRecoveryOutput, buildDefines)
   const feedbackInputs = await buildEntry(feedbackEntryPath, feedbackOutput, buildDefines)
   const desktopToolkitInputs = await buildEntry(desktopToolkitEntryPath, desktopToolkitOutput, buildDefines)
@@ -483,7 +548,15 @@ export async function buildExtension(options = {}) {
     buildDefines,
     sdkExternalSpecifiers,
   )
-  const threadSdkInputs = await buildEntry(threadSdkEntryPath, threadSdkOutput, buildDefines, sdkExternalSpecifiers)
+  // #14616: the SDK's default account surface loads the plugin's thread client and device-account sidecars at run time
+  // through the plugin manifest's import map, so neither is inlined into it; its send loads the wake sidecar the same way
+  // to wake a parked session (#14972).
+  const threadSdkInputs = await buildEntry(threadSdkEntryPath, threadSdkOutput, buildDefines, [
+    ...sdkExternalSpecifiers,
+    "#omo-thread-client-runtime",
+    "#omo-device-account-runtime",
+    "#omo-wake-runtime",
+  ])
   // Bundling inlines assets.ts but its markdown is read from disk at runtime next to the bundle,
   // so the persona and the computer-use prelude are staged into the directory the loader runs from.
   await Promise.all([
@@ -500,6 +573,7 @@ export async function buildExtension(options = {}) {
     onboardingScanRuntimeInputs,
     toolkitSdkInputs,
     bunshinTsInputs,
+    sdkRuntimeInputs,
     rollbackRuntimeInputs,
     computerUseInputs,
     computerRunWorkerInputs,
@@ -514,7 +588,9 @@ export async function buildExtension(options = {}) {
     telemetryPosthogInputs,
     telemetryOtlpInputs,
     memorySyncInputs,
+    memorySyncRpcInputs,
     threadClientInputs,
+    wakeInputs,
     telemetryRecoveryInputs,
     feedbackInputs,
     desktopToolkitInputs,
@@ -526,7 +602,87 @@ export async function buildExtension(options = {}) {
 
 // `assets`: the entry imports files (the Loro wasm) through Bun's file loader, which is a second output
 // that --outfile cannot write; --outdir with fixed names puts the entry at `output` and each asset beside it.
-async function buildEntry(entry, output, buildDefines, externals = externalSpecifiers, { assets = false } = {}) {
+const rootRuntimeFile = (table = SDK_RUNTIME_FILES) => table.find((row) => !row.lazy)
+
+/**
+ * The one build of the SDK root runtime (`runtime/omo-sdk/sdk.js`). `keepMetafile` copies the bundler's metafile out
+ * before it is removed: plugin/scripts/omo-sdk-static-set.mjs reads what this build keeps (#14950); `entry` lets its
+ * control build one extra import on top of the same entry with the same settings.
+ */
+export function buildOmoSdkRuntime(output, buildDefines, { keepMetafile, entry } = {}) {
+  return buildRuntimeFile(rootRuntimeFile(), output, buildDefines, { keepMetafile, entry })
+}
+
+/**
+ * One SDK runtime file of the table, with that row's externals; `entry` overrides the row's entry for a control build.
+ * `table` is the declaration the externals come from (a test passes a table with an added row).
+ */
+export function buildRuntimeFile(
+  row,
+  output,
+  buildDefines,
+  { keepMetafile, entry = resolve(packageRoot, row.entry), table = SDK_RUNTIME_FILES } = {},
+) {
+  return buildEntry(entry, output, buildDefines, runtimeFileExternals(row, table), { keepMetafile })
+}
+
+/**
+ * Every SDK runtime file of `table` at `outputs[row.name]`, all with ONE build stamp (design lane ruling on PR 15116): a
+ * digest of the build's defines and of every source any of the files is built from, so the same sources give the same
+ * stamp (--check reproduces it) and a changed source gives a new one. The root compares it with what a loaded file
+ * exports before using it. A first pass collects the sources; the second writes every file with the stamp.
+ */
+export async function buildSdkRuntimeFiles(outputs, buildDefines, table = SDK_RUNTIME_FILES) {
+  const sources = new Set()
+  for (const row of table)
+    for (const input of await buildRuntimeFile(
+      row,
+      outputs[row.name],
+      { ...buildDefines, OMO_SDK_RUNTIME_STAMP: "" },
+      {
+        table,
+      },
+    ))
+      sources.add(input)
+  const stamp = await sourceStamp([...sources].sort(), buildDefines)
+  const inputs = {}
+  for (const row of table)
+    inputs[row.name] = await buildRuntimeFile(
+      row,
+      outputs[row.name],
+      { ...buildDefines, OMO_SDK_RUNTIME_STAMP: stamp },
+      {
+        table,
+      },
+    )
+  await writeFile(sdkRuntimeStampPath(outputs), `${JSON.stringify({ stamp })}\n`)
+  return inputs
+}
+
+/**
+ * The build stamp beside the files it stamped: omo-ai/sdk's script root, bundled apart from them, reads it to take a
+ * file of the installed plugin only when that file comes from the plugin's own build (#15737). Every row's file is in
+ * the one runtime/omo-sdk directory, so any of the build's outputs locates it, whichever rows the table has.
+ */
+export const sdkRuntimeStampPath = (outputs) => join(dirname(Object.values(outputs)[0]), "stamp.json")
+
+async function sourceStamp(sources, buildDefines) {
+  const hash = createHash("sha256").update(JSON.stringify(buildDefines))
+  for (const source of sources)
+    hash
+      .update(toPortableBuildPath(source))
+      .update("\0")
+      .update(await readFile(resolve(repoRoot, source)))
+  return hash.digest("base64url")
+}
+
+async function buildEntry(
+  entry,
+  output,
+  buildDefines,
+  externals = externalSpecifiers,
+  { assets = false, keepMetafile } = {},
+) {
   await mkdir(dirname(output), { recursive: true })
   const metafile = `${output}.meta.json`
   const target = assets
@@ -549,15 +705,18 @@ async function buildEntry(entry, output, buildDefines, externals = externalSpeci
     ])
     await normalizeBuiltinImports(output, builtinModuleNames)
     await minifyBundle(output)
-    return await attachBuildMarker({
+    const inputs = await attachBuildMarker({
       output,
       entry,
       metafile,
       buildDefines,
       repoRoot,
-      buildSettings: JSON.stringify({ settings: BUILD_SETTINGS, externals }),
+      buildSettings: digestSettingsFor(externals, builtinModuleNames),
       buildScriptPath,
     })
+    // Kept only for a build that succeeded, so a failed build's own error is what the caller sees.
+    if (keepMetafile !== undefined) await copyFile(metafile, keepMetafile)
+    return inputs
   } finally {
     await rm(metafile, { force: true })
   }

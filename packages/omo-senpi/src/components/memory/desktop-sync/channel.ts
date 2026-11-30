@@ -1,4 +1,5 @@
 import type { Duplex } from "node:stream"
+import { DesktopSyncRefused } from "./desktopSyncProtocol"
 import { readFrames, writeFrame } from "./framing"
 import {
   desktopSyncChild,
@@ -22,6 +23,23 @@ export interface DesktopSyncChannel {
 export type DesktopSyncAttachment =
   | { readonly kind: "connected"; readonly channel: DesktopSyncChannel }
   | { readonly kind: "unavailable"; readonly reason: "private_channel_unavailable" }
+
+/** The process-warning code a throwing event listener is reported under. */
+export const LISTENER_FAILED = "OMO_MEMORY_SYNC_LISTENER_FAILED"
+
+/**
+ * A listener that throws is a bug in that listener, not a broken channel (#11797): the channel stays up and the other
+ * listeners still run. The failure is reported as a process warning naming the error's class only, since a message
+ * thrown by account code can carry memory content.
+ */
+function deliver(listener: (event: DesktopSyncEvent) => void, event: DesktopSyncEvent): void {
+  try {
+    listener(event)
+  } catch (error) {
+    const name = error instanceof Error ? error.constructor.name : typeof error
+    process.emitWarning(`a memory sync desktop event listener threw (${name})`, { code: LISTENER_FAILED })
+  }
+}
 
 /**
  * Registration owns the supplied stream. No endpoint lookup or alternate account source exists here.
@@ -49,16 +67,19 @@ export async function attachDesktopSyncChannel(stream: Duplex | undefined): Prom
       if (typeof packet === "object" && packet !== null && "event" in packet) {
         const event = desktopSyncEvent.parse(packet)
         if (child === undefined || event.child !== child) throw new DesktopSyncUnavailable()
-        for (const listener of listeners) listener(event)
-        if (event.event === "retired") close()
+        // `retired` ends main's current account, not the channel: the account source ends that account and the
+        // next resolve opens main's next one (#13325). Only a closed stream ends the channel.
+        for (const listener of listeners) deliver(listener, event)
         return
       }
       const reply = desktopSyncReply.parse(packet)
       const pending = waiting.get(reply.id)
       if (pending === undefined) throw new DesktopSyncUnavailable()
       waiting.delete(reply.id)
+      // A refusal is main's answer (signed out, or a handle it no longer knows), not a broken channel: the same
+      // DesktopSyncRefused a session Worker's port gives, which the account source reads as signed out.
       if (reply.ok) pending.resolve(reply.value)
-      else pending.reject(new DesktopSyncUnavailable())
+      else pending.reject(new DesktopSyncRefused())
     },
     close,
   )

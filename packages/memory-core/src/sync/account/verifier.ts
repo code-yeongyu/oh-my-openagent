@@ -59,7 +59,9 @@ export function createChainVerifier(input: {
       switch (position.kind) {
         case "refused":
           return refuse(CHAIN_REFUSALS[position.reason] ?? "malformed")
+        // A keyring row `/entries` and `/keys` disagree on is an inconsistent server, not a gap in the sequence.
         case "pending":
+          return refuse(position.reason === "inconsistent" ? "server_inconsistent" : "sequence_gap")
         case "unknown":
           return refuse("sequence_gap")
         case "keyring":

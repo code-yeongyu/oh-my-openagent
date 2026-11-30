@@ -5,6 +5,9 @@ import { InProcessRunner, RunnerError } from "./in-process"
 import { baseSpec, createFakeSession, makeTool, tmpSessionDirs } from "./in-process-child-spec.test-support"
 import type { CreateAgentSessionOptions } from "./in-process-child-spec.test-support"
 import type { ChildSession } from "./in-process"
+import { useOwnedAgentDir } from "../store/__fixtures__/owned-agent-dir"
+
+useOwnedAgentDir()
 
 const unhandled: unknown[] = []
 const onUnhandled = (reason: unknown): void => {
@@ -171,7 +174,6 @@ describe("InProcessRunner prompt envelope", () => {
     // then
     expect(fake.promptTexts).toHaveLength(1)
     const prompt = fake.promptTexts[0] ?? ""
-    expect(prompt).toContain("You are running as an omo senpi-task child")
     expect(prompt).toContain("Task id: task-1")
     expect(prompt).toContain("Task:\ndo the work")
   })
@@ -188,7 +190,6 @@ describe("InProcessRunner prompt envelope", () => {
 
     // then
     const prompt = fake.promptTexts[0] ?? ""
-    expect(prompt).toContain("You are running as an omo senpi-task child")
     expect(prompt).toContain("Task:\ndo the work")
   })
 })

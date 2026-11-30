@@ -33,7 +33,7 @@ test.each(["initial", "cached", "aborted"] as const)(
       binding: { identity: "ordered-agent", repoPathHash: "fixture", boundAt: 1 },
     })
     const entries: unknown[] = []
-    const eventCtx = { sessionManager: { getSessionId: () => sessionId, getBranch: () => entries } }
+    const eventCtx = { sessionManager: { getSessionId: () => sessionId, getBranch: async () => entries } }
     const entered = Promise.withResolvers<void>()
     const journalRead = Promise.withResolvers<void>()
     const release = Promise.withResolvers<string>()
@@ -161,8 +161,9 @@ test.each(["reflection", "journal"] as const)(
     const eventCtx = {
       sessionManager: {
         getSessionId: () => sessionId,
-        getEntries: () => entries,
-        getBranch: () => entries,
+        getEntryCount: () => entries.length,
+        getEntries: async () => entries,
+        getBranch: async () => entries,
       },
     }
     const entered = Promise.withResolvers<void>()
