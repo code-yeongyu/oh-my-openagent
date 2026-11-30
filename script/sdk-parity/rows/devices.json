@@ -234,9 +234,7 @@
           },
           "name": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
+            "pattern": "^\\s*(?:\\S|\\S[\\s\\S]{0,126}\\S)\\s*$"
           }
         },
         "required": [

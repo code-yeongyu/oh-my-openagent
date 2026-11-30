@@ -27,12 +27,13 @@ export const AccountStoreDisable = Type.Object({ discard: Type.Optional(Type.Boo
 
 export const DevicesList = None
 /**
- * The name's bound is the one `omo account sign-in` applies to a device name, 1 to 128 characters with something besides
- * whitespace (#14523, slice A1c); the member sends it trimmed, as the sign-in does.
+ * The name's bound is the one `omo account sign-in` applies to a device name (#14523, slice A1c): trimmed first, then 1 to
+ * 128 characters, so surrounding whitespace never counts (the pattern bounds the text from its first to its last
+ * non-whitespace character); the member sends it trimmed, as the sign-in does.
  */
 export const DevicesRename = Type.Object({
   id: Id,
-  name: Type.String({ minLength: 1, maxLength: 128, pattern: "\\S" }),
+  name: Type.String({ pattern: "^\\s*(?:\\S|\\S[\\s\\S]{0,126}\\S)\\s*$" }),
 })
 /** The target is a live object (a unibox box, a Doriterm machine, `sshTarget(...)`): any value, kept by identity. */
 export const DevicesEnroll = Type.Object({

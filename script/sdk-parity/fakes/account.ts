@@ -13,9 +13,12 @@ import type { Recorder } from "./recorder"
 // `{ error: "request_failed" }` a RequestFailure. With no stated list the account holds the scenario table's roster
 // (laptop, desktop, mini), and a revoke the fake answered leaves it, so a read-back sees the device gone.
 // `"pending"` is no answer until the request's signal aborts, and a request whose signal has already aborted is never
-// sent.
+// sent. A held request lets the scenario's virtual clock run on (`clock`), so a deadline_ms passes in virtual time, never
+// on a wall-clock timer that races the request (review of #15560 at edd31e0097, M2).
 
 const SIGNED_IN_DEVICE = { id: "dev-1", name: "laptop" } as const
+// How far a held request moves the virtual clock: past any deadline_ms or abort a scenario states.
+const HELD_FOR_MS = 60_000
 // A device token names its issuer, account and device, and the device holds a real Ed25519 key, so a mint signs.
 const segment = (value: object): string => Buffer.from(JSON.stringify(value)).toString("base64url")
 const ACCESS_TOKEN = `${segment({ alg: "EdDSA" })}.${segment({ iss: "https://auth.example.test", acc: "acc-1", dev: "dev-1" })}.sig`
@@ -91,7 +94,7 @@ function operation(path: string, init: RequestInit): { op: string; args: Record<
 
 export function accountPorts(
   recorder: Recorder,
-  options: { readonly desktopLaunch?: boolean } = {},
+  options: { readonly desktopLaunch?: boolean; readonly clock?: { readonly advance: (ms: number) => void } } = {},
 ): AccountAccessPorts {
   const revoked = new Set<unknown>()
   return {
@@ -110,7 +113,11 @@ export function accountPorts(
         const { op, args } = operation(path, init)
         init.signal?.throwIfAborted()
         const { result } = recorder.record("session", op, args)
-        if (result === "pending") return await pending(init.signal, op)
+        if (result === "pending") {
+          const held = pending(init.signal, op)
+          options.clock?.advance(HELD_FOR_MS)
+          return await held
+        }
         const failure = thrown(result)
         if (failure !== undefined) throw failure
         if (op === "devices.list")

@@ -233,6 +233,22 @@ describe("devices.rename", () => {
     expect({ code: errorOf(result).code, requests }).toEqual({ code: "invalid_arguments", requests: [] })
   })
 
+  // The CLI trims, then bounds (z.string().trim().min(1).max(128)); review of #15560 at edd31e0097, M4.
+  test("#given a 128-character name with surrounding whitespace #when renamed #then it is accepted and sent trimmed", async () => {
+    const { ports, requests } = account({ "dev-a": "device-a" })
+    const name = "n".repeat(128)
+    expect(await sdkWith(ports).devices.rename({ id: "dev-a", name: `  ${name} \n` })).toMatchObject({ kind: "ok" })
+    expect(requests.filter((request) => request.method === "PATCH")).toEqual([
+      { method: "PATCH", path: "/v1/devices/dev-a", body: { name } },
+    ])
+  })
+
+  test("#given a 129-character name with surrounding whitespace #when renamed #then invalid_arguments and no request", async () => {
+    const { ports, requests } = account({ "dev-a": "device-a" })
+    const result = await sdkWith(ports).devices.rename({ id: "dev-a", name: ` ${"n".repeat(129)} ` })
+    expect({ code: errorOf(result).code, requests }).toEqual({ code: "invalid_arguments", requests: [] })
+  })
+
   test("#given an id the account does not have #when renamed #then not_found and every name is unchanged", async () => {
     const { ports, names } = account({ "dev-a": "device-a" })
     const result = await sdkWith(ports).devices.rename({ id: "dev-missing", name: "anything" })
