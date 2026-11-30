@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import type { InviteMintBody, MintAnswer, MintRefusalCode } from "@oh-my-opencode/account-core"
+import type { GrantSpendBody, InviteMintBody, MintAnswer, MintRefusalCode } from "@oh-my-opencode/account-core"
 import { type EnrollCode, type EnrollPorts, type EnrollTarget, enrollDevice } from "."
+import { createAccountAccess } from "../access"
+import { revokeUnderGrant } from "./grant-revoke"
 import { INSTALL_LINE } from "./remote"
 
 // The invite route end to end over fakes: a target whose `omo account sign-in --stdin` is played by a fake account
@@ -19,10 +21,14 @@ function world(options: {
   readonly via?: readonly string[] | null
   readonly redeem?: Redeem
   readonly mint?: MintAnswer
+  readonly spend?: MintAnswer
+  readonly prefix?: string
 }) {
   const calls: Call[] = []
   const spawned: string[] = []
   const minted: InviteMintBody[] = []
+  const spent: GrantSpendBody[] = []
+  const prefixReads: string[] = []
   const service = { consumed: false, steps: [] as string[] }
   const ready = json(
     options.via === null ? { event: "ready" } : { event: "ready", via: options.via ?? ["code", "invite"] },
@@ -40,7 +46,8 @@ function world(options: {
       const asked = JSON.parse(execOptions.stdin ?? "{}") as Record<string, unknown>
       if (asked["step"] === "keys") {
         service.steps.push("keys")
-        return answer([json({ event: "invite_keys", signingKey: SIGNING_KEY, platform: "linux", name: "box" })])
+        const name = typeof asked["deviceName"] === "string" ? asked["deviceName"] : "box"
+        return answer([json({ event: "invite_keys", signingKey: SIGNING_KEY, platform: "linux", name })])
       }
       service.steps.push("redeem")
       const redeem = options.redeem ?? { kind: "enroll" }
@@ -63,6 +70,14 @@ function world(options: {
       minted.push(body)
       return options.mint ?? { kind: "minted", invite: CANARY, issuer: ISSUER }
     },
+    spendGrant: async (body) => {
+      spent.push(body)
+      return options.spend ?? { kind: "minted", invite: CANARY, issuer: ISSUER }
+    },
+    grantNamePrefix: async (grant) => {
+      prefixReads.push(grant)
+      return options.prefix
+    },
     clock: {
       now: () => now,
       sleep: async (ms) => {
@@ -70,7 +85,7 @@ function world(options: {
       },
     },
   }
-  return { target, ports, calls, spawned, minted, service }
+  return { target, ports, calls, spawned, minted, spent, prefixReads, service }
 }
 
 const enroll = (w: ReturnType<typeof world>, extra: Record<string, unknown> = {}) =>
@@ -188,5 +203,131 @@ describe("enrollDevice via invite", () => {
       details: { problem: "invalid_via" },
     })
     expect(w.calls).toEqual([])
+  })
+})
+
+// The enrollment grant (agent-skills#309): with a person's grant the invite is spent from it, signed for the spending
+// agent session, and the device records both so a revoke under the grant can name them. The grant id is an id the account
+// lists, yet it still never reaches the target.
+const GRANT = "grant-1"
+const SESSION = "01a229e9-32f8-7629-b517-601149b3ab95"
+const withGrant = (w: ReturnType<typeof world>, extra: Record<string, unknown> = {}) =>
+  enrollDevice({ target: w.target, via: "invite", grant: GRANT, session: SESSION, ...extra }, w.ports)
+
+describe("enrollDevice spending an enrollment grant", () => {
+  test("#given a grant, its session and a provider #when enrolled #then only the spend mints, the device records the grant and the target never sees its id", async () => {
+    const w = world({})
+    const outcome = await withGrant(w, { deviceName: "agent-box", provider: "instabox" })
+    expect(outcome).toMatchObject({
+      kind: "enrolled",
+      device: { id: "dev-new", grant: { id: GRANT, session: SESSION } },
+    })
+    expect(w.spent).toEqual([
+      {
+        signingKey: SIGNING_KEY,
+        platform: "linux",
+        name: "agent-box",
+        grant: GRANT,
+        session: SESSION,
+        provider: "instabox",
+      },
+    ])
+    expect(w.minted).toEqual([])
+    expect(w.prefixReads).toEqual([])
+    expect(outcome.steps.find((step) => step.step === "sign_in")).toEqual({
+      step: "sign_in",
+      outcome: "ok",
+      note: "grant",
+    })
+    expect(w.service.consumed).toBe(true)
+    expect(w.calls.some((call) => json(call).includes(GRANT))).toBe(false)
+  })
+
+  test("#given no deviceName #when enrolled under a grant the account lists with a prefix #then the target's name under that prefix names the device; an unlisted grant names none", async () => {
+    const prefixed = world({ prefix: "agent-" })
+    await withGrant(prefixed)
+    expect(prefixed.prefixReads).toEqual([GRANT])
+    expect(prefixed.spent.map((body) => body.name)).toEqual(["agent-target.example.test"])
+    const unlisted = world({})
+    await withGrant(unlisted)
+    expect(unlisted.spent.map((body) => body.name)).toEqual(["box"])
+  })
+
+  const grantCases: readonly (readonly [MintRefusalCode, EnrollCode, Record<string, unknown> | null])[] = [
+    ["grant_unknown", "grant_unknown", null],
+    ["grant_revoked", "grant_revoked", null],
+    ["grant_expired", "grant_expired", null],
+    ["grant_exhausted", "grant_exhausted", { used: 2, limit: 2 }],
+    ["grant_name_prefix", "grant_name_prefix", { namePrefix: "agent-" }],
+    ["grant_provider", "grant_provider", null],
+    ["device_limit", "device_limit", { used: 3, limit: 3 }],
+  ]
+  test.each(grantCases)(
+    "#given the spend answers %s #when enrolled #then %s at sign_in and nothing is redeemed",
+    async (spendCode, code, details) => {
+      const w = world({ spend: { kind: "refused", code: spendCode, ...(details === null ? {} : { details }) } })
+      const outcome = await withGrant(w, { deviceName: "agent-box" })
+      expect(outcome).toMatchObject({
+        kind: "refused",
+        step: "sign_in",
+        code,
+        ...(details === null ? {} : { details }),
+      })
+      expect(w.service.steps).toEqual(["keys"])
+    },
+  )
+
+  test.each([
+    ["a grant without a session", { via: "invite", grant: GRANT }, "missing_session"],
+    ["a session without a grant", { via: "invite", session: SESSION }, "missing_grant"],
+    [
+      "a grant on the code route",
+      { via: "code", grant: GRANT, session: SESSION, onUserCode: () => undefined },
+      "grant_needs_invite",
+    ],
+  ] as const)(
+    "#given %s #when enrolled #then invalid_arguments before any target call",
+    async (_case, extra, problem) => {
+      const w = world({})
+      const outcome = await enrollDevice({ target: w.target, ...extra } as never, w.ports)
+      expect(outcome).toMatchObject({
+        kind: "refused",
+        step: "request",
+        code: "invalid_arguments",
+        details: { problem },
+      })
+      expect(w.calls).toEqual([])
+    },
+  )
+
+  test("#given a device enrolled under a grant #when revokeUnderGrant revokes it #then the scoped route carries the session the spend signed", async () => {
+    const w = world({})
+    const outcome = await withGrant(w, { deviceName: "agent-box" })
+    if (outcome.kind !== "enrolled" || outcome.device.grant === undefined)
+      throw new Error("not enrolled under the grant")
+    const requests: { path: string; body: unknown }[] = []
+    const access = createAccountAccess({
+      env: {},
+      cwd: "/",
+      ports: {
+        desktopLaunch: () => false,
+        credentialStore: {
+          read: async () => ({ device: { id: "dev-a", name: "laptop" }, signingPrivateKey: "unused" }),
+        },
+        session: {
+          accessToken: async () => "token",
+          request: async (path, init) => {
+            requests.push({ path, body: JSON.parse(String(init.body)) })
+            return undefined
+          },
+        },
+      },
+    })
+    const answer = await revokeUnderGrant(access)({ id: outcome.device.id, grant: outcome.device.grant })
+    expect(answer).toEqual({ kind: "ok", value: { kind: "revoked" } })
+    expect(requests).toEqual([
+      { path: `/v1/account/enrollment-grants/${GRANT}/devices/dev-new/revoke`, body: { session: w.spent[0]?.session } },
+    ])
+    expect(w.spent[0]?.session).toBe(SESSION)
   })
 })
