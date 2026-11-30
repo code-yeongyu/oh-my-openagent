@@ -252,7 +252,7 @@ test("#given this agent dir's session host unit is installed #when the carrier's
   const home = mkdtempSync(join(tmpdir(), "omo-wake-ensure-home-"))
   cleanups.push(() => rmSync(home, { recursive: true, force: true }))
   const agentDir = join(home, ".omo", "agent")
-  const launch = SessionHostLaunch.from({ omoBin: "/opt/omo/bin/omo", execPath: process.execPath, agentDir })
+  const launch = SessionHostLaunch.from({ omoBin: "/opt/omo-launcher/omo", execPath: process.execPath, agentDir })
   const [unit, text] =
     process.platform === "darwin"
       ? [join(home, "Library", "LaunchAgents", `${SESSION_HOST_LAUNCHD_LABEL}.plist`), launchdSessionHostPlist(launch)]

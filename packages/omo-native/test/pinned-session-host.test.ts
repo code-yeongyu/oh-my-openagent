@@ -28,7 +28,7 @@ function scratch(): string {
 }
 
 function installUnit(home: string, agentDir: string, platform: "linux" | "darwin"): void {
-  const launch = SessionHostLaunch.from({ omoBin: "/opt/omo/bin/omo", execPath: process.execPath, agentDir })
+  const launch = SessionHostLaunch.from({ omoBin: "/opt/omo-launcher/omo", execPath: process.execPath, agentDir })
   const [path, text] =
     platform === "linux"
       ? [join(home, ".config", "systemd", "user", SESSION_HOST_SYSTEMD_UNIT), systemdSessionHostUnit(launch)]
