@@ -506,12 +506,6 @@
       "issue": "new"
     },
     {
-      "id": "sync.retirePin",
-      "gap": "no SDK call",
-      "slice": "A2b",
-      "issue": "new"
-    },
-    {
       "id": "threads.adopt",
       "gap": "partial: `locate` and `release`; the launch plan is built in the CLI (`N/bin/lib/daemon-adopt.js:118-155`)",
       "slice": "T1c",

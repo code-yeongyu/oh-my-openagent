@@ -428,7 +428,7 @@
       "id": "sync.retirePin",
       "kind": "capability",
       "sdk": "sync.retirePin",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "A2b"
       ],
@@ -465,8 +465,12 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "sync.retirePin/retires-the-accounts-pin"
+        ],
+        "refusal": [
+          "sync.retirePin/empty-account"
+        ]
       },
       "modules": []
     },
@@ -602,7 +606,7 @@
         "`sync.retirePin({ account })`",
         "`omo account retire-sync --account <id>`",
         "none",
-        "**no**",
+        "yes",
         "Tool omitted: called by the desktop app when it discards its own sealed session",
         "A2b"
       ]

@@ -179,6 +179,13 @@ const SYNC: SurfaceExits = {
   rules: [],
 }
 
+/** `omo account retire-sync` (omo-native account-cli.ts, ACCOUNT_EXIT): 0 retired, 2 without an --account, 1 any failure. */
+const ACCOUNT_RETIRE_SYNC: SurfaceExits = {
+  ok: 0,
+  refused: { exit: 1, codes: Object.keys(OMO_CODE_REGISTRY) },
+  rules: [{ code: "invalid_arguments", exit: 2 }],
+}
+
 export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "thread list": THREAD,
   "thread read": THREAD,
@@ -201,4 +208,5 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "sync ownership set-aside": SYNC,
   "sync enable": SYNC,
   "sync recover": SYNC,
+  "account retire-sync": ACCOUNT_RETIRE_SYNC,
 }

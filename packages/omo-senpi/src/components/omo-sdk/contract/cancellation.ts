@@ -44,6 +44,7 @@ const HONOURED = new Set<string>([
   "sync.ownership.use",
   "sync.recover",
   "sync.enable",
+  "sync.retirePin",
 ])
 
 export type Cancellation = "honoured" | "gap"
