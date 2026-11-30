@@ -1,6 +1,7 @@
 import type { GatewayStore } from "../../../packages/omo-senpi/src/components/thread/gateway/store"
 import type { StoreExtensionResult } from "../../../packages/omo-senpi/src/components/thread/gateway/store-extensions"
 import type { DeliveryRow } from "../../../packages/omo-senpi/src/components/thread/gateway/types"
+import { storedKey } from "../../../packages/omo-senpi/src/components/thread/control/receipt-record"
 import type { Recorder } from "./recorder"
 
 // The gateway store port over one recorder. Only the members the P1b cores reach are faked: the extension channel
@@ -26,28 +27,42 @@ type Receipt = {
   note?: string
 }
 
+// #14951 B1: the store only ever holds a hash of (principal, operation, key), never the caller's key. A recorded read names
+// it back as the scenario's own key: the scenarios' keys are short names (k0..k99), so the one that hashes to it is found.
+const SCENARIO_KEYS = Array.from({ length: 100 }, (_, index) => `k${index}`)
+const scenarioKey = (request: {
+  readonly principal: string
+  readonly operation: string
+  readonly idempotency_key: string
+}) =>
+  SCENARIO_KEYS.find((key) => storedKey(request.principal, request.operation, key) === request.idempotency_key) ??
+  request.idempotency_key
+
 function receiptBook(
+  now: () => number,
   recorder: Recorder,
 ): Pick<GatewayStore, "toolReceiptBegin" | "toolReceiptSettle" | "toolReceiptRelease"> {
   const held = new Map<string, Receipt>()
+  const expires_at = () => now() + 30 * 24 * 60 * 60 * 1000
   const keyOf = (scope: { readonly principal: string; readonly operation: string; readonly idempotency_key: string }) =>
     `${scope.principal}\u0000${scope.operation}\u0000${scope.idempotency_key}`
   return {
     toolReceiptBegin: async (request) => {
       const known = held.get(keyOf(request))
       if (known === undefined) {
-        held.set(keyOf(request), { hash: request.args_hash, status: "prepared" })
-        return { kind: "accepted" }
+        // A lookup (#13426) only reads, as the real store's does.
+        if (request.inspect !== true) held.set(keyOf(request), { hash: request.args_hash, status: "prepared" })
+        return { kind: "accepted", expires_at: expires_at() }
       }
       if (known.hash !== request.args_hash) return { kind: "conflict" }
       if (known.status === "completed") {
-        recorder.record("store", "idempotency_get", { key: request.idempotency_key })
-        return { kind: "replay", result: known.result }
+        recorder.record("store", "idempotency_get", { key: scenarioKey(request) })
+        return { kind: "replay", result: known.result, expires_at: expires_at() }
       }
-      if (known.status === "prepared") return { kind: "in_progress" }
+      if (known.status === "prepared") return { kind: "in_progress", expires_at: expires_at() }
       if (request.retry_uncertain !== true) return { kind: "uncertain", error_note: known.note ?? null }
       known.status = "prepared"
-      return { kind: "retry", error_note: known.note ?? null }
+      return { kind: "retry", error_note: known.note ?? null, expires_at: expires_at() }
     },
     toolReceiptSettle: async (request) => {
       const known = held.get(keyOf(request))
@@ -99,7 +114,7 @@ export function storePort(recorder: Recorder, now: () => number): GatewayStore {
   const faked: Partial<GatewayStore> = {
     busyTimeoutMs: 0,
     now,
-    ...receiptBook(recorder),
+    ...receiptBook(now, recorder),
     ...deliveryBook(recorder),
     registerStoreExtension: async (extension) => {
       const { result } = recorder.record("store", "register_extension", {

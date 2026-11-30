@@ -9,7 +9,7 @@ import {
   withCallDeadline,
 } from "../call-budget/call-deadline"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
-import { gatewaySchemaRefusal, threadToolFailure } from "./errors"
+import { threadToolFailure } from "./errors"
 import { type Static } from "typebox"
 import {
   parseThreadParams,
@@ -62,7 +62,8 @@ import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAI
 import { interruptThread, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
 import { retractThread } from "./control/retract"
 import { renameThread } from "./control/rename"
-import { isHostTimeout, sessionErrorText } from "./tools/session-error"
+import { isHostTimeout } from "./tools/session-error"
+import { thrown, type ThrownWording } from "./sdk-core/failures"
 import { controlIdentity, controlRefusalOf } from "./control/port"
 import { CANCELLED_BEFORE_START, createReceipts, type Retrying } from "./control/receipts"
 import { registerExtensionTools, resolveCallerDurableId, type ExtensionToolHost } from "./tools/extension-tools"
@@ -149,6 +150,16 @@ function releasedOnAbort(remote: RemoteThreadSurface): RemoteThreadSurface {
   return { ...remote, sessions }
 }
 
+/** How the agent's thread tools word the refusals a thrown failure maps to (B8's one mapping, sdk-core/failures.ts). */
+const TOOL_WORDING: ThrownWording = {
+  hostUnavailable: "Retry when the shared Senpi host is running.",
+  unsupported: (command) =>
+    `The target's endpoint does not accept ${command}: that terminal runs an engine from before terminal session controls.`,
+  unsupportedNext:
+    "Update omo where that terminal runs and restart it, or use thread_send and thread_read (tool.thread_send() and tool.thread_read() in an eval cell); thread_list (tool.thread_list() in an eval cell) shows each thread's controls.",
+  unexpectedNext: "Call thread_list (tool.thread_list() in an eval cell) and retry after checking the target.",
+}
+
 export function createThreadTools(options: ThreadToolSurfaceOptions): readonly AnyTool[] {
   return buildThreadTools(options).tools
 }
@@ -173,7 +184,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
     return hostView(options, request)
   }
   // Every receipted call is admitted, replayed and settled by the thread core's one receipt protocol (#14995).
-  const receipts = createReceipts(store, now)
+  const receipts = createReceipts(store, now, options.onUnexpected)
   async function execute<T extends ThreadToolName>(
     name: T,
     callId: string,
@@ -238,19 +249,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       if (receipted && !admitted && (await admit()) !== undefined) throw NOT_STARTED
     }
     const failed = async (error: unknown): Promise<ToolOutput> => {
-      const message = sessionErrorText(error)
-      if (admitted) await receipts.fail(scope, message)
-      const schema = gatewaySchemaRefusal(error)
-      if (schema !== undefined) return output({ kind: "error", error: schema })
-      if (message.startsWith("host_unavailable:")) {
-        return output(
-          failure(
-            "host_unavailable",
-            `The thread host is unavailable at ${message.slice("host_unavailable:".length)}.`,
-            "Retry when the shared Senpi host is running.",
-          ),
-        )
-      }
+      if (admitted) await receipts.fail(scope, error)
       // #15636: a host that did not answer is a host refusal, never an internal error. A create's receipt already keeps
       // what the open may have done (settled above), so a same-key retry finds that thread instead of opening another.
       if (isHostTimeout(error)) {
@@ -265,23 +264,9 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
           ),
         )
       }
-      if (message.startsWith("unsupported:")) {
-        return output(
-          failure(
-            "unsupported",
-            `The target's endpoint does not accept ${message.slice("unsupported:".length)}: that terminal runs an engine from before terminal session controls.`,
-            "Update omo where that terminal runs and restart it, or use thread_send and thread_read (tool.thread_send() and tool.thread_read() in an eval cell); thread_list (tool.thread_list() in an eval cell) shows each thread's controls.",
-            { command: message.slice("unsupported:".length) },
-          ),
-        )
-      }
-      return output(
-        failure(
-          "internal_error",
-          `Thread operation failed: ${message}`,
-          "Call thread_list (tool.thread_list() in an eval cell) and retry after checking the target.",
-        ),
-      )
+      // The one thrown-failure mapping (B8): a typed refusal keeps its fields; an unexpected exception answers fixed text
+      // and its value goes to this engine's local log only.
+      return output(thrown(error, options.onUnexpected, TOOL_WORDING))
     }
     // #13426: cancelled before anything mutating left this device. Nothing ran, so the receipt is dropped and the same
     // key runs again; a release the store cannot record leaves the key recoverable instead of uncertain.
