@@ -11,7 +11,7 @@ import { loadPluginConfig } from "../../plugin-config"
 const HUNG_LEAD_SESSION_ID = "ses_999999999fffeeRegrTestHang0"
 const SEEDED_TEAM_RUN_ID = "11111111-2222-4333-8444-555555555555"
 // Circuit breaker only: a correct init settles on its own, so this never decides a passing run.
-const INIT_CIRCUIT_BREAKER_MS = 30_000
+const INIT_CIRCUIT_BREAKER_MS = 10_000
 
 // session.get answers with one deferred the test never resolves, so anything awaiting it can never settle.
 function createHeldSessionGetClient(): PluginInput["client"] {
@@ -148,5 +148,5 @@ describe("plugin init defers team-mode resume", () => {
       }
       rmSync(rootDirectory, { recursive: true, force: true })
     }
-  }, INIT_CIRCUIT_BREAKER_MS * 2)
+  })
 })
