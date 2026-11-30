@@ -20,7 +20,6 @@ export const refusal = (
   details?: Readonly<Record<string, unknown>>,
 ): ThreadRefusal => ({ kind: "error", ...threadToolFailure(code, message, next, details) })
 
-
 export const asRefusal = (failure: ThreadToolFailure): ThreadRefusal =>
   carryProvenance(failure, { kind: "error", ...failure })
 
