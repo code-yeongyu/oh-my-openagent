@@ -13,6 +13,7 @@
     "packages/account-core/src/calls/outcome.ts",
     "packages/memory-core/src/fs/resilient.ts",
     "packages/memory-core/src/fs/retry.ts",
+    "packages/memory-core/src/git/win32-executable.ts",
     "packages/memory-core/src/locks/process-identity.ts",
     "packages/memory-core/src/locks/process-start-time.ts",
     "packages/memory-core/src/sync/crypto/vendor/sync-format/keys.ts",
