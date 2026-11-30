@@ -897,6 +897,7 @@ export function createLiveThreadSurface(
   ): ThreadSessionPort & Required<Pick<ThreadSessionPort, "watchSession">> => ({
     getMessages: async (sessionId) =>
       (await send<{ messages: ThreadTranscriptEntry[] }>("get_messages", { sessionId })).messages,
+    getEntries: (sessionId, page) => send<Record<string, unknown>>("get_entries", { ...page, sessionId }),
     getState: (sessionId, durableId) => send("get_state", { sessionId }, durableId),
     resumeGuarded: async (routing, durable, stop) => {
       const path = socket ?? legacy
@@ -1142,6 +1143,7 @@ export { createRemoteMonitorSource, resolveMonitorTarget } from "./remote/monito
 export { outcomeFailure } from "./remote/outcome"
 export { createRelayTransport } from "./remote/relay-transport"
 export { createRelayControl } from "./control/relay-control"
+export { readLocalEntryPage } from "./control/local-entry-pages"
 export { resumeAddress } from "./control/resume"
 export { reopenParkedRow } from "./remote/reopen-parked"
 export { holderPort } from "./remote/holder-retire"

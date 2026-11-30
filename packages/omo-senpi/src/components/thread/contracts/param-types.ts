@@ -38,6 +38,7 @@ export type ThreadReadInput = {
   thread: string
   delivery_id?: string
   cursor?: string
+  after?: string
   max_bytes?: number
   wait_ms?: number
   all_scope?: boolean

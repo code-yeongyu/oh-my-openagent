@@ -13,7 +13,7 @@ type WaitingCallKey = {
  * Calls whose core takes neither option, honoured by the root racing the answer (design lane ruling (A) on account.devices):
  * root/call-conventions.test.ts generates its cancel, deadline and dispose cases over this list.
  */
-export const ROOT_RACED_CALLS = ["account.devices", "threads.messages"] as const
+export const ROOT_RACED_CALLS = ["account.devices", "threads.messages", "threads.read"] as const
 
 const HONOURED = new Set<string>([
   ...ROOT_RACED_CALLS,

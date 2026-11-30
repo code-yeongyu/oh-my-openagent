@@ -6,6 +6,7 @@ import { join } from "node:path"
 
 import { sampleOf } from "../../../../test-support/omo-sdk-sample-input"
 import { type OmoPrincipal, ROOT_CALLS, type RootCallKey } from "../contract"
+import { ROOT_RACED_CALLS } from "../contract/cancellation"
 import { inputAccepts } from "../contract/validate"
 import type { OmoSdkPorts } from "../options"
 import { assembleOmoSdk } from "../assembly"
@@ -560,7 +561,10 @@ async function drive(key: RootCallKey, member: unknown, captured: Captured[]): P
 async function driveOnce(key: RootCallKey, member: unknown, captured: Captured[], input: unknown): Promise<void> {
   running = key
   try {
-    const answer = (member as (input: unknown, options: unknown) => unknown)(input, { deadline_ms: 5 })
+    // A call the root races (ROOT_RACED_CALLS) answers timeout once 5 ms of wall time pass, whatever it would answer, so
+    // it is driven without the deadline: its kind is then its answer's, not the machine's speed.
+    const raced = (ROOT_RACED_CALLS as readonly string[]).includes(key)
+    const answer = (member as (input: unknown, options: unknown) => unknown)(input, raced ? {} : { deadline_ms: 5 })
     if (typeof answer === "object" && answer !== null && Symbol.asyncIterator in answer) {
       for await (const event of answer as AsyncIterable<unknown>) captured.push({ key, answer: event })
       return
@@ -774,7 +778,8 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     reason: NO_THREAD,
   },
   "threads.read": {
-    kinds: { script: ["cursor_invalid", "not_found"], person: ["cursor_invalid", "not_found"] },
+    // Every optional field holds a canary, `after` and `cursor` together: refused invalid_arguments (#14951).
+    kinds: { script: ["invalid_arguments", "not_found"], person: ["invalid_arguments", "not_found"] },
     scanned: false,
     owner: "T1a",
     reason: NO_THREAD,

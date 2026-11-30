@@ -128,6 +128,12 @@ const RACED: Readonly<
     late: [],
     held: heldMessages,
   },
+  // threads.read on an engine without get_entries reads the same held getMessages.
+  "threads.read": {
+    call: (sdk, options) => sdk.threads.read({ thread: "t-1" }, options),
+    late: [],
+    held: heldMessages,
+  },
 }
 const heldRead = (): HeldRead => {
   const { inRead, uses, held, settle } = holding()

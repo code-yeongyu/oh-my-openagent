@@ -9,6 +9,7 @@ import type * as Receipt from "./receipt"
 import type * as ReopenParked from "./reopen-parked"
 import type * as HolderRetire from "./holder-retire"
 import type * as CloseLocated from "../control/close-located"
+import type * as LocalEntryPages from "../control/local-entry-pages"
 import type { SessionControl } from "../control/port"
 import type { DeliveryTransport } from "../gateway/transport"
 import type { HolderPort } from "../control/close-located"
@@ -24,6 +25,7 @@ type Runtime = Pick<
   Pick<typeof ReopenParked, "reopenParkedRow"> &
   Pick<typeof HolderRetire, "holderPort"> &
   Pick<typeof CloseLocated, "closeLocated"> &
+  Pick<typeof LocalEntryPages, "readLocalEntryPage"> &
   Pick<typeof MonitorSource, "createRemoteMonitorSource" | "resolveMonitorTarget">
 
 // The cross-device half ships in the thread client sidecar (`#omo-thread-client-runtime`), which every thread
@@ -51,6 +53,9 @@ export const holderPort = (remote: RemoteThreadSurface): HolderPort => ({
 /** thread_close's one body (`control/close-located.ts`) loads with the sidecar too: a close is rare and `omo.js` stays small. */
 export const closeLocated = async (...args: Parameters<Runtime["closeLocated"]>) =>
   await (await runtime()).closeLocated(...args)
+/** A thread_read page of this device's engine, through the tail reader the other-device leg uses (#14951). */
+export const readLocalEntryPage = async (...args: Parameters<Runtime["readLocalEntryPage"]>) =>
+  await (await runtime()).readLocalEntryPage(...args)
 export const resolveMonitorTarget = async (...args: Parameters<Runtime["resolveMonitorTarget"]>) =>
   await (await runtime()).resolveMonitorTarget(...args)
 
