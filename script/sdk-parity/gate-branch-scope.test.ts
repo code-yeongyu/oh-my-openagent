@@ -51,8 +51,9 @@ describe("(A) an unresolved row's tool schema is compared on the fields its bind
 describe("(B) a usage block may gain the verb of a row this pull request resolves", () => {
   const IDS = ["native-thread-usage", "native-thread-help"]
   const scenarios = SCENARIOS.filter((scenario) => IDS.includes(scenario.id))
-  const goldens = JSON.parse(text("script/sdk-parity/goldens.json")) as Record<string, Outcome>
-  const base = Object.fromEntries(IDS.map((id) => [id, goldens[id] ?? {}]))
+  // The merge base's outcomes frozen before the verb existed, so the controls keep their base once a pull request adds it.
+  const frozen = JSON.parse(text("script/sdk-parity/presentation-before.fixture.json")) as Record<string, Outcome>
+  const base = Object.fromEntries(IDS.map((id) => [id, frozen[id] ?? {}]))
   const HEADER = "usage: omo thread <list|send|read|close> [options] [--json]"
   const RESUME = "  resume    <target>  (interrupted runs only)"
   const onStreams = (change: (stream: string) => string) => (outcome: Outcome) => ({
