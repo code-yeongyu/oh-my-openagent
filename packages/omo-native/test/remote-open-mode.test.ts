@@ -23,9 +23,15 @@ afterEach(() => {
 async function open(args: readonly string[], localMode: () => string = () => "workspace", world = personWorld()) {
   const owner = await startFakeOwner({ stateDir: privateDir(), world })
   owners.push(owner)
-  const result = await run(["open", "studio", "--project", "/work/b", ...args], owner.stateDir, SIGNED_IN, testBootstrap(), {
-    localPermissionPreset: localMode,
-  })
+  const result = await run(
+    ["open", "studio", "--project", "/work/b", ...args],
+    owner.stateDir,
+    SIGNED_IN,
+    testBootstrap(),
+    {
+      localPermissionPreset: localMode,
+    },
+  )
   const frames = owner.state.commands.filter((rpc) => rpc["type"] === "open_session")
   const modes = frames.map((rpc) => rpc["permissionPreset"])
   const types = owner.state.commands.map((rpc) => rpc["type"])
