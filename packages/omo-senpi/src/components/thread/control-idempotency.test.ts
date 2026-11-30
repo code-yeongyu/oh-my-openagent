@@ -14,6 +14,18 @@ afterEach(cleanup)
 const recordsOn = (sent: readonly { rpc?: Record<string, unknown> }[], type: string) =>
   sent.filter((entry) => entry.rpc?.["type"] === type).length
 
+describe("#15006 a thread the SDK creates on another device", () => {
+  test("#given the SDK creates a thread on device b with a first prompt #when it runs #then the prompt reaches b as the person's prompt, as the tool's does", async () => {
+    const a = account()
+    const sdk = surface(a.remote).sdk()
+    const created = await sdk.create({ device: "b", prompt: "start here" })
+    expect(created).toMatchObject({ kind: "ok", device: "b", prompt: { delivery: { kind: "started" } } })
+    expect(a.sent.filter((entry) => entry.rpc?.["type"] === "prompt")).toEqual([
+      expect.objectContaining({ rpc: expect.objectContaining({ message: "start here" }) }),
+    ])
+  })
+})
+
 describe("#14995 the idempotency key on a thread SDK control call", () => {
   test("#given a close on this device #when the script repeats it under the same key #then the holder closes once and the repeat answers the first outcome", async () => {
     const s = surface(account().remote)
