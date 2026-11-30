@@ -656,6 +656,38 @@ export async function buildSdkRuntimeFiles(outputs, buildDefines, table = SDK_RU
 // The bundler's chunk names (chunk-<content hash>.js), before the stamp is added to them.
 const BUNDLER_CHUNK = /^chunk-[a-z0-9]+\.js$/
 
+/**
+ * The names the shipped files import from each chunk, read from the bundler's whitespace-minified output: a chunk keeps
+ * exports only some file imports, since the bundler also exports to the chunks it dropped as unreached. A chunk loaded
+ * by import() is read by property, so it maps to `null`: every export kept.
+ */
+function chunkNamesImported(texts) {
+  const used = new Map()
+  const add = (chunk, names) => {
+    if (used.get(chunk) === null) return
+    if (names === null) used.set(chunk, null)
+    else used.set(chunk, new Set([...(used.get(chunk) ?? []), ...names]))
+  }
+  for (const text of texts.values()) {
+    for (const [, clause, chunk] of text.matchAll(/(?:import|export)\{([^}]*)\}from"\.\/(chunk-[a-z0-9]+\.js)"/g))
+      add(chunk, clause.split(",").filter(Boolean).map((entry) => entry.trim().split(/\s+as\s+/)[0]))
+    for (const [, chunk] of text.matchAll(/import\("\.\/(chunk-[a-z0-9]+\.js)"\)/g)) add(chunk, null)
+  }
+  return used
+}
+
+/** A chunk's export clause without the names no shipped file imports; any other file is returned as it is. */
+function pruneChunkExports(text, used) {
+  if (used === null || used === undefined) return text
+  return text.replace(/export\{([^}]*)\};?(\s*)$/, (_clause, entries, tail) => {
+    const kept = entries
+      .split(",")
+      .filter((entry) => used.has(entry.trim().split(/\s+as\s+/).at(-1)))
+      .join(",")
+    return `${kept === "" ? "" : `export{${kept}};`}${tail}`
+  })
+}
+
 async function buildSplitRuntimeFiles(outputs, buildDefines, table, stamp) {
   const outDir = dirname(Object.values(outputs)[0])
   const work = await mkdtemp(join(tmpdir(), "omo-sdk-runtime-split-"))
@@ -713,20 +745,36 @@ async function buildSplitRuntimeFiles(outputs, buildDefines, table, stamp) {
         },
       ]),
     )
+    // A file's chunks: those it reaches by static imports, or, with `lazy`, by the import() calls the bundler kept too.
+    const reach = (name, lazy, seen = new Set()) => {
+      if (seen.has(name)) return seen
+      seen.add(name)
+      for (const edge of files.get(name)?.output.imports ?? [])
+        if ((lazy || edge.kind !== "dynamic-import") && files.has(basename(edge.path)))
+          reach(basename(edge.path), lazy, seen)
+      return seen
+    }
+    // The bundler also emits chunks no file imports (an empty one, a re-export nobody reads); they never ship.
+    const shipped = new Set([...wrappers.keys()].flatMap((name) => [...reach(name, true)]))
     const chunkName = (name) => name.replace(/\.js$/, `-${stamp.slice(0, 16)}.js`)
     const rename = new Map(
-      [...files.keys()].filter((name) => BUNDLER_CHUNK.test(name)).map((name) => [name, chunkName(name)]),
+      [...files.keys()]
+        .filter((name) => BUNDLER_CHUNK.test(name) && shipped.has(name))
+        .map((name) => [name, chunkName(name)]),
     )
     // The first pass only collects the sources the stamp digests; it writes nothing.
     const write = stamp !== ""
+    const texts = new Map()
+    for (const name of shipped) texts.set(name, await readFile(join(out, name), "utf8"))
+    const used = chunkNamesImported(texts)
     if (write) {
       await mkdir(outDir, { recursive: true })
       for (const name of await readdir(outDir)) if (SDK_RUNTIME_CHUNK_FILE.test(name)) await rm(join(outDir, name))
     }
     for (const [name, { inputs }] of files) {
-      if (!write) continue
+      if (!write || !shipped.has(name)) continue
       const path = join(out, name)
-      let text = await readFile(path, "utf8")
+      let text = pruneChunkExports(texts.get(name), used.get(name))
       for (const [from, to] of rename) text = text.replaceAll(`./${from}`, `./${to}`)
       await writeFile(path, text)
       await normalizeBuiltinImports(path, builtinModuleNames)
@@ -748,16 +796,9 @@ async function buildSplitRuntimeFiles(outputs, buildDefines, table, stamp) {
       await writeFile(row === undefined ? join(outDir, finalName) : outputs[row.name], await readFile(path))
     }
     // A file's inputs are its own and those of every chunk it reaches by its static imports.
-    const reach = (name, seen = new Set()) => {
-      if (seen.has(name)) return seen
-      seen.add(name)
-      for (const edge of files.get(name)?.output.imports ?? [])
-        if (edge.kind !== "dynamic-import" && files.has(basename(edge.path))) reach(basename(edge.path), seen)
-      return seen
-    }
     const inputs = {}
     for (const [name, row] of wrappers)
-      inputs[row.name] = [...new Set([...reach(name)].flatMap((file) => files.get(file).inputs))].sort()
+      inputs[row.name] = [...new Set([...reach(name, false)].flatMap((file) => files.get(file).inputs))].sort()
     const chunks = [...rename.values()].sort()
     // The modules that keep bytes in a chunk: the shared-chunks row's kept list (runtime-files.mjs SDK_RUNTIME_CHUNKS).
     const chunkInputs = [...new Set([...rename.keys()].flatMap((name) => files.get(name).kept))].sort()
