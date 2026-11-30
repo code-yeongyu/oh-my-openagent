@@ -600,7 +600,6 @@
     "packages/omo-senpi/src/components/thread/tools/row-liveness.ts",
     "packages/omo-senpi/src/components/thread/tools/send-link.ts",
     "packages/omo-senpi/src/components/thread/tools/send-view.ts",
-    "packages/omo-senpi/src/components/thread/tools/session-error.ts",
     "packages/omo-senpi/src/components/thread/tools/thread-row.ts",
     "packages/omo-senpi/src/components/thread/tools/thread-state.ts",
     "packages/omo-senpi/src/components/thread/tools/unknown-send.ts",
