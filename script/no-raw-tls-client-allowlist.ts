@@ -83,10 +83,7 @@ export const ALLOWLIST: readonly AllowlistEntry[] = [
     file: "packages/omo-native/remote-bootstrap.ts",
     call: "bun",
     count: 1,
-    bundles: [
-      "packages/omo-native/bin/lib/omo-sdk.generated.js",
-      "packages/omo-native/bin/lib/service-auth.generated.js",
-    ],
+    bundles: ["packages/omo-native/bin/lib/service-auth.generated.js"],
     reason:
       'the runtime global read reflectively and passed to Reflect.get(bun, "embeddedFiles"): a member read of embeddedFiles to detect a compiled binary; no client member is reached',
   },
