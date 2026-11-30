@@ -163,7 +163,10 @@ export const SDK_RUNTIME_FILES = [
     // pin. Its only node package is zod; the rest is the account core and the account view it shares with the root.
     // 345,754 on t17 f67b70b8af: +252 B base-brought, all contract/codes.ts (the code registry t17 grew, 12,134 -> 12,386).
     // 345,718 with A1b's account show reading home through the shared resolver (account-core calls/show.ts, -36 B).
-    ceiling: 346_670,
+    // 346,670 on #15737's car 2e12b7c8be: +952 B, all #15762-brought (contract/codes.ts +1,041); A1b net -112.
+    // 335,753 with the review fixes on 7ec85ea539 (-10,917 B): the file no longer carries a default loader that imported
+    // itself, so its modules are no longer wrapped for lazy init; account.show gains background-setup.ts (+1,570).
+    ceiling: 335_753,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },

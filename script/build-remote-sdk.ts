@@ -41,7 +41,9 @@ export const OUTPUTS: readonly SdkOutput[] = [
     name: "omo-sdk",
     entry: "sdk.ts",
     api: "sdk-api.ts",
-    ceiling: 1_367_766,
+    // 1,367,604 with the review fixes on 7ec85ea539 (-162 B): the shipped and root signIn carry audit_unavailable
+    // (account-sign-in.ts +255, results/custody.ts +40) and the five default account-file loaders are gone.
+    ceiling: 1_367_604,
     external: ["#omo-sdk-account-runtime", "#omo-sdk-config-runtime"],
     define: { OMO_SDK_SCRIPT_BUNDLE: "true" },
   },

@@ -2838,7 +2838,6 @@
     "packages/telemetry-core/src/injected-client.ts",
     "packages/telemetry-core/src/injected-daily-active.ts",
     "packages/telemetry-core/src/injected-events.ts",
-    "packages/telemetry-core/src/injected.ts",
     "packages/telemetry-core/src/install-disclosure.ts",
     "packages/telemetry-core/src/install-id.ts",
     "packages/telemetry-core/src/machine-id.ts",
