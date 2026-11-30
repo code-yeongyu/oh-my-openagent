@@ -1,6 +1,6 @@
 import { execFile as nodeExecFile } from "node:child_process"
 import { existsSync, realpathSync } from "node:fs"
-import { homedir as osHomedir } from "node:os"
+import { userHomeDir } from "./agent-dir.js"
 import { posix, win32 } from "node:path"
 import { propagateResult, runChild } from "./child-process.js"
 import { privateFdHandoff } from "./private-fds.js"
@@ -64,7 +64,7 @@ function pathDelimiter(platform) {
  */
 export function isUnderBunGlobalTree(scriptRealPath, options = {}) {
   const env = options.env ?? process.env
-  const homedir = options.homedir ?? osHomedir
+  const homedir = options.homedir ?? userHomeDir
   const platform = options.platform ?? process.platform
   const realpath = options.realpath ?? realpathSync
   const root = normalize(canonicalRoot(env, homedir, platform, realpath)).replace(/\/+$/, "")
@@ -98,7 +98,7 @@ function pathExtensions(env, platform) {
  */
 export function findBunBinary(options = {}) {
   const env = options.env ?? process.env
-  const homedir = options.homedir ?? osHomedir
+  const homedir = options.homedir ?? userHomeDir
   const platform = options.platform ?? process.platform
   const exists = options.exists ?? existsSync
   const paths = pathApi(platform)

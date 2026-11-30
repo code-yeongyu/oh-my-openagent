@@ -9,7 +9,9 @@ param(
 
   [Parameter(Mandatory = $true)]
   [ValidateNotNullOrEmpty()]
-  [string[]]$TestArguments
+  [string[]]$TestArguments,
+
+  [switch]$TimingRecord
 )
 
 Set-StrictMode -Version Latest
@@ -27,6 +29,36 @@ if (($TestArguments -contains "test") -and -not ($TestArguments -contains "--tim
     if ($argument -eq "test") { $withTimeout += @("--timeout", $WindowsTestTimeoutMs) }
   }
   $TestArguments = $withTimeout
+}
+
+# Every bun test run through this wrapper also writes a JUnit report next to its telemetry, so a
+# re-sharded layout can be compared test by test with the layout it replaced (#13315). Bun writes
+# no report at all when the directory is missing, so it is created first.
+if (($TestArguments -contains "test") -and -not ($TestArguments | Where-Object { $_ -like "--reporter*" })) {
+  New-Item -ItemType Directory -Force -Path $ArtifactDirectory | Out-Null
+  $junitPath = Join-Path $ArtifactDirectory "$Invocation.junit.xml"
+  $withJunit = @()
+  foreach ($argument in $TestArguments) {
+    $withJunit += $argument
+    if ($argument -eq "test") { $withJunit += @("--reporter=junit", "--reporter-outfile=$junitPath") }
+  }
+  $TestArguments = $withJunit
+}
+
+# A part of a split Windows suite (#14942) also writes Bun's per-file timing record, which lists every test file the
+# run loaded, including files that register no test on Windows and so never reach the JUnit report. The Linux status
+# jobs check the parts' records against the unsplit suite with script/ci-shard-coverage.ts. `--timings=<path>` alone only
+# reads that file to balance shards; `--update-timings` makes Bun write the record of this run to it, which is the part
+# the coverage check needs.
+if ($TimingRecord -and ($TestArguments -contains "test")) {
+  New-Item -ItemType Directory -Force -Path $ArtifactDirectory | Out-Null
+  $timingPath = Join-Path $ArtifactDirectory "$Invocation.timings.json"
+  $withTimings = @()
+  foreach ($argument in $TestArguments) {
+    $withTimings += $argument
+    if ($argument -eq "test") { $withTimings += @("--timings=$timingPath", "--update-timings") }
+  }
+  $TestArguments = $withTimings
 }
 
 $telemetryErrors = [System.Collections.Generic.List[object]]::new()

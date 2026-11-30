@@ -8,6 +8,10 @@
     ".": {
       "types": "./index.d.ts",
       "import": "./src/index.ts"
+    },
+    "./report-kinds": {
+      "types": "./src/loader/report-kinds.ts",
+      "import": "./src/loader/report-kinds.ts"
     }
   },
   "types": "./index.d.ts",
@@ -17,7 +21,7 @@
   },
   "dependencies": {
     "jsonc-parser": "^3.3.1",
-    "zod": "^4.6.5"
+    "zod": "^4.6.6"
   },
   "sideEffects": false
 }

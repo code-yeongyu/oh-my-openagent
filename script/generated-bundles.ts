@@ -38,6 +38,13 @@ export const RELEASE_GENERATORS: readonly {
     runtime: "bun",
     fixedOutputs: ["packages/omo-native/bin/lib/service-auth.generated.js"],
   },
+  // Also rewrites its declaration tree (remote-sdk.generated.d.ts, remote-sdk-types/), which carries no version, so the
+  // release commit never changes it and feature PRs still commit it until #13192.
+  {
+    script: "script/build-remote-sdk.ts",
+    runtime: "bun",
+    fixedOutputs: ["packages/omo-native/bin/lib/remote-sdk.generated.js"],
+  },
 ]
 
 export function isGeneratedBundlePath(path: string, patterns: readonly RegExp[]): boolean {

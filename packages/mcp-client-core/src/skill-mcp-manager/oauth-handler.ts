@@ -10,7 +10,7 @@ function ignoreOAuthFallbackError(error: unknown): void {
   throw error
 }
 
-export function getOrCreateAuthProvider(
+function getOrCreateAuthProvider(
   authProviders: Map<string, OAuthProviderLike>,
   serverUrl: string,
   oauth: NonNullable<ClaudeCodeMcpServer["oauth"]>,

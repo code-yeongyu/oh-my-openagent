@@ -118,12 +118,10 @@ const sync = resilientNamespace(fsSync, "sync")
 
 export const {
   access,
-  chmod,
   copyFile,
   cp,
   link,
   lstat,
-  mkdir,
   mkdtemp,
   readFile,
   readdir,
@@ -138,24 +136,61 @@ export const {
 
 export const {
   accessSync,
-  chmodSync,
   fsyncSync,
   linkSync,
   lstatSync,
-  mkdirSync,
   readFileSync,
   readdirSync,
   realpathSync,
   statSync,
   unlinkSync,
-  writeFileSync,
   writeSync,
 } = sync
+
+// #15472: a memory store is owner-only whatever the process umask. A file this boundary creates without an explicit
+// mode is 0600 and a directory 0700. An explicit mode is kept exactly: path-state restores recorded identities.
+export const OWNER_FILE_MODE = 0o600
+export const OWNER_DIRECTORY_MODE = 0o700
+
+function ownerOnlyMode(mode: fsSync.Mode | undefined | null, fallback: number): fsSync.Mode {
+  return mode === undefined || mode === null ? fallback : mode
+}
+
+type MkdirOptions = Parameters<typeof fsSync.mkdirSync>[1]
+type WriteOptions = Parameters<typeof fsp.writeFile>[2]
+
+function ownerOnlyMkdirOptions(options: MkdirOptions): fsSync.MakeDirectoryOptions {
+  if (options === undefined || options === null) return { mode: OWNER_DIRECTORY_MODE }
+  if (typeof options === "object") return { ...options, mode: ownerOnlyMode(options.mode, OWNER_DIRECTORY_MODE) }
+  return { mode: ownerOnlyMode(options, OWNER_DIRECTORY_MODE) }
+}
+
+function ownerOnlyWriteOptions(options: WriteOptions): Exclude<WriteOptions, string | null | undefined> {
+  if (options === undefined || options === null) return { mode: OWNER_FILE_MODE }
+  if (typeof options === "string") return { encoding: options, mode: OWNER_FILE_MODE }
+  return { ...options, mode: ownerOnlyMode(options.mode, OWNER_FILE_MODE) }
+}
+
+export const mkdir = ((path: fsSync.PathLike, options?: MkdirOptions) =>
+  promises.mkdir(path, ownerOnlyMkdirOptions(options))) as typeof fsp.mkdir
+
+export const mkdirSync = ((path: fsSync.PathLike, options?: MkdirOptions) =>
+  sync.mkdirSync(path, ownerOnlyMkdirOptions(options))) as typeof fsSync.mkdirSync
+
+export const { chmod } = promises
+export const { chmodSync } = sync
+
+export const writeFileSync: typeof fsSync.writeFileSync = (file, data, options) =>
+  sync.writeFileSync(
+    file,
+    data,
+    typeof file === "number" ? options : (ownerOnlyWriteOptions(options as WriteOptions) as fsSync.WriteFileOptions),
+  )
 
 export const { constants, watch } = fsSync
 
 export const open: typeof fsp.open = async (...args) => {
-  const openOnce = (): Promise<fsp.FileHandle> => fsp.open(...args)
+  const openOnce = (): Promise<fsp.FileHandle> => fsp.open(args[0], args[1], ownerOnlyMode(args[2], OWNER_FILE_MODE))
   const handle = await (isExclusiveFlag(args[1] ?? "r") ? openOnce() : retryOnEintr(openOnce))
   return wrapFileHandle(handle)
 }
@@ -175,7 +210,7 @@ export const writeFile: typeof fsp.writeFile = async (file, data, options) => {
     if (parsed.flush === true) await retryOnEintr(() => file.sync())
     return
   }
-  return writePathAll(file, data, options ?? undefined, "w")
+  return writePathAll(file, data, ownerOnlyWriteOptions(options), "w")
 }
 
 export const appendFile: typeof fsp.appendFile = async (path, data, options) => {
@@ -188,11 +223,11 @@ export const appendFile: typeof fsp.appendFile = async (path, data, options) => 
     if (parsed.flush === true) await retryOnEintr(() => path.sync())
     return
   }
-  return writePathAll(path, data, options ?? undefined, "a")
+  return writePathAll(path, data, ownerOnlyWriteOptions(options), "a")
 }
 
 export const openSync: typeof fsSync.openSync = (path, flags, mode) =>
-  openSyncWithExclusivePolicy(fsSync.openSync, path, flags, mode ?? undefined)
+  openSyncWithExclusivePolicy(fsSync.openSync, path, flags, ownerOnlyMode(mode, OWNER_FILE_MODE))
 
 // close(2) leaves the descriptor state unspecified after EINTR, so retrying risks closing
 // a reused fd; treat EINTR as closed, matching wrapFileHandle's close mapping.

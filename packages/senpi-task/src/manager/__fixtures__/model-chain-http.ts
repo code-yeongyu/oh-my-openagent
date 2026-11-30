@@ -4,8 +4,8 @@ export const ENGINE_MODELS: Readonly<Record<string, readonly string[]>> = {
   deepseek: ["deepseek-flash"],
   zai: ["glm-5.3"],
   moonshotai: ["kimi-k3"],
-  venice: ["claude-opus-5-5", "claude-opus-5"],
-  anthropic: ["claude-opus-5"],
+  venice: ["claude-opus-5-5", "claude-fable-5-2"],
+  anthropic: ["claude-fable-5-2"],
 }
 
 export type HttpProviders = {
@@ -68,6 +68,7 @@ export function startHttpProviders(scripts: Readonly<Record<string, readonly Ste
 
 function respond(model: string, step: Step): Response {
   if (typeof step !== "string") throw new Error(`${model}: an engine world scripts no tool steps`)
+  if (step === "weekly" || step === "silent") throw new Error(`${model}: an engine world scripts no ${step} steps`)
   if (step !== "complete") {
     const { status, message, type } = ERRORS[step]
     return Response.json({ error: { message, type } }, { status })

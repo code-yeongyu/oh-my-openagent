@@ -3,9 +3,10 @@
   "dialect": "ecmascript",
   "patterns": [
     "^packages/omo-senpi/plugin/extensions/[^/]+$",
-    "^packages/omo-senpi/plugin/runtime/(?:agent-toolkit-sdk|bunshin-ts|thread-sdk)/[^/]+\\.js$",
+    "^packages/omo-senpi/plugin/runtime/(?:agent-toolkit-sdk|bunshin-ts|omo-sdk|thread-sdk)/[^/]+\\.js$",
     "^packages/omo-senpi/plugin/runtime/rollback-migrate\\.js$",
     "^packages/omo-codex/scripts/install-dist/install-local\\.mjs$",
-    "^packages/omo-native/bin/lib/service-auth\\.generated\\.js$"
+    "^packages/omo-native/bin/lib/service-auth\\.generated\\.js$",
+    "^packages/omo-native/bin/lib/remote-sdk\\.generated\\.js$"
   ]
 }
