@@ -9,6 +9,7 @@ import { addressBook, failure, sendBookFor, targetSession } from "../tools/inter
 import type { ThreadHostView, ThreadToolSurfaceOptions } from "../tools/ports"
 import { createLocalControl } from "./local-control"
 import type { SessionControl } from "./port"
+import { unacted } from "./unacted"
 
 export type LocatedControl =
   | { readonly kind: "control"; readonly control: SessionControl; readonly row?: RemoteSessionRow }
@@ -46,7 +47,8 @@ export async function locateControl(
     address,
     { all_scope: allScope, probe: true, need: "online" },
   )
-  if (resolved.kind === "error") return { kind: "error", result: { kind: "error", error: resolved } }
+  // Every refusal here comes before any check that would change something, so none is the outcome of a key (#14323).
+  if (resolved.kind === "error") return { kind: "error", result: unacted({ kind: "error", error: resolved }) }
   if (resolved.where.kind === "device" && options.remote !== undefined) {
     const row = resolved.where.row
     if (row.state === "ended")
@@ -63,11 +65,13 @@ export async function locateControl(
   if (session.status === "opening")
     return {
       kind: "error",
-      result: failure(
-        "host_unavailable",
-        `Thread ${resolved.thread} is opening on its host and cannot accept controls yet.`,
-        "Retry once the thread is open.",
-        { thread: resolved.thread, reason: "session_opening" },
+      result: unacted(
+        failure(
+          "host_unavailable",
+          `Thread ${resolved.thread} is opening on its host and cannot accept controls yet.`,
+          "Retry once the thread is open.",
+          { thread: resolved.thread, reason: "session_opening" },
+        ),
       ),
     }
   return {

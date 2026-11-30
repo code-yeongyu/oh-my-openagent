@@ -3,12 +3,11 @@ import { failure } from "../tools/internals"
 import { exactModel, matchModel, modelPatternFailure } from "../tools/model-match"
 import type { ThreadCloseOptions } from "../tools/ports"
 import { controlIdentity, controlRefusalOf, refuse, type SessionControl, type SessionModelState } from "./port"
+import { unacted } from "./unacted"
 
-/** A control's answer for a thread no engine holds live, on this device or another. */
-export const NOT_LIVE: ThreadToolResult = failure(
-  "not_resumable",
-  "The thread has no live owner.",
-  "Retry when the target is live.",
+/** A control's answer for a thread no engine holds live, on this device or another: nothing acted, so a key retries it. */
+export const NOT_LIVE: ThreadToolResult = unacted(
+  failure("not_resumable", "The thread has no live owner.", "Retry when the target is live."),
 )
 
 /** Runs one control body and answers its typed refusal as data; every other throw stays the leg's transport failure. */
