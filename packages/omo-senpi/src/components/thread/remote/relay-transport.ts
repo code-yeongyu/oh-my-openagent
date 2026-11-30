@@ -718,11 +718,21 @@ export function createRelayTransport(
         queue_position: pending ?? 1,
         waiting_on: { kind: "engine_turn_cap", ...cap, device: row.device },
       })
-    if (kind === "held" || (kind === "queued" && afterState?.held === true))
-      return ok({ kind: "queued", queue_position: pending ?? 1, waiting_on: { kind: "hold", device: row.device } })
-    if (kind === "queued" && afterState?.parkedOnApproval === true)
-      return ok({ kind: "queued", queue_position: pending ?? 1, waiting_on: { kind: "approval", device: row.device } })
-    return ok({ kind: "queued", queue_position: pending ?? 1 }, kind === "already_admitted")
+    // #15271: an already_admitted answer is the same delivery waiting where the first answer left it, so it names the
+    // receiver's hold or approval as a queued one does.
+    const deduplicated = kind === "already_admitted"
+    const waiting = kind === "queued" || deduplicated
+    if (kind === "held" || (waiting && afterState?.held === true))
+      return ok(
+        { kind: "queued", queue_position: pending ?? 1, waiting_on: { kind: "hold", device: row.device } },
+        deduplicated,
+      )
+    if (waiting && afterState?.parkedOnApproval === true)
+      return ok(
+        { kind: "queued", queue_position: pending ?? 1, waiting_on: { kind: "approval", device: row.device } },
+        deduplicated,
+      )
+    return ok({ kind: "queued", queue_position: pending ?? 1 }, deduplicated)
   }
 
   /**
