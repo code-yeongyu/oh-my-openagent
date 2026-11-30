@@ -14,6 +14,8 @@ export type OmoErrorCode =
   | "device_limit"
   | "machine_exists"
   | "accounts_unreachable"
+  | "path_not_allowed"
+  | "session_not_found"
   | "account_mismatch"
   | "conflict"
   | "count_changed"

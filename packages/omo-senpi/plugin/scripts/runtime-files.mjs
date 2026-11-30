@@ -71,7 +71,7 @@ export const SDK_RUNTIME_FILES = [
     // measured: the two members of connectDeviceService's object, which the root inlines through device-service-core.
     ceiling: 644_904,
     staticSet: "omo-sdk-static-modules.json",
-    packages: ["jsonc-parser", "typebox", "zod"],
+    packages: ["typebox", "zod"],
   },
   {
     name: "threads",
@@ -105,6 +105,23 @@ export const SDK_RUNTIME_FILES = [
     ceiling: 304_263,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
+  },
+  {
+    name: "config",
+    entry: "src/components/omo-sdk/config/runtime-entry.ts",
+    output: "runtime/omo-sdk/config.js",
+    specifier: "#omo-sdk-config-runtime",
+    lazy: true,
+    // 265,333 at its first build (#15298 on #15610 31080e9837), measured with bun 1.4.4 and node 24.22.0: the config core
+    // (config.status, explain, check and modelSwaps) with the omo-config-core loader and schema, model-core's routing and
+    // catalog reads, senpi-task's category and agent model chains, jsonc-parser and zod.
+    // 265,478 on dev 3b4d876693 (bun 1.4.4, node 24.22.0): +145 B over the first build, from dev's newer versions of the
+    // row's own modules (omo-config-core loader and schema); the kept-module list is unchanged.
+    // 265,591 at the merge of dev 41cf99f0b7 (train 15; bun 1.4.4, node 24.22.0): +113 B dev-brought through the row's
+    // shared modules (omo-config-core, senpi-task model chains); the config core itself is unchanged.
+    ceiling: 265_591,
+    staticSet: "omo-sdk-config-static-modules.json",
+    packages: ["jsonc-parser", "zod"],
   },
   {
     name: "enroll",

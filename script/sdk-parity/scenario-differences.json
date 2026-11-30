@@ -2,12 +2,6 @@
   "version": 1,
   "entries": [
     {
-      "id": "config.status/reads-config-files",
-      "differs": "The config core reads the config files itself, so no fs.read reaches a port (omo-sdk/config/index.ts:21).",
-      "owner": "C1b",
-      "retires_with": "C1b"
-    },
-    {
       "id": "devices.revoke/prefix-shared",
       "differs": "The device reference goes through the one address-core resolver (decision 34), which takes a unique id prefix of six or more characters, so the four-character dev- names no device and answers not_found (omo-sdk/devices/revoke.ts:39).",
       "owner": "A1c",
