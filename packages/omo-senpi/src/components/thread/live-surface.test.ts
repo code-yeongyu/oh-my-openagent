@@ -377,7 +377,7 @@ describe("live thread request correlation", () => {
             cwd: "/w",
             socket: surface.socket,
             endpoint_kind: "rpc_host",
-            controls: ["send", "read", "rename", "set_model", "set_reasoning", "interrupt"],
+            controls: ["send", "read", "rename", "set_model", "set_reasoning", "interrupt", "close"],
           },
         ])
       },

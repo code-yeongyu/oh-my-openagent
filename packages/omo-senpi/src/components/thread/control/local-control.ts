@@ -4,6 +4,7 @@ import { threadRow } from "../tools/thread-row"
 import { threadState } from "../tools/thread-state"
 import type { ThreadHostSession, ThreadToolSurfaceOptions } from "../tools/ports"
 import type { ThreadSummary } from "../contracts"
+import { terminalClosesOnlyGracefully } from "./close-ladder"
 import { interruptOver } from "./interrupt"
 import { refuse, sessionModelState, SESSION_ONLY_THINKING_SCOPE, type SessionControl } from "./port"
 import { waitForTurnEnd } from "./wait-settled"
@@ -30,12 +31,7 @@ export function createLocalControl(
     close: async (closeOptions) => {
       // A terminal closes its own session only gracefully, and then exits by itself (omo#14313).
       if (session.endpoint_kind === "tui" && closeOptions?.graceful !== true)
-        throw refuse(
-          "unsupported",
-          `Thread ${threadId} belongs to an interactive terminal, which closes only gracefully.`,
-          "Close it with graceful: true (the terminal exits once its turn ends), or use thread_interrupt (tool.thread_interrupt() in an eval cell) to stop its turn.",
-          { command: "close_session", retry_with: { graceful: true } },
-        )
+        throw terminalClosesOnlyGracefully(threadId, "close_session")
       if (port.closeSession === undefined)
         throw refuse(
           "unsupported",
