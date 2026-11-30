@@ -198,6 +198,8 @@ const READS_NOTHING: Readonly<Record<string, string>> = {
     "runs script/qa/computer/sentinel/sentinel.ts with no install, whose import closure (16 files) reaches only node and bun builtins",
   "desktop-bench.yml desktop-bench":
     "installs with --ignore-scripts and runs cu-eval/bench.mjs on the fake engine; its closure (desktop SDK and protocol, utils/home-directory) imports no output",
+  "dev-pinned-platforms.yml bisect":
+    "runs script/platform-red-bisect.mjs with no install; its closure (platform-red-bisect-plan.mjs) reaches only node builtins, and it calls git and the GitHub API",
   "dev-pinned-platforms.yml dispatch":
     "runs script/dev-pinned-platforms.mjs, which imports nothing, and dispatches ci.yml; no install",
   "pr-automation.yml automation":
