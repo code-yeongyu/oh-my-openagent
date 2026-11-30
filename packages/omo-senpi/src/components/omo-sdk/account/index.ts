@@ -4,7 +4,7 @@ import {
   type LiveDevice,
   listLiveDevices,
   revokeDevice,
-} from "@oh-my-opencode/omo-opencode/service-auth"
+} from "@oh-my-opencode/account-core"
 import { z } from "zod"
 import type { AccountAccess } from "../access"
 import { type OmoResult, refused } from "../result"

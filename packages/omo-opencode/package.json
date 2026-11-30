@@ -9,18 +9,6 @@
       "types": "./src/config-migration/index.ts",
       "import": "./src/config-migration/index.ts"
     },
-    "./service-auth": {
-      "types": "./src/cli/service-auth/index.ts",
-      "import": "./src/cli/service-auth/index.ts"
-    },
-    "./service-auth/live-device": {
-      "types": "./src/cli/service-auth/live-device.ts",
-      "import": "./src/cli/service-auth/live-device.ts"
-    },
-    "./account-home": {
-      "types": "./src/cli/service-auth/account-home.ts",
-      "import": "./src/cli/service-auth/account-home.ts"
-    },
     "./binary-downloader": {
       "types": "./src/shared/binary-downloader.ts",
       "import": "./src/shared/binary-downloader.ts"
@@ -34,6 +22,7 @@
     "@code-yeongyu/senpi": "2026.11.29-4",
     "@earendil-works/pi-ai": "npm:@code-yeongyu/senpi-ai@2026.11.29-4",
     "@modelcontextprotocol/sdk": "^1.30.0",
+    "@oh-my-opencode/account-core": "workspace:*",
     "@oh-my-opencode/agents-md-core": "workspace:*",
     "@oh-my-opencode/boulder-state": "workspace:*",
     "@oh-my-opencode/claude-code-compat-core": "workspace:*",

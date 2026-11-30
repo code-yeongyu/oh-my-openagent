@@ -6,9 +6,9 @@ import {
 } from "@oh-my-opencode/omo-config-core"
 import { failure } from "../access"
 import { ok, type OmoResult } from "../result"
-import type { ConfigApi, ConfigStatus } from "./types"
+import type { ConfigApi, ConfigFileSystemPort, ConfigStatus } from "./types"
 
-export type { ConfigApi, ConfigStatus }
+export type { ConfigApi, ConfigFileSystemPort, ConfigStatus }
 
 function byKind(diagnostics: readonly OmoConfigDiagnostic[]): ConfigStatus["diagnostics"] {
   const counts = new Map<OmoConfigDiagnostic["kind"], number>()
@@ -16,11 +16,20 @@ function byKind(diagnostics: readonly OmoConfigDiagnostic[]): ConfigStatus["diag
   return [...counts].map(([kind, count]) => ({ kind, count }))
 }
 
-export function createConfigApi(options: { readonly cwd: string; readonly env: OmoConfigEnv }): ConfigApi {
+export function createConfigApi(options: {
+  readonly cwd: string
+  readonly env: OmoConfigEnv
+  readonly fileSystem?: ConfigFileSystemPort
+}): ConfigApi {
   return {
     async status() {
       try {
-        const { sources, diagnostics } = loadOmoConfig({ cwd: options.cwd, env: options.env, harness: "senpi" })
+        const { sources, diagnostics } = loadOmoConfig({
+          cwd: options.cwd,
+          env: options.env,
+          harness: "senpi",
+          ...(options.fileSystem === undefined ? {} : { fileSystem: options.fileSystem }),
+        })
         return ok({
           files: sources.map(({ scope, exists, loaded }) => ({ scope, exists, loaded })),
           diagnostics: byKind(diagnostics),

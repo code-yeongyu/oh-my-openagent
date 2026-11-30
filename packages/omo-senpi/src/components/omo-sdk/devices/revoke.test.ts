@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { ApiRefusal, type Credentials } from "@oh-my-opencode/omo-opencode/service-auth"
+import { ApiRefusal, type Credentials } from "@oh-my-opencode/account-core"
 import { createAccountAccess } from "../access"
 import { devicesRevoke } from "./revoke"
 

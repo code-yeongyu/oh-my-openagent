@@ -15,15 +15,19 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
     reason:
       "the sign-in routes `omo account sign-in --check` advertises in its ready event, read from stdout, not argv",
   },
-  "packages/omo-native/bin/lib/doctor.js": {
+  "packages/omo-native/bin/lib/engine-processes.js": {
     tokens: ["--internal-", "upgrade"],
     reason: "matches the command line of running engine processes, not omo's argv",
+  },
+  "packages/omo-native/bin/lib/process-list.js": {
+    tokens: ["-ww", "-axo"],
+    reason: "arguments of the ps child process the diagnostics core reads the process table with",
   },
   "packages/omo-native/bin/lib/reflection-lock.generated.js": {
     tokens: ["--batch", "-c"],
     reason: "arguments of the git child process the memory core runs",
   },
-  "packages/omo-opencode/src/cli/service-auth/keychain-helper/owner-marker.ts": {
+  "packages/account-core/src/keychain-helper/owner-marker.ts": {
     tokens: ["-a", "-s"],
     reason: "arguments of the macOS security child process",
   },

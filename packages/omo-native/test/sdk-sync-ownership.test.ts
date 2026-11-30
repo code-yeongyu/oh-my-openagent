@@ -9,7 +9,7 @@ import { createInMemoryDeviceKeyring } from "../../memory-core/src/sync/keyring-
 import { DECISION_FILE, UNDECIDED_FILE } from "../../memory-core/src/sync/engine/ownership-decision.ts"
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
-import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
+import { temporaryHome } from "../../account-core/src/test-support"
 import { classifyTerminal } from "../../omo-senpi/src/components/omo-sdk/terminal-check/check"
 import {
   listedEmulatorWorld,
@@ -79,7 +79,7 @@ function rootOver(
     },
     context: async () => {
       if (options.signedOut === true) {
-        const { SignInError } = await import("../../omo-opencode/src/cli/service-auth/protocol")
+        const { SignInError } = await import("../../account-core/src/protocol")
         throw new SignInError("Not signed in. Run omo login first.")
       }
       return context
