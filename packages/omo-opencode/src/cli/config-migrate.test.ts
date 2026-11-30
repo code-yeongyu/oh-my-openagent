@@ -354,7 +354,7 @@ describe("runConfigMigrate", () => {
     for (const file of [...listFiles(logRoot), ...listFiles(join(fixture.root, "state"))]) {
       expectNoSecret(readFileSync(file, "utf8"))
     }
-  }, 60_000)
+  })
 
   for (const leftover of ["same", "different"] as const) {
     test(`#given a crash after the backup write but before the target write (${leftover} leftover) #when migrate runs twice #then it finishes, names a backup holding the original, and never gets stuck (#8187)`, () => {
