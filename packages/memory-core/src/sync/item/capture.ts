@@ -17,6 +17,7 @@ import { analyzeHistory } from "./history"
 import { applyKey, clearKey } from "./key-writers"
 import { updateBodyText } from "./line-update"
 import { renderDocContent } from "./render"
+import { canonicalText, recordStyle, styleOf } from "./style"
 import { transplantContent } from "./transplant"
 
 export class CaptureBaselineError extends Error {
@@ -30,8 +31,10 @@ export function captureItem(
   workingText: string,
   commitMessage?: string,
 ): Uint8Array | null {
+  // Content is canonical (LF, no BOM); the file's own style is recorded beside it (style.ts).
+  const working = canonicalText(workingText)
   const current = isCurrentFrontier(doc, baseFrontier)
-  const merged = current ? null : mergeOntoCurrent(doc, baseText, baseFrontier, workingText)
+  const merged = current ? null : mergeOntoCurrent(doc, baseText, baseFrontier, working)
   if (!current && merged === null) return null
   const target = doc.fork()
   try {
@@ -42,10 +45,11 @@ export function captureItem(
       if (renderDocContent(target) !== baseText) {
         throw new CaptureBaselineError("captureItem: baseText is not the item's render at baseFrontier")
       }
-      applyWorkingText(target, workingText)
+      applyWorkingText(target, working)
     } else {
       transplantContent(target, merged)
     }
+    recordStyle(target, styleOf(workingText))
     target.commit(commitMessage === undefined ? undefined : { message: commitMessage })
     const from = doc.oplogVersion()
     if (target.oplogVersion().compare(from) === 0) return null

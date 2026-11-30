@@ -5,6 +5,7 @@ import { splitItem, type FmValue } from "../item/frontmatter"
 import { withRegisterValues } from "../item/adopt-values"
 import { captureItem } from "../item/capture"
 import { itemFrontier } from "../item/index"
+import { styleOf } from "../item/style"
 import type { AdoptionPlan } from "./adopt"
 
 /**
@@ -18,6 +19,7 @@ export function applyPlan(doc: LoroDoc, base: string, plan: AdoptionPlan): void 
     doc,
     captureItem(doc, base, itemFrontier(doc), plan.workingText),
     plan.extraRegisterValues,
+    styleOf(plan.workingText),
   )
   if (update !== null) doc.import(update)
 }
