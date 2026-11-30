@@ -72,6 +72,7 @@ export const CORE_CALLS = [
   "releaseRow",
   "handOver",
   "setMetadata",
+  "backlog",
   "warm",
   "dispose",
 ] as const satisfies readonly (keyof ThreadCore)[]

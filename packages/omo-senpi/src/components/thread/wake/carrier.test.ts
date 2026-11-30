@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { randomUUID } from "node:crypto"
 import { appendFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import { WAKE_LEASE_MS } from "../gateway/constants"
 import type { IntakeAdmission } from "../gateway/intake-admission"
+import { processStartTime } from "../gateway/process-identity"
 import type { GatewayStore } from "../gateway/store"
 import { createGatewayHarness, type GatewayHarness } from "../gateway/testing/harness"
+import type { ProcessIdentity } from "../gateway/types"
 import { createCarrier, type Carrier, type CarrierEvent } from "./carrier"
 import { connectCarrierHost } from "./carrier-connection"
 import {
@@ -834,6 +837,78 @@ describe("a wake with nothing queued and another carrier's live record", () => {
     expect(await store.woken.list()).toEqual(before)
     expect(await carrier.evaluate("s1")).toEqual({ kind: "released" })
     expect(sent(fake, "release_session")).toHaveLength(1)
+  })
+})
+
+async function claimantIdentity(pid: number): Promise<ProcessIdentity> {
+  return { pid, process_start_time: await processStartTime(pid), instance_id: randomUUID(), runtime_instance: null }
+}
+
+async function exitedClaimant(): Promise<ProcessIdentity> {
+  const child = Bun.spawn(["cat"], { stdin: "pipe", stdout: "ignore", stderr: "ignore" })
+  const identity = await claimantIdentity(child.pid)
+  child.stdin.end()
+  await child.exited
+  return identity
+}
+
+// #15674: a host that took a same-device row and then exited leaves the row claimed by a process that is gone. Only the
+// session's own drain lets such a claim go, and that drain runs only once something opens the session.
+describe("a row whose claimant is gone", () => {
+  const claimedBy = async (setupResult: Setup, claimant: ProcessIdentity): Promise<string> => {
+    setupResult.path("s1")
+    await setupResult.carrier.sweep()
+    const [row] = await setupResult.store.list({ target_durable_id: "s1" })
+    if (row === undefined) throw new Error("no row was queued for s1")
+    const claimed = await setupResult.store.claim({
+      now: setupResult.store.now(),
+      delivery_id: row.delivery_id,
+      self: claimant,
+      lane: "start",
+    })
+    if (claimed.kind !== "claimed") throw new Error(`the claim answered ${claimed.kind}`)
+    return row.delivery_id
+  }
+
+  test("#given a same-device row claimed by a host that has exited #when the session is woken #then the claim is let go, the session opens and the engine's wake is sent", async () => {
+    const setupResult = await setup()
+    const id = await claimedBy(setupResult, await exitedClaimant())
+
+    expect(await setupResult.carrier.wake("s1")).toMatchObject({ kind: "open" })
+    expect(
+      (await setupResult.store.list({ target_durable_id: "s1" })).map((row) => [row.delivery_id, row.state]),
+    ).toEqual([[id, "queued"]])
+    expect(sent(setupResult.fake, "open_session")).toHaveLength(1)
+    expect(sent(setupResult.fake, "wake")).toHaveLength(1)
+  })
+
+  test("#given a same-device row claimed by a host that has exited, past its TTL #when the session is woken #then the row is refused expired and nothing opens (#14558)", async () => {
+    const setupResult = await setup()
+    const id = await claimedBy(setupResult, await exitedClaimant())
+    const [claimed] = await setupResult.store.list({ target_durable_id: "s1" })
+    if (claimed === undefined) throw new Error("the row is gone")
+    setupResult.h.clock.now = claimed.expires_at + 1
+
+    expect(await setupResult.carrier.wake("s1")).toEqual({ kind: "nothing_queued" })
+    expect(
+      (await setupResult.store.list({ target_durable_id: "s1" })).map((row) => [
+        row.delivery_id,
+        row.state,
+        row.reason,
+      ]),
+    ).toEqual([[id, "refused", "expired"]])
+    expect(sent(setupResult.fake, "open_session")).toEqual([])
+  })
+
+  test("#given a same-device row claimed by a host that is still running #when the session is woken #then the claim stays its own and nothing opens", async () => {
+    const setupResult = await setup()
+    const id = await claimedBy(setupResult, await claimantIdentity(process.pid))
+
+    expect(await setupResult.carrier.wake("s1")).toEqual({ kind: "nothing_queued" })
+    expect(
+      (await setupResult.store.list({ target_durable_id: "s1" })).map((row) => [row.delivery_id, row.state]),
+    ).toEqual([[id, "admitting"]])
+    expect(sent(setupResult.fake, "open_session")).toEqual([])
   })
 })
 

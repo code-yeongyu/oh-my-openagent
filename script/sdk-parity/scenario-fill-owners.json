@@ -21,6 +21,8 @@
     "sync.enable": "A2b",
     "devices.revoke": "A1c",
     "account.signInCheck": "A1b",
+    "sync.approve": "A2b",
+    "sync.confirmApproval": "A2b",
     "threads.harnesses": "FAP harnesses"
   }
 }
