@@ -1,5 +1,7 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
+import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { runInNewContext } from "node:vm"
 
 import { assembleOmoSdk } from "../assembly"
@@ -17,12 +19,16 @@ const record =
     throw new Error(`port ${name} used with ${args.length} argument(s)`)
   }
 
+// An accepted keyed control is admitted through the gateway store under the agent dir (#14995), so the dir is this file's.
+const agentDir = mkdtempSync(join(tmpdir(), "omo-input-shape-"))
+afterAll(() => rmSync(agentDir, { recursive: true, force: true }))
+
 const root = () =>
   assembleOmoSdk(
     {
       env: { OMO_SERVICE_API_URL: "https://accounts.example.test" },
       cwd: tmpdir(),
-      agentDir: tmpdir(),
+      agentDir,
       principal: { kind: "script", uid: 501 },
       ports: {
         desktopLaunch: record("desktopLaunch"),
