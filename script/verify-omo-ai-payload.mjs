@@ -160,7 +160,9 @@ if (paths.length > 0) {
   }
 
   if (unpackedSize >= MAX_UNPACKED_SIZE) {
-    errors.push(`unpacked size ${unpackedSize} bytes exceeds limit ${MAX_UNPACKED_SIZE} bytes (${MAX_UNPACKED_MIB} MiB)`)
+    errors.push(
+      `unpacked size ${unpackedSize} bytes exceeds limit ${MAX_UNPACKED_SIZE} bytes (${MAX_UNPACKED_MIB} MiB)`,
+    )
   }
 }
 

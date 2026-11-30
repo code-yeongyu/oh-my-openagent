@@ -4,8 +4,9 @@ on:
   pull_request:
     branches: [dev, master]
     # edited/synchronize re-evaluate a labeled PR after a body fix or a push, so the check never depends on
-    # removing and re-adding the label (#15329).
-    types: [labeled, edited, synchronize, opened, reopened]
+    # removing and re-adding the label (#15329). A draft defers the label (script/ci-fast-path.mjs labelDeferredForDraft), so
+    # ready_for_review runs the full matrix it skipped.
+    types: [labeled, edited, synchronize, opened, reopened, ready_for_review]
 
 # Reusable workflows cannot elevate the caller's token permissions.
 # ci.yml's PR guard and push-only jobs declare these write permissions.
@@ -21,7 +22,7 @@ jobs:
   # full matrix schedules anything. These checks are optional; required CI is untouched.
   gate:
     name: Full-matrix label gate
-    if: (github.event.action != 'labeled' || github.event.label.name == 'ci:full-matrix') && contains(github.event.pull_request.labels.*.name, 'ci:full-matrix')
+    if: (github.event.action != 'labeled' || github.event.label.name == 'ci:full-matrix') && contains(github.event.pull_request.labels.*.name, 'ci:full-matrix') && !github.event.pull_request.draft
     permissions:
       contents: read
       pull-requests: read

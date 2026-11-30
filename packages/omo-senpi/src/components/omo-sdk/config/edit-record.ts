@@ -9,8 +9,9 @@ const RECEIPT_ID = /^[0-9a-f]{32}$/
 const SHA256 = /^[0-9a-f]{64}$/
 
 /**
- * The private record of one edit, kept under `<agentDir>/omo-sdk/config-edits/<id>.json` (0600, directory 0700). It
- * holds the paths a receipt never shows; `revert` trusts only this record, never a path from its caller.
+ * The private record of one edit, kept under `<agentDir>/omo-sdk/config-edits/<id>.json`, owner-only (0600 in a 0700
+ * directory; an exact DACL on Windows, where mode bits restrict nothing, #15784). It holds the paths a receipt never
+ * shows; `revert` trusts only this record, never a path from its caller, so no other local user may write it.
  */
 export type EditRecord = {
   readonly id: string
@@ -37,14 +38,16 @@ function assertRealDirectory(files: EditFiles, path: string): void {
   if (files.entry(path)?.kind !== "directory") throw new Error("the config edit records directory is not a directory")
 }
 
-export function writeEditRecord(context: EditContext, record: EditRecord): void {
+export async function writeEditRecord(context: EditContext, record: EditRecord): Promise<void> {
   const { files } = context
   const directory = recordsDirectory(context)
   files.makeDirectory(directory, 0o700)
   assertRealDirectory(files, join(directory, ".."))
   assertRealDirectory(files, directory)
-  files.setMode(directory, 0o700)
-  files.createDurably(join(directory, `${record.id}.json`), `${JSON.stringify(record, null, 2)}\n`, 0o600)
+  await files.secure(directory, "dir")
+  const path = join(directory, `${record.id}.json`)
+  files.createDurably(path, `${JSON.stringify(record, null, 2)}\n`, 0o600)
+  await files.secure(path, "file")
   files.syncDirectory(directory)
 }
 
