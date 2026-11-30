@@ -154,7 +154,8 @@ export class SyncEngine {
     this.rerunOnEvent = false
     while (this.running !== null) await this.running.catch(() => undefined)
     if (options?.flushLocal !== true || !(requested || (await this.localWorkOwed()))) return
-    const uploaded = await this.runCycle().then(
+    // The final cycle is stop()'s own, admitted past the stopped guard that refuses every later request (#15646).
+    const uploaded = await this.admit().then(
       async () => !(await this.localWorkOwed()),
       () => false,
     )
@@ -191,6 +192,11 @@ export class SyncEngine {
   runCycle(): Promise<CycleReport> {
     // A cycle admitted before stop() still runs and stop() waits for it; one asked for after stop() is never admitted.
     if (this.stopped) return Promise.reject(new SyncEngineStoppedError())
+    return this.admit()
+  }
+
+  /** Queues one cycle behind the running one: runCycle's body without its stopped guard, which stop() itself passes. */
+  private admit(): Promise<CycleReport> {
     const previous = this.running ?? Promise.resolve(null)
     let keyAtStart: string | null = null
     const run = previous

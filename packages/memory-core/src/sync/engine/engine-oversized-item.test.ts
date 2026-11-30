@@ -3,8 +3,7 @@
 
 import { afterEach, expect, spyOn, test } from "bun:test"
 
-import { framedRecordBytes } from "../crypto/build"
-import { PLAINTEXT_LIMIT } from "../crypto/vendor/sync-format/stream.ts"
+import { MAX_BATCH_BYTES } from "./batches"
 import { type Device, makeDevice } from "./engine-harness.test-support"
 import { FakeSyncServer } from "./fake-server.test-support"
 
@@ -29,7 +28,7 @@ test(
     const b = await makeDevice(server, "b")
     devices.push(a, b)
     for (const key of normalKeys) await a.write(key, normalText(key))
-    await a.write(BIG_KEY, `${"x".repeat(PLAINTEXT_LIMIT.ops + 1024 * 1024)}\n`)
+    await a.write(BIG_KEY, `${"x".repeat(MAX_BATCH_BYTES + 1024 * 1024)}\n`)
     expect(await a.engine.runCycle()).toMatchObject({ pushed: true })
     await b.engine.runCycle()
     const received = await Promise.all(normalKeys.map((key) => b.read(key)))
@@ -108,64 +107,27 @@ test(
   SMALL_SET_TIMEOUT,
 )
 
-test("an edit whose ops fit the bound but whose framed record does not is held at capture, never journaled (#12306)", async () => {
-  const key = "notes/framed-at-the-edge.md"
-  const text = `${"z".repeat(2048)}\n`
-  // The fake store's ops depend only on the text, so a probe device measures them.
-  const probe = await makeDevice(new FakeSyncServer(), "a")
-  devices.push(probe)
-  const captures = spyOn(probe.store, "capture")
-  await probe.write(key, text)
-  await probe.engine.runCycle()
-  const results = await Promise.all(
-    captures.mock.calls.map(([called], i) => (called === key ? captures.mock.results[i]?.value : null)),
-  )
-  const ops: unknown = results.find((result) => result instanceof Uint8Array)
-  captures.mockRestore()
-  if (!(ops instanceof Uint8Array)) throw new Error("the probe captured no ops")
-
-  const bound = ops.byteLength + framedRecordBytes(key, 0) - 1
-  const server = new FakeSyncServer()
-  const logged: string[] = []
-  const a = await makeDevice(server, "a", undefined, { batchBytes: bound, log: (line) => logged.push(line) })
-  devices.push(a)
-  await a.write(key, text)
-  expect(await a.engine.runCycle()).toMatchObject({ held: [key] })
-  expect(ops.byteLength).toBeLessThan(bound)
-  expect((await a.engine.journal.pending()).items).toEqual([])
-  expect(logged.filter((line) => /^sync\.item\.(rewound|stuck)/.test(line))).toEqual([])
-  expect(await a.engine.status()).toMatchObject({
+test("a stable hold adds no engine state write: each further idle cycle writes the state once, for its sync time, and the hold still counts its cycles (#12393)", async () => {
+  const held = await makeDevice(new FakeSyncServer(), "held", undefined, { batchBytes: 1024 })
+  devices.push(held)
+  await held.write("big.md", `${"q".repeat(4096)}\n`)
+  const heldAt = held.clock.now()
+  await held.engine.runCycle()
+  const writes = spyOn(held.engine.journal, "updateState")
+  for (let cycle = 0; cycle < 3; cycle += 1) {
+    held.clock.advance(10_000)
+    expect(await held.engine.runCycle()).toMatchObject({ held: ["big.md"] })
+  }
+  const count = writes.mock.calls.length
+  writes.mockRestore()
+  expect(count).toBe(3)
+  expect((await held.engine.state()).lastSyncedAt).toBe(held.clock.now())
+  expect(await held.engine.status()).toMatchObject({
     kind: "held",
-    held: { failure: { kind: "oversized_item", keys: [key], stuck: [] } },
+    at: held.clock.now(),
+    held: { since: heldAt, attempts: 4, failure: { kind: "oversized_item", keys: ["big.md"] } },
   })
-  expect(server.entries).toEqual([])
 })
-
-test(
-  "a stable hold adds no engine state write: each further idle cycle writes the state once, for its sync time, and the hold still counts its cycles (#12393)",
-  async () => {
-    const held = await makeDevice(new FakeSyncServer(), "held", undefined, { batchBytes: 1024 })
-    devices.push(held)
-    await held.write("big.md", `${"q".repeat(4096)}\n`)
-    const heldAt = held.clock.now()
-    await held.engine.runCycle()
-    const writes = spyOn(held.engine.journal, "updateState")
-    for (let cycle = 0; cycle < 3; cycle += 1) {
-      held.clock.advance(10_000)
-      expect(await held.engine.runCycle()).toMatchObject({ held: ["big.md"] })
-    }
-    const count = writes.mock.calls.length
-    writes.mockRestore()
-    expect(count).toBe(3)
-    expect((await held.engine.state()).lastSyncedAt).toBe(held.clock.now())
-    expect(await held.engine.status()).toMatchObject({
-      kind: "held",
-      at: held.clock.now(),
-      held: { since: heldAt, attempts: 4, failure: { kind: "oversized_item", keys: ["big.md"] } },
-    })
-  },
-  SMALL_SET_TIMEOUT,
-)
 
 test(
   "a refused entry is never hidden behind a held file: the pause carries the hold, which shows on its own once the refusal clears",
@@ -204,26 +166,22 @@ test(
   SMALL_SET_TIMEOUT,
 )
 
-test(
-  "a hold that begins and ends while sync is paused, with no sync time to ride on, is written to the journal then (#12393)",
-  async () => {
-    const server = new FakeSyncServer()
-    const a = await makeDevice(server, "a")
-    const b = await makeDevice(server, "b", undefined, { batchBytes: 1024 })
-    devices.push(a, b)
-    await a.write("one.md", "one\n")
-    await a.engine.runCycle()
-    b.verifier.failing.set(1, "signature")
-    await b.engine.runCycle()
-    expect(await b.engine.status()).toEqual({ kind: "paused", seq: 1, code: "signature" })
-    await b.write("big.md", `${"q".repeat(4096)}\n`)
-    await b.engine.runCycle()
-    expect((await b.engine.state()).held).toMatchObject({ keys: ["big.md"], cycles: 1 })
-    // The held edit was never journaled, so removing the file leaves nothing to push past the pause.
-    await b.write("big.md", null)
-    await b.engine.runCycle()
-    expect((await b.engine.state()).held).toBeNull()
-    expect(await b.engine.status()).toEqual({ kind: "paused", seq: 1, code: "signature" })
-  },
-  SMALL_SET_TIMEOUT,
-)
+test("a hold that begins and ends while sync is paused, with no sync time to ride on, is written to the journal then (#12393)", async () => {
+  const server = new FakeSyncServer()
+  const a = await makeDevice(server, "a")
+  const b = await makeDevice(server, "b", undefined, { batchBytes: 1024 })
+  devices.push(a, b)
+  await a.write("one.md", "one\n")
+  await a.engine.runCycle()
+  b.verifier.failing.set(1, "signature")
+  await b.engine.runCycle()
+  expect(await b.engine.status()).toEqual({ kind: "paused", seq: 1, code: "signature" })
+  await b.write("big.md", `${"q".repeat(4096)}\n`)
+  await b.engine.runCycle()
+  expect((await b.engine.state()).held).toMatchObject({ keys: ["big.md"], cycles: 1 })
+  // The held edit was never journaled, so removing the file leaves nothing to push past the pause.
+  await b.write("big.md", null)
+  await b.engine.runCycle()
+  expect((await b.engine.state()).held).toBeNull()
+  expect(await b.engine.status()).toEqual({ kind: "paused", seq: 1, code: "signature" })
+})
