@@ -62,8 +62,8 @@ export function runTelemetryCommand(args, { env = process.env, out = console.log
     const value = existsSync(path) ? readSwitch(readFileSync(path, "utf8")) : undefined
     out(
       value === false
-        ? `telemetry: off in every OmO product (telemetry.enabled is false in ${path})`
-        : `telemetry: on (telemetry.enabled is ${value === undefined ? "not set" : String(value)} in ${path}); turn it off with omo telemetry off`,
+        ? `telemetry switch: off, so no OmO product sends telemetry (telemetry.enabled is false in ${path})`
+        : `telemetry switch: not off (telemetry.enabled is ${value === undefined ? "not set" : String(value)} in ${path}); each product's consent and settings decide. Turn everything off with: omo telemetry off`,
     )
     return 0
   } catch (cause) {
