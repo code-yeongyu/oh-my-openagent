@@ -100,28 +100,74 @@ describe("the background enable's outcome", () => {
     if (process.platform !== "win32") expect(statSync(recordFile(stateDir)).mode & 0o777).toBe(0o600)
   })
 
-  test("omo account show and the SDK's deviceService.status report the same failed setup", async () => {
+  test("omo remote status --json, deviceService.status and omo account show report the same setup_failed from one record", async () => {
     const stateDir = privateDir()
-    await run(["enable", AFTER_LOGIN_FLAG], stateDir, SIGNED_IN, failingInstall)
-    const setup = readBackgroundSetup(stateDir)
-    expect(setup).toMatchObject({ state: "setup_failed", code: "service_degraded", next: "Run omo remote enable." })
+    const failedAtMs = Date.UTC(2026, 10, 30, 1, 2, 3)
+    recordBackgroundSetup(
+      stateDir,
+      { state: "failed", code: "service_degraded", reason: "register_failed" },
+      failedAtMs,
+    )
+    const expected = {
+      state: "setup_failed",
+      code: "service_degraded",
+      reason: "register_failed",
+      message: "The OmO device service could not be installed or started on this device.",
+      next: "Run omo remote enable.",
+      failedAt: "2026-11-30T01:02:03.000Z",
+    } as const
 
-    expect((await accountShown(stateDir))["deviceServiceSetup"]).toEqual(setup)
+    const status = await run(["status", "--json"], stateDir)
     const sdk = await createDeviceServiceApi({ stateDir: () => stateDir }).status()
-    expect(sdk).toMatchObject({ kind: "ok", value: { state: "setup_failed", connected: false, device: null, setup } })
+    const account = await accountShown(stateDir)
+    expect(JSON.parse(status.out.join(""))["details"]).toEqual({ reason: "service_setup_failed", setup: expected })
+    expect(sdk).toEqual({
+      kind: "ok",
+      value: { state: "setup_failed", connected: false, device: null, setup: expected },
+    })
+    expect(account["deviceServiceSetup"]).toEqual(expected)
   })
 
-  test("a background run that throws records internal_error", async () => {
+  const LEAKY = "open /home/someone/.omo/auth.json failed: token=sk-live-0123 at https://api.example/v1?key=s3cret"
+  test.each([
+    ["the install throws an error carrying them", { throws: LEAKY }, "internal_error", undefined],
+    ["the installer's reason is raw text carrying them", { reason: LEAKY }, "service_degraded", "other"],
+    ["the installer's reason is an unknown token", { reason: "brand_new_reason" }, "service_degraded", "other"],
+  ] as const)(
+    "#given %s #when the background enable records its failure #then the file holds only closed tokens and a timestamp",
+    async (_case, install, code, reason) => {
+      const stateDir = privateDir()
+      const bootstrap = testBootstrap({
+        install: async () => {
+          if ("throws" in install) throw new Error(install.throws)
+          return { ok: false, state: "service_degraded", reason: install.reason, action: `It failed: ${LEAKY}` }
+        },
+      })
+      await run(["enable", AFTER_LOGIN_FLAG], stateDir, SIGNED_IN, bootstrap)
+      const raw = readFileSync(recordFile(stateDir), "utf8")
+      expect(Object.keys(JSON.parse(raw)).sort()).toEqual(
+        ["v", "state", "code", "message", "at_ms", ...(reason === undefined ? [] : ["reason"])].sort(),
+      )
+      expect(JSON.parse(raw)).toMatchObject({ state: "failed", code, ...(reason === undefined ? {} : { reason }) })
+      for (const leak of ["/home/someone", "auth.json", "sk-live", "https://", "key=", "brand_new_reason"])
+        expect(raw).not.toContain(leak)
+    },
+  )
+
+  test("a record whose code or reason is outside the closed sets reads as the generic unknown and other", () => {
     const stateDir = privateDir()
-    const throwing = testBootstrap({
-      install: async () => {
-        throw new Error("boom with output that must not be kept")
-      },
+    writeFileSync(
+      recordFile(stateDir),
+      JSON.stringify({ v: 1, state: "failed", code: "/etc/passwd", reason: LEAKY, message: LEAKY, at_ms: 0 }),
+    )
+    expect(readBackgroundSetup(stateDir)).toEqual({
+      state: "setup_failed",
+      code: "unknown",
+      reason: "other",
+      message: "The setup failed for a reason this omo does not recognize.",
+      next: "Run omo remote enable.",
+      failedAt: "1970-01-01T00:00:00.000Z",
     })
-    const enable = await run(["enable", AFTER_LOGIN_FLAG], stateDir, SIGNED_IN, throwing)
-    expect(enable.code).not.toBe(REMOTE_EXIT.ok)
-    expect(readBackgroundSetup(stateDir)).toMatchObject({ state: "setup_failed", code: "internal_error" })
-    expect(readFileSync(recordFile(stateDir), "utf8")).not.toContain("boom")
   })
 
   test("the record says started, with this process's pid, while the background run is still installing", async () => {

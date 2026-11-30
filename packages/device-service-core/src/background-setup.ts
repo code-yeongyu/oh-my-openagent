@@ -1,18 +1,44 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import type { AcquireRefusal } from "./release/acquire.ts"
 
 // How the device-service setup that `omo login` hands to a detached `omo remote enable` ended (omo#15672). The child
 // writes `started` with its pid, then its result; nothing else in this process tree sees its output or exit status. The
-// record holds a code and this module's fixed text, never a command's output or a credential.
+// record holds closed tokens, this module's fixed text and a timestamp, never a command's output, an error's text or a
+// credential: every token is checked against its closed set on write and on read, and an unknown one reads as generic.
 
 /** The adopted identity the device service keeps in its state dir; a sign-out erases it, nothing else does. */
 export const DEVICE_IDENTITY_FILE = "device-identity.json"
 
 const RECORD_FILE = "background-setup.json"
 
-const TOKEN = /^[a-z][a-z0-9_]{0,63}$/
+// The installer's reasons a record may carry: every release refusal, and install-service's own outcome reasons. Any other
+// value, on write or on read, is `other`.
+// A literal, not a computed set, so a bundle that never reads a record drops it.
+const REASONS = {
+  release_key_invalid: 1,
+  not_published: 1,
+  download_failed: 1,
+  malformed: 1,
+  signature: 1,
+  checksum: 1,
+  version_mismatch: 1,
+  update_required: 1,
+  code_signature: 1,
+  register_failed: 1,
+  suppress_failed: 1,
+} satisfies Record<AcquireRefusal | "register_failed" | "suppress_failed", 1>
 
-/** What the setup stopped on: the bootstrap's stop state, or `internal_error` for a throw. */
+/** A release refusal, one of install-service's outcome reasons, or `other` for any reason outside that closed set. */
+export type SetupFailureReason = keyof typeof REASONS | "other"
+
+const closedReason = (value: unknown): SetupFailureReason =>
+  typeof value === "string" && Object.hasOwn(REASONS, value) ? (value as SetupFailureReason) : "other"
+
+/**
+ * What the setup stopped on: the bootstrap's stop state, `internal_error` for a throw, or `unknown` for a code this omo
+ * does not know (a record a newer omo wrote, or one edited by hand).
+ */
 export type SetupFailureCode =
   | "signed_out"
   | "keychain_locked"
@@ -22,6 +48,7 @@ export type SetupFailureCode =
   | "account_unavailable"
   | "update_required"
   | "internal_error"
+  | "unknown"
 
 const ENABLE = "Run omo remote enable."
 
@@ -43,7 +70,11 @@ const FAILURES: Readonly<Record<SetupFailureCode, { readonly message: string; re
     next: `Update omo, then ${ENABLE}`,
   },
   internal_error: { message: "The setup stopped on an unexpected error.", next: ENABLE },
+  unknown: { message: "The setup failed for a reason this omo does not recognize.", next: ENABLE },
 }
+
+const closedCode = (value: unknown): SetupFailureCode =>
+  typeof value === "string" && Object.hasOwn(FAILURES, value) ? (value as SetupFailureCode) : "unknown"
 
 /** What a status read reports about the background setup; nothing when none is on record or it succeeded. */
 export type BackgroundSetup =
@@ -52,8 +83,8 @@ export type BackgroundSetup =
   | {
       readonly state: "setup_failed"
       readonly code: SetupFailureCode
-      /** The installer's own reason token (install-service's `reason`, a release refusal), when it gave one. */
-      readonly reason?: string
+      /** The installer's reason (install-service's `reason`, a release refusal), when it gave one. */
+      readonly reason?: SetupFailureReason
       readonly message: string
       readonly next: string
       readonly failedAt: string
@@ -63,7 +94,12 @@ export type BackgroundSetup =
 export type BackgroundSetupOutcome =
   | { readonly state: "started"; readonly pid: number }
   | { readonly state: "succeeded" }
-  | { readonly state: "failed"; readonly code: SetupFailureCode; readonly reason?: string }
+  | {
+      readonly state: "failed"
+      readonly code: SetupFailureCode
+      /** The installer's reason as it gave it; the record keeps only a member of the closed set (`other` otherwise). */
+      readonly reason?: string
+    }
 
 /** Whether a process is alive; EPERM means it is, under another user. */
 export const processAlive = (pid: number): boolean => {
@@ -77,17 +113,22 @@ export const processAlive = (pid: number): boolean => {
 
 /** Writes the outcome atomically (a temp file renamed over the record), owner-only. Throws when it cannot. */
 export function recordBackgroundSetup(stateDir: string, outcome: BackgroundSetupOutcome, nowMs = Date.now()): void {
-  const record =
-    outcome.state === "failed"
-      ? {
-          v: 1,
-          state: "failed",
-          code: outcome.code,
-          ...(outcome.reason !== undefined && TOKEN.test(outcome.reason) ? { reason: outcome.reason } : {}),
-          message: FAILURES[outcome.code].message,
-          at_ms: nowMs,
-        }
-      : { v: 1, ...outcome, at_ms: nowMs }
+  let record: Record<string, unknown>
+  if (outcome.state === "failed") {
+    const code = closedCode(outcome.code)
+    record = {
+      v: 1,
+      state: "failed",
+      code,
+      ...(outcome.reason === undefined ? {} : { reason: closedReason(outcome.reason) }),
+      message: FAILURES[code].message,
+      at_ms: nowMs,
+    }
+  } else
+    record =
+      outcome.state === "started"
+        ? { v: 1, state: "started", pid: outcome.pid, at_ms: nowMs }
+        : { v: 1, state: "succeeded", at_ms: nowMs }
   mkdirSync(stateDir, { recursive: true, mode: 0o700 })
   const path = join(stateDir, RECORD_FILE)
   const temp = `${path}.${process.pid}.tmp`
@@ -103,7 +144,8 @@ export function clearBackgroundSetup(stateDir: string): void {
   rmSync(join(stateDir, RECORD_FILE), { force: true })
 }
 
-const isFailureCode = (value: unknown): value is SetupFailureCode => typeof value === "string" && value in FAILURES
+// Date's own range, so a hand-edited timestamp never makes a status read throw.
+const MAX_DATE_MS = 8.64e15
 
 /**
  * The one reader every status surface uses (`omo remote status`, `omo account show`, the SDK's deviceService.status).
@@ -124,20 +166,20 @@ export function readBackgroundSetup(
   if (typeof parsed !== "object" || parsed === null) return undefined
   const record = parsed as Record<string, unknown>
   const atMs = record["at_ms"]
-  if (record["v"] !== 1 || typeof atMs !== "number") return undefined
+  if (record["v"] !== 1 || typeof atMs !== "number" || !Number.isInteger(atMs) || Math.abs(atMs) > MAX_DATE_MS)
+    return undefined
   const at = new Date(atMs).toISOString()
   const pid = record["pid"]
   if (record["state"] === "started" && typeof pid === "number" && Number.isInteger(pid) && pid > 0)
     return isAlive(pid)
       ? { state: "in_progress", startedAt: at }
       : { state: "interrupted", startedAt: at, next: ENABLE }
-  const code = record["code"]
-  if (record["state"] !== "failed" || !isFailureCode(code)) return undefined
-  const reason = record["reason"]
+  if (record["state"] !== "failed") return undefined
+  const code = closedCode(record["code"])
   return {
     state: "setup_failed",
     code,
-    ...(typeof reason === "string" && TOKEN.test(reason) ? { reason } : {}),
+    ...(record["reason"] === undefined ? {} : { reason: closedReason(record["reason"]) }),
     ...FAILURES[code],
     failedAt: at,
   }
