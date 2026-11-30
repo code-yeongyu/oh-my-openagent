@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "./home-directory"
 import path from "node:path"
 
 export type PathClassification = "icloud" | "onedrive" | "desktop-sync" | "network-drive" | "unknown"
@@ -42,7 +42,7 @@ export function classifyPathEnvironment(absolutePath: string): PathClassificatio
     return "desktop-sync"
   }
 
-  const normalizedHome = normalizeInputPath(homedir())
+  const normalizedHome = normalizeInputPath(userHomeDir())
   const desktopPath = normalizeInputPath(path.join(normalizedHome, "Desktop"))
   const documentsPath = normalizeInputPath(path.join(normalizedHome, "Documents"))
 
