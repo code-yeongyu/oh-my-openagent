@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from "node:fs"
 import { createRequire } from "node:module"
-import { homedir, userInfo } from "node:os"
+import { userInfo } from "node:os"
 import { dirname, join, normalize, resolve } from "node:path"
 
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { resolveAgentHome } from "@oh-my-opencode/senpi-task/agent-home"
 import { parseJsoncSafe } from "@oh-my-opencode/utils"
 
@@ -104,7 +105,7 @@ function settingsPathIn(files: ConfigFiles, directory: string): string {
 }
 
 function readEngineSettings(scope: EngineScope, location: EngineLocation): EngineSettingsFile {
-  const homeDir = location.env["HOME"] ?? homedir()
+  const homeDir = userHomeDir(location.env)
   const directory =
     scope === "global"
       ? resolveAgentHome({ env: location.env, homeDir })

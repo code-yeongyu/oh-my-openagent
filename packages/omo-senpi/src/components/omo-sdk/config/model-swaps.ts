@@ -1,6 +1,6 @@
-import { homedir } from "node:os"
 import { isAbsolute, join, relative, resolve } from "node:path"
 
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { resolveAgentHome } from "@oh-my-opencode/senpi-task/agent-home"
 import { findDiskSessions } from "../../thread/address-book"
 import { type JsonRecord, parseSessionLines } from "../../thread/session-facts"
@@ -34,7 +34,7 @@ const realPath = (files: ConfigFiles, path: string): string | undefined => {
  * does, so the call cannot tell a caller whether some other file exists or parse it.
  */
 function resolveSessionFile(reference: string, context: ConfigContext): string | undefined {
-  const agentDir = resolveAgentHome({ env: context.env, homeDir: context.env["HOME"] ?? homedir() })
+  const agentDir = resolveAgentHome({ env: context.env, homeDir: userHomeDir(context.env) })
   const sessions = join(agentDir, "sessions")
   const looksLikePath = reference.endsWith(".jsonl") || isAbsolute(reference) || /[\\/]/.test(reference)
   if (!looksLikePath) return findDiskSessions(sessions, reference, { id_only: true })[0]?.session_path
