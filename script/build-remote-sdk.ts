@@ -39,7 +39,7 @@ export const OUTPUTS: readonly SdkOutput[] = [
     api: "remote-sdk-api.ts",
     // 590,254 at train 20, measured = ruled: 589,987 + A1b +65 + (C) +65 + A1d +65 + #15805 +72 (import-map lines; LEAD-approved)
     // 390,008 with identifiers minified (dev 1c2d66af34, bun 1.4.4), measured: -200,246 B, the same inputs
-    // 390,487 with #15879 (thread_create json_schema), measured with bun 1.4.5: base 5609fd67f6 390,008 -> 390,487 (+479 B,
+    // 390,487 with #15879 (thread_create json_schema), measured with bun 1.4.4 and 1.4.5 (equal): base 5609fd67f6 390,008 -> 390,487 (+479 B,
     // the new parameter's schema and description, which the thread contracts carry into this bundle)
     ceiling: 390_487,
   } /* train 19: 586,705 + #15519 +940 + #14490 +2,210 + #15735 +54 + 78 B from #15794/#15725/dev (LEAD tolerance <100 B) */,
@@ -60,7 +60,7 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // 1,280,322 at omo train 2026-11-30 train 20, measured: 1,261,351 + A1b +111,935 + A1c +2,231 + (C) -102,530 (sign-in graph
     // externalised) + A1d +1,321 + #13660 +73 + #15805 -105 + #15702 +4,896 + #15709 +1,150 (LEAD-approved)
     // 865,629 with identifiers minified (dev 1c2d66af34, bun 1.4.4), measured: -414,693 B, the same inputs
-    // 866,030 with #15879 (thread_create json_schema), measured with bun 1.4.5: base 5609fd67f6 865,629 -> 866,030 (+401 B,
+    // 866,030 with #15879 (thread_create json_schema), measured with bun 1.4.4 and 1.4.5 (equal): base 5609fd67f6 865,629 -> 866,030 (+401 B,
     // the new parameter's schema and description in the thread contracts)
     ceiling: 866_030,
     external: [
