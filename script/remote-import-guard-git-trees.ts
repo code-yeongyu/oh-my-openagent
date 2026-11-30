@@ -42,6 +42,12 @@ export type Trees = {
   readonly resolver: (ref: string) => Resolver
   /** Whether some non-test source file under packages/ imports the file at the head, by any edge form. */
   readonly isImported: (file: string) => boolean
+  /**
+   * Each file git reports as renamed between two revisions within `paths` (`git diff -M -- <paths>`), by its new path, to
+   * its source path. A range git cannot read, or one with more added and deleted files than git's rename limit compares
+   * (where git would skip inexact detection and report a moved, edited file as a plain addition), is missing.
+   */
+  readonly renameSources: (from: string, to: string, paths: readonly string[]) => ReadonlyMap<string, string>
   /** Objects this checkout lacks, each with the fetch that cures it; non-empty means the check cannot conclude. */
   readonly missing: () => readonly string[]
 }
@@ -50,6 +56,9 @@ const toPosix = (path: string): string => path.split(sep).join("/")
 const lines = (text: string | undefined): string[] => (text ?? "").split("\n").filter(Boolean)
 
 const SOURCE = /\.[cm]?[jt]sx?$/
+
+/** The rename limit passed to git explicitly, so the check knows the bound git applies (`diff -l`). */
+const RENAME_LIMIT = 1000
 
 const importsOf = (facts: readonly FileFacts[], resolve: Resolver, file: string): boolean =>
   facts.some(
@@ -197,12 +206,41 @@ export function gitTrees(
     importedAnswers.set(file, answer)
     return answer
   }
+  const renames = new Map<string, ReadonlyMap<string, string>>()
+  const renameSources = (from: string, to: string, paths: readonly string[]): ReadonlyMap<string, string> => {
+    const key = `${from}..${to} -- ${paths.join(" ")}`
+    const known = renames.get(key)
+    if (known !== undefined) return known
+    const scope = ["--", ...paths]
+    const listing = git(["diff", "--name-status", `-l${RENAME_LIMIT}`, "-M", from, to, ...scope])
+    const plain = git(["diff", "--name-status", "--no-renames", from, to, ...scope])
+    if (listing === undefined || plain === undefined)
+      missing.add(`the renames between ${from} and ${to} cannot be read: fetch both trees`)
+    // git compares every deleted file with every added one only while their product stays within the limit squared; past
+    // it, inexact renames go unreported, so the range is not judged rather than read as having none.
+    const statuses = lines(plain).map((line) => line.split("\t")[0])
+    const added = statuses.filter((status) => status === "A").length
+    const deleted = statuses.filter((status) => status === "D").length
+    if (added * deleted > RENAME_LIMIT * RENAME_LIMIT)
+      missing.add(
+        `the renames between ${from} and ${to} cannot be judged: ${added} added and ${deleted} deleted files exceed git's rename limit ${RENAME_LIMIT}`,
+      )
+    const found = new Map(
+      lines(listing)
+        .map((line) => line.split("\t"))
+        .filter(([status]) => status?.startsWith("R") === true)
+        .map(([, source = "", file = ""]) => [file, source] as const),
+    )
+    renames.set(key, found)
+    return found
+  }
   return {
     base,
     read,
     list: (ref, directory) => [...revision(ref).files].filter((file) => file.startsWith(directory)).toSorted(),
     resolver,
     isImported,
+    renameSources,
     missing: () => [...missing],
   }
 }

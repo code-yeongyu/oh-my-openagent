@@ -234,8 +234,9 @@ export const OMO_CODE_REGISTRY = {
       "edit omo_user, omo_project, engine_global or engine_project; under a desktop launch, change the engine's settings in the desktop app",
   },
   not_found: {
-    namespaces: ["boulder", "daemon", "devices", "diagnostics", "engine", "sync", "threads", "worktrees"],
-    next_action: "Call threads.list or devices.list for the current ids, then call it again.",
+    namespaces: ["account", "boulder", "daemon", "devices", "diagnostics", "engine", "sync", "threads", "worktrees"],
+    next_action:
+      "Call threads.list or devices.list for the current ids, then call it again; for the account, sign this device in again.",
   },
   not_online_before_deadline: {
     namespaces: ["devices"],
@@ -361,7 +362,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Pick a level from details.supported.",
   },
   timeout: {
-    namespaces: ["daemon"],
+    namespaces: ["daemon", "devices"],
     next_action: "Retry the call; if it changes something, read the current state first.",
   },
   transport_expired: {

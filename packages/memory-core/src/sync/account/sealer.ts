@@ -5,10 +5,11 @@
 
 import { randomBytes } from "node:crypto"
 
-import { buildBatch, signRecord } from "../crypto/build.ts"
+import { buildBatch, framedRecordBytes, signRecord } from "../crypto/build.ts"
 import { verifyRecordSig } from "../crypto/signatures.ts"
 import { nextLink } from "../crypto/links.ts"
 import { b64urlDecode, sha256B64 } from "../crypto/vendor/sync-format/jcs.ts"
+import { PLAINTEXT_LIMIT } from "../crypto/vendor/sync-format/stream.ts"
 import type { DeviceKeyring } from "../keyring-port.ts"
 import type { BatchPayload, SealedBatch, Sealer } from "../engine/ports.ts"
 import type { AccountChain } from "./account-chain.ts"
@@ -31,6 +32,8 @@ export function createChainSealer(input: {
   const { chain, keyring, spaceId } = input
   const now = input.now ?? Date.now
   return {
+    limitBytes: PLAINTEXT_LIMIT.ops,
+    recordBytes: framedRecordBytes,
     async seal(batchId: string, baseSeq: number, payload: BatchPayload): Promise<SealedBatch> {
       await chain.reach(baseSeq)
       const authority = chain.state().authority

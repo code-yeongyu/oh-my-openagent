@@ -18,6 +18,8 @@ export interface PhraseTerminal {
   write(text: string): void
   /** One line typed by the person; `secret` turns echo off while it is typed. Null when the terminal closed. */
   readLine(secret: boolean): Promise<string | null>
+  /** Drops what was typed and not yet read, so input typed ahead of a prompt never answers it (security design 5.2). */
+  discardTyped(): void
   close(): void
 }
 
@@ -124,6 +126,10 @@ export function terminalFromStreams(
   input.resume()
   return {
     write: (text) => void output.write(text),
+    discardTyped: () => {
+      lines.length = 0
+      buffered = ""
+    },
     readLine: (secret) => {
       echo = !secret
       const queued = lines.shift()
