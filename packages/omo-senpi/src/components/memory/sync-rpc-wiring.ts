@@ -7,8 +7,8 @@ import {
   syncRpcHandlerFailure,
   syncRpcUntrusted,
   type SyncRpcVerb,
-  type SyncStateReadResponse,
 } from "./sync-rpc-contract"
+import { type SyncStateReadResponse, syncStateRead } from "./sync-state-read"
 import type { SyncRpcAccount, SyncRpcContext, SyncRpcRegistration } from "./sync-rpc-ports"
 import type { createSyncRpcRuntime } from "./sync-rpc-runtime"
 
@@ -61,7 +61,7 @@ export function wireSyncRpc(options: SyncRpcWiringOptions) {
   )
   options.rpc.handle(
     SYNC_STATE_READ,
-    async (): Promise<SyncStateReadResponse> => ({ sync: (await options.syncStatus()) ?? null }),
+    async (): Promise<SyncStateReadResponse> => syncStateRead(await options.syncStatus()),
     { observe: "device" },
   )
   return {

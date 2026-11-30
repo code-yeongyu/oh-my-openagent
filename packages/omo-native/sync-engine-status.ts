@@ -5,14 +5,15 @@ import { resolveTaskHostSocket } from "../senpi-task/src/runners/rpc-host/daemon
 import { askHost } from "../senpi-task/src/runners/rpc-host/host-request"
 import { RpcIdentityError } from "../senpi-task/src/runners/rpc-host/socket-client"
 import { canonicalAgentDir } from "./bin/lib/agent-dir.js"
-import { type EngineSyncDetails, engineSyncDetails, SYNC_STATE_READ } from "./sync-engine-details"
+import type { EngineSyncDetails } from "../omo-senpi/src/components/omo-sdk/sync-types"
+import { engineSyncDetails, SYNC_STATE_READ } from "./sync-engine-details"
 
 // `omo sync status` (#14435) reads this machine's engine through senpi's `read_extension_state` (senpi#7107, #14456):
 // an authenticated observing read that attaches to no session, resumes or parks nothing, and is not host activity, so
 // it never resets an idle engine's idle-exit clock. Only when that read gets no answer does a bare connect (which does
 // count as activity) tell a stopped engine from one that did not answer.
 
-export type { EngineSync, EngineSyncDetails } from "./sync-engine-details"
+export type { EngineSync, EngineSyncDetails } from "../omo-senpi/src/components/omo-sdk/sync-types"
 
 export type EngineSyncRead =
   /** No engine host listens on this machine's operator socket. */
