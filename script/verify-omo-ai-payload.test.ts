@@ -321,9 +321,12 @@ describe("omo-ai payload verifier", () => {
     "#given a release payload without the listed generated output %s #when verified with --release-preflight #then it fails naming it",
     (missing) => {
       const run = runVerifierOnPayload(
-        [...PACKED_ARTIFACTS, ...RELEASE_GENERATED_ARTIFACTS, REMOTE_SDK_TYPES_FILE, ...skillPaths(PACKED_SKILL_COUNT)].filter(
-          (path) => path !== missing,
-        ),
+        [
+          ...PACKED_ARTIFACTS,
+          ...RELEASE_GENERATED_ARTIFACTS,
+          REMOTE_SDK_TYPES_FILE,
+          ...skillPaths(PACKED_SKILL_COUNT),
+        ].filter((path) => path !== missing),
         {},
         { args: ["--release-preflight"] },
       )
@@ -335,7 +338,12 @@ describe("omo-ai payload verifier", () => {
   describe("#given the plugin import map in a release payload", () => {
     const manifest = JSON.stringify({ imports: { "#omo-task-runtime": "./extensions/omo-task.js" } })
     const payload = [
-      ...new Set([...PACKED_ARTIFACTS, ...RELEASE_GENERATED_ARTIFACTS, REMOTE_SDK_TYPES_FILE, ...skillPaths(PACKED_SKILL_COUNT)]),
+      ...new Set([
+        ...PACKED_ARTIFACTS,
+        ...RELEASE_GENERATED_ARTIFACTS,
+        REMOTE_SDK_TYPES_FILE,
+        ...skillPaths(PACKED_SKILL_COUNT),
+      ]),
     ]
 
     test("#when a sidecar it maps is not packed #then --release-preflight fails naming it", () => {
@@ -370,7 +378,12 @@ describe("omo-ai payload verifier", () => {
 
   describe("#given the installer's REQUIRED_PLUGIN_ARTIFACTS in a release payload", () => {
     const payload = [
-      ...new Set([...PACKED_ARTIFACTS, ...RELEASE_GENERATED_ARTIFACTS, REMOTE_SDK_TYPES_FILE, ...skillPaths(PACKED_SKILL_COUNT)]),
+      ...new Set([
+        ...PACKED_ARTIFACTS,
+        ...RELEASE_GENERATED_ARTIFACTS,
+        REMOTE_SDK_TYPES_FILE,
+        ...skillPaths(PACKED_SKILL_COUNT),
+      ]),
     ]
     const required = ["extensions/omo.js", "extensions/omo-side-panel.js"]
 
@@ -530,7 +543,12 @@ describe("omo-ai payload verifier", () => {
   })
 
   describe("#given the release preflight gate (--release-preflight)", () => {
-    const complete = [...PACKED_ARTIFACTS, ...skillPaths(PACKED_SKILL_COUNT), ...RELEASE_GENERATED_ARTIFACTS, REMOTE_SDK_TYPES_FILE]
+    const complete = [
+      ...PACKED_ARTIFACTS,
+      ...skillPaths(PACKED_SKILL_COUNT),
+      ...RELEASE_GENERATED_ARTIFACTS,
+      REMOTE_SDK_TYPES_FILE,
+    ]
 
     test("#when bin/lib/service-auth.generated.js was not built and no helper is staged #then it fails naming the module", () => {
       const run = runVerifierOnPayload(

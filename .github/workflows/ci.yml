@@ -1959,6 +1959,11 @@ jobs:
           OMO_BUILD_PROFILE: omo-native
         run: bun run build
 
+      # The payload packs the plugin bundles, which the omo-native build profile does not write and git no longer tracks (#13192).
+      - name: Build generated files
+        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        run: bun script/build-generated.ts
+
       - name: Build omo-native
         if: needs.ci-mode.outputs.linux_heavy == 'true'
         run: bun run build:omo-native

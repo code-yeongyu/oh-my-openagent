@@ -170,7 +170,7 @@ async function declarations(): Promise<Artifacts> {
   return artifacts
 }
 
-export async function buildRemoteSdk(): Promise<void> {
+async function buildRemoteSdk(): Promise<void> {
   const artifacts = await declarations()
   artifacts.set(join(lib, "remote-sdk.generated.js"), await bundle())
   rmSync(join(lib, TYPES_DIR), { recursive: true, force: true })
