@@ -289,7 +289,8 @@ export function createRemoteThreadFixture() {
       unreadReason?: "work_pending" | "turn_active"
       /** b's engine does not answer get_protocol_info (the read times out). */
       protocolInfoFails?: boolean
-      terminal?: boolean
+      /** b's session is held by an interactive terminal: a current one, or one from before graceful close (senpi 2026.11.5-1). */
+      terminal?: "current" | "pre_graceful"
       rowState?: string
       live?: readonly string[]
       records?: readonly JsonObject[]
@@ -568,10 +569,27 @@ export function createRemoteThreadFixture() {
       }
       if (attachedTo !== undefined && !live.has(attachedTo))
         return { kind: "refused", reason: options.unlistedReason ?? "unknown_session" }
-      // A terminal's engine takes no session lifecycle record (live-surface.ts `unsupported:` on this device): it answers the
-      // failed envelope the device service reports as this refusal.
-      if (options.terminal === true && (rpc["type"] === "close_session" || rpc["type"] === "unload_session"))
-        return { kind: "refused", reason: "unsupported" }
+      // A terminal's control endpoint (senpi session-control-commands.ts) names itself in get_protocol_info and takes no
+      // close_session; it answers a failed envelope, which the device service reports as this refusal. A current one
+      // closes its session only with graceful: true (session-control-close.ts); one from before graceful close takes no
+      // unload_session either.
+      if (options.terminal !== undefined) {
+        const current = options.terminal === "current"
+        if (rpc["type"] === "get_protocol_info")
+          return ok({
+            endpoint_kind: "tui",
+            engineVersion: current ? "2026.11.29-2" : "2026.11.5-1",
+            capabilities: ["tui_control", ...(current ? ["unload_graceful"] : [])],
+          })
+        if (rpc["type"] === "close_session" || (rpc["type"] === "unload_session" && !current))
+          return { kind: "refused", reason: "unsupported" }
+        if (rpc["type"] === "unload_session" && rpc["graceful"] !== true)
+          return ok({
+            outcome: "refused",
+            reason: "unsupported",
+            detail: "a terminal's own session closes only with graceful: true, and its terminal then exits",
+          })
+      }
       if (rpc["type"] === "close_session") {
         if (attachedTo === undefined) return { kind: "refused", reason: "unknown_session" }
         if ((options.otherHolders ?? 0) === 0) live.delete(attachedTo)

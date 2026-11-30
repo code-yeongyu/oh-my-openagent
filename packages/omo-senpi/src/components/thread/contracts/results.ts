@@ -35,8 +35,11 @@ export type ThreadSummary = {
     readonly durable_session_id: string
   } | null
   readonly surface?: "tui" | "desktop" | "child" | "daemon" | null
-  /** What a caller can do to this thread through its endpoint; an older terminal accepts only send, read and rename. */
-  readonly controls?: readonly ("send" | "read" | "rename" | "set_model" | "set_reasoning" | "interrupt")[]
+  /**
+   * What a caller can do to this thread through its endpoint; an older terminal accepts only send, read and rename. A
+   * terminal lists `close` once it closes gracefully, the only way it closes (omo#15148).
+   */
+  readonly controls?: readonly ("send" | "read" | "rename" | "set_model" | "set_reasoning" | "interrupt" | "close")[]
   /** `thread_create` only: the initial skills attached to the new thread (`initial-skills.ts`). */
   readonly skills?: readonly string[]
   /** The account device that holds the thread, when it is not this device's (A3: resolved from the account's session list). */
