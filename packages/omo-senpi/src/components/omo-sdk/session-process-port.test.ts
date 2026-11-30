@@ -31,7 +31,9 @@ describe("the session-reachable SDK entry and the diagnostics process port", () 
 
   test("#given a session root and a process port smuggled into the public entry's options #when the root is built #then construction refuses it and the port is never reached", () => {
     const { calls, process } = spyPort()
-    expect(() => createOmoSdk({ principal: session, ports: { process } } as unknown as OmoSdkOptions)).toThrow(TypeError)
+    expect(() => createOmoSdk({ principal: session, ports: { process } } as unknown as OmoSdkOptions)).toThrow(
+      TypeError,
+    )
     expect(() => createOmoSdk({ ports: { process } } as unknown as OmoSdkOptions)).toThrow(TypeError)
     expect(calls).toEqual([])
   })
