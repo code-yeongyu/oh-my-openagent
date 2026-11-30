@@ -18,6 +18,8 @@ export interface OAuthTokenData {
   accessToken: string
   refreshToken?: string
   expiresAt?: number
+  /** Space-separated scope the authorization server granted. */
+  scope?: string
   clientInfo?: {
     issuer?: string
     clientId: string
@@ -30,11 +32,11 @@ type TokenStore = Record<string, OAuthTokenData>
 const STORAGE_DIR_NAME = "mcp-oauth"
 const LEGACY_STORAGE_FILE_NAME = "mcp-oauth.json"
 
-export function getMcpOauthStorageDir(): string {
+function getMcpOauthStorageDir(): string {
   return join(getOpenCodeCliConfigDir(), STORAGE_DIR_NAME)
 }
 
-export function getMcpOauthServerHash(serverHost: string, resource: string): string {
+function getMcpOauthServerHash(serverHost: string, resource: string): string {
   return createHash("sha256").update(buildKey(serverHost, resource)).digest("hex").slice(0, 32)
 }
 
@@ -97,6 +99,9 @@ function isOAuthTokenData(value: unknown): value is OAuthTokenData {
 
   const expiresAt = record["expiresAt"]
   if (expiresAt !== undefined && typeof expiresAt !== "number") return false
+
+  const scope = record["scope"]
+  if (scope !== undefined && typeof scope !== "string") return false
 
   const clientInfo = record["clientInfo"]
   if (clientInfo === undefined) return true

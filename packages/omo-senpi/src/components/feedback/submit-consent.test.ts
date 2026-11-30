@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { hashSessionId } from "../telemetry/product-identity"
+import { recordOmoNativeConsent } from "../telemetry/omo-native-consent"
+import { getOmoNativeStateDir, hashSessionId } from "../telemetry/product-identity"
 import { collectHostSections } from "./collect-host"
 import { createFeedbackCore } from "./runtime"
 
@@ -29,7 +30,7 @@ const installHash = createHash("sha256").update(installId).digest("hex")
 const redact = (text: string) => ({ text, count: 0 })
 const session = {
   cwd: "",
-  sessionManager: { getSessionId: () => "synthetic-session", getBranch: () => [] },
+  sessionManager: { getSessionId: () => "synthetic-session", getBranch: async () => [] },
 }
 
 function setup() {
@@ -41,6 +42,8 @@ function setup() {
     // A temp HOME counts as an automated run under the native gate (#11421); this run opts in on purpose.
     OMO_TELEMETRY_ALLOW_AUTOMATION: "1",
   }
+  // Dev's native gate also needs a recorded consent answer; this run has accepted it.
+  recordOmoNativeConsent(getOmoNativeStateDir(env), "accepted")
   const bodies: string[] = []
   const core = createFeedbackCore({
     env,
@@ -67,7 +70,7 @@ const writeTelemetrySetting = (enabled: boolean): void => {
 
 async function prepareThenSubmit(between: (env: Record<string, string | undefined>) => void) {
   const { env, bodies, core, sessionCtx } = setup()
-  const draft = core.prepare(sessionCtx, {}, redact)
+  const draft = await core.prepare(sessionCtx, {}, redact)
   const sessionHash = /session {3}([0-9a-f]{64})/.exec(
     draft.sections.find((section) => section.id === "identity")?.text ?? "",
   )?.[1]
@@ -128,14 +131,16 @@ test("#given an injected env naming its own agent dir #when a session id is hash
 })
 
 test("#given an injected env whose agent dir has no salt yet #when feedback is collected #then the salt is created there, never under process.env's dir", () => {
+  const env = {
+    HOME: root,
+    USERPROFILE: root,
+    OMO_CODING_AGENT_DIR: join(root, "agent"),
+    OMO_NATIVE_INSTALL_ID: installId,
+    OMO_TELEMETRY_ALLOW_AUTOMATION: "1",
+  }
+  recordOmoNativeConsent(getOmoNativeStateDir(env), "accepted")
   const result = collectHostSections({
-    env: {
-      HOME: root,
-      USERPROFILE: root,
-      OMO_CODING_AGENT_DIR: join(root, "agent"),
-      OMO_NATIVE_INSTALL_ID: installId,
-      OMO_TELEMETRY_ALLOW_AUTOMATION: "1",
-    },
+    env,
     omoVersion: "synthetic",
     senpiVersion: "synthetic",
     channel: "test",
