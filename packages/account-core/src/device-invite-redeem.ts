@@ -1,6 +1,11 @@
 import { readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
-import { makeDir, platformSecure, type SecureFile, writeSecretFile } from "@oh-my-opencode/device-service-core/owner-only"
+import {
+  makeDir,
+  platformSecure,
+  type SecureFile,
+  writeSecretFile,
+} from "@oh-my-opencode/device-service-core/owner-only"
 import { z } from "zod"
 import { accountHome } from "./account-home"
 import { epochSeconds, inviteRedeemTranscript, newJti, sha256Hex, signWithDeviceKey } from "./device-invite"
