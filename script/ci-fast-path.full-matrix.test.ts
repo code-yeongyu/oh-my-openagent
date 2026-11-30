@@ -218,9 +218,6 @@ describe("full-matrix classification", () => {
       expect(mode.fullMatrix).toBe(false)
       expect(mode.runHeavy).toBe(true)
     })
-
-      expect(mode.fullMatrix).toBe(true)
-    })
   })
 
   describe("#given a pull request that touches only documentation or repository metadata", () => {
