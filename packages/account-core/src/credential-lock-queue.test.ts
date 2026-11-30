@@ -60,7 +60,7 @@ describe("withCredentialLock with same-process contenders", () => {
 
     expect(await Promise.all(outcomes)).toEqual(["0", "1", "2", "3", "4", "5", "6", "7"])
     expect(order).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
-  }, 30_000)
+  })
 
   test("#given a holder that throws while others wait #when it fails #then the error reaches only its caller and the next callers still run in order", async () => {
     const home = tempHome()
@@ -98,7 +98,7 @@ describe("withCredentialLock with same-process contenders", () => {
     expect(await Promise.all(rest)).toEqual([1, 2])
     expect(order).toEqual([0, 1, 2])
     expect(await withCredentialLock(API, async () => "after", home)).toBe("after")
-  }, 30_000)
+  })
 
   test("#given a holder with another caller queued behind it #when the holder takes the lock again from inside #then the nested call shares its lease at once and the queued caller runs after", async () => {
     const home = tempHome()
@@ -139,7 +139,7 @@ describe("withCredentialLock with same-process contenders", () => {
     await Promise.all([outer, queued])
     expect(nestedLease).toBe(outerLease)
     expect(order).toEqual(["nested", "outer", "queued"])
-  }, 30_000)
+  })
 
   test("#given a same-process holder that keeps the lock past the wait bound #when another caller is queued behind it #then that caller fails with the sign-in lock error instead of waiting forever", async () => {
     const home = tempHome()
@@ -166,5 +166,5 @@ describe("withCredentialLock with same-process contenders", () => {
 
     expect(outcome).toBeInstanceOf(SignInError)
     expect(await withCredentialLock(API, async () => "after", home)).toBe("after")
-  }, 30_000)
+  })
 })
