@@ -18,6 +18,9 @@ import { remotePort } from "./remote"
 import { storePort } from "./store"
 import { targetPort } from "./target"
 
+/** The agent session a scenario under the 5.1 marker runs in (devices.enroll's grant scenarios name it). */
+const AGENT_SESSION_ID = "session-0001"
+
 // One setup for every slice's scenario drivers: the scenario's fakes over one recorder, and the real omo SDK root built
 // over them (assembleOmoSdk, the scenario's principal and root options) in a temp home and agent dir of its own. A
 // launcher-side slice plugs its cores through `cores`, which receives the same fakes (process and fs included).
@@ -122,8 +125,12 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
     },
   }
   // A scenario run inside an agent session states the 5.1 marker through the `process` given's `terminal`; the root's
-  // agent gate reads it from the process environment the public entry passes, never from a caller option.
-  const markerEnv = recorder.given("process")["terminal"] === "agent_marker" ? { PI_CODING_AGENT: "1" } : {}
+  // agent gate reads it from the process environment the public entry passes, never from a caller option. The agent session
+  // the harness names beside it (PI_SESSION_ID) is the one a grant's spend is signed for.
+  const markerEnv =
+    recorder.given("process")["terminal"] === "agent_marker"
+      ? { PI_CODING_AGENT: "1", PI_SESSION_ID: AGENT_SESSION_ID }
+      : {}
   const root = assembleOmoSdk(sdkOptions, {
     markerEnv,
     ...(options.cores === undefined ? {} : { cores: options.cores(fakes) }),

@@ -2,6 +2,7 @@ import { createAccountAccess } from "./access"
 import type { OmoSdk, OmoSdkOptions } from "./options"
 import { assembleRoot } from "./root/assemble"
 import { agentGates } from "./root/agent-gate"
+import { agentMarkerSet } from "./terminal-check/agent-markers"
 import { boundaryRefusals } from "./root/authority"
 import { rootPrincipal } from "./root-principal"
 import { type CoreLoaders, LAUNCHER_NAMESPACES } from "./root/members"
@@ -66,6 +67,7 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
   const cwd = options.cwd ?? process.cwd()
   const ports = options.ports ?? {}
   const cores = assembly.cores ?? {}
+  const markerEnv = assembly.markerEnv ?? {}
   assertLauncherCores(cores)
   const principal = rootPrincipal(options)
   const access = createAccountAccess({ ...(options.api === undefined ? {} : { api: options.api }), env, cwd, ports })
@@ -81,9 +83,7 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
     ...(ports.enroll === undefined ? {} : { enrollPorts: ports.enroll }),
     ...(assembly.loadEnrollRuntime === undefined ? {} : { loadEnrollRuntime: assembly.loadEnrollRuntime }),
     ...(ports.onUnexpected === undefined ? {} : { onUnexpected: ports.onUnexpected }),
-    ...(assembly.markerEnv?.["PI_SESSION_ID"] === undefined
-      ? {}
-      : { callerSession: assembly.markerEnv["PI_SESSION_ID"] }),
+    agentSession: { marked: agentMarkerSet(markerEnv), id: markerEnv["PI_SESSION_ID"] },
   })
   const threads = threadsServing(options, env, cwd, principal, true, assembly)
   const root = assembleRoot(
@@ -96,7 +96,7 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
       principal,
     },
     boundaryRefusals(principal, originFacts(options)),
-    agentGates(assembly.markerEnv ?? {}, { callerOrigin: callerOrigin(options, assembly.markerEnv ?? {}) }),
+    agentGates(markerEnv, { callerOrigin: callerOrigin(options, markerEnv) }),
   )
   // The shipped serving placed the shipped API objects' own functions at these keys, so the tree is that surface too.
   return root as OmoSdk

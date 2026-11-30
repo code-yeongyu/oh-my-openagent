@@ -212,7 +212,8 @@
           "devices.enroll/enroll-grant-refuses-connector",
           "devices.enroll/enroll-grant-refuses-session",
           "devices.enroll/enroll-grant-refuses-service",
-          "devices.enroll/grant-without-session"
+          "devices.enroll/grant-without-session",
+          "devices.enroll/grant-session-not-the-callers"
         ]
       },
       "modules": []

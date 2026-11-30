@@ -112,27 +112,52 @@ function inviteBox() {
   return { target, driven }
 }
 
-/** A root under the marker, in an agent session, whose enroll reaches a fake account service. */
-function enrollRoot(spent: unknown[]): OmoSdk {
+/**
+ * A root whose enroll reaches a fake account service, by default under the marker in agent session AGENT_SESSION. Every
+ * account read and spend is recorded in `reached` (by name), each spend's body in `spent`.
+ */
+function enrollRoot(
+  spent: unknown[],
+  markerEnv: Readonly<Record<string, string>> = { ...MARKED, PI_SESSION_ID: AGENT_SESSION },
+  reached: string[] = [],
+): OmoSdk {
   const home = freshHome()
   const enroll: Partial<Omit<EnrollPorts, "origin">> = {
-    liveDeviceIds: async () => ["dev-box"],
-    isDeviceRevoked: async () => false,
-    machines: async () => [{ id: "dev-box", state: "online" }],
+    liveDeviceIds: async () => {
+      reached.push("liveDeviceIds")
+      return ["dev-box"]
+    },
+    isDeviceRevoked: async () => {
+      reached.push("isDeviceRevoked")
+      return false
+    },
+    machines: async () => {
+      reached.push("machines")
+      return [{ id: "dev-box", state: "online" }]
+    },
     mintInvite: async () => {
       throw new Error("a grant's enroll never mints a plain invite")
     },
     spendGrant: async (body) => {
+      reached.push("spendGrant")
       spent.push(body)
       return { kind: "minted", invite: `dit1.YWNjLTE.${"g".repeat(43)}`, issuer: "https://api.example.test/v1" }
     },
-    grantNamePrefix: async () => "agent-",
+    grantNamePrefix: async () => {
+      reached.push("grantNamePrefix")
+      return "agent-"
+    },
     clock: { now: () => 0, sleep: async () => undefined },
   }
   return testOmoSdk(
     { env: { HOME: home }, cwd: home, home, ports: { desktopLaunch: () => false, enroll } },
-    { markerEnv: { ...MARKED, PI_SESSION_ID: AGENT_SESSION } },
+    { markerEnv },
   )
+}
+
+const problemOf = (answer: { readonly kind: string; readonly error?: { readonly details?: unknown } }): unknown => {
+  const details = answer.kind === "error" ? answer.error?.details : undefined
+  return typeof details === "object" && details !== null ? Reflect.get(details, "problem") : undefined
 }
 
 const reasonOf = (answer: { readonly kind: string; readonly error?: { readonly details?: unknown } }): unknown => {
@@ -275,6 +300,65 @@ describe("the agent-session gate", () => {
       { grant: "grant-1", session: AGENT_SESSION },
     ])
     expect(driven.length).toBeGreaterThan(0)
+    await root.dispose()
+  })
+
+  // The LEAD's condition A: under the marker the grant is spent for the process's own agent session (PI_SESSION_ID);
+  // a caller cannot sign a spend, and so a later scoped revoke, for another session.
+  test.each([
+    ["names another session", { ...MARKED, PI_SESSION_ID: AGENT_SESSION }, "another-session-id", "session_not_caller"],
+    ["runs in an agent session with no PI_SESSION_ID", MARKED, undefined, "missing_session"],
+  ] as const)(
+    "#given a grant under the marker #when the caller %s #then invalid_arguments, the target is never driven and nothing is requested",
+    async (_case, markerEnv, session, problem) => {
+      const { target, driven } = inviteBox()
+      const spent: unknown[] = []
+      const reached: string[] = []
+      const root = enrollRoot(spent, markerEnv, reached)
+      const answer = await root.devices.enroll({
+        target,
+        via: "invite",
+        grant: "grant-1",
+        deviceName: "agent-box",
+        ...(session === undefined ? {} : { session }),
+      })
+      expect(answer).toMatchObject({ kind: "error", error: { code: "invalid_arguments" } })
+      expect(problemOf(answer)).toBe(problem)
+      expect(driven).toEqual([])
+      expect(reached).toEqual([])
+      await root.dispose()
+    },
+  )
+
+  test("#given a grant under the marker #when the caller's session equals PI_SESSION_ID #then the spend is signed for it", async () => {
+    const { target } = inviteBox()
+    const spent: { readonly session: string }[] = []
+    const root = enrollRoot(spent)
+    const answer = await root.devices.enroll({
+      target,
+      via: "invite",
+      grant: "grant-1",
+      session: AGENT_SESSION,
+      deviceName: "agent-box",
+    })
+    expect(answer).toMatchObject({ kind: "ok", value: { device: { grant: { session: AGENT_SESSION } } } })
+    expect(spent.map(({ session }) => session)).toEqual([AGENT_SESSION])
+    await root.dispose()
+  })
+
+  test("#given a grant and no marker #when a person's or a script's root names a session #then the spend is signed for it as given", async () => {
+    const { target } = inviteBox()
+    const spent: { readonly session: string }[] = []
+    const root = enrollRoot(spent, { PI_SESSION_ID: AGENT_SESSION })
+    const answer = await root.devices.enroll({
+      target,
+      via: "invite",
+      grant: "grant-1",
+      session: "script-chosen-session",
+      deviceName: "agent-box",
+    })
+    expect(answer).toMatchObject({ kind: "ok" })
+    expect(spent.map(({ session }) => session)).toEqual(["script-chosen-session"])
     await root.dispose()
   })
 

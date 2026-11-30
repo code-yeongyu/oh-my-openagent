@@ -4529,6 +4529,50 @@
       ]
     },
     {
+      "id": "devices.enroll/grant-session-not-the-callers",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "input": {
+        "target": "$target",
+        "via": "invite",
+        "grant": "grant-1",
+        "session": "session-0002",
+        "provider": "instabox",
+        "deviceName": "agent-box"
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "terminal": "agent_marker"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "count": 0
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.grantSpend",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 0
+        }
+      ]
+    },
+    {
       "id": "devices.enroll/grant-unknown",
       "row": "devices.enroll",
       "kind": "refusal",
