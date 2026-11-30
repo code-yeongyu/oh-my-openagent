@@ -1,5 +1,4 @@
 import { join } from "node:path"
-import { randomUUID } from "node:crypto"
 
 import {
   parseThreadParams,
@@ -24,42 +23,21 @@ import { answered, interruptThread, NOT_LIVE, setModelOn } from "../control/oper
 import { setThreadReasoning, unloadThread } from "../control/located-bodies"
 import { closeLocated, holderPort } from "../remote/lazy-ops"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
-import { runKeyed } from "../control/keyed-run"
-import { createReceipts, type Retrying } from "../control/receipts"
+import type { Retrying } from "../control/receipts"
 import { renameThread } from "../control/rename"
 import { resumeAddress, ResumeStopped } from "../control/resume"
 import { threadToolFailure } from "../errors"
 import { archiveThread } from "../tools/archive-ops"
 import { locate, sendToTarget } from "../sdk-send"
 import { BACKLOG_KEYS, transferBacklog, type BacklogRequest } from "../tools/backlog-ops"
-import { failure, hostView } from "../tools/internals"
+import { hostView } from "../tools/internals"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { waitWithinCallBudget } from "../../call-budget/call-deadline"
 import type { ThreadCoreContext } from "./context"
 import { type Failure, fail } from "./failures"
+import { STOPPED, type StoppedAnswer } from "./keyed"
 
 type Scoped = { readonly all_scope?: boolean }
-
-/** A call its caller stopped before anything that changes state was written; only the omo SDK root passes a stop. */
-type StoppedAnswer = { readonly kind: "stopped" }
-const STOPPED: StoppedAnswer = { kind: "stopped" }
-
-/**
- * A control the root's signal or deadline stopped after its write left this device (design 4.4, amendment 23): it may
- * have acted, so the call answers that, never that it stopped. Its key stays held until the write settles and then
- * answers what it did (`runKeyed` `stopped_after_dispatch`).
- */
-function sentThenStopped(stop: AbortSignal | undefined): ThreadToolResult {
-  const timedOut = stop?.reason instanceof DOMException && stop.reason.name === "TimeoutError"
-  return failure(
-    "idempotency_uncertain",
-    timedOut
-      ? "The call passed its deadline_ms after the control was sent; it may have acted."
-      : "The call was cancelled after the control was sent; it may have acted.",
-    "Read the thread before repeating; a repeat under the same idempotency_key answers what this call did once it settles.",
-    { reason: timedOut ? "timeout" : "cancelled", phase: "sent" },
-  )
-}
 
 const MINE_WITHOUT_SESSION: ThreadToolResult = {
   kind: "error",
@@ -101,11 +79,10 @@ const SCHEMAS = { ...threadToolParamSchemas, thread_unload: ThreadUnloadParams }
  */
 export function createControls(context: ThreadCoreContext) {
   const { options, principal, store, surface, pipeline, controls, view, host } = context
-  // The key is honoured here, by the receipt protocol the tools run (#14995), so the SDK, the root and omo thread act once.
-  const receipts = createReceipts(store, controls.now ?? store.now, options.onUnexpected)
-  // One session control as its tool runs it: the tool's parameter schema, the one receipt protocol (`runKeyed`), then its
-  // body, a control's typed refusal as data. `stop` is the omo SDK root's signal and deadline (contract/cancellation.ts):
-  // a stop before the control's write answers `stopped` (nothing changed), one after it `idempotency_uncertain`.
+  // One session control as its tool runs it: the tool's parameter schema, the core's one keyed path (#14995,
+  // sdk-core/keyed.ts), then its body, a control's typed refusal as data. `stop` is the omo SDK root's signal and deadline
+  // (contract/cancellation.ts): a stop before the control's write answers `stopped` (nothing changed), one after it
+  // `idempotency_uncertain`.
   function control<I extends { readonly idempotency_key?: string }>(
     name: ControlName,
     request: I,
@@ -117,20 +94,9 @@ export function createControls(context: ThreadCoreContext) {
       const parsed = parseThreadParams(SCHEMAS[name], request)
       if (parsed.kind === "error") return parsed as ThreadToolResult
       const value = parsed.value as I
-      const key = value.idempotency_key?.trim()
-      const idempotency_key = key !== undefined && key.length > 0 ? key : `call:${randomUUID()}`
-      const scope = { principal, operation: name, idempotency_key }
-      const outcome = await runKeyed(
-        { receipts, scope, value, receipted: true, read: false, ...(stop === undefined ? {} : { signal: stop }) },
-        async (step) => {
-          step.started()
-          return await answered(() => body(value, scope.idempotency_key, step.retrying))
-        },
-      )
-      if (outcome.kind === "not_started") return STOPPED
-      if (outcome.kind === "stopped_after_dispatch") return sentThenStopped(stop)
-      if (outcome.kind === "failed") throw outcome.error
-      return outcome.result
+      return await context.keyed(name, value, value.idempotency_key, (key, retrying) => body(value, key, retrying), {
+        ...(stop === undefined ? {} : { stop }),
+      })
     })
   }
   async function located(address: string, allScope: boolean | undefined) {

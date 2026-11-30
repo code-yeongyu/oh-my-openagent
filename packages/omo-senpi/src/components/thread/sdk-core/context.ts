@@ -12,6 +12,7 @@ import { lazySameDeviceWake } from "../wake/lazy-same-device-wake"
 import { THREAD_CLIENT_UNAVAILABLE } from "../errors"
 import { loadRefusalTexts, refusalTextsLoaded } from "../refusal-texts"
 import { guarded, thrown } from "./failures"
+import { createKeyed } from "./keyed"
 import type { UnexpectedPort } from "../../omo-sdk/unexpected-port"
 
 export type ThreadCoreOptions = {
@@ -124,5 +125,6 @@ export function createThreadCoreContext(given: ThreadCoreOptions) {
       options.onUnexpected,
     )
   const fault = (error: unknown) => thrown(error, options.onUnexpected)
-  return { options, principal, env, host, store, surface, view, pipeline, controls, guard, fault }
+  const keyed = createKeyed(store, principal, now, options.onUnexpected)
+  return { options, principal, env, host, store, surface, view, pipeline, controls, guard, fault, keyed }
 }

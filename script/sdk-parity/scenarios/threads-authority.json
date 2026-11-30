@@ -781,6 +781,116 @@
       ]
     },
     {
+      "id": "threads.readAfterWait/read-after-wait-refuses-connector",
+      "row": "threads.readAfterWait",
+      "input": {
+        "thread": "studio",
+        "wait_ms": 10
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "wait_idle",
+          "count": 0
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.readAfterWait/read-after-wait-refuses-service",
+      "row": "threads.readAfterWait",
+      "input": {
+        "thread": "studio",
+        "wait_ms": 10
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "wait_idle",
+          "count": 0
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.messages/messages-refuses-session",
+      "row": "threads.messages",
+      "input": {
+        "thread": "studio"
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.messages/messages-refuses-connector",
+      "row": "threads.messages",
+      "input": {
+        "thread": "studio"
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.messages/messages-refuses-service",
+      "row": "threads.messages",
+      "input": {
+        "thread": "studio"
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ]
+    },
+    {
       "id": "threads.handoff/fuzzy-target-refuses-person",
       "row": "threads.handoff",
       "input": {
