@@ -256,6 +256,8 @@ const READS_NOTHING: Readonly<Record<string, string>> = {
   "git-job-helper.yml windows-helper": NO_READER,
   "installer-mirror.yml mirror": NO_READER,
   "installer-mirror.yml channel-maintenance": NO_READER,
+  "npm-dist-tag-rollback.yml installer-channel":
+    "runs script/installer/channel-maintenance.ts with no install; its closure (mirror-plan, r2-signed-put) reaches only node builtins",
   "isolation-linux-fs.yml linux-fs": NO_READER,
   "lint-workflows.yml actionlint": NO_READER,
   "linux-trust-containers.yml linux-trust": NO_READER,
