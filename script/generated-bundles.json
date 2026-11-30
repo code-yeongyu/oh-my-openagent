@@ -7,6 +7,6 @@
     "^packages/omo-senpi/plugin/runtime/rollback-migrate\\.js$",
     "^packages/omo-codex/scripts/install-dist/install-local\\.mjs$",
     "^packages/omo-native/bin/lib/service-auth\\.generated\\.js$",
-    "^packages/omo-native/bin/lib/remote-sdk\\.generated\\.js$"
+    "^packages/omo-native/bin/lib/(?:remote|omo)-sdk\\.generated\\.js$"
   ]
 }
