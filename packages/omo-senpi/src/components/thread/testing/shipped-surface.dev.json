@@ -4319,7 +4319,7 @@
     "kind": "error",
     "error": {
       "code": "internal_error",
-      "message": "Thread operation failed: not used by locate",
+      "message": "The thread operation failed unexpectedly.",
       "next_action": "Run omo thread list and retry after checking the target."
     }
   },
@@ -4327,7 +4327,7 @@
     "kind": "error",
     "error": {
       "code": "internal_error",
-      "message": "Thread operation failed: not used by locate",
+      "message": "The thread operation failed unexpectedly.",
       "next_action": "Run omo thread list and retry after checking the target."
     }
   },
@@ -4429,49 +4429,49 @@
     "success": false,
     "error": "internal_error",
     "errorData": {
-      "hint": "Thread operation failed: not used by locate"
+      "hint": "The thread operation failed unexpectedly."
     }
   },
   "sdk release | another live here": {
     "success": false,
     "error": "internal_error",
     "errorData": {
-      "hint": "Thread operation failed: not used by locate"
+      "hint": "The thread operation failed unexpectedly."
     }
   },
   "sdk release | b live": {
     "success": false,
     "error": "internal_error",
     "errorData": {
-      "hint": "Thread operation failed: not used by locate"
+      "hint": "The thread operation failed unexpectedly."
     }
   },
   "sdk release | missing": {
     "success": false,
     "error": "internal_error",
     "errorData": {
-      "hint": "Thread operation failed: not used by locate"
+      "hint": "The thread operation failed unexpectedly."
     }
   },
   "sdk release | name two threads share": {
     "success": false,
     "error": "internal_error",
     "errorData": {
-      "hint": "Thread operation failed: not used by locate"
+      "hint": "The thread operation failed unexpectedly."
     }
   },
   "sdk release | ended here": {
     "success": false,
     "error": "internal_error",
     "errorData": {
-      "hint": "Thread operation failed: not used by locate"
+      "hint": "The thread operation failed unexpectedly."
     }
   },
   "sdk release | ended on b": {
     "success": false,
     "error": "internal_error",
     "errorData": {
-      "hint": "Thread operation failed: not used by locate"
+      "hint": "The thread operation failed unexpectedly."
     }
   },
   "tool thread_send steer with turn 7, target running turn 7 | another live here": {

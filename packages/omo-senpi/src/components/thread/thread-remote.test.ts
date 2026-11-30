@@ -1403,6 +1403,40 @@ describe("a create on another device refused by its cause", () => {
     },
   )
 
+  // #15863: a sign_in_required service names why (0.1.31+); each cause gets its own remedy, and only a lapsed or revoked
+  // sign-in is sent to log in again. The remedy is the command a caller runs, so the next_action is matched on it.
+  test.each([
+    ["not_adopted", "omo account adopt"],
+    ["device_revoked", "omo login --replace"],
+    ["reauth_required", "omo login"],
+  ] as const)(
+    "#given this device's service needs a sign-in because %s #when thread_create names device b #then it answers that reason and its command %s",
+    async (reason, command) => {
+      const a = account({ plan: "sign_in_required", signInReason: reason })
+      const { run, openSession } = surface(a.remote)
+      const result = await run("thread_create", { name: "lane-15863", device: "b" })
+      expect(result).toMatchObject({
+        kind: "error",
+        error: { code: "signed_out", details: { state: "sign_in_required", sign_in_reason: reason } },
+      })
+      expect(result.kind === "error" ? result.error.next_action : "").toContain(command)
+      expect(openSession).not.toHaveBeenCalled()
+    },
+  )
+
+  test("#given this device's service needs a sign-in and gives no reason #when thread_create names device b #then it names both remedies, adopt and login", async () => {
+    const a = account({ plan: "sign_in_required" })
+    const { run } = surface(a.remote)
+    const result = await run("thread_create", { name: "lane-15863", device: "b" })
+    expect(result).toMatchObject({
+      kind: "error",
+      error: { code: "signed_out", details: { state: "sign_in_required" } },
+    })
+    const next = result.kind === "error" ? result.error.next_action : ""
+    expect(next).toContain("omo account adopt")
+    expect(next).toContain("omo login")
+  })
+
   test("#given a caller with no remote surface #when thread_create names device b #then it is device_service_unavailable, never a sign-in", async () => {
     const { run, openSession } = surface(undefined)
     expect(await run("thread_create", { name: "lane-15689", device: "b" })).toMatchObject({

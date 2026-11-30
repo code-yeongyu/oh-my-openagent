@@ -24,6 +24,38 @@ const RELAY_STATE_NEXT: Readonly<Record<string, string>> = {
   update_required: "Update omo and its device service, then retry.",
 }
 
+// omo#15863: the device service asks for sign-in for one of several reasons (omo-relay-daemon #1031), and only one of
+// them is a new login: a service that holds no device for a signed-in account needs the keys handed over again.
+const SIGN_IN_CAUSES: Readonly<Record<string, { readonly why: string; readonly next: string }>> = {
+  not_adopted: {
+    why: "its device service holds no device for the account omo is signed in to (not_adopted)",
+    next: "Hand this device's sign-in to the device service (omo account adopt), then retry; omo account show tells whether omo itself is signed in.",
+  },
+  device_revoked: {
+    why: "this device was removed from the account (device_revoked)",
+    next: "Sign in again on this device, replacing it (omo login --replace), then retry.",
+  },
+  reauth_required: {
+    why: "the account service asks this device to sign in again (reauth_required)",
+    next: "Sign in again (omo login), then retry.",
+  },
+}
+
+function signInRequired(reason: string | undefined): Failure {
+  const cause = reason === undefined ? undefined : SIGN_IN_CAUSES[reason]
+  if (cause === undefined)
+    return fail(
+      "signed_out",
+      "This device's device service asks for sign-in (sign_in_required) and did not say why, so it reaches no other device.",
+      "Run omo account show: if omo is signed out, sign in (omo login); if it is signed in, hand the sign-in to the device service (omo account adopt). Then retry.",
+      { state: "sign_in_required" },
+    )
+  return fail("signed_out", `This device's device service reaches no other device: ${cause.why}.`, cause.next, {
+    state: "sign_in_required",
+    sign_in_reason: reason,
+  })
+}
+
 /**
  * remoteAvailable, and on a connected relay this device's account id, read in the same status round. A refusal names
  * its cause (#15689): no device service that answers is device_service_unavailable, a signed-out device signed_out, a
@@ -49,7 +81,8 @@ export async function remoteReady(remote: RemoteThreadSurface): Promise<Failure 
       "Reaching sessions on other devices needs a paid plan; this account's plan has no relay.",
       "Upgrade the plan to use other devices, or work with threads on this device.",
     )
-  if (state === "signed_out" || state === "sign_in_required")
+  if (state === "sign_in_required") return signInRequired(status.signInReason)
+  if (state === "signed_out")
     return fail(
       "signed_out",
       `This device is not signed in to the account (${state}), so its device service reaches no other device.`,
