@@ -63,8 +63,7 @@ export function createSyncStatusNotifier(read: SyncStatusReader): SyncStatusNoti
       if (previous === key || ui === undefined) return
       const prefix = shown.held ? SYNC_HELD_NOTICE_PREFIX : SYNC_BLOCKED_NOTICE_PREFIX
       // A cause exists only while the engine runs, so its words ship in the sync sidecar with it (#13635).
-      const cause =
-        "cause" in failure ? ` ${(await import("#omo-memory-sync-runtime")).causeNote(failure.cause)}` : ""
+      const cause = "cause" in failure ? ` ${(await import("#omo-memory-sync-runtime")).causeNote(failure.cause)}` : ""
       ui.notify(`${prefix} ${failure.reason} ${failure.action}${cause}`, "warning")
       announced.set(repo, key)
     },

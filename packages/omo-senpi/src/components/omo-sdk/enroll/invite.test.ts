@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import type {
-  GrantSpendBody,
-  InviteMintBody,
-  MintAnswer,
-  MintRefusalCode,
-} from "@oh-my-opencode/account-core"
+import type { GrantSpendBody, InviteMintBody, MintAnswer, MintRefusalCode } from "@oh-my-opencode/account-core"
 import { type EnrollCode, type EnrollPorts, type EnrollTarget, enrollDevice } from "."
 import { createAccountAccess } from "../access"
 import { revokeUnderGrant } from "./grant-revoke"
