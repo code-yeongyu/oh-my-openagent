@@ -207,7 +207,8 @@ describe("omo-senpi bundle size budget", () => {
 // grows with every thread or contract change; omo train 2026-11-29 train 15 set its ceiling at the measured 439,870 B
 // (linux/amd64, node 24.22 + bun 1.4.4; LEAD ruling) so it can no longer grow unseen. Train 17 (2026-11-30) re-measured
 // 452,579 B: #15166 +12,490, #15660 +175, #15698 +44 (each LEAD-ruled). Train 18a re-measured 461,334 B: #15280 +5,098,
-// #15631 +2,631, #15298 +815, #15717 +241, #14984 +14 (each LEAD-ruled; 44 B under their sum). A trip here means a per-input
+// #15631 +2,631, #15298 +815, #15717 +241, #14984 +14 (each LEAD-ruled; 44 B under their sum). Train 18b re-measured
+// 464,714 B: #15691 +1,722, #15762 +1,658 (each LEAD-ruled). A trip here means a per-input
 // table and a ruling, never a raise to the failing value.
 const builtThreadSdkPath = join(packageRoot, "plugin", "runtime", "thread-sdk", "sdk.js")
 
