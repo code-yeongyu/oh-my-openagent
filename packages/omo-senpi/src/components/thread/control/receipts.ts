@@ -23,8 +23,7 @@ export type ReceiptScope = {
 export type Retrying = { readonly error_note: string | null } | undefined
 
 export type Admission =
-  | { readonly kind: "run"; readonly retrying: Retrying }
-  | { readonly kind: "answer"; readonly result: ThreadToolResult }
+  { readonly kind: "run"; readonly retrying: Retrying } | { readonly kind: "answer"; readonly result: ThreadToolResult }
 
 /**
  * The one receipt protocol of a keyed thread control call (#14995): a call is admitted through the gateway store's
