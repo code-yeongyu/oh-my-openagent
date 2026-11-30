@@ -4,7 +4,10 @@ import { join } from "node:path"
 
 import { MemoryFakeExtensionAPI } from "../memory.test-support"
 import { fakeCommandContext, fakeDeps, invoke, seededRepo, tempIdentity } from "./commands.test-support"
+import { describeRebasedIntegration, listRebasedIntegrations } from "@oh-my-opencode/memory-core"
+
 import { registerMemoryCommand } from "./memory"
+import { commitRebasedIntegration } from "./rebased-integration.test-support"
 import { removeTree } from "../../../../../../test-support/remove-tree"
 
 const tempDirs: string[] = []
@@ -71,6 +74,23 @@ describe("/memory", () => {
     expect(text).not.toContain("Uncommitted")
     expect(ctx.ui.notifications.at(-1)?.message).toBe(text)
     expect(ctx.ui.notifications.at(-1)?.level).toBe("info")
+  })
+
+  test("#given a run re-applied on top of a replaced history #when invoked #then status carries its notice for the owner to review (#15918)", async () => {
+    // given
+    const { root, identity } = await tempIdentity()
+    tempDirs.push(root)
+    await seededRepo(identity, SEEDS)
+    await commitRebasedIntegration(identity.identityPaths.repo, "system/learned.md")
+    const [record] = await listRebasedIntegrations(identity.identityPaths.repo)
+    const pi = new MemoryFakeExtensionAPI()
+    registerMemoryCommand(pi, fakeDeps(identity))
+
+    // when
+    const output = await invoke(pi, "memory", "", fakeCommandContext())
+
+    // then
+    expect(output).toContain(describeRebasedIntegration(record ?? { mergeSha: "", runId: "", files: [] }))
   })
 
   test("#given a dirty working tree #when invoked #then uncommitted changes render in a separate section", async () => {

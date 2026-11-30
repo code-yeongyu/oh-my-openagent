@@ -32,7 +32,10 @@ const PARK_STREAK_TWO: ReflectionParkState = {
   },
 }
 
-async function replacedBaseRun(snapshotFiles: Readonly<Record<string, string>>) {
+async function replacedBaseRun(
+  snapshotFiles: Readonly<Record<string, string>>,
+  integrateAfterHistoryReplace?: boolean,
+) {
   const item = await fixture(false)
   await writeFile(join(item.identity.paths.reflection, "park.json"), JSON.stringify(PARK_STREAK_TWO))
   const repo = item.identity.paths.repo
@@ -48,6 +51,7 @@ async function replacedBaseRun(snapshotFiles: Readonly<Record<string, string>>) 
       reservation: item.store,
       now: () => Date.parse("2026-08-11T10:01:00.000Z"),
       withWriterLock: async (operation) => operation(),
+      ...(integrateAfterHistoryReplace === undefined ? {} : { integrateAfterHistoryReplace }),
     },
     item.runDir,
     item.ledger,
@@ -81,5 +85,16 @@ describe("finalizing a run whose base history was replaced before integration (#
     await git(item.identity.paths.repo, "merge-base", "--is-ancestor", snapshot, "HEAD")
     expect(await readFile(join(item.identity.paths.repo, "system", "learned.md"), "utf8")).toContain("learned")
     expect((await readReflectionParkFile(item.identity.paths.reflection)).streak).toBe(0)
+  })
+
+  test("#given memory.integrate_after_history_replace is off #when a run that would apply finalizes after a history replacement #then it ends base_replaced and the park streak is unchanged", async () => {
+    // when
+    const { item, result, snapshot } = await replacedBaseRun({}, false)
+
+    // then
+    expect(result?.outcome).toBe("no_changes")
+    expect(result?.reason).toBe("base_replaced")
+    expect(await git(item.identity.paths.repo, "rev-parse", "HEAD")).toBe(snapshot)
+    expect(await readReflectionParkFile(item.identity.paths.reflection)).toEqual(PARK_STREAK_TWO)
   })
 })
