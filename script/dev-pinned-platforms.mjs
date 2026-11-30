@@ -24,7 +24,9 @@ function decidePinnedDispatch({ devSha, pinnedRefs, activePinnedBranches, lastPi
   if (lastPinnedAt !== undefined) {
     const waitedMinutes = (now - lastPinnedAt) / 60_000
     if (waitedMinutes < minIntervalMinutes)
-      return skip(`the last pinned run started ${Math.floor(waitedMinutes)} min ago (interval ${minIntervalMinutes} min)`)
+      return skip(
+        `the last pinned run started ${Math.floor(waitedMinutes)} min ago (interval ${minIntervalMinutes} min)`,
+      )
   }
   return { dispatch: true, reason: `dev moved to ${devSha}`, ref, stale }
 }
