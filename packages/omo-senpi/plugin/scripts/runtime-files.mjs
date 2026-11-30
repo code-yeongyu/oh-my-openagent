@@ -244,7 +244,7 @@ export const sdkRuntimeOutputPaths = (root, table = SDK_RUNTIME_FILES) =>
 export const SDK_RUNTIME_CHUNKS = {
   name: "chunks",
   // CEILING_PLACEHOLDER
-  ceiling: 726_856,
+  ceiling: 716_604,
   staticSet: "omo-sdk-chunks-static-modules.json",
 }
 

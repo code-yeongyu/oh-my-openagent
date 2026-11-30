@@ -671,6 +671,8 @@ function chunkNamesImported(texts) {
   for (const text of texts.values()) {
     for (const [, clause, chunk] of text.matchAll(/(?:import|export)\{([^}]*)\}from"\.\/(chunk-[a-z0-9]+\.js)"/g))
       add(chunk, clause.split(",").filter(Boolean).map((entry) => entry.trim().split(/\s+as\s+/)[0]))
+    // A bare `import"./chunk"` runs the chunk for its effects and reads no name.
+    for (const [, chunk] of text.matchAll(/import"\.\/(chunk-[a-z0-9]+\.js)"/g)) add(chunk, [])
     for (const [, chunk] of text.matchAll(/import\("\.\/(chunk-[a-z0-9]+\.js)"\)/g)) add(chunk, null)
   }
   return used

@@ -629,6 +629,7 @@
     "packages/memory-core/src/fs/resilient.ts",
     "packages/memory-core/src/fs/retry.ts",
     "packages/memory-core/src/git/repo-lock-sweep.ts",
+    "packages/memory-core/src/git/win32-executable.ts",
     "packages/memory-core/src/identity/layout.ts",
     "packages/memory-core/src/locks/counting-lease.ts",
     "packages/memory-core/src/locks/os-file-lock.ts",
