@@ -2,7 +2,7 @@ import { scenarioRuns } from "../fakes/setup"
 
 // desktop-launch states no `given`; the desktop launch is the fixture fact its refusal is about.
 export const runs = scenarioRuns(
-  ["devices.list", "devices.rename", "devices.resolve", "devices.enroll", "account.devices"],
+  ["devices.list", "devices.rename", "devices.resolve", "devices.enroll", "devices.revoke", "account.devices"],
   {
     "devices.list/desktop-launch": { desktopLaunch: true },
   },
