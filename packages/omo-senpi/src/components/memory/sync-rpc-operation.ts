@@ -1,5 +1,11 @@
-import type { ApproveOutcome, PhraseVoidNotice } from "@oh-my-opencode/memory-core/sync-engine"
-import type { SyncEnableMethod, SyncEnableResponse, SyncRpcProblem, SyncUnavailableCode } from "./sync-rpc-contract"
+import type { PhraseVoidNotice } from "@oh-my-opencode/memory-core/sync-engine"
+import type {
+  SyncApproveOutcome,
+  SyncEnableMethod,
+  SyncEnableResponse,
+  SyncRpcProblem,
+  SyncUnavailableCode,
+} from "./sync-rpc-contract"
 import type {
   SyncRpcAccount,
   SyncRpcAuthority,
@@ -75,7 +81,7 @@ export interface Operation {
   code: string | null
   confirmed: boolean
   enable: SyncEnableResponse | null
-  approval: ApproveOutcome | null
+  approval: SyncApproveOutcome | null
   problem: SyncRpcProblem | undefined
   timer: ReturnType<typeof setTimeout> | undefined
   done: Promise<void>
@@ -298,15 +304,14 @@ export async function runSyncRpcOperation(
         code: record.problem.code,
         ...syncErrorFields(error),
       })
+    // A service refusal is the same typed problem on every verb (#13659, #13678): its allowlisted code and our copy.
     record.approval = record.expired
       ? { kind: "expired" }
-      : {
-          kind: "refused",
-          reason:
-            error instanceof RetiredSyncOperation
-              ? "The sync operation ended."
-              : "The sync service could not complete this operation.",
-        }
+      : error instanceof RetiredSyncOperation
+        ? { kind: "refused", reason: "The sync operation ended." }
+        : record.problem.kind === "refused"
+          ? record.problem
+          : { kind: "refused", reason: "The sync service could not complete this operation." }
   } finally {
     record.code = null
     if (record.enable?.kind === "join_required")

@@ -27,6 +27,8 @@ function rootOver(context: () => Promise<SyncContext>, approving: Approving, pri
     ownership: { waiting: unused, waitingAt: unused, repoAt: unused, decide: unused },
     cwd: "/work",
     terminal: unused,
+    recovery: unused,
+    enabling: unused,
     approving,
   }
   return assembleOmoSdk(

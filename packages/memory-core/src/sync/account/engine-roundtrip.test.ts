@@ -58,6 +58,7 @@ async function twoMembers(name: string) {
       baseUrl: server.url,
       token: () => token,
       account: world.account,
+      serviceDeviceId: "service-device",
       keyring: who.keyring,
       pinDir: await pinnedDir(world),
       spaceId: SPACE,

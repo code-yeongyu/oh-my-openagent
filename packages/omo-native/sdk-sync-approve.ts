@@ -26,11 +26,6 @@ export interface Approving {
   readonly clock: Pick<CeremonyClock, "now">
 }
 
-export const systemClock: CeremonyClock = {
-  now: () => Date.now(),
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-}
-
 export const deviceApprove = (clock: CeremonyClock): Approving => ({
   clock,
   run: (context, pendingId, confirmCode) => approveDevice({ ...context, clock, pendingId, confirmCode }),

@@ -12,11 +12,14 @@ import { loadScenarioTable } from "../scenario-table"
 import { accountPorts } from "./account"
 import { deviceServicePort } from "./device-service"
 import { hostPort } from "./host"
-import { type FakeFsPort, type FakeProcessPort, fsPort, processPort } from "./process-fs"
+import { configFilesPort, type FakeFsPort, type FakeProcessPort, fsPort, processPort } from "./process-fs"
 import { createRecorder, type Recorder } from "./recorder"
 import { remotePort } from "./remote"
 import { storePort } from "./store"
 import { targetPort } from "./target"
+
+/** The agent session a scenario under the 5.1 marker runs in (devices.enroll's grant scenarios name it). */
+const AGENT_SESSION_ID = "session-0001"
 
 // One setup for every slice's scenario drivers: the scenario's fakes over one recorder, and the real omo SDK root built
 // over them (assembleOmoSdk, the scenario's principal and root options) in a temp home and agent dir of its own. A
@@ -112,6 +115,7 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
       remote: remote.remote,
       now: () => FIXED_NOW,
       remoteTimers: deviceService.clock,
+      fileSystem: configFilesPort(recorder, { home, agentDir }),
       // devices.enroll waits on the same virtual clock, so a scenario's abort fires during its waits.
       enroll: {
         clock: {
@@ -121,7 +125,17 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
       },
     },
   }
-  const root = assembleOmoSdk(sdkOptions, options.cores === undefined ? {} : { cores: options.cores(fakes) })
+  // A scenario run inside an agent session states the 5.1 marker through the `process` given's `terminal`; the root's
+  // agent gate reads it from the process environment the public entry passes, never from a caller option. The agent session
+  // the harness names beside it (PI_SESSION_ID) is the one a grant's spend is signed for.
+  const markerEnv =
+    recorder.given("process")["terminal"] === "agent_marker"
+      ? { PI_CODING_AGENT: "1", PI_SESSION_ID: AGENT_SESSION_ID }
+      : {}
+  const root = assembleOmoSdk(sdkOptions, {
+    markerEnv,
+    ...(options.cores === undefined ? {} : { cores: options.cores(fakes) }),
+  })
   if (recorder.given("session")["closed"] === true) root.close()
   const begin = async (): Promise<void> => {
     mkdirSync(agentDir, { recursive: true })

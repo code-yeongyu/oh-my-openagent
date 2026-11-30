@@ -9,6 +9,8 @@ const ROWS = [
   "sync.ownership.list",
   "sync.ownership.setAside",
   "sync.ownership.use",
+  "sync.recover",
+  "sync.enable",
   "sync.approve",
   "sync.confirmApproval",
 ]
