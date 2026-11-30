@@ -65,7 +65,10 @@ const FORBIDDEN_RULES = [
   { name: "test file", matches: (path) => path.includes(".test.") },
 ]
 
-const MAX_UNPACKED_SIZE = 30 * 1024 * 1024
+// 32.5 MB since omo force-merge train 21 (LEAD-approved interim): the A1 SDK stack ships the account, sign-in and custody
+// runtimes as separate files, each bundling its own copy of the shared account core (+1,004,032 B at train 20).
+// #15857 emits that core once as a shared runtime chunk and lowers this back.
+const MAX_UNPACKED_SIZE = 32.5 * 1024 * 1024
 
 const MAX_REPORTED_OFFENDERS = 50
 
@@ -156,7 +159,7 @@ if (paths.length > 0) {
   }
 
   if (unpackedSize >= MAX_UNPACKED_SIZE) {
-    errors.push(`unpacked size ${unpackedSize} bytes exceeds limit ${MAX_UNPACKED_SIZE} bytes (30 MB)`)
+    errors.push(`unpacked size ${unpackedSize} bytes exceeds limit ${MAX_UNPACKED_SIZE} bytes (32.5 MB)`)
   }
 }
 
