@@ -1199,6 +1199,8 @@ export function createRemoteThreadFixture() {
       closeUnlists?: boolean
       /** This process's same-device wake (its carrier), which answers a send to a session no endpoint drains. */
       sameDeviceWake?: SameDeviceWake
+      /** Where an unexpected exception goes (B8), for the tools and the SDK alike. */
+      onUnexpected?: (error: unknown) => unknown
     } = {},
   ) {
     const engine = extra.engine ?? ENGINE
@@ -1424,6 +1426,7 @@ export function createRemoteThreadFixture() {
       ...(extra.env === undefined ? {} : { env: extra.env }),
       firstPromptWaitMs: extra.firstPromptWaitMs ?? 0,
       ...(extra.sameDeviceWake === undefined ? {} : { sameDeviceWake: extra.sameDeviceWake }),
+      ...(extra.onUnexpected === undefined ? {} : { onUnexpected: extra.onUnexpected }),
     }
     const tools = createThreadTools(toolOptions)
     const resolveMonitorTarget = createMonitorTargetResolver(toolOptions)
@@ -1453,6 +1456,7 @@ export function createRemoteThreadFixture() {
         store: countedStore,
         ...(remote === undefined ? {} : { remote }),
         firstPromptWaitMs: toolOptions.firstPromptWaitMs ?? 0,
+        ...(extra.onUnexpected === undefined ? {} : { onUnexpected: extra.onUnexpected }),
       })
     return {
       run,

@@ -467,33 +467,6 @@ async function driveOnce(key: RootCallKey, member: unknown, captured: Captured[]
   }
 }
 
-// Where the B8 echo is expected today: the thread calls that reach a faulting host for a principal the root serves. The
-// keyed controls (create, interrupt, close, setModel, rename) are admitted through the gateway store first (#14995), so a
-// faulting store answers them with fixed text before any host is reached.
-const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, readonly string[]>>>> = {
-  ok: {},
-  fault: {
-    script: [
-      "threads.list",
-      "threads.resolve",
-      "threads.read",
-      "threads.locate",
-      "threads.send",
-      "threads.resume",
-      "threads.release",
-    ],
-    person: [
-      "threads.list",
-      "threads.resolve",
-      "threads.read",
-      "threads.locate",
-      "threads.send",
-      "threads.resume",
-      "threads.release",
-    ],
-  },
-}
-
 // Built, permitted calls that answer without touching a port, with every port faulting (observed; each with its reason).
 // Permitted, built calls that still answer without a port: GAPS, each with the slice that gives the call its port. The
 // list is closed and self-retiring: once the call touches a port, the exact-list check below fails until its entry is
@@ -945,9 +918,8 @@ describe("the non-disclosure scan over the whole root", () => {
           )
           expect(silent).toEqual([...(ANSWERED_WITHOUT_A_PORT[principal?.kind ?? "script"] ?? [])])
         }
-        expect([...new Set(echoed.map((entry): string => entry.key))]).toEqual([
-          ...(EXPECTED_B8_ECHO[fault ? "fault" : "ok"][principal?.kind ?? "script"] ?? []),
-        ])
+        // B8 (#14951): no call echoes an exception, for any principal, faulting or not.
+        expect([...new Set(echoed.map((entry): string => entry.key))]).toEqual([])
       })
 
   // Security review 6075906719 and the design lane's ask: the guarantee for the thread runtime file is the scan's, not one
