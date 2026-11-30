@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.89] - 2026-11-30
+
+### Fixed
+
+- Sessions no longer reload every ~20 seconds when an omo engine from before 5.1.88 runs on the same computer (for example another omo still open, or mid-upgrade). The older engine deletes the default `diff`, `files`, `prompt-url-widget` and `tps` extension shims, and the newer engine treated each deletion as a config change. senpi 2026.11.30-1 ignores those deletions. Thanks @devxoul (전수열) ([senpi#7836](https://github.com/code-yeongyu/senpi/pull/7836), fixes [senpi#7830](https://github.com/code-yeongyu/senpi/issues/7830)). ([#15763](https://github.com/code-yeongyu/oh-my-openagent/pull/15763))
+- The compiled `omo` binary now ships the engine's path identity worker, so permission path rules resolve links in a separate, killable worker instead of failing closed ([#15763](https://github.com/code-yeongyu/oh-my-openagent/pull/15763)).
+
 ## [5.1.88] - 2026-11-30
 
 **A session's task host now starts on its first delegation, not its first prompt.** `task.host_shard_prewarm` has a new default, `intent`: the host boots when the model starts streaming the session's first `task` or `task_send` call, so a session that never delegates no longer runs a supervisor and a second engine process (about 220 MB of memory per prompted session on Linux). `first-turn`, `session-start` and `off` keep their meaning as explicit settings. ([#15562](https://github.com/code-yeongyu/oh-my-openagent/pull/15562))
