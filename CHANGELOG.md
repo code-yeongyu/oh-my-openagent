@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.90] - 2026-11-30
+
+### Fixed
+
+- A linked Claude sign-in on macOS now works for agents that share it: the engine reads the owner's Claude Code login from the macOS Keychain (read-only) when the shared account directory has no token file, instead of failing with "the Claude sign-in this agent shares has expired" ([senpi#7838](https://github.com/code-yeongyu/senpi/pull/7838), fixes [senpi#7837](https://github.com/code-yeongyu/senpi/issues/7837)). ([#7838](https://github.com/code-yeongyu/oh-my-openagent/pull/7838))
+- The bundled browser engine works again after the browser extension's automatic update to protocol 2.0: omowright 0.3.13 pins the matching browser CLI and upgrades an existing older install in place ([omowright#404](https://github.com/code-yeongyu/omowright/pull/404)). ([#7838](https://github.com/code-yeongyu/oh-my-openagent/pull/7838))
+
 ## [5.1.89] - 2026-11-30
 
 ### Fixed
