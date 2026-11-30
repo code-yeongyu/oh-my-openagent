@@ -6,7 +6,8 @@
     "threads.close.successor": "recorded only in the retirement mark (retired.ts, #15211): the close's port calls are the same with or without it; a later send's target_retired refusal points at it (threads.send/retired)",
     "threads.list.children_of": "a filter over the listed rows: it changes which rows answer, not which ports are called (the store is read for created_by on every listing, with or without it); tools/parentage.test.ts pins the filtering",
     "threads.close.mine": "it only refuses: with it a close goes ahead exactly as without it, or is refused not_creator (another session's thread) or caller_context_missing (a script) and nothing is closed; scenarios threads.close/mine-not-creator and threads.close/mine-from-script pin both",
-    "threads.resume.resume": "the alias marker thread_create's resume branch passes: threads.resume({ thread }) and threads.resume({ thread, resume: true }) are one call, so no scenario can differ in it"
+    "threads.resume.resume": "the alias marker thread_create's resume branch passes: threads.resume({ thread }) and threads.resume({ thread, resume: true }) are one call, so no scenario can differ in it",
+    "threads.harnesses.account": "the omo harness reads no sign-in state without a turn, so its row is the same with or without account"
   },
   "scenarios": [
     {
@@ -5432,6 +5433,61 @@
         }
       ],
       "target": "other_device"
+    },
+    {
+      "id": "threads.harnesses/fork",
+      "row": "threads.harnesses",
+      "kind": "effect",
+      "input": {},
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_protocol_info",
+          "result": {
+            "capabilities": [
+              "open_session_fork"
+            ]
+          }
+        }
+      ],
+      "answer": {
+        "device": "local",
+        "rejected": []
+      }
+    },
+    {
+      "id": "threads.harnesses/no-fork",
+      "row": "threads.harnesses",
+      "kind": "effect",
+      "input": {},
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_protocol_info",
+          "result": {
+            "capabilities": []
+          }
+        }
+      ],
+      "answer": {
+        "device": "local",
+        "rejected": []
+      }
+    },
+    {
+      "id": "threads.devices/roster",
+      "row": "threads.devices",
+      "kind": "effect",
+      "input": {},
+      "expect": [
+        {
+          "port": "remote",
+          "op": "devices.list"
+        }
+      ],
+      "answer": {
+        "transport": "relay"
+      }
     },
     {
       "id": "threads.sendAndFollow/on-other-device",

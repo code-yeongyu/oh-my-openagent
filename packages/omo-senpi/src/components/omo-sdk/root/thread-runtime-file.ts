@@ -73,6 +73,8 @@ export const CORE_CALLS = [
   "setReasoning",
   "archive",
   "unload",
+  "harnesses",
+  "devices",
   "release",
   "releaseRow",
   "handOver",

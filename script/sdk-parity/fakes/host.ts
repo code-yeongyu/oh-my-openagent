@@ -104,6 +104,10 @@ export function hostPort(
       const { result } = recorder.record("host", "get_state", { thread: durableOf(sessionId, durable) })
       return { isStreaming: Reflect.get(Object(result), "turn") === "running" }
     },
+    capabilities: async () => {
+      const { result } = recorder.record("host", "get_protocol_info", {})
+      return (Reflect.get(Object(result), "capabilities") as readonly string[] | undefined) ?? []
+    },
     prompt: unused("prompt"),
     interrupt: async (sessionId, _request, durable) => {
       const { result } = recorder.record("host", "abort", { thread: durableOf(sessionId, durable) })

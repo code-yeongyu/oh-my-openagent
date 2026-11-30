@@ -24,7 +24,10 @@ import {
   type ThreadSetModelInput,
   type ThreadSetReasoningInput,
   type ThreadArchiveInput,
+  type DevicesInput,
+  type HarnessesInput,
   type ThreadToolName,
+  type ThreadToolAnswer,
   type ThreadToolResult,
 } from "./contracts"
 import { THREAD_FAMILY_PROMPT_GUIDELINES } from "./metadata"
@@ -40,8 +43,11 @@ import { accountDevices } from "./address/account"
 import type { DeliveryOutcome, DeliveryTarget } from "./gateway/transport"
 import { createGatewayServices } from "./tools/gateway-services"
 import { listThreads, readThread, withBacklog } from "./tools/read-ops"
+import { withQueuedTurns } from "./tools/queued-turns"
 import { withParentage, withReadParentage } from "./tools/parentage"
 import { archiveThread } from "./tools/archive-ops"
+import { omoDevices } from "./tools/devices"
+import { omoHarnesses } from "./tools/harnesses"
 import { rowState, threadModel } from "./tools/thread-state"
 import { threadToolPermission } from "./tools/local-permission"
 import { withThreadRenderers } from "./tools/render"
@@ -58,7 +64,6 @@ import { renameThread } from "./control/rename"
 import { isHostTimeout } from "./tools/session-error"
 import { loadRefusalTexts, refusalTextsLoaded } from "./refusal-texts"
 import { thrown, type ThrownWording } from "./sdk-core/failures"
-import { controlIdentity } from "./control/port"
 import { runKeyed } from "./control/keyed-run"
 import { CANCELLED_BEFORE_START, createReceipts } from "./control/receipts"
 import { registerExtensionTools, resolveCallerDurableId, type ExtensionToolHost } from "./tools/extension-tools"
@@ -87,6 +92,10 @@ import {
 import { threadRow } from "./tools/thread-row"
 
 export { RECEIPT_RECOVERY_MAX_KEYS } from "./control/receipts"
+/** The tools that only read: their receipt is admitted up front and they own their result once started. */
+const readsOnly = (name: ThreadToolName): boolean =>
+  name === "thread_read" || name === "thread_list" || name === "harnesses" || name === "devices"
+
 /** #13426: the caller cancelled the call while it ran; what it already sent may have reached the thread. */
 const CANCELLED_WHILE_RUNNING = failure(
   "cancelled",
@@ -200,7 +209,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       operationId: string,
       callerId: string,
       retrying: { readonly error_note: string | null } | undefined,
-    ) => Promise<ThreadToolResult>,
+    ) => Promise<ThreadToolAnswer>,
     signal?: AbortSignal,
   ): Promise<ToolOutput> {
     // #13426: a call its caller already cancelled runs nothing, not even its receipt.
@@ -250,7 +259,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         scope,
         value,
         receipted,
-        read: name === "thread_read" || name === "thread_list",
+        read: readsOnly(name),
         ...(signal === undefined ? {} : { signal }),
         budgetMs: TOOL_CALL_BUDGET_MS,
       },
@@ -383,7 +392,10 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         args,
         ectx,
         async (current, value, _operationId, callerId) =>
-          withReadParentage(options.store, await readThread(options, current, value, callerId, signal)),
+          withQueuedTurns(
+            options.store,
+            await withReadParentage(options.store, await readThread(options, current, value, callerId, signal)),
+          ),
         signal,
       ),
   }
@@ -409,7 +421,8 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       { sessionManager: { getSessionId: () => callerId } },
       async (current, value, operationId, id) => deliver(current, value, operationId, id),
     )
-    return sent.details.result
+    // thread_send answers through deliver(), which answers a ThreadToolResult only.
+    return sent.details.result as ThreadToolResult
   }
   // #15221 row 25: each sub-session notice is a thread_send as the session whose engine walks, queued behind its target's
   // turn (never a steer), under its own key; a refused one stops the walk, and the caller logs it.
@@ -560,12 +573,38 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         signal,
       ),
   }
+  const harnesses: AnyTool = {
+    ...metadata("harnesses"),
+    parameters: threadToolParamSchemas.harnesses,
+    execute: (id: string, args: HarnessesInput, signal, _onUpdate, ectx) =>
+      execute("harnesses", id, args, ectx, async () => await omoHarnesses(options.host), signal),
+  }
+  const devices: AnyTool = {
+    ...metadata("devices"),
+    parameters: threadToolParamSchemas.devices,
+    execute: (id: string, args: DevicesInput, signal, _onUpdate, ectx) =>
+      execute("devices", id, args, ectx, async () => await omoDevices(options.remote), signal),
+  }
   const dispose = () => {
     pipeline.dispose()
     receipts.dispose()
   }
   return {
-    tools: [create, list, read, send, interrupt, close, handoff, rename, setModel, setReasoning, archive].map((tool) =>
+    tools: [
+      create,
+      list,
+      read,
+      send,
+      interrupt,
+      close,
+      handoff,
+      rename,
+      setModel,
+      setReasoning,
+      archive,
+      harnesses,
+      devices,
+    ].map((tool) =>
       withThreadRenderers({
         ...tool,
         permissionParser: tool.permissionParser ?? threadToolPermission(tool.name, options),

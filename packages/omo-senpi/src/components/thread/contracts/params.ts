@@ -239,6 +239,22 @@ export const ThreadSetReasoningParams = Type.Object({
   idempotency_key: IdempotencyKey,
 })
 
+/** FAP `harnesses` (./harnesses): the agents this host can start a thread on. */
+export const HarnessesParams = Type.Object({
+  account: Type.Optional(
+    Type.Boolean({
+      description:
+        "Add each harness's sign-in state where it can be read without a turn; the omo harness cannot tell, so its row carries none.",
+    }),
+  ),
+})
+
+/** FAP `devices` (./devices): the devices a thread can be created on. Takes no input. */
+export const DevicesParams = Type.Object(
+  {},
+  { description: "Takes no fields: it lists every device of this session's account, this machine first." },
+)
+
 const ThreadArchiveParams = Type.Object({
   thread: ThreadAddress,
   archived: Type.Optional(
@@ -275,6 +291,8 @@ export const ThreadUnloadParams = Type.Object({
 
 // Each schema's static type, written out in ./param-types (pinned there to these schemas).
 export type {
+  DevicesInput,
+  HarnessesInput,
   ThreadArchiveInput,
   ThreadCloseInput,
   ThreadCreateInput,
@@ -302,4 +320,6 @@ export const threadToolParamSchemas = {
   thread_set_model: ThreadSetModelParams,
   thread_set_reasoning: ThreadSetReasoningParams,
   thread_archive: ThreadArchiveParams,
+  harnesses: HarnessesParams,
+  devices: DevicesParams,
 } as const

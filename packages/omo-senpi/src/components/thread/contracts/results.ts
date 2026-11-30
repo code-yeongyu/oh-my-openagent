@@ -341,6 +341,14 @@ export type ThreadReadResult =
       readonly device?: string
       /** Set when the read asked to wait (`wait_ms`): how the wait ended, read before the transcript. */
       readonly wait?: ThreadWaitOutcome
+      /** Follow-ups waiting for their own turn (#15871), oldest first, under the turn id each was promised. */
+      readonly queued_turns?: readonly {
+        readonly turn_id: string
+        readonly status: "queued"
+        readonly delivery_id: string
+      }[]
+      /** Why this device's gateway store could not list the waiting follow-ups. */
+      readonly queued_turns_error?: string
     }
   | ThreadDataError
 
@@ -531,3 +539,7 @@ export type ThreadToolResult =
   | ThreadSetModelResult
   | ThreadSetReasoningResult
   | ThreadArchiveResult
+  | import("./harnesses").HarnessesResult
+
+/** What a thread tool answers: every result above, and FAP `devices`, kept apart because its `devices` field is not thread_list's. */
+export type ThreadToolAnswer = ThreadToolResult | import("./devices").DevicesResult

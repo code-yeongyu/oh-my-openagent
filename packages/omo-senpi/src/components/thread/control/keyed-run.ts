@@ -1,5 +1,5 @@
 import { unlessAborted, withCallDeadline } from "../../call-budget/call-deadline"
-import type { ThreadToolResult } from "../contracts"
+import type { ThreadToolAnswer, ThreadToolResult } from "../contracts"
 import { controlRefusalOf } from "./port"
 import { CANCELLED_BEFORE_START, type Receipts, type ReceiptScope, type Retrying } from "./receipts"
 
@@ -13,8 +13,8 @@ const NOT_STARTED = Symbol("thread-call-not-started")
  * after its command left, so it may have acted; the key stays held until the run settles and then records what it did.
  * `failed`: it threw after admission; the receipt keeps the failure as uncertain.
  */
-export type KeyedOutcome =
-  | { readonly kind: "answered"; readonly result: ThreadToolResult; readonly expires_at?: number }
+export type KeyedOutcome<R extends ThreadToolAnswer> =
+  | { readonly kind: "answered"; readonly result: R | ThreadToolResult; readonly expires_at?: number }
   | { readonly kind: "not_started" }
   | { readonly kind: "stopped_after_dispatch" }
   | { readonly kind: "failed"; readonly error: unknown }
@@ -46,15 +46,18 @@ const isCancelled = (signal: AbortSignal | undefined): boolean => signal?.aborte
  * write's `dispatchCall` awaits), so a call its caller stops in between holds nothing; a read is admitted before it runs.
  * A repeat under the key answers the first outcome and runs nothing; a control's typed refusal is the call's answer.
  */
-export async function runKeyed(run: KeyedRun, work: (step: KeyedWork) => Promise<ThreadToolResult>): Promise<KeyedOutcome> {
+export async function runKeyed<R extends ThreadToolAnswer>(
+  run: KeyedRun,
+  work: (step: KeyedWork) => Promise<R>,
+): Promise<KeyedOutcome<R>> {
   const { receipts, scope, value, receipted, read, signal } = run
   let retrying: Retrying
   let expiresAt: number | undefined
   let admitted = false
   let dispatched = false
-  let pending: Promise<KeyedOutcome | undefined> | undefined
+  let pending: Promise<KeyedOutcome<R> | undefined> | undefined
   // The lookup only reads; the admission itself reserves an uncertain create for this retry (#14623 H1).
-  const begin = async (inspect: boolean): Promise<KeyedOutcome | undefined> => {
+  const begin = async (inspect: boolean): Promise<KeyedOutcome<R> | undefined> => {
     const admission = await receipts.admit(scope, value, { inspect, cancelled: () => isCancelled(signal) })
     if (admission.kind === "answer")
       return admission.result === CANCELLED_BEFORE_START
@@ -77,13 +80,13 @@ export async function runKeyed(run: KeyedRun, work: (step: KeyedWork) => Promise
   }
   // Nothing ran, so the receipt is dropped and the same key runs again; a release the store cannot record leaves the key
   // recoverable instead of uncertain.
-  const notStarted = async (): Promise<KeyedOutcome> => {
+  const notStarted = async (): Promise<KeyedOutcome<R>> => {
     if (pending !== undefined) await pending
     if (admitted) await receipts.abandon(scope, retrying)
     return { kind: "not_started" }
   }
   if (isCancelled(signal)) return await notStarted()
-  let result: ThreadToolResult
+  let result: R | ThreadToolResult
   try {
     // Replay or recover an existing key before doing any work. For a fresh mutation the authoritative, transactional
     // admission waits until its port has finished preparing.

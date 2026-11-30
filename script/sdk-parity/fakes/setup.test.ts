@@ -44,6 +44,8 @@ const ROWS = [
   "devices.revoke",
   "threads.extensions.call",
   "threads.extensions.register",
+  "threads.devices",
+  "threads.harnesses",
   "threads.locate",
   "threads.messages",
   "threads.release",
