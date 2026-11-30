@@ -1,17 +1,16 @@
-import type { AgentToolResult, ToolDefinition } from "@code-yeongyu/senpi"
-import { threadToolFailure } from "./errors"
-import type { ThreadToolFailure } from "./errors"
-import { type Static } from "typebox"
-import { toThreadAddressEntries } from "./address-book"
 import {
-  checkNameConflict,
-  fuzzyMatch,
-  normalizeThreadName,
-  workspaceEntries,
-  type ThreadAddressEntry,
-} from "./addressing"
-import { createLocalSessionHost } from "./control/local-session-host"
-import { checkInitialSkills } from "./initial-skills"
+  TOOL_CALL_BUDGET_MS,
+  callMutation,
+  preparesMutation,
+  callSignal,
+  retainOpenOutcome,
+  unlessAborted,
+  waitWithinCallBudget,
+  withCallDeadline,
+} from "../call-budget/call-deadline"
+import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
+import { gatewaySchemaRefusal, threadToolFailure } from "./errors"
+import { type Static } from "typebox"
 import {
   parseThreadParams,
   threadToolParamSchemas,
@@ -25,32 +24,47 @@ import {
   type ThreadSendInput,
   type ThreadSetModelInput,
   type ThreadSetReasoningInput,
+  type ThreadArchiveInput,
   type ThreadToolName,
   type ThreadToolResult,
 } from "./contracts"
 import { THREAD_FAMILY_PROMPT_GUIDELINES } from "./metadata"
+import { withClosedRows } from "./remote/closed-rows"
 import { threadLink } from "./thread-link"
+import { isReadCursor } from "../../../../omo-native/bin/lib/thread-read-cursor.js"
+import { invalidReadCursor } from "./reader"
+import { sentThreadLink } from "./tools/send-link"
 export type { ThreadTranscriptEntry } from "./reader"
-import { hashArgs } from "./gateway/bindings"
-import { GATEWAY_RECEIPT_RETENTION_MS } from "./gateway/constants"
-import { isLockWaitExceeded } from "./gateway/lock-wait"
-import type { DeliveryPipeline } from "./gateway/pipeline"
-import type { DeliveryTarget } from "./gateway/transport"
+import { resolve } from "./address/lazy"
+import { locate, sendThread, sendToTarget, viewForSend, type DeliveryEnvelopeMarks } from "./sdk-send"
+import { accountDevices } from "./address/account"
+import type { DeliveryOutcome, DeliveryTarget } from "./gateway/transport"
 import { createGatewayServices } from "./tools/gateway-services"
-import { listThreads, readThread } from "./tools/read-ops"
-import { createRelayTools } from "./tools/relay-tools"
-import { isReplyToConsumedSender, threadSendPermission } from "./tools/reply-permission"
-import { listAcross, planCreate, renameAlias, withAlias } from "./remote/lazy-ops"
+import { listThreads, readThread, withBacklog } from "./tools/read-ops"
+import { withParentage, withReadParentage } from "./tools/parentage"
+import { archiveThread } from "./tools/archive-ops"
+import { rowState, threadModel } from "./tools/thread-state"
+import { threadToolPermission } from "./tools/local-permission"
+import { withThreadRenderers } from "./tools/render"
+import { threadSendPermission } from "./tools/reply-permission"
+import { closeLocated, holderPort, listAcross, readReceipt } from "./remote/lazy-ops"
+import { type RemoteThreadSurface, rowCreatedAt, rowFolder } from "./remote/ports"
 import { locateControl } from "./control/locate"
-import { closeThread, interruptThread, setModelOn, setThinkingLevelOn } from "./control/operations"
+import { notLiveAnswer } from "./control/not-live"
+import { createThread } from "./control/create"
+import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "./control/prompt-start"
+import { interruptThread, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
+import { renameThread } from "./control/rename"
+import { isHostTimeout, sessionErrorText } from "./tools/session-error"
 import { controlIdentity, controlRefusalOf } from "./control/port"
-import type { LocalExisting } from "./remote/cross-device"
-import { recordThreadCreator, registerExtensionTools, type ExtensionToolHost } from "./tools/extension-tools"
+import { CANCELLED_BEFORE_START, createReceipts, type Retrying } from "./control/receipts"
+import { registerExtensionTools, resolveCallerDurableId, type ExtensionToolHost } from "./tools/extension-tools"
+import { originateSubsessionNotice, type SubsessionNoticeDeps } from "./subsession-notice"
+import { createMonitorTargetResolver, installMonitorTargetResolution } from "./tools/monitor-target"
 export type { ThreadHost, ThreadHostSession, ThreadToolSurfaceOptions } from "./tools/ports"
 export { UNKNOWN_CALLER } from "./tools/ports"
 import {
   UNKNOWN_CALLER,
-  type ThreadHost,
   type ThreadHostView,
   type ThreadHostViewRequest,
   type ThreadToolSurfaceOptions,
@@ -61,85 +75,94 @@ import {
   hostView,
   metadata,
   output,
-  resolution,
-  resolveEntries,
-  routingId,
   sendAddressBook,
-  sessionPort,
   summary,
   targetSession,
   type AnyTool,
   type ToolOutput,
-  resolveAcross,
 } from "./tools/internals"
+import { threadRow } from "./tools/thread-row"
 
-/** How many keys a tool surface keeps for recovering receipts whose admission reply was lost. */
-export const RECEIPT_RECOVERY_MAX_KEYS = 4_096
-/** A registered exact id needs no pre-engine view; the engine validates its one endpoint. */
-const PUBLISHED_SEND_VIEW: ThreadHostView = { sessions: [], hosts: [], disk: [] }
-/** A control tool's answer for a thread no engine holds live, on this device or another. */
-const NOT_LIVE: ThreadToolResult = failure(
-  "not_resumable",
-  "The thread has no live owner.",
-  "Retry when the target is live.",
+export { RECEIPT_RECOVERY_MAX_KEYS } from "./control/receipts"
+/** #13426: read through a call, so a check after an await is not narrowed away by an earlier one. */
+const isCancelled = (signal: AbortSignal | undefined): boolean => signal?.aborted === true
+
+/** #13426: thrown inside a call that was cancelled before its side effect started. */
+const NOT_STARTED = Symbol("thread-tool-not-started")
+
+/** #13426: the caller cancelled the call while it ran; what it already sent may have reached the thread. */
+const CANCELLED_WHILE_RUNNING = failure(
+  "cancelled",
+  "The call was cancelled while it ran; what it already sent may have reached the thread.",
+  "Read the thread (tool.thread_read() in an eval cell) before calling it again.",
 )
+
+/**
+ * #13426: a command to another device stops holding its call once the call is cancelled. The command may already have
+ * reached the device, so the call reads it as `uncertain` (never as undone); a late answer is dropped.
+ */
+const RELEASED_ON_ABORT = new WeakMap<RemoteThreadSurface["sessions"], RemoteThreadSurface["sessions"]>()
+
+function releasedOnAbort(remote: RemoteThreadSurface): RemoteThreadSurface {
+  // One wrapper per port: what is kept per port (the transcript tail's pages) stays shared by every surface over it.
+  let sessions = RELEASED_ON_ABORT.get(remote.sessions)
+  if (sessions === undefined) {
+    const port = remote.sessions
+    const sessionCommand: RemoteThreadSurface["sessions"]["sessionCommand"] = async (
+      device,
+      sessionId,
+      rpc,
+      options,
+    ) => {
+      const sent = String(rpc.type).startsWith("get_")
+        ? port.sessionCommand(device, sessionId, rpc, options)
+        : callMutation(port.sessionCommand, device, sessionId, rpc, options)
+      const signal = callSignal()
+      if (signal === undefined) return await sent
+      const settled = await unlessAborted(sent, signal)
+      return settled === undefined ? { kind: "uncertain", reason: "cancelled" } : settled.value
+    }
+    sessions = {
+      ...port,
+      sessionCommand: preparesMutation(sessionCommand),
+      endpointCommand: async (device, rpc, options) => {
+        if (rpc.type !== "open_session") return await port.endpointCommand(device, rpc, options)
+        // execute races the caller, not the owned connection. Its finally closes only on the actual reply.
+        const opened = await callMutation(port.endpointCommand, device, rpc, options)
+        if (opened.kind === "ok") retainOpenOutcome()
+        return opened
+      },
+    }
+    RELEASED_ON_ABORT.set(port, sessions)
+  }
+  return { ...remote, sessions }
+}
 
 export function createThreadTools(options: ThreadToolSurfaceOptions): readonly AnyTool[] {
   return buildThreadTools(options).tools
 }
 
-function buildThreadTools(options: ThreadToolSurfaceOptions): {
+/** thread_send as `callerId` with no tool call behind it, through the same wrapper a tool call takes (#14430 operator alerts). */
+export type ThreadSendAs = (callerId: string, args: ThreadSendInput) => Promise<ThreadToolResult>
+
+function buildThreadTools(surface: ThreadToolSurfaceOptions): {
   readonly tools: readonly AnyTool[]
+  readonly sendAs: ThreadSendAs
+  readonly notices: SubsessionNoticeDeps
   readonly dispose: () => void
 } {
-  const { store, relay, pipeline } = createGatewayServices(options, () => view({ offline: true }))
+  // One ledger of the threads these tools closed on other devices, read by every tool through the remote surface (#14170).
+  const options =
+    surface.remote === undefined ? surface : { ...surface, remote: releasedOnAbort(withClosedRows(surface.remote)) }
+  const { store, pipeline } = createGatewayServices(options, () => view({ offline: true }))
   const now = options.now ?? store.now
   async function view(request?: ThreadHostViewRequest): Promise<ThreadHostView> {
-    await options.ensureHost?.()
+    // An offline view reads nothing live, so it needs no host (omo#15650: only a live view ensures one).
+    if (request?.offline !== true) await options.ensureHost?.()
     return hostView(options, request)
   }
-  // Receipts this process began but could not settle (the store gave up at its lock-wait bound):
-  // the row stays `prepared` under this instance, which would answer `idempotency_in_progress`
-  // forever. A retry of such a key is `idempotency_uncertain` with the note instead.
-  const unsettled = new Map<string, string>()
-  // Keys whose receipt admission failed without a reply: the store may still have committed the
-  // prepared row (its worker exited after the commit), which this instance's retry would read as
-  // `in_progress` forever. Nothing ran for such a call, so a retry that finds that row while no
-  // invocation of this facade is running the key takes it up and runs the call. Each key is kept
-  // until the receipt it may have left expires (admission time + the receipt retention), at most
-  // `RECEIPT_RECOVERY_MAX_KEYS` at once: when full, a call under a new key is refused before its
-  // admission, so no key that may still need recovering is ever dropped. Disposal clears them.
-  const unanswered = new Map<string, number>()
-  // Keys whose admission is awaiting the store, with how many calls await it: each may become a
-  // recovery key, so it holds a slot from before its admission until the store answers (or the
-  // failure leaves it in `unanswered`). Overlapping calls under one key share one slot.
-  const admitting = new Map<string, number>()
-  const heldSlots = (): number => {
-    let held = unanswered.size
-    for (const key of admitting.keys()) if (!unanswered.has(key)) held++
-    return held
-  }
-  const recoverable = (key: string, at: number): boolean => {
-    const until = unanswered.get(key)
-    if (until !== undefined && until <= at) unanswered.delete(key)
-    return unanswered.has(key)
-  }
-  const recoveryFull = (at: number): boolean => {
-    if (heldSlots() < RECEIPT_RECOVERY_MAX_KEYS) return false
-    for (const [key, until] of unanswered) if (until <= at) unanswered.delete(key)
-    return heldSlots() >= RECEIPT_RECOVERY_MAX_KEYS
-  }
-  const releaseAdmitting = (key: string): void => {
-    const calls = admitting.get(key) ?? 0
-    if (calls <= 1) admitting.delete(key)
-    else admitting.set(key, calls - 1)
-  }
-  const running = new Set<string>()
-  const receiptKey = (scope: {
-    readonly principal: string
-    readonly operation: string
-    readonly idempotency_key: string
-  }) => `${scope.principal}\u0000${scope.operation}\u0000${scope.idempotency_key}`
+  // Every receipted call is admitted, replayed and settled by the thread core's one receipt protocol (#14995).
+  const receipts = createReceipts(store, now)
   async function execute<T extends ThreadToolName>(
     name: T,
     callId: string,
@@ -150,14 +173,30 @@ function buildThreadTools(options: ThreadToolSurfaceOptions): {
       value: Static<(typeof threadToolParamSchemas)[T]>,
       operationId: string,
       callerId: string,
+      retrying: { readonly error_note: string | null } | undefined,
     ) => Promise<ThreadToolResult>,
+    signal?: AbortSignal,
   ): Promise<ToolOutput> {
+    // #13426: a call its caller already cancelled runs nothing, not even its receipt.
+    if (signal?.aborted === true) return output(CANCELLED_BEFORE_START)
+    const parsed = parseThreadParams(threadToolParamSchemas[name], args, { tool: name })
+    if (parsed.kind === "error") return output(parsed as ThreadToolResult)
+    const value = parsed.value as Static<(typeof threadToolParamSchemas)[T]>
+    if (name === "thread_read" && "cursor" in value && typeof value.cursor === "string" && !isReadCursor(value.cursor))
+      return output(invalidReadCursor())
     const callerId =
       (ectx as { sessionManager?: { getSessionId?: () => string } } | undefined)?.sessionManager?.getSessionId?.() ??
       options.callerSessionId()
-    const parsed = parseThreadParams(threadToolParamSchemas[name], args)
-    if (parsed.kind === "error") return output(parsed as ThreadToolResult)
-    const value = parsed.value as Static<(typeof threadToolParamSchemas)[T]>
+    if (
+      name === "thread_read" &&
+      "delivery_id" in value &&
+      typeof value.delivery_id === "string" &&
+      "thread" in value &&
+      typeof value.thread === "string"
+    ) {
+      // This branch precedes view()/ensureHost and the read tool's own receipt admission.
+      return output(await readReceipt(store, options.remote, callerId, value.thread, value.delivery_id, now()))
+    }
     const explicitKey =
       "idempotency_key" in value ? (value as { idempotency_key?: string }).idempotency_key?.trim() : undefined
     const scope = {
@@ -168,102 +207,30 @@ function buildThreadTools(options: ThreadToolSurfaceOptions): {
     // A send owns its idempotency: the gateway engine's receipt is written in the delivery's own
     // transaction and answers a lost ACK with `idempotency_uncertain` + the row state.
     const receipted = !(name === "thread_send" || name === "thread_handoff")
-    if (receipted) {
-      // Nothing has run yet, so a store that cannot admit the receipt fails the call as data: the store
-      // lock held past its wait bound is `overloaded`, any other store failure `internal_error`.
-      const key = receiptKey(scope)
-      const at = now()
-      // The slot is taken before the admission is awaited, so overlapping calls cannot all pass the check.
-      if (!recoverable(key, at) && !admitting.has(key) && recoveryFull(at)) {
-        return output(
-          failure(
-            "overloaded",
-            `${RECEIPT_RECOVERY_MAX_KEYS} earlier calls on this surface failed before the gateway store answered and may still need recovering; nothing ran.`,
-            "Retry those calls under their own idempotency keys, then retry this one.",
-            { budget: "receipt_recovery", max_keys: RECEIPT_RECOVERY_MAX_KEYS },
-          ),
-        )
-      }
-      let admission: Awaited<ReturnType<typeof store.toolReceiptBegin>>
-      admitting.set(key, (admitting.get(key) ?? 0) + 1)
-      try {
-        admission = await store.toolReceiptBegin({ ...scope, now: at, args_hash: hashArgs(value) })
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        if (isLockWaitExceeded(error))
-          return output(
-            failure(
-              "overloaded",
-              `The gateway store is locked by another process; nothing ran: ${message}`,
-              "Wait a few seconds, then retry the call.",
-            ),
-          )
-        unanswered.set(key, at + GATEWAY_RECEIPT_RETENTION_MS)
-        return output(
-          failure(
-            "internal_error",
-            `The gateway store could not record the call; nothing ran: ${message}`,
-            "Retry the call; if it keeps failing, check the gateway store.",
-          ),
-        )
-      } finally {
-        // The slot passes to the key's recovery entry when the failure left one; otherwise it is free again.
-        releaseAdmitting(key)
-      }
-      if (admission.kind === "in_progress" && recoverable(key, at) && !running.has(key) && !unsettled.has(key))
-        admission = { kind: "accepted" }
-      unanswered.delete(key)
-      if (admission.kind === "replay") return output(admission.result as ThreadToolResult)
-      if (admission.kind === "conflict")
-        return output(
-          failure(
-            "idempotency_conflict",
-            "The idempotency key was already used with different arguments.",
-            "Retry with a new idempotency_key.",
-          ),
-        )
-      if (admission.kind === "in_progress") {
-        const note = unsettled.get(receiptKey(scope))
-        if (note !== undefined)
-          return output(
-            failure(
-              "idempotency_uncertain",
-              "The earlier operation may have been delivered.",
-              "Read the target transcript before deciding whether to retry.",
-              { error_note: note },
-            ),
-          )
-        return output(
-          failure(
-            "idempotency_in_progress",
-            "The same operation is already in progress.",
-            "Wait for the earlier call to settle, then retry.",
-          ),
-        )
-      }
-      if (admission.kind === "uncertain")
-        return output(
-          failure(
-            "idempotency_uncertain",
-            "The earlier operation may have been delivered.",
-            "Read the target transcript before deciding whether to retry.",
-            admission.error_note === null ? undefined : { error_note: admission.error_note },
-          ),
-        )
+    // An earlier run under this key failed after it may have acted: only thread_create may run again, and it decides (#14060).
+    let retrying: Retrying
+    let admitted = false
+    let dispatched = false
+    let pending: Promise<ToolOutput | undefined> | undefined
+    // The lookup only reads; the admission itself reserves an uncertain create for this retry (#14623 H1).
+    const begin = async (inspect: boolean): Promise<ToolOutput | undefined> => {
+      const admission = await receipts.admit(scope, value, { inspect, cancelled: () => isCancelled(signal) })
+      if (admission.kind === "answer") return output(admission.result)
+      if (admission.retrying !== undefined) retrying = admission.retrying
+      if (!inspect) admitted = true
+      return undefined
     }
-    const unrecorded = (what: string) => (settleError: unknown) => {
-      unsettled.set(
-        receiptKey(scope),
-        `${what}, and its receipt could not be recorded: ${settleError instanceof Error ? settleError.message : String(settleError)}`,
-      )
+    const admit = () => (pending ??= begin(false))
+    const ready = async () => {
+      if (dispatched) return
+      if (isCancelled(signal)) throw NOT_STARTED
+      if (receipted && !admitted && (await admit()) !== undefined) throw NOT_STARTED
     }
     const failed = async (error: unknown): Promise<ToolOutput> => {
-      const message = error instanceof Error ? error.message : String(error)
-      if (receipted)
-        await store
-          .toolReceiptSettle({ ...scope, now: now(), error_note: message })
-          .catch(unrecorded(`the call failed (${message})`))
-      running.delete(receiptKey(scope))
+      const message = sessionErrorText(error)
+      if (admitted) await receipts.fail(scope, message)
+      const schema = gatewaySchemaRefusal(error)
+      if (schema !== undefined) return output({ kind: "error", error: schema })
       if (message.startsWith("host_unavailable:")) {
         return output(
           failure(
@@ -273,12 +240,26 @@ function buildThreadTools(options: ThreadToolSurfaceOptions): {
           ),
         )
       }
+      // #15636: a host that did not answer is a host refusal, never an internal error. A create's receipt already keeps
+      // what the open may have done (settled above), so a same-key retry finds that thread instead of opening another.
+      if (isHostTimeout(error)) {
+        return output(
+          failure(
+            "host_unavailable",
+            "The thread host on this device took the connection but did not answer within the call's time.",
+            scope.idempotency_key.startsWith("call:")
+              ? "Retry when the shared Senpi host answers again; check it with thread_list (tool.thread_list() in an eval cell) first."
+              : `Retry with the same idempotency_key (${scope.idempotency_key}) when the shared Senpi host answers again.`,
+            { reason: "request_timeout" },
+          ),
+        )
+      }
       if (message.startsWith("unsupported:")) {
         return output(
           failure(
             "unsupported",
             `The target's endpoint does not accept ${message.slice("unsupported:".length)}: that terminal runs an engine from before terminal session controls.`,
-            "Update omo where that terminal runs and restart it, or use thread_send and thread_read; thread_list shows each thread's controls.",
+            "Update omo where that terminal runs and restart it, or use thread_send and thread_read (tool.thread_send() and tool.thread_read() in an eval cell); thread_list (tool.thread_list() in an eval cell) shows each thread's controls.",
             { command: message.slice("unsupported:".length) },
           ),
         )
@@ -287,37 +268,89 @@ function buildThreadTools(options: ThreadToolSurfaceOptions): {
         failure(
           "internal_error",
           `Thread operation failed: ${message}`,
-          "Call thread_list and retry after checking the target.",
+          "Call thread_list (tool.thread_list() in an eval cell) and retry after checking the target.",
         ),
       )
     }
+    // #13426: cancelled before anything mutating left this device. Nothing ran, so the receipt is dropped and the same
+    // key runs again; a release the store cannot record leaves the key recoverable instead of uncertain.
+    const notStarted = async (): Promise<ToolOutput> => {
+      if (pending !== undefined) await pending
+      if (admitted) await receipts.abandon(scope, retrying)
+      return output(CANCELLED_BEFORE_START)
+    }
+    // #13426: the caller may cancel while the receipt is admitted (an await after the first check); nothing has run yet.
+    if (isCancelled(signal)) return await notStarted()
     let result: ThreadToolResult
-    if (receipted) running.add(receiptKey(scope))
     try {
+      // Replay or recover an existing key before doing any work. For a fresh mutation the
+      // authoritative, transactional admission waits until its port has finished preparing.
+      if (receipted) {
+        if (name === "thread_read" || name === "thread_list") {
+          const prior = await admit()
+          if (isCancelled(signal)) return await notStarted()
+          if (prior !== undefined) return prior
+        } else {
+          const lookup = begin(true)
+          const prior = signal === undefined ? { value: await lookup } : await unlessAborted(lookup, signal)
+          if (prior === undefined || isCancelled(signal)) return await notStarted()
+          if (prior.value !== undefined) return prior.value
+        }
+      }
       // A send takes nothing live as the offline case: its view never raises host_unavailable.
-      const current =
-        name === "thread_send" &&
-        "thread" in value &&
-        typeof value.thread === "string" &&
-        value.thread !== "self" &&
-        (await store.sessionOwner(value.thread)) !== null
-          ? PUBLISHED_SEND_VIEW
-          : await view(receipted ? undefined : { offline: true })
-      result = await sideEffect(current, value, scope.idempotency_key, callerId)
+      // A reply whose sender is on another device resolves there alone (A4.3.1), so it takes no local listing.
+      const sendTo = name === "thread_send" && "thread" in value && typeof value.thread === "string" ? value.thread : ""
+      // omo#14130: the call's one budget (call-deadline.ts) starts before its view, so the view's reads count against it.
+      const work = withCallDeadline(
+        Date.now() + TOOL_CALL_BUDGET_MS,
+        async () => {
+          const current =
+            sendTo !== ""
+              ? await viewForSend(options, sendTo, () => view({ offline: true }))
+              : await view(receipted ? undefined : { offline: true })
+          // Reads own their result once started; mutators claim dispatch at the first write instead.
+          if (signal?.aborted === true) throw NOT_STARTED
+          if (name === "thread_read" || name === "thread_list") dispatched = true
+          return await sideEffect(current, value, scope.idempotency_key, callerId, retrying)
+        },
+        signal,
+        () => {
+          if (!dispatched && isCancelled(signal)) throw NOT_STARTED
+          dispatched = true
+        },
+        ready,
+      )
+      if (signal === undefined) result = await work
+      else {
+        const settled = await unlessAborted(work, signal)
+        if (settled === undefined) {
+          if (!dispatched) return await notStarted()
+          if (receipted) receipts.settleLate(scope, work, retrying)
+          return output(CANCELLED_WHILE_RUNNING)
+        }
+        result = settled.value
+      }
     } catch (error) {
+      if (!dispatched && isCancelled(signal)) return await notStarted()
+      // A transport may translate an admission refusal into its own failure. The receipt wins.
+      const prior = pending === undefined ? undefined : await pending
+      if (prior !== undefined) return prior
+      if (error === NOT_STARTED) return await notStarted()
       // A control's typed refusal is the call's answer, recorded like one: a retry under the same key replays it.
       const refusal = controlRefusalOf(error)
       if (refusal === undefined) return await failed(error)
       result = { kind: "error", error: refusal }
     }
-    if (receipted) await store.toolReceiptSettle({ ...scope, now: now(), result }).catch(unrecorded("the call ran"))
-    running.delete(receiptKey(scope))
+    if (receipted && !admitted) {
+      if (isCancelled(signal)) return await notStarted()
+      const prior = await admit()
+      if (prior !== undefined) return prior
+      if (isCancelled(signal)) return await notStarted()
+    }
+    if (receipted) await receipts.settle(scope, result, retrying)
     return output(result)
   }
 
-  // Fuzzy candidates follow the exact ladder's scope: the caller's workspace unless all_scope.
-  const fuzzyCandidates = (entries: ThreadAddressEntry[], allScope: boolean | undefined) =>
-    allScope === true ? entries : workspaceEntries(entries, options.callerWorkspaceRoot())
   /**
    * One body for a new, an existing or a forked thread, here or on another device (#12884): the shape checks, then
    * placement (the only step that reads the device), then the name checked against the threads the target device
@@ -327,366 +360,357 @@ function buildThreadTools(options: ThreadToolSurfaceOptions): {
    */
   const create: AnyTool = {
     ...metadata("thread_create"),
+    // A resume can start a turn in another session: its own permission, never a reply allowance or a thread_send rule.
+    permissionParser: (input) =>
+      threadToolPermission(input.resume === true ? "thread_resume" : "thread_create", options)(input),
     parameters: threadToolParamSchemas.thread_create,
     promptGuidelines: [THREAD_FAMILY_PROMPT_GUIDELINES],
-    execute: (id: string, args: ThreadCreateInput, _signal, _onUpdate, ectx) =>
-      execute("thread_create", id, args, ectx, async (current, value, _operationId, callerId) => {
-        const skills =
-          value.skills === undefined || value.skills.length === 0 ? undefined : checkInitialSkills(value.skills)
-        if (skills?.kind === "invalid")
-          return failure(
-            "invalid_arguments",
-            `Not a skill name: ${skills.names.join(", ")}. Pass the names of installed skills, never a path or text.`,
-            "Pass skill names as listed by the skill index.",
-            { invalid: skills.names },
-          )
-        const loaded = skills?.kind === "ok" ? skills.names : undefined
-        const entries = resolveEntries(options, current)
-        const plan = await planCreate(options.remote, value, {
-          host: createLocalSessionHost(options.host, entries),
-          resolve: (address) => resolution(options, entries, address, callerId, true),
-          // Decision 0027: an existing thread or a fork source is found by the same resolver every send uses, not by a second ladder.
-          locate: async (address) => {
-            const found = await resolveAcross(options, entries, address, callerId, true)
-            if (found.kind === "error")
-              return { kind: "error", result: { kind: "error", error: found } as ThreadToolResult }
-            return found.entry.transport?.kind === "relay"
-              ? { kind: "remote", row: found.entry.transport.row }
-              : { kind: "local", address: found.entry.thread_id, accountWide: true }
-          },
-          existing: (address) => existingHere(current, address, callerId),
-        })
-        if (plan.kind === "done") return await withAlias(options.remote, value.alias, plan.result, plan.device)
-        if (value.name !== undefined) {
-          const conflict = checkNameConflict(await plan.host.visible(), value.name)
-          if (conflict.kind === "error") return { kind: "error", error: conflict } as ThreadToolResult
-        }
-        const preset = plan.creates ? options.remote?.permissionPreset?.() : undefined
-        const opened = await plan.host.open({
-          ...plan.request,
-          ...(plan.creates && value.name !== undefined ? { name: value.name } : {}),
-          ...(plan.creates && loaded !== undefined ? { initialSkills: loaded } : {}),
-          ...(preset === undefined ? {} : { permissionPreset: preset }),
-        })
-        if (opened.kind === "error") return opened
-        const created: ThreadToolResult = {
-          kind: "ok",
-          thread: { ...opened.thread, ...(plan.creates && loaded !== undefined ? { requested_skills: loaded } : {}) },
-          deduplicated: false,
-        }
-        return await withAlias(
-          options.remote,
-          value.alias,
-          plan.creates ? await recordThreadCreator(options, current, callerId, created) : created,
-          plan.host.device,
-        )
-      }),
+    execute: (id: string, args: ThreadCreateInput, signal, _onUpdate, ectx) =>
+      execute(
+        "thread_create",
+        id,
+        args,
+        ectx,
+        async (current, value, operationId, callerId, retrying) => {
+          if (value.resume)
+            return options.loadResume === undefined
+              ? failure(
+                  "unsupported",
+                  "This host offers no resume.",
+                  "Resume from a session whose host runs the thread client.",
+                )
+              : (await options.loadResume())(options, current, value, callerId, () =>
+                  locate(
+                    options,
+                    resolve,
+                    current,
+                    value.thread ?? "",
+                    value.all_scope,
+                    { kind: "session", id: callerId },
+                    "exact",
+                  ),
+                )
+          if (value.all_scope !== undefined)
+            return failure(
+              "invalid_arguments",
+              "all_scope applies only to resume.",
+              "Remove all_scope or request resume.",
+            )
+          return createThread(options, current, value, {
+            operationId,
+            callerId,
+            retrying,
+            view: () => view(),
+            deliverPrompt: async (prompted, target, send, key) =>
+              renderSend(
+                options,
+                prompted,
+                target,
+                await sendToTarget(
+                  options,
+                  pipeline,
+                  prompted,
+                  target,
+                  send,
+                  key,
+                  { kind: "session", id: callerId },
+                  send,
+                  { authority: "creator" },
+                ),
+              ),
+            awaitPromptStart: (deliveryId) =>
+              awaitPromptStart(
+                store,
+                deliveryId,
+                waitWithinCallBudget(
+                  options.firstPromptWaitMs ?? FIRST_PROMPT_START_WAIT_MS,
+                  FIRST_PROMPT_START_RESERVE_MS,
+                ),
+              ),
+          })
+        },
+        signal,
+      ),
   }
   const list: AnyTool = {
     ...metadata("thread_list"),
     parameters: threadToolParamSchemas.thread_list,
-    execute: (id: string, args: ThreadListInput, _signal, _onUpdate, ectx) =>
+    execute: (id: string, args: ThreadListInput, signal, _onUpdate, ectx) =>
       execute(
         "thread_list",
         id,
         args,
         ectx,
         async (current, value) =>
-          await listAcross(options.remote, listThreads(options, current, value.all_scope), value.all_scope === true),
+          await withParentage(
+            options.store,
+            await listAcross(
+              options.remote,
+              await withBacklog(options.store, listThreads(options, current, value.all_scope, value.state)),
+              value.all_scope === true,
+              value.state,
+            ),
+            value.children_of,
+          ),
+        signal,
       ),
   }
   const read: AnyTool = {
     ...metadata("thread_read"),
     parameters: threadToolParamSchemas.thread_read,
-    execute: (id: string, args: ThreadReadInput, _signal, _onUpdate, ectx) =>
-      execute("thread_read", id, args, ectx, async (current, value, _operationId, callerId) =>
-        readThread(options, current, value, callerId),
+    execute: (id: string, args: ThreadReadInput, signal, _onUpdate, ectx) =>
+      execute(
+        "thread_read",
+        id,
+        args,
+        ectx,
+        async (current, value, _operationId, callerId) =>
+          withReadParentage(options.store, await readThread(options, current, value, callerId, signal)),
+        signal,
       ),
   }
   const send: AnyTool = {
     ...metadata("thread_send"),
     permissionParser: threadSendPermission(options),
     parameters: threadToolParamSchemas.thread_send,
-    execute: (id: string, args: ThreadSendInput, _signal, _onUpdate, ectx) =>
-      execute("thread_send", id, args, ectx, async (current, value, operationId, callerId) =>
-        deliver(current, value.thread, value, operationId, callerId),
+    execute: (id: string, args: ThreadSendInput, signal, _onUpdate, ectx) =>
+      execute(
+        "thread_send",
+        id,
+        args,
+        ectx,
+        async (current, value, operationId, callerId) => deliver(current, value, operationId, callerId),
+        signal,
       ),
+  }
+  const sendAs: ThreadSendAs = async (callerId, args) => {
+    const sent = await execute(
+      "thread_send",
+      `send-as:${args.idempotency_key ?? callerId}`,
+      args,
+      { sessionManager: { getSessionId: () => callerId } },
+      async (current, value, operationId, id) => deliver(current, value, operationId, id),
+    )
+    return sent.details.result
+  }
+  // #15221 row 25: each sub-session notice is a thread_send as the session whose engine walks, queued behind its target's
+  // turn (never a steer), under its own key; a refused one stops the walk, and the caller logs it.
+  const notices: SubsessionNoticeDeps = {
+    store: options.store,
+    thisDevice: async () =>
+      options.remote === undefined ? "" : ((await accountDevices(options.remote.client)).here ?? ""),
+    send: async (notice) => {
+      const args: ThreadSendInput = {
+        thread: notice.address,
+        message: notice.text,
+        delivery: "follow_up",
+        idempotency_key: notice.idempotency_key,
+      }
+      const sent = await execute(
+        "thread_send",
+        `notice:${notice.idempotency_key}`,
+        args,
+        { sessionManager: { getSessionId: () => notice.from } },
+        async (current, value, operationId, id) =>
+          deliver(current, value, operationId, id, undefined, { notice: notice.notice }),
+      )
+      const result = sent.details.result
+      if (result.kind === "error") throw new Error(`${result.error.code}: ${result.error.message}`)
+    },
   }
   const interrupt: AnyTool = {
     ...metadata("thread_interrupt"),
     parameters: threadToolParamSchemas.thread_interrupt,
-    execute: (id: string, args: ThreadInterruptInput, _signal, _onUpdate, ectx) =>
-      execute("thread_interrupt", id, args, ectx, async (current, value, _operationId, callerId) => {
-        const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
-        if (located.kind === "error") return located.result
-        if (located.kind === "not_live") return NOT_LIVE
-        return await interruptThread(located.control, value.turn_id)
-      }),
+    execute: (id: string, args: ThreadInterruptInput, signal, _onUpdate, ectx) =>
+      execute(
+        "thread_interrupt",
+        id,
+        args,
+        ectx,
+        async (current, value, _operationId, callerId) => {
+          const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
+          if (located.kind === "error") return located.result
+          if (located.kind === "not_live") return NOT_LIVE
+          return await interruptThread(located.control, value.turn_id)
+        },
+        signal,
+      ),
   }
   const close: AnyTool = {
     ...metadata("thread_close"),
     parameters: threadToolParamSchemas.thread_close,
-    execute: (id: string, args: ThreadCloseInput, _signal, _onUpdate, ectx) =>
-      execute("thread_close", id, args, ectx, async (current, value, _operationId, callerId) => {
-        const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
-        if (located.kind === "error") return located.result
-        // Nothing live holds it: there is nothing to close, and the thread stays resumable from its session file.
-        if (located.kind === "not_live") return { kind: "ok", ...controlIdentity(located), closed: false }
-        return await closeThread(located.control)
-      }),
+    execute: (id: string, args: ThreadCloseInput, signal, _onUpdate, ectx) =>
+      execute(
+        "thread_close",
+        id,
+        args,
+        ectx,
+        async (current, value, _operationId, callerId) => {
+          const located = await locateControl(options, current, value.thread ?? "self", value.all_scope, callerId)
+          if (located.kind === "error") return located.result
+          if (value.mine === true) {
+            const target = located.kind === "control" ? located.control.thread_id : located.thread_id
+            const refused = await notOpenedBy(options, current, callerId, target)
+            if (refused !== undefined) return refused
+          }
+          // A close retires the thread (dev's #15211) here, on the device that holds it (omo#15268) and in this device's
+          // engine; what this device's gateway holds for one nothing live holds is answered first (#14648).
+          const remote = options.remote
+          return await closeLocated(
+            located,
+            value,
+            {
+              sessions: options.sessionsDirectory?.(),
+              now: () => options.store.now(),
+              ...(remote === undefined ? {} : { holder: holderPort(remote) }),
+              ...(options.host.retireSession === undefined ? {} : { engine: options.host.retireSession }),
+            },
+            store,
+          )
+        },
+        signal,
+      ),
   }
   const handoff: AnyTool = {
     ...metadata("thread_handoff"),
     parameters: threadToolParamSchemas.thread_handoff,
-    execute: (id: string, args: ThreadHandoffInput, _signal, _onUpdate, ectx) =>
-      execute("thread_handoff", id, args, ectx, async (current, value, operationId, callerId) => {
-        if (value.match === "fuzzy" && value.all_scope !== true && options.callerWorkspaceRoot().trim() === "")
-          return failure(
-            "caller_context_missing",
-            "Scoping a fuzzy handoff needs the caller's workspace root, which this call did not provide.",
-            "Set all_scope to search every workspace, or hand off from a session that knows its workspace.",
-          )
-        if (value.match !== "fuzzy")
-          return await deliver(current, value.thread, value, operationId, callerId, "exact_name")
-        const entries =
-          value.match === "fuzzy"
-            ? fuzzyCandidates(resolveEntries(options, current), value.all_scope)
-            : toThreadAddressEntries(sendAddressBook(options, current, value.thread, value.all_scope))
-        const resolved =
-          value.match === "fuzzy"
-            ? fuzzyMatch(
-                entries.filter((entry) => entry.thread_id !== callerId),
-                value.thread,
-              )
-            : resolution(options, entries, value.thread, callerId, value.all_scope)
-        if (resolved.kind === "error") return { kind: "error", error: resolved } as ThreadToolResult
-        return deliver(
-          current,
-          resolved.entry.thread_id,
-          value,
-          operationId,
-          callerId,
-          value.match === "fuzzy" ? "fuzzy" : "exact_name",
-        )
-      }),
+    execute: (id: string, args: ThreadHandoffInput, signal, _onUpdate, ectx) =>
+      execute(
+        "thread_handoff",
+        id,
+        args,
+        ectx,
+        async (current, value, operationId, callerId) =>
+          deliver(current, value, operationId, callerId, value.match === "fuzzy" ? "fuzzy" : "exact_name"),
+        signal,
+      ),
   }
   const rename: AnyTool = {
     ...metadata("thread_rename"),
     parameters: threadToolParamSchemas.thread_rename,
-    execute: (id: string, args: ThreadRenameInput, _signal, _onUpdate, ectx) =>
-      execute("thread_rename", id, args, ectx, async (current, value, operationId, callerId) => {
-        if (value.name === undefined && value.alias === undefined)
-          return failure("invalid_arguments", "Pass a new name, a new alias, or both.", "Retry with name or alias.")
-        // Every refusal runs before the alias or the name changes anywhere: the target's own liveness first (locate:
-        // a thread with no live owner, a device that is offline), then the name checks.
-        const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
-        if (located.kind === "error") return located.result
-        const name = value.name?.trim()
-        if (name !== undefined && located.kind === "not_live") return NOT_LIVE
-        const thread = located.kind === "control" ? located.control : located
-        if (name !== undefined) {
-          if (name.length === 0)
-            return failure("invalid_arguments", "The new thread name is empty.", "Pass a non-empty name.")
-          const entries = resolveEntries(options, current)
-          const visible = value.all_scope === true ? entries : workspaceEntries(entries, options.callerWorkspaceRoot())
-          const existing = visible.find(
-            (entry) =>
-              entry.thread_id !== thread.thread_id && normalizeThreadName(entry.name) === normalizeThreadName(name),
-          )
-          if (existing !== undefined)
-            return failure(
-              "name_conflict",
-              `A thread named "${existing.name}" already exists.`,
-              "Call thread_list and choose another name.",
-            )
-        }
-        if (value.alias !== undefined) {
-          const refused = await renameAlias(options.remote, thread.thread_id, thread.device, value.alias, operationId)
-          if (refused !== undefined) return refused
-        }
-        if (name !== undefined && located.kind === "control") await located.control.setName(name)
-        return {
-          kind: "ok",
-          ...controlIdentity(thread),
-          name: name ?? thread.title,
-          ...(value.alias === undefined ? {} : { alias: value.alias }),
-        }
-      }),
+    execute: (id: string, args: ThreadRenameInput, signal, _onUpdate, ectx) =>
+      execute(
+        "thread_rename",
+        id,
+        args,
+        ectx,
+        async (current, value, operationId, callerId) => renameThread(options, current, value, operationId, callerId),
+        signal,
+      ),
   }
   const setModel: AnyTool = {
     ...metadata("thread_set_model"),
     parameters: threadToolParamSchemas.thread_set_model,
-    execute: (id: string, args: ThreadSetModelInput, _signal, _onUpdate, ectx) =>
-      execute("thread_set_model", id, args, ectx, async (current, value, _operationId, callerId) => {
-        const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
-        if (located.kind === "error") return located.result
-        if (located.kind === "not_live") return NOT_LIVE
-        return await setModelOn(located.control, value.model, value.provider)
-      }),
+    execute: (id: string, args: ThreadSetModelInput, signal, _onUpdate, ectx) =>
+      execute(
+        "thread_set_model",
+        id,
+        args,
+        ectx,
+        async (current, value, _operationId, callerId) => {
+          const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
+          if (located.kind === "error") return located.result
+          if (located.kind === "not_live") return NOT_LIVE
+          return await setModelOn(located.control, value.model, value.provider)
+        },
+        signal,
+      ),
   }
   const setReasoning: AnyTool = {
     ...metadata("thread_set_reasoning"),
     parameters: threadToolParamSchemas.thread_set_reasoning,
-    execute: (id: string, args: ThreadSetReasoningInput, _signal, _onUpdate, ectx) =>
-      execute("thread_set_reasoning", id, args, ectx, async (current, value, _operationId, callerId) => {
-        const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
-        if (located.kind === "error") return located.result
-        if (located.kind === "not_live") return NOT_LIVE
-        return await setThinkingLevelOn(located.control, value.level, value.scope)
-      }),
+    execute: (id: string, args: ThreadSetReasoningInput, signal, _onUpdate, ectx) =>
+      execute(
+        "thread_set_reasoning",
+        id,
+        args,
+        ectx,
+        async (current, value, _operationId, callerId) => {
+          const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
+          if (located.kind === "error") return located.result
+          if (located.kind === "not_live") return NOT_LIVE
+          return await setThinkingLevelOn(located.control, value.level, value.scope)
+        },
+        signal,
+      ),
   }
-  /** An existing thread this device is asked to open: live in the view, a session file the address book names, or neither. */
-  function existingHere(current: ThreadHostView, address: string, callerId: string): LocalExisting {
-    const book = sendAddressBook(options, current, address, true)
-    const resolved = resolution(options, toThreadAddressEntries(book), address, callerId, true)
-    if (resolved.kind === "error")
-      return { kind: "error", result: { kind: "error", error: resolved } as ThreadToolResult }
-    const live = targetSession(current, resolved.entry.thread_id)
-    if (live !== undefined) return { kind: "live", thread: summary(live) }
-    const entry = book.find((candidate) => candidate.thread_id === resolved.entry.thread_id)
-    if (entry?.session_path === undefined || entry.session_path === null)
-      return {
-        kind: "error",
-        result: failure(
-          "not_resumable",
-          "The thread has no session file on this device to open.",
-          "Call thread_list and pick a thread it lists.",
-        ),
-      }
-    return { kind: "file", sessionPath: entry.session_path }
+  const archive: AnyTool = {
+    ...metadata("thread_archive"),
+    parameters: threadToolParamSchemas.thread_archive,
+    execute: (id: string, args: ThreadArchiveInput, signal, _onUpdate, ectx) =>
+      execute(
+        "thread_archive",
+        id,
+        args,
+        ectx,
+        async (current, value, _operationId, callerId) => archiveThread(options, current, value, callerId),
+        signal,
+      ),
   }
-  const relayTools = createRelayTools({ options, relay, view, failure })
   const dispose = () => {
     pipeline.dispose()
-    unanswered.clear()
-    relay.dispose()
+    receipts.dispose()
   }
   return {
-    tools: [create, list, read, send, interrupt, close, handoff, rename, setModel, setReasoning, ...relayTools],
+    tools: [create, list, read, send, interrupt, close, handoff, rename, setModel, setReasoning, archive].map((tool) =>
+      withThreadRenderers({
+        ...tool,
+        permissionParser: tool.permissionParser ?? threadToolPermission(tool.name, options),
+      }),
+    ),
+    sendAs,
+    notices,
     dispose,
-  }
-
-  /**
-   * Where a send's address points: a session on another device (its account listing row), or a session this device
-   * holds, resolved through the send address book under the scope the address resolved with. A registered exact id
-   * (`PUBLISHED_SEND_VIEW`) skips the address book; the engine validates its one endpoint.
-   */
-  async function locate(
-    current: ThreadHostView,
-    address: string,
-    allScope: boolean | undefined,
-    callerId: string,
-  ): Promise<DeliveryTarget | { readonly kind: "error"; readonly result: ThreadToolResult }> {
-    const scope = allScope
-    if (current === PUBLISHED_SEND_VIEW) {
-      // A reply approved by the sender's stated name must still land on that sender, not on a published thread that happens to carry the same spelling as its id.
-      const mismatch = replyTargetMismatch(options, address, {
-        thread_id: address,
-        name: address,
-        status: "live",
-        cwd: "",
-        created_at: "",
-        updated_at: null,
-      })
-      if (mismatch !== undefined)
-        return { kind: "error", result: { kind: "error", error: mismatch } as ThreadToolResult }
-      return { kind: "local", thread_id: address, all_scope: scope }
-    }
-    // Decision 0027: ONE resolver over this device's book and the relay transport's book (the account's other devices);
-    // the entry it returns says which transport carries the send. An unreachable relay leaves the local book alone.
-    const resolved = await resolveAcross(
-      options,
-      toThreadAddressEntries(sendAddressBook(options, current, address, true)),
-      address,
-      callerId,
-      scope,
-    )
-    if (resolved.kind === "error")
-      return { kind: "error", result: { kind: "error", error: resolved } as ThreadToolResult }
-    // The allowance approved this send as a reply to a consumed delivery's sender (by id or stated name): deliver only when
-    // the address resolves to that sender, else refuse by name without sending (decision 0027 section 6).
-    const mismatch = replyTargetMismatch(options, address, resolved.entry)
-    if (mismatch !== undefined) return { kind: "error", result: { kind: "error", error: mismatch } as ThreadToolResult }
-    if (resolved.entry.transport?.kind === "relay") return { kind: "remote", row: resolved.entry.transport.row }
-    return { kind: "local", thread_id: resolved.entry.thread_id, all_scope: resolved.all_scope ?? scope }
   }
 
   async function deliver(
     current: ThreadHostView,
-    address: string,
     value: ThreadSendInput | ThreadHandoffInput,
     idempotencyKey: string,
     callerId: string,
     resolvedBy?: "exact_name" | "fuzzy",
+    envelope?: DeliveryEnvelopeMarks,
   ): Promise<ThreadToolResult> {
-    const target = await locate(current, address, value.all_scope, callerId)
-    if (target.kind === "error") return target.result
-    return await deliverThrough(options, pipeline, current, target, value, idempotencyKey, callerId, resolvedBy)
+    const routed = await sendThread(
+      options,
+      pipeline,
+      resolve,
+      current,
+      value,
+      idempotencyKey,
+      { kind: "session", id: callerId },
+      value,
+      resolvedBy === "fuzzy" ? "fuzzy" : "exact",
+      envelope,
+    )
+    return routed.kind === "error" ? routed : renderSend(options, current, routed.target, routed.sent, resolvedBy)
   }
 }
 
-/**
- * The one send: the resolved target, the caller as the gateway names it (`session:<durable id>`, its name, turn and
- * cause), the text and mode go through the delivery pipeline, whose transport the target's kind picks. Both transports
- * answer the same result (#13006): the delivery outcome, its `delivery_id` and the lane it took (`effective_mode`) are
- * reported the same way whatever carried it; a gateway row's `message_seq` and `endpoint.kind` exist only for a session
- * this device holds (an unreachable one is `queued_offline`, the row is durable), and `device` only names another one.
- * A chain may come back to a session it passed; only a session sending to itself is refused `loop_detected`. Answers
- * may also travel through thread_read, thread_report and thread_answer.
- */
-async function deliverThrough(
+/** Render delivery facts in the tool contract, including links and handoff target details. */
+function renderSend(
   options: ThreadToolSurfaceOptions,
-  pipeline: DeliveryPipeline,
   current: ThreadHostView,
   target: DeliveryTarget,
-  value: ThreadSendInput | ThreadHandoffInput,
-  idempotencyKey: string,
-  callerId: string,
-  resolvedBy: "exact_name" | "fuzzy" | undefined,
-): Promise<ThreadToolResult> {
-  if (callerId === UNKNOWN_CALLER)
-    return failure(
-      "caller_context_missing",
-      "A gateway send needs the calling session's durable id.",
-      "Retry from a session that passes its execution context.",
-    )
-  const turn = options.callerTurnId?.()
-  const cause = options.callerCause?.()
-  const name = options.callerName?.()?.trim()
-  const inboundHop = options.callerChainHop?.()
-  const sent = await pipeline.deliver({
-    sender: {
-      kind: "session",
-      durable_id: callerId,
-      ...(name === undefined || name === "" ? {} : { name }),
-      ...(turn === undefined ? {} : { turn_id: turn }),
-      ...(cause === undefined ? {} : { cause_delivery_id: cause }),
-    },
-    caller_id: callerId,
-    target,
-    text: value.message,
-    mode: value.delivery ?? "auto",
-    ...(value.expected_turn_id === undefined ? {} : { expected_turn_id: value.expected_turn_id }),
-    idempotency_key: idempotencyKey,
-    args: value,
-    ...(inboundHop === undefined || inboundHop <= 0 ? {} : { inbound_hop: inboundHop }),
-  })
+  sent: DeliveryOutcome,
+  resolvedBy?: "exact_name" | "fuzzy",
+): ThreadToolResult {
   if (sent.kind === "error") return { kind: "error", error: sent.error }
   if ("device" in sent) {
     // The relay leg answers with the same delivery facts as the local one (#13014, #13036); it knows no endpoint on that device.
     const facts = {
+      ...(sent.outcome === undefined ? {} : { outcome: sent.outcome }),
       ...(sent.delivery_id === undefined ? {} : { delivery_id: sent.delivery_id }),
       ...(sent.effective_mode === undefined ? {} : { effective_mode: sent.effective_mode }),
       device: sent.device,
-      endpoint: null,
     }
     const row = target.kind === "remote" ? target.row : undefined
-    const title = row?.title
+    // #13304: another device's title and project are printed escaped.
     if (resolvedBy === undefined || row === undefined)
       return {
         kind: "ok",
-        thread_id: sent.thread_id,
-        link: threadLink(sent.thread_id, title),
+        thread: sent.thread_id,
+        link: sentThreadLink(sent.thread_id, undefined, target),
         delivery: sent.delivery,
         deduplicated: sent.deduplicated,
         ...facts,
@@ -694,16 +718,18 @@ async function deliverThrough(
     const seen = new Date(row.updated_ms).toISOString()
     return {
       kind: "ok",
-      thread: {
+      ...threadRow({
         thread_id: sent.thread_id,
-        name: row.title,
+        name: escapeForDisplay(row.title),
         status: "live",
-        cwd: row.project,
-        created_at: seen,
+        state: rowState(row),
+        ...threadModel(row.model),
+        cwd: escapeForDisplay(rowFolder(row)),
+        created_at: rowCreatedAt(row),
         updated_at: seen,
         device: row.device,
-        link: threadLink(sent.thread_id, row.title),
-      },
+        link: threadLink(sent.thread_id, escapeForDisplay(row.title)),
+      }),
       resolved_by: resolvedBy,
       delivery: sent.delivery,
       deduplicated: sent.deduplicated,
@@ -712,16 +738,16 @@ async function deliverThrough(
   }
   const threadId = sent.thread_id
   const facts = {
+    ...(sent.outcome === undefined ? {} : { outcome: sent.outcome }),
     delivery_id: sent.delivery_id,
     effective_mode: sent.effective_mode,
-    endpoint: sent.endpoint_kind === null ? null : { kind: sent.endpoint_kind },
+    ...(sent.collapsed === true ? { collapsed: true as const } : {}),
   }
   if (resolvedBy === undefined) {
-    const title = current.sessions.find((session) => (session.durableSessionId ?? session.sessionId) === threadId)?.name
     return {
       kind: "ok",
-      thread_id: threadId,
-      link: threadLink(threadId, title),
+      thread: threadId,
+      link: sentThreadLink(threadId, current, target),
       delivery: sent.delivery,
       message_seq: sent.message_seq,
       deduplicated: sent.deduplicated,
@@ -733,10 +759,14 @@ async function deliverThrough(
   const thread =
     session !== undefined ? summary(session, entry) : entry !== undefined ? degradedSummary(entry) : undefined
   if (thread === undefined)
-    return failure("not_found", `Thread ${threadId} is not in the address book.`, "Call thread_list and retry.")
+    return failure(
+      "not_found",
+      `Thread ${threadId} is not in the address book.`,
+      "Call thread_list (tool.thread_list() in an eval cell) and retry.",
+    )
   return {
     kind: "ok",
-    thread,
+    ...threadRow(thread),
     resolved_by: resolvedBy,
     delivery: sent.delivery,
     message_seq: sent.message_seq,
@@ -746,38 +776,42 @@ async function deliverThrough(
 }
 
 /**
- * Registers the eighteen tools, and with `pi.on` the store extensions' session tools at each `session_start`
- * (`tools/extension-tools.ts`); `dispose` (shutdown) cancels the relay's background retries and drops the receipt-recovery keys.
+ * Registers the eleven tools, and with `pi.on` the store extensions' session tools at each `session_start`
+ * (`tools/extension-tools.ts`); `dispose` (shutdown) drops the receipt-recovery keys.
  */
 export function registerThreadTools(
   pi: ExtensionToolHost,
   options: ThreadToolSurfaceOptions,
   log: (line: string) => void = () => undefined,
-): { readonly dispose: () => void } {
+): { readonly sendAs: ThreadSendAs; readonly notices: SubsessionNoticeDeps; readonly dispose: () => void } {
   const built = buildThreadTools(options)
   // Thread tools run on the loop side of a split session (engine `ToolDefinition.runs`).
   for (const tool of built.tools) pi.registerTool({ ...tool, runs: "brain" })
-  if (pi.on !== undefined)
-    registerExtensionTools(pi as ExtensionToolHost & Required<Pick<ExtensionToolHost, "on">>, options, log)
-  return { dispose: built.dispose }
+  if (pi.on !== undefined) {
+    const host = pi as ExtensionToolHost & Required<Pick<ExtensionToolHost, "on">>
+    registerExtensionTools(host, options, log, (outside) => originateSubsessionNotice(built.notices, outside))
+    installMonitorTargetResolution(host, createMonitorTargetResolver(options), options.callerSessionId)
+  }
+  return { sendAs: built.sendAs, notices: built.notices, dispose: built.dispose }
 }
 
-function replyTargetMismatch(
+/** `thread_close` with `mine` (#15221 row 25): a thread the calling session did not open is refused, and nothing is closed. */
+async function notOpenedBy(
   options: ThreadToolSurfaceOptions,
-  address: string,
-  entry: ThreadAddressEntry,
-): ThreadToolFailure | undefined {
-  if (!isReplyToConsumedSender(options, address)) return undefined
-  const senders = options.callerReplySenders?.() ?? []
-  if (
-    senders.some((sender) => sender.session_id === entry.thread_id) ||
-    (options.callerReplyTargets?.() ?? []).includes(entry.thread_id)
-  )
-    return undefined
-  return threadToolFailure(
-    "reply_target_mismatch",
-    `"${address}" was approved as a reply to a sender of this run's deliveries, but it resolves to ${entry.name} (${entry.thread_id}${entry.device === undefined ? "" : " on " + entry.device}), which is not that sender.`,
-    "Reply with the sender's durable id from the delivery header, or send to the other thread by its id as a normal send.",
-    { resolved_thread_id: entry.thread_id, ...(entry.device === undefined ? {} : { device: entry.device }) },
-  )
+  view: ThreadHostView,
+  callerId: string,
+  thread: string,
+): Promise<ThreadToolResult | undefined> {
+  const caller = resolveCallerDurableId(options, view, callerId)
+  const opener = await options.store.threadOpener(thread)
+  if (caller !== undefined && opener?.creator_durable_id === caller) return undefined
+  return {
+    kind: "error",
+    error: threadToolFailure(
+      "not_creator",
+      `This session did not open thread ${thread}, so a close limited to its own threads leaves it open.`,
+      "Close it without mine, or ask the session that opened it (its created_by in tool.thread_list() in an eval cell).",
+      { thread, ...(opener === undefined ? {} : { opened_by: opener.creator_durable_id }) },
+    ),
+  }
 }

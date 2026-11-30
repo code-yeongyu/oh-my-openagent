@@ -19,12 +19,14 @@ import type { RpcRunnerSpec } from "../../types"
 import { closeHostSession } from "../close"
 import { HostSessionClient } from "../session-client"
 import { startFakeHost, type FakeHost, type FakeHostOptions } from "./fake-host"
+import { FAKE_HOST_KEY_ROOT } from "./fake-host-key-root"
 import { listFakeHostSessions, probeFakeHost } from "./fake-host-probe"
 import { fakeCloseChannel, fakeFallbackRunner } from "./host-world-ports"
 import type { ManualRecoveryClock } from "./manual-recovery-clock"
 import type { HostShardEvents } from "../handle-reattach"
 import { NO_HOST_ENDPOINT } from "../../../lifecycle/host-session"
 import type { hostWorldRecovery } from "./host-world-recovery"
+import { ownedTaskState } from "../../../store/__fixtures__/owned-task-state"
 
 /**
  * A daemon and the parent sessions that share it: one fake host on a private socket, one project
@@ -144,7 +146,7 @@ interface ConnectParentInput {
 
 function connectParent(input: ConnectParentInput): ParentSession {
   const { sessionId, projectDir, socketPath } = input
-  const backing = createTaskRecordStore({ project_dir: projectDir })
+  const backing = createTaskRecordStore(ownedTaskState(projectDir))
   const recovery = input.options.liveRecovery?.attach(backing, sessionId)
   const store = recovery?.store ?? backing
   const config = hostSuiteSettings(input.options.settings)
@@ -176,7 +178,11 @@ function connectParent(input: ConnectParentInput): ParentSession {
         upgradeable: true,
       }),
     createClient: (socket) =>
-      new HostSessionClient({ socketPath: socket, ports: { probeProtocolInfo: () => probeFakeHost(socket) } }),
+      new HostSessionClient({
+        keyRoot: FAKE_HOST_KEY_ROOT,
+        socketPath: socket,
+        ports: { probeProtocolInfo: () => probeFakeHost(socket) },
+      }),
     modelAdmission: () => Promise.resolve(),
     heartbeatIntervalMs: 60_000,
     closeGraceMs: 50,
@@ -224,7 +230,7 @@ function connectParent(input: ConnectParentInput): ParentSession {
     ...(input.options.hostPid === undefined ? {} : { hostPid: input.options.hostPid }),
     hostSessionProbe:
       input.options.productionProbe === true
-        ? defaultHostSessionProbe()
+        ? defaultHostSessionProbe(FAKE_HOST_KEY_ROOT)
         : createHostSessionProbe({
             daemonReachable: async (socket) => (await probeFakeHost(socket)) !== undefined,
             liveSessionPaths: (socket) => listFakeHostSessions(socket, { includeWorkers: true }),
