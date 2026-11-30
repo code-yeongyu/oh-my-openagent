@@ -2,12 +2,19 @@ import type { ModelChainsReport } from "../../../../../../senpi-task/src/model-c
 import type { WarmAnswer } from "../../../../../../senpi-task/src/runners/rpc-host/host-warm-reply"
 import type { ModelProfileView } from "../../../model-profile/describe"
 import type { JsonObject } from "../../../remote/types"
-import type { ConfigExplanation, ConfigStatus, ModelSwaps, PolicyCheck } from "../../config/types"
+import type {
+  ConfigExplanation,
+  ConfigStatus,
+  EditResult,
+  ModelSwaps,
+  PolicyCheck,
+  RevertResult,
+} from "../../config/types"
 
 // What the daemon, diagnostics and install calls answer as their `value`. A record the engine's host command prints is
 // a JSON object here: its own type is exported by the engine in slice E1a. Every other record is the one the `omo` verb
 // prints today with --json, or the finding list a prose verb reports as lines.
-export type { ConfigExplanation, ConfigStatus, ModelSwaps, PolicyCheck, WarmAnswer }
+export type { ConfigExplanation, ConfigStatus, EditResult, ModelSwaps, PolicyCheck, RevertResult, WarmAnswer }
 
 type HostReply = JsonObject & { readonly action: string }
 

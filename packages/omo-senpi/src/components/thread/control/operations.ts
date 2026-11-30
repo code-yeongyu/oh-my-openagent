@@ -124,6 +124,12 @@ export async function closeThread(
 }
 
 /**
+ * `thread_close` of a located thread (the tools and the SDK): a close retires the thread (`retired.ts`), live or not, so
+ * no later delivery, wake or reopen for a read or a send resumes it (2026-11-27). A thread nothing runs is retired
+ * without a record to the engine (`retired`); one already retired answers `already_retired`. `sessions` absent (a
+ * surface with no session directory) closes as before, retiring nothing.
+ */
+/**
  * One matching rule on the thread's own catalog. A catalog the control holds (bounded in age) decides only an exact
  * provider/id, at once; any other pattern is matched against a fresh catalog. A set the engine refuses (the held
  * catalog may predate the model leaving that device) is answered as a fresh catalog answers it: its own miss, the

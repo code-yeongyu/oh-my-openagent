@@ -47,7 +47,7 @@ import { rowState, threadModel } from "./tools/thread-state"
 import { threadToolPermission } from "./tools/local-permission"
 import { withThreadRenderers } from "./tools/render"
 import { threadSendPermission } from "./tools/reply-permission"
-import { closeLocated, listAcross, readReceipt } from "./remote/lazy-ops"
+import { closeLocated, holderPort, listAcross, readReceipt } from "./remote/lazy-ops"
 import { type RemoteThreadSurface, rowCreatedAt, rowFolder } from "./remote/ports"
 import { locateControl } from "./control/locate"
 import { notLiveAnswer } from "./control/not-live"
@@ -538,12 +538,18 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
             const refused = await notOpenedBy(options, current, callerId, target)
             if (refused !== undefined) return refused
           }
-          // A close retires the thread (dev's #15211); what this device's gateway holds for one nothing live holds is
-          // answered first (#14648).
+          // A close retires the thread (dev's #15211) here, on the device that holds it (omo#15268) and in this device's
+          // engine; what this device's gateway holds for one nothing live holds is answered first (#14648).
+          const remote = options.remote
           return await closeLocated(
             located,
             value,
-            { sessions: options.sessionsDirectory?.(), now: () => options.store.now() },
+            {
+              sessions: options.sessionsDirectory?.(),
+              now: () => options.store.now(),
+              ...(remote === undefined ? {} : { holder: holderPort(remote) }),
+              ...(options.host.retireSession === undefined ? {} : { engine: options.host.retireSession }),
+            },
             store,
           )
         },
