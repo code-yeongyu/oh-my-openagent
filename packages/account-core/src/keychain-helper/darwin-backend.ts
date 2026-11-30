@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 import { accountHome, lockDirectoryIn } from "../account-home"
 import { CredentialStoreError, DedicatedStoreError } from "../keystore"
@@ -41,7 +41,7 @@ export const helperAccess = (port: string): Promise<HelperAccess> =>
   sharedHelperAccess(() => {
     const { entryCandidates } = keychainProcessState()
     return resolveHelperAccess(
-      [...entryCandidates, ...bundleCandidates(import.meta.url), ...machineCandidates(homedir())],
+      [...entryCandidates, ...bundleCandidates(import.meta.url), ...machineCandidates(userHomeDir())],
       { port },
     )
   })

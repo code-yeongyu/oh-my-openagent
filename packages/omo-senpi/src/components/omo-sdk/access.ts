@@ -7,46 +7,36 @@ import {
   RecoveryPending,
   RequestFailure,
   SecretServiceUnavailableError,
-  type Session,
   SessionEnded,
   SignInError,
   serviceOrigin,
+  serviceRefusal,
+  type Session,
 } from "@oh-my-opencode/account-core"
 import type { DeviceServiceHandoff } from "@oh-my-opencode/account-core/session"
 import { launchCarriedPrivateTable } from "../memory/desktop-sync/launchClassification"
 import { DEFAULT_SERVICE_API } from "../memory/device-session/account-source"
 import { cliCredentialStore, cliSessionDeviceService, openCliSession } from "../memory/device-session/cli-session"
+import type {
+  AccessPorts,
+  AccountSessionPort,
+  CredentialStorePort,
+  SessionPort,
+  SignedIn,
+} from "./access-types"
 import { ok, type OmoResult, refused } from "./result"
 
-export type SessionPort = Pick<Session, "accessToken" | "request">
-/** What account.signOut and account.forget change: this device's session and its credential store. */
-export type AccountSessionPort = {
-  readonly session: Pick<Session, "logout" | "forget" | "update" | "discard">
-  readonly store: Pick<CredentialStore, "clear">
-  readonly deviceService?: Pick<DeviceServiceHandoff, "forget">
-}
-export type CredentialStorePort = Pick<CredentialStore, "read"> & Partial<Pick<CredentialStore, "storage">>
+export type { AccessPorts, AccountSessionPort, CredentialStorePort, SessionPort, SignedIn }
+
 type Env = Readonly<Record<string, string | undefined>>
-
-export type AccessPorts = {
-  readonly session?: SessionPort
-  readonly credentialStore?: CredentialStorePort
-  /** The session and store account.signOut and account.forget act on; absent, this device's CLI session. */
-  readonly accountSession?: AccountSessionPort
-  /** Whether this engine was launched by the desktop app, which signs in on its own and never shares this store. */
-  readonly desktopLaunch?: () => boolean
-}
-
-export type SignedIn = {
-  readonly device: { readonly id: string; readonly name: string }
-  readonly session: SessionPort
-}
 
 export type AccountAccess = {
   readonly origin: string
   /** Why no account call may run here at all (a closed SDK, a desktop launch); undefined when one may. */
   readonly blockedReason: () => OmoResult<never> | undefined
   readonly signedIn: <T>(read: (signedIn: SignedIn) => Promise<T>) => Promise<OmoResult<T>>
+  /** Aborted by `close`: every call checks it before it starts and passes it to what it waits on. */
+  readonly signal: AbortSignal
   /** This device's credential store, the one every account call of this root reads. */
   readonly store: () => CredentialStorePort
   readonly session: () => SessionPort
@@ -162,11 +152,13 @@ export function createAccountAccess(options: {
         const credentials = await openStore().read()
         if (credentials === null) return refused("signed_out", "this device is not signed in", SIGN_IN)
         const device = { id: credentials.device.id, name: credentials.device.name }
-        return ok(await read({ device, session: openSession() }))
+        const withSigningKey = <T>(use: (signingPrivateKey: string) => T): T => use(credentials.signingPrivateKey)
+        return ok(await read({ device, session: openSession(), withSigningKey, refusalOf: serviceRefusal }))
       } catch (error) {
         return failure(error)
       }
     },
+    signal: lifetime.signal,
     store: openStore,
     session: openSession,
     account: openAccount,

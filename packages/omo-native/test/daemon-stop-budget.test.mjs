@@ -1,17 +1,10 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
 import { runDaemonCommand } from "../bin/lib/daemon.js"
 import { hostStopBudgetMs, postDrainStopReserveMs } from "../bin/lib/daemon-stop-budget.js"
 
-const engineStopModule = join(
-  dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi"))),
-  "modes/rpc/host-ensure-stop.js",
-)
-const engineIntentModule = join(dirname(engineStopModule), "host-stop-intent.js")
-const engineStalledModule = join(dirname(engineStopModule), "host-stalled-evidence.js")
+const engineRpcProtocol = import.meta.resolve("@code-yeongyu/senpi/rpc-protocol")
 
 function stop({ releaseAt = Infinity, timeout = "30", env = {}, reachable = true } = {}) {
   let clock = 0
@@ -74,9 +67,7 @@ describe("daemon stop respects the engine shutdown budget", () => {
           process.execPath,
           [
             "--eval",
-            `import { STOP_WAIT_BUDGET_MS, DEFAULT_STOP_TIMEOUT_MS, SIGKILL_GRACE_MS } from ${JSON.stringify(pathToFileURL(engineStopModule).href)};
-import { CHILD_STOP_TIMEOUT_MS, CHILD_KILL_EXIT_TIMEOUT_MS } from ${JSON.stringify(pathToFileURL(engineIntentModule).href)};
-import { childStalledStopMaxMs } from ${JSON.stringify(pathToFileURL(engineStalledModule).href)};
+            `import { STOP_WAIT_BUDGET_MS, DEFAULT_STOP_TIMEOUT_MS, SIGKILL_GRACE_MS, CHILD_STOP_TIMEOUT_MS, CHILD_KILL_EXIT_TIMEOUT_MS, childStalledStopMaxMs } from ${JSON.stringify(engineRpcProtocol)};
 console.log(JSON.stringify({
   budget: STOP_WAIT_BUDGET_MS, defaultStop: DEFAULT_STOP_TIMEOUT_MS, sigkillGrace: SIGKILL_GRACE_MS,
   childStop: CHILD_STOP_TIMEOUT_MS, childKillExit: CHILD_KILL_EXIT_TIMEOUT_MS, stalled: childStalledStopMaxMs(),

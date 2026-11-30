@@ -14,8 +14,8 @@ const CANARIES = {
   accessToken: "canary-access-7f3a91",
   refreshToken: "canary-refresh-2c84d0",
   offlineGrant: "canary-offline-b61e55",
-  signingPrivateKey: "canary-signing-0d9c27",
-  sealingPrivateKey: "canary-sealing-e4a813",
+  signingPrivateKey: "canary-signing-0d9c27", // gitleaks:allow (synthetic canary, not a key)
+  sealingPrivateKey: "canary-sealing-e4a813", // gitleaks:allow (synthetic canary, not a key)
   deviceCode: `dc.canary${"q".repeat(37)}`,
 } as const
 const USER_CODE = minted.userCode

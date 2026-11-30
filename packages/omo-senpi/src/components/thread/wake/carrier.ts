@@ -1,5 +1,3 @@
-import { statSync } from "node:fs"
-
 import { WAKE_LEASE_MS } from "../gateway/constants"
 import type { IntakeAdmission } from "../gateway/intake-admission"
 import type { GatewayStore } from "../gateway/store"
@@ -8,7 +6,7 @@ import type { CarrierHostConnection } from "./carrier-connection"
 import { settleClosedIntake } from "./closed-intake"
 import { readEngineState, type EngineView } from "./engine-state"
 import { WAKE_MEMORY_FLOOR_BYTES } from "./memory-headroom"
-import { waitBlocksDelivery } from "../gateway/session-wait-types"
+import { heldSinceLastProbe, sessionFileSize as fileSize } from "./held-session"
 import { resolveWakeTarget, type WakeSessionKind } from "./session-target"
 import { ledgerDevice } from "../delivery-ledger"
 
@@ -38,6 +36,8 @@ export type CarrierWakeOutcome =
   | { readonly kind: "switched_off" }
   /** The session holds no queued row at all, so there is nothing to open for; the record is ended (A3.1.6). */
   | { readonly kind: "nothing_queued" }
+  /** The thread is retired (`retired.ts`): nothing opens, and its rows are refused. */
+  | { readonly kind: "retired" }
 
 export type CarrierEvaluation =
   | { readonly kind: "released" }
@@ -86,6 +86,8 @@ export type CarrierOptions = {
   readonly memoryFloor?: () => number
   readonly schedule: (run: () => void, ms: number) => () => void
   readonly onEvent?: (event: CarrierEvent) => void
+  /** A wake, takeover or look the carrier tends by itself threw; the row stays and the next sweep tries it again. */
+  readonly onError?: (error: unknown) => void
 }
 
 export type Carrier = {
@@ -124,14 +126,6 @@ function busyList(frame: RpcObject): readonly string[] {
   return Array.isArray(busy) ? busy.map(String) : []
 }
 
-function fileSize(path: string): number {
-  try {
-    return statSync(path).size
-  } catch {
-    return -1
-  }
-}
-
 /**
  * The carrier of woken sessions in one engine process (#13037 A3.1.3-A3.1.8, A3.2). Each carried session has its own kept
  * connection, the session's only attachment from this process. It lifts the opening gate and sends the engine's `wake`;
@@ -145,6 +139,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
   const carried = new Map<string, Carried>()
   const chains = new Map<string, Promise<unknown>>()
   const emit = options.onEvent ?? (() => undefined)
+  const report = (error: unknown): void => options.onError?.(error)
   let stopped = false
   let cancelTimer: (() => void) | undefined
 
@@ -298,8 +293,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
 
   const carry = (durableId: string, connection: CarrierHostConnection, sessionId: string, generation: number) => {
     const off = connection.onEvent((frame) => {
-      if (frame.type === "session_lifecycle" && frame.sessionId === sessionId)
-        void evaluate(durableId).catch(() => undefined)
+      if (frame.type === "session_lifecycle" && frame.sessionId === sessionId) void evaluate(durableId).catch(report)
     })
     const entry: Carried = { durableId, connection, sessionId, generation, off }
     carried.set(durableId, entry)
@@ -359,9 +353,14 @@ export function createCarrier(options: CarrierOptions): Carrier {
     const target = resolveWakeTarget(options.sessionsDirectory, durableId)
     if (target.kind === "gone" || target.kind === "ambiguous") return target
     if (target.session_kind !== "interactive") return { kind: "not_wakeable", session_kind: target.session_kind }
+    if (target.retired !== undefined) {
+      await settleClosedIntake(store, durableId, target.closed_at, target.retired.retired_at)
+      const record = (await store.woken.list()).find((row) => row.durable_id === durableId)
+      if (record?.state === "requested") await store.woken.end({ durable_id: durableId, generation: record.generation })
+      return { kind: "retired" }
+    }
     const wait = await store.sessionWait.read({ durable_id: durableId })
-    if (wait?.wait === "held" && waitBlocksDelivery(wait) && wait.file_size === fileSize(target.session_path))
-      return { kind: "held" }
+    if (heldSinceLastProbe(wait, target.session_path)) return { kind: "held" }
     const allowance = await openAllowance(durableId, target)
     if (allowance !== "open") {
       if (allowance === "nothing_queued") {
@@ -413,10 +412,11 @@ export function createCarrier(options: CarrierOptions): Carrier {
       return { kind: "held" }
     }
     if (opened.view.waitingForPerson) {
+      // #15279: the person's wait it declined for, so a sender's answer can name what its delivery waits behind.
       await store.sessionWait.write({
         durable_id: durableId,
         wait: "waiting",
-        hold_kinds: [],
+        hold_kinds: opened.view.personWaitKinds,
         file_size: fileSize(target.session_path),
       })
       await releaseOwn(entry)
@@ -441,7 +441,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
     if (taken.kind !== "taken_over") return
     const target = resolveWakeTarget(options.sessionsDirectory, durableId)
     // The same refusals a wake makes: a session that is gone, ambiguous, or no longer interactive is not reopened.
-    if (target.kind !== "found" || target.session_kind !== "interactive") {
+    if (target.kind !== "found" || target.session_kind !== "interactive" || target.retired !== undefined) {
       await store.woken.end({ durable_id: durableId, generation: taken.row.generation })
       return
     }
@@ -470,12 +470,12 @@ export function createCarrier(options: CarrierOptions): Carrier {
    */
   const openAllowance = async (
     durableId: string,
-    target: { readonly cwd: string; readonly closed_at?: number },
+    target: { readonly cwd: string; readonly closed_at?: number; readonly retired?: { readonly retired_at: number } },
   ): Promise<"open" | "switched_off" | "nothing_queued"> => {
     const sameDevice = options.sameDevice?.(target.cwd) ?? false
     const remoteWake = options.remoteWake?.() ?? false
     let queued = false
-    for (const row of await settleClosedIntake(store, durableId, target.closed_at)) {
+    for (const row of await settleClosedIntake(store, durableId, target.closed_at, target.retired?.retired_at)) {
       queued = true
       if (typeof row.ledger_id !== "string") {
         if (sameDevice) return "open"
@@ -502,16 +502,16 @@ export function createCarrier(options: CarrierOptions): Carrier {
     const rows = await store.woken.list()
     for (const row of rows) {
       if (carried.has(row.durable_id)) {
-        await evaluate(row.durable_id).catch(() => undefined)
+        await evaluate(row.durable_id).catch(report)
         continue
       }
       if (row.state === "requested") {
         if (row.next_attempt_at === null || row.next_attempt_at <= now)
-          await serial(row.durable_id, () => wakeNow(row.durable_id)).catch(() => undefined)
+          await serial(row.durable_id, () => wakeNow(row.durable_id)).catch(report)
         continue
       }
       if (row.lease_expires_at !== null && row.lease_expires_at <= now)
-        await serial(row.durable_id, () => takeOver(row.durable_id)).catch(() => undefined)
+        await serial(row.durable_id, () => takeOver(row.durable_id)).catch(report)
     }
     return rows.length > 0 || carried.size > 0
   }
@@ -528,7 +528,10 @@ export function createCarrier(options: CarrierOptions): Carrier {
             if (hasWork) arm()
           },
           // A sweep that threw still had work to tend: the timer stays armed for the next tick (A3.1.4).
-          () => arm(),
+          (error: unknown) => {
+            report(error)
+            arm()
+          },
         )
       },
       Math.min(CARRIER_RENEW_MS, WAKE_LEASE_MS / 3),
@@ -546,9 +549,9 @@ export function createCarrier(options: CarrierOptions): Carrier {
           .then((hasWork) => {
             if (hasWork) arm()
           })
-          .catch(() => undefined)
+          .catch(report)
     })
-    .catch(() => undefined)
+    .catch(report)
 
   return {
     wake: (durableId) =>

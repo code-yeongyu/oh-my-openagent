@@ -16,6 +16,7 @@ import {
   toPortableBuildPath,
 } from "./build-extension.mjs"
 import { COMPUTER_RUN_WASM_NAME } from "./build-extension-core.mjs"
+import { sdkRuntimeOutputPaths } from "./runtime-files.mjs"
 import { npmPackStage, runBoundedStage, systemTar } from "./bounded-stage.test-support.mjs"
 import { createBuildFixture, outputPathsIn, BUILD_HOOK_OUTER_BOUND_MS } from "./build-extension.test-support.mjs"
 import {
@@ -81,6 +82,16 @@ describe("checkExtensionCurrent", () => {
       ok: false,
       reason: "missing-output",
       output: outputs.telemetryOtlpOutputPath,
+    })
+  })
+
+  test("#given a missing sync RPC sidecar #when freshness is checked #then it reports that output", async () => {
+    const outputs = await mutableOutputs()
+    await rm(outputs.memorySyncRpcOutputPath)
+    expect(await checkExtensionCurrent(outputs)).toMatchObject({
+      ok: false,
+      reason: "missing-output",
+      output: outputs.memorySyncRpcOutputPath,
     })
   })
 
@@ -268,7 +279,8 @@ describe("checkExtensionCurrent", () => {
 
     // when
     const carriers = probes.map(() => [])
-    for (const [name, path] of Object.entries(outputPathsIn(outputs.root))) {
+    const { sdkRuntimeRoot, ...files } = outputPathsIn(outputs.root)
+    for (const [name, path] of Object.entries({ ...files, ...sdkRuntimeOutputPaths(sdkRuntimeRoot) })) {
       const bundle = await readFile(path, "utf8")
       probes.forEach((probe, index) => {
         if (bundle.includes(probe)) carriers[index].push(name)
@@ -806,6 +818,14 @@ describe("checkExtensionCurrent", () => {
     expect(main).toContain('import("#omo-telemetry-recovery-runtime")')
     expect(posthog).toContain('import("#telemetry-immediate-send")')
     expect(main).toContain('import("#omo-memory-sync-runtime")')
+    const rpcImplementation = /\/sync-rpc-(?:registration|coordinator|operation|claims)\.ts$/
+    expect(outputs.mainInputs.filter((input) => rpcImplementation.test(input))).toEqual([])
+    expect(
+      outputs.memorySyncRpcInputs
+        .filter((input) => rpcImplementation.test(input))
+        .map((input) => input.split("/").at(-1))
+        .sort(),
+    ).toEqual(["sync-rpc-claims.ts", "sync-rpc-coordinator.ts", "sync-rpc-operation.ts", "sync-rpc-registration.ts"])
     expect(main).toContain('import("#omo-feedback-runtime")')
     expect(main).toContain('import("#omo-desktop-toolkit-runtime")')
     expect(main).toContain('import("#omo-claim-receipt-runtime")')
@@ -828,11 +848,14 @@ describe("checkExtensionCurrent", () => {
       "#omo-telemetry-posthog-runtime": "./extensions/omo-telemetry-posthog.js",
       "#omo-telemetry-otlp-runtime": "./extensions/omo-telemetry-otlp.js",
       "#omo-memory-sync-runtime": "./extensions/omo-memory-sync.js",
+      "#omo-memory-sync-rpc-runtime": "./extensions/omo-memory-sync-rpc.js",
       "#omo-feedback-runtime": "./extensions/omo-feedback.js",
       "#omo-desktop-toolkit-runtime": "./extensions/omo-desktop-toolkit.js",
       "#omo-claim-receipt-runtime": "./extensions/omo-claim-receipt.js",
       "#omo-thread-client-runtime": "./extensions/omo-thread-client.js",
       "#omo-wake-runtime": "./extensions/omo-wake.js",
+      "#omo-sdk-enroll-runtime": "./runtime/omo-sdk/enroll.js",
+      "#omo-sdk-threads-runtime": "./runtime/omo-sdk/threads.js",
       "#omo-telemetry-recovery-runtime": "./extensions/omo-telemetry-recovery.js",
       "#telemetry-immediate-send": "./extensions/omo-telemetry-recovery.js",
       "#omo-agent-toolkit-sdk": "./runtime/agent-toolkit-sdk/sdk.js",

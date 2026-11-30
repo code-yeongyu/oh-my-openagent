@@ -1,6 +1,33 @@
 import type { ApproveOutcome, PhraseVoidNotice } from "@oh-my-opencode/memory-core/sync-engine"
 
 import type { MemoryRpcSync } from "./memory-rpc-sync"
+import type { SyncRpcContext, SyncRpcRegistration } from "./sync-rpc-ports"
+
+const SYNC_RPC_VERBS = [
+  "enable",
+  "pending",
+  "approve",
+  "status",
+  "devices",
+  "features",
+  "acknowledge",
+  "disable",
+] as const
+export type SyncRpcVerb = (typeof SYNC_RPC_VERBS)[number]
+
+/** Registers every sync verb name on the RPC surface; each call is answered by `dispatch`. */
+export function handleSyncVerbs(
+  rpc: SyncRpcRegistration,
+  dispatch: (verb: SyncRpcVerb, data: unknown, context?: SyncRpcContext) => unknown,
+): void {
+  for (const verb of SYNC_RPC_VERBS)
+    rpc.handle(`omo.memory.sync.${verb}`, (data, context) => dispatch(verb, data, context))
+}
+
+export const syncRpcUntrusted = () =>
+  ({ kind: "unavailable", reason: "A live trusted connection is required." }) as const
+export const syncRpcHandlerFailure = () =>
+  ({ kind: "unavailable", reason: "The sync operation could not complete.", code: "handler_failed" }) as const
 
 export type SyncEnableMethod = "passkey" | "phrase"
 /** `{}` joins or resumes; creating a genesis needs an explicit `method` (D1). */
@@ -30,6 +57,16 @@ export type SyncDevicesRequest = Readonly<Record<string, never>>
 export type PendingId = string
 export type PairingCode = string
 
+/** Service refusals a client can act on; `refused` carries one only for these (#12123). */
+export type SyncServiceCode =
+  | "not_available"
+  | "entitlement_required"
+  | "access_not_open"
+  | "device_revoked"
+  | "reauth_required"
+  | "account_deleted"
+  | "client_update_required"
+
 /** Why sync authority is unavailable: machine-readable, so a field report names its cause (#13153). */
 export type SyncUnavailableCode =
   | "no_account"
@@ -43,7 +80,7 @@ export type SyncUnavailableCode =
   | "retired"
 
 export type SyncRpcProblem =
-  | { readonly kind: "refused"; readonly reason: string }
+  | { readonly kind: "refused"; readonly reason: string; readonly code?: SyncServiceCode }
   | { readonly kind: "unavailable"; readonly reason: string; readonly code?: SyncUnavailableCode }
 
 export interface JoinProgress {
@@ -78,6 +115,13 @@ export type SyncEnableResponse =
   | {
       readonly kind: "phrase_unavailable"
       readonly reason: "no-surface" | "disabled" | "service-floor-off"
+      /** Devices to update OmO on first, by label only (per-account phrase gate). */
+      readonly devices?: ReadonlyArray<{
+        readonly label: string
+        readonly kind: string
+        readonly platform: string
+        readonly lastSyncAt: string
+      }>
       readonly deviceSyncLeftOn?: true
     }
   | { readonly kind: "cancelled" }

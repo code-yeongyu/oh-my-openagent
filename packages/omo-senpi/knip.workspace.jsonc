@@ -7,6 +7,23 @@
       // workflows, and the test, config and helper files plugins report with exports unchecked: listing them export-checks
       // them too (script/knip-entry-exports.test.ts probes every knip entry and fails on one that is missing).
       "entry": [
+        // run by path from scripts/qa/thread-tools/run-all.mjs; they use the gateway kit lib/gateway.mjs, which script/qa/sdk-proof imports too
+        "scripts/qa/thread-tools/adopt.mjs",
+        "scripts/qa/thread-tools/busy-backlog.mjs",
+        "scripts/qa/thread-tools/default-delivery.mjs",
+        "scripts/qa/thread-tools/draft-preservation.mjs",
+        "scripts/qa/thread-tools/graceful-close.mjs",
+        "scripts/qa/thread-tools/held-then-exit.mjs",
+        "scripts/qa/thread-tools/host-to-tui.mjs",
+        "scripts/qa/thread-tools/loop-guard.mjs",
+        "scripts/qa/thread-tools/lost-ack.mjs",
+        "scripts/qa/thread-tools/offline-queue.mjs",
+        "scripts/qa/thread-tools/receiver-crash.mjs",
+        "scripts/qa/thread-tools/repeated-wake.mjs",
+        "scripts/qa/thread-tools/run-all.mjs",
+        "scripts/qa/thread-tools/sender-death.mjs",
+        "scripts/qa/thread-tools/stopped-target.mjs",
+        "scripts/qa/thread-tools/tui-to-tui.mjs",
         "{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "src/{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
@@ -36,6 +53,7 @@
         "src/components/memory/kibitzer/tools/test-support.ts",
         "src/components/memory/palace/runtime.ts",
         "src/components/memory/recall-store-runtime.ts",
+        "src/components/memory/sync-rpc-runtime.ts",
         "src/components/memory/sync-runtime.ts",
         // spawned by path as the supervisor in spawn-supervisor-exit.test.ts
         "src/components/memory/worker/__fixtures__/supervisor-exits-unpublished.ts",
@@ -56,6 +74,10 @@
         "src/extension/omo-task.ts",
       ],
       "ignoreFiles": [
+        // type declarations for scripts/qa/thread-tools/lib/gateway.mjs, which script/qa/sdk-proof imports from TypeScript
+        "scripts/qa/thread-tools/lib/gateway.d.mts",
+        // type declarations for plugin/scripts/build-extension.test-support.mjs, which src/bundle-purity.test.ts imports
+        "plugin/scripts/build-extension.test-support.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/expect-exit.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -347,25 +369,13 @@
         // run by path from scripts/qa/thread-tools/run-all.mjs (#14079: local thread calls in an approved eval cell ask nothing)
         "scripts/qa/thread-tools/local-approvals.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/thread-tools/adopt.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/thread-tools/cli-surface.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/thread-tools/desktop-client.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/thread-tools/desktop-to-cli.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/thread-tools/draft-preservation.mjs",
-        // run by path from scripts/qa/thread-tools/run-all.mjs (#14333: no mode starts an idle TUI and steers a busy one)
-        "scripts/qa/thread-tools/default-delivery.mjs",
-        // run by path from scripts/qa/thread-tools/run-all.mjs (#14313: a graceful close of a busy daemon session and terminal)
-        "scripts/qa/thread-tools/graceful-close.mjs",
         // run by path as the free-plan cross-workspace thread-tools QA driver (#14201)
         "scripts/qa/thread-tools/free-plan-cross-workspace.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/thread-tools/held-then-exit.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/thread-tools/host-to-tui.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/thread-tools/lib/desktop-shell.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -374,22 +384,8 @@
         "scripts/qa/thread-tools/lib/gateway.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/thread-tools/lib/harness.mjs",
-        // run by name from run-all.mjs, which knip does not trace
-        "scripts/qa/thread-tools/default-delivery.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/thread-tools/loop-guard.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/thread-tools/lost-ack.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/thread-tools/offline-queue.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/thread-tools/plugin-surface.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/thread-tools/receiver-crash.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/thread-tools/repeated-wake.mjs",
-        // a QA scenario that run-all.mjs runs by name (#14428), like its siblings
-        "scripts/qa/thread-tools/busy-backlog.mjs",
         // a QA scenario that run-all.mjs runs by name (#14058), like its siblings
         "scripts/qa/thread-tools/create-prompt-authority.mjs",
         // a QA scenario that run-all.mjs runs by name (#14063), like its siblings
@@ -399,17 +395,9 @@
         // run by run-all.mjs as a child process (legacy suite), never imported
         "scripts/qa/thread-tools/free-plan-cross-workspace.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/thread-tools/run-all.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/thread-tools/sender-death.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/thread-tools/session-control-qa.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/thread-tools/stopped-target.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/thread-tools/terminal-to-ui.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/thread-tools/tui-to-tui.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/todo-fanout-reminder-e2e.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -711,8 +699,6 @@
     "packages/omo-senpi/src/components/memory/palace/people.ts": ["PRIMARY_HUMAN_SLUG", "PRIMARY_HUMAN_CARD_PATH"],
     // pre-existing at origin dev 4686e425b5: unused export(s) PALACE_DATA_ELEMENT_ID
     "packages/omo-senpi/src/components/memory/palace/template.ts": ["PALACE_DATA_ELEMENT_ID"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) PolicyCapturingFakeExtensionAPI
-    "packages/omo-senpi/src/components/memory/policy-guard.test-support.ts": ["PolicyCapturingFakeExtensionAPI"],
     // pre-existing at origin dev 4686e425b5: unused export(s) PROJECT_MEMORY_RECALL_MAX_PROJECTS, formatProjectMemoryNudge
     "packages/omo-senpi/src/components/memory/project-memory-nudge.ts": ["PROJECT_MEMORY_RECALL_MAX_PROJECTS", "formatProjectMemoryNudge"],
     // pre-existing at origin dev 4686e425b5: unused export(s) RECALL_TEXT_WINDOW, userText
@@ -757,10 +743,6 @@
     "packages/omo-senpi/src/components/native-badge/index.ts": ["NATIVE_BADGE_DEV_BUILD_TEXT", "NATIVE_BADGE_STATUS_KEY", "NATIVE_BADGE_TEXT", "createNativeBadgeStatus", "resolveNativeBadgeText"],
     // pre-existing at origin dev 4686e425b5: unused export(s) OWNERLESS_CLAIM_STALE_MS
     "packages/omo-senpi/src/components/onboarding/claim-owner.ts": ["OWNERLESS_CLAIM_STALE_MS"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) ONBOARDING_SCAN_RUNTIME_FILE
-    "packages/omo-senpi/src/components/onboarding/scan-component.ts": ["ONBOARDING_SCAN_RUNTIME_FILE"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) sessionHistoryRuntimeLoadFailure
-    "packages/omo-senpi/src/components/onboarding/session-history-runtime-loader.ts": ["sessionHistoryRuntimeLoadFailure"],
     // pre-existing at origin dev 4686e425b5: unused export(s) normalizeGitRemoteUrl, parseOriginUrlFromGitConfig, parseGitHubRepositoryNameWithOwnerFromRemoteUrl
     "packages/omo-senpi/src/components/onboarding/session-history/git-identity.ts": ["normalizeGitRemoteUrl", "parseOriginUrlFromGitConfig", "parseGitHubRepositoryNameWithOwnerFromRemoteUrl"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_RECENT_WINDOW_MS, MAX_DISCOVERY_OPERATIONS_PER_SOURCE, MAX_IMPORT_TRANSCRIPTS, MAX_METADATA_BYTES_PER_SOURCE, MAX_SESSION_DIGEST_BYTES, createSessionDigestStore, parseAgentSessionTranscript
@@ -789,8 +771,6 @@
     "packages/omo-senpi/src/components/task/category-unavailable-warning.ts": ["categoryUnavailableText"],
     // pre-existing at origin dev 4686e425b5: unused export(s) admitAdapter
     "packages/omo-senpi/src/components/task/engine.ts": ["admitAdapter"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) toolCallStart
-    "packages/omo-senpi/src/components/task/host-prewarm.test-support.ts": ["toolCallStart"],
     // pre-existing at origin dev 4686e425b5: unused export(s) livenessDeliveryKeys, livenessDeliveryKeysFromSessionText, livenessContent
     "packages/omo-senpi/src/components/task/member-liveness.ts": ["livenessDeliveryKeys", "livenessDeliveryKeysFromSessionText", "livenessContent"],
     // pre-existing at origin dev 4686e425b5: unused export(s) INHERITED_SHARD_OWNER, sessionShardIdentity
@@ -835,10 +815,6 @@
     "packages/omo-senpi/src/components/telemetry/session-summary-storage.ts": ["purgeUnconsentedQueue"],
     // pre-existing at origin dev 4686e425b5: unused export(s) PROTO_TAG, SEMCONV_MAP_SHA256, wireKeyOf, TELEMETRY_SDK_NAMES
     "packages/omo-senpi/src/components/telemetry/telemetry-artifact.ts": ["PROTO_TAG", "SEMCONV_MAP_SHA256", "wireKeyOf", "TELEMETRY_SDK_NAMES"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) THREAD_SUMMARY_MAX_LENGTH
-    "packages/omo-senpi/src/components/thread/contracts/fields.ts": ["THREAD_SUMMARY_MAX_LENGTH"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) THREAD_MESSAGE_MAX_BYTES, THREAD_SUMMARY_MAX_LENGTH
-    "packages/omo-senpi/src/components/thread/contracts/index.ts": ["THREAD_SUMMARY_MAX_LENGTH"],
     // pre-existing at origin dev 4686e425b5: unused export(s) ENDPOINT_REGISTRY_LAYOUT, socketNamesDirectory
     "packages/omo-senpi/src/components/thread/endpoint-registry.ts": ["ENDPOINT_REGISTRY_LAYOUT", "socketNamesDirectory"],
     // #14428: readTargetBacklogs is called only by store-worker.ts, a worker thread knip does not reach (as toolReceiptRelease, #12925)
@@ -868,8 +844,6 @@
     "packages/omo-senpi/src/components/thread/session-facts.ts": ["messageText"],
     // pre-existing at origin dev 4686e425b5: unused export(s) THREAD_LINK_SCHEME
     "packages/omo-senpi/src/components/thread/thread-link.ts": ["THREAD_LINK_SCHEME"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) resolveCallerDurableId
-    "packages/omo-senpi/src/components/thread/tools/extension-tools.ts": ["resolveCallerDurableId"],
     // pre-existing at origin dev 4686e425b5: unused export(s) canContinueAfterAgentEnd
     "packages/omo-senpi/src/components/ulw-execute-continuation/agent-end-eligibility.ts": ["canContinueAfterAgentEnd"],
     // pre-existing at origin dev 4686e425b5: unused export(s) __testInternals
@@ -891,8 +865,9 @@
     // pre-existing at origin dev 4686e425b5: unused export(s) FIRST_PAINT_BACKSTOP_MS
     "packages/omo-senpi/src/extension/startup-deferral.ts": ["FIRST_PAINT_BACKSTOP_MS"],
     // sdk.test.ts now imports this thread SDK entry (it was an unused file, #14067); readSessionFacts is read by
-    // `omo host status --all` (omo-native bin/lib/host-status.js) through the built plugin/runtime/thread-sdk/sdk.js
-    "packages/omo-senpi/src/extension/thread-sdk.ts": ["readSessionFacts"],
+    // `omo host status --all` (omo-native bin/lib/host-status.js) through the built plugin/runtime/thread-sdk/sdk.js, and
+    // processAccountId by `omo thread` (omo-native bin/lib/thread.js) the same way, for its cli:<account> principal (#15571)
+    "packages/omo-senpi/src/extension/thread-sdk.ts": ["readSessionFacts", "processAccountId"],
     // pre-existing at origin dev 4686e425b5: unused export(s) WAKE_QUEUE_STATE_EVENT
     "packages/omo-senpi/src/extension/wake-queue-source.ts": ["WAKE_QUEUE_STATE_EVENT"],
     // pre-existing at origin dev 4686e425b5: unused export(s) omoSenpiAdapterPackageName

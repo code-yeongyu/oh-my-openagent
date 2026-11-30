@@ -34,7 +34,7 @@ function principalId(principal: OmoPrincipal): string {
   switch (principal.kind) {
     case "person":
     case "script":
-      return String(principal.uid)
+      return "uid" in principal ? String(principal.uid) : principal.sid
     case "session":
       return principal.session_id
     case "connector":

@@ -171,7 +171,9 @@ export async function canaryRoot(fault: Fault = "none", principal: OmoPrincipal 
 
 const principalId = (principal: OmoPrincipal): string =>
   principal.kind === "person" || principal.kind === "script"
-    ? String(principal.uid)
+    ? "uid" in principal
+      ? String(principal.uid)
+      : principal.sid
     : principal.kind === "session"
       ? principal.session_id
       : principal.kind === "connector"

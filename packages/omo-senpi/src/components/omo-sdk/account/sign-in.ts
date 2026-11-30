@@ -1,28 +1,6 @@
 import { z } from "zod"
 import { ok, type OmoErrorCode, type OmoResult, refused } from "../result"
-import type { SignInProcess } from "./sign-in-process"
-
-export type UserCode = {
-  readonly verificationUri: string
-  readonly userCode: string
-  readonly matchingCode: string
-  readonly expiresAt: string
-}
-
-export type SignInOptions = {
-  /** Called once with the code a person approves; the only place the codes leave the SDK. */
-  readonly onUserCode: (code: UserCode) => void | Promise<void>
-  readonly deviceName?: string
-  /** Replace this machine's earlier device when the account already has one for it. */
-  readonly replace?: boolean
-  readonly signal?: AbortSignal
-}
-
-export type SignedIn = {
-  readonly device: { readonly id: string; readonly name: string }
-  readonly replacedDeviceId?: string
-  readonly deviceService: "on" | "kept_off" | "not_on" | "background"
-}
+import type { SignedIn, SignInOptions, SignInProcess, UserCode } from "./types"
 
 const SIGN_IN_CODES = [
   "already_signed_in",

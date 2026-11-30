@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { tmpdir } from "node:os"
+import { join } from "node:path"
 import type { Credentials } from "@oh-my-opencode/account-core"
-import { createOmoSdk, type OmoResult, type OmoSdkPorts } from "."
+import { type OmoResult, type OmoSdkPorts } from "."
+import { testOmoSdk } from "./sdk-root.test-support"
 
 // Public API contract of the shipped omo SDK (OMO_SDK_ROOT, first-party design 4.1): P1b extends createOmoSdk into the
 // root additively, so every shipped member and the synchronous close() must stay, with what each answers.
@@ -34,7 +36,13 @@ function sdkWithRecording() {
       throw new Error("not reached")
     },
   }
-  const sdk = createOmoSdk({ env: { OMO_SERVICE_API_URL: "https://accounts.example.test" }, cwd: tmpdir(), ports })
+  // The env names a home of its own (#15214): the root never resolves this process's home for its device service.
+  const home = join(tmpdir(), "omo-sdk-surface-home")
+  const sdk = testOmoSdk({
+    env: { OMO_SERVICE_API_URL: "https://accounts.example.test", HOME: home, USERPROFILE: home },
+    cwd: tmpdir(),
+    ports,
+  })
   return { sdk, requests, signIns }
 }
 

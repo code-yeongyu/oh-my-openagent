@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { refuseIfLocalOnly } from "@oh-my-opencode/device-service-core/local-only"
 import { notSignedInMessage } from "./calls/whoami"
 import { syncRequestHeaders } from "@oh-my-opencode/memory-core/sync-capabilities"
@@ -125,7 +125,7 @@ export function createSession(options: {
   const deviceService = options.deviceService
   const now = options.now ?? Date.now
   const { store, signal, beforeKeysDiscarded } = options
-  const markerPath = signedOutMarkerPath(options.home ?? homedir(), credentialId(api))
+  const markerPath = signedOutMarkerPath(options.home ?? userHomeDir(), credentialId(api))
   // Any approval dialog happens in prepare(), before the lock: no access dialog is ever open while it is held. Inside,
   // every section first converges an interrupted migration (#11262 design 3.2, 3.4); a nested section reuses the outer one.
   // A section that commits a grant the service already issued runs to its end whatever the caller's signal says: a
@@ -277,7 +277,7 @@ export function createSession(options: {
       request: (path, init) => requestApi(api, path, init, stop),
       accountOf: (access) => accountOf(access, stop),
       signal: stop,
-      refusalPath: machineRefusalPath(options.home ?? homedir(), credentialId(api)),
+      refusalPath: machineRefusalPath(options.home ?? userHomeDir(), credentialId(api)),
       log: options.log ?? (() => undefined),
       renamed: (name) =>
         locked(async () => {
@@ -410,8 +410,14 @@ export function createSession(options: {
         return await locked(async () => {
           let current: Credentials | null = null
           let account: string | undefined
+          // #11065: the teardown below must never run after the store itself failed the read - a stalled keyring
+          // has been waited on once already, and its clear()/read() would only wait on it a second time. A read
+          // that answered with an unusable item (InvalidCredentialState) still gets the teardown, so it is cleared.
+          let readSettled = false
+          let storeUnavailable = false
           try {
             current = await store.readAuthoritative()
+            readSettled = true
             if (current !== null) {
               if (current.refreshState === "uncertain") return false
               const access =
@@ -428,22 +434,32 @@ export function createSession(options: {
             return true
           } catch (error) {
             if (error instanceof SessionEnded) return error.deviceRevoked
+            // A store failure of the initial read is the one storage error logout reports as
+            // store-unavailable (exit 9); store errors after a settled read keep the sign-out's own outcome.
+            if (!readSettled && error instanceof CredentialStoreError) {
+              storeUnavailable = true
+              throw error
+            }
             if (error instanceof SignInError) return false
             throw error
           } finally {
             // Marker first: it only counts once the store is empty, so an unlocked reader never sees an empty store
             // without it, and a failed marker write leaves the credentials in place instead of half-signing-out.
-            await writeSignedOutMarker(markerPath, current?.device.id ?? null)
-            // A refresh refusal inside this logout already cleared the store (and retired the pin).
-            const stored = current === null ? null : await store.read().catch(() => current)
-            if (stored !== null)
-              await beforeKeysDiscarded(
-                discardedOf(
-                  stored.accountId === undefined && account !== undefined ? { ...stored, accountId: account } : stored,
-                  "logout",
-                ),
-              )
-            await store.clear()
+            if (!storeUnavailable) {
+              await writeSignedOutMarker(markerPath, current?.device.id ?? null)
+              // A refresh refusal inside this logout already cleared the store (and retired the pin).
+              const stored = current === null ? null : await store.read().catch(() => current)
+              if (stored !== null)
+                await beforeKeysDiscarded(
+                  discardedOf(
+                    stored.accountId === undefined && account !== undefined
+                      ? { ...stored, accountId: account }
+                      : stored,
+                    "logout",
+                  ),
+                )
+              await store.clear()
+            }
           }
         })
       } finally {

@@ -3,8 +3,7 @@ import { describe, expect, test } from "bun:test"
 // The public @code-yeongyu/senpi export map exposes neither ToolSearchService nor the search
 // engine, so this test drives the installed package's compiled dist file directly: the
 // catalog eligibility under test is shipped code.
-import { ToolSearchService } from "../../../node_modules/@code-yeongyu/senpi/dist/core/extensions/builtin/tool-search/service.js"
-import type { ToolInfo } from "../../../node_modules/@code-yeongyu/senpi/dist/core/extensions/types.js"
+import { type ToolInfo, ToolSearchService } from "@code-yeongyu/senpi/extension-host"
 
 import { THREAD_FAMILY_PROMPT_GUIDELINES, THREAD_TOOL_EXPOSURE, THREAD_TOOL_METADATA } from "./metadata"
 

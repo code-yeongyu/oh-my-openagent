@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { ACCOUNT_CORE_MOVES, movedLayerRenames } from "../remote-import-guard-moves"
+import { ACCOUNT_CORE_MOVES, movedBy, movedLayerRenames } from "../remote-import-guard-moves"
 import { type GitPort, offenderBaseProblems, probeBase, registryBaseProblems } from "./base-probe"
 import { type Baseline, ORIGINAL_PATH, PIN_PATH, UNRESOLVED_PATH } from "./baseline"
+import { headEvidence } from "./conformance-fixture"
 import { allRows, loadDomainFiles, REPO_ROOT } from "./registry"
 
 // The probe decides whether the base-tree checks run (design lane ruling on review 6064044043). Both directions are
@@ -13,12 +14,14 @@ import { allRows, loadDomainFiles, REPO_ROOT } from "./registry"
 
 const file = (path: string): string => readFileSync(join(REPO_ROOT, path), "utf8")
 const unresolved = JSON.parse(file(UNRESOLVED_PATH)) as Baseline
+const rows = allRows(loadDomainFiles())
+// The head's own run evidence, so a row the head built (cleared from unresolved.json) holds here as in the gate.
 const head = {
-  rows: allRows(loadDomainFiles()),
+  rows,
   originalText: file(ORIGINAL_PATH),
   pinText: file(PIN_PATH),
   unresolved,
-  evidence: [],
+  evidence: await headEvidence(),
 }
 
 // A checkout that has the base: merge-base answers it, its tree exists, and show answers the base's files.
@@ -95,9 +98,7 @@ describe("the merge-base probe and the checks it gates", () => {
       problems: [],
     })
     expect(offenderBaseProblems(readable(record, [extra]), { "a.ts": { uses: [movedTo] } }, "origin/dev")).toEqual({
-      problems: [
-        `${extra} is new in ${movedTo} and is not one of the files moved by ${ACCOUNT_CORE_MOVES.commit.slice(0, 10)}`,
-      ],
+      problems: [`${extra} is new in ${movedTo} and is not one of the files moved by ${movedBy(ACCOUNT_CORE_MOVES)}`],
     })
   })
 })

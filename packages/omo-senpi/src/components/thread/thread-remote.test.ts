@@ -196,9 +196,19 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
         last_seen: null,
         this_device: true,
         listing: "listed",
+        host_counts: { answered: 1, unanswered: 0 },
         threads: 1,
       },
-      { device: "b", name: "studio", online: true, last_seen: null, this_device: false, listing: "listed", threads: 1 },
+      {
+        device: "b",
+        name: "studio",
+        online: true,
+        last_seen: null,
+        this_device: false,
+        listing: "listed",
+        host_counts: null,
+        threads: 1,
+      },
       {
         device: "c",
         name: "laptop",
@@ -208,6 +218,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
         last_seen: "2023-11-14T22:13:20.000Z",
         this_device: false,
         listing: "incomplete",
+        host_counts: null,
         threads: 0,
       },
       {
@@ -219,6 +230,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
         last_seen: null,
         this_device: false,
         listing: "offline",
+        host_counts: null,
         threads: 0,
       },
     ])
@@ -240,7 +252,13 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
       {
         via: "endpoint",
         device: "b",
-        rpc: { type: "open_session", retain_on_disconnect: true, sessionPath: B_FILE, cwd: B_ROW.project },
+        rpc: {
+          type: "open_session",
+          retain_on_disconnect: true,
+          sessionPath: B_FILE,
+          cwd: B_ROW.project,
+          context: { approvals: "refuse" },
+        },
       },
     ])
   })
@@ -490,6 +508,25 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect(a.sent.filter((entry) => entry.via === "wake")).toEqual([])
   })
 
+  // 2026-11-27: a thread this device closed was read minutes later, and the read reopened it on its holder (find_session,
+  // open_session), where it ran again. A thread closed here is retired: no read or send reopens it.
+  test("#given this device closed b's thread #when thread_read and thread_send name it after b parked it #then neither reopens it on b and both answer target_retired", async () => {
+    const a = account({ rows: [B_ROW] })
+    const { run } = surface(a.remote, { sessionsDirectory: true })
+    expect(await run("thread_close", { thread: "dur-on-b" })).toMatchObject({ kind: "ok", closed: true })
+    // b parked it: nothing on b runs it, as b's find_session answered (`open: false`).
+    a.live.clear()
+    expect(await run("thread_read", { thread: "dur-on-b" })).toMatchObject({
+      kind: "error",
+      error: { code: "target_retired", details: { thread: "dur-on-b", device: "b" } },
+    })
+    expect(await run("thread_send", { thread: "dur-on-b", message: "still there?" })).toMatchObject({
+      kind: "error",
+      error: { code: "target_retired", details: { thread: "dur-on-b", device: "b" } },
+    })
+    expect(a.sent.filter((entry) => entry.rpc?.["type"] === "open_session")).toEqual([])
+  })
+
   test("#given b's thread was closed here and reopened elsewhere under a new relay key, while this device's listing still names the old key #when thread_send names it #then the send is delivered to the key the session runs under now, never the old one (#14179 review M1)", async () => {
     const a = account({ rows: [B_ROW], relayKeys: new Map([["dur-on-b", "rk-reopened"]]) })
     const { run } = surface(a.remote)
@@ -694,6 +731,51 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
       ])
     },
   )
+
+  test("#given b and c answer a single probe only when it is the one in flight #when a closed thread on b is reopened and sent to by its bare id #then it routes to b exactly as <device>/<thread> does, never host_unavailable", async () => {
+    const closed = "0195f0c2-1a2b-7c3d-8e4f-00000000d271"
+    const file = `/home/b/.omo/agent/sessions/--home-b--/2026-11-22T02-05-00-000Z_${closed}.jsonl`
+    const a = account({
+      wakeFeature: true,
+      ended: { b: { [closed]: "rk-closed" } },
+      sessionFiles: { [closed]: file },
+      crowdedLookups: ["b", "c"],
+    })
+    const { run } = surface(a.remote)
+    expect(await run("thread_create", { thread: closed })).toMatchObject({ kind: "ok", thread: closed, device: "b" })
+    expect(await run("thread_send", { thread: closed, message: "still there?" })).toMatchObject({
+      kind: "ok",
+      thread: closed,
+      delivery: { kind: "started" },
+    })
+    expect(
+      a.sent.flatMap((entry) =>
+        entry.rpc?.["type"] === "open_session" || entry.rpc?.["type"] === "admit_external_message"
+          ? [[entry.rpc["type"], entry.device]]
+          : [],
+      ),
+    ).toEqual([
+      ["open_session", "b"],
+      ["admit_external_message", "b"],
+    ])
+  })
+
+  test("#given two bare-id reads at once of closed threads on b and on c, both devices answering only a probe that is the one in flight #when both run on one port #then each finds its thread: their solo retries never overlap (#14748 review M3)", async () => {
+    const onB = "0195f0c2-1a2b-7c3d-8e4f-00000000d273"
+    const onC = "0195f0c2-1a2b-7c3d-8e4f-00000000d274"
+    const a = account({
+      wakeFeature: true,
+      ended: { b: { [onB]: "rk-on-b-closed" }, c: { [onC]: "rk-on-c-closed" } },
+      crowdedLookups: ["b", "c"],
+    })
+    const { run } = surface(a.remote)
+
+    const [readB, readC] = await Promise.all([run("thread_read", { thread: onB }), run("thread_read", { thread: onC })])
+
+    // A closed thread's transcript reads from its holder without reopening it (dev #14623): each read lands on its own device.
+    expect(readB).toMatchObject({ kind: "ok", device: "b" })
+    expect(readC).toMatchObject({ kind: "ok", device: "c" })
+  })
 
   test("#given b lists a thread with an empty title #when it is listed and then addressed #then it is listed under its folder's name, yet resolves by its thread id only: the derived label is display-only, never an address (#14043)", async () => {
     const a = account({ rows: [{ ...B_ROW, title: "" }] })
@@ -1368,6 +1450,7 @@ describe("remote == local: the same call answers the same on b as on this device
     await run("thread_create", { name: "thread-remote-763", device: "studio", skills: ["programming"] })
     expect(a.sent.find((entry) => entry.rpc?.["type"] === "open_session")?.rpc?.["context"]).toEqual({
       initial_skills: JSON.stringify(["programming"]),
+      approvals: "refuse",
     })
   })
 

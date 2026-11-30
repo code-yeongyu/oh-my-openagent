@@ -11,6 +11,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { load } from "js-yaml"
+import { SDK_RUNTIME_FILES } from "../packages/omo-senpi/plugin/scripts/runtime-files.mjs"
+import { wrapperPinRefusals } from "./release-state-paths.mjs"
 
 const checker = fileURLToPath(new URL("./release-state-paths.mjs", import.meta.url))
 const probe = fileURLToPath(new URL("../.github/scripts/base-platform-green.sh", import.meta.url))
@@ -29,6 +31,7 @@ describe("#given the release stamp's path check", () => {
     const run = check([
       "CHANGELOG.md",
       "packages/oh-my-opencode-linux-x64/package.json",
+      "packages/oh-my-openagent-wrapper/package.json",
       "packages/omo-senpi/plugin/extensions/a.mjs",
     ])
     expect(run.status).toBe(0)
@@ -48,6 +51,20 @@ describe("#given the release stamp's path check", () => {
     expect(check(["package.json", path]).status).toBe(1)
   })
 
+  // Every SDK runtime file is a row of the runtime-files table (slice P1c, #15031) and the bundle check rebuilds and
+  // compares each one, so a stamp that regenerates any of them must pass; the checker is self-contained, so this test is
+  // what ties a new row to the list.
+  test("#then every SDK runtime file of the runtime-files table is inside the stamp", () => {
+    const outputs = SDK_RUNTIME_FILES.map((row) => `packages/omo-senpi/plugin/${row.output}`)
+    expect(outputs.filter((path) => check(["package.json", path]).status !== 0)).toEqual([])
+  })
+
+  test("#then a file beside the SDK runtime files that is no row of the table is outside the stamp", () => {
+    const run = check(["package.json", "packages/omo-senpi/plugin/runtime/omo-sdk/stray.js"])
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain("packages/omo-senpi/plugin/runtime/omo-sdk/stray.js")
+  })
+
   test("#then prepare-release-state pipes its staged stamp through the check before committing", () => {
     const workflow = load(readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8")) as {
       jobs: { "prepare-release-state": { steps: { id?: string; run?: string }[] } }
@@ -58,6 +75,17 @@ describe("#given the release stamp's path check", () => {
     )
     expect(checkAt).toBeGreaterThan(-1)
     expect(checkAt).toBeLessThan(run.indexOf('git commit -m "release: v${VERSION}"'))
+  })
+})
+
+describe("#given the stamped oh-my-openagent wrapper", () => {
+  test.each([
+    ["version and pin at the release", { version: "1.0.1", dependencies: { "oh-my-opencode": "1.0.1" } }, 0],
+    ["a pin left at the previous release", { version: "1.0.1", dependencies: { "oh-my-opencode": "1.0.0" } }, 1],
+    ["a range instead of an exact pin", { version: "1.0.1", dependencies: { "oh-my-opencode": "^1.0.1" } }, 1],
+    ["an unstamped version", { version: "1.0.0", dependencies: { "oh-my-opencode": "1.0.1" } }, 1],
+  ])("#when it has %s #then the version check reports %i refusal(s)", (_name, manifest, count) => {
+    expect(wrapperPinRefusals(manifest, "1.0.1")).toHaveLength(count)
   })
 })
 
@@ -179,6 +207,9 @@ function probeBase(name: string, legs: readonly Leg[] | null): string {
               status: "completed",
             },
           ],
+  })
+  answer(`${repo}/actions/workflows/ci.yml/runs?event=workflow_dispatch&status=completed&head_sha=abc&per_page=20`, {
+    workflow_runs: [],
   })
   answer(`${repo}/actions/runs/5/jobs?filter=latest&per_page=100`, {
     jobs: [

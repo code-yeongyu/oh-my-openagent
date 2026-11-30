@@ -74,6 +74,9 @@ export type ThreadBacklog = {
 }
 
 export type ThreadResultSummary = {
+  readonly liveness?: import("../tools/row-liveness").RowLiveness
+  readonly verification?: "unverified"
+  readonly hold?: import("../tools/row-liveness").RowHold
   readonly thread: string
   readonly name: string
   /** Set when `name` is a fallback (thread-address-core `rowName`): the thread has no name of its own, so its name is no address. */
@@ -129,13 +132,23 @@ export type ThreadDelivery =
   | { readonly kind: "started"; readonly turn_id: string }
   /**
    * `waiting_on`: what the message waits on, on that device (`device`, absent when this install has no device identity):
-   * an `approval` a human must answer, a `hold` on the session (a Stop, a pause), or the `wake` of a session no engine runs
-   * (omo#13037); the message runs after it.
+   * an `approval` a human must answer, a `hold` on the session (a Stop, a pause), the `wake` of a session no engine runs
+   * (omo#13037), `host_identity_unproven`: a live host holds the session but this caller could not prove that host, so
+   * the message is stored for that host's own drain to take (omo#15197), or the `engine_turn_cap` that stopped the turn it
+   * would start (senpi#7138: `reason`, e.g. `cap-per-resume-window`, and the `count` it stopped at; a person's message or a
+   * Resume lifts it, a resend does not); the message runs after it.
    */
   | {
       readonly kind: "queued"
       readonly queue_position: number
-      readonly waiting_on?: { readonly kind: "approval" | "hold" | "wake"; readonly device?: string }
+      readonly waiting_on?:
+        | { readonly kind: "approval" | "hold" | "wake" | "host_identity_unproven"; readonly device?: string }
+        | {
+            readonly kind: "engine_turn_cap"
+            readonly reason: string
+            readonly count: number
+            readonly device?: string
+          }
     }
   /** Gateway only: the target has no answering endpoint; the message is durable and its drain takes it on the next start. */
   | { readonly kind: "queued_offline"; readonly queue_position: number; readonly reason?: "wake_unavailable" }
@@ -215,6 +228,8 @@ export type ThreadCreateResult =
       readonly worktree?: ThreadWorktree
       /** Steps after the session was created that failed; the thread exists anyway. */
       readonly warnings?: readonly ThreadToolFailure[]
+      /** The session that opened the new thread (#15221 row 25); null when no session made the call (a script, the CLI). */
+      readonly created_by?: { readonly thread: string } | null
     } & ThreadLocalAliasNote &
       ThreadWorkspaceNote)
   | ThreadDataError
@@ -227,6 +242,7 @@ export type ThreadCreateResult =
  * lists on the device (this device's are the caller's scoped threads). This device's row is always present.
  */
 export type ThreadDevice = {
+  readonly host_counts?: { readonly answered: number; readonly unanswered: number } | null
   readonly device: string
   readonly name: string
   readonly platform?: string
@@ -245,6 +261,7 @@ export type ThreadListResult =
       readonly kind: "ok"
       readonly threads: readonly ThreadResultSummary[]
       readonly scope: "workspace" | "all"
+      readonly host_counts?: { readonly answered: number; readonly unanswered: number }
       /** Why the rows carry no `backlog`: the gateway store could not be read (#14428). The threads are still listed. */
       readonly backlog_error?: string
       /** The account's devices, this one included, when the account's devices could be listed. */
@@ -295,6 +312,10 @@ export type ThreadReadResult =
       readonly truncated: boolean
       readonly next_cursor?: string
       readonly source: ThreadReadSource
+      readonly state?: ThreadState
+      readonly liveness?: ThreadResultSummary["liveness"]
+      readonly verification?: "unverified"
+      readonly hold?: ThreadResultSummary["hold"]
       /** Set on the JSONL fallback for a thread whose endpoint is dead: the file may lag the session. */
       readonly source_incomplete?: boolean
       readonly error_note?: string
@@ -372,7 +393,8 @@ export type ThreadCloseResult =
       readonly kind: "ok"
       readonly thread: string
       readonly closed: boolean
-      readonly reason: "closed" | "not_live"
+      /** `retired`: nothing ran it and the close retired it; `already_retired`: an earlier close had (`retired.ts`). */
+      readonly reason: "closed" | "not_live" | "retired" | "already_retired"
       readonly dropped_deliveries: readonly string[]
       readonly graceful?: {
         readonly turn: number
@@ -434,7 +456,27 @@ export type ThreadSetReasoningResult =
     }
   | ThreadDataError
 
+/** Where a hand-over or a metadata change was recorded (#15221 row 25); a device it did not reach is named, never dropped. */
+export type ThreadLedgerSpread = {
+  readonly recorded_on: readonly string[]
+  readonly not_recorded: readonly { readonly device: string; readonly code: string; readonly message: string }[]
+}
+
+export type ThreadHandOverResult =
+  | (ThreadLedgerSpread & {
+      readonly kind: "ok"
+      readonly thread: string
+      readonly created_by: { readonly thread: string; readonly device?: string }
+      readonly handed_over_from: string
+    })
+  | ThreadDataError
+
+export type ThreadSetMetadataResult =
+  (ThreadLedgerSpread & { readonly kind: "ok"; readonly thread: string }) | ThreadDataError
+
 export type ThreadToolResult =
+  | ThreadHandOverResult
+  | ThreadSetMetadataResult
   | ThreadCreateResult
   | ThreadListResult
   | ThreadReadResult

@@ -6,7 +6,11 @@ import { accountWhoami, notSignedInMessage } from "@oh-my-opencode/account-core/
 import { isCancel, select, confirm } from "@clack/prompts"
 import { serviceAccountsOpen } from "@oh-my-opencode/account-core/accounts-gate"
 import { isClosedBareLogin, isClosedDeviceLogin, withClosedDeviceLoginOptions } from "./closed-device-login"
-import { createCredentialStore, INTERACTIVE_READ_WAIT } from "@oh-my-opencode/account-core/keystore"
+import {
+  createCredentialStore,
+  CredentialStoreError,
+  INTERACTIVE_READ_WAIT,
+} from "@oh-my-opencode/account-core/keystore"
 import { beginLogin } from "@oh-my-opencode/account-core/login-prelude"
 import { type ChooseDevice, type ListedDevice, serviceOrigin, SignInError } from "@oh-my-opencode/account-core/protocol"
 import { decideReplace } from "@oh-my-opencode/account-core/replace-device"
@@ -165,14 +169,20 @@ async function run(
     )
     noteDedicatedStore()
   } catch (error) {
+    // #11065: a logout whose credential-store read failed is store-unavailable (exit 9, like omo account's
+    // native storage failures): the store was waited on exactly once, nothing was cleared, and the stored
+    // credentials were left as they were. Other actions and other errors keep exit 1.
+    const storeUnavailable = action === "logout" && error instanceof CredentialStoreError
     console.error(
       error instanceof SignInError
         ? error.message
         : controller.signal.aborted
           ? "Sign-in cancelled."
-          : "OmO sign-in stopped on an unexpected error. Run the command again, and report it with /bug if it keeps failing.",
+          : storeUnavailable
+            ? "OmO could not read the credential store. Stored credentials and device keys were left untouched; run omo logout again when the keyring answers."
+            : "OmO sign-in stopped on an unexpected error. Run the command again, and report it with /bug if it keeps failing.",
     )
-    process.exitCode = 1
+    process.exitCode = storeUnavailable ? 9 : 1
   } finally {
     process.removeListener("SIGINT", cancel)
     process.removeListener("SIGTERM", cancel)

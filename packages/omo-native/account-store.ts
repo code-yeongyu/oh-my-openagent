@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "../utils/src/home-directory"
 import {
   type StoreDependencies,
   type StoreRefusal,
@@ -99,6 +99,6 @@ export const accountStoreDependencies = (
   platform: process.platform,
   state: () => dedicatedStoreState(),
   access: () => helperAccess("omo account store"),
-  desktopInstalled: () => desktopRuntimeCandidates(homedir()).some(({ app }) => existsSync(app)),
+  desktopInstalled: () => desktopRuntimeCandidates(userHomeDir()).some(({ app }) => existsSync(app)),
   ...io,
 })

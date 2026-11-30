@@ -203,10 +203,10 @@ describe("omo account sign-in", () => {
     expect(names).toEqual(["device-b"])
   })
 
-  test("#given --check #when it runs #then it answers ready and contacts nobody", async () => {
+  test("#given --check #when it runs #then it answers ready with both routes and contacts nobody", async () => {
     const run = await signIn(() => undefined, ["--check"])
     expect(run.code).toBe(ACCOUNT_EXIT.ok)
-    expect(run.events).toEqual([{ event: "ready" }])
+    expect(run.events).toEqual([{ event: "ready", via: ["code", "invite"] }])
     expect(run.requests).toEqual([])
     expect(run.setups).toEqual([])
   })

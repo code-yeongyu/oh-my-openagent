@@ -9,7 +9,7 @@ import type { OmoResult } from "../result"
 import type { Expectation } from "../contract/behaviour-changes"
 import { launchBlocked } from "./account"
 import type { MemberOf } from "./members"
-import { invalidInput } from "./assemble"
+import { admitted, inputShape, invalidInput, ownCopy } from "./assemble"
 
 type RootSignedIn =
   MemberOf<"account.signIn"> extends (...args: never[]) => Promise<OmoValue<infer Value>> ? Value : never
@@ -97,8 +97,17 @@ export function accountSignIn(
     input: SignInOptions | RootInput,
     callOptions?: CallOptions,
   ): Promise<OmoResult<SignedIn> | OmoValue<RootSignedIn>> {
+    // Bad input answers a refusal and never throws: the boundary copies the caller's object once (review 6075306724),
+    // and every check below reads only that copy.
+    const copied = ownCopy(input, await inputShape("account.signIn"))
+    if (copied === undefined) {
+      await custody.refused("account.signIn", "invalid_arguments").catch(() => false)
+      return { kind: "error", error: invalidInput("account.signIn") }
+    }
+    // The copy has the input's own shape (inputShape); a root input is still checked against its schema below.
+    const own = copied as SignInOptions | RootInput
     if (
-      input.replace === true &&
+      own.replace === true &&
       principalIsSession() &&
       (options.replaceFromSession ?? (await replaceFromSessionExpectation())).outcome === "refuse"
     ) {
@@ -110,21 +119,16 @@ export function accountSignIn(
     }
     const blocked = await launchBlocked(access, custody, "account.signIn")
     if (blocked !== undefined) return blocked
-    // An input outside the call's schema is refused before anything runs (slice P1b) and recorded like every refusal.
-    if (isRootInput(input) && !(await import("../contract/validate")).inputAccepts("account.signIn", input)) {
-      await custody.refused("account.signIn", "invalid_arguments").catch(() => false)
-      return { kind: "error", error: invalidInput("account.signIn") }
-    }
-    if (!isRootInput(input)) {
-      if (inProcess === undefined) return childSignIn(() => account.signIn(input), input.signal)
+    if (!isRootInput(own)) {
+      if (inProcess === undefined) return childSignIn(() => account.signIn(own), own.signal)
       const answer = await inProcess(
         origin,
         {
           method: "device_code",
-          ...(input.deviceName === undefined ? {} : { deviceName: input.deviceName }),
-          onUserCode: input.onUserCode,
-          replaceDevice: async () => input.replace === true,
-          ...(input.signal === undefined ? {} : { signal: input.signal }),
+          ...(own.deviceName === undefined ? {} : { deviceName: own.deviceName }),
+          onUserCode: own.onUserCode,
+          replaceDevice: async () => own.replace === true,
+          ...(own.signal === undefined ? {} : { signal: own.signal }),
         },
         custody,
       )
@@ -139,16 +143,22 @@ export function accountSignIn(
         },
       }
     }
-    const signal = input.signal ?? callOptions?.signal
+    // An input outside the call's schema is refused before anything runs (slice P1b) and recorded like every refusal.
+    const given = (await admitted("account.signIn", own)) as RootInput | undefined
+    if (given === undefined) {
+      await custody.refused("account.signIn", "invalid_arguments").catch(() => false)
+      return { kind: "error", error: invalidInput("account.signIn") }
+    }
+    const signal = given.signal ?? callOptions?.signal
     const onUserCode = (code: { verificationUri: string; userCode: string; matchingCode: string; expiresAt: string }) =>
-      input.onUserCode({
+      given.onUserCode({
         verification_uri: code.verificationUri,
         user_code: code.userCode,
         matching_code: code.matchingCode,
         expires_at: code.expiresAt,
       })
     if (inProcess === undefined) {
-      if (input.method !== "device_code" || input.open_browser !== undefined || input.onOpenUrl !== undefined) {
+      if (given.method !== "device_code" || given.open_browser !== undefined || given.onOpenUrl !== undefined) {
         await custody.refused("account.signIn", "unsupported").catch(() => false)
         return failed(
           "unsupported",
@@ -162,8 +172,8 @@ export function accountSignIn(
         () =>
           account.signIn({
             onUserCode: onUserCode,
-            ...(input.deviceName === undefined ? {} : { deviceName: input.deviceName }),
-            ...(input.replace === undefined ? {} : { replace: input.replace }),
+            ...(given.deviceName === undefined ? {} : { deviceName: given.deviceName }),
+            ...(given.replace === undefined ? {} : { replace: given.replace }),
             ...(signal === undefined ? {} : { signal }),
           }),
         signal,
@@ -172,13 +182,13 @@ export function accountSignIn(
       const { device, replacedDeviceId, deviceService } = answer.value
       return rootValue({ device, replacedDeviceId, deviceService })
     }
-    const { onOpenUrl } = input
+    const { onOpenUrl } = given
     const answer = await inProcess(
       origin,
       {
-        method: input.method,
-        ...(input.open_browser === undefined ? {} : { openBrowser: input.open_browser }),
-        ...(input.deviceName === undefined ? {} : { deviceName: input.deviceName }),
+        method: given.method,
+        ...(given.open_browser === undefined ? {} : { openBrowser: given.open_browser }),
+        ...(given.deviceName === undefined ? {} : { deviceName: given.deviceName }),
         onUserCode,
         ...(onOpenUrl === undefined
           ? {}
@@ -188,7 +198,7 @@ export function accountSignIn(
                 return true
               },
             }),
-        replaceDevice: async () => input.replace === true,
+        replaceDevice: async () => given.replace === true,
         ...(signal === undefined ? {} : { signal }),
       },
       custody,

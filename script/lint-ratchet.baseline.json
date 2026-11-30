@@ -30,9 +30,6 @@
   "packages/claude-code-compat-core/src/features/claude-code-plugin-loader/mcp-server-loader.test.ts": {
     "omo-testing/no-module-mock": 1
   },
-  "packages/claude-code-compat-core/src/features/claude-code-plugin-loader/scope-filter.test.ts": {
-    "omo-testing/no-module-mock": 2
-  },
   "packages/device-service-core/test/local-api/conformance/runner.ts": {
     "omo-testing/no-flake-masking": 2
   },
@@ -596,7 +593,7 @@
   },
   "packages/omo-native/test/packed-install.test.ts": {
     "omo-testing/no-flake-masking": 2,
-    "typescript/no-non-null-assertion": 6
+    "typescript/no-non-null-assertion": 4
   },
   "packages/omo-native/test/payload.test.ts": {
     "omo-testing/no-flake-masking": 1
@@ -713,7 +710,7 @@
   },
   "packages/omo-opencode/src/features/background-agent/manager.test.ts": {
     "omo-testing/no-fixed-sleep": 4,
-    "typescript/no-non-null-assertion": 16
+    "typescript/no-non-null-assertion": 14
   },
   "packages/omo-opencode/src/features/background-agent/manager.ts": {
     "typescript/no-non-null-assertion": 5
@@ -1316,9 +1313,6 @@
   },
   "packages/omo-senpi/src/components/memory/index-selection.test.ts": {
     "omo-testing/no-flake-masking": 10
-  },
-  "packages/omo-senpi/src/components/memory/journal-wiring.test.ts": {
-    "omo-testing/no-flake-masking": 1
   },
   "packages/omo-senpi/src/components/memory/kibitzer/delivery-idle.test.ts": {
     "omo-testing/no-flake-masking": 1
@@ -2103,9 +2097,6 @@
   "packages/utils/src/ast-grep/sg-probe-contract.test.ts": {
     "omo-testing/no-flake-masking": 1
   },
-  "packages/utils/src/ast-grep/sg-resolution.test.ts": {
-    "omo-testing/no-flake-masking": 1
-  },
   "packages/utils/src/contains-path.test.ts": {
     "omo-testing/no-module-mock": 1
   },
@@ -2185,9 +2176,6 @@
   "script/fixtures/senpi-hooks-state-error-runner.ts": {
     "omo-testing/no-module-mock": 1
   },
-  "script/fixtures/senpi-hooks-state-legacy-reader.ts": {
-    "omo-testing/no-module-mock": 2
-  },
   "script/gpt-mini-reference-audit.test.ts": {
     "omo-testing/no-flake-masking": 1
   },
@@ -2213,9 +2201,6 @@
     "omo-testing/no-flake-masking": 1
   },
   "script/latest-model-ids-audit.test.ts": {
-    "omo-testing/no-flake-masking": 1
-  },
-  "script/no-raw-tls-client.test.ts": {
     "omo-testing/no-flake-masking": 1
   },
   "script/omo-native-trust-mutations.test.ts": {
@@ -2277,7 +2262,7 @@
     "omo-testing/no-flake-masking": 3
   },
   "script/senpi-hooks-state.test.ts": {
-    "omo-testing/no-flake-masking": 2
+    "omo-testing/no-flake-masking": 1
   },
   "script/senpi-worker-compile.test.ts": {
     "omo-testing/no-flake-masking": 1

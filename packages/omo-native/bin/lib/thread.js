@@ -4,6 +4,8 @@ import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 
 import { integerOption, parseArgs, stateOption, THREAD_EXIT, THREAD_STATES } from "./thread-args.js"
+import { escapeForDisplay } from "./display-escape.js"
+import { isReadCursor } from "./thread-read-cursor.js"
 import { humanLines } from "./thread-output.js"
 
 export { THREAD_EXIT } from "./thread-args.js"
@@ -114,7 +116,7 @@ function validate(name, parsed) {
 function refuse({ stdout, stderr }, json, code, line, nextAction) {
   if (json)
     stdout.write(`${JSON.stringify({ kind: "error", error: { code, message: line, next_action: nextAction } })}\n`)
-  stderr.write(`${line}\n`)
+  stderr.write(`${escapeForDisplay(line)}\n`)
 }
 
 /** `--json` among the options, before `--`: a usage error is still answered in JSON when the parse itself failed. */
@@ -168,7 +170,14 @@ export async function loadThreadSdk({
       error: `the plugin's thread SDK could not be loaded from ${join(pluginRoot, "runtime", "thread-sdk")}: ${error instanceof Error ? error.message : String(error)}`,
     }
   }
-  const who = identity ?? { uid: process.getuid?.() ?? 0, user: userInfo().username }
+  let who = identity
+  if (who === undefined) {
+    try {
+      who = { uid: module.processAccountId(), user: userInfo().username }
+    } catch (error) {
+      return { code: "unsupported", error: error instanceof Error ? error.message : String(error) }
+    }
+  }
   const remote = await cliRemoteSurface({ pluginRoot, env, cwd, stderr, reinstall, importThreadClient })
   return {
     sdk: module.createThreadSdk({
@@ -195,7 +204,7 @@ async function cliRemoteSurface({ pluginRoot, env, cwd, stderr, reinstall, impor
     client = await importThreadClient()
   } catch (error) {
     stderr.write(
-      `omo: the plugin's thread client could not be loaded from ${threadClientPath(pluginRoot)} (${error instanceof Error ? error.message : String(error)}); aliases and other devices' threads are unreachable, only this device's threads are.\n  next: ${reinstall ?? "Reinstall omo, then retry."}\n`,
+      `omo: the plugin's thread client could not be loaded from ${escapeForDisplay(threadClientPath(pluginRoot))} (${escapeForDisplay(error instanceof Error ? error.message : String(error))}); aliases and other devices' threads are unreachable, only this device's threads are.\n  next: ${escapeForDisplay(reinstall ?? "Reinstall omo, then retry.")}\n`,
     )
     return undefined
   }
@@ -211,7 +220,7 @@ async function cliRemoteSurface({ pluginRoot, env, cwd, stderr, reinstall, impor
     (await import(pathToFileURL(join(pluginRoot, "extensions", "omo-device-account.js")).href)).cliServiceAccess({
       env,
       cwd,
-      log: (line) => stderr.write(`omo: ${line}\n`),
+      log: (line) => stderr.write(`omo: ${escapeForDisplay(line)}\n`),
     })
   return client.createCliRemoteSurface({ version, loadAccess })
 }
@@ -267,6 +276,16 @@ export async function runThreadCommand(args, options) {
     )
     return THREAD_EXIT.usage
   }
+  if (name === "read" && parsed.options["--cursor"] !== undefined && !isReadCursor(parsed.options["--cursor"])) {
+    refuse(
+      options,
+      json,
+      "cursor_invalid",
+      "omo thread read: the cursor was not issued by the reader.",
+      "Run omo thread read without --cursor to get a fresh cursor.",
+    )
+    return THREAD_EXIT.refused
+  }
   const loaded = await loadThreadSdk(options)
   if (loaded.error !== undefined && loaded.code === "internal_error") {
     // `omo update` installs nothing on an install already at the latest version, so the step is the caller's reinstall.
@@ -291,12 +310,12 @@ export async function runThreadCommand(args, options) {
   }
   try {
     const scope = parsed.flags.has("--all-scope") ? { all_scope: true } : {}
-    const result = await command.call(loaded.sdk, parsed.positionals, parsed.options, scope)
+    const result = await command.call(loaded.sdk, parsed.positionals, parsed.options, scope, parsed.flags)
     const exitCode = threadExitCode(result)
     if (result.kind !== "ok") {
       if (json) stdout.write(`${JSON.stringify(result)}\n`)
       stderr.write(
-        `omo thread ${name}: ${result.error.code}: ${result.error.message}\n  next: ${result.error.next_action}\n`,
+        `omo thread ${name}: ${escapeForDisplay(String(result.error.code))}: ${escapeForDisplay(String(result.error.message))}\n  next: ${escapeForDisplay(String(result.error.next_action))}\n`,
       )
       return exitCode
     }
@@ -309,7 +328,7 @@ export async function runThreadCommand(args, options) {
       .dispose()
       .catch((error) =>
         stderr.write(
-          `omo thread: closing the gateway store failed: ${error instanceof Error ? error.message : String(error)}\n`,
+          `omo thread: closing the gateway store failed: ${escapeForDisplay(error instanceof Error ? error.message : String(error))}\n`,
         ),
       )
   }

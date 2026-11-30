@@ -1,3 +1,4 @@
+import { join } from "node:path"
 import { randomUUID } from "node:crypto"
 
 import {
@@ -10,17 +11,42 @@ import {
   type ThreadRenameInput,
   type ThreadSetModelInput,
   type ThreadToolResult,
+  unknownKeys,
 } from "../contracts"
 import { createThread } from "../control/create"
+import { handOverThreadOp, setThreadMetadataOp } from "../control/ledger-ops"
 import { locateControl } from "../control/locate"
-import { answered, closeOptions, closeThread, interruptThread, NOT_LIVE, setModelOn } from "../control/operations"
-import { controlIdentity } from "../control/port"
+import { answered, interruptThread, NOT_LIVE, setModelOn } from "../control/operations"
+import { closeLocated } from "../control/close-located"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
 import { renameThread } from "../control/rename"
+import { threadToolFailure } from "../errors"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { waitWithinCallBudget } from "../../call-budget/call-deadline"
 import type { ThreadCoreContext } from "./context"
-import { guarded } from "./failures"
+import { type Failure, fail, guarded } from "./failures"
+
+type Scoped = { readonly all_scope?: boolean }
+
+const MINE_WITHOUT_SESSION: ThreadToolResult = {
+  kind: "error",
+  error: threadToolFailure(
+    "caller_context_missing",
+    "mine closes only threads the calling session opened, and a script is no session, so it has opened none.",
+    "Close the thread without mine, or close it with mine from the session that opened it (tool.thread_close() in an eval cell).",
+    { field: "mine" },
+  ),
+}
+
+const HAND_OVER_KEYS = ["thread", "to", "all_scope"] as const
+const METADATA_KEYS = ["thread", "value", "all_scope"] as const
+
+function missingText(request: Readonly<Record<string, unknown>>, fields: readonly string[]): Failure | undefined {
+  const missing = fields.find((field) => typeof request[field] !== "string" || request[field] === "")
+  return missing === undefined
+    ? undefined
+    : fail("invalid_arguments", `${missing} must be a non-empty string.`, `Pass ${missing}.`, { field: missing })
+}
 
 type ControlSchema = (typeof threadToolParamSchemas)[
   "thread_create" | "thread_interrupt" | "thread_close" | "thread_rename" | "thread_set_model"]
@@ -90,13 +116,28 @@ export function createControls(context: ThreadCoreContext) {
       }),
     close: (request: ThreadCloseInput) =>
       control(threadToolParamSchemas.thread_close, request, async (value) => {
+        // mine limits a close to the caller's own threads; a script acts as itself, opened none, and has no such set.
+        if (value.mine === true) return MINE_WITHOUT_SESSION
         const found = await located(value.thread ?? "self", value.all_scope)
         if (found.kind === "error") return found.result
-        // Nothing live holds it: there is nothing to close, and the thread stays resumable from its session file.
-        if (found.kind === "not_live")
-          return { kind: "ok", ...controlIdentity(found), closed: false, reason: "not_live", dropped_deliveries: [] }
-        return await closeThread(found.control, closeOptions(value))
+        return await closeLocated(found, value, { sessions: join(options.agentDir, "sessions"), now: Date.now }, store)
       }),
+    handOver: (request: Scoped & { readonly thread: string; readonly to: string }): Promise<ThreadToolResult> =>
+      guarded(
+        async () =>
+          unknownKeys(request, HAND_OVER_KEYS) ??
+          missingText(request, ["thread", "to"]) ??
+          handOverThreadOp(controls, await view(), request, UNKNOWN_CALLER),
+      ),
+    setMetadata: (request: Scoped & { readonly thread: string; readonly value: unknown }): Promise<ThreadToolResult> =>
+      guarded(
+        async () =>
+          unknownKeys(request, METADATA_KEYS) ??
+          missingText(request, ["thread"]) ??
+          ("value" in request
+            ? setThreadMetadataOp(controls, await view(), request, UNKNOWN_CALLER)
+            : fail("invalid_arguments", "value is required.", "Pass value (any JSON value).", { field: "value" })),
+      ),
     rename: (request: ThreadRenameInput) =>
       control(threadToolParamSchemas.thread_rename, request, async (value) =>
         renameThread(controls, await view(), value, value.idempotency_key ?? `auto:${randomUUID()}`, UNKNOWN_CALLER),
