@@ -1,6 +1,7 @@
 import type { GatewayStore } from "../../../packages/omo-senpi/src/components/thread/gateway/store"
 import type { StoreExtensionResult } from "../../../packages/omo-senpi/src/components/thread/gateway/store-extensions"
 import type { DeliveryRow } from "../../../packages/omo-senpi/src/components/thread/gateway/types"
+import { storedKey } from "../../../packages/omo-senpi/src/components/thread/control/receipt-record"
 import type { Recorder } from "./recorder"
 
 // The gateway store port over one recorder. Only the members the P1b cores reach are faked: the extension channel
@@ -26,6 +27,17 @@ type Receipt = {
   note?: string
 }
 
+// #14951 B1: the store only ever holds a hash of (principal, operation, key), never the caller's key. A recorded read names
+// it back as the scenario's own key: the scenarios' keys are short names (k0..k99), so the one that hashes to it is found.
+const SCENARIO_KEYS = Array.from({ length: 100 }, (_, index) => `k${index}`)
+const scenarioKey = (request: {
+  readonly principal: string
+  readonly operation: string
+  readonly idempotency_key: string
+}) =>
+  SCENARIO_KEYS.find((key) => storedKey(request.principal, request.operation, key) === request.idempotency_key) ??
+  request.idempotency_key
+
 function receiptBook(
   now: () => number,
   recorder: Recorder,
@@ -44,7 +56,7 @@ function receiptBook(
       }
       if (known.hash !== request.args_hash) return { kind: "conflict" }
       if (known.status === "completed") {
-        recorder.record("store", "idempotency_get", { key: request.idempotency_key })
+        recorder.record("store", "idempotency_get", { key: scenarioKey(request) })
         return { kind: "replay", result: known.result, expires_at: expires_at() }
       }
       if (known.status === "prepared") return { kind: "in_progress", expires_at: expires_at() }
