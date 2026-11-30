@@ -16,8 +16,8 @@ import {
   DECISION_FILE,
 } from "../../../packages/memory-core/src/sync/engine/ownership-decision.ts"
 import { createInMemoryDeviceKeyring } from "../../../packages/memory-core/src/sync/keyring-port"
-import type { LiveDevice } from "../../../packages/omo-opencode/src/cli/service-auth/devices"
-import { SignInError } from "../../../packages/omo-opencode/src/cli/service-auth/protocol"
+import type { LiveDevice } from "../../../packages/account-core/src/devices"
+import { SignInError } from "../../../packages/account-core/src/protocol"
 import { memoryRepoAt, type OwnershipPort, type SyncCorePorts } from "../../../packages/omo-native/sdk-sync-core"
 import type { EnableRun } from "../../../packages/omo-native/sdk-sync-enable"
 import type { RecoveryResult } from "../../../packages/omo-native/sdk-sync-recover"

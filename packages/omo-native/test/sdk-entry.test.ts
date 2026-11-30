@@ -5,10 +5,27 @@ import {
   smuggledOptions,
 } from "../../omo-senpi/src/components/omo-sdk/smuggled-options.test-support"
 import { createOmoSdk } from "../sdk.ts"
+import type { createOmoSdk as PublishedCreateOmoSdk } from "../sdk-api.ts"
 
 const env = { OMO_SERVICE_API_URL: "https://accounts.example.test" }
 
+// Package contract (#15641): the runtime entry must satisfy the declaration omo-ai/sdk publishes for it.
+const satisfiesPublished: true = true satisfies typeof createOmoSdk extends typeof PublishedCreateOmoSdk ? true : false
+
 describe("omo-ai/sdk", () => {
+  test("#given the runtime entry #when compared with the published declaration #then it satisfies it", () => {
+    expect(satisfiesPublished).toBe(true)
+  })
+
+  // Package contract (#15641): the script root serves its published members only, so neither the thread namespace nor the
+  // diagnostics core (whose category coverage reaches the engine package) is built into it.
+  test("#given the script root #when a thread or diagnostics call runs #then it answers not_implemented", async () => {
+    const sdk = createOmoSdk({ env, cwd: "/work" })
+    expect(await sdk.threads.list({})).toMatchObject({ kind: "error", error: { code: "not_implemented" } })
+    expect(await sdk.diagnostics.run({})).toMatchObject({ kind: "error", error: { code: "not_implemented" } })
+    sdk.close()
+  })
+
   test("#given install.sdkRoot, a call no shipped entry serves and no matrix line names yet #when it runs #then the root refuses it by default, before its core", async () => {
     const sdk = createOmoSdk({ env, cwd: "/work" })
     expect(await sdk.install.sdkRoot()).toMatchObject({

@@ -118,14 +118,17 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect("devices" in listed).toBe(false)
   })
 
-  test.each(["throws", "unknown"] as const)(
+  test.each([
+    ["throws", "device_service_unavailable"],
+    ["unknown", "host_unavailable"],
+  ] as const)(
     "#given this device's own id read %s #when thread_list runs #then it answers the local threads with remote_unavailable, never a failed call or this device's rows as another device's",
-    async (selfDevice) => {
+    async (selfDevice, unavailable) => {
       const own = { ...B_ROW, device: "here", session_id: "rk-here-other", durable_id: "dur-here-other" }
       const { run } = surface(account({ selfDevice, rows: [B_ROW, own] }).remote)
       for (const args of [{}, { all_scope: true }]) {
         const listed = await run("thread_list", args)
-        expect(listed).toMatchObject({ kind: "ok", remote_unavailable: "host_unavailable" })
+        expect(listed).toMatchObject({ kind: "ok", remote_unavailable: unavailable })
         expect(listed.kind === "ok" && "threads" in listed && listed.threads.map((t) => t.thread)).toEqual([
           "dur-local",
         ])
@@ -252,7 +255,13 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
       {
         via: "endpoint",
         device: "b",
-        rpc: { type: "open_session", retain_on_disconnect: true, sessionPath: B_FILE, cwd: B_ROW.project },
+        rpc: {
+          type: "open_session",
+          retain_on_disconnect: true,
+          sessionPath: B_FILE,
+          cwd: B_ROW.project,
+          context: { approvals: "refuse" },
+        },
       },
     ])
   })
@@ -1303,6 +1312,37 @@ describe("A5: the relay is paid only", () => {
   })
 })
 
+// #15689: a create on another device that cannot run names why, never a sign-in on a device that is signed in.
+describe("a create on another device refused by its cause", () => {
+  test.each([
+    ["is signed out", { plan: "signed_out" }, "signed_out", { state: "signed_out" }],
+    ["needs a sign-in", { plan: "sign_in_required" }, "signed_out", { state: "sign_in_required" }],
+    ["cannot answer", { selfDevice: "throws" }, "device_service_unavailable", { state: "unreachable" }],
+    ["has remote sessions off", { plan: "disabled" }, "host_unavailable", { state: "disabled" }],
+  ] as const)(
+    "#given this device's service %s #when thread_create names device b #then it answers %s and nothing reaches b",
+    async (_what, options, code, details) => {
+      const a = account(options)
+      const { run, openSession } = surface(a.remote)
+      expect(await run("thread_create", { name: "lane-15689", device: "b" })).toMatchObject({
+        kind: "error",
+        error: { code, details },
+      })
+      expect(a.sent).toEqual([])
+      expect(openSession).not.toHaveBeenCalled()
+    },
+  )
+
+  test("#given a caller with no remote surface #when thread_create names device b #then it is device_service_unavailable, never a sign-in", async () => {
+    const { run, openSession } = surface(undefined)
+    expect(await run("thread_create", { name: "lane-15689", device: "b" })).toMatchObject({
+      kind: "error",
+      error: { code: "device_service_unavailable", details: { reason: "no_device_service" } },
+    })
+    expect(openSession).not.toHaveBeenCalled()
+  })
+})
+
 describe("remote == local: the same call answers the same on b as on this device", () => {
   test.each([
     ["thread_read, a byte budget smaller than the transcript", "thread_read", { max_bytes: 800 }],
@@ -1444,6 +1484,7 @@ describe("remote == local: the same call answers the same on b as on this device
     await run("thread_create", { name: "thread-remote-763", device: "studio", skills: ["programming"] })
     expect(a.sent.find((entry) => entry.rpc?.["type"] === "open_session")?.rpc?.["context"]).toEqual({
       initial_skills: JSON.stringify(["programming"]),
+      approvals: "refuse",
     })
   })
 

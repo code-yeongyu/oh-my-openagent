@@ -1,7 +1,7 @@
 // The devices namespace's types, alone so a published type can name them without its implementation (omo-ai/sdk,
 // #15641).
 import type { Timers } from "@oh-my-opencode/device-service-core/device-service"
-import type { LiveDevice } from "@oh-my-opencode/omo-opencode/service-auth/live-device"
+import type { LiveDevice } from "@oh-my-opencode/account-core/live-device"
 import type { OmoResult } from "../result"
 
 export type { LiveDevice }

@@ -239,7 +239,7 @@ describe("the scenario table, valid apart from a row being built (design lane ru
 
   test("#given addressScope on a row outside the closed host-local list #then the schema refuses it", () => {
     expect(rowProblems({ ...built, addressScope: "this_device", addressReason: "x" })).toContainEqual(
-      "row threads.locate: only threads.adopt, threads.release, threads.unload may declare addressScope; this row addresses threads on every device",
+      "row threads.locate: only threads.adopt, threads.release, threads.resume, threads.unload may declare addressScope; this row addresses threads on every device",
     )
   })
 })
