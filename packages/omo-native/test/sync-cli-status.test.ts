@@ -32,7 +32,14 @@ const DEVICES: LiveDevice[] = [
     lastSeenAt: "2026-11-20T01:00:00.000Z",
     current: true,
   },
-  { id: "dev_b", name: "desk", syncing: false, syncPrincipal: "p_b", lastSeenAt: "2026-11-19T01:00:00.000Z", current: false },
+  {
+    id: "dev_b",
+    name: "desk",
+    syncing: false,
+    syncPrincipal: "p_b",
+    lastSeenAt: "2026-11-19T01:00:00.000Z",
+    current: false,
+  },
   { id: "dev_old", name: "old", current: false },
 ]
 

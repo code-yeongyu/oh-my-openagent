@@ -114,7 +114,13 @@ describe("sync.status on the omo SDK root", () => {
     async (_name, local, device) => {
       const ctx = await context({ disabled: [] }, { joined: local.joined })
       if (local.off) await syncPinFiles(ctx.pinDir).markOff("acct", "dev_svc")
-      const other: LiveDevice = { id: "dev_other", name: "desk", syncing: true, syncPrincipal: "p_other", current: false }
+      const other: LiveDevice = {
+        id: "dev_other",
+        name: "desk",
+        syncing: true,
+        syncPrincipal: "p_other",
+        current: false,
+      }
       const answer = await rootOver({
         context: async () => ({ ...ctx, listDevices: async () => [...DEVICES, other] }),
         engineStatus: engine,

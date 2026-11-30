@@ -260,7 +260,6 @@ async function collectSyncStatus(context: SyncContext, ports: SyncCorePorts): Pr
   }
 }
 
-
 const UNEXPECTED = "omo sync: the operation failed"
 
 type Answer<T> = { readonly kind: "ok"; readonly value: T } | OmoFailure
