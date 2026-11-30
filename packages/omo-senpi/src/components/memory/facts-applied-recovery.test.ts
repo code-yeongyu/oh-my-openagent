@@ -155,15 +155,12 @@ describe("facts/applied recovery envelopes", () => {
   test("#given a kept envelope whose paths never left their pre-state #when an unrelated commit moves HEAD before the retry #then the retry re-plans and commits the batch (#15417)", async () => {
     useTestTimeout(60_000)
     const { root, identity, repo } = await memory()
-    const hooks = join(root, "failing-hooks")
-    await mkdir(hooks)
-    await writeFile(join(hooks, "pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 })
-    execFileSync("git", ["-C", identity.paths.repo, "config", "core.hooksPath", hooks], { windowsHide: true })
+    const preCommit = await installRejectingHook(repo.dir)
     const batchId = randomUUID()
     await expect(
       applyFactsWithRetriesUnderLock({ identity, batchId, records: [PROJECT], people: PEOPLE }),
     ).rejects.toThrow()
-    execFileSync("git", ["-C", identity.paths.repo, "config", "--unset", "core.hooksPath"], { windowsHide: true })
+    await rm(preCommit)
     const envelope = join(identity.paths.facts, "applied", batchId)
     const stored = JSON.parse(await readFile(join(envelope, "ledger.json"), "utf8")) as { headBeforeApply?: string }
 
