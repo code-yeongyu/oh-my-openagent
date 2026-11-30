@@ -5,8 +5,7 @@ import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { mockProviderSource } from "./omo-native-telemetry-qa.mjs"
 
-const engineEntry = import.meta.resolve("@code-yeongyu/senpi")
-const { toJsonEvent } = await import(new URL("./modes/json-event.js", engineEntry).href)
+const { toJsonEvent } = await import("@code-yeongyu/senpi/rpc-protocol")
 
 const roots = []
 afterEach(() => {

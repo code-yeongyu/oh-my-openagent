@@ -4,13 +4,17 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import type { OmoPrincipal } from "../omo-sdk/contract"
+import { threadsNamespace } from "../omo-sdk/root/threads"
+import { TARGET_MAX_MESSAGES } from "./gateway/constants"
 import { gatewayDatabasePath } from "./gateway/paths"
 import { createGatewayStore, type GatewayStore } from "./gateway/store"
 import { createThreadSdk, type ThreadSdk } from "./sdk"
 import type { ThreadHost, ThreadHostSession } from "./tools"
 
 // omo#15187: a seat taken over while its old session is parked hands the old session's pending deliveries on (move) or
-// drops them (cancel), through the SDK, without loading that session.
+// drops them (cancel), through the SDK, without loading that session. Only a script or a person may ask; `caller` is a
+// label kept with the answer.
 
 const BUSY_SOCKET = "/tmp/t-15187busy0000000.sock"
 const directories: string[] = []
@@ -87,18 +91,30 @@ async function queued(store: GatewayStore, thread: string) {
     .map((row) => ({ id: row.delivery_id, sender: row.sender, body: row.body }))
 }
 
+function receiptRows(agentDir: string, operation: string) {
+  const db = new Database(gatewayDatabasePath(agentDir), { readonly: true })
+  try {
+    return db
+      .query("SELECT idempotency_key, delivery_id, result FROM receipts WHERE operation = ? ORDER BY idempotency_key")
+      .all(operation) as { idempotency_key: string; delivery_id: string | null; result: string | null }[]
+  } finally {
+    db.close()
+  }
+}
+
 describe("thread SDK backlog: cancel or move the pending deliveries of an unloaded session (#15187)", () => {
-  test("#given a parked seat with 3 pending deliveries #when the new holder of its name moves them to itself #then the source holds 0 and the destination the same 3 in order, sender and idempotency key kept", async () => {
+  test("#given a parked seat with 3 pending deliveries #when a script moves them to the new seat #then the source holds 0 and the destination the same 3 in order, sender and idempotency key kept, and a repeat replays", async () => {
     const { agentDir, sdk, store } = seats({ "dur-old": "lead", "dur-new": "lead" })
     const ids = await queue(sdk, "dur-old", ["m1", "m2", "m3"])
-
-    const moved = await sdk.backlog({
+    const request = {
       thread: "dur-old",
-      caller: "dur-new",
+      caller: "takeover-script",
       action: "move",
       destination: "dur-new",
       idempotency_key: "takeover-1",
-    })
+    } as const
+
+    const moved = await sdk.backlog(request)
 
     expect(moved).toMatchObject({ kind: "ok", thread: "dur-old", action: "move", destination: "dur-new" })
     if (moved.kind !== "ok" || moved.action !== "move") throw new Error(`move failed: ${JSON.stringify(moved)}`)
@@ -110,55 +126,34 @@ describe("thread SDK backlog: cancel or move the pending deliveries of an unload
       pairs.map((pair, index) => ({ id: pair.new_delivery_id, sender: "cli:501", body: `m${index + 1}` })),
     )
     // Each send's idempotency key now names its moved line, so the sender's retry finds the line where it went.
-    const db = new Database(gatewayDatabasePath(agentDir), { readonly: true })
-    try {
-      const keyed = db
-        .query("SELECT idempotency_key, delivery_id FROM receipts WHERE operation = 'deliver' ORDER BY idempotency_key")
-        .all()
-      expect(keyed).toEqual(
-        pairs.map((pair, index) => ({ idempotency_key: `dur-old-k${index}`, delivery_id: pair.new_delivery_id })),
-      )
-    } finally {
-      db.close()
-    }
+    expect(
+      receiptRows(agentDir, "deliver").map(({ idempotency_key, delivery_id }) => ({ idempotency_key, delivery_id })),
+    ).toEqual(pairs.map((pair, index) => ({ idempotency_key: `dur-old-k${index}`, delivery_id: pair.new_delivery_id })))
+    // The caller is a label kept with the recorded answer, never part of the answer itself.
+    const [recorded] = receiptRows(agentDir, "backlog_transfer")
+    expect(JSON.parse(recorded?.result ?? "null")).toMatchObject({ action: "move", caller: "takeover-script" })
+    expect(moved).not.toHaveProperty("caller")
 
-    const again = await sdk.backlog({
-      thread: "dur-old",
-      caller: "dur-new",
-      action: "move",
-      destination: "dur-new",
-      idempotency_key: "takeover-1",
-    })
+    const again = await sdk.backlog(request)
     expect(again).toEqual({ ...moved, deduplicated: true } as typeof again)
     expect(await queued(store, "dur-new")).toEqual(landed)
-  })
-
-  test("#given a parked seat with pending deliveries #when a session that neither holds its name nor created it asks #then it is refused as data and nothing changes", async () => {
-    const { sdk, store } = seats({ "dur-old": "lead", "dur-other": "other" })
-    await queue(sdk, "dur-old", ["m1", "m2"])
-    const before = await queued(store, "dur-old")
-
-    const refused = await sdk.backlog({
-      thread: "dur-old",
-      caller: "dur-other",
-      action: "move",
-      destination: "dur-other",
-      idempotency_key: "intruder-1",
+    expect(await sdk.backlog({ ...request, destination: "dur-old-x" })).toMatchObject({
+      kind: "error",
+      error: { code: "not_found" },
     })
-
-    expect(refused).toMatchObject({ kind: "error", error: { code: "scope_denied" } })
-    expect(await queued(store, "dur-old")).toEqual(before)
-    expect(await queued(store, "dur-other")).toEqual([])
+    expect(await sdk.backlog({ ...request, caller: "someone-else" })).toMatchObject({
+      kind: "error",
+      error: { code: "idempotency_conflict" },
+    })
   })
 
-  test("#given a parked seat its lead created #when the lead cancels its backlog #then the cancelled ids come back and the seat holds nothing pending", async () => {
-    const { sdk, store } = seats({ "dur-old": "lead", "dur-boss": "boss" })
+  test("#given a parked seat with pending deliveries #when a script cancels its backlog #then the cancelled ids come back and the seat holds nothing pending", async () => {
+    const { sdk, store } = seats({ "dur-old": "lead" })
     const ids = await queue(sdk, "dur-old", ["m1", "m2"])
-    await store.recordThreadCreation({ creator_durable_id: "dur-boss", created_durable_id: "dur-old" })
 
     const cancelled = await sdk.backlog({
       thread: "dur-old",
-      caller: "dur-boss",
+      caller: "operator",
       action: "cancel",
       idempotency_key: "cancel-1",
     })
@@ -167,7 +162,87 @@ describe("thread SDK backlog: cancel or move the pending deliveries of an unload
     expect(await queued(store, "dur-old")).toEqual([])
   })
 
-  test("#given the seat's old session is loaded and mid-turn #when its new holder moves the backlog #then turn_active is answered and nothing changes", async () => {
+  test("#given a session, a connector and the service #when each asks to move a backlog #then each is refused caller_context_missing and nothing changes", async () => {
+    const { agentDir, sdk, store } = seats({ "dur-old": "lead", "dur-new": "lead" })
+    await queue(sdk, "dur-old", ["m1", "m2"])
+    const before = await queued(store, "dur-old")
+    const principals: readonly OmoPrincipal[] = [
+      { kind: "session", session_id: "dur-new" },
+      { kind: "connector", binding: "b-1" },
+      { kind: "service" },
+    ]
+
+    for (const principal of principals) {
+      const namespace = threadsNamespace({
+        agentDir,
+        cwd: process.cwd(),
+        uid: 501,
+        user: "qa-user",
+        env: {},
+        principal,
+      })
+      const refused = await namespace.backlog({
+        thread: "dur-old",
+        caller: "dur-new",
+        action: "move",
+        destination: "dur-new",
+        idempotency_key: `${principal.kind}-1`,
+      })
+      expect([principal.kind, refused]).toMatchObject([
+        principal.kind,
+        { kind: "error", error: { code: "caller_context_missing" } },
+      ])
+    }
+    expect(await queued(store, "dur-old")).toEqual(before)
+    expect(await queued(store, "dur-new")).toEqual([])
+  })
+
+  test(`#given a seat holding more than ${TARGET_MAX_MESSAGES} queued deliveries #when a script moves them #then queue_full is answered and nothing changes`, async () => {
+    // A move applies no destination cap, so moving many small backlogs onto one seat is how it comes to hold more than
+    // the cap (one sender's sends to one target stop at the pair-loop guard long before it).
+    const perSide = 7
+    const sides = Array.from(
+      { length: Math.ceil((TARGET_MAX_MESSAGES + 1) / perSide) },
+      (_, index) => `dur-side-${index}`,
+    )
+    const { sdk, store } = seats({
+      "dur-full": "full",
+      "dur-next": "next",
+      ...Object.fromEntries(sides.map((side) => [side, side])),
+    })
+    for (const side of sides) {
+      await queue(
+        sdk,
+        side,
+        Array.from({ length: perSide }, (_, index) => `${side}-${index}`),
+      )
+      expect(
+        await sdk.backlog({
+          thread: side,
+          caller: "operator",
+          action: "move",
+          destination: "dur-full",
+          idempotency_key: `fill-${side}`,
+        }),
+      ).toMatchObject({ kind: "ok" })
+    }
+    const before = await queued(store, "dur-full")
+    expect(before.length).toBeGreaterThan(TARGET_MAX_MESSAGES)
+
+    const refused = await sdk.backlog({
+      thread: "dur-full",
+      caller: "operator",
+      action: "move",
+      destination: "dur-next",
+      idempotency_key: "full-1",
+    })
+
+    expect(refused).toMatchObject({ kind: "error", error: { code: "queue_full" } })
+    expect(await queued(store, "dur-full")).toEqual(before)
+    expect(await queued(store, "dur-next")).toEqual([])
+  })
+
+  test("#given the seat's old session is loaded and mid-turn #when a script moves the backlog #then turn_active is answered and nothing changes", async () => {
     const busy: ThreadHostSession = {
       sessionId: "dur-busy",
       durableSessionId: "dur-busy",
@@ -185,7 +260,7 @@ describe("thread SDK backlog: cancel or move the pending deliveries of an unload
 
     const refused = await sdk.backlog({
       thread: "dur-busy",
-      caller: "dur-busy-new",
+      caller: "operator",
       action: "move",
       destination: "dur-busy-new",
       idempotency_key: "busy-1",

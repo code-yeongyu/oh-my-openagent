@@ -3,6 +3,9 @@
   "workspaces": {
     "packages/omo-native": {
       "includeEntryExports": true,
+      // omo-ai/sdk's bundle leaves the config core's import to the package's own import map: it resolves to the
+      // plugin/runtime/omo-sdk/config.js the published package ships (#15737), never in a checkout
+      "ignoreUnresolved": ["#omo-sdk-config-runtime"],
       // knip's default entry patterns (an explicit "entry" replaces them), files run by path from package.json scripts or CI
       // workflows, and the test, config and helper files plugins report with exports unchecked: listing them export-checks
       // them too (script/knip-entry-exports.test.ts probes every knip entry and fails on one that is missing).
@@ -10,6 +13,12 @@
         "{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "src/{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "bin/senpi-patch.mjs",
+        // the omo-ai/remote SDK entry: script/build-remote-sdk.ts bundles it by path into bin/lib/remote-sdk.generated.js
+        "remote-sdk.ts",
+        // omo#13413's two-device acceptance script, run by path against a live pair
+        "test/remote-sdk-two-device.ts",
+        // run by path as a bun preload: slice A1b's account fixture (PR 14996), which script/qa/sdk-proof preloads into the CLI
+        "test/account-goldens.fixture.ts",
         // the engine entry the npm launcher spawns by path for a launch that claims memory sync at boot (launcher.js)
         "bin/lib/engine-boot.js",
         // the manual GUI-session QA runner for the keychain helper: a person runs it by path in a dedicated QA login session
@@ -26,7 +35,14 @@
         // plugin lists it as an exports-unchecked entry and its exports would go unchecked without this row
         "test/process-tree-cpu.ts",
         "test/daemon-test-support.ts",
+        // the desktop main the memory-sync definition-of-done test signs in through (#15701): a test-support module, so knip's
+        // test plugin lists it as an exports-unchecked entry and its exports would go unchecked without this row
+        "test/desktop-main.test-support.ts",
+        // the shared install fixture and capture of the doctor golden suites (#14984): a test-support module, so knip's test
+        // plugin lists it as an exports-unchecked entry and its exports would go unchecked without this row
+        "test/doctor-golden.test-support.ts",
         "test/keychain-helper.test-support.ts",
+        "test/sync-cli-recover.test-support.ts",
         "test/fixtures/compiled-setup/entry.ts",
         "test/fixtures/provisioned-handoff/entry.ts",
         "test/fixtures/senpi-hooks-state-child.mjs",
@@ -39,6 +55,11 @@
         // test-support module, so knip's test plugin lists it as an exports-unchecked entry and its exports would go unchecked
         // without this row
         "test/remote-cli-harness.ts",
+        // the person-client conformance world and engine driver the omo remote session tests import (#13414 4c-2): test-support
+        // modules, so knip's test plugin lists them as exports-unchecked entries and their exports would go unchecked
+        // without these rows
+        "test/remote-person-world.ts",
+        "test/remote-session-engine.ts",
         // the call-site rule remote-local-reachability.test.ts imports (omo#13440): a test-support module, so knip's test
         // plugin lists it as an exports-unchecked entry and its exports would go unchecked without this row
         "test/spawn-call-sites.ts",
@@ -57,6 +78,21 @@
     }
   },
   "preExistingExports": {
+    // added by #15559: the declaration of the sibling .js (the SDK sync core's typecheck reads it), which every importer
+    // resolves to
+    "packages/omo-native/bin/lib/agent-dir.d.ts": [
+      "AGENT_DIR_ENV_NAMES",
+      "ADOPTION_MARKER",
+      "ADOPTED_STATE_FILES",
+      "runtimeHome",
+      "canonicalAgentDir",
+      "defaultAgentDir",
+      "legacyFlatAgentDir",
+      "ensureAgentDir",
+      "adoptLegacyFlatState",
+      // userHomeDir (#15529): consumed by bin/lib/legacy-bun-global-migration.js and test/home-dir-twin.test.ts through agent-dir.js; knip does not link the .d.ts twin to those .js callers
+      "userHomeDir",
+    ],
     // pre-existing at origin dev 4686e425b5: unused export(s) AGENT_DIR_ENV_NAMES, ADOPTED_STATE_FILES, defaultAgentDir
     "packages/omo-native/bin/lib/agent-dir.js": ["AGENT_DIR_ENV_NAMES", "ADOPTED_STATE_FILES", "defaultAgentDir"],
     // added on dev by #11445 after the baseline: the declaration of the sibling generated .js, which every importer resolves to
@@ -67,16 +103,22 @@
     "packages/omo-native/bin/lib/computer-use-doctor.js": ["COMPUTER_USE_RUNTIME"],
     // pre-existing at origin dev 4686e425b5: unused export(s) aggregateEndpoints
     "packages/omo-native/bin/lib/daemon-status.js": ["aggregateEndpoints"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) omoInstallsOnPath, findLegacyPackages, findOpenCodeRegistrations, formatMigrationLines, openCodeRoutingReport
-    "packages/omo-native/bin/lib/doctor-migration.js": ["omoInstallsOnPath", "findLegacyPackages", "findOpenCodeRegistrations", "formatMigrationLines", "openCodeRoutingReport"],
+    // the declaration of the sibling plain-JS diagnostics core, which the SDK root's loader resolves to (#14959)
+    "packages/omo-native/bin/lib/diagnostics.d.ts": ["run", "models", "fixReflectionLock", "reapStaleEngines"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) omoInstallsOnPath, findLegacyPackages, findOpenCodeRegistrations, openCodeRoutingReport
+    "packages/omo-native/bin/lib/doctor-migration.js": ["omoInstallsOnPath", "findLegacyPackages", "findOpenCodeRegistrations", "openCodeRoutingReport"],
     // pre-existing at origin dev 4686e425b5: unused export(s) PI_CONFIG_FILES
     "packages/omo-native/bin/lib/doctor-pi-config.js": ["PI_CONFIG_FILES"],
     // pre-existing at origin dev 4686e425b5: unused export(s) installedDistTag
     "packages/omo-native/bin/lib/doctor.js": ["installedDistTag"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) engineHostCall, rollbackMigrateCall
-    "packages/omo-native/bin/lib/launcher.js": ["engineHostCall", "rollbackMigrateCall"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) rollbackMigrateCall (engineHostCall moved to engine-host-call.js)
+    "packages/omo-native/bin/lib/launcher.js": ["rollbackMigrateCall"],
     // pre-existing at origin dev 4686e425b5: unused export(s) formatModelChainLines
     "packages/omo-native/bin/lib/model-chains.js": ["formatModelChainLines"],
+    // #15641: omo-ai/sdk's export, which a consumer imports through package.json "./sdk"; test/sdk-script.test.ts runs it
+    "packages/omo-native/bin/lib/omo-sdk.generated.js": ["createOmoSdk"],
+    // added by #15247: the declaration of the sibling read-failure.js, which every importer resolves to
+    "packages/omo-native/bin/lib/read-failure.d.ts": ["describeReadFailure"],
     // pre-existing at origin dev 4686e425b5: unused export(s) readInstalledVersion
     "packages/omo-native/bin/lib/self-update.js": ["readInstalledVersion"],
     // pre-existing at origin dev 4686e425b5: unused export(s) default
@@ -93,8 +135,8 @@
     "packages/omo-native/bin/lib/setup-opencode-providers.js": ["API_BY_NPM"],
     // pre-existing at origin dev 4686e425b5: unused export(s) SETUP_SOURCES, canonicalAgentDir, scanSetup, collectSetupPlans, SetupStaleError, staleSetupTargets, authWritesPending, applySetupStages
     "packages/omo-native/bin/lib/setup-stream.d.ts": ["SETUP_SOURCES", "canonicalAgentDir", "scanSetup", "collectSetupPlans", "SetupStaleError", "staleSetupTargets", "authWritesPending", "applySetupStages"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) threadExitCode
-    "packages/omo-native/bin/lib/thread.js": ["threadExitCode"],
+    // added by #14452 after the baseline: the declaration of the sibling .js, which every importer resolves to
+    "packages/omo-native/bin/lib/thread-read-cursor.d.ts": ["THREAD_TAIL_MAX_ITEMS", "encodeTranscriptCursor", "encodeEntryCursor", "decodeTranscriptCursor", "decodeEntryCursor", "isReadCursor"],
     // pre-existing at origin dev 4686e425b5: unused export(s) UPDATE_USAGE
     "packages/omo-native/bin/lib/update-args.js": ["UPDATE_USAGE"],
     // pre-existing at origin dev 4686e425b5: unused export(s) unixSecondsFromCommittedAt, engineBuildStampFromComponent, engineBuildIdentityLine

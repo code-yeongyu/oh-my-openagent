@@ -36,6 +36,18 @@ const masked = (outcome: Outcome, versions: DeclaredVersions): string =>
     .toSorted(([a = ""], [b = ""]) => b.length - a.length)
     .reduce((text, [from = "", to = ""]) => text.split(from).join(to), JSON.stringify(outcome))
 
+const carriesPlaceholder = (outcome: Outcome): boolean => {
+  const raw = JSON.stringify(outcome)
+  return raw.includes(OMO_PLACEHOLDER) || raw.includes(ENGINE_PLACEHOLDER)
+}
+
+// The form the committed goldens hold, so a release stamp's version bump never makes them stale. undefined when the
+// outcome itself prints a placeholder: such an output cannot be told apart from a masked version.
+export function maskDeclaredVersions(outcome: Outcome, versions: DeclaredVersions): Outcome | undefined {
+  if (carriesPlaceholder(outcome)) return undefined
+  return JSON.parse(masked(outcome, versions)) as Outcome
+}
+
 // Whether the two outcomes are equal once each tree's own declared versions are masked. An outcome that already carries
 // a placeholder is never masked, so a tree cannot print the placeholder text to pass as the other tree's version.
 export function equalUnderVersionMask(
@@ -43,7 +55,6 @@ export function equalUnderVersionMask(
   after: Outcome,
   versions: { readonly base: DeclaredVersions; readonly head: DeclaredVersions },
 ): boolean {
-  const raw = [JSON.stringify(before), JSON.stringify(after)]
-  if (raw.some((text) => text.includes(OMO_PLACEHOLDER) || text.includes(ENGINE_PLACEHOLDER))) return false
+  if (carriesPlaceholder(before) || carriesPlaceholder(after)) return false
   return masked(before, versions.base) === masked(after, versions.head)
 }

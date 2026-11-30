@@ -8,8 +8,8 @@ import { join } from "node:path"
 
 import { CliError, readJsonFile, writeJsonAtomic } from "./cli-support.mjs"
 
-export const STATE_FILENAME = "fidelity-state.json"
-export const STATE_SCHEMA_VERSION = 1
+const STATE_FILENAME = "fidelity-state.json"
+const STATE_SCHEMA_VERSION = 1
 
 /** slug + '#' + the fact ids sorted and joined by ','. */
 export function sentenceKey(sectionSlug, factIds) {

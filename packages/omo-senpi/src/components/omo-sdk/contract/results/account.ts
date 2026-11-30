@@ -8,7 +8,8 @@ import type {
 } from "../../../remote/types"
 import type { WhoAmI } from "../../account"
 import type { DeviceServiceStatus } from "../../device-service"
-import type { LiveDevice } from "../../devices"
+import type { ListedDevice, LiveDevice } from "../../devices"
+import type { GrantSpent, StepReceipt } from "../../enroll"
 
 // What the account, devices, device service and sync calls answer as their `value`: the shipped omo SDK's and the remote
 // module's own types where one exists, otherwise the record the matching `omo` verb prints today with `--json`.
@@ -22,8 +23,11 @@ export type {
   ServiceStatus,
   WhoAmI,
 }
-export type { DeviceServiceStatus }
+export type { DeviceServiceStatus, ListedDevice }
 export type { ControlSessionWakeState as WakeState } from "../../../../../../device-service-core/src/wire"
+
+/** A session's devices.resolve answer (security design 4.6, revision 22): the device id only, never a row. */
+export type DeviceIdentifiers = { readonly id: string }
 
 export type SignInCheck = { readonly ready: true }
 
@@ -37,35 +41,29 @@ export type AccountStore = { readonly store: "omo" | "login"; readonly state?: s
 
 export type Revoked = { readonly revoked: true; readonly device: { readonly id: string; readonly name: string } }
 
-export type Enabled = { readonly enabled: boolean }
-
-type Section<T> = ({ readonly ok: true } & T) | { readonly ok: false; readonly reason: string }
-
-/** `omo sync status --json` (N/sync-status-cli.ts SyncStatusReport): ids, flags, times and counts, never key material. */
-export type SyncStatusReport = {
-  readonly account: string
-  readonly deviceId: string
-  readonly device: Section<{ readonly joined: boolean; readonly switch: "on" | "off" }>
-  readonly devices: Section<{
-    readonly list: readonly {
-      readonly id: string
-      readonly name: string
-      readonly syncing?: boolean
-      readonly lastSeenAt?: string
-      readonly current: boolean
-    }[]
-  }>
-  readonly pending: Section<{
-    readonly list: readonly { readonly id: string; readonly expiresAt: string; readonly answered: boolean }[]
-  }>
-  readonly engine:
-    | { readonly kind: "no_engine" }
-    | { readonly kind: "running" }
-    | { readonly kind: "unreadable"; readonly reason: string }
+/**
+ * `devices.enroll`: the new device as the account lists it, whether it was already enrolled, and each step's receipt.
+ * `device.grant` is the enrollment grant it was enrolled under and the session that spent it.
+ */
+export type Enrolled = {
+  readonly device: {
+    readonly id: string
+    readonly name: string
+    readonly platform?: string
+    readonly grant?: GrantSpent
+  }
+  readonly already: boolean
+  readonly api: string
+  readonly steps: readonly StepReceipt[]
 }
 
-export type SyncDisabled = { readonly enabled: false }
+export type Enabled = { readonly enabled: boolean }
 
-export type SyncApproved = { readonly approved: true; readonly device: string }
-
-export type PinRetired = { readonly retired: true }
+export type {
+  OwnershipRecorded,
+  OwnershipWaiting,
+  PinRetired,
+  SyncApproved,
+  SyncDisabled,
+  SyncStatusReport,
+} from "../../sync-types"

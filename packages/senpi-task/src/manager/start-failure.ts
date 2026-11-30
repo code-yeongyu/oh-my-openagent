@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import { RunnerError } from "../runners/in-process/runner-error"
 import { RpcRequestTimeout } from "../runners/rpc/errors"
@@ -28,6 +28,8 @@ const REASON_MESSAGES: Readonly<Partial<Record<TaskStartFailureReason, string>>>
     "The task store index could not be recorded, so no host was opened (store_index_unavailable).",
   host_incompatible:
     "The recorded task host is incompatible; the child was not opened anywhere else (host_incompatible).",
+  host_persona_unsupported:
+    "The child's record names a task host that cannot hold its instructions and tool policy, so it is not reopened anywhere until that host is upgraded to one that advertises session_persona (host_persona_unsupported).",
   open_timed_out: "The task host did not finish opening the child session in time (open_timed_out).",
   launch_spec_insecure:
     "The task host launch spec is writable by other users or not owned by you, so no task host was started (launch_spec_insecure).",
@@ -95,7 +97,7 @@ function describeChildExit(exit: NonNullable<RunnerError["failure"]["exit"]>): s
 }
 
 function homeRelative(path: string): string {
-  const home = homedir()
+  const home = userHomeDir()
   return home !== "" && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path
 }
 
@@ -118,6 +120,8 @@ function publicMessage(kind: TaskStartFailureKind, reason: TaskStartFailureReaso
       return "Parent kernel tools are unavailable for this child."
     case "model_unavailable":
       return MODEL_UNAVAILABLE_MESSAGE
+    case "usage_limit":
+      return "Every available model is behind a remembered usage limit. Retry once it resets or select another provider."
     case "session_unavailable":
       return reason !== undefined && SESSION_REFUSAL_REASONS.has(reason)
         ? `The task host refused the child session (${reason}).`
@@ -134,6 +138,8 @@ function publicMessage(kind: TaskStartFailureKind, reason: TaskStartFailureReaso
       return "The child could not be resumed."
     case "model_chain_exhausted":
       return "Every designated model for this task was refused, and a child never runs on any other model."
+    case "async_work_pending":
+      return "The child ended its turn while its own async work was still pending."
     default:
       return assertNever(kind)
   }

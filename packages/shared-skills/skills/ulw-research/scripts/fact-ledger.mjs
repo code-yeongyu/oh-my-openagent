@@ -25,13 +25,9 @@ import {
 } from "./fact-ledger-schema.mjs"
 import { normalizeInput } from "./unit-algebra.mjs"
 
-export { exactFromDecimal } from "./fact-ledger-kinds.mjs"
 export {
-  FACT_KINDS,
-  FACT_STATUSES,
   LEDGER_SCHEMA_VERSION,
   OPERATIONS,
-  QUALIFIERS,
   ROW_FIELDS,
   TRANSITIONS,
   transitionError,

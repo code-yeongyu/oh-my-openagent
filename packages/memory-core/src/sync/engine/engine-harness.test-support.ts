@@ -44,6 +44,12 @@ async function gitWith(cwd: string, env: Record<string, string>, ...args: string
   }
 }
 
+/** Commits every working-tree change, as a memory tool's write does. */
+export async function commitAll(root: string, message: string): Promise<void> {
+  await git(root, "add", "-A")
+  await git(root, "commit", "-q", "-m", message)
+}
+
 export async function gitRepo(root: string, existing = false): Promise<SyncRepo> {
   if (!existing) {
     await git(root, "init", "-q", "-b", "main")
@@ -162,7 +168,11 @@ export interface Device {
    * A fresh engine over the same directories; `fault` crashes it at a journal marker. `moveTo` binds
    * it to another memory space (and names the space it leaves when the journal records none).
    */
-  restart(fault?: EngineFault, moveTo?: { readonly space: string; readonly legacySpace?: string }): Promise<void>
+  restart(
+    fault?: EngineFault,
+    moveTo?: { readonly space: string; readonly legacySpace?: string },
+    switchTo?: AccountLink,
+  ): Promise<void>
   syncCommits(): Promise<string[]>
   workingTempFiles(): Promise<string[]>
   /** Cycle render journals left under .git/omo-sync/renders (none once every cycle ended). */
@@ -173,6 +183,12 @@ export interface Device {
   dispose(): Promise<void>
 }
 
+/** The account a device's session is signed in to and that account's server (#14481: a sign-out then a sign-in to another). */
+export interface AccountLink {
+  readonly server: FakeSyncServer
+  readonly account: string
+}
+
 export interface DeviceOptions {
   readonly batchBytes?: number
   readonly tempRoot?: string
@@ -181,11 +197,14 @@ export interface DeviceOptions {
   /** Use the production item store over the #10203 device (Loro) instead of the line-set fake. */
   readonly realStore?: boolean
   readonly onStatusChange?: () => void
+  readonly onServiceRefused?: () => void
   readonly log?: SyncLog
   /** The account session's freeze settler (rotation on revoke). */
   readonly freeze?: FreezeSettler
   /** The memory space the device's session is bound to; FAKE_SPACE by default. */
   readonly space?: string
+  /** The account the device's session is signed in to; ACCOUNT by default. */
+  readonly account?: string
 }
 
 export async function makeDevice(
@@ -219,8 +238,9 @@ async function setupDevice(
   const repo = await gitRepo(root, options.memoryFrom !== undefined)
   const clock = new ManualClock()
   let bound: { readonly space: string; readonly legacySpace?: string } = { space: options.space ?? FAKE_SPACE }
+  let link: AccountLink = { server, account: options.account ?? ACCOUNT }
   const build = (f?: EngineFault) => {
-    const verifier = new FakeVerifier(ACCOUNT, bound.space)
+    const verifier = new FakeVerifier(link.account, bound.space)
     const store: ItemStore =
       options.realStore === true
         ? createDeviceItemStore({
@@ -234,16 +254,18 @@ async function setupDevice(
     const engine = new SyncEngine({
       repo,
       store,
-      transport: lockGuarded(server.transport(`device:${name}`), lock),
+      transport: lockGuarded(link.server.transport(`device:${name}`), lock),
       verifier,
-      sealer: new FakeSealer(ACCOUNT, bound.space),
+      sealer: new FakeSealer(link.account, bound.space),
       space: bound.space,
+      account: link.account,
       ...(bound.legacySpace === undefined ? {} : { legacySpace: bound.legacySpace }),
       lock,
       clock,
       random: () => 0,
       ...(options.batchBytes === undefined ? {} : { batchBytes: options.batchBytes }),
       ...(options.onStatusChange === undefined ? {} : { onStatusChange: options.onStatusChange }),
+      ...(options.onServiceRefused === undefined ? {} : { onServiceRefused: options.onServiceRefused }),
       ...(options.log === undefined ? {} : { log: options.log }),
       ...(options.freeze === undefined ? {} : { freeze: options.freeze }),
       ...(f === undefined ? {} : { fault: f }),
@@ -264,8 +286,11 @@ async function setupDevice(
     async read(key) {
       return readFile(join(root, key), "utf8").catch(() => null)
     },
-    async restart(f, moveTo) {
+    async restart(f, moveTo, switchTo) {
       if (moveTo !== undefined) bound = moveTo
+      if (switchTo !== undefined) link = switchTo
+      // Production opens the journal dir before the engine loads (open.ts): a restart does too.
+      await mkdir(join(root, ".git", "omo-sync"), { recursive: true })
       Object.assign(device, build(f))
     },
     async syncCommits() {

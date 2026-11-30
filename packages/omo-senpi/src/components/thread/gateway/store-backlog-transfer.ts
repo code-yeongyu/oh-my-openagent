@@ -1,12 +1,14 @@
 /**
  * omo#15187: cancel or move the pending deliveries of one session in the store itself, so the session is never loaded.
- * One write transaction reads the request's receipt, refuses a mid-turn target or an unauthorised caller, rewrites the
- * queued rows and records the answer under the request key: a repeat replays that answer and changes nothing.
+ * One write transaction reads the request's receipt, refuses a mid-turn target or one holding more than
+ * TARGET_MAX_MESSAGES queued rows, rewrites the queued rows and records the answer, with the caller's label, under the
+ * request key: a repeat replays that answer and changes nothing. Who may call is the omo SDK root's decision (script or
+ * person only), made before this runs.
  */
 import { randomUUID } from "node:crypto"
 import { rmSync } from "node:fs"
 
-import { GATEWAY_RECEIPT_RETENTION_MS, RETENTION_SWEEP_BATCH } from "./constants"
+import { GATEWAY_RECEIPT_RETENTION_MS, RETENTION_SWEEP_BATCH, TARGET_MAX_MESSAGES } from "./constants"
 import {
   allocateSeq,
   createMarker,
@@ -30,9 +32,8 @@ export type BacklogTransferRequest = {
   readonly source: string
   readonly action: "cancel" | "move"
   readonly destination: string | null
+  /** Who the call was made for, as given: a label recorded with the answer, never an authority. */
   readonly caller: string
-  /** The caller's session carries the source's registered name (judged from the listing by the SDK). */
-  readonly caller_holds_name: boolean
   /** The source is loaded and mid-turn: its live drain may be about to read a line, so nothing is touched. */
   readonly source_running: boolean
 }
@@ -47,7 +48,7 @@ export type BacklogTransferAnswer =
 
 export type BacklogTransferOutcome =
   | { readonly kind: "done"; readonly answer: BacklogTransferAnswer; readonly replayed: boolean }
-  | { readonly kind: "refused"; readonly reason: "idempotency_conflict" | "turn_active" | "not_authorized" }
+  | { readonly kind: "refused"; readonly reason: "idempotency_conflict" | "turn_active" | "queue_full" }
 
 function storedAnswer(ctx: StoreContext, request: BacklogTransferRequest): BacklogTransferOutcome | undefined {
   const found = ctx.sql.one(
@@ -57,17 +58,8 @@ function storedAnswer(ctx: StoreContext, request: BacklogTransferRequest): Backl
   )
   if (found === undefined) return undefined
   if (String(found.args_hash) !== request.args_hash) return { kind: "refused", reason: "idempotency_conflict" }
-  return { kind: "done", answer: JSON.parse(String(found.result)) as BacklogTransferAnswer, replayed: true }
-}
-
-/** The role's authority: the session that created the source (`thread_create`, recorded in `thread_creations`). */
-function createdBy(ctx: StoreContext, caller: string, source: string): boolean {
-  return (
-    ctx.sql.one(["n"], "SELECT 1 AS n FROM thread_creations WHERE creator_durable_id = ? AND created_durable_id = ?", [
-      caller,
-      source,
-    ]) !== undefined
-  )
+  const { caller: _caller, ...answer } = JSON.parse(String(found.result)) as BacklogTransferAnswer & { caller: string }
+  return { kind: "done", answer, replayed: true }
 }
 
 function settle(ctx: StoreContext, request: BacklogTransferRequest, answer: BacklogTransferAnswer): void {
@@ -80,7 +72,7 @@ function settle(ctx: StoreContext, request: BacklogTransferRequest, answer: Back
       request.idempotency_key,
       request.args_hash,
       ctx.config.instance_id,
-      JSON.stringify(answer),
+      JSON.stringify({ ...answer, caller: request.caller }),
       request.now,
       request.now,
       request.now + GATEWAY_RECEIPT_RETENTION_MS,
@@ -104,11 +96,10 @@ export async function transferBacklog(
       const replay = storedAnswer(ctx, request)
       if (replay !== undefined) return replay
       if (request.source_running) return { kind: "refused", reason: "turn_active" }
-      if (!request.caller_holds_name && !createdBy(ctx, request.caller, request.source))
-        return { kind: "refused", reason: "not_authorized" }
       for (const expired of refuseExpiredQueued(ctx, request.now, RETENTION_SWEEP_BATCH, request.source))
         gone.push({ target: expired.target_durable_id, id: expired.delivery_id })
       const rows = selectRows(ctx, "target_durable_id = ? AND state = 'queued'", [request.source], "seq")
+      if (rows.length > TARGET_MAX_MESSAGES) return { kind: "refused", reason: "queue_full" }
       for (const row of rows) {
         write(ctx, "UPDATE deliveries SET state = 'refused', reason = ?, updated_at = ? WHERE delivery_id = ?", [
           request.action === "cancel" ? "cancelled" : "moved",

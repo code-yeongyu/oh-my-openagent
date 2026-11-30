@@ -13,10 +13,13 @@
         "script/build-omo-native.ts",
         "script/build-omo-schema.ts",
         "script/build-omob.ts",
+        "script/build-remote-sdk.ts",
         "script/build-schema.ts",
         "script/build-service-auth.ts",
         "script/build.ts",
         "script/bun-panic-retry.ts",
+        "script/bundle-guards.ts",
+        "script/capture-shipped-thread-refusals.ts",
         "script/changelog-section.ts",
         "script/check-cargo-pinned-deps.mjs",
         "script/check-copy.ts",
@@ -27,6 +30,8 @@
         "script/ci-shard-coverage.ts",
         "script/desktop-engine-ci-proof.ts",
         "script/desktop-engine-release.ts",
+        "script/dev-pinned-platforms.mjs",
+        "script/emergency.ts",
         "script/engine-trust-helper-smoke.ts",
         "script/generate-changelog.ts",
         "script/install-codex-dev.ts",
@@ -39,6 +44,9 @@
         // rule modules are its static imports and stay reachable (and flaggable) through this entry (#14208)
         "script/oxlint/testing.ts",
         "script/patch-node-require-shim.ts",
+        "script/platform-red-bisect.mjs",
+        // the dev post-merge watcher, run by a systemd user unit on a fleet host (#15542)
+        "script/postmerge/main.ts",
         "script/preflight-trust.mjs",
         "script/print-release-notes.ts",
         "script/published-install-smoke.mjs",
@@ -53,8 +61,10 @@
         "script/qa/computer/pool/macos-vm.ts",
         "script/qa/computer/pool/windows-full.ts",
         "script/qa/computer/pool/xorg-uinput-probe.ts",
+        "script/qa/computer/probes/hosted-macos-live.ts",
         // run by path as the computer-use v3 corpus replay driver
         "script/qa/computer/replay.ts",
+        "script/qa/computer/sentinel/sentinel.ts",
         // run by path as the live GNOME Wayland window-input QA (docs/guide/computer-use.md)
         "script/qa/desktop/gnome.ts",
         "script/qa/desktop/hyprland.ts",
@@ -66,6 +76,10 @@
         "script/qa/omo-native-eval-smoke.mjs",
         "script/qa/omo-native-parity-smoke.mjs",
         "script/qa/python-kernel-warmup.mjs",
+        "script/qa/sdk-proof/drivers/sdk.ts",
+        "script/qa/sdk-proof/run.ts",
+        // loaded by path into every X1a world process (NODE_OPTIONS --import, BUN_OPTIONS --preload)
+        "script/qa/sdk-proof/world/loopback-guard.mjs",
         "script/release-announce.ts",
         "script/release-desktop-engine-target.ts",
         "script/release-latest-flag.ts",
@@ -73,6 +87,8 @@
         "script/release-state-paths.mjs",
         "script/release-version.mjs",
         "script/remove-stale-self-package-tests.ts",
+        // the SDK parity gate's scenario drivers: conformance-run.ts imports every module of runs/ by path
+        "script/sdk-parity/runs/*.ts",
         "script/senpi-worker-compile.ts",
         "script/stamp-release-changelog.ts",
         "script/stats.ts",
@@ -81,6 +97,8 @@
         "script/test-fast.ts",
         "script/verify-npm-payload.mjs",
         "script/verify-omo-ai-payload.mjs",
+        // run by path from publish.yml's publish-wrapper job before the oh-my-openagent publish
+        "script/verify-openagent-wrapper.mjs",
         "script/wait-registry-versions.mjs",
       ],
       "ignoreFiles": [
@@ -105,7 +123,6 @@
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/fixtures/senpi-hooks-state-error-runner.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/fixtures/senpi-hooks-state-legacy-reader.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/fixtures/senpi-hooks-state-mode-runner.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -118,6 +135,9 @@
         "script/npm-pack-paths.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/npm-payload-required-paths.d.mts",
+        // type declarations for script/platform-red-bisect*.mjs, which dev-pinned-platforms.yml runs by path and only a test imports
+        "script/platform-red-bisect-plan.d.mts",
+        "script/platform-red-bisect.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/preflight-trust.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -196,12 +216,21 @@
         "script/qa/web-terminal-redaction.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/qa/xterm-live-terminal.d.mts",
+        // type declarations for script/release-state-paths.mjs, which publish.yml runs by path and only a test imports
+        "script/release-state-paths.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/release-version.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/review-claim-gate.mjs",
+        // #15559: loaded only by path, by script/sdk-parity/conformance-run.ts's import of every module under runs/ (the
+        // other namespaces' runs are also imported by fakes/setup.test.ts, whose run count is P1b's own)
+        "script/sdk-parity/fakes/sync.ts",
+        // #15559: as above, the sync run that conformance-run.ts loads by path
+        "script/sdk-parity/runs/sync.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/update-frontend-upstreams.mjs",
+        // type declarations for script/verify-openagent-wrapper.mjs, which publish.yml runs by path and only a test imports
+        "script/verify-openagent-wrapper.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/wait-registry-versions.d.mts",
       ]
@@ -230,8 +259,8 @@
     "script/changelog-shipping-policy.mjs": ["isTestOrGeneratedPath"],
     // pre-existing at origin dev 4686e425b5: unused export(s) REPORT_ONLY_LIST_PATH
     "script/check-temp-leak-report-only.mjs": ["REPORT_ONLY_LIST_PATH"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) isRuntimePath, classifyCiMode
-    "script/ci-fast-path.mjs": ["isRuntimePath", "classifyCiMode"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) isRuntimePath
+    "script/ci-fast-path.mjs": ["isRuntimePath"],
     // pre-existing at origin dev 4686e425b5: unused export(s) judgeLeg
     "script/ci-leg-tests-guard.mjs": ["judgeLeg"],
     // pre-existing at origin dev 4686e425b5: unused export(s) claudeCodePackageFor, lockfileIntegrity
@@ -300,6 +329,10 @@
     "script/retired-agent-names.test.ts": ["GOVERNED_SURFACES"],
     // pre-existing at origin dev 4686e425b5: unused export(s) ROOT_TEST_SERIAL_QUARANTINE
     "script/root-test-serial-quarantine.ts": ["ROOT_TEST_SERIAL_QUARANTINE"],
+    // scenario-driver entries: conformance-run.ts loadScenarioRuns reads each runs/ module's runs export by path
+    "script/sdk-parity/runs/config-reads.ts": ["runs"],
+    "script/sdk-parity/runs/config-writes.ts": ["runs"],
+    "script/sdk-parity/runs/diagnostics.ts": ["runs"],
     // pre-existing at origin dev 4686e425b5: unused export(s) runStats
     "script/stats.ts": ["runStats"],
     // added on dev after the last merge (origin dev 2b5831715e): unused export(s) keyAssignments

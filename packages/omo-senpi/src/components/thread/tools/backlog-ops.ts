@@ -1,16 +1,19 @@
 import { createHash } from "node:crypto"
 
-import { normalizeThreadName } from "../addressing"
 import { THREAD_STATES } from "../contracts"
 import { threadToolFailure, type ThreadToolFailure } from "../errors"
+import { TARGET_MAX_MESSAGES } from "../gateway/constants"
 import type { BacklogTransferAnswer } from "../gateway/store-backlog-transfer"
 import type { ThreadHostView, ThreadToolSurfaceOptions } from "./ports"
 import { listThreads } from "./read-ops"
 
-/** omo#15187: what the SDK's `backlog` takes. Every session is named by its durable id: a name is shared after a takeover. */
+/**
+ * omo#15187: what the SDK's `backlog` takes. Every session is named by its durable id: a name is shared after a takeover.
+ * Only a script or a person reaches this call (the omo SDK root refuses every other principal before it runs).
+ */
 export type BacklogRequest = {
   readonly thread: string
-  /** The session the call acts for: it holds `thread`'s registered name, or created `thread`. */
+  /** Who the call is made for, as a label: it is recorded with the answer and authorises nothing. */
   readonly caller: string
   readonly action: "cancel" | "move"
   /** With `move`: the session the lines are queued on, in order. */
@@ -52,7 +55,8 @@ function invalid(request: BacklogRequest): BacklogResult | undefined {
 
 /**
  * Cancels or moves the pending deliveries of `thread` on this device, through the gateway store only: the session is
- * never loaded or woken. A target that is loaded and mid-turn is refused `turn_active` with nothing changed.
+ * never loaded or woken. A target that is loaded and mid-turn is refused `turn_active`, and one holding more than
+ * ${TARGET_MAX_MESSAGES} queued lines `queue_full`, each with nothing changed.
  */
 export async function transferBacklog(
   options: ThreadToolSurfaceOptions,
@@ -66,14 +70,13 @@ export async function transferBacklog(
   if (listed.kind !== "ok" || !("threads" in listed)) return listed as BacklogResult
   const rowOf = (id: string) => listed.threads.find((row) => row.thread === id)
   const destination = request.action === "move" ? (request.destination ?? null) : null
-  for (const id of [request.thread, request.caller, ...(destination === null ? [] : [destination])])
+  for (const id of [request.thread, ...(destination === null ? [] : [destination])])
     if (rowOf(id) === undefined)
       return fail("not_found", `No session ${id} on this device.`, "Run omo thread list --all-scope for the ids.", {
         thread: id,
       })
   const source = rowOf(request.thread)
-  const caller = rowOf(request.caller)
-  if (source === undefined || caller === undefined) return fail("internal_error", "The listing changed.", "Retry.")
+  if (source === undefined) return fail("internal_error", "The listing changed.", "Retry.")
   const outcome = await options.store.transferBacklog({
     now: options.now?.() ?? Date.now(),
     principal,
@@ -85,11 +88,6 @@ export async function transferBacklog(
     action: request.action,
     destination,
     caller: request.caller,
-    caller_holds_name:
-      caller.thread !== source.thread &&
-      source.unnamed !== true &&
-      caller.unnamed !== true &&
-      normalizeThreadName(caller.name) === normalizeThreadName(source.name),
     source_running: source.state === "running" || source.state === "opening",
   })
   if (outcome.kind === "done")
@@ -100,17 +98,17 @@ export async function transferBacklog(
       "The idempotency key was already used with different arguments.",
       "Use a new idempotency_key.",
     )
-  if (outcome.reason === "turn_active")
+  if (outcome.reason === "queue_full")
     return fail(
-      "turn_active",
-      `Thread ${request.thread} is loaded and mid-turn; its pending deliveries were left as they are.`,
-      "Retry once its turn ends, or close it first.",
-      { thread: request.thread, state: source.state },
+      "queue_full",
+      `Thread ${request.thread} holds more than ${TARGET_MAX_MESSAGES} queued deliveries; none were changed.`,
+      "Let it drain below the limit, or close it first.",
+      { thread: request.thread, limit: TARGET_MAX_MESSAGES },
     )
   return fail(
-    "scope_denied",
-    `Session ${request.caller} neither holds the registered name of ${request.thread} nor created it.`,
-    "Call as the session that holds the name now, or as the one that created it.",
-    { thread: request.thread, caller: request.caller, reason: "not_name_holder" },
+    "turn_active",
+    `Thread ${request.thread} is loaded and mid-turn; its pending deliveries were left as they are.`,
+    "Retry once its turn ends, or close it first.",
+    { thread: request.thread, state: source.state },
   )
 }

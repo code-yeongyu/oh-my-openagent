@@ -4,6 +4,12 @@ import { IdempotencyKey, THREAD_MESSAGE_MAX_BYTES, ThreadDeliveryMode, thinkingL
 import { PERMISSION_PRESETS } from "./permission-presets"
 
 export const ThreadCreateParams = Type.Object({
+  resume: Type.Optional(
+    Type.Literal(true, { description: "Resume an existing interrupted run. Never releases a person's Stop." }),
+  ),
+  all_scope: Type.Optional(
+    Type.Boolean({ description: "For resume only: resolve an existing target across workspaces." }),
+  ),
   thread: Type.Optional(
     Type.String({
       minLength: 1,
@@ -62,6 +68,12 @@ export const ThreadCreateParams = Type.Object({
           "Create a new git worktree for the new thread and start the thread in it, on the device the thread is created on: from the repository at cwd (the caller's folder when cwd is unset; required with device), on a new branch, in OmO's worktrees folder on that device. The result's thread.worktree names its path, branch and base commit. A folder that is not a git repository, a branch that exists, a path that exists, no disk space or no permission each refuse the create with a typed code and details.reason; nothing is opened then. Only for a new thread.",
       },
     ),
+  ),
+  metadata: Type.Optional(
+    Type.Unknown({
+      description:
+        "One JSON value stored with the new thread and shown by thread_read (tool.thread_read() in an eval cell); omo never reads it. At most 4096 bytes as JSON; a larger value is refused metadata_too_large and nothing is created. Only for a new thread.",
+    }),
   ),
   fork_from: Type.Optional(
     Type.String({

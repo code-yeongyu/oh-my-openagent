@@ -1,6 +1,6 @@
 import type { Dirent } from "node:fs"
 import { readdir, readFile, stat } from "node:fs/promises"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import {
   findSgBinarySync,
@@ -53,7 +53,7 @@ export async function checkCodexComponents(deps: CodexComponentsDoctorDeps = {})
   const env = deps.env ?? process.env
   const platform = deps.platform ?? process.platform
   const arch = deps.arch ?? process.arch
-  const codexHome = resolve(deps.codexHome ?? env["CODEX_HOME"] ?? join(homedir(), ".codex"))
+  const codexHome = resolve(deps.codexHome ?? env["CODEX_HOME"] ?? join(userHomeDir(), ".codex"))
   const summary = await gatherCodexSummary({ ...deps, codexHome })
 
   if (summary.pluginRoot === null) {

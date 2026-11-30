@@ -66,7 +66,7 @@ describe("combined macOS CI execution contract (#9974)", () => {
       expect(combined.needs).toEqual(["ci-mode"])
       expect(combined["runs-on"]).toBe("macos-latest")
       expect(combined.if).toBe(
-        "needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'",
+        `needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true' && (needs.ci-mode.outputs.only_job == '' || needs.ci-mode.outputs.only_job == '${id}')`,
       )
       const install = combined.steps.find((step) => step.id === "install")
       expect(install?.run).toBe("bun install --frozen-lockfile\nbun run script/remove-stale-self-package-tests.ts\n")
@@ -115,7 +115,7 @@ describe("combined macOS CI execution contract (#9974)", () => {
       'mkdir -p "$CI_JUNIT_DIR"\nbun test --timeout 20000 packages/memory-core/src/sync/ packages/memory-core/src/memfs/ --reporter=junit --reporter-outfile="$CI_JUNIT_DIR/root-1a.xml"\n',
     )
     expect(steps.find((step) => step.id === "root-tests-posix-1b")?.run).toBe(
-      'mkdir -p "$CI_JUNIT_DIR"\nbun --config=bunfig.macos-shard-1b.toml test --timeout 20000 packages/omo-opencode packages/memory-core --reporter=junit --reporter-outfile="$CI_JUNIT_DIR/root-1b.xml"\n',
+      'mkdir -p "$CI_JUNIT_DIR"\nbun --config=bunfig.root-shard-1b.toml test --timeout 20000 packages/omo-opencode packages/memory-core --reporter=junit --reporter-outfile="$CI_JUNIT_DIR/root-1b.xml"\n',
     )
     expect(steps.find((step) => step.id === "root-tests-posix-2a")?.run).toBe(
       "bash .github/scripts/ci-root-shard-2.sh heavy",
@@ -130,7 +130,9 @@ describe("combined macOS CI execution contract (#9974)", () => {
     expect(steps.find((step) => step.id === "codex-platform-tests")?.run).toBe(
       "bash .github/scripts/ci-codex-platform-build.sh\nbash .github/scripts/ci-codex-platform-node.sh\nbun test packages/omo-opencode/src/cli/cli-installer.platform.test.ts\n",
     )
-    expect(steps.find((step) => step.id === "senpi-tests-posix")?.run).toBe("bash .github/scripts/ci-senpi-posix.sh")
+    expect(steps.find((step) => step.id === "senpi-tests-posix")?.run).toBe(
+      "bash .github/scripts/ci-senpi-posix.sh pair",
+    )
     expect(script("ci-codex-platform-build.sh").trim().split("\n").slice(2)).toEqual([
       "bun run build:codex-install",
       "bun run build:git-bash-mcp",
