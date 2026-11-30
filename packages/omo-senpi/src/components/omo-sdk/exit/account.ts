@@ -1,8 +1,9 @@
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type { ExitRule, SurfaceExits } from "."
 
-// The account verbs' exits as they print today (omo-native account-show.ts ACCOUNT_EXIT for `omo account`; 0 or 1 for
-// login, logout and whoami, which set exit 1 on any failure). Every registered code a surface does not rule exits 1, so a
+// The account verbs' exits as they print today (omo-native account-show.ts ACCOUNT_EXIT for `omo account`, with
+// account-devices.ts and account-session-outcome.ts over it; 0 or 1 for login, logout and whoami, which set exit 1 on any
+// failure). Every registered code a surface does not rule exits 1, so a
 // code the registry gains later is decided as the verb prints it instead of falling outside the surface.
 
 /** `omo account show`: 2 invalid input, 7 keychain locked, 9 store unavailable. */
@@ -43,6 +44,16 @@ const ACCOUNT_STORE: readonly ExitRule[] = [
   { code: "unsupported", exit: 1 },
 ]
 
+/** `omo account devices revoke`: 1 no such device or a name mismatch, 2 invalid input, 4 signed out, 5 ended, 7 locked, 9 store unavailable. */
+const ACCOUNT_DEVICES_REVOKE: readonly ExitRule[] = [
+  { code: "confirmation_mismatch", exit: 1 },
+  { code: "invalid_arguments", exit: 2 },
+  { code: "signed_out", exit: 4 },
+  { code: "session_ended", exit: 5 },
+  { code: "credential_store_locked", exit: 7 },
+  { code: "credential_store_unavailable", exit: 9 },
+]
+
 /** `omo login`, `omo logout`, `omo whoami`: 1 on any failure. */
 const SERVICE_AUTH: readonly ExitRule[] = []
 
@@ -51,6 +62,7 @@ const ACCOUNT_RULES: Readonly<Record<string, readonly ExitRule[]>> = {
   "account show": ACCOUNT_SHOW,
   "account sign-in": ACCOUNT_SIGN_IN,
   "account forget": ACCOUNT_FORGET,
+  "account devices revoke": ACCOUNT_DEVICES_REVOKE,
   "account store status": ACCOUNT_STORE,
   "account store enable": ACCOUNT_STORE,
   "account store disable": ACCOUNT_STORE,

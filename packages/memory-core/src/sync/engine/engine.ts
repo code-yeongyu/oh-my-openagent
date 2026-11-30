@@ -23,6 +23,14 @@ export { CrashInjected, type EngineFault, INBOUND_POINTS, OUTBOUND_POINTS } from
 export type { SyncFailure, SyncFailureKind } from "./failure"
 export type { CycleReport, EngineStatus, Failing } from "./engine-types"
 
+/** A cycle asked of an engine after stop(): it touches neither the repository nor the service. */
+export class SyncEngineStoppedError extends Error {
+  override readonly name = "SyncEngineStoppedError"
+  constructor() {
+    super("the sync engine is stopped; no cycle starts after stop()")
+  }
+}
+
 export const POLL_MS = 10_000
 export const LOCAL_DEBOUNCE_MS = 300
 /** While the service's client floor refuses this build, no trigger starts a cycle; one recheck runs after this long (#14483). */
@@ -139,6 +147,8 @@ export class SyncEngine {
   }
 
   runCycle(): Promise<CycleReport> {
+    // A cycle admitted before stop() still runs and stop() waits for it; one asked for after stop() is never admitted.
+    if (this.stopped) return Promise.reject(new SyncEngineStoppedError())
     const previous = this.running ?? Promise.resolve(null)
     let keyAtStart: string | null = null
     const run = previous

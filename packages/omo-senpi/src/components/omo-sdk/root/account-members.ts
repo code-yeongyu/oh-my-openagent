@@ -12,7 +12,7 @@ import type { CustodyCapability, CustodyLog } from "@oh-my-opencode/account-core
 import { accountForget } from "@oh-my-opencode/account-core/calls/forget"
 import { InvalidCredentialState } from "@oh-my-opencode/account-core/keystore"
 import { accountShow, type SyncState } from "@oh-my-opencode/account-core/calls/show"
-import { accountSignInCheck, accountSignOut } from "@oh-my-opencode/account-core/calls/sign-out"
+import { accountSignOut } from "@oh-my-opencode/account-core/calls/sign-out"
 import { resolveMemoryRoot, syncPinDir } from "@oh-my-opencode/memory-core/sync-device-retire"
 import { loadTrustAnchor } from "@oh-my-opencode/memory-core/sync-trust-pin-read"
 import { type AccountAccess, type AccountSessionPort, failure } from "../access"
@@ -98,7 +98,6 @@ export function accountMembers(options: AccountNamespaceOptions): NamespaceServi
       access: () => helperAccess("account.store"),
     })
   return {
-    "account.signInCheck": async () => ({ kind: "ok", value: accountSignInCheck() }),
     "account.signOut": () =>
       answer(
         access,

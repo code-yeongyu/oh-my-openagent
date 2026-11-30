@@ -23,7 +23,6 @@ const CUSTODY_CALLS: Partial<Record<RootCallKey, CustodyCapability>> = {
 }
 
 const ACCOUNT_CALLS = [
-  "account.signInCheck",
   "account.signOut",
   "account.forget",
   "account.show",

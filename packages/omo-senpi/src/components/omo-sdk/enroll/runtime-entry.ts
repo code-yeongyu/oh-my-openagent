@@ -3,5 +3,6 @@
 export { devicesRevoke } from "../devices/revoke"
 export { RUNTIME_STAMP } from "../runtime-stamp"
 export { defaultEnrollPorts } from "./default-ports"
+export { revokeUnderGrant } from "./grant-revoke"
 export { enrollDevice } from "./index"
 export { sshTarget } from "./ssh-target"
