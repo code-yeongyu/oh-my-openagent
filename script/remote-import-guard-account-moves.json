@@ -139,6 +139,13 @@
         "packages/omo-opencode/src/cli/service-auth/device-invite-sign-in.ts": "packages/account-core/src/device-invite-sign-in.ts",
         "packages/omo-opencode/src/cli/service-auth/device-invite.ts": "packages/account-core/src/device-invite.ts"
       }
+    },
+    {
+      "commit": "ddee242c05507359d07b26f5b727b91a05a04589",
+      "pairs": {
+        "packages/omo-opencode/src/cli/service-auth/enrollment-grant.test.ts": "packages/account-core/src/enrollment-grant.test.ts",
+        "packages/omo-opencode/src/cli/service-auth/enrollment-grant.ts": "packages/account-core/src/enrollment-grant.ts"
+      }
     }
   ]
 }
