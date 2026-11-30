@@ -661,9 +661,10 @@ export async function buildSdkRuntimeFiles(outputs, buildDefines, table = SDK_RU
 
 /**
  * The build stamp beside the files it stamped: omo-ai/sdk's script root, bundled apart from them, reads it to take a
- * file of the installed plugin only when that file comes from the plugin's own build (#15737).
+ * file of the installed plugin only when that file comes from the plugin's own build (#15737). Every row's file is in
+ * the one runtime/omo-sdk directory, so any of the build's outputs locates it, whichever rows the table has.
  */
-export const sdkRuntimeStampPath = (outputs) => join(dirname(outputs.config), "stamp.json")
+export const sdkRuntimeStampPath = (outputs) => join(dirname(Object.values(outputs)[0]), "stamp.json")
 
 async function sourceStamp(sources, buildDefines) {
   const hash = createHash("sha256").update(JSON.stringify(buildDefines))
