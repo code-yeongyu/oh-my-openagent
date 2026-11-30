@@ -1399,6 +1399,7 @@ export function createRemoteThreadFixture() {
     })
     const toolOptions: Parameters<typeof createThreadTools>[0] = {
       host,
+      loadResume: async () => (await import("./control/resume")).resumeAddress,
       store: countedStore,
       stateDirectory: join(agentDir, "state"),
       diskSessions: () => disk,
