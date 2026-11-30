@@ -107,8 +107,8 @@ describe("nested input at the root's boundary", async () => {
     expect(await admitted("account.adopt", { credential: '{"accessToken":"secret"}' })).toBeUndefined()
   })
 
-  test("#given the call table #then 69 input fields are objects or arrays the boundary copies", () => {
-    expect(fields.length).toBe(69)
+  test("#given the call table #then 70 input fields are objects or arrays the boundary copies", () => {
+    expect(fields.length).toBe(70)
   })
 
   test("#given a nested counting getter in each object or array field #when the call runs #then the field is read once", async () => {
@@ -292,6 +292,13 @@ describe("nested input at the root's boundary", async () => {
       mode: "copy",
       input: (value) => ({ metadata: value }),
       at: (own) => own["metadata"],
+    },
+    {
+      key: "threads.create",
+      path: "json_schema.*",
+      mode: "copy",
+      input: (value) => ({ name: "n", json_schema: { field: value } }),
+      at: (own) => (own["json_schema"] as Record<string, unknown>)["field"],
     },
     {
       key: "config.check",
@@ -485,6 +492,7 @@ describe("nested input at the root's boundary", async () => {
         "sync.enable:signal",
         "sync.recover:confirm",
         "sync.recover:signal",
+        "threads.create:json_schema.*",
         "threads.create:metadata",
         "threads.create:prompt.attachments[].bytes",
         "threads.extensions.call:args",

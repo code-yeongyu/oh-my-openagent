@@ -120,7 +120,8 @@ export const ThreadCreateParams = Type.Object({
   ),
   json_schema: Type.Optional(
     Type.Record(Type.String(), Type.Unknown(), {
-      description: `JSON Schema each turn's final answer must satisfy. Every turn is asked to end with one JSON value in a fenced json block; thread_read (tool.thread_read() in an eval cell) then reports turn.structured_output (the value, when it satisfies the schema) or turn.structured_error (why no valid value was read). At most ${THREAD_MESSAGE_MAX_BYTES} bytes as JSON. Only for a new thread.`,
+      description:
+        "JSON Schema each turn's final answer must satisfy; thread_read shows turn.structured_output or turn.structured_error. New thread only, at most 32 KiB.",
     }),
   ),
   prompt: Type.Optional(
