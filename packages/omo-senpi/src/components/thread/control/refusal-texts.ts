@@ -1,4 +1,4 @@
-import type { RefusalText } from "../refusal-texts"
+import type { GuidanceText, RefusalText } from "../refusal-texts"
 
 const UPDATE_HERE = "Update omo on this device and restart its host."
 const LIST_ALL_THEN_OPEN =
@@ -225,4 +225,40 @@ export const CONTROL_TEXTS = {
     next_action:
       "Close thread {thread} on that device itself, then start omo there (an omo session, or omo daemon run), or create the thread on another device.",
   },
-} as const satisfies Readonly<Record<`control.${string}`, RefusalText>>
+  "control.create_prompt_queued_next": {
+    guidance:
+      "The prompt is stored and runs when {thread} wakes: do not send it again. Check it with thread_read (tool.thread_read({{ thread }}) in an eval cell).",
+  },
+  "control.create_prompt_queued_next_on_device": {
+    guidance:
+      "The prompt is stored on device {device} and runs when {thread} wakes: do not send it again. Check it with thread_read (tool.thread_read({{ thread }}) in an eval cell).",
+  },
+  "control.create_alias_failed_after_prompt_taken": {
+    code: "alias_taken",
+    message: "{cause} Thread {thread} exists and its first prompt was already delivered{receipt}: {delivery}.",
+    next_action:
+      'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({{ thread: "{thread}", alias, all_scope: true }}). Choose another alias; the holder is named in details.',
+  },
+  "control.create_alias_failed_after_prompt_invalid": {
+    code: "invalid_arguments",
+    message: "{cause} Thread {thread} exists and its first prompt was already delivered{receipt}: {delivery}.",
+    next_action:
+      'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({{ thread: "{thread}", alias, all_scope: true }}). Use 1-64 visible characters that do not look like a session id.',
+  },
+  "control.create_alias_failed_after_prompt_not_found": {
+    code: "not_found",
+    message: "{cause} Thread {thread} exists and its first prompt was already delivered{receipt}: {delivery}.",
+    next_action:
+      'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({{ thread: "{thread}", alias, all_scope: true }}). Call thread_list (tool.thread_list() in an eval cell) to see the threads and their aliases.',
+  },
+  "control.create_alias_failed_after_prompt_unavailable": {
+    code: "host_unavailable",
+    message: "{cause} Thread {thread} exists and its first prompt was already delivered{receipt}: {delivery}.",
+    next_action:
+      'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({{ thread: "{thread}", alias, all_scope: true }}). Retry when the account service is reachable.',
+  },
+  "control.create_prompt_behind_cap": {
+    guidance:
+      "The prompt is recorded but {thread} paused its automatic turns ({reason} at {count}): it runs when a person sends it a message or resumes it. Do not send it again; check it with thread_read (tool.thread_read({{ thread }}) in an eval cell).",
+  },
+} as const satisfies Readonly<Record<`control.${string}`, RefusalText | GuidanceText>>

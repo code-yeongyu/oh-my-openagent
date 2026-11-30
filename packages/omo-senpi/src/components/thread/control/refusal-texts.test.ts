@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { provenanceOf, refusal, type RefusalId } from "../refusal-texts"
+import { guidance, type GuidanceId, provenanceOf, REFUSAL_TEXTS, refusal, type RefusalId } from "../refusal-texts"
 import { CONTROL_TEXTS } from "./refusal-texts"
 
 // Goldens for the control.* templates (#14951): each expected message and next_action is the sentence its call site built
@@ -29,6 +29,34 @@ const GOLDENS: readonly Golden[] = [
     message:
       "Device b made thread dur-9, but its route does not reach it (route_unlisted), and no command from this device can reach it to end it: it is left there with no live owner. The worktree /w/wt-9 made for it is still on that device.",
     next: "Close thread dur-9 on that device itself, then start omo there (an omo session, or omo daemon run), or create the thread on another device.",
+  },
+  {
+    id: "control.create_alias_failed_after_prompt_taken",
+    slots: { cause: "alias registry failed.", thread: "dur-9", receipt: " (delivery d-1)", delivery: "started" },
+    message:
+      "alias registry failed. Thread dur-9 exists and its first prompt was already delivered (delivery d-1): started.",
+    next: 'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({ thread: "dur-9", alias, all_scope: true }). Choose another alias; the holder is named in details.',
+  },
+  {
+    id: "control.create_alias_failed_after_prompt_invalid",
+    slots: { cause: "alias registry failed.", thread: "dur-9", receipt: " (delivery d-1)", delivery: "started" },
+    message:
+      "alias registry failed. Thread dur-9 exists and its first prompt was already delivered (delivery d-1): started.",
+    next: 'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({ thread: "dur-9", alias, all_scope: true }). Use 1-64 visible characters that do not look like a session id.',
+  },
+  {
+    id: "control.create_alias_failed_after_prompt_not_found",
+    slots: { cause: "alias registry failed.", thread: "dur-9", receipt: " (delivery d-1)", delivery: "started" },
+    message:
+      "alias registry failed. Thread dur-9 exists and its first prompt was already delivered (delivery d-1): started.",
+    next: 'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({ thread: "dur-9", alias, all_scope: true }). Call thread_list (tool.thread_list() in an eval cell) to see the threads and their aliases.',
+  },
+  {
+    id: "control.create_alias_failed_after_prompt_unavailable",
+    slots: { cause: "alias registry failed.", thread: "dur-9", receipt: " (delivery d-1)", delivery: "started" },
+    message:
+      "alias registry failed. Thread dur-9 exists and its first prompt was already delivered (delivery d-1): started.",
+    next: 'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({ thread: "dur-9", alias, all_scope: true }). Retry when the account service is reachable.',
   },
   {
     id: "control.close_working_unnamed",
@@ -251,12 +279,41 @@ const GOLDENS: readonly Golden[] = [
   },
 ]
 
+const GUIDANCE_GOLDENS: readonly {
+  readonly id: GuidanceId
+  readonly slots: Readonly<Record<string, string>>
+  readonly text: string
+}[] = [
+  {
+    id: "control.create_prompt_queued_next",
+    slots: { thread: "dur-1" },
+    text: "The prompt is stored and runs when dur-1 wakes: do not send it again. Check it with thread_read (tool.thread_read({ thread }) in an eval cell).",
+  },
+  {
+    id: "control.create_prompt_queued_next_on_device",
+    slots: { thread: "dur-on-b", device: "b" },
+    text: "The prompt is stored on device b and runs when dur-on-b wakes: do not send it again. Check it with thread_read (tool.thread_read({ thread }) in an eval cell).",
+  },
+  {
+    id: "control.create_prompt_behind_cap",
+    slots: { thread: "dur-on-b", reason: "cap-per-resume-window", count: "8" },
+    text: "The prompt is recorded but dur-on-b paused its automatic turns (cap-per-resume-window at 8): it runs when a person sends it a message or resumes it. Do not send it again; check it with thread_read (tool.thread_read({ thread }) in an eval cell).",
+  },
+]
+
 describe("the control refusal templates (#14951)", () => {
+  test.each(GUIDANCE_GOLDENS.map((golden) => [golden.id, golden] as const))(
+    "#given %s and its slots #when guidance() renders it #then it is the hand-built sentence, byte for byte",
+    (_id, golden) => {
+      expect(guidance(golden.id, golden.slots)).toBe(golden.text)
+    },
+  )
+
   test.each(GOLDENS.map((golden) => [golden.id, golden] as const))(
     "#given %s and its slots #when refusal() renders it #then the message and next_action are the hand-built sentence, byte for byte",
     (_id, golden) => {
       const rendered = refusal(golden.id, golden.slots)
-      expect(rendered.code).toBe(CONTROL_TEXTS[golden.id as keyof typeof CONTROL_TEXTS].code)
+      expect(rendered.code).toBe(REFUSAL_TEXTS[golden.id].code)
       expect(rendered.message).toBe(golden.message)
       expect(rendered.next_action).toBe(golden.next)
       expect(provenanceOf(rendered)).toEqual({ id: golden.id, slots: golden.slots })
@@ -264,7 +321,7 @@ describe("the control refusal templates (#14951)", () => {
   )
 
   test("#given every control template #when the goldens are counted #then each has one", () => {
-    const covered: string[] = GOLDENS.map((golden) => golden.id)
+    const covered: string[] = [...GOLDENS, ...GUIDANCE_GOLDENS].map((golden) => golden.id)
     expect(covered.sort()).toEqual(Object.keys(CONTROL_TEXTS).sort())
   })
 
