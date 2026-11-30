@@ -111,8 +111,7 @@ describe("a failed load of the account call bodies", () => {
       attempts++
       if (attempts === 1) throw new Error(SECRET)
       return {
-        accountMembers: () =>
-          ({ "account.show": async () => ({ kind: "ok", value: { from: "bodies" } }) }) as never,
+        accountMembers: () => ({ "account.show": async () => ({ kind: "ok", value: { from: "bodies" } }) }) as never,
       }
     })
     const check = namespace.members["account.show"] as (input: unknown) => Promise<unknown>
