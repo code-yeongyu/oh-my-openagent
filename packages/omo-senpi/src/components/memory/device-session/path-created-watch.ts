@@ -6,7 +6,11 @@ import { existsSync, watch } from "@oh-my-opencode/memory-core/fs"
 import { dirname } from "node:path"
 
 type FSWatcher = ReturnType<typeof watch>
-export type WatchDirectory = (path: string, options: { readonly persistent: boolean }, listener: () => void) => FSWatcher
+export type WatchDirectory = (
+  path: string,
+  options: { readonly persistent: boolean },
+  listener: () => void,
+) => FSWatcher
 
 function nearestExisting(path: string): string {
   let dir = dirname(path)
