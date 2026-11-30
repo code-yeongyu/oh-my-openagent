@@ -70,11 +70,9 @@ export function createReceipts(
     else admitting.set(key, calls - 1)
   }
   const keyOf = (scope: ReceiptScope) => `${scope.principal}\u0000${scope.operation}\u0000${scope.idempotency_key}`
-  const unrecorded = (scope: ReceiptScope, what: string) => (settleError: unknown) => {
-    unsettled.set(
-      keyOf(scope),
-      `${what}, and its receipt could not be recorded: ${settleError instanceof Error ? settleError.message : String(settleError)}`,
-    )
+  // The note is replayed to a retry, so it names what happened and never the store's error text (non-disclosure, #14995).
+  const unrecorded = (scope: ReceiptScope, what: string) => () => {
+    unsettled.set(keyOf(scope), `${what}, and its receipt could not be recorded`)
   }
 
   async function admit(scope: ReceiptScope, value: unknown): Promise<Admission> {
@@ -103,13 +101,12 @@ export function createReceipts(
         retry_uncertain: RETRIES_UNCERTAIN.has(scope.operation),
       })
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
       if (isLockWaitExceeded(error))
         return {
           kind: "answer",
           result: failure(
             "overloaded",
-            `The gateway store is locked by another process; nothing ran: ${message}`,
+            "The gateway store is locked by another process; nothing ran.",
             "Wait a few seconds, then retry the call.",
           ),
         }
@@ -120,7 +117,7 @@ export function createReceipts(
         kind: "answer",
         result: failure(
           "internal_error",
-          `The gateway store could not record the call; nothing ran: ${message}`,
+          "The gateway store could not record the call; nothing ran.",
           "Retry the call; if it keeps failing, check the gateway store.",
         ),
       }
@@ -204,7 +201,7 @@ export function createReceipts(
         })
         .then(
           (settled) => {
-            if (!settled) unrecorded(scope, "the call ran")(new Error("this call no longer held its receipt"))
+            if (!settled) unrecorded(scope, "the call ran")()
           },
           unrecorded(scope, "the call ran"),
         )
@@ -215,7 +212,7 @@ export function createReceipts(
   async function fail(scope: ReceiptScope, message: string): Promise<void> {
     await store
       .toolReceiptSettle({ ...scope, now: now(), error_note: message })
-      .catch(unrecorded(scope, `the call failed (${message})`))
+      .catch(unrecorded(scope, "the call failed"))
     running.delete(keyOf(scope))
   }
 
