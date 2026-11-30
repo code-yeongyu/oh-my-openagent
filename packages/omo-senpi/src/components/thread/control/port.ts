@@ -54,7 +54,10 @@ export type SessionControl = {
   }) => Promise<{ readonly models: readonly ModelChoice[]; readonly held: boolean }>
   /** A fresh `get_state` snapshot of the model and level, for restoring a refused compound switch. */
   readonly getModelState: () => Promise<SessionModelState | undefined>
-  /** The approval mode the session runs in now (FAP: the thread's preset in use), from a fresh `get_state`. */
+  /**
+   * The approval mode the session runs in now (FAP: the thread's preset in use), from a fresh `get_state`. Only this
+   * device's leg reads it (an in-process call); a read of another device's thread costs no extra round trip for it.
+   */
   readonly getPermissionPreset?: () => Promise<string | undefined>
   readonly setModel: (provider: string, id: string) => Promise<{ readonly provider: string; readonly id: string }>
   readonly getAvailableThinkingLevels: () => Promise<readonly string[]>
