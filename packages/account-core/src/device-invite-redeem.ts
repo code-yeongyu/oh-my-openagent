@@ -1,4 +1,4 @@
-import { readFile, rm } from "node:fs/promises"
+import { lstat, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import {
   makeDir,
@@ -47,6 +47,16 @@ export function pendingInviteKeysFile(
       await writeSecretFile(path, JSON.stringify(keys), secure)
     },
     async read() {
+      if ((await lstat(path).catch(() => null)) === null) return null
+      // A file an older build wrote carries only the ACL it inherited (#15784): it is re-secured in place before its
+      // keys are read, and one that cannot be secured (another owner, a link) is removed, so the keys step runs again.
+      try {
+        await secure(dir, "dir", "existing")
+        await secure(path, "file", "existing")
+      } catch {
+        await rm(path, { force: true })
+        return null
+      }
       let text: string
       try {
         text = await readFile(path, "utf8")
