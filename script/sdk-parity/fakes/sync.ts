@@ -171,6 +171,8 @@ export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
       recorder.record("host", "status")
       return { kind: "no_engine" }
     },
+    // The member read walks a chain from a real pin; parity scenarios carry neither, so every row's membership is unknown.
+    members: async () => null,
     ownership: ownership(recorder, join(home, ".omo", "memory")),
     cwd: home,
     // The terminal check is its own core (A1d, terminal-check/check.ts, with its own fakes and tests); a scenario states

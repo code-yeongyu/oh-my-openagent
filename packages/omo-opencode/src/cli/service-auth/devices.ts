@@ -23,6 +23,7 @@ const listedSchema = z.object({
       revokedAt: timestamp.nullable(),
       machineBound: z.boolean().optional(),
       syncing: z.boolean().optional(),
+      syncPrincipal: z.string().min(1).nullable().optional(),
     }),
   ),
 })
@@ -37,6 +38,7 @@ const live = (device: Listed): LiveDevice => ({
   ...(device.lastSeenAt === undefined ? {} : { lastSeenAt: device.lastSeenAt }),
   ...(device.machineBound === undefined ? {} : { machineBound: device.machineBound }),
   ...(device.syncing === undefined ? {} : { syncing: device.syncing }),
+  ...(device.syncPrincipal === undefined ? {} : { syncPrincipal: device.syncPrincipal }),
   current: device.current === true,
 })
 

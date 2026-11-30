@@ -62,6 +62,8 @@ export type SyncStatusReport = {
     readonly list: readonly {
       readonly id: string
       readonly name: string
+      /** Proven against this device's verified chain (#15647): a member with its switch on, off, not a member, or unknown. */
+      readonly sync: "syncing" | "off" | "not_member" | "unknown"
       readonly syncing?: boolean
       readonly lastSeenAt?: string
       readonly current: boolean

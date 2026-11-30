@@ -26,6 +26,7 @@ import { deviceEnable, type EnablePort, type EnableRun, systemClock } from "./sd
 import { deviceRecovery, type RecoveryPort, type RecoveryResult } from "./sdk-sync-recover"
 import { runItInAnAdmittedTerminal } from "./admitted-terminals"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
+import { type AccountMembers, accountMembers, type RowSync, rowSync } from "./sync-status-membership"
 
 // The sync namespace of the omo SDK root (first-party design 6.6, slice A2b): one body per call, which `omo sync`
 // renders. Every failure message is this core's, the sign-in's or the account service's own product text; a lower
@@ -59,6 +60,8 @@ export interface SyncCorePorts {
   readonly terminal: () => Promise<TerminalAdmission>
   readonly recovery: RecoveryPort
   readonly enabling: EnablePort
+  /** The account's members as this device's verified chain names them (#15647); the chain walk from its pin by default. */
+  readonly members?: AccountMembers
 }
 
 export const memoryRepoAt = async (memoryRoot: string, path: string): Promise<string | null> => {
@@ -160,7 +163,9 @@ type Section<T> = ({ readonly ok: true } & T) | { readonly ok: false; readonly r
 interface StatusDevice {
   readonly id: string
   readonly name: string
-  /** Absent when the service is older than the field. */
+  /** Whether the device takes part in the account's memory sync, as this device can prove it (#15647). */
+  readonly sync: RowSync
+  /** True only for `sync: "syncing"`, false for `off` and `not_member`; absent when `unknown`. */
   readonly syncing?: boolean
   readonly lastSeenAt?: string
   readonly current: boolean
@@ -194,16 +199,27 @@ async function readDevice(context: SyncContext): Promise<SyncStatusReport["devic
   }
 }
 
-async function readDevices(context: SyncContext): Promise<SyncStatusReport["devices"]> {
+async function readDevices(
+  context: SyncContext,
+  own: Promise<SyncStatusReport["device"]>,
+  members: AccountMembers,
+): Promise<SyncStatusReport["devices"]> {
   if (context.listDevices === undefined) return { ok: false, reason: "this sign-in cannot list devices" }
   try {
-    const list = (await context.listDevices()).map((device) => ({
-      id: device.id,
-      name: device.name,
-      ...(device.syncing === undefined ? {} : { syncing: device.syncing }),
-      ...(device.lastSeenAt === undefined ? {} : { lastSeenAt: device.lastSeenAt }),
-      current: device.current === true || device.id === context.serviceDeviceId,
-    }))
+    const [listed, device, memberIds] = await Promise.all([context.listDevices(), own, members(context)])
+    const ownState = device.ok ? { joined: device.joined, switch: device.switch } : undefined
+    const list = listed.map((row): StatusDevice => {
+      const current = row.current === true || row.id === context.serviceDeviceId
+      const sync = rowSync({ ...row, current }, ownState, memberIds)
+      return {
+        id: row.id,
+        name: row.name,
+        sync,
+        ...(sync === "unknown" ? {} : { syncing: sync === "syncing" }),
+        ...(row.lastSeenAt === undefined ? {} : { lastSeenAt: row.lastSeenAt }),
+        current,
+      }
+    })
     return { ok: true, list }
   } catch (error) {
     return failed(error)
@@ -223,35 +239,24 @@ async function readPending(context: SyncContext): Promise<SyncStatusReport["pend
   }
 }
 
-async function collectSyncStatus(
-  context: SyncContext,
-  engine: () => Promise<EngineSyncRead>,
-): Promise<SyncStatusReport> {
+async function collectSyncStatus(context: SyncContext, ports: SyncCorePorts): Promise<SyncStatusReport> {
+  const own = readDevice(context)
   const [device, devices, pending, engineRead] = await Promise.all([
-    readDevice(context),
-    readDevices(context),
+    own,
+    readDevices(context, own, ports.members ?? accountMembers),
     readPending(context),
-    engine(),
+    ports.engineStatus(),
   ])
   return {
     account: context.account,
     deviceId: context.serviceDeviceId,
     device,
-    devices: devices.ok ? { ok: true, list: devices.list.map((row) => ownRowTruth(row, device)) } : devices,
+    devices,
     pending,
     engine: engineRead,
   }
 }
 
-/**
- * The service's `syncing` is a device's switch, which turns on when a join starts and is not proof of membership
- * (#15647). For this device the local state knows better: one that has not joined, or whose switch is off, is not
- * syncing whatever the service says. Every other row is the service's word.
- */
-function ownRowTruth(row: StatusDevice, device: SyncStatusReport["device"]): StatusDevice {
-  if (!row.current || !device.ok || (device.joined && device.switch === "on")) return row
-  return { ...row, syncing: false }
-}
 
 const UNEXPECTED = "omo sync: the operation failed"
 
@@ -656,7 +661,7 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
     },
     status: (_input, options) => {
       const signal = waitSignal(options)
-      return answered(signal, async () => ok(await collectSyncStatus(await ports.context(), ports.engineStatus)))
+      return answered(signal, async () => ok(await collectSyncStatus(await ports.context(), ports)))
     },
     disable: async (_input, options) => {
       const signal = waitSignal(options)

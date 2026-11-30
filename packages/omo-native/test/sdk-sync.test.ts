@@ -26,7 +26,9 @@ const PENDING: PendingApproval = {
   expires_at: Date.parse("2026-11-20T02:00:00.000Z"),
 }
 
-const DEVICES: LiveDevice[] = [{ id: "dev_svc", name: "laptop", syncing: true, current: true }]
+const DEVICES: LiveDevice[] = [{ id: "dev_svc", name: "laptop", syncing: true, syncPrincipal: "p_svc", current: true }]
+
+const MEMBERS: SyncCorePorts["members"] = async () => new Set(["p_svc", "p_other"])
 
 type Calls = { disabled: string[] }
 
@@ -70,8 +72,11 @@ const noOwnership: Pick<SyncCorePorts, "ownership" | "cwd" | "terminal" | "recov
   recovery: unused,
 }
 
-function rootOver(given: Pick<SyncCorePorts, "context" | "engineStatus">, principal?: OmoPrincipal) {
-  const ports: SyncCorePorts = { ...noOwnership, ...given, enabling: unused }
+function rootOver(
+  given: Pick<SyncCorePorts, "context" | "engineStatus"> & Partial<Pick<SyncCorePorts, "members">>,
+  principal?: OmoPrincipal,
+) {
+  const ports: SyncCorePorts = { ...noOwnership, members: MEMBERS, ...given, enabling: unused }
   return assembleOmoSdk(
     {
       env: { OMO_SERVICE_API_URL: "https://accounts.example.test" },
@@ -94,7 +99,7 @@ describe("sync.status on the omo SDK root", () => {
         account: "acct",
         deviceId: "dev_svc",
         device: { ok: true, joined: true, switch: "on" },
-        devices: { ok: true, list: [{ id: "dev_svc", name: "laptop", syncing: true, current: true }] },
+        devices: { ok: true, list: [{ id: "dev_svc", name: "laptop", sync: "syncing", syncing: true, current: true }] },
         pending: { ok: true, list: [{ id: "pend_1", expiresAt: "2026-11-20T02:00:00.000Z", answered: false }] },
         engine: { kind: "no_engine" },
       },
@@ -105,11 +110,11 @@ describe("sync.status on the omo SDK root", () => {
     ["has not joined", { joined: false, off: false }, { ok: true, joined: false, switch: "on" }],
     ["turned its switch off", { joined: true, off: true }, { ok: true, joined: true, switch: "off" }],
   ] as const)(
-    "#given the service reports this device as syncing #when it %s #then its row is not syncing, and another device's row keeps the service's word (#15647)",
+    "#given the service reports this device as syncing #when it %s #then its row is not syncing, and a member device's row still is (#15647)",
     async (_name, local, device) => {
       const ctx = await context({ disabled: [] }, { joined: local.joined })
       if (local.off) await syncPinFiles(ctx.pinDir).markOff("acct")
-      const other: LiveDevice = { id: "dev_other", name: "desk", syncing: true, current: false }
+      const other: LiveDevice = { id: "dev_other", name: "desk", syncing: true, syncPrincipal: "p_other", current: false }
       const answer = await rootOver({
         context: async () => ({ ...ctx, listDevices: async () => [...DEVICES, other] }),
         engineStatus: engine,
@@ -121,11 +126,38 @@ describe("sync.status on the omo SDK root", () => {
           devices: {
             ok: true,
             list: [
-              { id: "dev_svc", syncing: false, current: true },
-              { id: "dev_other", syncing: true, current: false },
+              { id: "dev_svc", sync: local.off ? "off" : "not_member", syncing: false, current: true },
+              { id: "dev_other", sync: "syncing", syncing: true, current: false },
             ],
           },
         },
+      })
+    },
+  )
+
+  test.each([
+    ["never joined (its key is not in the verified chain)", "p_fresh", MEMBERS, "not_member"],
+    ["left (its key is no longer a member)", "p_gone", MEMBERS, "not_member"],
+    ["holds no sync key (the service lists no principal)", null, MEMBERS, "not_member"],
+    ["cannot be checked because the chain walk failed", "p_other", async () => null, "unknown"],
+  ] as const)(
+    "#given another device the service lists as syncing #when it %s #then its row says so instead of syncing (#15647)",
+    async (_name, syncPrincipal, members, sync) => {
+      const ctx = await context({ disabled: [] }, { joined: true })
+      const fresh: LiveDevice = { id: "dev_fresh", name: "fresh", syncing: true, syncPrincipal, current: false }
+      const answer = await rootOver({
+        context: async () => ({ ...ctx, listDevices: async () => [...DEVICES, fresh] }),
+        engineStatus: engine,
+        members,
+      }).sync.status({})
+      if (answer.kind !== "ok" || !answer.value.devices.ok) throw new Error("expected a device list")
+      const row = answer.value.devices.list.find((device) => device.id === "dev_fresh")
+      expect(row).toEqual({
+        id: "dev_fresh",
+        name: "fresh",
+        sync,
+        ...(sync === "unknown" ? {} : { syncing: false }),
+        current: false,
       })
     },
   )
