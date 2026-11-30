@@ -45,6 +45,8 @@ export interface OpenDeviceSyncOptions {
   readonly log?: SyncLog
   /** Called when the failure the status shows appears, changes kind or clears. */
   readonly onStatusChange?: () => void
+  /** The engine's timers (debounce, poll, recheck); the system clock unless given. */
+  readonly clock?: Clock
 }
 
 export interface DeviceSync {
@@ -95,7 +97,7 @@ export async function openDeviceSync(options: OpenDeviceSyncOptions): Promise<De
       store,
       ...options.session,
       lock: writer,
-      clock: systemClock,
+      clock: options.clock ?? systemClock,
       ...(options.log === undefined ? {} : { log: options.log }),
       ...(options.onStatusChange === undefined ? {} : { onStatusChange: options.onStatusChange }),
     })
