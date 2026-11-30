@@ -34,7 +34,8 @@ const MANIFESTS = [
 ]
 const NATIVE = "packages/omo-native/package.json"
 const INPUT = "packages/omo-senpi/src/input.ts"
-const BUNDLE = "packages/omo-senpi/plugin/extensions/omo.js"
+// A release file the stamp derives from a dev input; since #13192 no generated bundle is stamped, the lockfile is.
+const BUNDLE = "bun.lock"
 const bundle = (input: string, version: string) => `bundle(${input})@${version}\n`
 
 const FIXTURE_STAMP_SH = `set_version() { node -e 'const f=require("fs");const j=JSON.parse(f.readFileSync(process.argv[1]));j.version=process.argv[2];f.writeFileSync(process.argv[1],JSON.stringify(j)+"\\n")' "$1" "$2"; }

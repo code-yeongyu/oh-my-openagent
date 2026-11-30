@@ -160,6 +160,7 @@ export const NON_LITERAL_IMPORT_OFFENDERS: Readonly<Record<string, number>> = {
   "packages/lsp-daemon/scripts/qa/commit-barrier-smoke.mjs": 1,
   "packages/omo-codex/plugin/scripts/materialize-shared-upstreams.mjs": 2,
   "packages/omo-codex/scripts/install-generated-bundle.test.mjs": 1,
+  "packages/omo-codex/scripts/install-local-freshness.test.mjs": 1,
   "packages/omo-codex/scripts/install-local.mjs": 1,
   "packages/omo-native/bin/lib/category-coverage.js": 1,
   "packages/omo-native/bin/lib/computer-use-doctor.js": 1,
