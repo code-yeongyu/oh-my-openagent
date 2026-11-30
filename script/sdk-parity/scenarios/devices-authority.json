@@ -341,6 +341,101 @@
           "count": 0
         }
       ]
+    },
+    {
+      "id": "devices.enroll/enroll-grant-refuses-connector",
+      "row": "devices.enroll",
+      "input": {
+        "target": "$target",
+        "via": "invite",
+        "grant": "grant-1"
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "count": 0
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.grantSpend",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/enroll-grant-refuses-session",
+      "row": "devices.enroll",
+      "input": {
+        "target": "$target",
+        "via": "invite",
+        "grant": "grant-1"
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "count": 0
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.grantSpend",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/enroll-grant-refuses-service",
+      "row": "devices.enroll",
+      "input": {
+        "target": "$target",
+        "via": "invite",
+        "grant": "grant-1"
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "count": 0
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.grantSpend",
+          "count": 0
+        }
+      ]
     }
   ]
 }

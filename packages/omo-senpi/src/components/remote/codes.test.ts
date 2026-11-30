@@ -19,7 +19,10 @@ describe("the remote code list", () => {
     // #13426: cancelled and device_offline are already present in the thread prefix. #15221 row 25 added not_creator (a
     // close limited to the caller's own threads) and metadata_too_large (over 4 KB); #15211 added target_retired: a retired
     // thread takes no delivery.
-    expect(THREAD_ERROR_CODES).toHaveLength(45)
+    // #15689 added device_service_unavailable and signed_out: another device refused by its cause; both exit unavailable.
+    expect(THREAD_ERROR_CODES).toHaveLength(47)
+    expect(exitCodeOf(remoteFailure("device_service_unavailable", "no service", "start it"))).toBe(3)
+    expect(exitCodeOf(remoteFailure("signed_out", "signed out", "sign in"))).toBe(3)
     expect(exitCodeOf(remoteFailure("gateway_schema_too_new", "refused", "update omo"))).toBe(1)
     expect(REMOTE_CODES.slice(THREAD_ERROR_CODES.length)).toEqual([
       "timeout",
