@@ -80,11 +80,14 @@ async function generatorOutputs(generator) {
   )
 }
 
+// Built once while the module loads: the release generators' output is the fixture, not the behaviour under test, so it
+// is outside the per-test timeout.
+const written = new Set()
+for (const generator of RELEASE_GENERATORS) for (const path of await generatorOutputs(generator)) written.add(path)
+
 describe("generated bundle list", () => {
-  test("#given the release generators built into a temporary root #when compared with the listed tracked files #then every listed file is written and every written file is listed", async () => {
+  test("#given the release generators built into a temporary root #when compared with the listed tracked files #then every listed file is written and every written file is listed", () => {
     // given
-    const written = new Set()
-    for (const generator of RELEASE_GENERATORS) for (const path of await generatorOutputs(generator)) written.add(path)
     const patterns = listPatterns()
     const tracked = trackedFiles()
     const listed = new Set(tracked.filter((path) => patterns.some((pattern) => pattern.test(path))))
@@ -109,5 +112,5 @@ describe("generated bundle list", () => {
       writtenNotListed: [],
       runtimeUnaccounted: [],
     })
-  }, 600_000)
+  })
 })

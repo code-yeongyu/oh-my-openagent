@@ -14,6 +14,10 @@ afterAll(() => {
   rmSync(outputDirectory, { recursive: true, force: true })
 })
 
+// Built once while the module loads: the build is the fixture, not the behaviour under test, so it is outside the
+// per-test timeout.
+const bundlePath = await buildCodexInstaller({ outputPath: join(outputDirectory, "install-local.mjs") })
+
 function harnessIds(source: string): string | undefined {
   return /OMO_CONFIG_HARNESS_IDS = (\[[^\]]*\])/.exec(source)?.[1]
 }
@@ -25,7 +29,6 @@ describe("the Codex installer bundle tracks its transitive inputs", () => {
   // and proves the inlined ids follow omo-config-core.
   test("#given a fresh build #when its inlined harness ids are read #then they match the current config source", async () => {
     // given
-    const bundlePath = await buildCodexInstaller({ outputPath: join(outputDirectory, "install-local.mjs") })
     const source = await readFile(join(repositoryRoot, "packages/omo-config-core/src/schema/harness.ts"), "utf8")
 
     // when
@@ -35,5 +38,5 @@ describe("the Codex installer bundle tracks its transitive inputs", () => {
     // then
     expect(current).toBeDefined()
     expect(bundled).toBe(current as string)
-  }, 60_000)
+  })
 })
