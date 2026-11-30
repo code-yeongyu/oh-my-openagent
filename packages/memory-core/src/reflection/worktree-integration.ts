@@ -64,6 +64,8 @@ export interface IntegrateValidatedReflectionInput {
   readonly withWriterLock: WriterLock
   /** How long a held index.lock is waited out; tests inject the sleep. */
   readonly indexLockRetry?: IndexLockRetry
+  /** Re-apply the run on a replaced parent history (default on); off, such a run always ends `base_replaced`. */
+  readonly rebaseOnReplacedBase?: boolean
 }
 
 /** Legacy-only recovery for auto runs that predate durable validated-tip checkpoints. */
@@ -137,7 +139,7 @@ export async function integrateValidatedReflection(
         retry,
       })
     }
-    const rebased = await rebaseOntoReplacedBase(worktree, input.validated.tipSha)
+    const rebased = await rebaseOntoReplacedBase(worktree, input.validated.tipSha, input.rebaseOnReplacedBase ?? true)
     if (rebased.status === "dropped") {
       return { outcome: "no_changes", reason: BASE_REPLACED_REASON, detail: rebased.detail }
     }

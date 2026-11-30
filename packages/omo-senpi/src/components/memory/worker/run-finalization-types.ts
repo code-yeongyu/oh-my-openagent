@@ -26,6 +26,8 @@ export interface RunFinalizationContext extends RunLivenessSeams {
   readonly launch?: (run: ReservedRun) => void
   readonly now: () => number
   readonly withWriterLock?: <T>(operation: () => Promise<T>) => Promise<T>
+  /** `memory.integrate_after_history_replace`; unset means on. */
+  readonly integrateAfterHistoryReplace?: boolean
   readonly receipts?: MemoryReceiptsPort
   readonly warn?: ReceiptWarn
 }

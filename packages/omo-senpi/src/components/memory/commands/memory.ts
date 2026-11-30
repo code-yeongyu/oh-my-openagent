@@ -7,6 +7,8 @@
 import {
   adoptExternalEdits,
   createLockRecord,
+  describeRebasedIntegration,
+  listRebasedIntegrations,
   memoryWriterLockPath,
   parseMemoryFile,
   withLock,
@@ -122,6 +124,10 @@ export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommand
 
       if (porcelain.length > 0) {
         lines.push("", "## Uncommitted changes", ...porcelain)
+      }
+      const rebased = await listRebasedIntegrations(identity.identityPaths.repo)
+      if (rebased.length > 0) {
+        lines.push("", "## Re-applied runs (review)", ...rebased.map(describeRebasedIntegration))
       }
 
       return respond(ctx, lines.join("\n"))

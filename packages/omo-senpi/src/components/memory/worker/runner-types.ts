@@ -94,6 +94,7 @@ export interface SenpiSubprocessRunnerOptions {
   readonly resolveAndPreflightLaunch?: ResolveAndPreflightMemoryLaunch
   readonly supervisorPath?: string
   readonly withWriterLock?: <T>(operation: () => Promise<T>) => Promise<T>
+  readonly integrateAfterHistoryReplace?: boolean
 }
 
 export type ExecutionResult = {

@@ -161,6 +161,7 @@ export async function resolveFinalizationDecision(
     summary: `${ledger.trigger} ${ledger.runId}`,
     validated,
     withWriterLock: (operation) => writerLock(context, operation),
+    rebaseOnReplacedBase: context.integrateAfterHistoryReplace ?? true,
   })
   maybeKillAt("after-merge")
   if (integrated.outcome === "parent_dirty") {
