@@ -4228,6 +4228,838 @@
           "count": 0
         }
       ]
+    },
+    {
+      "id": "devices.enroll/enrolls-under-a-grant",
+      "row": "devices.enroll",
+      "kind": "effect",
+      "input": {
+        "target": "$target",
+        "via": "invite",
+        "grant": "grant-1",
+        "session": "session-0001",
+        "provider": "instabox",
+        "deviceName": "agent-box"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.grantSpend",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "agent-box",
+            "grant": "grant-1",
+            "session": "session-0001",
+            "provider": "instabox"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "count": 0
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 1,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/grant-without-provider",
+      "row": "devices.enroll",
+      "kind": "effect",
+      "input": {
+        "target": "$target",
+        "via": "invite",
+        "grant": "grant-1",
+        "session": "session-0001",
+        "deviceName": "agent-box"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.grantSpend",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "agent-box",
+            "grant": "grant-1",
+            "session": "session-0001"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "count": 0
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 1,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/grant-without-session",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "input": {
+        "target": "$target",
+        "via": "invite",
+        "grant": "grant-1",
+        "provider": "instabox",
+        "deviceName": "agent-box"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.grantSpend",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/grant-admitted-in-agent-session",
+      "row": "devices.enroll",
+      "kind": "effect",
+      "input": {
+        "target": "$target",
+        "via": "invite",
+        "grant": "grant-1",
+        "session": "session-0001",
+        "provider": "instabox",
+        "deviceName": "agent-box"
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "terminal": "agent_marker"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.grantSpend",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "agent-box",
+            "grant": "grant-1",
+            "session": "session-0001",
+            "provider": "instabox"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 1,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/grant-session-not-the-callers",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "input": {
+        "target": "$target",
+        "via": "invite",
+        "grant": "grant-1",
+        "session": "session-0002",
+        "provider": "instabox",
+        "deviceName": "agent-box"
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "terminal": "agent_marker"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "count": 0
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.grantSpend",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/grant-unknown",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "grant_unknown",
+      "input": {
+        "target": "$target",
+        "via": "invite",
+        "grant": "grant-1",
+        "session": "session-0001",
+        "provider": "instabox",
+        "deviceName": "agent-box"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.grantSpend",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "agent-box",
+            "grant": "grant-1",
+            "session": "session-0001",
+            "provider": "instabox"
+          },
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 403,
+              "code": "forbidden",
+              "detail": {
+                "reason": "enrollment_grant",
+                "refusal": "unknown"
+              }
+            }
+          }
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/grant-revoked",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "grant_revoked",
+      "input": {
+        "target": "$target",
+        "via": "invite",
+        "grant": "grant-1",
+        "session": "session-0001",
+        "provider": "instabox",
+        "deviceName": "agent-box"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.grantSpend",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "agent-box",
+            "grant": "grant-1",
+            "session": "session-0001",
+            "provider": "instabox"
+          },
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 403,
+              "code": "forbidden",
+              "detail": {
+                "reason": "enrollment_grant",
+                "refusal": "revoked"
+              }
+            }
+          }
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/grant-expired",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "grant_expired",
+      "input": {
+        "target": "$target",
+        "via": "invite",
+        "grant": "grant-1",
+        "session": "session-0001",
+        "provider": "instabox",
+        "deviceName": "agent-box"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.grantSpend",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "agent-box",
+            "grant": "grant-1",
+            "session": "session-0001",
+            "provider": "instabox"
+          },
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 403,
+              "code": "forbidden",
+              "detail": {
+                "reason": "enrollment_grant",
+                "refusal": "expired"
+              }
+            }
+          }
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/grant-exhausted",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "grant_exhausted",
+      "input": {
+        "target": "$target",
+        "via": "invite",
+        "grant": "grant-1",
+        "session": "session-0001",
+        "provider": "instabox",
+        "deviceName": "agent-box"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.grantSpend",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "agent-box",
+            "grant": "grant-1",
+            "session": "session-0001",
+            "provider": "instabox"
+          },
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 403,
+              "code": "forbidden",
+              "detail": {
+                "reason": "enrollment_grant",
+                "refusal": "exhausted",
+                "used": 2,
+                "limit": 2
+              }
+            }
+          }
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/grant-name-prefix",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "grant_name_prefix",
+      "input": {
+        "target": "$target",
+        "via": "invite",
+        "grant": "grant-1",
+        "session": "session-0001",
+        "provider": "instabox",
+        "deviceName": "agent-box"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.grantSpend",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "agent-box",
+            "grant": "grant-1",
+            "session": "session-0001",
+            "provider": "instabox"
+          },
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 403,
+              "code": "forbidden",
+              "detail": {
+                "reason": "enrollment_grant",
+                "refusal": "name_prefix",
+                "namePrefix": "agent-"
+              }
+            }
+          }
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/grant-provider",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "grant_provider",
+      "input": {
+        "target": "$target",
+        "via": "invite",
+        "grant": "grant-1",
+        "session": "session-0001",
+        "provider": "instabox",
+        "deviceName": "agent-box"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.grantSpend",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "agent-box",
+            "grant": "grant-1",
+            "session": "session-0001",
+            "provider": "instabox"
+          },
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 403,
+              "code": "forbidden",
+              "detail": {
+                "reason": "enrollment_grant",
+                "refusal": "provider"
+              }
+            }
+          }
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 0
+        }
+      ]
     }
   ]
 }

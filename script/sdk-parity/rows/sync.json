@@ -214,7 +214,7 @@
       "tool": [],
       "planned": {},
       "omitted": {
-        "tool": "Tool omitted: read from the SDK in an eval cell"
+        "tool": "Tool omitted: read from a script through `omo-ai/sdk` on an npm install, or `omo sync ownership` on a binary install until `omo sdk root` ships"
       },
       "projection": {},
       "scenarios": {
@@ -500,7 +500,7 @@
       "tool": [],
       "planned": {},
       "omitted": {
-        "tool": "Tool omitted: read from the SDK in an eval cell"
+        "tool": "Tool omitted: read from a script through `omo-ai/sdk` on an npm install, or `omo sync status --json` on a binary install until `omo sdk root` ships"
       },
       "projection": {},
       "scenarios": {
@@ -558,7 +558,7 @@
         "`omo sync status [--json]`",
         "none",
         "yes",
-        "Tool omitted: read from the SDK in an eval cell",
+        "Tool omitted: read from a script through `omo-ai/sdk` on an npm install, or `omo sync status --json` on a binary install until `omo sdk root` ships",
         "A2b"
       ]
     },
@@ -618,7 +618,7 @@
         "`omo sync ownership`",
         "none",
         "yes",
-        "Tool omitted: read from the SDK in an eval cell",
+        "Tool omitted: read from a script through `omo-ai/sdk` on an npm install, or `omo sync ownership` on a binary install until `omo sdk root` ships",
         "A2b"
       ]
     },

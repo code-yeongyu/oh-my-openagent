@@ -17,9 +17,12 @@ const ADDITIONAL_SOURCE_GLOBS = [
 ] as const
 
 // Minified bundles built from other trees: one line joins hundreds of engine-internal identifiers, so a line scan reads
-// code, not wording. The remote SDK bundle is checked through its authored source (packages/omo-senpi/src/components,
-// scanned above); the rest of it is engine-internal (senpi-task, device-service-core), which this guard does not cover.
-const GENERATED_BUNDLES: ReadonlySet<string> = new Set(["packages/omo-native/bin/lib/remote-sdk.generated.js"])
+// code, not wording. The SDK bundles are checked through their authored source (packages/omo-senpi/src/components,
+// scanned above); the rest of them is engine-internal (senpi-task, device-service-core), which this guard does not cover.
+const GENERATED_BUNDLES: ReadonlySet<string> = new Set([
+  "packages/omo-native/bin/lib/remote-sdk.generated.js",
+  "packages/omo-native/bin/lib/omo-sdk.generated.js",
+])
 
 const USER_FACING_FILES = [
   "postinstall.mjs",

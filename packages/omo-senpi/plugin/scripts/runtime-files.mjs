@@ -71,7 +71,8 @@ export const SDK_RUNTIME_FILES = [
     // measured: the two members of connectDeviceService's object, which the root inlines through device-service-core.
     // 647,413 at omo train 2026-11-30 train 17 (train 15 re-landed + #15731 #15166 #15660 #15666 #15698), measured at the train head: train-15 644,750 + #15166 139 + #15666 154 + #15698 2,370 (each LEAD-ruled per input)
     // 604,061 at omo train 2026-11-30 train 18a, measured: train 17 647,413 + #15298 -47,762 + #14984 +176 + #15631 +3,719 + #15280 +607 + the account exit surfaces (each LEAD-ruled); 79 B under the ruled sum
-    ceiling: 604_061,
+    // 606,600 at omo train 2026-11-30 train 18b: 604,061 + #15737 +57 (shared-assembly callback) +133 (build-stamp path ace66c8625) + #15762 grant client +2,205 + #15691 +201 (each LEAD-ruled); measured
+    ceiling: 606_600,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -106,7 +107,11 @@ export const SDK_RUNTIME_FILES = [
     // +7,921, thread/address/contract.ts +2,993, thread/address/refusal-texts.ts +2,361).
     // 316,699 at train 17: train-15 304,263 + #15166 12,217 + #15660 175 + #15698 44 (each LEAD-ruled)
     // 320,959 at train 18a: train 17 316,699 + #15280 +4,023 + #15717 +241 (LEAD-ruled; 4 B minifier difference)
-    ceiling: 320_959,
+    // 327,291 with #15715 on dev b8b7f0d202 (320,959), measured: +6,332 B, the one receipt protocol the SDK controls now
+    // admit through, behind the lazy boundary (per input, pre-minify: thread/control/receipts.ts +5,618 new,
+    // thread/tools/thread-row.ts +2,129, thread/gateway/hash-args.ts +498 new, sdk-core/controls.ts +389); LEAD-ruled.
+    // 332,121 at train 18b: dev's 327,291 (with #15715) + #15691 +4,830 (LEAD-ruled); measured, exact
+    ceiling: 332_121,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
@@ -124,7 +129,8 @@ export const SDK_RUNTIME_FILES = [
     // 265,591 at the merge of dev 41cf99f0b7 (train 15; bun 1.4.4, node 24.22.0): +113 B dev-brought through the row's
     // shared modules (omo-config-core, senpi-task model chains); the config core itself is unchanged.
     // 265,571 at train 18a: #15298's measured config row
-    ceiling: 265_571,
+    // 265,613 at train 18b: 265,571 + 42 B from the merged stack (LEAD-ruled at train 17)
+    ceiling: 265_613,
     staticSet: "omo-sdk-config-static-modules.json",
     packages: ["jsonc-parser", "zod"],
   },
@@ -146,7 +152,8 @@ export const SDK_RUNTIME_FILES = [
     // measured: the same two members, which the enroll body inlines through device-service-core.
     // 276,768 at train 17: train-15 276,565 + #15666 154 + #15166 49 (each LEAD-ruled)
     // 290,697 at train 18a: train 17 276,768 + #15631 +13,578 (LEAD-ruled) + 351 B from #15631's later commits (to the LEAD)
-    ceiling: 290_697,
+    // 294,236 at train 18b: 290,697 + #15762 +3,539 (LEAD-ruled)
+    ceiling: 294_236,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },

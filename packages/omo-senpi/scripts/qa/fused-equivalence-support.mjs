@@ -1,8 +1,18 @@
-// EQ.omo (P0-06f) driver support: the status-channel split, the ranked-timestamp offset, the fixed-path engine install
-// and the sandbox process stop.
+// EQ.omo (P0-06f) driver support: the status-channel split, the ranked-timestamp offset, the runtime build mask, the
+// fixed-path engine install and the sandbox process stop.
 // Kept apart from fused-equivalence-e2e.mjs so each rule has its own unit test (fused-equivalence-support.test.mjs).
 import { spawnSync } from "node:child_process"
-import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
 
@@ -109,6 +119,39 @@ export function dropTimestampOffsets(node) {
   return Object.fromEntries(
     Object.entries(node).map(([key, value]) => [dropTimestampOffsets(key), dropTimestampOffsets(value)]),
   )
+}
+
+/**
+ * The senpi CLI runs from `<agentDir>/runtime/<buildId>-<installId>` (see ENGINE_PIN_ROOT below), and that directory
+ * reaches the system prompt. The build id is the senpi package's own (`dist/bundle/runtime-manifest.json`), so it
+ * changes with every senpi pin while nothing the plugin does changes. It is masked in every observation and recorded
+ * once, in fused-equivalence-golden/runtime-build.json, which fused-equivalence-golden-freshness.test.mjs checks
+ * against the pinned and installed senpi: a pin changes that one file, never the case goldens.
+ */
+export const RUNTIME_BUILD_TOKEN = "<senpi-build>"
+const BUILD_ID = /^[A-Za-z0-9._-]+$/
+
+/** The runtime build id of the senpi package at `packageDir`; undefined when it ships no runtime manifest. */
+export function readRuntimeBuildId(packageDir) {
+  const path = join(packageDir, "dist", "bundle", "runtime-manifest.json")
+  if (!existsSync(path)) return undefined
+  const { buildId } = JSON.parse(readFileSync(path, "utf8"))
+  if (typeof buildId !== "string" || !BUILD_ID.test(buildId)) throw new Error(`${path} has no valid buildId`)
+  return buildId
+}
+
+/** Replace `/runtime/<buildId>-` with `/runtime/<senpi-build>-` in every key and string; other text is untouched. */
+export function maskRuntimeBuild(node, buildId) {
+  if (buildId === undefined) return node
+  const from = `/runtime/${buildId}-`
+  const to = `/runtime/${RUNTIME_BUILD_TOKEN}-`
+  const mask = (value) => {
+    if (typeof value === "string") return value.replaceAll(from, to)
+    if (Array.isArray(value)) return value.map(mask)
+    if (!value || typeof value !== "object") return value
+    return Object.fromEntries(Object.entries(value).map(([key, inner]) => [mask(key), mask(inner)]))
+  }
+  return mask(node)
 }
 
 /**
