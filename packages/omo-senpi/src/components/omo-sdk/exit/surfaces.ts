@@ -245,6 +245,13 @@ const SYNC: SurfaceExits = {
   rules: [],
 }
 
+/** `omo telemetry off|on|status` (omo-native bin/lib/telemetry-command.js): 0 done, 2 usage, every other failure 1. */
+const TELEMETRY: SurfaceExits = {
+  ok: 0,
+  refused: { exit: 1, codes: Object.keys(OMO_CODE_REGISTRY) },
+  rules: [{ code: "invalid_arguments", exit: 2 }],
+}
+
 export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   doctor: DOCTOR,
   "thread list": THREAD,
@@ -270,5 +277,6 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "sync ownership set-aside": SYNC,
   "sync enable": SYNC,
   "sync recover": SYNC,
+  telemetry: TELEMETRY,
   ...ACCOUNT_SURFACE_EXITS,
 }

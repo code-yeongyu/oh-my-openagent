@@ -14,6 +14,11 @@ export type SessionModelState = {
   readonly pendingModel?: ThreadModel
 }
 
+/** The approval mode a session runs in, from its `get_state` (senpi `permissionModeOf`); undefined when it reports none. */
+export function sessionPermissionPreset(state: { readonly permissionPreset?: unknown }): string | undefined {
+  return typeof state.permissionPreset === "string" ? state.permissionPreset : undefined
+}
+
 export function sessionModelState(state: {
   readonly model?: unknown
   readonly thinkingLevel?: unknown
@@ -55,6 +60,11 @@ export type SessionControl = {
   }) => Promise<{ readonly models: readonly ModelChoice[]; readonly held: boolean }>
   /** A fresh `get_state` snapshot of the model and level, for restoring a refused compound switch. */
   readonly getModelState: () => Promise<SessionModelState | undefined>
+  /**
+   * The approval mode the session runs in now (FAP: the thread's preset in use), from a fresh `get_state`. Only this
+   * device's leg reads it (an in-process call); a read of another device's thread costs no extra round trip for it.
+   */
+  readonly getPermissionPreset?: () => Promise<string | undefined>
   /** `effectId`: the holder's effect ledger answers a repeat under it without switching again. */
   readonly setModel: (
     provider: string,

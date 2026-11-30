@@ -131,10 +131,24 @@ describe("one field names a session (#14044 4a)", () => {
       thread_send: await run("thread_send", { thread, message: "hi" }),
       thread_handoff: await run("thread_handoff", { thread, message: "go" }),
       thread_interrupt: await run("thread_interrupt", { thread }),
+      // A follow-up queued here is the turn the retract withdraws, by the turn id its send answered.
+      thread_retract: await run("thread_retract", {
+        thread,
+        turn_id: String(
+          (
+            (await run("thread_send", { thread, message: "later", delivery: "follow_up" }))["delivery"] as Record<
+              string,
+              unknown
+            >
+          )["turn_id"],
+        ),
+      }),
       thread_rename: await run("thread_rename", { thread, name: "peer renamed" }),
       thread_set_model: await run("thread_set_model", { thread, model: "openai/gpt-x" }),
       thread_set_reasoning: await run("thread_set_reasoning", { thread, level: "high" }),
       thread_archive: await run("thread_archive", { thread }),
+      harnesses: await run("harnesses", {}),
+      devices: await run("devices", {}),
       thread_close: await run("thread_close", { thread }),
       thread_create: await run("thread_create", { name: "fresh" }),
     }

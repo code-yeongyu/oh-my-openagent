@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+":" //; if [ "$OMO_RUNTIME" != node ]; then for b in "${BUN_INSTALL:-$HOME/.bun}/bin/bun" "$HOME/.bun/bin/bun"; do if [ -x "$b" ]; then exec "$b" "$0" "$@"; fi; done; if command -v bun >/dev/null 2>&1; then exec bun "$0" "$@"; fi; fi; if command -v node >/dev/null 2>&1; then exec node "$0" "$@"; fi; echo "omo: no JavaScript runtime found: put Node.js (>= 24) or Bun (>= 1.4) on PATH, or install the standalone omo: curl -fsSL https://get.omo.dev/install.sh | bash" >&2; exit 127
 import "./lib/private-fds.js"
 import { fileURLToPath } from "node:url"
 import { ensureBunBinShim } from "./lib/bun-bin-shim.js"
@@ -22,9 +23,9 @@ async function main() {
   // too old stops with an upgrade message, any other old bun leaves the launch on node (#9563).
   // Only an explicit OMO_RUNTIME=node, or a machine without a usable bun, stays on node.
   const scriptPath = fileURLToPath(import.meta.url)
-  // Prepare this package-owned entrypoint for a direct Bun boot on POSIX Bun-global installs.
-  // Keep Bun's bin symlinks, restoring only our legacy marked wrappers before commands run.
-  // Windows/npm retain the shipped Node shebang and package.json bin mapping.
+  // On an installed POSIX copy, swap line 1 for #!/bin/sh so line 2 (bun, then node) starts omo
+  // without node on PATH (#15865). Keep Bun's bin symlinks, restoring only our legacy marked wrappers
+  // before commands run. Windows retains the shipped Node shebang its shims are generated from.
   ensureBunBinShim({ scriptPath })
   const reexeced = await maybeReexecUnderBun({ scriptPath })
   if (!reexeced) {
@@ -58,6 +59,9 @@ async function main() {
     } else if (process.argv[2] === "remote") {
       const { runRemoteCommand } = await import("./lib/service-auth.generated.js")
       await runRemoteCommand(process.argv.slice(2))
+    } else if (process.argv[2] === "telemetry") {
+      const { runTelemetryCommand } = await import("./lib/telemetry-command.js")
+      process.exitCode = runTelemetryCommand(process.argv.slice(3))
     } else if (process.argv[2] === "setup") {
       // Setup reads other harnesses' credential files; its error text can quote them (#10983).
       try {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
-import { guidance, type GuidanceId, provenanceOf, REFUSAL_TEXTS, refusal, type RefusalId } from "../refusal-texts"
+import { guidance, type GuidanceId, provenanceOf, refusal, type RefusalId } from "../refusal-texts"
+import { REFUSAL_TEXTS } from "../refusal-texts-table"
 import { CONTROL_TEXTS } from "./refusal-texts"
 
 // Goldens for the control.* templates (#14951): each expected message and next_action is the sentence its call site built
@@ -195,6 +196,12 @@ const GOLDENS: readonly Golden[] = [
     slots: { model: '"gpt"' },
     message: 'model "gpt" is not a provider/id.',
     next: "Pass the exact provider/id the device lists (thread_set_model, tool.thread_set_model() in an eval cell, shows them).",
+  },
+  {
+    id: "control.launch_preset_unsupported",
+    slots: { requested: '"yolo"' },
+    message: 'permission_preset "yolo" is not a mode this host runs.',
+    next: "Pass one of the supported modes, or leave permission_preset unset.",
   },
   {
     id: "control.launch_preset_wider",

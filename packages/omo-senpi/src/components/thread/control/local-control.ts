@@ -8,7 +8,14 @@ import type { ThreadSummary } from "../contracts"
 import { terminalClosesOnlyGracefully } from "./close-ladder"
 import { interruptOver } from "./interrupt"
 import { refusal } from "../refusal-texts"
-import { refuse, refuseWith, sessionModelState, SESSION_ONLY_THINKING_SCOPE, type SessionControl } from "./port"
+import {
+  refuse,
+  refuseWith,
+  sessionModelState,
+  sessionPermissionPreset,
+  SESSION_ONLY_THINKING_SCOPE,
+  type SessionControl,
+} from "./port"
 import { waitForTurnEnd } from "./wait-settled"
 
 const THINKING_LEVEL_UNSUPPORTED = "thinking_level_unsupported:"
@@ -46,6 +53,7 @@ export function createLocalControl(
     },
     getAvailableModels: async () => ({ models: await port.getAvailableModels(routing), held: false }),
     getModelState: async () => sessionModelState(await port.getState(routing, threadId)),
+    getPermissionPreset: async () => sessionPermissionPreset(await port.getState(routing, threadId)),
     setModel: async (provider, id, options) => {
       const selected = await callMutation(port.setModel, routing, provider, id, threadId, options?.effectId)
       return { provider: selected.provider, id: selected.id }

@@ -87,6 +87,18 @@ export function threadToolFailure(
 }
 
 /**
+ * The thread client sidecar (`#omo-thread-client-runtime`) could not be loaded. Its own error names a file or a module
+ * specifier, so the answer is fixed text and the cause stays out of it.
+ */
+export const THREAD_CLIENT_UNAVAILABLE = "thread_client_unavailable"
+
+/** The fixed answer of every thread surface whose call needed the thread client sidecar and could not load it. */
+export const THREAD_CLIENT_UNAVAILABLE_TEXT = {
+  message: "The thread client of this omo installation could not be loaded.",
+  next_action: "Reinstall omo, then call it again.",
+} as const
+
+/**
  * The gateway store refuses to open because a newer omo build on this machine already migrated it past the schema this
  * build knows (`gateway/schema.ts` `GatewaySchemaVersionError`, carried across the store worker with its `details`).
  * The refusal stands, since reading a newer schema could corrupt it; this turns it into the one failure that names

@@ -135,6 +135,11 @@ export const CONTROL_TEXTS = {
     next_action:
       "Pass the exact provider/id the device lists (thread_set_model, tool.thread_set_model() in an eval cell, shows them).",
   },
+  "control.launch_preset_unsupported": {
+    code: "unsupported",
+    message: "permission_preset {requested} is not a mode this host runs.",
+    next_action: "Pass one of the supported modes, or leave permission_preset unset.",
+  },
   "control.launch_preset_wider": {
     code: "scope_denied",
     message: "This session runs in {creator}; a thread it creates cannot run in {requested}, which allows more.",

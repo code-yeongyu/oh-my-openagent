@@ -100,6 +100,15 @@ export const ThreadSendParams = Type.Object({
   all_scope: AllScope,
 })
 
+export const ThreadRetractParams = Type.Object({
+  thread: ThreadAddress,
+  turn_id: Type.String({
+    description: "The queued turn to withdraw: the turn_id its send answered.",
+  }),
+  all_scope: AllScope,
+  idempotency_key: IdempotencyKey,
+})
+
 export const ThreadInterruptParams = Type.Object({
   thread: ThreadAddress,
   turn_id: Type.Optional(
@@ -239,6 +248,22 @@ export const ThreadSetReasoningParams = Type.Object({
   idempotency_key: IdempotencyKey,
 })
 
+/** FAP `harnesses` (./harnesses): the agents this host can start a thread on. */
+export const HarnessesParams = Type.Object({
+  account: Type.Optional(
+    Type.Boolean({
+      description:
+        "Add each harness's sign-in state where it can be read without a turn; the omo harness cannot tell, so its row carries none.",
+    }),
+  ),
+})
+
+/** FAP `devices` (./devices): the devices a thread can be created on. Takes no input. */
+export const DevicesParams = Type.Object(
+  {},
+  { description: "Takes no fields: it lists every device of this session's account, this machine first." },
+)
+
 const ThreadArchiveParams = Type.Object({
   thread: ThreadAddress,
   archived: Type.Optional(
@@ -253,6 +278,8 @@ const ThreadArchiveParams = Type.Object({
 
 // Each schema's static type, written out in ./param-types (pinned there to these schemas).
 export type {
+  DevicesInput,
+  HarnessesInput,
   ThreadArchiveInput,
   ThreadCloseInput,
   ThreadCreateInput,
@@ -261,6 +288,7 @@ export type {
   ThreadListInput,
   ThreadReadInput,
   ThreadRenameInput,
+  ThreadRetractInput,
   ThreadSendInput,
   ThreadSetModelInput,
   ThreadSetReasoningInput,
@@ -273,10 +301,13 @@ export const threadToolParamSchemas = {
   thread_read: ThreadReadParams,
   thread_send: ThreadSendParams,
   thread_interrupt: ThreadInterruptParams,
+  thread_retract: ThreadRetractParams,
   thread_close: ThreadCloseParams,
   thread_handoff: ThreadHandoffParams,
   thread_rename: ThreadRenameParams,
   thread_set_model: ThreadSetModelParams,
   thread_set_reasoning: ThreadSetReasoningParams,
   thread_archive: ThreadArchiveParams,
+  harnesses: HarnessesParams,
+  devices: DevicesParams,
 } as const

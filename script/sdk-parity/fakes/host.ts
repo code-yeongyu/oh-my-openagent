@@ -113,6 +113,10 @@ export function hostPort(
         return { isStreaming: false, model: current, thinkingLevel: "off", pendingModelSwitch: null }
       return { isStreaming: false, ...engineState(state) }
     },
+    capabilities: async () => {
+      const { result } = recorder.record("host", "get_protocol_info", {})
+      return (Reflect.get(Object(result), "capabilities") as readonly string[] | undefined) ?? []
+    },
     prompt: unused("prompt"),
     interrupt: unused("interrupt"),
     // The guarded resume is one engine exchange on the holder's own attachment (control/resume.ts); the trace names it

@@ -1,4 +1,3 @@
-import type { PermissionPreset } from "./permission-presets"
 import type { ThreadThinkingLevel } from "./results"
 
 // The thread tools' inputs as plain types (#15641): what each schema in ./params accepts, written out so a type-only
@@ -21,7 +20,7 @@ export type ThreadCreateInput = {
   skills?: string[]
   model?: string
   reasoning?: ThreadThinkingLevel
-  permission_preset?: PermissionPreset
+  permission_preset?: string
   prompt?: string
   delivery?: DeliveryMode
   idempotency_key?: string
@@ -58,6 +57,13 @@ export type ThreadSendInput = {
 export type ThreadInterruptInput = {
   thread: string
   turn_id?: string
+  all_scope?: boolean
+  idempotency_key?: string
+}
+
+export type ThreadRetractInput = {
+  thread: string
+  turn_id: string
   all_scope?: boolean
   idempotency_key?: string
 }
@@ -116,15 +122,25 @@ export type ThreadArchiveInput = {
   idempotency_key?: string
 }
 
+export type HarnessesInput = {
+  account?: boolean
+}
+
+/** No input: the static type of `Type.Object({})`. */
+export type DevicesInput = object
+
 export type ThreadToolName =
   | "thread_create"
   | "thread_list"
   | "thread_read"
   | "thread_send"
   | "thread_interrupt"
+  | "thread_retract"
   | "thread_close"
   | "thread_handoff"
   | "thread_rename"
   | "thread_set_model"
   | "thread_set_reasoning"
   | "thread_archive"
+  | "harnesses"
+  | "devices"

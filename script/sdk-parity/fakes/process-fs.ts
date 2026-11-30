@@ -85,11 +85,13 @@ export function configFilesPort(recorder: Recorder, roots: Roots): Required<Conf
       .replace(/(\/omo-sdk\/config-edits\/)[0-9a-f]{32}\.json$/, "$1<receipt>.json")
       .replace(/\.bak\.[0-9A-Za-z:.-]+$/, ".bak.<stamp>")
   const entries = new Map<string, FakeEntry | undefined>()
+  // A root goes back inside a JSON string, so its backslashes (a Windows root) are escaped as JSON escapes them.
+  const quoted = (root: string): string => JSON.stringify(root).slice(1, -1)
   const unnamed = (text: string): string =>
     text
-      .replaceAll('"~/', `"${roots.home}/`)
+      .replaceAll('"~/', `"${quoted(roots.home)}/`)
       .replaceAll('"~"', JSON.stringify(roots.home))
-      .replaceAll('"/agent/', `"${roots.agentDir}/`)
+      .replaceAll('"/agent/', `"${quoted(roots.agentDir)}/`)
   const directories = new Set<string>()
   let nextInode = 1000
   const seeded = (path: string): FakeEntry | undefined => {
