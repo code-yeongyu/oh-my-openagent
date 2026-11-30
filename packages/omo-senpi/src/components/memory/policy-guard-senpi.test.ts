@@ -46,7 +46,9 @@ async function boundSession() {
   })
   const logger = { info() {}, warn() {}, error() {} }
   const extension = composeOmoSenpiExtension([memory], { logger, scheduleStartupWork: () => () => undefined })
-  const settingsManager = SettingsManager.inMemory({ defaultProjectTrust: "always" })
+  // No engine builtins: loading them installs the engine's process-wide module hooks, which would serve its bundled
+  // copies of host packages to every later test in this process. The policy under test is on senpi's core file tools.
+  const settingsManager = SettingsManager.inMemory({ defaultProjectTrust: "always", enabledBuiltinExtensions: [] })
   const loader = new DefaultResourceLoader({
     cwd,
     agentDir,

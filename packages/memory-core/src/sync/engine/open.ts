@@ -30,6 +30,8 @@ export interface SyncSession {
   /** The account the session is signed in to (#14481): the repository's journal is that account's. */
   readonly account?: string
   readonly freeze?: FreezeSettler
+  /** The recovery write hold (#15423): while it answers true the engine sends nothing to the account. */
+  readonly writeHeld?: () => Promise<boolean>
 }
 
 export interface OpenDeviceSyncOptions {

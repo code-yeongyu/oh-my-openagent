@@ -20,13 +20,13 @@
           }
         },
         {
-          "port": "session",
+          "port": "deviceService",
           "op": "devices.list"
         }
       ]
     },
     {
-      "id": "devices.list/signed-out",
+      "id": "devices.list/no-sdk-credential",
       "row": "devices.list",
       "kind": "refusal",
       "refusal": "signed_out",
@@ -46,11 +46,19 @@
       ]
     },
     {
-      "id": "devices.list/session-ended",
+      "id": "devices.list/device-service-signed-out",
       "row": "devices.list",
       "kind": "refusal",
-      "refusal": "session_ended",
+      "refusal": "signed_out",
       "input": {},
+      "given": [
+        {
+          "port": "deviceService",
+          "state": {
+            "service": "signed_out"
+          }
+        }
+      ],
       "expect": [
         {
           "port": "credentialStore",
@@ -64,14 +72,9 @@
           }
         },
         {
-          "port": "session",
+          "port": "deviceService",
           "op": "devices.list",
-          "count": 1,
-          "result": {
-            "error": {
-              "status": 401
-            }
-          }
+          "count": 1
         }
       ]
     },
@@ -95,11 +98,19 @@
       ]
     },
     {
-      "id": "devices.list/service-unreachable",
+      "id": "devices.list/no-device-service",
       "row": "devices.list",
       "kind": "refusal",
-      "refusal": "service_unreachable",
+      "refusal": "device_service_unavailable",
       "input": {},
+      "given": [
+        {
+          "port": "deviceService",
+          "state": {
+            "service": "absent"
+          }
+        }
+      ],
       "expect": [
         {
           "port": "credentialStore",
@@ -113,12 +124,42 @@
           }
         },
         {
-          "port": "session",
+          "port": "deviceService",
           "op": "devices.list",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.list/device-service-not-answering",
+      "row": "devices.list",
+      "kind": "refusal",
+      "refusal": "device_service_unavailable",
+      "input": {},
+      "given": [
+        {
+          "port": "deviceService",
+          "state": {
+            "service": "silent"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
           "count": 1,
           "result": {
-            "error": "request_failed"
+            "device": {
+              "id": "dev-1",
+              "name": "laptop"
+            }
           }
+        },
+        {
+          "port": "deviceService",
+          "op": "devices.list",
+          "count": 0
         }
       ]
     },
@@ -606,6 +647,2024 @@
         {
           "port": "session",
           "op": "devices.list",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/enrolls-signed-out-machine",
+      "row": "devices.enroll",
+      "kind": "effect",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {}
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 1,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ],
+      "answer": {
+        "value": {
+          "device": {
+            "id": "dev-peer-1",
+            "name": "target-host",
+            "platform": "linux"
+          },
+          "already": false,
+          "api": "https://accounts.example.test"
+        }
+      }
+    },
+    {
+      "id": "devices.enroll/names-the-new-device",
+      "row": "devices.enroll",
+      "kind": "effect",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback",
+        "deviceName": "workstation"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {
+              "deviceName": "workstation"
+            }
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 1,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ],
+      "answer": {
+        "value": {
+          "device": {
+            "id": "dev-peer-1",
+            "name": "workstation",
+            "platform": "linux"
+          },
+          "already": false,
+          "api": "https://accounts.example.test"
+        }
+      }
+    },
+    {
+      "id": "devices.enroll/replaces-the-machine-device",
+      "row": "devices.enroll",
+      "kind": "effect",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback",
+        "replace": true
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "sign_in": "machine_exists"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {
+              "replace": true
+            }
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 1,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ],
+      "answer": {
+        "value": {
+          "device": {
+            "id": "dev-peer-1",
+            "name": "target-host",
+            "platform": "linux"
+          },
+          "already": false,
+          "api": "https://accounts.example.test"
+        }
+      }
+    },
+    {
+      "id": "devices.enroll/already-enrolled",
+      "row": "devices.enroll",
+      "kind": "effect",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "account": {
+              "device": {
+                "id": "dev-peer-1",
+                "name": "target-host"
+              }
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 2,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ],
+      "answer": {
+        "value": {
+          "device": {
+            "id": "dev-peer-1",
+            "name": "target-host",
+            "platform": "linux"
+          },
+          "already": true,
+          "api": "https://accounts.example.test"
+        }
+      }
+    },
+    {
+      "id": "devices.enroll/machine-exists",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "sign_in": "machine_exists"
+          }
+        }
+      ],
+      "refusal": "machine_exists",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {}
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 0,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/target-unreachable",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "reach": "unreachable"
+          }
+        }
+      ],
+      "refusal": "target_unreachable",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/target-auth-failed",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "reach": "auth"
+          }
+        }
+      ],
+      "refusal": "target_auth_failed",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/target-host-unverified",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "reach": "host_unverified"
+          }
+        }
+      ],
+      "refusal": "target_host_unverified",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/unsupported-platform",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "os": "FreeBSD"
+          }
+        }
+      ],
+      "refusal": "unsupported_platform",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/install-failed",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "omo": "absent",
+            "install": "fails"
+          }
+        }
+      ],
+      "refusal": "install_failed",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "install"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/credential-store-locked",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "account": "locked"
+          }
+        }
+      ],
+      "refusal": "credential_store_locked",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/credential-store-unavailable",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "account": "unavailable"
+          }
+        }
+      ],
+      "refusal": "credential_store_unavailable",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/signed-in-elsewhere",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "account": {
+              "device": {
+                "id": "dev-other",
+                "name": "elsewhere"
+              }
+            }
+          }
+        }
+      ],
+      "refusal": "signed_in_elsewhere",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 2,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/device-revoked-here",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "account": {
+              "device": {
+                "id": "dev-old",
+                "name": "old"
+              }
+            }
+          }
+        }
+      ],
+      "refusal": "device_revoked_here",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 2,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            },
+            {
+              "id": "dev-old",
+              "name": "old",
+              "revokedAt": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/approval-expired",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "sign_in": {
+              "refused": "approval_expired"
+            }
+          }
+        }
+      ],
+      "refusal": "approval_expired",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {}
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 0,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/approval-denied",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "sign_in": {
+              "refused": "approval_denied"
+            }
+          }
+        }
+      ],
+      "refusal": "approval_denied",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {}
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 0,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/device-limit",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "sign_in": {
+              "refused": "device_limit"
+            }
+          }
+        }
+      ],
+      "refusal": "device_limit",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {}
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 0,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/accounts-unreachable",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "sign_in": {
+              "refused": "accounts_unreachable"
+            }
+          }
+        }
+      ],
+      "refusal": "accounts_unreachable",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {}
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 0,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/unknown-sign-in-refusal",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "sign_in": {
+              "refused": "unheard_of"
+            }
+          }
+        }
+      ],
+      "refusal": "internal_error",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {}
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 0,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/device-service-off",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "sign_in": {
+              "device_service": "kept_off"
+            }
+          }
+        }
+      ],
+      "refusal": "device_service_off",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {}
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 0,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/not-online-before-deadline",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "device": "dev-peer-2"
+          }
+        }
+      ],
+      "refusal": "not_online_before_deadline",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {}
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 61,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            },
+            {
+              "id": "dev-peer-2",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/caller-device-service-absent",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "deviceService",
+          "state": {
+            "service": "absent"
+          }
+        }
+      ],
+      "refusal": "device_service_unavailable",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {}
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 1,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/caller-signed-out",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "refusal": "signed_out",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {}
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1,
+          "result": null
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 0,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/cancelled-while-waiting-for-approval",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "sign_in": "pending"
+          }
+        }
+      ],
+      "refusal": "cancelled",
+      "abort": {
+        "after_ms": 3000
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {}
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 4
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 0,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/blank-device-name",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback",
+        "deviceName": "   "
+      },
+      "refusal": "invalid_arguments",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 0
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/not-a-machine",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "not a machine",
+        "onUserCode": "$callback"
+      },
+      "refusal": "invalid_arguments",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 0
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
           "count": 0
         }
       ]

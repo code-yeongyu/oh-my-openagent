@@ -91,7 +91,7 @@ const REVIEWED: Record<string, { source: string; expected: string[] }> = {
   },
   O11: {
     source: '(function (a = require("node:https")) { a.connect({ tls: true }) })(Bun);',
-    expected: ["Bun.connect(", 'require("node:https")'],
+    expected: ["Bun.connect(", 'require("node:https")', "runtime global as a value: Bun"],
   },
   O12: {
     source: 'let a = Bun; let b = a; a = require("node:https"); b.connect({ tls: true });',

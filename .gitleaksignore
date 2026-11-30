@@ -1,0 +1,18 @@
+# generic-api-key (#15576): `git diff origin/dev...HEAD | gitleaks stdin` flags lines of regenerated bundles. Fingerprints are
+# diff line numbers. `keyed=<name>===void 0` (remote-sdk.generated.js, service-auth.generated.js; removed and added line
+# of each) is a bundler-local name, not a credential. `defaultApiKey:"phc_..."` (omo-device-service.js, omo-wake.js;
+# removed and added line of each) is the PostHog project's public ingestion key that dev's bundles already ship.
+:generic-api-key:118
+:generic-api-key:119
+:generic-api-key:143
+:generic-api-key:144
+:generic-api-key:239
+:generic-api-key:242
+:generic-api-key:347
+:generic-api-key:349
+# gitleaks findings proven false, each suppressed by its exact fingerprint (commit:file:rule:line).
+# generic-api-key on minified generated bundles: the matched value is a local variable name followed by a strict
+# comparison with void 0, the minified form of a ternary in packages/omo-senpi/src/components/remote/sessions.ts
+# (the durable-id lookup of a session handle). Code, not a credential (#14937).
+eb9dbcd93d533f57a14f2560814fa54ce63dafb3:packages/omo-native/bin/lib/service-auth.generated.js:generic-api-key:129
+eb9dbcd93d533f57a14f2560814fa54ce63dafb3:packages/omo-native/bin/lib/remote-sdk.generated.js:generic-api-key:65

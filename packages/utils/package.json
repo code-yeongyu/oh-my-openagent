@@ -21,6 +21,10 @@
       "types": "./src/testing/display-unsafe.ts",
       "import": "./src/testing/display-unsafe.ts"
     },
+    "./home-directory": {
+      "types": "./src/home-directory.ts",
+      "import": "./src/home-directory.ts"
+    },
     "./path-containment": {
       "types": "./src/path-containment.ts",
       "import": "./src/path-containment.ts"

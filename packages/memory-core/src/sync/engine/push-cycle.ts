@@ -38,6 +38,11 @@ const ended = (outcome: FreezeOutcome | null): boolean => outcome?.kind === "rot
 
 export async function pushCycle(input: PushCycleInput): Promise<PushCycleResult> {
   const { deps, journal } = input
+  // A held device writes nothing (#15423): no batch, and no settle either, since a settle can rotate the keyring.
+  if ((await deps.writeHeld?.()) === true) {
+    deps.log?.("sync: writes are held until this device's recovery finishes")
+    return { pushed: false, frozen: input.frozen }
+  }
   let frozen = input.frozen
   const settle = async (): Promise<FreezeOutcome | null> => {
     if (deps.freeze === undefined) return null

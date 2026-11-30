@@ -4,8 +4,11 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 
 import type { SenpiExtensionAPI } from "../../extension/types"
 import type { MemoryIdentityContext } from "./context"
+import { isWithin as isWithinPath } from "./guard-foreign-roots"
 import { isGrantedProjectMemoryRead } from "./project-memory-grants"
 import { TRANSIENT_DIRNAME, isDurableIdentityRoot } from "./transient-identity"
+
+const NODE_PATH = { isAbsolute, relative, resolve }
 
 // Structural mirror of the Senpi filesystem policy API (senpi branch feat/extension-fs-policy:
 // pi.registerFilesystemPolicy(policy), deny-wins composition across policies, deniedRoots
@@ -23,11 +26,16 @@ export type FilesystemPolicyDecision = { allow: true } | { allow: false; reason:
 
 export interface FilesystemPolicy {
   check(request: Readonly<FilesystemPolicyRequest>): FilesystemPolicyDecision | Promise<FilesystemPolicyDecision>
+  /** Walk pruning (senpi#7576): an entry it excludes is left out of find, ls and grep results at the source. */
+  excludesEntry?: (canonicalPath: string, toolName: string) => boolean
+  /** Whether anything below a walk root could be excluded; false keeps that walk on the host's fast path. */
+  prunesBelow?: (canonicalRoot: string, toolName: string) => boolean
   deniedRoots?: readonly string[]
 }
 
 interface FilesystemPolicyRegistration {
-  registerFilesystemPolicy(policy: FilesystemPolicy): void
+  /** Older hosts answer nothing; a host that prunes walks answers `{ applied: true, entryPruning: true }`. */
+  registerFilesystemPolicy(policy: FilesystemPolicy): unknown
 }
 
 export function hasFilesystemPolicySupport(
@@ -37,7 +45,8 @@ export function hasFilesystemPolicySupport(
   return typeof candidate.registerFilesystemPolicy === "function"
 }
 
-export type MemoryPolicyRegistration = { readonly status: "registered" } | { readonly status: "unsupported" }
+export type MemoryPolicyRegistration =
+  { readonly status: "registered"; readonly entryPruning: boolean } | { readonly status: "unsupported" }
 
 /**
  * Registers the hard cross-identity filesystem policy when the host exposes the Senpi
@@ -58,8 +67,12 @@ export function registerMemoryFilesystemPolicy(
   memoryRoot: string,
 ): MemoryPolicyRegistration {
   if (!hasFilesystemPolicySupport(pi)) return { status: "unsupported" }
-  pi.registerFilesystemPolicy(buildMemoryFilesystemPolicy(boundContext, memoryRoot))
-  return { status: "registered" }
+  const answer = pi.registerFilesystemPolicy(buildMemoryFilesystemPolicy(boundContext, memoryRoot))
+  return { status: "registered", entryPruning: hostPrunesWalks(answer) }
+}
+
+function hostPrunesWalks(answer: unknown): boolean {
+  return typeof answer === "object" && answer !== null && Reflect.get(answer, "entryPruning") === true
 }
 
 /**
@@ -120,6 +133,23 @@ function buildMemoryFilesystemPolicy(
         }
       }
       return { allow: true }
+    },
+    // Structural, like check: an identity created while a walk runs is pruned as soon as the walk meets it (#12466).
+    excludesEntry(canonicalPath: string): boolean {
+      const context = boundContext()
+      if (context === undefined) return false
+      const { ownRoots, deniedAreas } = layoutOf(context)
+      const target = resolve(canonicalPath)
+      if (ownRoots.some((root) => isWithin(root, target) || isWithin(target, root))) return false
+      return deniedAreas.some((area) => isWithin(area, target))
+    },
+    prunesBelow(canonicalRoot: string): boolean {
+      const context = boundContext()
+      if (context === undefined) return false
+      const { ownRoots, deniedAreas } = layoutOf(context)
+      const root = resolve(canonicalRoot)
+      if (ownRoots.some((own) => isWithin(own, root))) return false
+      return deniedAreas.some((area) => isWithin(root, area) || isWithin(area, root))
     },
   }
 }
@@ -196,8 +226,7 @@ function uniquePaths(paths: readonly (string | undefined)[]): string[] {
 }
 
 function isWithin(root: string, target: string): boolean {
-  const rel = relative(root, target)
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))
+  return isWithinPath(root, target, NODE_PATH)
 }
 
 function isMissingPathError(error: unknown): boolean {

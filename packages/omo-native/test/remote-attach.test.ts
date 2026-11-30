@@ -2,8 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { randomUUID } from "node:crypto"
 import { existsSync } from "node:fs"
 import { connect, createServer, type Server, type Socket } from "node:net"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
+import { join } from "node:path"
 
 import {
   defaultWorld,
@@ -16,10 +15,7 @@ import { LOCAL_SESSION_ID, pipeAddress, serveLines } from "../remote-attach"
 import { cleanupAttachFixtures, endpointFor, type Line, ownerState, TuiPeer, within } from "./remote-attach-support"
 
 // Every inbound record type the pinned engine knows, from its own method table (senpi#4319), never a list kept here.
-const engineDist = dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi")))
-const { RPC_METHOD_CLASS } = (await import(join(engineDist, "modes/rpc/method-classes.js"))) as {
-  RPC_METHOD_CLASS: Record<string, unknown>
-}
+const { RPC_METHOD_CLASS } = await import("@code-yeongyu/senpi/rpc-protocol")
 const ENGINE_TYPES = Object.keys(RPC_METHOD_CLASS)
 // The attach TUI's own handshake (senpi modes/interactive/attach.ts): the only records the endpoint answers itself.
 const PLUMBING = new Set([

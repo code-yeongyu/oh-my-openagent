@@ -8,9 +8,11 @@ import { fakeAuthenticator } from "../../memory-core/src/sync/recovery/testing/f
 import { pinnedDir } from "../../memory-core/src/sync/recovery/testing/pinned-dir.test-support"
 import {
   createWorld,
+  type Device,
   freshStateDir,
   newDevice,
   transportFor,
+  type World,
 } from "../../memory-core/src/sync/recovery/testing/world.test-support"
 import { configureSyncCommands, type SyncCommandDependencies } from "../sync-cli"
 import type { PhraseTerminal } from "../sync-phrase-tty"
@@ -72,7 +74,7 @@ export const typing = (entries: ReadonlyArray<string>) => {
       close: () => undefined,
     }
   }
-  return { open, written, opened: () => opened }
+  return { open, written, opened: () => opened, typed: () => next }
 }
 
 const unused = async (): Promise<never> => {
@@ -87,6 +89,8 @@ type RecoverSetup = {
   readonly pinDir?: string
   /** Runs as the account's own pinned device, a member of the chain, instead of a fresh one. */
   readonly member?: boolean
+  /** Runs again on an earlier run's account and device (with its `pinDir`), instead of a new pair. */
+  readonly again?: { readonly world: World; readonly device: Device }
 }
 
 /** The service's read gate (svc sync/store/consent.ts): a pull answers 200 only once both switches are on. */
@@ -108,8 +112,8 @@ export const consentService = (failDevice = false) => {
 }
 
 export const runRecover = async (dependencies: Partial<SyncCommandDependencies>, setup: RecoverSetup = {}) => {
-  const world = setup.plain === true ? await createWorld() : await enrolledAccount()
-  const fresh = setup.member === true ? world.owner : await newDevice()
+  const world = setup.again?.world ?? (setup.plain === true ? await createWorld() : await enrolledAccount())
+  const fresh = setup.again?.device ?? (setup.member === true ? world.owner : await newDevice())
   const out: string[] = []
   const err: string[] = []
   const pinDir = setup.pinDir ?? (setup.member === true ? await pinnedDir(world) : freshStateDir())
@@ -155,5 +159,5 @@ export const runRecover = async (dependencies: Partial<SyncCommandDependencies>,
   await program.parseAsync(["sync", "recover"], { from: "user" })
   const exit = process.exitCode
   process.exitCode = initial ?? 0
-  return { world, out, err, exit, pinDir }
+  return { world, device: fresh, out, err, exit, pinDir }
 }

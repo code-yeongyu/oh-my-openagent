@@ -699,8 +699,6 @@
     "packages/omo-senpi/src/components/memory/palace/people.ts": ["PRIMARY_HUMAN_SLUG", "PRIMARY_HUMAN_CARD_PATH"],
     // pre-existing at origin dev 4686e425b5: unused export(s) PALACE_DATA_ELEMENT_ID
     "packages/omo-senpi/src/components/memory/palace/template.ts": ["PALACE_DATA_ELEMENT_ID"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) PolicyCapturingFakeExtensionAPI
-    "packages/omo-senpi/src/components/memory/policy-guard.test-support.ts": ["PolicyCapturingFakeExtensionAPI"],
     // pre-existing at origin dev 4686e425b5: unused export(s) PROJECT_MEMORY_RECALL_MAX_PROJECTS, formatProjectMemoryNudge
     "packages/omo-senpi/src/components/memory/project-memory-nudge.ts": ["PROJECT_MEMORY_RECALL_MAX_PROJECTS", "formatProjectMemoryNudge"],
     // pre-existing at origin dev 4686e425b5: unused export(s) RECALL_TEXT_WINDOW, userText
@@ -773,8 +771,6 @@
     "packages/omo-senpi/src/components/task/category-unavailable-warning.ts": ["categoryUnavailableText"],
     // pre-existing at origin dev 4686e425b5: unused export(s) admitAdapter
     "packages/omo-senpi/src/components/task/engine.ts": ["admitAdapter"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) toolCallStart
-    "packages/omo-senpi/src/components/task/host-prewarm.test-support.ts": ["toolCallStart"],
     // pre-existing at origin dev 4686e425b5: unused export(s) livenessDeliveryKeys, livenessDeliveryKeysFromSessionText, livenessContent
     "packages/omo-senpi/src/components/task/member-liveness.ts": ["livenessDeliveryKeys", "livenessDeliveryKeysFromSessionText", "livenessContent"],
     // pre-existing at origin dev 4686e425b5: unused export(s) INHERITED_SHARD_OWNER, sessionShardIdentity
@@ -819,10 +815,6 @@
     "packages/omo-senpi/src/components/telemetry/session-summary-storage.ts": ["purgeUnconsentedQueue"],
     // pre-existing at origin dev 4686e425b5: unused export(s) PROTO_TAG, SEMCONV_MAP_SHA256, wireKeyOf, TELEMETRY_SDK_NAMES
     "packages/omo-senpi/src/components/telemetry/telemetry-artifact.ts": ["PROTO_TAG", "SEMCONV_MAP_SHA256", "wireKeyOf", "TELEMETRY_SDK_NAMES"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) THREAD_SUMMARY_MAX_LENGTH
-    "packages/omo-senpi/src/components/thread/contracts/fields.ts": ["THREAD_SUMMARY_MAX_LENGTH"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) THREAD_MESSAGE_MAX_BYTES, THREAD_SUMMARY_MAX_LENGTH
-    "packages/omo-senpi/src/components/thread/contracts/index.ts": ["THREAD_SUMMARY_MAX_LENGTH"],
     // pre-existing at origin dev 4686e425b5: unused export(s) ENDPOINT_REGISTRY_LAYOUT, socketNamesDirectory
     "packages/omo-senpi/src/components/thread/endpoint-registry.ts": ["ENDPOINT_REGISTRY_LAYOUT", "socketNamesDirectory"],
     // #14428: readTargetBacklogs is called only by store-worker.ts, a worker thread knip does not reach (as toolReceiptRelease, #12925)
@@ -852,8 +844,6 @@
     "packages/omo-senpi/src/components/thread/session-facts.ts": ["messageText"],
     // pre-existing at origin dev 4686e425b5: unused export(s) THREAD_LINK_SCHEME
     "packages/omo-senpi/src/components/thread/thread-link.ts": ["THREAD_LINK_SCHEME"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) resolveCallerDurableId
-    "packages/omo-senpi/src/components/thread/tools/extension-tools.ts": ["resolveCallerDurableId"],
     // pre-existing at origin dev 4686e425b5: unused export(s) canContinueAfterAgentEnd
     "packages/omo-senpi/src/components/ulw-execute-continuation/agent-end-eligibility.ts": ["canContinueAfterAgentEnd"],
     // pre-existing at origin dev 4686e425b5: unused export(s) __testInternals
@@ -875,8 +865,9 @@
     // pre-existing at origin dev 4686e425b5: unused export(s) FIRST_PAINT_BACKSTOP_MS
     "packages/omo-senpi/src/extension/startup-deferral.ts": ["FIRST_PAINT_BACKSTOP_MS"],
     // sdk.test.ts now imports this thread SDK entry (it was an unused file, #14067); readSessionFacts is read by
-    // `omo host status --all` (omo-native bin/lib/host-status.js) through the built plugin/runtime/thread-sdk/sdk.js
-    "packages/omo-senpi/src/extension/thread-sdk.ts": ["readSessionFacts"],
+    // `omo host status --all` (omo-native bin/lib/host-status.js) through the built plugin/runtime/thread-sdk/sdk.js, and
+    // processAccountId by `omo thread` (omo-native bin/lib/thread.js) the same way, for its cli:<account> principal (#15571)
+    "packages/omo-senpi/src/extension/thread-sdk.ts": ["readSessionFacts", "processAccountId"],
     // pre-existing at origin dev 4686e425b5: unused export(s) WAKE_QUEUE_STATE_EVENT
     "packages/omo-senpi/src/extension/wake-queue-source.ts": ["WAKE_QUEUE_STATE_EVENT"],
     // pre-existing at origin dev 4686e425b5: unused export(s) omoSenpiAdapterPackageName

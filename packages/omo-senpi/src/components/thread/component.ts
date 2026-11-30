@@ -11,6 +11,8 @@ import { returnedAtClose, settleGracefulClose } from "./gateway/graceful-close-r
 import { SESSION_CONTROL_DELIVERY_TYPE } from "./gateway/constants"
 import { loadProvenanceWorkspaces } from "./gateway/provenance-config"
 import { registerCreateReceivers } from "./create-receivers"
+import { registerOpenedBy } from "./opened-by"
+import { answerLedgerRequest, THREAD_LEDGER_RPC } from "./ledger-change"
 import {
   controlSessionOf,
   createControlEndpointRegistrant,
@@ -22,6 +24,7 @@ import {
 } from "./gateway/registration"
 import { createGatewayStore, type GatewayStore } from "./gateway/store"
 import { registerThreadTools, UNKNOWN_CALLER, type ThreadToolSurfaceOptions } from "./tools"
+import { forwardReceivedNotice } from "./subsession-notice"
 import { createLazyLiveThreadSurface } from "./lazy-live-surface"
 import { createDefaultRemoteSurface } from "./remote/default-remote"
 import { loadSenpiProjector } from "./remote/senpi-projector"
@@ -329,6 +332,15 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
           legacyMailboxDirectories: [legacyMailbox],
           ...(runtimeInstance === undefined ? {} : { runtimeInstance }),
         })
+      registerOpenedBy(pi, {
+        store: () => store,
+        thisDevice: async () => {
+          const here = await thisDeviceId(remote)
+          return "device" in here ? here.device : undefined
+        },
+        log: (line) => ctx.logger.warn(line),
+      })
+      pi.rpc?.handle?.(THREAD_LEDGER_RPC, async (data) => await answerLedgerRequest(store, data))
       // Every store open retries an unreadable legacy mailbox, and an idle store reopens its worker on
       // the next call, so the same failure would repeat each time: it is reported once per session.
       const reportedInvalidMailboxes = new Set<string>()
@@ -379,6 +391,17 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
           () => "unknown",
         )
       }
+      // omo#15650: the tools' host ensure is the running wake's (the carrier's engine ensure), so a terminal session's first
+      // thread_create starts the operator host instead of answering host_unavailable. A sidecar that fails to load
+      // ensures nothing, and the call answers as it would without a host.
+      let hostEnsureBuilt: Promise<() => Promise<void>> | undefined
+      const ensureOperatorHost = async (): Promise<void> => {
+        hostEnsureBuilt ??= wakeRuntime().then((module) => module.operatorHostEnsure(wakeOptions, agentDir))
+        await hostEnsureBuilt.then(
+          (ensure) => ensure(),
+          () => undefined,
+        )
+      }
       const tools = registerThreadTools(
         pi,
         {
@@ -390,7 +413,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
           onProvenanceWarning,
           diskSessions: options.diskSessions,
           sessionsDirectory,
-          ensureHost: options.ensureHost,
+          ensureHost: options.ensureHost ?? ensureOperatorHost,
           sameDeviceWake,
           callerSessionId: options.callerSessionId ?? (() => UNKNOWN_CALLER),
           callerWorkspaceRoot,
@@ -471,6 +494,18 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       pi.on("agent_start", () => {
         run.turn++
       })
+      // #15221 row 25: a sub-session notice admitted into this session goes on to its openers, once per delivery id. An
+      // engine without the event never emits it, and the notice then stops here.
+      pi.on("external_message_admitted", (event, eventCtx) => {
+        const receiver = durableIdOf(eventCtx)
+        const text = (event as { readonly text?: unknown } | undefined)?.text
+        if (receiver === undefined || typeof text !== "string") return
+        return forwardReceivedNotice(tools.notices, { receiver, text }).catch((error: unknown) =>
+          ctx.logger.warn(
+            `thread gateway: a sub-session notice was not passed on: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        )
+      })
       pi.on("message_start", (event) => {
         const message = messageOf(event)
         if (message !== undefined) noteInput(run, message)
@@ -503,11 +538,13 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
           )
         const durableId = durableIdOf(eventCtx)
         if (closedOnRequest(event) && durableId !== undefined)
-          await settleGracefulClose(store, durableId, returnedAtClose(eventCtx)).catch((error: unknown) =>
-            ctx.logger.warn(
-              `thread gateway: the graceful close's unread messages were not answered: ${error instanceof Error ? error.message : String(error)}`,
-            ),
-          )
+          await returnedAtClose(eventCtx)
+            .then((returned) => settleGracefulClose(store, durableId, returned))
+            .catch((error: unknown) =>
+              ctx.logger.warn(
+                `thread gateway: the graceful close's unread messages were not answered: ${error instanceof Error ? error.message : String(error)}`,
+              ),
+            )
         if (options.store === undefined) await store.dispose().catch(() => undefined)
         // The surface this component built holds the device-service connection a thread tool opened; left open it keeps
         // the engine alive after its last session ends (#14054: `omo -p` never exited). A later call reconnects lazily.

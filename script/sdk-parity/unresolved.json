@@ -512,12 +512,6 @@
       "issue": "new"
     },
     {
-      "id": "sync.disable",
-      "gap": "no SDK call",
-      "slice": "A2b",
-      "issue": "new"
-    },
-    {
       "id": "sync.enable",
       "gap": "no SDK call",
       "slice": "A2b",
@@ -531,12 +525,6 @@
     },
     {
       "id": "sync.retirePin",
-      "gap": "no SDK call",
-      "slice": "A2b",
-      "issue": "new"
-    },
-    {
-      "id": "sync.status",
       "gap": "no SDK call",
       "slice": "A2b",
       "issue": "new"
