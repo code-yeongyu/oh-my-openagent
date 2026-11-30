@@ -3,18 +3,21 @@ import {
   accessTokenClaims,
   DEVICE_INVITE,
   epochSeconds,
+  type GrantSpendBody,
+  grantSpendTranscript,
   INVITE_ISSUER,
   type InviteMintBody,
   inviteMintTranscript,
   newJti,
 } from "./device-invite"
-import { inviteRefusalDetail } from "./device-invite-refusal"
+import { type GrantRefusalCode, grantRefusalCode, inviteRefusalDetail } from "./device-invite-refusal"
 import { jsonRequest, type ServiceRefusal } from "./protocol"
 import type { Session } from "./session"
 
 // The inviting device's half (#14368): it mints an invite for exactly the key a new machine reported, proving its own
 // registered key in a mint assertion (decision 1). The invite is in the minted answer only; a refusal is typed, and no
-// answer here carries a service message.
+// answer here carries a service message. A spend of a person's enrollment grant (agent-skills#309) is the same mint on
+// its own route and transcript: every mint refusal applies to it, and its grant's bounds add the grant_ codes.
 
 export type MintRefusalCode =
   | "invites_unavailable"
@@ -29,6 +32,7 @@ export type MintRefusalCode =
   | "clock_skew"
   | "signed_out"
   | "accounts_unreachable"
+  | Exclude<GrantRefusalCode, "not_spender">
   | "invalid_response"
 
 export type MintAnswer =
@@ -48,7 +52,8 @@ const refused = (code: MintRefusalCode, details?: Readonly<Record<string, unknow
 /** The mint route's typed refusals (the service's mint-route.ts) in this client's codes. */
 function mintRefusal({ status, code, detail, retryAfterSeconds }: ServiceRefusal): MintAnswer {
   if (code === undefined) return status === 404 ? refused("invites_unavailable") : refused("accounts_unreachable")
-  const { reason, used, limit } = inviteRefusalDetail(detail)
+  const { reason, refusal, namePrefix, used, limit } = inviteRefusalDetail(detail)
+  const counts = { ...(used === undefined ? {} : { used }), ...(limit === undefined ? {} : { limit }) }
   // The typed code decides first: its status (a 401 device_revoked, say) must not read as a generic one.
   switch (code) {
     case "rate_limited":
@@ -64,14 +69,15 @@ function mintRefusal({ status, code, detail, retryAfterSeconds }: ServiceRefusal
     case "clock_skew":
       return refused("clock_skew")
     case "entitlement_required":
-      return reason === "device_limit"
-        ? refused("device_limit", {
-            ...(used === undefined ? {} : { used }),
-            ...(limit === undefined ? {} : { limit }),
-          })
-        : refused("invalid_response", { code })
-    case "forbidden":
-      return reason === "email_unverified" ? refused("email_unverified") : refused("not_a_machine_device")
+      return reason === "device_limit" ? refused("device_limit", counts) : refused("invalid_response", { code })
+    case "forbidden": {
+      if (reason === "email_unverified") return refused("email_unverified")
+      if (reason !== "enrollment_grant") return refused("not_a_machine_device")
+      const grant = grantRefusalCode(refusal)
+      if (grant === undefined || grant === "not_spender") return refused("invalid_response", { code })
+      const details = { ...(namePrefix === undefined ? {} : { namePrefix }), ...counts }
+      return refused(grant, Object.keys(details).length === 0 ? undefined : details)
+    }
   }
   // Both routes answer as an unknown route while the service variable is off (decision 1).
   if (status === 404) return refused("invites_unavailable")
@@ -92,10 +98,38 @@ export type MintOptions = {
   readonly now?: () => number
 }
 
+type Claims = { readonly acc: string; readonly dev: string; readonly iat: number; readonly jti: string }
+
 /** `POST /v1/device-invites`, authenticated by the access token and the mint assertion. */
-export async function mintDeviceInvite(
+export const mintDeviceInvite = (
   session: Pick<Session, "accessToken" | "request">,
   body: InviteMintBody,
+  options: MintOptions,
+): Promise<MintAnswer> =>
+  signedMint(session, "/v1/device-invites", body, (iss, claims) => inviteMintTranscript(iss, claims, body), options)
+
+/**
+ * `POST /v1/device-invites/grant`: an invite spent from a person's enrollment grant, signed over the grant, the spending
+ * session and the provider too. The answer is a mint's.
+ */
+export const spendEnrollmentGrant = (
+  session: Pick<Session, "accessToken" | "request">,
+  body: GrantSpendBody,
+  options: MintOptions,
+): Promise<MintAnswer> =>
+  signedMint(
+    session,
+    "/v1/device-invites/grant",
+    body,
+    (iss, claims) => grantSpendTranscript(iss, claims, body),
+    options,
+  )
+
+async function signedMint(
+  session: Pick<Session, "accessToken" | "request">,
+  route: string,
+  body: InviteMintBody,
+  transcriptOf: (issuer: string, claims: Claims) => string,
   options: MintOptions,
 ): Promise<MintAnswer> {
   const answerRefusal = (error: unknown): MintAnswer => {
@@ -115,11 +149,11 @@ export async function mintDeviceInvite(
     return refused("invalid_response", { code: "token_claims" })
   const iat = epochSeconds((options.now ?? Date.now)())
   const jti = newJti()
-  const signature = options.sign(inviteMintTranscript(iss, { acc, dev, iat, jti }, body))
+  const signature = options.sign(transcriptOf(iss, { acc, dev, iat, jti }))
   const request = jsonRequest({ ...body, iat, jti, signature })
   let answer: unknown
   try {
-    answer = await session.request("/v1/device-invites", {
+    answer = await session.request(route, {
       ...request,
       headers: { ...syncRequestHeaders(access), "content-type": "application/json" },
     })
