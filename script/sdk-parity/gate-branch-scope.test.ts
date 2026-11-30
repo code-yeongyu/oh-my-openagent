@@ -88,13 +88,15 @@ describe("(B) a usage block may gain the verb of a row this pull request resolve
     return gateReport(
       input({
         scenarios,
-        base: { ...input().base, outcomes: base },
+        base: { ...input().base, rows: before, outcomes: base },
         head: { ...input().head, rows: headRows, outcomes: head },
         goldens: { base, head },
         body,
       }),
     )
   }
+  // The registry before the verb existed; the tree's own rows may already carry it once a pull request adds it.
+  const before = rows.filter((row) => row.id !== "threads.resume")
   const cleared = "SDK-Parity-Row-Cleared: threads.resume"
 
   test("#given the fixture #then both scenarios carry the header and the close entry the edit extends", () => {
@@ -103,13 +105,13 @@ describe("(B) a usage block may gain the verb of a row this pull request resolve
   })
 
   test("#given the resume verb added with its row resolved and cleared here #then both scenarios pass as presentation", () => {
-    const report = run(addResume, [...rows, resumeRow], cleared)
+    const report = run(addResume, [...before, resumeRow], cleared)
     expect(report.failures).toEqual([])
     expect(report.presentation).toEqual(IDS.toSorted())
   })
 
   test("#given the same verb with no resolved row naming its route #then both scenarios fail", () => {
-    const report = run(addResume, rows, "")
+    const report = run(addResume, before, "")
     expect(report.presentation).toEqual([])
     for (const id of IDS)
       expect(report.failures).toContainEqual(expect.stringContaining(`scenario ${id} answers differently`))
@@ -118,14 +120,14 @@ describe("(B) a usage block may gain the verb of a row this pull request resolve
   test("#given the verb added and an existing entry reworded #then both scenarios fail", () => {
     const reworded = (outcome: Outcome) =>
       onStreams((stream) => stream.replace(/^( {2}close +)(\S)/m, "$1closes $2"))(addResume(outcome))
-    const report = run(reworded, [...rows, resumeRow], cleared)
+    const report = run(reworded, [...before, resumeRow], cleared)
     expect(report.presentation).toEqual([])
   })
 
   test("#given the verb added and the header changed beyond it #then both scenarios fail", () => {
     const header = (outcome: Outcome) =>
       onStreams((stream) => stream.replace("[options] [--json]", "[options]"))(addResume(outcome))
-    const report = run(header, [...rows, resumeRow], cleared)
+    const report = run(header, [...before, resumeRow], cleared)
     expect(report.presentation).toEqual([])
   })
 
@@ -137,7 +139,7 @@ describe("(B) a usage block may gain the verb of a row this pull request resolve
           .filter((line) => !line.startsWith("  read "))
           .join("\n"),
       )(addResume(outcome))
-    const report = run(swap, [...rows, resumeRow], cleared)
+    const report = run(swap, [...before, resumeRow], cleared)
     expect(report.presentation).toEqual([])
   })
 })
