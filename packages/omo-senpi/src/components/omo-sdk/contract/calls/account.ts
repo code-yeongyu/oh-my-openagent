@@ -16,7 +16,7 @@ export const ACCOUNT_CALLS = {
   "devices.list": valueCall<readonly result.ListedDevice[]>()(input.DevicesList),
   "devices.enroll": valueCall<result.Enrolled>()(input.DevicesEnroll),
   "devices.rename": valueCall<result.LiveDevice>()(input.DevicesRename),
-  "devices.resolve": valueCall<result.DeviceRow | result.DeviceIdentifiers>()(input.DevicesResolve),
+  "devices.resolve": valueCall<result.DeviceRow>()(input.DevicesResolve),
   "devices.revoke": valueCall<result.Revoked>()(input.DevicesRevoke),
   "deviceService.status": valueCall<result.DeviceServiceStatus>()(input.DeviceServiceStatus),
   "deviceService.info": valueCall<result.ServiceInfo>()(input.DeviceServiceInfo),

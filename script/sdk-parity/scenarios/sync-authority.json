@@ -10,10 +10,8 @@
       "row": "sync.enable",
       "kind": "effect",
       "input": {
-        "confirm": {
-          "$callback": true
-        },
-        "onCode": "$callback"
+        "onCode": "$callback",
+        "confirm": "$callback"
       },
       "expect": [
         {
@@ -27,9 +25,7 @@
       "row": "sync.recover",
       "kind": "effect",
       "input": {
-        "confirm": {
-          "$callback": true
-        }
+        "confirm": "$callback"
       },
       "expect": [
         {
@@ -77,10 +73,8 @@
       "id": "sync.enable/phrase-refuses-connector",
       "row": "sync.enable",
       "input": {
-        "confirm": {
-          "$callback": true
-        },
-        "onCode": "$callback"
+        "onCode": "$callback",
+        "confirm": "$callback"
       },
       "principal": {
         "kind": "connector",
@@ -100,10 +94,8 @@
       "id": "sync.enable/phrase-refuses-session",
       "row": "sync.enable",
       "input": {
-        "confirm": {
-          "$callback": true
-        },
-        "onCode": "$callback"
+        "onCode": "$callback",
+        "confirm": "$callback"
       },
       "principal": {
         "kind": "session",
@@ -123,10 +115,8 @@
       "id": "sync.enable/phrase-refuses-service",
       "row": "sync.enable",
       "input": {
-        "confirm": {
-          "$callback": true
-        },
-        "onCode": "$callback"
+        "onCode": "$callback",
+        "confirm": "$callback"
       },
       "principal": {
         "kind": "service"
@@ -145,9 +135,7 @@
       "id": "sync.recover/phrase-refuses-connector",
       "row": "sync.recover",
       "input": {
-        "confirm": {
-          "$callback": true
-        }
+        "confirm": "$callback"
       },
       "principal": {
         "kind": "connector",
@@ -167,9 +155,7 @@
       "id": "sync.recover/phrase-refuses-session",
       "row": "sync.recover",
       "input": {
-        "confirm": {
-          "$callback": true
-        }
+        "confirm": "$callback"
       },
       "principal": {
         "kind": "session",
@@ -189,9 +175,7 @@
       "id": "sync.recover/phrase-refuses-service",
       "row": "sync.recover",
       "input": {
-        "confirm": {
-          "$callback": true
-        }
+        "confirm": "$callback"
       },
       "principal": {
         "kind": "service"

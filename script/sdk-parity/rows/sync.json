@@ -151,7 +151,7 @@
       "id": "sync.enable",
       "kind": "capability",
       "sdk": "sync.enable",
-      "today": "yes",
+      "today": "no",
       "slices": [
         "A2b"
       ],
@@ -171,19 +171,7 @@
           },
           "confirm": {
             "x-callback": {
-              "args": [
-                {
-                  "type": "object",
-                  "required": [
-                    "account"
-                  ],
-                  "properties": {
-                    "account": {
-                      "type": "string"
-                    }
-                  }
-                }
-              ],
+              "args": [],
               "answer": {
                 "type": "boolean"
               }
@@ -216,20 +204,8 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [
-          "sync.enable/turns-sync-on",
-          "sync.enable/history-unchecked"
-        ],
-        "refusal": [
-          "sync.enable/declined-at-confirm",
-          "sync.enable/join-expired",
-          "sync.enable/join-refused",
-          "sync.enable/ceremony-in-progress",
-          "sync.enable/no-terminal-refused-before-join",
-          "sync.enable/not-foreground-refused-before-join",
-          "sync.enable/agent-marker-refused-before-join",
-          "sync.enable/signed-out"
-        ]
+        "effect": [],
+        "refusal": []
       },
       "modules": []
     },
@@ -407,7 +383,7 @@
       "id": "sync.recover",
       "kind": "capability",
       "sdk": "sync.recover",
-      "today": "yes",
+      "today": "no",
       "slices": [
         "A2c"
       ],
@@ -415,19 +391,7 @@
         "properties": {
           "confirm": {
             "x-callback": {
-              "args": [
-                {
-                  "type": "object",
-                  "required": [
-                    "account"
-                  ],
-                  "properties": {
-                    "account": {
-                      "type": "string"
-                    }
-                  }
-                }
-              ],
+              "args": [],
               "answer": {
                 "type": "boolean"
               }
@@ -459,20 +423,8 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [
-          "sync.recover/recovers-and-turns-sync-on",
-          "sync.recover/joined-read-only"
-        ],
-        "refusal": [
-          "sync.recover/declined-at-confirm",
-          "sync.recover/no-recovery-phrase",
-          "sync.recover/already-member",
-          "sync.recover/history-incomplete",
-          "sync.recover/no-terminal-refused-before-reading",
-          "sync.recover/not-foreground-refused-before-reading",
-          "sync.recover/agent-marker-refused-before-reading",
-          "sync.recover/signed-out"
-        ]
+        "effect": [],
+        "refusal": []
       },
       "modules": []
     },
@@ -579,7 +531,7 @@
         "`sync.enable({ onCode, confirm, signal? })`, eligibility checked before a phrase exists; the phrase's surface is fixed by S0",
         "`omo sync enable`",
         "none",
-        "yes",
+        "**no**; custody (S0)",
         "Tool omitted: the ceremony has a person compare codes on two screens and keep a phrase",
         "A2b"
       ]
@@ -640,7 +592,7 @@
         "`sync.recover({ confirm, signal? })`, over the one recovery engine of #14464; the phrase's surface is fixed by S0",
         "`omo sync recover`",
         "none",
-        "yes",
+        "**no**; custody (S0); built in the memory-sync lane's pull requests",
         "Tool omitted: takes the recovery phrase",
         "A2c"
       ]

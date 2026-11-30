@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { readdir, readFile, stat } from "node:fs/promises"
 import { join } from "node:path"
 
-import { type AccountHttp, AccountHttpError, type PairingHttp } from "../../memory-core/src/sync/account/index.ts"
+import type { AccountHttp, PairingHttp } from "../../memory-core/src/sync/account/index.ts"
 import type { SyncPinFiles } from "../../memory-core/src/sync/account/device-switch.ts"
 import { syncPinFiles } from "../../memory-core/src/sync/account/device-switch.ts"
 import { createInMemoryDeviceKeyring } from "../../memory-core/src/sync/keyring-port"
@@ -14,7 +14,7 @@ import type { Admitted } from "../../omo-senpi/src/components/omo-sdk/terminal-c
 import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
 import type { SyncContext } from "../sync-context"
 
-// Security design 6 for the sync calls (sync.status, sync.disable, sync.ownership.*): the fakes carry a canary in every
+// Security design 6 for the sync calls (sync.status, sync.disable, sync.approve, sync.confirmApproval, sync.ownership.*): the fakes carry a canary in every
 // field the core reads but must not answer (a device row's extra field, a pending row's commitment and answer, the
 // keyring's seed, an ownership notice's extra field), and each fault throws an exception whose message is a canary. For every principal and every fault,
 // the answer, everything written to stdout and stderr and every file the call wrote under the pin directory are scanned.
@@ -31,12 +31,6 @@ type Fault =
   | "engine"
   | "ownership"
   | "terminal"
-  | "recovery"
-  | "switch-server"
-  | "switch-error"
-  | "enabling"
-  | "join-refused"
-  | "held-refusal"
   | "approving"
   | "approve-refused"
 const FAULTS: readonly Fault[] = [
@@ -49,12 +43,6 @@ const FAULTS: readonly Fault[] = [
   "engine",
   "ownership",
   "terminal",
-  "recovery",
-  "switch-server",
-  "switch-error",
-  "enabling",
-  "join-refused",
-  "held-refusal",
   "approving",
   "approve-refused",
 ]
@@ -195,30 +183,6 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
               return (await confirmCode("123456")) ? { kind: "approved", seq: 1 } : { kind: "declined" }
             },
           },
-          enabling: async () => {
-            if (fault === "enabling") thrown()
-            // A join refusal whose engine reason carries the canary.
-            if (fault === "join-refused") return { stage: "join", outcome: { kind: "refused", reason: CANARY } }
-            return { stage: "notice_declined" }
-          },
-          recovery: async () => {
-            if (fault === "recovery") thrown()
-            // A recovery whose sync switches failed: the server's refusal code, then a plain error, carry the canary.
-            if (fault === "switch-server")
-              return {
-                outcome: { ok: true, state: "recovered", sync: "off" } as never,
-                switchError: new AccountHttpError(CANARY, 409),
-              }
-            if (fault === "switch-error")
-              return {
-                outcome: { ok: true, state: "recovered", sync: "off" } as never,
-                switchError: new Error(`lower layer: ${CANARY}`),
-              }
-            // A refusal that leaves a write hold on record: the answer may flag it, never describe it.
-            if (fault === "held-refusal")
-              return { outcome: { ok: false, reason: "history-incomplete" }, heldWrites: true }
-            return { outcome: { ok: false, reason: "cancelled" } }
-          },
         }
         const root = assembleOmoSdk(
           { env: { OMO_SERVICE_API_URL: "https://accounts.example.test" }, cwd: "/work", principal },
@@ -227,14 +191,10 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
         const answers = [
           await root.sync.status({}),
           await root.sync.disable({}),
-          await root.sync.recover({ confirm: async () => true }),
-          await root.sync.recover({ confirm: async () => false }),
           await root.sync.ownership.list({}),
           await root.sync.ownership.list({ repo: "/memory/agents/a/repo" }),
           await root.sync.ownership.setAside({}),
           await root.sync.ownership.use({ files: 2 }),
-          await root.sync.enable({ confirm: async () => true, onCode: async () => undefined }),
-          await root.sync.enable({ confirm: async () => false, onCode: async () => undefined }),
           ...(await approvals(root)),
         ]
         const surfaces = [...answers, ...written, ...(await filesUnder(context.pinDir))]

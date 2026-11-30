@@ -372,7 +372,7 @@ The `state` filter, as a fixed table. The thread vocabulary is `opening`, `runni
 | Capability and SDK inputs | CLI today | Tool | SDK today | Adapter | Slice |
 |---|---|---|---|---|---|
 | `devices.list()` | `omo remote devices`; `omo account devices` | `thread_list` (its `devices` block) | yes; one listing after #14881 | None | shipped |
-| `devices.resolve({ device })` | implicit in every `<device>/...` | none | yes | Tool and CLI omitted: resolution is part of each verb | T1a |
+| `devices.resolve({ device })` | implicit in every `<device>/...` | none | partial: remote module | Tool and CLI omitted: resolution is part of each verb | T1a |
 | `devices.rename({ id, name })`, the name bounded as the sign-in bounds it (#14523) | none | none | yes | CLI planned (A1c): `omo account devices rename`. Tool omitted: an account-level change a person makes | A1c |
 | `devices.revoke({ device, confirm_name })`: by id, name or unique prefix; an ambiguity revokes nothing; never this device | `omo account devices revoke <id>` | none | **no** (#14364 keeps it as its last step) | Tool omitted: it destroys a sign-in and is the person's decision | A1c |
 | `devices.enroll({ target, deviceName?, replace?, onUserCode })`: signs the target (a unibox box, a Doriterm machine, `sshTarget(...)`) into this account through its own device-code sign-in, installing omo there when it is missing; the codes go to `onUserCode`; the answer is the device, `already`, the API origin and every step's receipt, or a typed refusal naming the step it stopped at | none | none | yes | CLI omitted: the target is a live object only a script holds. Tool omitted: it signs another machine into the account and is the person's decision | A1c |
@@ -406,11 +406,11 @@ Both editions register `login`, `logout` and `whoami` over the same core (`C/cli
 
 | Capability and SDK inputs | CLI today | Tool | SDK today | Adapter | Slice |
 |---|---|---|---|---|---|
-| `sync.enable({ onCode, confirm, signal? })`, eligibility checked before a phrase exists; the phrase's surface is fixed by S0 | `omo sync enable` | none | yes | Tool omitted: the ceremony has a person compare codes on two screens and keep a phrase | A2b |
+| `sync.enable({ onCode, confirm, signal? })`, eligibility checked before a phrase exists; the phrase's surface is fixed by S0 | `omo sync enable` | none | **no**; custody (S0) | Tool omitted: the ceremony has a person compare codes on two screens and keep a phrase | A2b |
 | `sync.disable()` | `omo sync disable` | none | yes | Tool omitted: a person's choice about this device's memory | A2b |
 | `sync.status()` | `omo sync status [--json]` | none | yes | Tool omitted: read from the SDK in an eval cell | A2b |
 | `sync.approve({ id? })` answers the code to compare and a single-use token; `sync.confirmApproval({ token, accept })` appends the approval only on accept | `omo sync approve [id]` | none | yes | Tool omitted: the approval is the comparison a person makes | A2b |
-| `sync.recover({ confirm, signal? })`, over the one recovery engine of #14464; the phrase's surface is fixed by S0 | `omo sync recover` | none | yes | Tool omitted: takes the recovery phrase | A2c |
+| `sync.recover({ confirm, signal? })`, over the one recovery engine of #14464; the phrase's surface is fixed by S0 | `omo sync recover` | none | **no**; custody (S0); built in the memory-sync lane's pull requests | Tool omitted: takes the recovery phrase | A2c |
 | `sync.retirePin({ account })` | `omo account retire-sync --account <id>` | none | **no** | Tool omitted: called by the desktop app when it discards its own sealed session | A2b |
 | `sync.ownership.list({ repo? })`: the memories that wait for the signed-in account's choice, each with the files a use would upload | `omo sync ownership` | none | yes | Tool omitted: read from the SDK in an eval cell | A2b |
 | `sync.ownership.setAside({ repo? })` | `omo sync ownership set-aside [--repo]` | none | yes | Tool omitted: a person's choice about this device's memory | A2b |
