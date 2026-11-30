@@ -1,6 +1,7 @@
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type { SurfaceExits } from "."
 import { DOCTOR } from "./diagnostics"
+import { ACCOUNT_SURFACE_EXITS } from "./account"
 
 /** `omo thread` (omo-native bin/lib/thread.js threadExitCode, THREAD_EXIT): 3 unavailable, 5 internal_error. */
 const THREAD: SurfaceExits = {
@@ -244,4 +245,5 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "sync ownership set-aside": SYNC,
   "sync enable": SYNC,
   "sync recover": SYNC,
+  ...ACCOUNT_SURFACE_EXITS,
 }
