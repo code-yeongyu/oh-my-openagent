@@ -556,7 +556,10 @@ describe("embedded runtime provisioning", () => {
       await runCompiledLauncher(["doctor"], root, "2026.8.28", root, {
         env: { PATH: [join(root, "local-bin"), join(bunRoot, "bin")].join(delimiter), BUN_INSTALL: bunRoot },
         homeDir: home,
+        // Linux PATH rules for the shadow check. The daemon section is not this test's subject: answered here, it starts
+        // no engine child, which on Windows would leave its runtime's temp entry behind (#15784).
         platform: "linux",
+        daemonLines: () => [],
       })
     } finally {
       console.log = originalLog
@@ -568,6 +571,8 @@ describe("embedded runtime provisioning", () => {
       .find((line) => line.startsWith("WARN more than one OmO install is on PATH:"))
     expect(warning).toContain("(standalone omo binary 9.2.1) runs when you type omo")
     expect(warning).toContain("omo-ai@9.2.0")
+    // The daemon section came from the answer above, so no engine child ran.
+    expect(output.join("\n")).not.toContain("Daemon:")
   })
 
   test("version uses the manifest engine pin without a provisioned senpi package", async () => {
