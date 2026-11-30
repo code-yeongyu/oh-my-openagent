@@ -1,6 +1,6 @@
 import { deviceServiceHost } from "@oh-my-opencode/device-service-core"
 import { z } from "zod"
-import type { UserCode } from "../account/types"
+import type { UserCode } from "../account/sign-in"
 import { type EnrolledDevice, type EnrollOutcome, type EnrollStep, type StepReceipt, StepRefusal } from "./outcome"
 import { type EnrollRequest, requestProblem } from "./request"
 import { type RemoteProgram, remoteCommand, SIGN_IN_EXITED, writeOptionsCommand } from "./remote"

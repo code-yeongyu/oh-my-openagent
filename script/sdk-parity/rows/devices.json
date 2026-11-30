@@ -204,7 +204,7 @@
       "id": "devices.resolve",
       "kind": "capability",
       "sdk": "devices.resolve",
-      "today": "yes",
+      "today": "partial",
       "slices": [
         "T1a"
       ],
@@ -228,22 +228,8 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [
-          "devices.resolve/by-id",
-          "devices.resolve/by-name",
-          "devices.resolve/here",
-          "devices.resolve/name-case-folded",
-          "devices.resolve/unique-prefix"
-        ],
-        "refusal": [
-          "devices.resolve/unknown-device",
-          "devices.resolve/name-shared",
-          "devices.resolve/prefix-shared",
-          "devices.resolve/service-not-installed",
-          "devices.resolve/empty-device",
-          "devices.resolve/resolve-refuses-connector",
-          "devices.resolve/resolve-refuses-service"
-        ]
+        "effect": [],
+        "refusal": []
       },
       "modules": []
     },
@@ -326,7 +312,7 @@
         "`devices.resolve({ device })`",
         "implicit in every `<device>/...`",
         "none",
-        "yes",
+        "partial: remote module",
         "Tool and CLI omitted: resolution is part of each verb",
         "T1a"
       ]

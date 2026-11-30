@@ -129,17 +129,3 @@ export function pairLoopGuardNextAction(retryAfterMs: number): string {
  * startup and the `omo thread` CLI runs in the launcher, which never has it.
  */
 const UPDATE_COMMAND = "omo update"
-
-/**
- * A failure as a tool result carries it (`{ kind: "error", error }`): remote-ops.ts and holder.ts answer this shape. It
- * sits here, beside threadToolFailure, so a module the SDK root reaches (remote-ops.ts) builds one without the address
- * refusals and their text registry (slice P1c, #15031).
- */
-export type Failed = { readonly kind: "error"; readonly error: ThreadToolFailure }
-
-export const failed = (
-  code: ThreadErrorCode,
-  message: string,
-  next: string,
-  details?: Readonly<Record<string, unknown>>,
-): Failed => ({ kind: "error", error: threadToolFailure(code, message, next, details) })

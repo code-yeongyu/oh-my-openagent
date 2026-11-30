@@ -229,8 +229,7 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
     locate: async (request) => {
       const located = await threads.locate(request)
       return located.kind === "ok"
-        ? // The facade is a script principal's root: its located thread carries the endpoint and the session file path.
-          { kind: "ok", thread: located.located as LocatedThread }
+        ? { kind: "ok", thread: located.located }
         : { kind: "error", error: threadToolFailureOf(located) }
     },
     create: async (request) => {

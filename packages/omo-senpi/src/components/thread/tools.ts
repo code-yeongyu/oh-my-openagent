@@ -27,7 +27,7 @@ export type { ThreadTranscriptEntry } from "./reader"
 import { hashArgs } from "./gateway/hash-args"
 import { GATEWAY_RECEIPT_RETENTION_MS } from "./gateway/constants"
 import { isLockWaitExceeded } from "./gateway/lock-wait"
-import { resolve } from "./address/lazy"
+import { resolveAddress } from "./address/lazy"
 import { sendThread, sendToTarget, viewForSend, type DeliveryEnvelopeMarks } from "./sdk-send"
 import { accountDevices } from "./address/account"
 import type { DeliveryOutcome, DeliveryTarget } from "./gateway/transport"
@@ -42,7 +42,6 @@ import { threadSendPermission } from "./tools/reply-permission"
 import { closeLocated, listAcross, readReceipt } from "./remote/lazy-ops"
 import { rowCreatedAt, rowFolder } from "./remote/ports"
 import { locateControl } from "./control/locate"
-import { notLiveAnswer } from "./control/not-live"
 import { createThread } from "./control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "./control/prompt-start"
 import { interruptThread, modelSwitchEffectId, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
@@ -599,7 +598,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
     const routed = await sendThread(
       options,
       pipeline,
-      resolve,
+      resolveAddress,
       current,
       value,
       idempotencyKey,

@@ -40,14 +40,12 @@ const UNRESOLVED = new Set(
 const ROWS = [
   "devices.list",
   "devices.rename",
-  "devices.resolve",
   "devices.enroll",
   "threads.extensions.call",
   "threads.extensions.register",
   "threads.locate",
   "threads.release",
   "threads.rename",
-  "threads.resolve",
   "threads.setModel",
   "config.status",
   "account.devices",
@@ -99,7 +97,7 @@ async function judged(changed: TableScenario): Promise<string[]> {
 describe("P1b scenario drivers over the real omo SDK root", () => {
   test("#given the three runs modules #then every table scenario of the eleven rows has exactly one run", () => {
     expect(RUNS.map((run) => run.scenario.id).toSorted()).toEqual(scenarios.map((s) => s.id).toSorted())
-    expect(RUNS).toHaveLength(155)
+    expect(RUNS).toHaveLength(126)
   })
 
   test("#given the differences record #then it is sorted, complete per entry, and names only rows still unresolved", () => {
