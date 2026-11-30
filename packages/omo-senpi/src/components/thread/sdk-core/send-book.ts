@@ -44,6 +44,13 @@ export async function throughSendBook(
     await receipts.fail(scope, error)
     throw error
   }
+  // A refused send wrote nothing (the gateway's own rule, #12925): its receipt is dropped, so the same key runs again and
+  // answers the refusal it meets then, never a replay of one the caller may since have addressed.
+  // An uncertain answer may have delivered, so it is recorded and replayed like any send that may have acted.
+  if (sent.kind === "error" && !sent.error.code.endsWith("_uncertain")) {
+    await receipts.abandon(scope, admission.retrying)
+    return sent
+  }
   await receipts.settle(scope, sent as ThreadToolResult, admission.retrying)
   return sent
 }
