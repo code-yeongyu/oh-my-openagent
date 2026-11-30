@@ -16,6 +16,8 @@ export type ConfigFileEntry = {
  * file, an engine settings file or a session record goes through it, so the parity fakes observe each one. It is the
  * omo-config-core loader's read file system, with the two stat answers the engine and session lookups need; as in the
  * loader, a port without `lstatSync` answers no link, directory or file, and one without `realpathSync` no real path.
+ * That answer is safe only because a caller-supplied port is the caller's own file system: the production port
+ * (`NODE_CONFIG_FILES`) supplies every stat, so the fallback never applies to a real read.
  * Its write side is what `config.edit` and `config.revert` use: an `lstat` entry, an exclusive create that is synced
  * before it returns, a rename, a removal, the directory sync that makes either survive a crash, and the engine's
  * settings lock. Those two calls take only a port with every member, stats included, so a missing one never skips a
