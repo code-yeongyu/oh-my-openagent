@@ -216,6 +216,7 @@ export function registerMemoryStatic(input: {
     pi,
     () => (activeSession.current === undefined ? undefined : resolveContext(activeSession.current)),
     {
+      readProjection: promptHandler.readProjection,
       onCommit: (commit) => {
         const context = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)
         if (context !== undefined) noticeWiring.onCommit(context, commit)

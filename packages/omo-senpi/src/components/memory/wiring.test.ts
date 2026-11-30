@@ -265,6 +265,7 @@ describe("memory footer wiring", () => {
     await pi.dispatch("session_start", { type: "session_start" }, sessionContext(fixture.sessionId))
     const toolContext = sessionContext(fixture.sessionId, statusCalls)
     await pi.dispatch("tool_result", memoryResult("memory", true), toolContext)
+    await pi.dispatch("tool_result", { ...memoryResult("memory"), input: { command: "read_projection" } }, toolContext)
     expect(statusCalls).toEqual([])
 
     await pi.dispatch("tool_result", memoryResult("memory"), toolContext)

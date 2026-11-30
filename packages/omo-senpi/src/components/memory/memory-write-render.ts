@@ -65,7 +65,7 @@ export function renderMemoryWriteCall(
   if (!context.hasResult) {
     component.setBgFn((text) => theme.bg("toolPendingBg", text))
     component.clear()
-    component.addChild(new Text(theme.fg("dim", memoryPendingLine(args)), 0, 0))
+    component.addChild(new Text(theme.fg("dim", args.command === "read_projection" ? "Reading pinned memory" : memoryPendingLine(args)), 0, 0))
   }
   // Senpi mounts the call and result slots separately; only the result slot may mount this Box.
   return context.hasResult ? linesComponent([]) : component
@@ -82,7 +82,7 @@ export function createMemoryWriteRenderResult(
 ) => RenderComponent {
   return (result, options, theme, context) => {
     const args: MemoryNoticeArgs = "args" in context ? context.args : {}
-    const spec = deps.enabled()
+    const spec = args.command !== "read_projection" && deps.enabled()
       ? resultNoticeSpec(result, context.isError === true, args, (deps.now ?? Date.now)())
       : undefined
     // Result-only consumers have no call frame; preserve the standalone callback contract.

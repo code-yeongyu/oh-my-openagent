@@ -13,7 +13,9 @@ interface SystemTreeNode {
   file?: CompiledSystemFile
 }
 
-export function renderSystemTree(files: readonly CompiledSystemFile[]): string {
+type RenderBody = (file: CompiledSystemFile) => string
+
+export function renderSystemTree(files: readonly CompiledSystemFile[], renderBody?: RenderBody): string {
   const root: SystemTreeNode = { children: new Map() }
   for (const file of files) {
     const parts = file.relativePath
@@ -34,11 +36,11 @@ export function renderSystemTree(files: readonly CompiledSystemFile[]): string {
   }
 
   const lines: string[] = []
-  renderSystemNode(root, lines, 0, [])
+  renderSystemNode(root, lines, 0, [], renderBody)
   return lines.join("\n")
 }
 
-function renderSystemNode(node: SystemTreeNode, lines: string[], indent: number, pathParts: readonly string[]): void {
+function renderSystemNode(node: SystemTreeNode, lines: string[], indent: number, pathParts: readonly string[], renderBody?: RenderBody): void {
   const pad = "  ".repeat(indent)
   const entries = [...node.children.entries()].sort(([a], [b]) => a.localeCompare(b))
   for (const [label, child] of entries) {
@@ -52,10 +54,10 @@ function renderSystemNode(node: SystemTreeNode, lines: string[], indent: number,
       if (child.file.description.trim()) {
         lines.push(`${pad}  <description>${child.file.description.trim()}</description>`)
       }
-      const body = child.file.body.trimEnd()
+      const body = renderBody?.(child.file) ?? child.file.body.trimEnd()
       if (body) lines.push(`${pad}  ${body}`)
     }
-    renderSystemNode(child, lines, indent + 1, childParts)
+    renderSystemNode(child, lines, indent + 1, childParts, renderBody)
     lines.push(`${pad}</${safeLabel}>`)
   }
 }

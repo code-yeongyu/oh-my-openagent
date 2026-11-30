@@ -5,13 +5,14 @@ import {
   markMemoryBlock,
   replaceMemoryBlock,
   type AgreementItem,
-  type ExternalProjectionLimits,
 } from "@oh-my-opencode/memory-core"
 
 import type { MemoryIdentityContext } from "./context"
 import { newlyExpired } from "./projection-expiry"
+import type { MemoryProjectionLimits } from "./projection-limits"
 import {
   createProjectionPins,
+  readPinRecord,
   type ProjectionPinRecord,
   type ProjectionPins,
   type ProjectionRepinReason,
@@ -45,7 +46,7 @@ export interface MemoryPromptInjectionOptions {
   readonly recordPin?: (record: ProjectionPinRecord) => void
   readonly onRepin?: (sessionId: string, reason: Exclude<ProjectionRepinReason, "first-turn">) => void
   readonly resolveCompileWarnTokens?: (identity: string) => number
-  readonly resolveProjectionLimits?: (identity: string) => ExternalProjectionLimits
+  readonly resolveProjectionLimits?: (identity: string) => MemoryProjectionLimits
   readonly resolveNudgeTurns?: (repo: GitMemoryRepo, sessionId: string, identity: string) => Promise<number | undefined>
   readonly resolveSoulNotice?: (
     repo: GitMemoryRepo,
@@ -77,6 +78,7 @@ export interface MemoryPromptHandler {
    * starting its own, so a prompt that arrives first is never slower than without the prebuild.
    */
   prebuild(context: MemoryIdentityContext): Promise<void>
+  readProjection(ref: string, eventCtx: unknown): Promise<string | undefined>
 }
 
 export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions): MemoryPromptHandler {
@@ -124,9 +126,15 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
       return undefined
     }
   }
-  const blockOptions = (context: MemoryIdentityContext) => {
-    const projection = options.resolveProjectionLimits?.(context.identity)
-    return { agentId: context.identity, ...(projection === undefined ? {} : { projection }) }
+  const blockOptions = (context: MemoryIdentityContext, readerAvailable: boolean) => {
+    const limits = options.resolveProjectionLimits?.(context.identity)
+    if (limits === undefined) return { agentId: context.identity }
+    const { optionalSystemMaxBytes, ...projection } = limits
+    return {
+      agentId: context.identity,
+      projection,
+      ...(readerAvailable && options.recordPin && optionalSystemMaxBytes ? { optionalSystemMaxBytes } : {}),
+    }
   }
   const handler = async (payload: unknown, eventCtx?: unknown): Promise<BeforeAgentStartEventResult | undefined> => {
     const preview = isRecord(payload) && payload.preview === true
@@ -160,10 +168,10 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
       ? await previewTurn(pins, pinInput)
       : await pins.advance({ ...pinInput, record: recordPin })
     if (turn.repinned !== undefined && turn.repinned !== "first-turn") options.onRepin?.(session.id, turn.repinned)
-    const { block, expiries } = await cache.compileWithExpiries(
+    const { block, expiries, optionalRefs } = await cache.compileWithExpiries(
       repo,
       `${MEMORY_PROMPT_TEMPLATE}:${context.identity}`,
-      blockOptions(context),
+      blockOptions(context, hasSelectedMemory(payload)),
       turn.revision,
       turn.asOfMs,
     )
@@ -190,6 +198,14 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
       flaggedAgreements: flaggedAgreements ?? [],
     })
     const nextPrompt = replaceMemoryBlock(systemPrompt, markMemoryBlock(context.identity, pressureBlock))
+    if (!preview) {
+      pins.advertise(
+        { sessionId: session.id, branch: session.branch, record: recordPin },
+        optionalRefs?.length
+          ? { identity: context.identity, repoPathHash: context.binding.repoPathHash, refs: optionalRefs }
+          : undefined,
+      )
+    }
     if (notice === undefined) return { systemPrompt: nextPrompt }
     return {
       systemPrompt: nextPrompt,
@@ -201,17 +217,36 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
     }
   }
   return Object.assign(handler, {
+    async readProjection(ref: string, eventCtx: unknown): Promise<string | undefined> {
+      const session = await readPromptSession(eventCtx)
+      if (!session) return undefined
+      const context = options.resolveContext(session.id)
+      const pin = readPinRecord(session.branch, session.id)
+      if (
+        !context || !pin?.revision || !pin.advertised || pin.advertised.identity !== context.identity ||
+        pin.advertised.repoPathHash !== context.binding.repoPathHash || !pin.advertised.refs.includes(ref)
+      ) return undefined
+      const { readOptionalProjection } = await import("#omo-memory-memfs-runtime")
+      const body = await readOptionalProjection(createRepo(context), pin.revision, pin.pinnedAtMs, ref)
+      return options.resolveContext(session.id) === context ? body : undefined
+    },
     prebuild(context: MemoryIdentityContext): Promise<void> {
       // Through the cache, so the shutdown drain's cache.settled() also waits for this HEAD read (#11135).
       return cache.track(async () => {
         const repo = createRepo(context)
         const head = await repo.head()
         if (head === null) return
-        await cache.compile(repo, `${MEMORY_PROMPT_TEMPLATE}:${context.identity}`, blockOptions(context), head)
+        await cache.compile(repo, `${MEMORY_PROMPT_TEMPLATE}:${context.identity}`, blockOptions(context, true), head)
         if (options.resolveCompileWarnTokens?.(context.identity) !== undefined) await estimatePressure(repo, head)
       })
     },
   })
+}
+
+function hasSelectedMemory(payload: unknown): boolean {
+  if (!isRecord(payload) || !isRecord(payload.systemPromptOptions)) return false
+  const selected = payload.systemPromptOptions.selectedTools
+  return Array.isArray(selected) && selected.includes("memory")
 }
 
 async function addMemoryPressureMetadata(

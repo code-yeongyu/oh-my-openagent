@@ -12,6 +12,9 @@ import { rm } from "@oh-my-opencode/memory-core/fs"
 
 import { MirrorSync, installHooks } from "@oh-my-opencode/memory-core"
 
+export { readOptionalProjection } from "@oh-my-opencode/memory-core"
+export { gatherMemoryWriteNotice } from "../gather-write-notice"
+
 import { parseCommandArgs } from "./args"
 import { createRepoBackup } from "./backup"
 import { memfsBackup, memfsDiff, memfsRestore, memfsTokens } from "./memfs-extra"
