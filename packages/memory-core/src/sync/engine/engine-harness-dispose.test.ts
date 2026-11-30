@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import * as resilient from "../../fs/resilient"
+import { SyncEngineStoppedError } from "./engine"
 import { GIT_TEST_TIMEOUT, makeDevice } from "./engine-harness.test-support"
 import { FakeSyncServer } from "./fake-server.test-support"
 
@@ -18,6 +19,31 @@ test("device setup removes its base if copying the source fails", async () => {
     await rm(tempRoot, { recursive: true, force: true })
   }
 })
+
+// A caller still driving cycles once the device is gone (a test body that lost a race against its own deadline while
+// afterEach disposed it) must not bring the directory back: the hermetic teardown flagged omo-sync-d-* for this.
+test(
+  "#given a disposed device #when a caller still asks its engine for a cycle #then the cycle is refused and nothing reappears under its directory",
+  async () => {
+    const tempRoot = await mkdtemp(join(tmpdir(), "omo-sync-after-dispose-"))
+    try {
+      const d = await makeDevice(new FakeSyncServer(), "late", undefined, { tempRoot })
+      await d.write("notes/one.md", "one\n")
+      await d.engine.runCycle()
+      await d.dispose()
+
+      const late = await d.engine.runCycle().then(
+        () => "ran",
+        (error: unknown) => error,
+      )
+
+      expect(await readdir(tempRoot)).toEqual([])
+      expect(late).toBeInstanceOf(SyncEngineStoppedError)
+    } finally {
+      await rm(tempRoot, { recursive: true, force: true })
+    }
+  },
+)
 
 test(
   "#given a cycle blocked inside a journal write #when the device is disposed #then the cycle settles before the directory is removed",
