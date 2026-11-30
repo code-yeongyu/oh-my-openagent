@@ -78,6 +78,15 @@ export type SyncStatusReport = {
 
 export type SyncDisabled = { readonly enabled: false }
 
+/** The code the person compares with the new device's screen, and the single-use token sync.confirmApproval takes. */
+export type SyncApprovalReady = {
+  readonly ready: true
+  readonly device: string
+  readonly code: string
+  readonly token: string
+  readonly expires_at: string
+}
+
 export type SyncApproved = { readonly approved: true; readonly device: string }
 
 export type PinRetired = { readonly retired: true }

@@ -1,0 +1,285 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { join } from "node:path"
+
+import { type ApproveOutcome, type PendingApproval } from "../../memory-core/src/sync/account/index.ts"
+import { enableSync } from "../../memory-core/src/sync/account/enable.ts"
+import { createAccountHttp } from "../../memory-core/src/sync/account/http.ts"
+import { joinAccount, principalOf } from "../../memory-core/src/sync/account/join.ts"
+import { createPairingHttp } from "../../memory-core/src/sync/account/pairing-http.ts"
+import { ACCOUNT, fixture } from "../../memory-core/src/sync/account/testing/genesis-enable.test-support.ts"
+import { deviceKeyring } from "../../memory-core/src/sync/genesis/vector.test-support.ts"
+import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
+import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
+import { type Approving, deviceApprove } from "../sdk-sync-approve"
+import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
+import type { SyncContext } from "../sync-context"
+
+const unused = (): never => {
+  throw new Error("not used by this case")
+}
+
+const authority = { signal: new AbortController().signal, admit: <T>(dispatch: () => T): T => dispatch() }
+
+function rootOver(context: () => Promise<SyncContext>, approving: Approving, principal?: OmoPrincipal) {
+  const ports: SyncCorePorts = {
+    context,
+    engineStatus: unused,
+    ownership: { waiting: unused, waitingAt: unused, repoAt: unused, decide: unused },
+    cwd: "/work",
+    terminal: unused,
+    recovery: unused,
+    enabling: unused,
+    approving,
+  }
+  return assembleOmoSdk(
+    {
+      env: { OMO_SERVICE_API_URL: "https://accounts.example.test" },
+      cwd: "/work",
+      ...(principal === undefined ? {} : { principal }),
+    },
+    { cores: { sync: async () => createSyncCore(ports) } },
+  )
+}
+
+const row = (id: string, answered = false): PendingApproval => ({
+  id,
+  account: ACCOUNT,
+  commitment: "c",
+  answer: answered ? ({} as PendingApproval["answer"]) : null,
+  reveal: null,
+  expires_at: 1_000,
+})
+
+const pendingContext = (rows: readonly PendingApproval[]) => async (): Promise<SyncContext> => ({
+  account: ACCOUNT,
+  serviceDeviceId: "service-first",
+  keyring: {} as SyncContext["keyring"],
+  pinDir: "/pins",
+  chain: {} as SyncContext["chain"],
+  pairing: { ...({} as SyncContext["pairing"]), listPending: async () => [...rows] },
+  authority,
+})
+
+// The ceremony as memory-core runs it, reduced to the decision point: it shows the code, waits for the person's answer,
+// and appends only on yes. `ends` makes it stop before the code exists.
+function scripted(options: { readonly ends?: ApproveOutcome; readonly now?: () => number } = {}) {
+  const appended: string[] = []
+  const started: string[] = []
+  const approving: Approving = {
+    clock: { now: options.now ?? (() => 0) },
+    run: async (_context, pendingId, confirmCode) => {
+      started.push(pendingId)
+      if (options.ends !== undefined) return options.ends
+      if (!(await confirmCode("123456"))) return { kind: "declined" }
+      appended.push(pendingId)
+      return { kind: "approved", seq: 7 }
+    },
+  }
+  return { approving, appended, started }
+}
+
+describe("sync.approve and sync.confirmApproval on the omo SDK root", () => {
+  test("#given one device waiting #when sync.approve runs #then it answers the code and a token, and nothing is appended until accept", async () => {
+    const world = scripted()
+    const root = rootOver(pendingContext([row("p-1")]), world.approving)
+    const ready = await root.sync.approve({})
+    expect(ready).toMatchObject({
+      kind: "ok",
+      value: { ready: true, device: "p-1", code: "123456", expires_at: new Date(1_000).toISOString() },
+    })
+    expect(world.appended).toEqual([])
+    if (ready.kind !== "ok") throw new Error("ready")
+    expect(await root.sync.confirmApproval({ token: ready.value.token, accept: true })).toEqual({
+      kind: "ok",
+      value: { approved: true, device: "p-1" },
+    })
+    expect(world.appended).toEqual(["p-1"])
+  })
+
+  test("#given a ready approval #when the person declines #then nothing is appended and the token is spent", async () => {
+    const world = scripted()
+    const root = rootOver(pendingContext([row("p-1")]), world.approving)
+    const ready = await root.sync.approve({ id: "p-1" })
+    if (ready.kind !== "ok") throw new Error("ready")
+    expect(await root.sync.confirmApproval({ token: ready.value.token, accept: false })).toMatchObject({
+      kind: "error",
+      error: { code: "approval_denied", details: { reason: "declined" } },
+    })
+    expect(await root.sync.confirmApproval({ token: ready.value.token, accept: true })).toMatchObject({
+      kind: "error",
+      error: { code: "not_found" },
+    })
+    expect(world.appended).toEqual([])
+  })
+
+  test("#given an accepted token #when it is used again #then it is refused and the approval is appended once", async () => {
+    const world = scripted()
+    const root = rootOver(pendingContext([row("p-1")]), world.approving)
+    const ready = await root.sync.approve({})
+    if (ready.kind !== "ok") throw new Error("ready")
+    await root.sync.confirmApproval({ token: ready.value.token, accept: true })
+    expect(await root.sync.confirmApproval({ token: ready.value.token, accept: true })).toMatchObject({
+      kind: "error",
+      error: { code: "not_found" },
+    })
+    expect(world.appended).toEqual(["p-1"])
+  })
+
+  test("#given the request's expiry passed on the clock #when the person accepts #then it is refused as expired and nothing is appended", async () => {
+    let now = 0
+    const world = scripted({ now: () => now })
+    const root = rootOver(pendingContext([row("p-1")]), world.approving)
+    const ready = await root.sync.approve({})
+    if (ready.kind !== "ok") throw new Error("ready")
+    now = 1_000
+    expect(await root.sync.confirmApproval({ token: ready.value.token, accept: true })).toMatchObject({
+      kind: "error",
+      error: { code: "approval_expired" },
+    })
+    expect(world.appended).toEqual([])
+  })
+
+  test("#given a token another root issued #when this root confirms it #then it is refused: a token is bound to its root", async () => {
+    const world = scripted()
+    const issuing = rootOver(pendingContext([row("p-1")]), world.approving)
+    const ready = await issuing.sync.approve({})
+    if (ready.kind !== "ok") throw new Error("ready")
+    const other = rootOver(pendingContext([row("p-1")]), world.approving)
+    expect(await other.sync.confirmApproval({ token: ready.value.token, accept: true })).toMatchObject({
+      kind: "error",
+      error: { code: "not_found" },
+    })
+    expect(world.appended).toEqual([])
+  })
+
+  test("#given the ceremony ends before a code exists #when sync.approve runs #then it answers a typed refusal without the engine's text", async () => {
+    const expired = scripted({ ends: { kind: "expired" } })
+    expect(await rootOver(pendingContext([row("p-1")]), expired.approving).sync.approve({})).toMatchObject({
+      kind: "error",
+      error: { code: "approval_expired" },
+    })
+    const refused = scripted({ ends: { kind: "refused", reason: "lower-layer-detail-7f3a" } })
+    const answer = await rootOver(pendingContext([row("p-1")]), refused.approving).sync.approve({})
+    expect(answer).toMatchObject({ kind: "error", error: { code: "approval_denied", details: { reason: "refused" } } })
+    expect(JSON.stringify(answer)).not.toContain("lower-layer-detail-7f3a")
+  })
+
+  test("#given which devices wait #when sync.approve picks one #then none, several and an unknown id are typed refusals and nothing is answered", async () => {
+    const world = scripted()
+    expect(await rootOver(pendingContext([row("done", true)]), world.approving).sync.approve({})).toEqual({
+      kind: "error",
+      error: expect.objectContaining({ code: "not_found" }),
+    })
+    expect(await rootOver(pendingContext([row("a"), row("b")]), world.approving).sync.approve({})).toMatchObject({
+      kind: "error",
+      error: { code: "ambiguous_target", details: { candidates: ["a", "b"] } },
+    })
+    expect(
+      await rootOver(pendingContext([row("a"), row("b")]), world.approving).sync.approve({ id: "c" }),
+    ).toMatchObject({ kind: "error", error: { code: "not_found", details: { candidates: ["a", "b"] } } })
+    expect(world.started).toEqual([])
+  })
+
+  for (const principal of [
+    { kind: "session", session_id: "sess-1" },
+    { kind: "connector", binding: "binding-1" },
+    { kind: "service" },
+  ] as const) {
+    test(`#given a ${principal.kind} root #when sync.approve or sync.confirmApproval runs #then the boundary refuses it before any device is answered`, async () => {
+      const world = scripted()
+      const root = rootOver(pendingContext([row("p-1")]), world.approving, principal)
+      expect(await root.sync.approve({})).toMatchObject({ kind: "error", error: { code: "sender_not_allowed" } })
+      expect(await root.sync.confirmApproval({ token: "t", accept: true })).toMatchObject({
+        kind: "error",
+        error: { code: "sender_not_allowed" },
+      })
+      expect(world.started).toEqual([])
+    })
+  }
+})
+
+describe("sync.approve against the account service, with a second device joining", () => {
+  const cleanups: (() => Promise<void>)[] = []
+  afterEach(async () => {
+    for (const close of cleanups.splice(0).reverse()) await close()
+  })
+
+  // A ceremony clock whose sleep resolves on the next server write, never on time.
+  const mailbox = () => {
+    let queued = 0
+    let waiter: (() => void) | undefined
+    return {
+      signal() {
+        if (waiter === undefined) queued++
+        else {
+          const resolve = waiter
+          waiter = undefined
+          resolve()
+        }
+      },
+      sleep: async () => {
+        if (queued > 0) {
+          queued--
+          return
+        }
+        await new Promise<void>((resolve) => {
+          waiter = resolve
+        })
+      },
+      now: () => 0,
+    }
+  }
+
+  async function pairing(accept: boolean) {
+    const f = await fixture()
+    cleanups.push(f.close)
+    expect(await enableSync(f.input)).toEqual({ kind: "joined", created: true })
+    const second = await deviceKeyring(20)
+    const http = { baseUrl: f.server.url, token: () => f.server.tokenFor(principalOf(second), "service-second") }
+    const approver = mailbox()
+    const joining = mailbox()
+    const opened = Promise.withResolvers<undefined>()
+    f.server.onWrite = () => {
+      approver.signal()
+      joining.signal()
+      if (f.server.pending().length > 0) opened.resolve(undefined)
+    }
+    const shown: string[] = []
+    const joined = joinAccount({
+      account: ACCOUNT,
+      keyring: second,
+      pinDir: join(f.input.pinDir, "second"),
+      chain: createAccountHttp(http),
+      pairing: createPairingHttp(http),
+      clock: joining,
+      showCode: (code) => void shown.push(code),
+    })
+    await opened.promise
+    const root = rootOver(async () => ({ ...f.input, authority }), deviceApprove(approver))
+    const ready = await root.sync.approve({})
+    if (ready.kind !== "ok") throw new Error(JSON.stringify(ready))
+    const before = f.entries.length
+    const confirmed = await root.sync.confirmApproval({ token: ready.value.token, accept })
+    const appended = f.entries.length - before
+    // A declined device keeps waiting until its request expires, so only an accepted one is awaited; a waiting one
+    // ends when the fixture's server stops, which is not what this test observes.
+    if (!accept) joined.catch(() => undefined)
+    const outcome = accept ? await joined : undefined
+    f.server.onWrite = null
+    return { code: ready.value.code, shown, confirmed, appended, outcome }
+  }
+
+  test("#given a second device asking to join #when the person sees the same code on both screens and accepts #then that device joins", async () => {
+    const { code, shown, confirmed, appended, outcome } = await pairing(true)
+    expect(shown).toEqual([code])
+    expect(confirmed).toMatchObject({ kind: "ok", value: { approved: true } })
+    expect(appended).toBe(1)
+    expect(outcome).toEqual({ kind: "joined" })
+  })
+
+  test("#given a second device asking to join #when the person declines #then nothing is appended to the account's chain", async () => {
+    const { confirmed, appended } = await pairing(false)
+    expect(confirmed).toMatchObject({ kind: "error", error: { code: "approval_denied" } })
+    expect(appended).toBe(0)
+  })
+})

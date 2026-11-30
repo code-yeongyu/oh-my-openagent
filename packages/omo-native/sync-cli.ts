@@ -12,7 +12,6 @@ import {
 } from "./sync-phrase-tty"
 import type { Command } from "commander"
 
-import { SignInError } from "../omo-opencode/src/cli/service-auth/protocol"
 import { type SyncContext, signedInSyncContext } from "./sync-context"
 import { approve, spacedCode } from "./sync-approve-cli"
 import {
@@ -40,6 +39,7 @@ import {
 } from "./sdk-sync-core"
 import { deviceEnable, systemClock } from "./sdk-sync-enable"
 import { deviceRecovery } from "./sdk-sync-recover"
+import { deviceApprove } from "./sdk-sync-approve"
 
 export const EXIT_UNSUPPORTED_HERE = 2
 
@@ -75,20 +75,6 @@ const CANCELLED = "Turning on memory sync was cancelled. Nothing was saved."
 // Review L9: an enrollment or rotation also holds this lock, so the line must not say "turning on sync".
 const RECOVERY_CEREMONY_RUNNING =
   "Another OmO window or terminal on this device is in the middle of a recovery setup. Finish or cancel it there, then run `omo sync enable` again."
-
-async function run(
-  dependencies: SyncCommandDependencies,
-  action: (context: SyncContext) => Promise<number>,
-): Promise<void> {
-  try {
-    process.exitCode = await action(await dependencies.context())
-  } catch (error) {
-    dependencies.error(
-      error instanceof SignInError || error instanceof Error ? error.message : "omo sync: the operation failed",
-    )
-    process.exitCode = 1
-  }
-}
 
 // A ceremony pinned a different memory root than this device held before its keys were discarded (#12280).
 const ROOT_CHANGED_JOINED =
@@ -226,6 +212,7 @@ const syncCore = (dependencies: SyncCommandDependencies) => {
       notice: dependencies.error,
       ...(dependencies.phraseFloor === undefined ? {} : { phraseFloor: dependencies.phraseFloor }),
     }),
+    approving: deviceApprove(dependencies.clock),
   }
   return createSyncCore(ports)
 }
@@ -300,7 +287,9 @@ export function configureSyncCommands(
   sync
     .command("approve [id]")
     .description("Approve a device that is waiting to join, after comparing the code on both screens")
-    .action((id: string | undefined) => run(dependencies, (context) => approve(dependencies, context, id)))
+    .action(async (id: string | undefined) => {
+      process.exitCode = await approve(dependencies, syncCore(dependencies), id)
+    })
   const ownership = sync
     .command("ownership")
     .description("Choose what happens to memory sync cannot place in an account")

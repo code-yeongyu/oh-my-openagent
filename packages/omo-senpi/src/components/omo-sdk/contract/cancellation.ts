@@ -39,6 +39,8 @@ const HONOURED = new Set<string>([
   "deviceService.bootstrap",
   "sync.status",
   "sync.disable",
+  "sync.approve",
+  "sync.confirmApproval",
   "sync.ownership.list",
   "sync.ownership.setAside",
   "sync.ownership.use",

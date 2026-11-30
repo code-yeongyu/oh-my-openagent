@@ -71,6 +71,12 @@ function rootOver(
     authority: { signal: new AbortController().signal, admit: <T>(dispatch: () => T): T => dispatch() },
   }
   const ports: SyncCorePorts = {
+    approving: {
+      clock: { now: () => 0 },
+      run: async () => {
+        throw new Error("approving is not used by the ownership calls")
+      },
+    },
     enabling: async () => {
       throw new Error("enabling is not used by the ownership calls")
     },

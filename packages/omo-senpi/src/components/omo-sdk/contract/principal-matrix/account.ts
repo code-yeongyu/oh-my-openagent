@@ -173,9 +173,9 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.2",
-    capability: "`sync.approve`, `sync.disable`, `sync.retirePin`, `sync.ownership.setAside`",
+    capability: "`sync.approve`, `sync.confirmApproval`, `sync.disable`, `sync.retirePin`, `sync.ownership.setAside`",
     slug: "sync-change",
-    rows: ["sync.approve", "sync.disable", "sync.retirePin", "sync.ownership.setAside"],
+    rows: ["sync.approve", "sync.confirmApproval", "sync.disable", "sync.retirePin", "sync.ownership.setAside"],
     cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
   },
   {

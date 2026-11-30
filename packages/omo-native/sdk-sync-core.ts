@@ -24,6 +24,7 @@ import { TERMINAL_HOSTS } from "../omo-senpi/src/components/omo-sdk/terminal-che
 import { realTerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/os/index"
 import { deviceEnable, type EnablePort, type EnableRun, systemClock } from "./sdk-sync-enable"
 import { deviceRecovery, type RecoveryPort, type RecoveryResult } from "./sdk-sync-recover"
+import { type Approving, createApprovalBook, deviceApprove, pendingTarget } from "./sdk-sync-approve"
 import { runItInAnAdmittedTerminal } from "./admitted-terminals"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
 
@@ -59,6 +60,7 @@ export interface SyncCorePorts {
   readonly terminal: () => Promise<TerminalAdmission>
   readonly recovery: RecoveryPort
   readonly enabling: EnablePort
+  readonly approving: Approving
 }
 
 export const memoryRepoAt = async (memoryRoot: string, path: string): Promise<string | null> => {
@@ -592,12 +594,40 @@ async function decided(
 export type SyncCore = Required<
   Pick<
     NamespaceCore<"sync">,
-    "status" | "disable" | "recover" | "enable" | "ownership.list" | "ownership.setAside" | "ownership.use"
+    | "status"
+    | "disable"
+    | "recover"
+    | "enable"
+    | "approve"
+    | "confirmApproval"
+    | "ownership.list"
+    | "ownership.setAside"
+    | "ownership.use"
   >
 >
 
 export function createSyncCore(ports: SyncCorePorts): SyncCore {
+  const approvals = createApprovalBook(ports.approving)
   return {
+    // The approving half of the pairing ceremony, split where the person compares the codes (sync-approve.ts).
+    approve: async (input, options) => {
+      const signal = waitSignal(options)
+      const context = await answered(signal, async () => ok(await ports.context()))
+      if (context.kind === "error") return context
+      return answered(signal, async () => {
+        const chosen = pendingTarget(await context.value.pairing.listPending(), input?.id)
+        return "kind" in chosen ? chosen : approvals.start(context.value, chosen.id, chosen.expires_at)
+      })
+    },
+    confirmApproval: async ({ token, accept }, options) => {
+      const signal = waitSignal(options)
+      if (signal?.aborted === true) return stopped(signal)
+      try {
+        return await approvals.confirm(token, accept)
+      } catch (error) {
+        return failure(error, undefined)
+      }
+    },
     // Security design 5.1 and 5.2: the terminal check runs before the signed-in context, confirm, the join request or
     // any phrase prompt; the phrase and its void notice stay on the terminal (the enabling port's), never the caller.
     enable: async ({ onCode, confirm }, options) => {
@@ -700,4 +730,5 @@ export const deviceSyncCore = (root: CoreContext): SyncCore =>
     terminal: async () => classifyTerminal(await realTerminalPorts(root.env), TERMINAL_HOSTS),
     recovery: deviceRecovery(),
     enabling: deviceEnable({ clock: systemClock }),
+    approving: deviceApprove(systemClock),
   })

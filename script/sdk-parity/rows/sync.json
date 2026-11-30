@@ -5,7 +5,7 @@
       "id": "sync.approve",
       "kind": "capability",
       "sdk": "sync.approve",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "A2b"
       ],
@@ -14,15 +14,9 @@
           "id": {
             "type": "string",
             "minLength": 1
-          },
-          "confirmCode": {
-            "type": "string",
-            "minLength": 1
           }
         },
-        "required": [
-          "confirmCode"
-        ]
+        "required": []
       },
       "cli": [
         {
@@ -44,8 +38,66 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "sync.approve/answers-the-code-and-appends-nothing",
+          "sync.approve/answers-the-named-device"
+        ],
+        "refusal": [
+          "sync.approve/none-waiting",
+          "sync.approve/several-waiting-no-id",
+          "sync.approve/request-expired",
+          "sync.approve/signed-out",
+          "sync.approve/sync-change-refuses-connector",
+          "sync.approve/sync-change-refuses-session",
+          "sync.approve/sync-change-refuses-service"
+        ]
+      },
+      "modules": []
+    },
+    {
+      "id": "sync.confirmApproval",
+      "kind": "capability",
+      "sdk": "sync.confirmApproval",
+      "today": "yes",
+      "slices": [
+        "A2b"
+      ],
+      "input": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "accept": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "token",
+          "accept"
+        ]
+      },
+      "cli": [],
+      "tool": [],
+      "planned": {},
+      "omitted": {
+        "cli": "CLI omitted: omo sync approve asks the person and sends the answer (sync.approve)",
+        "tool": "Tool omitted: the approval is the comparison a person makes"
+      },
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "sync.confirmApproval/accepts-and-appends-once"
+        ],
+        "refusal": [
+          "sync.confirmApproval/declines-and-appends-nothing",
+          "sync.confirmApproval/unknown-token",
+          "sync.confirmApproval/expired-token",
+          "sync.confirmApproval/sync-change-refuses-connector",
+          "sync.confirmApproval/sync-change-refuses-session",
+          "sync.confirmApproval/sync-change-refuses-service",
+          "sync.confirmApproval/missing-accept"
+        ]
       },
       "modules": []
     },
@@ -566,13 +618,14 @@
       "table": "6.6",
       "position": 4,
       "ids": [
-        "sync.approve"
+        "sync.approve",
+        "sync.confirmApproval"
       ],
       "cells": [
-        "`sync.approve({ id?, confirmCode })`",
+        "`sync.approve({ id? })` answers the code to compare and a single-use token; `sync.confirmApproval({ token, accept })` appends the approval only on accept",
         "`omo sync approve [id]`",
         "none",
-        "**no**",
+        "yes",
         "Tool omitted: the approval is the comparison a person makes",
         "A2b"
       ]

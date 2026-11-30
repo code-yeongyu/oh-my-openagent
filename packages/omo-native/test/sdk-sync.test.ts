@@ -70,7 +70,12 @@ const noOwnership: Pick<SyncCorePorts, "ownership" | "cwd" | "terminal" | "recov
 }
 
 function rootOver(given: Pick<SyncCorePorts, "context" | "engineStatus">, principal?: OmoPrincipal) {
-  const ports: SyncCorePorts = { ...noOwnership, ...given, enabling: unused }
+  const ports: SyncCorePorts = {
+    ...noOwnership,
+    ...given,
+    enabling: unused,
+    approving: { clock: { now: unused }, run: unused },
+  }
   return assembleOmoSdk(
     {
       env: { OMO_SERVICE_API_URL: "https://accounts.example.test" },

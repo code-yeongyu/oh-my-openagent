@@ -21,6 +21,7 @@ import { SignInError } from "../../../packages/omo-opencode/src/cli/service-auth
 import { memoryRepoAt, type OwnershipPort, type SyncCorePorts } from "../../../packages/omo-native/sdk-sync-core"
 import type { EnableRun } from "../../../packages/omo-native/sdk-sync-enable"
 import type { RecoveryResult } from "../../../packages/omo-native/sdk-sync-recover"
+import type { ApproveOutcome } from "../../../packages/memory-core/src/sync/account/index.ts"
 import type { Admitted, Refused } from "../../../packages/omo-senpi/src/components/omo-sdk/terminal-check/check"
 import type { Recorder } from "./recorder"
 
@@ -192,6 +193,20 @@ export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
     recovery: async () => {
       const { result } = recorder.record("session", "sync.recover")
       return { outcome: (result ?? { ok: true, state: "recovered", sync: "on" }) as RecoveryResult["outcome"] }
+    },
+    // The pairing ceremony is memory-core's (approveDevice, with its own two-device tests): answering the waiting device is
+    // session/sync.approve, whose result states a ceremony that ends before the code (expired, refused); otherwise the
+    // code is shown and the approval is appended, as session/sync.confirmApproval, only when the person accepts. The
+    // clock reads the session given's `now` against the request's 2099 expiry.
+    approving: {
+      clock: { now: () => Number(recorder.given("session")["now"] ?? 0) },
+      run: async (_context, pendingId, confirmCode) => {
+        const { result } = recorder.record("session", "sync.approve", { id: pendingId })
+        if (result !== undefined && result !== null) return result as ApproveOutcome
+        if (!(await confirmCode("123456"))) return { kind: "declined" }
+        recorder.record("session", "sync.confirmApproval", { id: pendingId })
+        return { kind: "approved", seq: 1 }
+      },
     },
   }
 }
