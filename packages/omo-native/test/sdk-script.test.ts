@@ -59,7 +59,10 @@ function installPacked(project: string, options: { readonly stamp?: string; read
   for (const dependency of ["jsonc-parser", "zod"])
     symlinkSync(join(repoRoot, "node_modules", dependency), join(root, "node_modules", dependency))
   const planted = { "#omo-sdk-account-runtime": "./planted.js", "#omo-sdk-config-runtime": "./planted.js" }
-  writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module", ...(options.planted ? { imports: planted } : {}) }))
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ type: "module", ...(options.planted ? { imports: planted } : {}) }),
+  )
   if (options.planted) writeFileSync(join(root, "planted.js"), PLANTED)
   writeFileSync(join(root, "probe.mjs"), PROBE)
 }
