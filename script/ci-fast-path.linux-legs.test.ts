@@ -18,14 +18,36 @@ const base = {
 
 describe("ci-mode linux legs", () => {
   test.each([
-    { eventName: "push", ref: "refs/heads/dev", platforms: "all", linuxLegs: false, fullMatrix: false },
-    { eventName: "push", ref: "refs/heads/master", platforms: "all", linuxLegs: true, fullMatrix: true },
-    { eventName: "pull_request", ref: "refs/pull/1/merge", platforms: "all", linuxLegs: true, fullMatrix: false },
+    {
+      eventName: "push",
+      ref: "refs/heads/dev",
+      platforms: "all",
+      linuxLegs: false,
+      linuxHeavy: false,
+      fullMatrix: false,
+    },
+    {
+      eventName: "push",
+      ref: "refs/heads/master",
+      platforms: "all",
+      linuxLegs: true,
+      linuxHeavy: true,
+      fullMatrix: true,
+    },
+    {
+      eventName: "pull_request",
+      ref: "refs/pull/1/merge",
+      platforms: "all",
+      linuxLegs: true,
+      linuxHeavy: false,
+      fullMatrix: false,
+    },
     {
       eventName: "merge_group",
       ref: "refs/heads/gh-readonly-queue/dev/pr-1",
       platforms: "all",
       linuxLegs: true,
+      linuxHeavy: true,
       fullMatrix: true,
     },
     {
@@ -33,6 +55,7 @@ describe("ci-mode linux legs", () => {
       ref: "refs/heads/release-ci/abc-1-1",
       platforms: "all",
       linuxLegs: true,
+      linuxHeavy: true,
       fullMatrix: true,
     },
     {
@@ -40,14 +63,15 @@ describe("ci-mode linux legs", () => {
       ref: "refs/heads/dev-platforms/abc",
       platforms: "non-linux",
       linuxLegs: false,
+      linuxHeavy: false,
       fullMatrix: true,
     },
   ] as const)(
-    "#given $eventName on $ref with platforms=$platforms #then linuxLegs is $linuxLegs and fullMatrix is $fullMatrix",
-    ({ eventName, ref, platforms, linuxLegs, fullMatrix }) => {
+    "#given $eventName on $ref with platforms=$platforms #then linuxLegs is $linuxLegs, linuxHeavy is $linuxHeavy and fullMatrix is $fullMatrix",
+    ({ eventName, ref, platforms, linuxLegs, linuxHeavy, fullMatrix }) => {
       const mode = classifyCiMode({ ...base, eventName, ref, platforms })
       expect(mode.linuxLegs).toBe(linuxLegs)
-      expect(mode.linuxHeavy).toBe(linuxLegs && mode.runHeavy)
+      expect(mode.linuxHeavy).toBe(linuxHeavy)
       expect(mode.fullMatrix).toBe(fullMatrix)
     },
   )

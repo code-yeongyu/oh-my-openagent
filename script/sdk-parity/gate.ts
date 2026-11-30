@@ -186,7 +186,11 @@ export function gateReport(
     const scenario = scenarioById.get(declaration.scenario)
     if (scenario === undefined)
       failures.push(`SDK-Parity-Changed: ${declaration.scenario} names no scenario the gate runs on both trees`)
-    else if (!unresolved.has(scenario.capability))
+    // A tool_added declaration names a row this pull request adds (resolved by its own evidence); its kind checks the rest.
+    else if (
+      !unresolved.has(scenario.capability) &&
+      !(declaration.kind === "tool_added" && !baseRows.has(scenario.capability))
+    )
       failures.push(
         `SDK-Parity-Changed: ${declaration.scenario}: its capability ${scenario.capability} is resolved; only a scenario of an unresolved capability can be declared`,
       )
