@@ -96,7 +96,10 @@ export const SDK_RUNTIME_FILES = [
     // 304,263 with T1a (#14990) on train 14 77e686892a (288,705), measured: +15,558 B, the same as on 4187d8e2dd,
     // LEAD-accepted, reached only through threads.* and devices.resolve (top 3 per input, all new: thread/remote/refusal-texts.ts
     // +7,921, thread/address/contract.ts +2,993, thread/address/refusal-texts.ts +2,361).
-    ceiling: 304_263,
+    // 303,396 with the holder's retirement (#15268, #15519) on train 15 f8a37b2e84, measured: -867 B, the close body
+    // (control/close-located.ts) and the holder port load with the thread client sidecar instead of the thread core; the
+    // root is unchanged (644,750).
+    ceiling: 303_396,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
