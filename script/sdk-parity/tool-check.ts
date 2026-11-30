@@ -30,6 +30,18 @@ const COMPARED = [
   "additionalProperties",
 ] as const
 
+// A tool's parameters cut to the fields one binding reads, which is all that binding answers for.
+export function readFields(
+  parameters: DiscoveredTool["parameters"],
+  reads: readonly string[],
+): DiscoveredTool["parameters"] {
+  const kept = new Set(reads)
+  return {
+    properties: Object.fromEntries(Object.entries(parameters.properties ?? {}).filter(([name]) => kept.has(name))),
+    required: (parameters.required ?? []).filter((name) => kept.has(name)),
+  }
+}
+
 export function schemaDifferences(tool: unknown, sdk: unknown, path: string): string[] {
   if (typeof tool !== "object" || tool === null || typeof sdk !== "object" || sdk === null)
     return JSON.stringify(tool) === JSON.stringify(sdk)

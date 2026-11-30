@@ -24,6 +24,10 @@ const CANCELLED_NOTE = "the recovery was cancelled before it started"
 /** The calls that may run again under a key whose earlier run is uncertain: the call itself finds what the first run did. */
 const RETRIES_UNCERTAIN: ReadonlySet<ThreadToolName> = new Set(["thread_create"])
 
+/** A thread_create in its resume form (#15280) resumes a run, so an uncertain earlier create is not its to retry. */
+const isResume = (value: unknown): boolean =>
+  typeof value === "object" && value !== null && "resume" in value && value.resume === true
+
 export type ReceiptScope = {
   readonly principal: string
   readonly operation: ThreadToolName
@@ -115,7 +119,9 @@ export function createReceipts(
         ...scope,
         now: at,
         args_hash: hashArgs(value),
-        ...(inspect ? { inspect: true } : { retry_uncertain: RETRIES_UNCERTAIN.has(scope.operation) }),
+        ...(inspect
+          ? { inspect: true }
+          : { retry_uncertain: RETRIES_UNCERTAIN.has(scope.operation) && !isResume(value) }),
       })
     } catch (error) {
       const locked = isLockWaitExceeded(error)
