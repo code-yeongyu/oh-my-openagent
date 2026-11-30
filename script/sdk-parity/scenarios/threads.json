@@ -6086,6 +6086,64 @@
       "target": "other_device"
     },
     {
+      "id": "threads.create/device-service-unreachable",
+      "row": "threads.create",
+      "kind": "refusal",
+      "refusal": "device_service_unavailable",
+      "input": {
+        "device": "studio",
+        "cwd": "/w/app"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "service": "unreachable"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.open",
+          "args": {
+            "device": "studio"
+          },
+          "count": 0
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.create/signed-out",
+      "row": "threads.create",
+      "kind": "refusal",
+      "refusal": "signed_out",
+      "input": {
+        "device": "studio",
+        "cwd": "/w/app"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "service": "signed_out"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.open",
+          "args": {
+            "device": "studio"
+          },
+          "count": 0
+        }
+      ],
+      "target": "other_device"
+    },
+    {
       "id": "threads.create/lost-ack-then-retry",
       "row": "threads.create",
       "kind": "refusal",

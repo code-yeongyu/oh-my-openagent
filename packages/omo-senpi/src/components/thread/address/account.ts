@@ -2,7 +2,7 @@ import { deviceListing, type DeviceListing } from "@oh-my-opencode/thread-addres
 import type { RemoteClient, RemoteFailure } from "../../remote"
 import type { ThreadToolFailure } from "../errors"
 import { remoteReady } from "../remote/remote-ops"
-import { deviceListing as oneDeviceListing } from "../remote/address-book"
+import { deviceListing as oneDeviceListing, relayNotSetUp } from "../remote/address-book"
 import type { RemoteDevice, RemoteSessionRow, RemoteThreadSurface } from "../remote/ports"
 
 const LOCAL_ONLY = "local"
@@ -85,11 +85,6 @@ export type Account = {
   readonly missedHolder: (id: string) => string | undefined
 }
 
-/** Device-service states in which no relay is set up for this account: a local address miss stays a local miss. */
-const NOT_SET_UP: ReadonlySet<string> = new Set(["not_configured", "disabled", "signed_out", "sign_in_required"])
-const notSetUp = (state: unknown): boolean =>
-  state === undefined || (typeof state === "string" && NOT_SET_UP.has(state))
-
 export type AccountRead =
   | { readonly kind: "account"; readonly account: Account }
   /** No relay is set up here: every address resolves as on a device with no account. */
@@ -141,9 +136,7 @@ export type AccountReads = {
 }
 
 const notReady = (ready: Exclude<Ready, { readonly here: string | null }>): AccountRead =>
-  ready.error.code === "host_unavailable" && notSetUp(ready.error.details?.["state"])
-    ? { kind: "none" }
-    : { kind: "unavailable", error: ready.error }
+  relayNotSetUp(ready.error) ? { kind: "none" } : { kind: "unavailable", error: ready.error }
 
 const rosterRead = (remote: RemoteThreadSurface): Promise<readonly RemoteDevice[] | undefined> =>
   rosterOf(remote.client).then(
