@@ -1,6 +1,6 @@
 import type { AccessPorts } from "./access-types"
 import type { AccountApi, SignInProcess } from "./account/types"
-import type { ConfigApi } from "./config/types"
+import type { ConfigApi, ConfigFileSystemPort } from "./config/types"
 import type { Endpoint, OmoPrincipal, OmoSdkRoot } from "./contract"
 import type { DeviceServiceApi, DeviceServiceStatusPort } from "./device-service/types"
 import type { DeviceListing, DevicesApi } from "./devices/types"
@@ -16,6 +16,8 @@ export type OmoSdkPorts = AccessPorts &
     readonly enroll?: Partial<Omit<EnrollPorts, "origin">>
     /** Runs `omo account sign-in`; absent, the omo launcher this engine was started from (`OMO_BIN`). */
     readonly signInProcess?: SignInProcess
+    /** The files `config.status` reads; absent, the real file system. */
+    readonly fileSystem?: ConfigFileSystemPort
   }
 
 export type OmoSdkOptions = {
