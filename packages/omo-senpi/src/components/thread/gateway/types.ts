@@ -259,7 +259,8 @@ export type AdmissionLedger = {
 export type ReconcileRequest = {
   readonly now: number
   readonly target_durable_id: string
-  readonly self: ProcessIdentity
+  /** The runtime reconciling its own claims; null for a caller that runs none for the target (it holds no claim). */
+  readonly self: ProcessIdentity | null
   readonly ledger: AdmissionLedger
   readonly session_path: string | null
 }

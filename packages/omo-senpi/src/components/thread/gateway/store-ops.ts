@@ -1344,10 +1344,18 @@ export async function receiptOutcomes(
  * Receiver barrier pass. Claimant liveness and the transcript are read BEFORE the lock (both can
  * be slow), then applied under `BEGIN IMMEDIATE` only to rows whose claim is still the one that
  * was judged. Only state changes are written, so a pass that finds nothing new writes nothing.
+ *
+ * A claim whose claimant is gone (dead, or the runtime that released the session) is let go: applied when the
+ * transcript holds it, queued again while its TTL lasts, and refused `expired` past it, so a delivery a dead host held
+ * is never handed to the session long after its sender stopped waiting (#14558). A caller that runs no runtime for the
+ * target (`self: null`, the carrier before it opens a session) lets go only those claims, so a claim nobody can
+ * finish never keeps a session from being opened for it (#15674).
  */
 export async function reconcile(ctx: StoreContext, request: ReconcileRequest): Promise<ReconcileOutcome> {
   const target = request.target_durable_id
-  const verdicts = new Map<string, { readonly fingerprint: string; readonly to: DeliveryState | "dual" }>()
+  const own = (row: DeliveryRow): boolean =>
+    row.admitted_by !== null && request.self !== null && sameProcess(row.admitted_by, request.self)
+  const verdicts = new Map<string, { readonly fingerprint: string; readonly to: DeliveryState | "dual" | "expired" }>()
   const transcripts = new Map<string, string>()
   const deadClaimants = new Map<string, boolean>()
   let releases: ReadonlyMap<string, number> | undefined
@@ -1356,7 +1364,7 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
     return releases
   }
   for (const row of selectRows(ctx, "target_durable_id = ? AND state IN ('admitting', 'admitted')", [target])) {
-    if (row.admitted_by === null || sameProcess(row.admitted_by, request.self)) continue
+    if (row.admitted_by === null || own(row)) continue
     const key = JSON.stringify(row.admitted_by)
     let dead = deadClaimants.get(key)
     if (dead === undefined) {
@@ -1368,7 +1376,9 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
       ? "dual"
       : sessionHasToken(request.session_path, engineKey(row), transcripts)
         ? "applied"
-        : "queued"
+        : row.expires_at <= request.now
+          ? "expired"
+          : "queued"
     verdicts.set(row.delivery_id, { fingerprint: claimFingerprint(row), to })
   }
   // A row taken in from another device may already be in the transcript under its ledger key: the same delivery reached
@@ -1396,7 +1406,7 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
         }
         continue
       }
-      if (row.admitted_by !== null && sameProcess(row.admitted_by, request.self)) {
+      if (own(row)) {
         const key = engineKey(row)
         to = emitted.has(key) ? "applied" : pending.has(key) ? "admitted" : "queued"
       } else if (row.admitted_by === null) {
@@ -1405,6 +1415,11 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
         const verdict = verdicts.get(row.delivery_id)
         if (verdict === undefined || verdict.fingerprint !== claimFingerprint(row) || verdict.to === "dual") {
           dual.push(row.delivery_id)
+          continue
+        }
+        if (verdict.to === "expired") {
+          transition(ctx, row, "refused", request.now, { reason: "expired" })
+          transitions.push({ delivery_id: row.delivery_id, from: row.state, to: "refused" })
           continue
         }
         to = verdict.to
