@@ -14,7 +14,7 @@ import { restorePathsToHead, unstagePaths } from "./repo-path-restore"
 import { GitRevisionReads } from "./repo-revision-reads"
 import { addWorktree, mergeRef, removeWorktree } from "./repo-worktrees"
 import { settlePendingRollback } from "./pending-rollback"
-import { migrateMemoryHooks } from "../memfs/hooks"
+import { migrateRegisteredMemoryHooks } from "./hook-migration"
 import type {
   GitCommitAuthor,
   GitCommitResult,
@@ -74,7 +74,7 @@ export class GitMemoryRepo {
     this.hookInstaller =
       options.installHooks ??
       ((dir) => {
-        migrateMemoryHooks(dir)
+        migrateRegisteredMemoryHooks(dir)
       })
     this.reads = new GitRevisionReads(this.git)
     this.commitTimes = new PathCommitTimes(this.dir, this.git, (revision) => this.reads.lsTree(revision))

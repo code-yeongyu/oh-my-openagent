@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, it } from "bun:test"
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test"
 import { realpathSync } from "node:fs"
 import { mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { GitMemoryRepo, type GitCommitAuthor } from "../git"
-import { installHooks, resolveHooksDir } from "../memfs/hooks"
+import { GitMemoryRepo, useMemoryHookMigration, type GitCommitAuthor } from "../git"
+import { installHooks, migrateMemoryHooks, resolveHooksDir } from "../memfs/hooks"
 import { PRE_COMMIT_HOOK_SCRIPT } from "../memfs/hooks-scripts"
 import { runMemoryTool, type MemoryToolParams } from "./memory"
 import { MemoryWriteRefusedError } from "./tool-errors"
@@ -25,6 +25,13 @@ const AUTHOR: GitCommitAuthor = {
   authorEmail: "stale@example.com",
 }
 const roots: string[] = []
+let releaseMigration: (() => void) | undefined
+
+// A writing process registers the migration (the omo-senpi memory wiring does); this file stands in for it.
+beforeAll(() => {
+  releaseMigration = useMemoryHookMigration(migrateMemoryHooks)
+})
+afterAll(() => releaseMigration?.())
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => removeTree(root, { maxRetries: 10, retryDelay: 200 })))
