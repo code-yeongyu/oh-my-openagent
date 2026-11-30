@@ -28,7 +28,8 @@ import {
   staticSetPath,
 } from "./omo-sdk-static-set.mjs"
 import { createBuildFixture, BUILD_HOOK_OUTER_BOUND_MS } from "./build-extension.test-support.mjs"
-import { THREAD_CLIENT_UNAVAILABLE, thrown } from "../../src/components/thread/sdk-core/failures.ts"
+import { THREAD_CLIENT_UNAVAILABLE } from "../../src/components/thread/errors.ts"
+import { thrown } from "../../src/components/thread/sdk-core/failures.ts"
 
 // The runtimes the built extension ships beside omo.js: the gateway store worker sidecar and the
 // thread SDK that runs on it. One build is shared by the whole file.
@@ -657,10 +658,13 @@ describe("thread SDK runtime", () => {
     ).toEqual([])
     const refused = Object.entries(answers).filter(([, outcome]) => outcome.code === "internal_error")
     expect(refused.filter(([, outcome]) => outcome.message !== threadClientRefusal)).toEqual([])
-    // Every member that reaches a host; the store-only members (extensions, warmDaemon) and release answer their own way.
+    // Every member that reaches a host, and handOver and setMetadata, whose refusal of their missing arguments renders a
+    // template that ships only in the thread client (#15812); the store-only members (extensions, warmDaemon) and release
+    // answer their own way.
     expect(refused.map(([key]) => key).sort()).toEqual([
       "close",
       "create",
+      "handOver",
       "interrupt",
       "list",
       "locate",
@@ -668,6 +672,7 @@ describe("thread SDK runtime", () => {
       "rename",
       "resume",
       "send",
+      "setMetadata",
       "set_model",
     ])
   }
