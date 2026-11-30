@@ -15,6 +15,14 @@ export function isIdentityRefusal(
 }
 
 /**
+ * #15636: a host on this device that took the connection and did not answer within the call's budget (senpi-task
+ * `socket-client.ts`). Read by its message, since the thread client runs in its own bundle.
+ */
+export function isHostTimeout(error: unknown): boolean {
+  return error instanceof Error && error.message === "thread RPC request timed out"
+}
+
+/**
  * The text an agent session is told for a failed thread call. An identity refusal is told as its code and that one fixed
  * sentence: no key record path, no socket path, nothing to act on in the key directory.
  */

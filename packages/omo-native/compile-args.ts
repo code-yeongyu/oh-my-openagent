@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { isEngineCommand } from "./bin/lib/engine-commands.js"
 import { withProductLaunchSpec } from "./bin/lib/host-launch.js"
 import { isSelfUpdate, updateUsageAnswer } from "./bin/lib/update-args.js"
-import { serviceAccountsOpen } from "../omo-opencode/src/cli/service-auth/accounts-gate"
+import { serviceAccountsOpen } from "../account-core/src/accounts-gate"
 import {
   parsesAsBareClosedLogin,
   parsesAsClosedDeviceLogin,

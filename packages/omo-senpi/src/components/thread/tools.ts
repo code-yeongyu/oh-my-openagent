@@ -39,7 +39,7 @@ import { hashArgs } from "./gateway/hash-args"
 import { GATEWAY_RECEIPT_RETENTION_MS } from "./gateway/constants"
 import { isLockWaitExceeded } from "./gateway/lock-wait"
 import { resolve } from "./address/lazy"
-import { sendThread, sendToTarget, viewForSend, type DeliveryEnvelopeMarks } from "./sdk-send"
+import { locate, sendThread, sendToTarget, viewForSend, type DeliveryEnvelopeMarks } from "./sdk-send"
 import { accountDevices } from "./address/account"
 import type { DeliveryOutcome, DeliveryTarget } from "./gateway/transport"
 import { createGatewayServices } from "./tools/gateway-services"
@@ -58,7 +58,7 @@ import { createThread } from "./control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "./control/prompt-start"
 import { interruptThread, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
 import { renameThread } from "./control/rename"
-import { sessionErrorText } from "./tools/session-error"
+import { isHostTimeout, sessionErrorText } from "./tools/session-error"
 import { controlIdentity, controlRefusalOf } from "./control/port"
 import { registerExtensionTools, resolveCallerDurableId, type ExtensionToolHost } from "./tools/extension-tools"
 import { originateSubsessionNotice, type SubsessionNoticeDeps } from "./subsession-notice"
@@ -289,7 +289,9 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
           ...scope,
           now: at,
           args_hash: hashArgs(value),
-          ...(inspect ? { inspect: true } : { retry_uncertain: name === "thread_create" }),
+          ...(inspect
+            ? { inspect: true }
+            : { retry_uncertain: name === "thread_create" && !("resume" in value && value.resume === true) }),
         })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
@@ -411,6 +413,20 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
             "host_unavailable",
             `The thread host is unavailable at ${message.slice("host_unavailable:".length)}.`,
             "Retry when the shared Senpi host is running.",
+          ),
+        )
+      }
+      // #15636: a host that did not answer is a host refusal, never an internal error. A create's receipt already keeps
+      // what the open may have done (settled above), so a same-key retry finds that thread instead of opening another.
+      if (isHostTimeout(error)) {
+        return output(
+          failure(
+            "host_unavailable",
+            "The thread host on this device took the connection but did not answer within the call's time.",
+            scope.idempotency_key.startsWith("call:")
+              ? "Retry when the shared Senpi host answers again; check it with thread_list (tool.thread_list() in an eval cell) first."
+              : `Retry with the same idempotency_key (${scope.idempotency_key}) when the shared Senpi host answers again.`,
+            { reason: "request_timeout" },
           ),
         )
       }
@@ -561,6 +577,9 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
    */
   const create: AnyTool = {
     ...metadata("thread_create"),
+    // A resume can start a turn in another session: its own permission, never a reply allowance or a thread_send rule.
+    permissionParser: (input) =>
+      threadToolPermission(input.resume === true ? "thread_resume" : "thread_create", options)(input),
     parameters: threadToolParamSchemas.thread_create,
     promptGuidelines: [THREAD_FAMILY_PROMPT_GUIDELINES],
     execute: (id: string, args: ThreadCreateInput, signal, _onUpdate, ectx) =>
@@ -569,8 +588,32 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         id,
         args,
         ectx,
-        async (current, value, operationId, callerId, retrying) =>
-          createThread(options, current, value, {
+        async (current, value, operationId, callerId, retrying) => {
+          if (value.resume)
+            return options.loadResume === undefined
+              ? failure(
+                  "unsupported",
+                  "This host offers no resume.",
+                  "Resume from a session whose host runs the thread client.",
+                )
+              : (await options.loadResume())(options, current, value, callerId, () =>
+                  locate(
+                    options,
+                    resolve,
+                    current,
+                    value.thread ?? "",
+                    value.all_scope,
+                    { kind: "session", id: callerId },
+                    "exact",
+                  ),
+                )
+          if (value.all_scope !== undefined)
+            return failure(
+              "invalid_arguments",
+              "all_scope applies only to resume.",
+              "Remove all_scope or request resume.",
+            )
+          return createThread(options, current, value, {
             operationId,
             callerId,
             retrying,
@@ -601,7 +644,8 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
                   FIRST_PROMPT_START_RESERVE_MS,
                 ),
               ),
-          }),
+          })
+        },
         signal,
       ),
   }
