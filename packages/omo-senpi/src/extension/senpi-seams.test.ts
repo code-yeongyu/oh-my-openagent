@@ -137,7 +137,7 @@ describe("senpi seam contract", () => {
     const pinned = manifest.devDependencies?.["@code-yeongyu/senpi"]
 
     // then
-    expect(senpiPackageVersion).toBe(pinned)
+    expect(pinned).toBe(senpiPackageVersion)
   })
 
   test("#given the pinned senpi's real ExtensionAPI #when every listed seam is checked #then none is absent", async () => {

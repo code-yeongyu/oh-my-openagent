@@ -2,6 +2,10 @@
 // capability whose outcome it shows and the surface it goes through. They stop at parsing, usage refusals and the tools'
 // own refusals, so no scenario reaches the network, an account, a model or a real engine host.
 
+import { threadToolParamSchemas } from "../../packages/omo-senpi/src/components/thread/contracts"
+import { allRows, loadDomainFiles } from "./registry"
+import type { Row } from "./schema"
+
 export type CliScenario = {
   readonly id: string
   readonly capability: string
@@ -83,9 +87,36 @@ const tool = (id: string, capability: string, name: string, args: Record<string,
   args,
 })
 
+const REQUIRED_SAMPLES: Readonly<Record<string, unknown>> = {
+  thread: "missing-thread",
+  message: "hi",
+  model: "m",
+  level: "high",
+}
+
+// One scenario per thread tool the rows bind: its required fields and one field it does not take (#15073). The refusal
+// keeps its code and message; the pull request that changes its next_action or details declares each scenario with
+// SDK-Parity-Changed ... refusal.
+function unknownFieldScenarios(rows: readonly Row[]): ToolScenario[] {
+  const schemas = threadToolParamSchemas as Readonly<Record<string, { readonly required?: readonly string[] }>>
+  const out = new Map<string, ToolScenario>()
+  for (const row of rows)
+    for (const entry of row.tool) {
+      if (!entry.name.startsWith("thread_") || out.has(entry.name)) continue
+      const args: Record<string, unknown> = { unknown_field: 1 }
+      for (const field of schemas[entry.name]?.required ?? []) {
+        if (!(field in REQUIRED_SAMPLES))
+          throw new Error(`scenarios.ts: ${entry.name} requires ${field}, which REQUIRED_SAMPLES has no sample for`)
+        args[field] = REQUIRED_SAMPLES[field]
+      }
+      out.set(entry.name, tool(`unknown-field-${entry.name}`, row.id, entry.name, args))
+    }
+  return [...out.values()]
+}
+
 export const SCENARIOS: readonly Scenario[] = [
-  native("native-thread-usage", "threads.list", ["thread"]),
-  native("native-thread-help", "threads.list", ["thread", "--help"]),
+  native("native-thread-usage", "threads.list", ["thread"], "thread"),
+  native("native-thread-help", "threads.list", ["thread", "--help"], "thread"),
   native("native-thread-list-bad-state", "threads.list", ["thread", "list", "--state", "bogus"]),
   native("native-thread-send-arity", "threads.send", ["thread", "send", "x"]),
   native("native-daemon-help", "daemon.run", ["daemon", "--help"]),
@@ -149,6 +180,7 @@ export const SCENARIOS: readonly Scenario[] = [
   }),
   tool("tool-archive-missing", "threads.archive", "thread_archive", { thread: "missing-thread" }),
   tool("tool-handoff-missing", "threads.handoff", "thread_handoff", { thread: "missing-thread", message: "hi" }),
+  ...unknownFieldScenarios(allRows(loadDomainFiles())),
   {
     id: "sdk-config-status-diagnostics",
     capability: "config.status",

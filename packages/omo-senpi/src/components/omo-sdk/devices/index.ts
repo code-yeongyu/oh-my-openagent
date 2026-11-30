@@ -1,33 +1,16 @@
-import { ApiRefusal, type LiveDevice, renameDevice } from "@oh-my-opencode/omo-opencode/service-auth"
-import { type DeviceRow, type RemoteClientDeps, type RemoteFailure, remoteClientForSession } from "../../remote"
+import { ApiRefusal, type LiveDevice, renameDevice } from "@oh-my-opencode/account-core"
+import type { DeviceRow, RemoteClientDeps, RemoteFailure } from "../../remote"
+import { createDeviceConnection } from "../../remote/device-connection"
 import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import type { AccountAccess } from "../access"
+import { noDeviceServiceHome } from "../device-service"
 import { ok, type OmoResult, refused } from "../result"
+import type { DeviceListing, DevicesApi, ListedDevice } from "./types"
 
-export type { LiveDevice }
-
-/**
- * A device as this machine's device service lists it. The device service's roster has no `createdAt`, `machineBound` or
- * `syncing`; those are the account view's (`account.devices`).
- */
-export type ListedDevice = Omit<LiveDevice, "createdAt" | "machineBound" | "syncing">
-
-export type DevicesApi = {
-  /** The account's devices as this machine's device service lists them, this device `current`. */
-  readonly list: () => Promise<OmoResult<readonly ListedDevice[]>>
-  /** Renames a device of this account and answers it as the account lists it afterwards. */
-  readonly rename: (target: { readonly id: string; readonly name: string }) => Promise<OmoResult<LiveDevice>>
-}
-
-export type DeviceListing = {
-  readonly stateDir: () => string
-  readonly timers?: RemoteClientDeps["timers"]
-}
+export type { DeviceListing, DevicesApi, ListedDevice, LiveDevice } from "./types"
 
 // devices.list is the remote module's devices.list (omo#13413): one listing path for every caller. The SDK runs in an eval
 // cell that names no session of its own; the listing never reads the sender's id, only that it is a session.
-const SENDER = "omo-sdk"
-
 const listedDevice = (row: DeviceRow): ListedDevice => ({
   id: row.id,
   name: row.name,
@@ -77,13 +60,17 @@ export function createDevicesApi(access: AccountAccess, listing: DeviceListing):
       // or a credential store that cannot be read refuses before any device-service connection opens.
       const account = await access.signedIn(async () => undefined)
       if (account.kind === "error") return account
-      const client = remoteClientForSession(SENDER, {
+      const stateDir = listing.stateDir()
+      if (stateDir === undefined) return noDeviceServiceHome()
+      // The listing opens the remote client's connection alone, never the client: its session members carry the whole
+      // cross-device send path, which only a thread call (threads.js) needs (#15576).
+      const connection = createDeviceConnection({
         version: createOmoNativeProductConfig().packageVersion,
-        stateDir: listing.stateDir(),
+        stateDir,
         ...(listing.timers === undefined ? {} : { timers: listing.timers }),
       })
       try {
-        const listed = await client.devices.list({ signal: access.signal })
+        const listed = await connection.devicesList({ signal: access.signal })
         if (listed.kind === "error") return listingFailure(listed)
         // With no device service the module answers this machine as a local-only row, which is no account device.
         if (listed.value.some((row) => row.kind === "local"))
@@ -92,7 +79,7 @@ export function createDevicesApi(access: AccountAccess, listing: DeviceListing):
           })
         return ok(listed.value.map(listedDevice))
       } finally {
-        client.close()
+        connection.close()
       }
     },
     rename: ({ id, name }) =>

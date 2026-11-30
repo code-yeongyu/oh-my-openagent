@@ -7,7 +7,7 @@ export interface DetectedKeyword {
   message: string
 }
 
-export function removeCodeBlocks(text: string): string {
+function removeCodeBlocks(text: string): string {
   return text.replace(CODE_BLOCK_PATTERN, "").replace(INLINE_CODE_PATTERN, "")
 }
 

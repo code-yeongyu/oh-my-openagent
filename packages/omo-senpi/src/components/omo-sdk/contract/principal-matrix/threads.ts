@@ -3,6 +3,7 @@ import { allow, columns, type MatrixLine, NA, refuse } from "./types"
 // Section 4.1 of the security design (#14945): threads.
 const READS = ["threads.list", "threads.read", "threads.entries", "threads.get", "threads.wait", "threads.follow"]
 const CONTROL = [
+  "threads.resume",
   "threads.interrupt",
   "threads.close",
   "threads.setModel",
@@ -16,6 +17,21 @@ const AUTHOR = { platform_user_id: "u1", display: "Ada" }
 const UNSUPPORTED_CONNECTOR = refuse("unsupported", { note: "connector_send: a connector client cannot send yet" })
 
 export const THREAD_LINES: readonly MatrixLine[] = [
+  {
+    section: "4.6",
+    capability:
+      "`threads.resolve`, `threads.locate`, `devices.resolve`, `threads.aliases.resolve`: turning an address, an alias or a device name into the row it names",
+    slug: "resolve",
+    rows: ["threads.resolve", "threads.locate", "devices.resolve", "threads.aliases.resolve"],
+    cells: columns({
+      people: allow(),
+      session: allow(
+        "the owner's decision on revision 22: under the scope rules of the reads of 4.1, resolve, devices.resolve and aliases.resolve answer identifiers only (the thread id, the device id, the alias's target id and display name; never an endpoint, a path or another principal's identity), and locate answers the thread tools' result shape with no endpoint and no session file path",
+      ),
+      connector: refuse("sender_not_allowed", { note: "new in revision 22, as for the reads of 4.1 and devices.list" }),
+      service: refuse("sender_not_allowed", { note: "new in revision 22" }),
+    }),
+  },
   {
     section: "4.1",
     capability: "List, read, entries, get, wait, follow",
@@ -37,6 +53,35 @@ export const THREAD_LINES: readonly MatrixLine[] = [
       people: allow("own deliveries only"),
       session: allow("own deliveries only"),
       connector: allow("own deliveries only"),
+      service: NA,
+    }),
+  },
+  {
+    section: "4.1",
+    capability:
+      "A send repeated under one idempotency key on one thread: one book in the core send operation, scoped by thread, key and principal class. A repeat delivers nothing and answers the delivery's identifiers (message id, turn id) and its kind, never message text; the kind is the one recorded when the first call was answered until the truthful-delivery slice (D1) merges, and the delivery's current kind from then on, as the first-party design's amendment 16 states; a different message under the same key answers the typed conflict with no text from either message",
+    slug: "send-idempotency",
+    rows: [],
+    noRow:
+      "a rule of the core send operation, not a permission: who may send is decided by the send lines of this section; the dedup slice (issue 15021) proves the rule on the three surfaces",
+    cells: columns({
+      people: allow("one class with session: a repeat through any surface is one delivery"),
+      session: allow("the same class as person and script"),
+      connector: allow("its own class"),
+      service: allow("its own class"),
+    }),
+  },
+  {
+    section: "4.1",
+    capability:
+      "A steer's turn guard (`expected_turn_id`): the id is a concurrency guard, not a permission, and who must supply it is decided once in the core, before any transport, the same on every leg",
+    slug: "steer-turn-guard",
+    rows: ["threads.send"],
+    input: { delivery: "steer" },
+    cells: columns({
+      people: allow("may omit it: the core steers the running turn"),
+      session: allow("must name the turn: a session that omits it is refused as the steer tool refuses today"),
+      connector: NA,
       service: NA,
     }),
   },

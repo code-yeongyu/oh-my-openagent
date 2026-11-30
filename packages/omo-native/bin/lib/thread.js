@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url"
 
 import { integerOption, parseArgs, stateOption, THREAD_EXIT, THREAD_STATES } from "./thread-args.js"
 import { escapeForDisplay } from "./display-escape.js"
+import { isReadCursor } from "./thread-read-cursor.js"
 import { humanLines } from "./thread-output.js"
 
 export { THREAD_EXIT } from "./thread-args.js"
@@ -17,12 +18,13 @@ export { THREAD_EXIT } from "./thread-args.js"
  */
 
 const USAGE = [
-  "usage: omo thread <list|send|read|close> [options] [--json]",
+  "usage: omo thread <list|send|read|close|resume> [options] [--json]",
   "",
   "  list      [--all-scope] [--state opening|running|idle|inactive|archived[,...]]  (repeatable; default: all but archived)",
   "  send      <target> <text> [--mode auto|steer|follow_up] [--expected-turn <n>] [--idempotency-key <k>] [--collapse-key <k>]",
   "  read      <target> [--limit <items>] [--max-bytes <n>] [--cursor <c>]",
   "  close     <target> [--force | --graceful [--wait-ms <n>]] [--idempotency-key <k>]",
+  "  resume    <target>  (interrupted runs only)",
   "",
   "  <target>/<session> takes a thread id, session id, alias, exact name, unique id prefix,",
   "                or <device>/<thread> (device: id, here, name or unique device id prefix)",
@@ -34,6 +36,12 @@ const USAGE = [
 const COMMON = ["--json", "--all-scope"]
 
 const COMMANDS = {
+  resume: {
+    values: [],
+    booleans: [],
+    arity: [1, 1],
+    call: (sdk, p, _o, scope) => sdk.resume({ ...scope, thread: p[0] }),
+  },
   list: {
     values: ["--state"],
     repeatable: ["--state"],
@@ -169,7 +177,14 @@ export async function loadThreadSdk({
       error: `the plugin's thread SDK could not be loaded from ${join(pluginRoot, "runtime", "thread-sdk")}: ${error instanceof Error ? error.message : String(error)}`,
     }
   }
-  const who = identity ?? { uid: process.getuid?.() ?? 0, user: userInfo().username }
+  let who = identity
+  if (who === undefined) {
+    try {
+      who = { uid: module.processAccountId(), user: userInfo().username }
+    } catch (error) {
+      return { code: "unsupported", error: error instanceof Error ? error.message : String(error) }
+    }
+  }
   const remote = await cliRemoteSurface({ pluginRoot, env, cwd, stderr, reinstall, importThreadClient })
   return {
     sdk: module.createThreadSdk({
@@ -267,6 +282,16 @@ export async function runThreadCommand(args, options) {
       `Run omo thread --help for the ${name} options.`,
     )
     return THREAD_EXIT.usage
+  }
+  if (name === "read" && parsed.options["--cursor"] !== undefined && !isReadCursor(parsed.options["--cursor"])) {
+    refuse(
+      options,
+      json,
+      "cursor_invalid",
+      "omo thread read: the cursor was not issued by the reader.",
+      "Run omo thread read without --cursor to get a fresh cursor.",
+    )
+    return THREAD_EXIT.refused
   }
   const loaded = await loadThreadSdk(options)
   if (loaded.error !== undefined && loaded.code === "internal_error") {

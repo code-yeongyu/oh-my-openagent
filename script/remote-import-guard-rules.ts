@@ -1,3 +1,4 @@
+import { ACCOUNT_CORE } from "./remote-import-guard-account-rules"
 import type { AdapterRules } from "./remote-import-guard-adapter"
 import type { GuardRules } from "./remote-import-guard-check"
 import adapterOffenders from "./remote-import-guard-adapter-offenders.json"
@@ -111,6 +112,7 @@ export const ADAPTER_RULES: AdapterRules = {
     BUNSHIN_TS_RELAY,
     `${OPENCODE_CLI}service-auth/`,
     `${OPENCODE_CLI}account-keys/`,
+    ACCOUNT_CORE,
     `${NATIVE}device-service-handoff.ts`,
   ],
   forbiddenBuiltins: ["net", "tls", "http", "https", "http2", "dgram", "ws"],
@@ -159,10 +161,10 @@ export const NON_LITERAL_IMPORT_OFFENDERS: Readonly<Record<string, number>> = {
   "packages/omo-codex/plugin/scripts/materialize-shared-upstreams.mjs": 2,
   "packages/omo-codex/scripts/install-generated-bundle.test.mjs": 1,
   "packages/omo-codex/scripts/install-local.mjs": 1,
-  "packages/omo-native/bin/lib/category-coverage.js": 2,
+  "packages/omo-native/bin/lib/category-coverage.js": 1,
   "packages/omo-native/bin/lib/computer-use-doctor.js": 1,
   "packages/omo-native/bin/lib/config-doctor.js": 1,
-  "packages/omo-native/bin/lib/engine-boot.js": 5,
+  "packages/omo-native/bin/lib/engine-boot.js": 2,
   "packages/omo-native/bin/lib/engine-models.js": 1,
   "packages/omo-native/bin/lib/host-status.js": 1,
   "packages/omo-native/bin/lib/launcher.js": 1,
@@ -194,15 +196,11 @@ export const NON_LITERAL_IMPORT_OFFENDERS: Readonly<Record<string, number>> = {
   "packages/omo-senpi/src/components/computer-use/permission-registry.test-fixture.ts": 1,
   "packages/omo-senpi/src/components/init-deep-advisor/component.ts": 1,
   "packages/omo-senpi/src/components/lsp/daemon-tool-client.ts": 1,
-  "packages/omo-senpi/src/components/onboarding/scan-component.ts": 1,
+  "packages/omo-senpi/src/components/onboarding/scan-runtime-loader.ts": 1,
   "packages/omo-senpi/src/components/side-panel/index.ts": 1,
   "packages/omo-senpi/src/components/thread/gateway/extension-registrations.ts": 1,
   // A test fixture for the paged thread_read tests (#14053); it loads senpi's projector by a computed specifier.
-  "packages/omo-senpi/src/components/thread/thread-remote-entries-fixture.ts": 1,
   // A child-process test fixture for hand-browser-placement.test.ts; it imports the engine entry by path like permission-registry.test-fixture.ts.
-  "packages/omo-senpi/src/extension/hand-browser-placement.test-fixture.ts": 1,
-  "packages/omo-senpi/src/senpi-test-runtime.ts": 12,
-  "packages/omo-senpi/test-support/split-local-session.ts": 1,
   "packages/shared-skills/skills/browser/scripts/omowright.mjs": 1,
   "packages/shared-skills/skills/lsp-setup/scripts/verify-lsp.ts": 1,
   "packages/web/app/_components/localized-page-shell.tsx": 1,

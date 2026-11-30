@@ -1,6 +1,7 @@
 import type { GatewayStore } from "../gateway/store"
 import type { SameDeviceWake } from "../gateway/same-device-wake"
 import {
+  processHostEnsure,
   processIntakeAdmission,
   processSameDeviceWake,
   startThreadWakeAtSession,
@@ -14,7 +15,7 @@ import {
  * The wake's sidecar entry (extensions/omo-wake.js): everything the session wake of #13037 pulls in - the carrier and
  * its host connection, the delivery consumer and its device-service client - loads only when a session first needs it,
  * so the main bundle carries nothing of it. The thread component reaches this module through `#omo-wake-runtime` and
- * keeps only lazy shells of the three calls it needs.
+ * keeps only lazy shells of the four calls it needs.
  */
 
 export type WakeAtSessionInput = {
@@ -66,4 +67,8 @@ export function intakeAdmission(
   agentDir: () => string,
 ): (device: string) => Promise<"admitted" | "refused" | "unknown"> {
   return processIntakeAdmission(options, agentDir)
+}
+
+export function operatorHostEnsure(options: ThreadWakeOptions, agentDir: () => string): () => Promise<void> {
+  return processHostEnsure(options, agentDir)
 }

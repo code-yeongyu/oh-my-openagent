@@ -189,7 +189,7 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
       // block follows on the next one.
       pi.on(
         "before_agent_start",
-        (payload, eventCtx) => {
+        async (payload, eventCtx) => {
           if (isRecord(payload) && payload.preview === true) return undefined
           const surface = readSessionSurface(eventCtx)
           if (surface.id === "unknown-session") return undefined
@@ -198,7 +198,7 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
           if (state !== undefined && !state.enabled) return undefined
           syncRpc?.retireBinding()
           syncSessionId = surface.id
-          bindSession(surface, eventCtx, { existing: state, verifyRepository: true })
+          await bindSession(surface, eventCtx, { existing: state, verifyRepository: true })
           return undefined
         },
         { previewSafe: true },
@@ -223,13 +223,13 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
         }
       })
 
-      pi.on("session_start", (_payload, eventCtx) => {
+      pi.on("session_start", async (_payload, eventCtx) => {
         const surface = readSessionSurface(eventCtx)
         syncRpc?.retireBinding()
         syncSessionId = surface.id
         wiring.clearStatus(eventCtx)
         releaseSession(sessions.get(surface.id), syncRunner)
-        bindSession(surface, eventCtx, { existing: undefined, verifyRepository: false })
+        await bindSession(surface, eventCtx, { existing: undefined, verifyRepository: false })
       })
 
       pi.on("session_shutdown", async (payload, eventCtx) => {
@@ -239,16 +239,21 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
           syncRpc?.retireBinding()
           syncSessionId = undefined
         }
-        // The drain runs BEFORE the session is released: its steps read the bound identity.
+        // The drain runs BEFORE the session is released: its steps read the bound identity. The engine uploads this
+        // session's unpushed commits beside it, within the same shutdown budget (#15646).
+        const deadlineAt = shutdownDeadlineAt(now)
+        const state = sessions.get(sessionId)
+        const syncRelease =
+          state?.syncRepo === undefined
+            ? undefined
+            : syncRunner.release(state.syncRepo, { flushWithinMs: Math.max(0, deadlineAt - now()) })
         await wiring.onSessionShutdown({
           reason: readShutdownReason(payload),
           sessionId,
-          deadlineAt: shutdownDeadlineAt(now),
+          deadlineAt,
           now,
         })
         wiring.clearStatus(eventCtx)
-        const state = sessions.get(sessionId)
-        const syncRelease = state?.syncRepo === undefined ? undefined : syncRunner.release(state.syncRepo)
         releaseSession(state)
         sessions.delete(sessionId)
         await syncRelease

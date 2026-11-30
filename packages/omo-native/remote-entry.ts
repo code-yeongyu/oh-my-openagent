@@ -1,5 +1,5 @@
 import { deviceServiceStateDir } from "../omo-senpi/src/components/remote/index"
-import { createCredentialStore, SESSION_READ_WAIT } from "../omo-opencode/src/cli/service-auth/keystore"
+import { createCredentialStore, SESSION_READ_WAIT } from "../account-core/src/keystore"
 import { accountServiceApi } from "./account-show"
 import { canonicalAgentDir } from "./bin/lib/agent-dir.js"
 import { cliDeviceServiceHandoff } from "./device-service-handoff"
@@ -40,10 +40,11 @@ export function remoteDependencies(packageRoot?: string): RemoteVerbDependencies
 
 /**
  * A launch of this runtime brings an installed session host unit an older runtime wrote to it (omo#14191). The runtime is
- * the running executable itself, never `OMO_BIN` or the caller's agent dir (#14194 review H1).
+ * the running executable itself, never `OMO_BIN` (#14194 review H1); the launch's agent dir only selects WHICH unit may be
+ * refreshed - the one that serves it - and is never written into it (omo#15029).
  */
 export const refreshSessionHostUnit = (isOlder: (installedRuntimeVersion: string) => boolean): Promise<void> =>
-  refreshColdWakeAtLaunch({ runtime: process.execPath, isOlder }, (line) =>
+  refreshColdWakeAtLaunch({ runtime: process.execPath, isOlder, agentDir: canonicalAgentDir() }, (line) =>
     process.stderr.write(`${escapeForDisplay(line, { keepLineFeeds: true })}\n`),
   )
 
