@@ -5,8 +5,8 @@ import { join } from "node:path"
 
 // Package contract (#15641, #15737): plain node and bun scripts import omo-ai/sdk from the packed tarball, installed
 // outside the repo. The sync reads run; the person-only calls refuse without an admitted terminal, the way the CLI's sync
-// verbs do; config.status and account.whoami run the config core and the account calls from the plugin/ the package
-// ships (#15737, A1b), a file from another plugin build is refused by the root's stamp check rather than loaded, and
+// verbs do; config.status, account.whoami and account.credentials.handOver run the config core, the account calls and
+// the hand-over from the plugin/ the package ships (#15737, A1b, A1d), a file from another plugin build is refused by the root's stamp check rather than loaded, and
 // the files resolve from omo-ai's own import map, never from the script's project (the security conditions on the
 // shared plugin loader in sdk-config-runtime.ts).
 const pkgRoot = join(import.meta.dir, "..")
@@ -22,6 +22,7 @@ const answers = {
   recover: await sdk.sync.recover({ confirm: () => true }),
   config: await sdk.config.status(),
   whoami: await sdk.account.whoami(),
+  handOver: await sdk.account.credentials.handOver({ what: "stored_credential", destination: { kind: "terminal" } }),
 }
 sdk.close()
 console.log(JSON.stringify(answers))
@@ -41,7 +42,7 @@ function installPacked(project: string, options: { readonly stamp?: string; read
   for (const file of ["omo-sdk.generated.js", "omo-sdk.generated.d.ts"])
     cpSync(join(pkgRoot, "bin/lib", file), join(stage, "bin/lib", file))
   cpSync(join(pluginRoot, "package.json"), join(stage, "plugin/package.json"))
-  for (const file of ["account.js", "config.js", "stamp.json"])
+  for (const file of ["account.js", "config.js", "custody.js", "stamp.json"])
     cpSync(join(pluginRoot, "runtime/omo-sdk", file), join(stage, "plugin/runtime/omo-sdk", file))
   if (options.stamp !== undefined)
     writeFileSync(join(stage, "plugin/runtime/omo-sdk/stamp.json"), JSON.stringify({ stamp: options.stamp }))
@@ -58,7 +59,11 @@ function installPacked(project: string, options: { readonly stamp?: string; read
   rmSync(tarball)
   for (const dependency of ["jsonc-parser", "zod"])
     symlinkSync(join(repoRoot, "node_modules", dependency), join(root, "node_modules", dependency))
-  const planted = { "#omo-sdk-account-runtime": "./planted.js", "#omo-sdk-config-runtime": "./planted.js" }
+  const planted = {
+    "#omo-sdk-account-runtime": "./planted.js",
+    "#omo-sdk-config-runtime": "./planted.js",
+    "#omo-sdk-custody-runtime": "./planted.js",
+  }
   writeFileSync(
     join(root, "package.json"),
     JSON.stringify({ type: "module", ...(options.planted ? { imports: planted } : {}) }),
@@ -107,7 +112,7 @@ const RUNTIMES = [
 
 describe("omo-ai/sdk from the packed tarball", () => {
   test.each(RUNTIMES)(
-    "#given a %s script and no terminal #when it calls sync and config #then the reads run, config.status runs the shipped core, and use, enable and recover refuse",
+    "#given a %s script and no terminal #when it calls sync and config #then the reads run, config.status runs the shipped core, and use, enable, recover and the hand-over refuse",
     async (_name, runtime) => {
       const answers = await runScript(runtime, "current")
       expect(answers["status"]).toMatchObject({ kind: "error", error: { code: "signed_out" } })
@@ -117,16 +122,18 @@ describe("omo-ai/sdk from the packed tarball", () => {
       expect(answers["recover"]).toMatchObject(refusedAtTerminal)
       expect(answers["config"]).toMatchObject({ kind: "ok" })
       expect(answers["whoami"]).toMatchObject({ kind: "error", error: { code: "signed_out" } })
+      expect(answers["handOver"]).toMatchObject(refusedAtTerminal)
     },
   )
 
   test.each(RUNTIMES)(
-    "#given a %s script and config and account files of another plugin build #when it calls config.status and account.whoami #then the root refuses each file",
+    "#given a %s script and config, account and custody files of another plugin build #when it calls config.status, account.whoami and the hand-over #then the root refuses each file",
     async (_name, runtime) => {
       const answers = await runScript(runtime, "mismatched")
       for (const [call, file] of [
         ["config", "config"],
         ["whoami", "account"],
+        ["handOver", "custody"],
       ])
         expect(answers[call]).toMatchObject({
           kind: "error",
@@ -136,11 +143,12 @@ describe("omo-ai/sdk from the packed tarball", () => {
   )
 
   test.each(RUNTIMES)(
-    "#given a %s script whose project maps both runtime specifiers to its own file #when it calls config.status and account.whoami #then the package's files run and the project's file is never imported",
+    "#given a %s script whose project maps every runtime specifier to its own file #when it calls config.status, account.whoami and the hand-over #then the package's files run and the project's file is never imported",
     async (_name, runtime) => {
       const answers = await runScript(runtime, "planted")
       expect(answers["config"]).toMatchObject({ kind: "ok" })
       expect(answers["whoami"]).toMatchObject({ kind: "error", error: { code: "signed_out" } })
+      expect(answers["handOver"]).toMatchObject(refusedAtTerminal)
       expect(existsSync(join(dir, "planted", "planted-loaded"))).toBe(false)
     },
   )

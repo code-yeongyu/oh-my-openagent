@@ -8,7 +8,8 @@
   },
   "imports": {
     "#omo-sdk-account-runtime": "./plugin/runtime/omo-sdk/account.js",
-    "#omo-sdk-config-runtime": "./plugin/runtime/omo-sdk/config.js"
+    "#omo-sdk-config-runtime": "./plugin/runtime/omo-sdk/config.js",
+    "#omo-sdk-custody-runtime": "./plugin/runtime/omo-sdk/custody.js"
   },
   "exports": {
     "./remote": {

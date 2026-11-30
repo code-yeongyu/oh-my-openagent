@@ -185,7 +185,8 @@ export const SDK_RUNTIME_FILES = [
     // 51,459 at its introduction (A1d #15551, on A1b 216197bb03): account.credentials.handOver's body with the terminal
     // check it runs (security design 5.2), loaded only after the root's boundary admits the principal. Largest inputs:
     // memory-core's BIP-39 wordlist 13,397 (through the shared terminal reader), codes.ts 12,350, the terminal check.
-    ceiling: 51_459,
+    // 52,500 on A1c's train-19 car edd31e0097: +1,041 B, all in codes.ts (#15762's grant codes, 12,350 -> 13,391); LEAD-ruled.
+    ceiling: 52_500,
     staticSet: "omo-sdk-custody-static-modules.json",
     packages: [],
   },
