@@ -4,7 +4,7 @@ import type { CoreContext, NamespaceCore } from "../omo-senpi/src/components/omo
 import { OMO_CODE_REGISTRY } from "../omo-senpi/src/components/omo-sdk/contract/codes.ts"
 import type { OmoFailure } from "../omo-senpi/src/components/omo-sdk/contract/failure.ts"
 import type { CallOptions } from "../omo-senpi/src/components/omo-sdk/contract/root.ts"
-import { ApiRefusal, RequestFailure, SignInError } from "../omo-opencode/src/cli/service-auth/protocol"
+import { ApiRefusal, RequestFailure, SignInError } from "../account-core/src/protocol"
 import { lstat, readdir, realpath } from "node:fs/promises"
 import path, { join, resolve } from "node:path"
 

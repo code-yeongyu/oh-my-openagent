@@ -112,6 +112,7 @@ describe("the pinned device service release is the published 0.1.55", () => {
       ok: false,
       state: "service_degraded",
       action: "Could not download the OmO device service. Check the connection and try again.",
+      reason: "download_failed",
     })
     expect([runs, existsSync(join(stateDir, "bin"))]).toEqual([[], false])
   })

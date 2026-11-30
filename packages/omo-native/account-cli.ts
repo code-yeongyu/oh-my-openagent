@@ -1,3 +1,5 @@
+import { type BackgroundSetup, readBackgroundSetup } from "../device-service-core/src/background-setup.ts"
+import { deviceServiceStateDir } from "../device-service-core/src/state-dir.ts"
 import { resolveMemoryRoot } from "../memory-core/src/identity/layout"
 import { syncPinDir } from "../memory-core/src/sync/pin-dir"
 import {
@@ -5,16 +7,16 @@ import {
   type CredentialStore,
   INTERACTIVE_READ_WAIT,
   InvalidCredentialState,
-} from "../omo-opencode/src/cli/service-auth/keystore"
-import { type Credentials, credentialSchema, serviceOrigin } from "../omo-opencode/src/cli/service-auth/protocol"
-import { registerHelperCandidates } from "../omo-opencode/src/cli/service-auth/keychain-helper/darwin-backend"
+} from "../account-core/src/keystore"
+import { type Credentials, credentialSchema, serviceOrigin } from "../account-core/src/protocol"
+import { registerHelperCandidates } from "../account-core/src/keychain-helper/darwin-backend"
 import {
   type BeforeKeysDiscarded,
   createSession,
   type DeviceServiceHandoff,
   type Session,
-} from "../omo-opencode/src/cli/service-auth/session"
-import { retireSyncPinOnDiscard } from "../omo-opencode/src/cli/service-auth/sync-pin-retire"
+} from "../account-core/src/session"
+import { retireSyncPinOnDiscard } from "../account-core/src/sync-pin-retire"
 import { retireSyncDevice } from "../memory-core/src/sync/device-retire"
 import { runDevicesVerb } from "./account-devices"
 import { type DeviceServiceOutcome, runSignInVerb } from "./account-sign-in"
@@ -43,6 +45,8 @@ export interface AccountCommandDependencies {
   readonly deviceService?: DeviceServiceHandoff
   /** The device-service setup a fresh sign-in runs; absent, `sign-in` reports the device service `not_on`. */
   readonly setUpDeviceService?: () => Promise<DeviceServiceOutcome>
+  /** `show`: how the device-service setup a sign-in left to the background stands (omo#15672). */
+  readonly deviceServiceSetup?: () => BackgroundSetup | undefined
   readonly readStdin: () => Promise<string>
   readonly output: (line: string) => void
   readonly error: (line: string) => void
@@ -247,6 +251,7 @@ export async function runAccountCommand(
       }),
       deviceService: cliDeviceServiceHandoff({ api, log: (line) => process.stderr.write(`${line}\n`) }),
       setUpDeviceService: setUpRemoteAfterSignIn,
+      deviceServiceSetup: () => readBackgroundSetup(deviceServiceStateDir()),
       readStdin: () => new Response(Bun.stdin.stream()).text(),
       output: (line) => process.stdout.write(`${line}\n`),
       error: (line) => process.stderr.write(`${line}\n`),

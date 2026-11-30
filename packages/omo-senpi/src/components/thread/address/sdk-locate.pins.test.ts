@@ -50,6 +50,9 @@ test.each(CELLS.map((cell) => [cell.key, cell] as const))(
       thread: address,
       ...(all_scope === undefined ? {} : { all_scope }),
     })
-    expect(JSON.parse(JSON.stringify(answer).split(process.cwd()).join("<cwd>"))).toEqual(BASE[key])
+    // The answer is compared as JSON text, where a Windows cwd's backslashes are escaped: replace that form, which on POSIX
+    // is the cwd itself.
+    const cwdInJson = JSON.stringify(process.cwd()).slice(1, -1)
+    expect(JSON.parse(JSON.stringify(answer).split(cwdInJson).join("<cwd>"))).toEqual(BASE[key])
   },
 )

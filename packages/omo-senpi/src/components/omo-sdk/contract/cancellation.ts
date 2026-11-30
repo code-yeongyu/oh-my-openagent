@@ -23,6 +23,7 @@ const HONOURED = new Set<string>([
   "threads.wait",
   "threads.follow",
   "threads.sendAndFollow",
+  "threads.resume",
   "threads.aliases.resolve",
   "threads.aliases.set",
   "threads.aliases.clear",

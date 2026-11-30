@@ -87,14 +87,42 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
       "`devices.revoke` (never this device; an ambiguous name or prefix revokes nothing; the name as confirmation)",
     slug: "revoke",
     rows: ["devices.revoke"],
-    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+    cells: columns({
+      people: allow("refused under an agent-session marker (5.1), before anything is read"),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
   },
+  // devices.enroll per route: an agent-session marker (5.1) refuses each before anything is read (root/agent-gate.ts
+  // conditions each line on its route). The first line, with no input, also holds every principal's cell for both routes
+  // at the boundary; the invite line states its own. The invite route's grant-admitted cell arrives with the grant input
+  // in the next pull request.
   {
     section: "4.2",
     capability: "`devices.enroll` (signs another machine into this account; its codes reach a callback a person reads)",
     slug: "enroll",
     rows: ["devices.enroll"],
-    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+    cells: columns({
+      people: allow("via code (the default): refused under an agent-session marker (5.1), before anything is read"),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
+  },
+  {
+    section: "4.2",
+    capability: '`devices.enroll` with `via: "invite"`',
+    docRow: "`devices.enroll` (signs another machine into this account; its codes reach a callback a person reads)",
+    slug: "enroll-invite",
+    rows: ["devices.enroll"],
+    input: { via: "invite" },
+    cells: columns({
+      people: allow("via invite: refused under an agent-session marker (5.1), before anything is read"),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
   },
   {
     section: "4.2",
