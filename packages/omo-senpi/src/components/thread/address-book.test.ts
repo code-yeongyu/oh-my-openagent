@@ -80,7 +80,11 @@ describe("assembleAddressBook", () => {
     ]
     const entries = assembleAddressBook(
       [
-        { socket: "/tmp/a.sock", error: new Error("connect ENOENT /home/someone/.omo/agent/rpc/a.sock"), reason: "dead" },
+        {
+          socket: "/tmp/a.sock",
+          error: new Error("connect ENOENT /home/someone/.omo/agent/rpc/a.sock"),
+          reason: "dead",
+        },
         live("/tmp/b.sock", [{ sessionId: "route-b2", durableSessionId: "durable-b", cwd: "/work/b" }]),
       ],
       persisted,
