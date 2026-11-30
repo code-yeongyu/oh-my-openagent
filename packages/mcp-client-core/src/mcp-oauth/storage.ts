@@ -18,6 +18,8 @@ export interface OAuthTokenData {
   accessToken: string
   refreshToken?: string
   expiresAt?: number
+  /** Space-separated scope the authorization server granted. */
+  scope?: string
   clientInfo?: {
     issuer?: string
     clientId: string
@@ -97,6 +99,9 @@ function isOAuthTokenData(value: unknown): value is OAuthTokenData {
 
   const expiresAt = record["expiresAt"]
   if (expiresAt !== undefined && typeof expiresAt !== "number") return false
+
+  const scope = record["scope"]
+  if (scope !== undefined && typeof scope !== "string") return false
 
   const clientInfo = record["clientInfo"]
   if (clientInfo === undefined) return true

@@ -64,7 +64,7 @@ export async function requestToken(
 export function buildOAuthTokenData(
   tokenData: Record<string, unknown>,
   clientInfo: ClientCredentials,
-  fallbackRefreshToken?: string,
+  previous: { refreshToken?: string; scope?: string } = {},
 ): OAuthTokenData {
   const accessToken = tokenData["access_token"]
   if (typeof accessToken !== "string") {
@@ -74,7 +74,13 @@ export function buildOAuthTokenData(
   return {
     ...(clientInfo.issuer ? { issuer: clientInfo.issuer } : {}),
     accessToken,
-    refreshToken: typeof tokenData["refresh_token"] === "string" ? tokenData["refresh_token"] : fallbackRefreshToken,
+    refreshToken: typeof tokenData["refresh_token"] === "string" ? tokenData["refresh_token"] : previous.refreshToken,
+    // RFC 6749 section 5.1: an omitted scope is the scope that was requested.
+    ...(typeof tokenData["scope"] === "string"
+      ? { scope: tokenData["scope"] }
+      : previous.scope !== undefined
+        ? { scope: previous.scope }
+        : {}),
     expiresAt:
       typeof tokenData["expires_in"] === "number" ? Math.floor(Date.now() / 1000) + tokenData["expires_in"] : undefined,
     clientInfo: {

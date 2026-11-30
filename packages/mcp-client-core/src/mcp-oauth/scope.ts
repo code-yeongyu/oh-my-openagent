@@ -1,4 +1,6 @@
 export type ScopeSelectionInput = {
+  /** Scope of the stored token; kept when a step-up widens it. */
+  grantedScopes?: readonly string[]
   stepUpScopes?: readonly string[]
   challengeScopes?: readonly string[]
   configuredScopes?: readonly string[]
@@ -31,7 +33,7 @@ function union(...lists: (readonly string[] | undefined)[]): string[] {
 export function selectAuthorizationScopes(input: ScopeSelectionInput): ScopeSelection {
   const scopes =
     nonEmpty(input.stepUpScopes).length > 0
-      ? union(input.stepUpScopes, input.challengeScopes, input.configuredScopes)
+      ? union(input.grantedScopes, input.stepUpScopes, input.challengeScopes, input.configuredScopes)
       : nonEmpty(input.challengeScopes).length > 0
         ? union(input.challengeScopes, input.configuredScopes)
         : nonEmpty(input.configuredScopes).length > 0

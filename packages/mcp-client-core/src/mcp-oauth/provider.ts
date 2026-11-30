@@ -190,6 +190,7 @@ export class McpOAuthProvider {
     this.storedClientInfo = { ...clientInfo, issuer: metadata.issuer }
 
     const selection = selectAuthorizationScopes({
+      grantedScopes: this.tokens()?.scope?.split(" "),
       stepUpScopes: request.stepUpScopes,
       challengeScopes: request.challenge?.scopes,
       configuredScopes: this.scopes,
@@ -214,7 +215,11 @@ export class McpOAuthProvider {
       },
       this.fetchImpl,
     )
-    const oauthTokenData = buildOAuthTokenData(tokenData, { ...clientInfo, issuer: metadata.issuer })
+    const oauthTokenData = buildOAuthTokenData(
+      tokenData,
+      { ...clientInfo, issuer: metadata.issuer },
+      selection.scopes.length > 0 ? { scope: selection.scopes.join(" ") } : {},
+    )
 
     this.saveTokens(oauthTokenData)
     return oauthTokenData
@@ -279,7 +284,7 @@ export class McpOAuthProvider {
         issuer: metadata.issuer,
         ...(clientInfo?.clientSecret ? { clientSecret: clientInfo.clientSecret } : {}),
       },
-      refreshToken,
+      { refreshToken, scope: this.tokens()?.scope },
     )
 
     this.saveTokens(oauthTokenData)
