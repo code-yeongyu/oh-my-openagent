@@ -107,9 +107,19 @@ async function runScript(runtime: string, project: string, ...args: string[]): P
   return JSON.parse(stdout)
 }
 
+// The terminal check refuses before it reads the terminal on a platform with no executable identity: only Linux and
+// macOS have one, so Windows answers platform_unsupported (terminal-check/os/index.ts, security design section 11).
+const TERMINAL_IDENTITY_PLATFORMS: readonly NodeJS.Platform[] = ["linux", "darwin"]
 const refusedAtTerminal = {
   kind: "error",
-  error: { code: "sender_not_allowed", details: { reason: "no_controlling_terminal" } },
+  error: {
+    code: "sender_not_allowed",
+    details: {
+      reason: TERMINAL_IDENTITY_PLATFORMS.includes(process.platform)
+        ? "no_controlling_terminal"
+        : "platform_unsupported",
+    },
+  },
 }
 
 const RUNTIMES = [

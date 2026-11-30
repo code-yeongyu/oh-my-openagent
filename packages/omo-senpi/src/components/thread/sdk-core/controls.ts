@@ -24,6 +24,7 @@ import { renameThread } from "../control/rename"
 import { resumeAddress, ResumeStopped } from "../control/resume"
 import { threadToolFailure } from "../errors"
 import { locate, sendToTarget } from "../sdk-send"
+import { BACKLOG_KEYS, transferBacklog, type BacklogRequest } from "../tools/backlog-ops"
 import { hostView } from "../tools/internals"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { waitWithinCallBudget } from "../../call-budget/call-deadline"
@@ -215,6 +216,11 @@ export function createControls(context: ThreadCoreContext) {
           unknownKeys(request, HAND_OVER_KEYS) ??
           missingText(request, ["thread", "to"]) ??
           handOverThreadOp(controls, await view(), request, UNKNOWN_CALLER),
+      ),
+    // omo#15187: cancels or moves an unloaded session's pending deliveries in the gateway store, never loading it.
+    backlog: (request: BacklogRequest) =>
+      guarded(
+        async () => unknownKeys(request, BACKLOG_KEYS) ?? transferBacklog(controls, await view(), principal, request),
       ),
     setMetadata: (request: Scoped & { readonly thread: string; readonly value: unknown }): Promise<ThreadToolResult> =>
       context.guard(

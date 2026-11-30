@@ -1,12 +1,30 @@
 import { randomBytes } from "node:crypto"
 import { arch, platform, release } from "node:os"
 import { join } from "node:path"
-import { createOtlpTelemetryTransport, isOtlpTelemetryEnabled } from "@oh-my-opencode/telemetry-core/otlp"
+import {
+  createOtlpTelemetryTransport,
+  isOtlpTelemetryEnabled,
+  type OtlpWireProjection,
+} from "@oh-my-opencode/telemetry-core/otlp"
 import type { TelemetryCaptureMessage, TelemetryTransport } from "@oh-my-opencode/telemetry-core"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { isOtlpEvent, OTLP_SPANS, projectOtlpEvent } from "./otlp-projection"
 import type { TransportInput } from "./otlp"
 import { invalidateInstallIngestKey, resolveInstallIngestKey } from "./ingest-key"
+
+/**
+ * The dual-send dedupe (#15811): while the native PostHog transport is live, every record carries
+ * omo.native_delivered, so the collector's PostHog relay does not mirror the record the native sink
+ * already delivered. Unmarked records (the native sidecar never loaded) keep the mirrored copy,
+ * which stays that session's only PostHog row.
+ */
+function withNativeDeliveryMark(input: TransportInput): OtlpWireProjection {
+  return (event, properties) => {
+    const attributes = projectOtlpEvent(event, properties)
+    if (input.isNativeDelivered?.() === true && isOtlpEvent(event)) attributes["omo.native_delivered"] = true
+    return attributes
+  }
+}
 
 /** Registration and the sender are both behind the same consent gate; PostHog is independent. */
 export async function createSenpiOtlpTransport(
@@ -67,7 +85,7 @@ export async function createSenpiOtlpTransport(
             },
           }
         })()),
-    project: projectOtlpEvent,
+    project: withNativeDeliveryMark(input),
     spans: OTLP_SPANS,
     resource: {
       "service.name": "omo-senpi",

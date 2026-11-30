@@ -25,6 +25,13 @@ import { TERMINAL_HOSTS } from "../omo-senpi/src/components/omo-sdk/terminal-che
 import { realTerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/os/index"
 import { deviceEnable, type EnablePort, type EnableRun, systemClock } from "./sdk-sync-enable"
 import { deviceRecovery, type RecoveryPort, type RecoveryResult } from "./sdk-sync-recover"
+import {
+  approvalInProgress,
+  type Approving,
+  createApprovalBook,
+  deviceApprove,
+  pendingTarget,
+} from "./sdk-sync-approve"
 import { runItInAnAdmittedTerminal } from "./admitted-terminals"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
 
@@ -62,6 +69,7 @@ export interface SyncCorePorts {
   readonly terminal: () => Promise<TerminalAdmission>
   readonly recovery: RecoveryPort
   readonly enabling: EnablePort
+  readonly approving: Approving
 }
 
 export const memoryRepoAt = async (memoryRoot: string, path: string): Promise<string | null> => {
@@ -607,6 +615,8 @@ export type SyncCore = Required<
     | "disable"
     | "recover"
     | "enable"
+    | "approve"
+    | "confirmApproval"
     | "retirePin"
     | "ownership.list"
     | "ownership.setAside"
@@ -615,7 +625,40 @@ export type SyncCore = Required<
 >
 
 export function createSyncCore(ports: SyncCorePorts): SyncCore {
+  const approvals = createApprovalBook(ports.approving)
   return {
+    // The approving half of the pairing ceremony, split where the person compares the codes (sync-approve.ts).
+    approve: async (input, options) => {
+      const signal = waitSignal(options)
+      const context = await answered(signal, async () => ok(await ports.context()))
+      if (context.kind === "error") return context
+      return answered(signal, async () => {
+        const pending = await context.value.pairing.listPending()
+        const chosen = pendingTarget(pending, input?.id)
+        if (!("kind" in chosen)) return approvals.start(context.value, chosen.id, chosen.expires_at, signal)
+        // A device whose approval this root holds is answered on the service, so it no longer reads as waiting: name it
+        // where the refusal would otherwise say nothing waits, and keep every other refusal (ambiguous_target) as it is.
+        const held = pending.find(
+          (row) => approvals.holding(row.id) && (input?.id === undefined || row.id === input.id),
+        )
+        return held !== undefined && chosen.error.code === "not_found" ? approvalInProgress(held.id) : chosen
+      })
+    },
+    // Accepting is the person's code comparison, the only guard against a pairing in the middle, so it needs the 5.2
+    // terminal check (as enable, recover and ownership.use do), taken before the token is spent; a decline needs none.
+    confirmApproval: async ({ token, accept }, options) => {
+      if (accept) {
+        const refused = await admitted(ports)
+        if (refused !== null) return refused
+      }
+      const signal = waitSignal(options)
+      if (signal?.aborted === true) return stopped(signal)
+      try {
+        return await approvals.confirm(token, accept)
+      } catch (error) {
+        return failure(error, undefined)
+      }
+    },
     // Security design 5.1 and 5.2: the terminal check runs before the signed-in context, confirm, the join request or
     // any phrase prompt; the phrase and its void notice stay on the terminal (the enabling port's), never the caller.
     enable: async ({ onCode, confirm }, options) => {
@@ -731,4 +774,5 @@ export const deviceSyncCore = (root: CoreContext): SyncCore =>
     terminal: async () => classifyTerminal(await realTerminalPorts(root.env), TERMINAL_HOSTS),
     recovery: deviceRecovery(),
     enabling: deviceEnable({ clock: systemClock }),
+    approving: deviceApprove(systemClock),
   })

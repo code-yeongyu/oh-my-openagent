@@ -138,6 +138,9 @@ describe("buildEmergencySource on a real repository", () => {
   beforeAll(() => {
     repo = mkdtempSync(join(tmpdir(), "omo-emergency-test-"))
     git(["init", "-q", "-b", "dev"])
+    // The fixture pins its own line endings: a machine default of core.autocrlf=true (the Windows runner's) would check
+    // the picked files out as CRLF and every byte comparison below would fail (#15784).
+    git(["config", "core.autocrlf", "false"])
     git(["config", "user.email", "t@example.invalid"])
     git(["config", "user.name", "t"])
     write("src/app.ts", "v1\n")
