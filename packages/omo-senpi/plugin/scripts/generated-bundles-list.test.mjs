@@ -91,10 +91,13 @@ function ignoredPaths(paths) {
   return new Set(result.stdout.split("\0").filter((path) => path.length > 0))
 }
 
+// Built once while the module loads: the full build is the fixture, not the behaviour under test, so it is outside
+// the per-test timeout.
+const written = [...new Set([...pluginOutputs(), ...(await codexInstallerOutputs()), ...FIXED_TARGETS])].sort()
+
 describe("generated bundle list", () => {
-  test("#given the full generated build written into a temporary root #when compared with the list and git #then every output is listed and ignored and none is tracked", async () => {
+  test("#given the full generated build written into a temporary root #when compared with the list and git #then every output is listed and ignored and none is tracked", () => {
     // given
-    const written = [...new Set([...pluginOutputs(), ...(await codexInstallerOutputs()), ...FIXED_TARGETS])].sort()
     const patterns = listPatterns()
     const tracked = trackedFiles()
     const ignored = ignoredPaths(written)
@@ -116,5 +119,5 @@ describe("generated bundle list", () => {
       trackedListed: [],
       runtimeUnaccounted: [],
     })
-  }, 600_000)
+  })
 })

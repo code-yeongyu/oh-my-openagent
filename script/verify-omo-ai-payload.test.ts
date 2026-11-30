@@ -64,9 +64,13 @@ const RELEASE_GENERATED_ARTIFACTS = [
   "bin/lib/service-auth.generated.js",
   "bin/lib/reflection-lock.generated.js",
   "bin/lib/brand-logo.generated.js",
+  "bin/lib/remote-sdk.generated.js",
+  "bin/lib/remote-sdk.generated.d.ts",
   "plugin/scripts/install.mjs",
   "plugin/runtime/rollback-migrate.js",
 ] as const
+// The remote SDK's declaration tree has no fixed file list; the gate requires at least one file of it (#13192).
+const REMOTE_SDK_TYPES_FILE = "bin/lib/remote-sdk-types/omo-native/remote-sdk-api.d.ts"
 
 // Every literal output the list names under a directory omo-ai ships (packages/omo-native -> package root,
 // packages/omo-senpi/plugin -> plugin/). Read from the list itself: a newly listed output joins this table.
@@ -254,7 +258,7 @@ describe("omo-ai payload verifier", () => {
 
     test.skipIf(process.platform === "win32")("#when the helper is packed with mode 0755 #then it passes", () => {
       const run = runVerifierOnPayload(
-        [...complete, ...RELEASE_GENERATED_ARTIFACTS, KEYCHAIN_HELPER],
+        [...complete, ...RELEASE_GENERATED_ARTIFACTS, REMOTE_SDK_TYPES_FILE, KEYCHAIN_HELPER],
         {},
         { args: ["--release"], modes: { [KEYCHAIN_HELPER]: 0o755 } },
       )
@@ -283,7 +287,17 @@ describe("omo-ai payload verifier", () => {
   })
 
   describe("#given the release payload gate (--release) for untracked build outputs", () => {
-    const complete = [...PACKED_ARTIFACTS, ...skillPaths(PACKED_SKILL_COUNT), KEYCHAIN_HELPER]
+    const complete = [...PACKED_ARTIFACTS, ...skillPaths(PACKED_SKILL_COUNT), KEYCHAIN_HELPER, REMOTE_SDK_TYPES_FILE]
+
+    test("#when the remote SDK declaration tree was not built #then it fails naming its pattern", () => {
+      const run = runVerifierOnPayload(
+        [...new Set([...complete, ...RELEASE_GENERATED_ARTIFACTS])].filter((path) => path !== REMOTE_SDK_TYPES_FILE),
+        {},
+        { args: ["--release"], modes: { [KEYCHAIN_HELPER]: 0o755 } },
+      )
+      expect(run.output).toContain("remote-sdk-types")
+      expect(run.exitCode).toBe(1)
+    })
 
     test.each(RELEASE_GENERATED_ARTIFACTS)("#when %s was not built #then it fails naming it", (artifact) => {
       const run = runVerifierOnPayload(
@@ -307,7 +321,7 @@ describe("omo-ai payload verifier", () => {
     "#given a release payload without the listed generated output %s #when verified with --release-preflight #then it fails naming it",
     (missing) => {
       const run = runVerifierOnPayload(
-        [...PACKED_ARTIFACTS, ...RELEASE_GENERATED_ARTIFACTS, ...skillPaths(PACKED_SKILL_COUNT)].filter(
+        [...PACKED_ARTIFACTS, ...RELEASE_GENERATED_ARTIFACTS, REMOTE_SDK_TYPES_FILE, ...skillPaths(PACKED_SKILL_COUNT)].filter(
           (path) => path !== missing,
         ),
         {},
@@ -321,7 +335,7 @@ describe("omo-ai payload verifier", () => {
   describe("#given the plugin import map in a release payload", () => {
     const manifest = JSON.stringify({ imports: { "#omo-task-runtime": "./extensions/omo-task.js" } })
     const payload = [
-      ...new Set([...PACKED_ARTIFACTS, ...RELEASE_GENERATED_ARTIFACTS, ...skillPaths(PACKED_SKILL_COUNT)]),
+      ...new Set([...PACKED_ARTIFACTS, ...RELEASE_GENERATED_ARTIFACTS, REMOTE_SDK_TYPES_FILE, ...skillPaths(PACKED_SKILL_COUNT)]),
     ]
 
     test("#when a sidecar it maps is not packed #then --release-preflight fails naming it", () => {
@@ -356,7 +370,7 @@ describe("omo-ai payload verifier", () => {
 
   describe("#given the installer's REQUIRED_PLUGIN_ARTIFACTS in a release payload", () => {
     const payload = [
-      ...new Set([...PACKED_ARTIFACTS, ...RELEASE_GENERATED_ARTIFACTS, ...skillPaths(PACKED_SKILL_COUNT)]),
+      ...new Set([...PACKED_ARTIFACTS, ...RELEASE_GENERATED_ARTIFACTS, REMOTE_SDK_TYPES_FILE, ...skillPaths(PACKED_SKILL_COUNT)]),
     ]
     const required = ["extensions/omo.js", "extensions/omo-side-panel.js"]
 
@@ -418,6 +432,7 @@ describe("omo-ai payload verifier", () => {
       ...new Set([
         ...PACKED_ARTIFACTS,
         ...RELEASE_GENERATED_ARTIFACTS,
+        REMOTE_SDK_TYPES_FILE,
         ...skillPaths(PACKED_SKILL_COUNT),
         KEYCHAIN_HELPER,
       ]),
@@ -457,6 +472,7 @@ describe("omo-ai payload verifier", () => {
       ...new Set([
         ...PACKED_ARTIFACTS,
         ...RELEASE_GENERATED_ARTIFACTS,
+        REMOTE_SDK_TYPES_FILE,
         ...skillPaths(PACKED_SKILL_COUNT),
         KEYCHAIN_HELPER,
       ]),
@@ -514,7 +530,7 @@ describe("omo-ai payload verifier", () => {
   })
 
   describe("#given the release preflight gate (--release-preflight)", () => {
-    const complete = [...PACKED_ARTIFACTS, ...skillPaths(PACKED_SKILL_COUNT), ...RELEASE_GENERATED_ARTIFACTS]
+    const complete = [...PACKED_ARTIFACTS, ...skillPaths(PACKED_SKILL_COUNT), ...RELEASE_GENERATED_ARTIFACTS, REMOTE_SDK_TYPES_FILE]
 
     test("#when bin/lib/service-auth.generated.js was not built and no helper is staged #then it fails naming the module", () => {
       const run = runVerifierOnPayload(

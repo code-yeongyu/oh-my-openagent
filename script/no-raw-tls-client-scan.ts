@@ -189,8 +189,11 @@ export function generatedOutputScanRequirements(
     importMapTargets(path.join(WORKSPACE_ROOT, "packages", "omo-senpi", "plugin", "package.json")),
   ),
 ): { label: string; regex: RegExp }[] {
+  // Declarations carry no runtime code, so a declaration-only branch (the remote SDK's types tree) is not scanned.
   return generatedOutputRequirements(GENERATED_PATTERNS, pluginOutputs).filter(
-    (requirement) => requirement.label.startsWith("a path matching") || isScannedSourceFile(requirement.label),
+    (requirement) =>
+      !requirement.regex.source.endsWith("\\.d\\.ts$") &&
+      (requirement.label.startsWith("a path matching") || isScannedSourceFile(requirement.label)),
   )
 }
 
