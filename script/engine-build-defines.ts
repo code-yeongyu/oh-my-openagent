@@ -27,7 +27,7 @@ function engineBuildDefineArgs(stamp: EngineBuildStamp): readonly string[] {
 
 const SENPI_CALVER = /^20\d\d\.\d+\.\d+(?:-\d+)?$/
 
-/** Keep the host engine identity independent of the omo version in the stamped runtime package.json. */
+/** Keep the host engine identity independent of the omo release version in the stamped runtime package.json. */
 function engineVersionDefineArgs(senpiPackage: unknown): readonly string[] {
   const version =
     typeof senpiPackage === "object" && senpiPackage !== null ? Reflect.get(senpiPackage, "version") : undefined
