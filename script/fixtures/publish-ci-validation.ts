@@ -43,6 +43,8 @@ export const VALIDATIONS = [
   "duplicate-job",
 ] as const
 export type Validation = (typeof VALIDATIONS)[number]
+/** The fixture runs the release proof accepts; every other validation must be refused. */
+export const ACCEPTED_VALIDATIONS: ReadonlySet<Validation> = new Set(["passed", "allowed-skip", "release-ci-dispatch"])
 
 const CI_YML = new URL("../../.github/workflows/ci.yml", import.meta.url)
 
