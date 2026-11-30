@@ -523,7 +523,12 @@ export function createRemoteThreadFixture() {
         if (options.retireSession === "unsupported") return { kind: "refused", reason: "method_unclassified" }
         if (options.retireSession === "uncertain") return { kind: "uncertain", reason: "reply_lost" }
         const durable = String(rpc["durableSessionId"])
-        if (live.has(durable)) return { kind: "refused", reason: "session_live" }
+        // A row b lists as ended is no session b's engine has loaded, whatever `live` seeds for its key (two-devices.ts
+        // seeds every listed row): a real engine retires it, as the two-device run of omo#15268 measured.
+        const ended = [...(options.rows ?? [{ ...B_ROW, state: options.rowState ?? B_ROW.state }]), ...made].some(
+          (row) => row.state === "ended" && (row.durable_id ?? row.session_id) === durable,
+        )
+        if (live.has(durable) && !ended) return { kind: "refused", reason: "session_live" }
         const alreadyRetired = retiredOnB.has(durable)
         if (!alreadyRetired) retiredOnB.set(durable, B_RETIRED_AT)
         return ok({
