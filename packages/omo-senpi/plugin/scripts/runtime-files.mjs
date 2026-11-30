@@ -72,7 +72,10 @@ export const SDK_RUNTIME_FILES = [
     // 647,413 at omo train 2026-11-30 train 17 (train 15 re-landed + #15731 #15166 #15660 #15666 #15698), measured at the train head: train-15 644,750 + #15166 139 + #15666 154 + #15698 2,370 (each LEAD-ruled per input)
     // 604,061 at omo train 2026-11-30 train 18a, measured: train 17 647,413 + #15298 -47,762 + #14984 +176 + #15631 +3,719 + #15280 +607 + the account exit surfaces (each LEAD-ruled); 79 B under the ruled sum
     // 606,600 at omo train 2026-11-30 train 18b: 604,061 + #15737 +57 (shared-assembly callback) +133 (build-stamp path ace66c8625) + #15762 grant client +2,205 + #15691 +201 (each LEAD-ruled); measured
-    ceiling: 606_600,
+    // 609,323 with #15449 on train 18b (8a819db78a), measured with bun 1.4.4 and node 24.22.0: +2,723 B, #15449's config
+    // namespace shell (config.edit and config.revert call-table entries, input checks, refusal codes, the config-write
+    // matrix line and call answers); edit and revert run in the config runtime row, so their code adds nothing here.
+    ceiling: 609_323,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -130,9 +133,13 @@ export const SDK_RUNTIME_FILES = [
     // shared modules (omo-config-core, senpi-task model chains); the config core itself is unchanged.
     // 265,571 at train 18a: #15298's measured config row
     // 265,613 at train 18b: 265,571 + 42 B from the merged stack (LEAD-ruled at train 17)
-    ceiling: 265_613,
+    // 311,044 with #15449's config.edit and config.revert on train 18b (8a819db78a), measured with bun 1.4.4 and node
+    // 24.22.0: +45,431 B, the edit and revert code (config/edit*.ts, revert.ts), the production file-system port's writes
+    // (config/files.ts, which leaves the root), omo-config-core's writer and jsonc-parser's edit and format, and
+    // proper-lockfile for the engine settings lock (with graceful-fs, retry and signal-exit).
+    ceiling: 311_044,
     staticSet: "omo-sdk-config-static-modules.json",
-    packages: ["jsonc-parser", "zod"],
+    packages: ["graceful-fs", "jsonc-parser", "proper-lockfile", "retry", "signal-exit", "zod"],
   },
   {
     name: "enroll",

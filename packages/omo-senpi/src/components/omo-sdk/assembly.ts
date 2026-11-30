@@ -122,6 +122,7 @@ function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreSe
       ...(ports.engineVersion === undefined ? {} : { engineVersion: ports.engineVersion }),
       ...(ports.currentSession === undefined ? {} : { currentSession: ports.currentSession }),
       ...(ports.fileSystem === undefined ? {} : { fileSystem: ports.fileSystem }),
+      ...(ports.desktopLaunch === undefined ? {} : { desktopLaunch: ports.desktopLaunch }),
     },
   })
   const root = assembleRoot(

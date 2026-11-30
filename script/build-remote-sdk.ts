@@ -44,7 +44,10 @@ export const OUTPUTS: readonly SdkOutput[] = [
     api: "sdk-api.ts",
     // 1,257,848 at omo train 2026-11-30 train 18b: #15737's 1,256,607 + 1,241 B from dev's #14661 (device-service download
     // stall bound + body-length check in device-service-core, which omo-ai/sdk inlines); LEAD-ruled
-    ceiling: 1_257_848,
+    // 1,260,950 with #15449 on train 18b (8a819db78a), measured with bun 1.4.4: +3,102 B, #15449's config namespace shell
+    // (the config.edit and config.revert call-table entries, input checks, refusal codes, config-write matrix line and
+    // call answers); edit and revert run in the externalised config runtime, so their code adds nothing here
+    ceiling: 1_260_950,
     external: ["#omo-sdk-config-runtime"],
     define: { OMO_SDK_SCRIPT_BUNDLE: "true" },
   },
