@@ -1,16 +1,7 @@
 import { spawn } from "node:child_process"
 import { isAbsolute } from "node:path"
 import { createInterface } from "node:readline"
-
-/** One run of `omo account sign-in`, its stdout delivered line by line while it waits for approval. */
-export type SignInProcess = (input: {
-  readonly args: readonly string[]
-  /** One line written to the process's stdin, then closed. */
-  readonly stdin: string
-  readonly env: Readonly<Record<string, string | undefined>>
-  readonly onLine: (line: string) => void
-  readonly signal: AbortSignal
-}) => Promise<{ readonly code: number | null }>
+import type { SignInProcess } from "./types"
 
 // Bounds one sign-in run: the device code expires within minutes and the device-service setup hands any install to a
 // background process, so a run past this is a stuck child, not a slow approval.
