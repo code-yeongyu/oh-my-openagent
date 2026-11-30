@@ -1,25 +1,12 @@
 import { syncRequestHeaders } from "@oh-my-opencode/memory-core/sync-capabilities"
+import { isDeviceRevoked, type LiveDevice, listLiveDevices, revokeDevice } from "@oh-my-opencode/account-core"
 import { z } from "zod"
 import type { AccountAccess } from "../access"
 import { type OmoResult, refused } from "../result"
-import { runSignIn, type SignedIn, type SignInOptions } from "./sign-in"
-import type { SignInProcess } from "./sign-in-process"
+import { runSignIn } from "./sign-in"
+import type { AccountApi, SignInProcess, WhoAmI } from "./types"
 
-export type { SignedIn, SignInOptions, UserCode } from "./sign-in"
-export type { SignInProcess } from "./sign-in-process"
-
-export type WhoAmI = {
-  readonly api: string
-  readonly device: { readonly id: string; readonly name: string }
-  readonly email?: string
-  readonly accountId?: string
-}
-
-export type AccountApi = {
-  readonly whoami: () => Promise<OmoResult<WhoAmI>>
-  /** Signs this machine in by device code; the caller shows the code from `onUserCode` to a person who approves it. */
-  readonly signIn: (options: SignInOptions) => Promise<OmoResult<SignedIn>>
-}
+export type { AccountApi, SignedIn, SignInOptions, SignInProcess, UserCode, WhoAmI } from "./types"
 
 const meSchema = z.object({
   user: z
@@ -31,6 +18,30 @@ const meSchema = z.object({
     .partial()
     .optional(),
 })
+
+// The account service's device listing is read only here: the account's live devices, and (for enroll, so the root
+// never carries it) whether the listing names an id as revoked.
+export const liveDevices = (access: AccountAccess) => () => access.signedIn(({ session }) => listLiveDevices(session))
+
+export const deviceRevoked = (access: AccountAccess, id: string) =>
+  access.signedIn(({ session }) => isDeviceRevoked(session, id))
+
+/**
+ * devices.revoke's account side (for the enroll file, so the root never carries it): a fresh listing for `pick` to resolve
+ * the caller's reference against, then the revoke of the device it picks, decided on that listing and read back.
+ */
+export const revokeListed = <Refusal>(
+  access: AccountAccess,
+  pick: (listed: readonly LiveDevice[], here: string) => { readonly id: string } | { readonly refusal: Refusal },
+  confirmName: string,
+) =>
+  access.signedIn(async ({ device, session, refusalOf }) => {
+    const listed = await listLiveDevices(session)
+    const picked = pick(listed, device.id)
+    if ("refusal" in picked) return picked
+    const target = { id: picked.id, thisDeviceId: device.id, confirmName, listed }
+    return { outcome: await revokeDevice(session, target, refusalOf) }
+  })
 
 export function createAccountApi(
   access: AccountAccess,
@@ -48,6 +59,7 @@ export function createAccountApi(
         )
       return runSignIn(signIn.process, { origin: access.origin, env: signIn.env }, options)
     },
+    devices: liveDevices(access),
     whoami: () =>
       access.signedIn(async ({ device, session }) => {
         const body = await session.request("/v1/me", { headers: syncRequestHeaders(await session.accessToken()) })
