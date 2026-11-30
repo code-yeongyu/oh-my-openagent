@@ -75,7 +75,8 @@ export const SDK_RUNTIME_FILES = [
     // 609,323 with #15449 on train 18b (8a819db78a), measured with bun 1.4.4 and node 24.22.0: +2,723 B, #15449's config
     // namespace shell (config.edit and config.revert call-table entries, input checks, refusal codes, the config-write
     // matrix line and call answers); edit and revert run in the config runtime row, so their code adds nothing here.
-    ceiling: 609_323,
+    // 609,960 with #15819 (git started by absolute path; the resolver rides every bundle that embeds memory git), measured +637 (LEAD-approved +633, within tolerance)
+    ceiling: 609_960,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -161,7 +162,8 @@ export const SDK_RUNTIME_FILES = [
     // 276,768 at train 17: train-15 276,565 + #15666 154 + #15166 49 (each LEAD-ruled)
     // 290,697 at train 18a: train 17 276,768 + #15631 +13,578 (LEAD-ruled) + 351 B from #15631's later commits (to the LEAD)
     // 294,236 at train 18b: 290,697 + #15762 +3,539 (LEAD-ruled)
-    ceiling: 294_236,
+    // 294,836 with #15819 (the absolute-path git resolver), measured +600 = LEAD-approved
+    ceiling: 294_836,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },
