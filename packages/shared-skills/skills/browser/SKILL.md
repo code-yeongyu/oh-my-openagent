@@ -5,16 +5,23 @@ description: "Drives a real browser through the omowright library from the js ev
 
 # Browser
 
-One library, two engines. omowright ships inside this skill; choose the engine before you act:
+One library, several engines. omowright ships inside this skill; choose the engine before you act:
 
 | You need | Engine | Entry point |
 |---|---|---|
-| A site the user is signed into, their open tabs, an extension popup, a step only they can do | **attached** — the user's own browser through BrowserSkill | `connectBrowserSkill()` |
+| A site the user is signed into, their open tabs, a step only they can do | **first-party** — the user's Aside browser, or an Ego Lite task space (inside `ego-browser nodejs`), tried before BrowserSkill | `connectBrowser({ allow: ["aside", "ego", "bsk"] })` — [references/aside.md](references/aside.md) |
+| The same, when neither first-party engine is set up; an extension popup | **attached** — the user's own browser through BrowserSkill | `connectBrowserSkill()`, or the `bsk` step of the call above |
 | QA of a local or public page, screenshots at device sizes, scraping, network capture, a QA trace, bot-scored targets, headless runs | **owned** — a browser your code launches on a throwaway profile | `connectPipe()` / `connectCloakProfile()` |
 | The tab the user watches beside the chat in OmO Desktop (`OMO_BROWSER_ENGINE` is set) | the app's built-in browser | `connectBuiltinBrowser()` — [references/desktop.md](references/desktop.md) |
 | A 403/WAF host neither engine opens, a platform with a native reader, an archive snapshot | neither | the `ultimate-browsing` skill |
 
-**Anything that needs the user's logins is attached.** It works in an Agent Window inside the user's own
+**Anything that needs the user's logins starts with `connectBrowser({ allow: ["aside", "ego", "bsk"] })`.**
+It tries Aside, then Ego Lite, then BrowserSkill, and returns the first that connects plus one
+`attempts` entry per engine (`verified`, or the `reason` it did not connect). Aside is used when
+`omowright.asideDoctor()` reports `ready`; its CLI is updated to the newest release before every
+connect, and a failed update is Aside's stated reason, never a silent skip. When a higher engine
+failed for a reason the user can fix, tell them that step along with the engine you used.
+BrowserSkill works in an Agent Window inside the user's own
 profile, never a copy, and exists only where the user enabled the BrowserSkill extension. Never
 substitute one engine for the other silently, and **never launch a headless browser because the
 attached one is missing**: it has none of the user's sessions. Run the doctor, relay its one step.
@@ -27,7 +34,7 @@ const { omowright } = await loadOmowright()
 Before the first attached session: `node "<skill-root>/scripts/browser-doctor.mjs" --json`. `ready`
 means start; every other state and its one next step are in [references/install.md](references/install.md).
 
-## Three rules for both engines
+## Three rules for every engine
 
 **1. WAIT FOR A STATE, NEVER FOR A CLOCK.** No `Bun.sleep`, no `setTimeout` delay, no hand-written
 poll loop: a fixed delay fails on a slow page and wastes itself on a fast one. Start the wait
@@ -84,6 +91,27 @@ display(await page.screenshot())
 ```
 
 Launch, network capture, frames, coordinates and CAPTCHA: [references/owned-engine/README.md](references/owned-engine/README.md).
+
+## The loop (Aside)
+
+```js
+// given: omowright
+const { engine, handle, attempts } = await omowright.connectBrowser({ allow: ["aside", "ego", "bsk"] })
+print(engine, attempts.map((a) => `${a.engine}: ${a.ok ? a.verified : a.reason}`))
+globalThis.aside = handle                                                                 // engine === "aside": an AsideSession
+print(await aside.run("return (await listBrowserTabs()).map(({ targetId, active, title, url }) => ({ targetId, active, title, url }));"))
+await aside.run("await attachActiveBrowserTab();")                                       // the user's tab first; aside.open(url) only when none fits
+print((await aside.snapshot({ interactive: true })).tree)                                // { tree, diff } together; refs are Aside refs
+print(await aside.run('await page.locator("e3").click(); return (await snapshot(page)).diff;'))   // after every action, print the diff only
+// the task's last cell, on success and failure: await aside.close()
+```
+
+`run(code)` is Playwright-style JavaScript in Aside's REPL (`page`, `snapshot`, `openTab`,
+`attachBrowserTab`, `annotatedScreenshot`); return plain data. Reading escalates from
+`snapshot({ interactive: true })` to `snapshot()` to `annotatedScreenshot(page)`. Downloads,
+the CLI update and failure codes: [references/aside.md](references/aside.md). When `engine` is
+`bsk`, `handle` is already the BrowserSkill session: keep it as `globalThis.session` and continue
+with the attached loop below without connecting again.
 
 ## The loop (attached)
 
@@ -149,6 +177,7 @@ the extension's automation settings.
 
 | Topic | Read |
 |---|---|
+| The Aside engine: attaching to open tabs, read escalation, downloads, the CLI update | [references/aside.md](references/aside.md) |
 | Session methods, targets, options, error codes | [references/commands.md](references/commands.md) |
 | Doctor states, installing the CLI, daemon and extension, the one human step | [references/install.md](references/install.md) |
 | The built-in browser inside OmO Desktop | [references/desktop.md](references/desktop.md) |
