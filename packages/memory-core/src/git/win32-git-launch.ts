@@ -57,7 +57,7 @@ function environmentValue(environment: NodeJS.ProcessEnv, name: string): string 
 }
 
 /** The Git for Windows install locations tried when PATH has no git (a "Git Bash only" install). */
-export function windowsGitExecutables(environment: NodeJS.ProcessEnv): string[] {
+function windowsGitExecutables(environment: NodeJS.ProcessEnv): string[] {
   const seen = new Set<string>()
   const candidates: string[] = []
   for (const [environmentName, pathParts] of WINDOWS_GIT_CANDIDATES) {
@@ -72,7 +72,7 @@ export function windowsGitExecutables(environment: NodeJS.ProcessEnv): string[] 
   return candidates
 }
 
-export function isGitNotFoundFromEnoent(error: unknown): error is GitNotFoundError {
+function isGitNotFoundFromEnoent(error: unknown): error is GitNotFoundError {
   if (!(error instanceof GitNotFoundError) || !(error.cause instanceof Error)) return false
   return (error.cause as NodeJS.ErrnoException).code === "ENOENT"
 }

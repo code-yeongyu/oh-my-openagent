@@ -44,7 +44,7 @@ export function win32PathValue(environment: NodeJS.ProcessEnv): string {
  * (`.`, `bin`, `C:bin`, `\Git\cmd`) are dropped, because each of those is a lookup relative to the working
  * directory, the very search this module exists to avoid.
  */
-export function fullyQualifiedPathEntries(pathValue: string): string[] {
+function fullyQualifiedPathEntries(pathValue: string): string[] {
   return pathValue
     .split(";")
     .map((entry) => entry.replaceAll('"', "").trim())
