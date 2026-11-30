@@ -63,6 +63,9 @@ const LOGOUT: readonly ExitRule[] = [
   { code: "credential_store_unavailable", exit: 9 },
 ]
 
+/** `omo account retire-sync` (account-cli.ts): 0 retired, 2 without an --account, 1 any failure. */
+const ACCOUNT_RETIRE_SYNC: readonly ExitRule[] = [{ code: "invalid_arguments", exit: 2 }]
+
 /** Each account surface's rules under the CLI entry strings of the rows whose verbs print through it. */
 const ACCOUNT_RULES: Readonly<Record<string, readonly ExitRule[]>> = {
   "account show": ACCOUNT_SHOW,
@@ -75,6 +78,7 @@ const ACCOUNT_RULES: Readonly<Record<string, readonly ExitRule[]>> = {
   login: SERVICE_AUTH,
   logout: LOGOUT,
   whoami: SERVICE_AUTH,
+  "account retire-sync": ACCOUNT_RETIRE_SYNC,
 }
 
 /** The account surfaces over a code list: each exits 1 for every listed code its rules do not decide. */
