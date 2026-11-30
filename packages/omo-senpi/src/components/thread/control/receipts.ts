@@ -63,7 +63,8 @@ export type Admission =
       /** When this call's receipt leaves the store: admission time plus the horizon. */
       readonly expires_at: number
     }
-  | { readonly kind: "answer"; readonly result: ThreadToolResult }
+  /** `expires_at`: a replay's own receipt expiry (when its key's first outcome leaves the store). */
+  | { readonly kind: "answer"; readonly result: ThreadToolResult; readonly expires_at?: number }
 
 /**
  * `inspect` only reads the key (#13426): a mutation looks its key up before any work and is admitted at its first write,
@@ -172,7 +173,7 @@ export function createReceipts(
       const result = currentResult(decodeResult(admission.result, value))
       const replayed =
         scope.operation === "thread_create" && result.kind === "ok" ? { ...result, deduplicated: true } : result
-      return { kind: "answer", result: replayed }
+      return { kind: "answer", result: replayed, expires_at: admission.expires_at }
     }
     if (admission.kind === "conflict") return { kind: "answer", result: KEY_CONFLICT }
     if (admission.kind === "in_progress") return { kind: "answer", result: keyBusy(unsettled.get(key)) }

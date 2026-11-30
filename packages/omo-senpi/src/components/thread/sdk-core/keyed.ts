@@ -12,11 +12,20 @@ import type { UnexpectedPort } from "../../omo-sdk/unexpected-port"
 export type StoppedAnswer = { readonly kind: "stopped" }
 export const STOPPED: StoppedAnswer = { kind: "stopped" }
 
+/**
+ * When the receipt of a call made under the caller's own `idempotency_key` expires (ISO time): until then a repeat under
+ * that key answers this result again and acts no second time (control/receipts.ts `RECEIPT_HORIZON_MS`, #14951). The
+ * SDK's projection of a keyed control (`expiry`); the tool's answer is the persisted thread contract without it.
+ */
+export type ReceiptExpiry = { readonly receipt_expires_at?: string }
+
 export type KeyedOptions = {
   /** A read is admitted before it runs and owns its result once started; a control is admitted at its first write. */
   readonly read?: boolean
   /** The omo SDK root's signal and deadline (contract/cancellation.ts). */
   readonly stop?: AbortSignal
+  /** Answer a call that named its key with its receipt's expiry (`ReceiptExpiry`). */
+  readonly expiry?: boolean
 }
 
 /**
@@ -54,21 +63,21 @@ export function createKeyed(
     key: string | undefined,
     body: (key: string, retrying: Retrying) => Promise<ThreadToolResult>,
     options?: Omit<KeyedOptions, "stop">,
-  ): Promise<ThreadToolResult>
+  ): Promise<ThreadToolResult & ReceiptExpiry>
   async function keyed(
     operation: ReceiptOperation,
     value: unknown,
     key: string | undefined,
     body: (key: string, retrying: Retrying) => Promise<ThreadToolResult>,
     options: KeyedOptions,
-  ): Promise<ThreadToolResult | StoppedAnswer>
+  ): Promise<(ThreadToolResult & ReceiptExpiry) | StoppedAnswer>
   async function keyed(
     operation: ReceiptOperation,
     value: unknown,
     key: string | undefined,
     body: (key: string, retrying: Retrying) => Promise<ThreadToolResult>,
     options: KeyedOptions = {},
-  ): Promise<ThreadToolResult | StoppedAnswer> {
+  ): Promise<(ThreadToolResult & ReceiptExpiry) | StoppedAnswer> {
     const { stop } = options
     if (stop?.aborted === true) return STOPPED
     const named = key?.trim()
@@ -91,7 +100,10 @@ export function createKeyed(
     if (outcome.kind === "not_started") return STOPPED
     if (outcome.kind === "stopped_after_dispatch") return sentThenStopped(stop)
     if (outcome.kind === "failed") throw outcome.error
-    return outcome.result
+    // A key the caller named is the caller's contract for RECEIPT_HORIZON_MS: its answers carry when it expires.
+    return options.expiry === true && explicit && outcome.expires_at !== undefined
+      ? { ...outcome.result, receipt_expires_at: new Date(outcome.expires_at).toISOString() }
+      : outcome.result
   }
   return keyed
 }

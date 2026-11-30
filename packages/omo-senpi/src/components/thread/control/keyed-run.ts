@@ -59,7 +59,11 @@ export async function runKeyed(run: KeyedRun, work: (step: KeyedWork) => Promise
     if (admission.kind === "answer")
       return admission.result === CANCELLED_BEFORE_START
         ? { kind: "not_started" }
-        : { kind: "answered", result: admission.result }
+        : {
+            kind: "answered",
+            result: admission.result,
+            ...(admission.expires_at === undefined ? {} : { expires_at: admission.expires_at }),
+          }
     if (admission.retrying !== undefined) retrying = admission.retrying
     expiresAt = admission.expires_at
     if (!inspect) admitted = true

@@ -82,7 +82,7 @@ export function createControls(context: ThreadCoreContext) {
   // One session control as its tool runs it: the tool's parameter schema, the core's one keyed path (#14995,
   // sdk-core/keyed.ts), then its body, a control's typed refusal as data. `stop` is the omo SDK root's signal and deadline
   // (contract/cancellation.ts): a stop before the control's write answers `stopped` (nothing changed), one after it
-  // `idempotency_uncertain`.
+  // `idempotency_uncertain`. A key the caller named answers with its receipt's expiry (the SDK's projection).
   function control<I extends { readonly idempotency_key?: string }>(
     name: ControlName,
     request: I,
@@ -96,6 +96,7 @@ export function createControls(context: ThreadCoreContext) {
       const value = parsed.value as I
       return await context.keyed(name, value, value.idempotency_key, (key, retrying) => body(value, key, retrying), {
         ...(stop === undefined ? {} : { stop }),
+        expiry: true,
       })
     })
   }
