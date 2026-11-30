@@ -93,10 +93,11 @@
           "sync.confirmApproval/declines-and-appends-nothing",
           "sync.confirmApproval/unknown-token",
           "sync.confirmApproval/expired-token",
-          "sync.confirmApproval/sync-change-refuses-connector",
-          "sync.confirmApproval/sync-change-refuses-session",
-          "sync.confirmApproval/sync-change-refuses-service",
-          "sync.confirmApproval/missing-accept"
+          "sync.confirmApproval/confirm-approval-refuses-connector",
+          "sync.confirmApproval/confirm-approval-refuses-session",
+          "sync.confirmApproval/confirm-approval-refuses-service",
+          "sync.confirmApproval/missing-accept",
+          "sync.confirmApproval/accept-refused-at-a-non-admitted-terminal"
         ]
       },
       "modules": []

@@ -215,10 +215,22 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.2",
-    capability: "`sync.approve`, `sync.confirmApproval`, `sync.disable`, `sync.retirePin`, `sync.ownership.setAside`",
+    capability: "`sync.approve`, `sync.disable`, `sync.retirePin`, `sync.ownership.setAside`",
     slug: "sync-change",
-    rows: ["sync.approve", "sync.confirmApproval", "sync.disable", "sync.retirePin", "sync.ownership.setAside"],
+    rows: ["sync.approve", "sync.disable", "sync.retirePin", "sync.ownership.setAside"],
     cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+  },
+  {
+    section: "4.2",
+    capability: "`sync.confirmApproval` (the person's answer to the code comparison that admits a device to the account's memory)",
+    slug: "confirm-approval",
+    rows: ["sync.confirmApproval"],
+    cells: columns({
+      people: allow("accept only where the terminal check of 5.2 admits the terminal, checked before the token is spent; a decline from any person or script"),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
   },
   {
     section: "4.2",

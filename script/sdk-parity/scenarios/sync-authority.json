@@ -534,7 +534,7 @@
       ]
     },
     {
-      "id": "sync.confirmApproval/sync-change-refuses-connector",
+      "id": "sync.confirmApproval/confirm-approval-refuses-connector",
       "row": "sync.confirmApproval",
       "kind": "refusal",
       "refusal": "sender_not_allowed",
@@ -560,7 +560,7 @@
       ]
     },
     {
-      "id": "sync.confirmApproval/sync-change-refuses-session",
+      "id": "sync.confirmApproval/confirm-approval-refuses-session",
       "row": "sync.confirmApproval",
       "kind": "refusal",
       "refusal": "sender_not_allowed",
@@ -586,7 +586,7 @@
       ]
     },
     {
-      "id": "sync.confirmApproval/sync-change-refuses-service",
+      "id": "sync.confirmApproval/confirm-approval-refuses-service",
       "row": "sync.confirmApproval",
       "kind": "refusal",
       "refusal": "sender_not_allowed",

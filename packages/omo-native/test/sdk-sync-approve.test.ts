@@ -11,6 +11,13 @@ import { deviceKeyring } from "../../memory-core/src/sync/genesis/vector.test-su
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
 import { type Approving, deviceApprove } from "../sdk-sync-approve"
+import { classifyTerminal } from "../../omo-senpi/src/components/omo-sdk/terminal-check/check"
+import {
+  terminalPorts,
+  virtualConsoleWorld,
+  type World,
+} from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
+import { TERMINAL_HOSTS } from "../../omo-senpi/src/components/omo-sdk/terminal-check/hosts"
 import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
 import type { SyncContext } from "../sync-context"
 
@@ -20,13 +27,22 @@ const unused = (): never => {
 
 const authority = { signal: new AbortController().signal, admit: <T>(dispatch: () => T): T => dispatch() }
 
-function rootOver(context: () => Promise<SyncContext>, approving: Approving, principal?: OmoPrincipal) {
+// The 5.2 check over a fake world: an admitted console unless a case swaps the world in.
+const terminalOf = (world: () => World) => async () => classifyTerminal(terminalPorts(world()), TERMINAL_HOSTS)
+const admittedTerminal = terminalOf(virtualConsoleWorld)
+
+function rootOver(
+  context: () => Promise<SyncContext>,
+  approving: Approving,
+  principal?: OmoPrincipal,
+  terminal: SyncCorePorts["terminal"] = admittedTerminal,
+) {
   const ports: SyncCorePorts = {
     context,
     engineStatus: unused,
     ownership: { waiting: unused, waitingAt: unused, repoAt: unused, decide: unused },
     cwd: "/work",
-    terminal: unused,
+    terminal,
     recovery: unused,
     enabling: unused,
     approving,
@@ -206,6 +222,42 @@ describe("sync.approve and sync.confirmApproval on the omo SDK root", () => {
       })
     expect(world.started).toEqual(["p-1"])
     expect(await root.sync.confirmApproval({ token: ready.value.token, accept: true })).toMatchObject({ kind: "ok" })
+  })
+
+  test("#given a terminal the 5.2 check does not admit #when the person accepts #then it is refused, nothing is appended and the token still confirms from an admitted terminal", async () => {
+    const world = scripted()
+    let current: World = { ...virtualConsoleWorld(), terminal: null }
+    const root = rootOver(pendingContext([row("p-1")]), world.approving, undefined, terminalOf(() => current))
+    const ready = await root.sync.approve({})
+    if (ready.kind !== "ok") throw new Error("ready")
+    expect(await root.sync.confirmApproval({ token: ready.value.token, accept: true })).toMatchObject({
+      kind: "error",
+      error: { code: "sender_not_allowed", details: { reason: "no_controlling_terminal" } },
+    })
+    expect([world.appended, world.ended]).toEqual([[], []])
+    current = virtualConsoleWorld()
+    expect(await root.sync.confirmApproval({ token: ready.value.token, accept: true })).toMatchObject({
+      kind: "ok",
+      value: { approved: true, device: "p-1" },
+    })
+    expect(world.appended).toEqual(["p-1"])
+  })
+
+  test("#given a terminal the 5.2 check does not admit #when the person declines #then the decline is taken and nothing is appended", async () => {
+    const world = scripted()
+    const root = rootOver(
+      pendingContext([row("p-1")]),
+      world.approving,
+      undefined,
+      terminalOf(() => ({ ...virtualConsoleWorld(), terminal: null })),
+    )
+    const ready = await root.sync.approve({})
+    if (ready.kind !== "ok") throw new Error("ready")
+    expect(await root.sync.confirmApproval({ token: ready.value.token, accept: false })).toMatchObject({
+      kind: "error",
+      error: { code: "approval_denied", details: { reason: "declined" } },
+    })
+    expect(world.appended).toEqual([])
   })
 
   test("#given which devices wait #when sync.approve picks one #then none, several and an unknown id are typed refusals and nothing is answered", async () => {

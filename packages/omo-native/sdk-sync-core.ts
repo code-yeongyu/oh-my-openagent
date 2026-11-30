@@ -634,7 +634,13 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
         return "kind" in chosen ? chosen : approvals.start(context.value, chosen.id, chosen.expires_at)
       })
     },
+    // Accepting is the person's code comparison, the only guard against a pairing in the middle, so it needs the 5.2
+    // terminal check (as enable, recover and ownership.use do), taken before the token is spent; a decline needs none.
     confirmApproval: async ({ token, accept }, options) => {
+      if (accept) {
+        const refused = await admitted(ports)
+        if (refused !== null) return refused
+      }
       const signal = waitSignal(options)
       if (signal?.aborted === true) return stopped(signal)
       try {

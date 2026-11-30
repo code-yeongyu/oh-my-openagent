@@ -1775,6 +1775,47 @@
           "count": 0
         }
       ]
+    },
+    {
+      "id": "sync.confirmApproval/accept-refused-at-a-non-admitted-terminal",
+      "row": "sync.confirmApproval",
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": {
+        "token": "$held",
+        "accept": true
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "terminal": "no_controlling_terminal"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "session",
+          "op": "sync.status",
+          "result": {
+            "pending": [
+              {
+                "id": "p-1"
+              }
+            ]
+          }
+        },
+        {
+          "port": "session",
+          "op": "sync.approve",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.confirmApproval",
+          "count": 0
+        }
+      ]
     }
   ]
 }
