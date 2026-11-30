@@ -174,6 +174,9 @@ describe("a failed load of the root's custody log", () => {
       access: {} as AccountAccess,
       env: {},
       cwd: "/work",
+      load: async () => {
+        throw new Error("a boundary refusal never loads the call bodies")
+      },
     })
     await expect(namespace.recordRefusal?.("account.signOut", "sender_not_allowed")).resolves.toBeUndefined()
   })

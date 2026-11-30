@@ -10,7 +10,7 @@ import { createDeviceServiceApi, type DeviceServiceApi, type DeviceServiceStatus
 import { createDevicesApi, type DeviceListing } from "../devices"
 import type { EnrollPorts } from "../enroll"
 import type { UnexpectedPort } from "../unexpected-port"
-import { type AccountRuntime, accountRuntime } from "./account-runtime-file"
+import type { AccountRuntime } from "./account-runtime-file"
 import { type EnrollRuntime, enrollRuntime } from "./enroll-runtime-file"
 import type { MemberOf } from "./members"
 import type { OmoPrincipal } from "../contract"
@@ -159,12 +159,12 @@ export function shippedNamespaces(options: {
   readonly principal: OmoPrincipal
   readonly signIn?: InProcessSignIn
   readonly custody: CustodyLog
-  /** The account runtime file (design amendment 36): whoami's body and B4's table; the real file unless a test passes one. */
-  readonly accountFile?: () => Promise<AccountRuntime | OmoFailure>
+  /** The root's one account runtime file loader (design amendment 36): whoami's body and B4's table. */
+  readonly accountFile: () => Promise<AccountRuntime | OmoFailure>
   /** The agent session this process runs in, read from the process environment, never from a caller. */
   readonly agentSession?: AgentSession
 }): NamespaceServing {
-  const accountFile = options.accountFile ?? accountRuntime(undefined, options.onUnexpected)
+  const { accountFile } = options
   const account = createAccountApi(
     options.access,
     { process: options.signInProcess ?? launcherSignInProcess(options.env["OMO_BIN"]), env: options.env },

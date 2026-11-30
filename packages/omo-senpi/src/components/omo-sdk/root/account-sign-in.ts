@@ -10,7 +10,7 @@ import type { Expectation } from "../contract/behaviour-changes"
 import { launchBlocked } from "./account"
 import type { MemberOf } from "./members"
 import { admitted, inputShape, invalidInput, ownCopy } from "./assemble"
-import { type AccountRuntime, accountRuntime } from "./account-runtime-file"
+import type { AccountRuntime } from "./account-runtime-file"
 
 type RootSignedIn =
   MemberOf<"account.signIn"> extends (...args: never[]) => Promise<OmoValue<infer Value>> ? Value : never
@@ -88,8 +88,8 @@ export function accountSignIn(
     readonly custody: CustodyLog
     /** B4's expectation for replace from a session; the behaviour-change table's asserted one unless a test passes it. */
     readonly replaceFromSession?: Expectation
-    /** The account runtime file that carries the behaviour-change table; the real file unless a test passes one. */
-    readonly accountFile?: () => Promise<Pick<AccountRuntime, "replaceFromSessionExpectation"> | OmoFailure>
+    /** The root's one account runtime file loader, which carries the behaviour-change table. */
+    readonly accountFile: () => Promise<Pick<AccountRuntime, "replaceFromSessionExpectation"> | OmoFailure>
   },
 ): SignIn {
   // A session's sign-in runs only through the shipped launcher child until slice A2a moves the device-service setup
@@ -113,9 +113,7 @@ export function accountSignIn(
     // The copy has the input's own shape (inputShape); a root input is still checked against its schema below.
     const own = copied as SignInOptions | RootInput
     if (own.replace === true && principalIsSession()) {
-      const expectation =
-        options.replaceFromSession ??
-        (await replaceFromSessionExpectation(options.accountFile ?? accountRuntime(undefined, undefined)))
+      const expectation = options.replaceFromSession ?? (await replaceFromSessionExpectation(options.accountFile))
       if ("kind" in expectation) return expectation
       if (expectation.outcome === "refuse") {
         await custody.refused("account.signIn", "sender_not_allowed").catch(() => false)

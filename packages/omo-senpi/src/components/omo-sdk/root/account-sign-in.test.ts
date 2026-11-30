@@ -96,6 +96,9 @@ describe("replace from a session in both states of B4", () => {
       principal: { kind: "session", session_id: "01-session" },
       custody,
       replaceFromSession: expectation,
+      accountFile: async () => {
+        throw new Error("B4's expectation is given, so the table is never loaded")
+      },
     })
     return { signIn, ran, records }
   }
