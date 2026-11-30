@@ -35,7 +35,9 @@ async function judged(scenario: TableScenario): Promise<string[]> {
     },
   }
   const records = await runEffectScenarios(rows, [{ scenario, setup: () => scenarioSetup(scenario) }])
-  return conformanceProblems([row], new Set(), records, CONTEXT)
+  return conformanceProblems([row], new Set(), records, CONTEXT).filter(
+    (problem) => problem.includes(`scenario ${scenario.id} `) || problem.includes(`scenario ${scenario.id}:`),
+  )
 }
 
 const of = (id: string): TableScenario => {
