@@ -89,6 +89,10 @@ test("#given a code registered later #when the account surfaces are built #then 
   const later = "a_code_registered_later"
   const surfaces = accountSurfaceExits([...Object.keys(OMO_CODE_REGISTRY), later])
   expect(
-    Object.entries(surfaces).map(([route, surface]) => [route, decidedCodes(surface).has(later), exitOf(surface, failure(later))]),
+    Object.entries(surfaces).map(([route, surface]) => [
+      route,
+      decidedCodes(surface).has(later),
+      exitOf(surface, failure(later)),
+    ]),
   ).toEqual(Object.keys(surfaces).map((route) => [route, true, 1]))
 })
