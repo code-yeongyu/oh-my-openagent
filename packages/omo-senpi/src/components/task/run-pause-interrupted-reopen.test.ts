@@ -124,4 +124,4 @@ test("#given a child parked by a mid-turn quit #when the same session reopens un
     engine.manager.workpools?.dispose()
     engine.lifecycle.dispose?.()
   }
-}, 15_000)
+})
