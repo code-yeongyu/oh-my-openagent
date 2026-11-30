@@ -766,7 +766,7 @@
       "kind": "refusal",
       "refusal": "ambiguous_target",
       "input": {
-        "device": "dev-",
+        "device": "dev-2000",
         "confirm_name": "desktop"
       },
       "expect": [
@@ -781,11 +781,11 @@
               "current": true
             },
             {
-              "id": "dev-2",
+              "id": "dev-2000a",
               "name": "desktop"
             },
             {
-              "id": "dev-3",
+              "id": "dev-2000b",
               "name": "mini"
             }
           ]
@@ -915,6 +915,41 @@
         "device": "dev-2"
       },
       "expect": [
+        {
+          "port": "session",
+          "op": "devices.revoke",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.revoke/refused-in-agent-session",
+      "row": "devices.revoke",
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": {
+        "device": "dev-2",
+        "confirm_name": "desktop"
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "terminal": "agent_marker"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 0
+        },
         {
           "port": "session",
           "op": "devices.revoke",
@@ -2601,6 +2636,127 @@
               "name": "target-host"
             }
           ]
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "service_status"
+          },
+          "count": 20
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/target-device-service-install-failed",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "device": "dev-peer-2",
+            "service": "install_failed"
+          }
+        }
+      ],
+      "refusal": "target_device_service_install_failed",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {}
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 4,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            },
+            {
+              "id": "dev-peer-2",
+              "name": "target-host"
+            }
+          ]
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "service_status"
+          },
+          "count": 1
         }
       ]
     },
@@ -2621,6 +2777,106 @@
         }
       ],
       "refusal": "device_service_unavailable",
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {}
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 1,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/caller-relay-plan-required",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "deviceService",
+          "state": {
+            "status": "plan_required"
+          }
+        }
+      ],
+      "refusal": "relay_requires_paid_plan",
       "expect": [
         {
           "port": "target",
@@ -2958,6 +3214,1017 @@
           "args": {
             "program": "sign_in"
           },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/enrolls-by-invite",
+      "row": "devices.enroll",
+      "kind": "effect",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "target-host"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 1,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/via-code",
+      "row": "devices.enroll",
+      "kind": "effect",
+      "input": {
+        "target": "$target",
+        "onUserCode": "$callback",
+        "via": "code"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "work_dir"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "options",
+            "options": {}
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "args": {
+            "program": "sign_in"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_poll"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "clean_up"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.list",
+          "count": 1,
+          "result": [
+            {
+              "id": "dev-1",
+              "name": "laptop"
+            },
+            {
+              "id": "dev-peer-1",
+              "name": "target-host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/no-code-callback",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "input": {
+        "target": "$target"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "count": 0
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/invites-unavailable",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "invites_unavailable",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "target-host"
+          },
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 404,
+              "code": "not_found"
+            }
+          }
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/invites-off",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "invites_off",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "target-host"
+          },
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 403,
+              "code": "not_available"
+            }
+          }
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/email-unverified",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "email_unverified",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "target-host"
+          },
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 403,
+              "code": "forbidden",
+              "detail": {
+                "reason": "email_unverified"
+              }
+            }
+          }
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/invite-rate-limited",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "rate_limited",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "target-host"
+          },
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 429,
+              "code": "rate_limited",
+              "retry_after": 120
+            }
+          }
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/key-known",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "key_known",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "target-host"
+          },
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 409,
+              "code": "conflict"
+            }
+          }
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/not-a-machine-device",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "not_a_machine_device",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "target-host"
+          },
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 403,
+              "code": "forbidden"
+            }
+          }
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/access-not-open",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "access_not_open",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "target-host"
+          },
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 403,
+              "code": "access_not_open"
+            }
+          }
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/mint-clock-skew",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "clock_skew",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "target-host"
+          },
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 400,
+              "code": "clock_skew"
+            }
+          }
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/invite-refused",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "invite_refused",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "invite": {
+              "refused": "invite_refused"
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "target-host"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/issuer-mismatch",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "issuer_mismatch",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "invite": {
+              "refused": "issuer_mismatch"
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "account_show"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "args": {
+            "signingKey": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+            "platform": "linux",
+            "name": "target-host"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "redeem"
+          },
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/target-omo-outdated",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "target_omo_outdated",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "given": [
+        {
+          "port": "target",
+          "state": {
+            "routes": [
+              "code"
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "preflight"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "sign_in_check"
+          },
+          "count": 2
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "install"
+          },
+          "count": 1
+        },
+        {
+          "port": "target",
+          "op": "exec",
+          "args": {
+            "program": "invite",
+            "step": "keys"
+          },
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "devices.enroll/invite-refused-in-agent-session",
+      "row": "devices.enroll",
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": {
+        "target": "$target",
+        "via": "invite"
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "terminal": "agent_marker"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "target",
+          "op": "exec",
+          "count": 0
+        },
+        {
+          "port": "target",
+          "op": "spawn",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "devices.invite",
+          "count": 0
+        },
+        {
+          "port": "credentialStore",
+          "op": "read",
           "count": 0
         }
       ]

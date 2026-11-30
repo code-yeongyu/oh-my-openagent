@@ -18,8 +18,6 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf8"))
 const pluginManifest = readJson(join(packageRoot, "plugin", "package.json"))
 const sourceManifest = readJson(join(packageRoot, "package.json"))
 
-const row = (name) => SDK_RUNTIME_FILES.find((entry) => entry.name === name)
-
 describe("the SDK runtime file table", () => {
   test("#given the table #then it has one root, and every row its own name, output, specifier, ceiling and kept list", () => {
     expect(SDK_RUNTIME_FILES.filter((entry) => !entry.lazy).map((entry) => entry.entry)).toEqual([
@@ -72,26 +70,41 @@ describe("the committed installer's copy of the table", () => {
   })
 })
 
+// Each lazy row's entry module, by row name (literal imports: remote import guard G1 refuses a computed one).
+const LAZY_ENTRIES = {
+  threads: () => import("../../src/components/thread/sdk-core/runtime-entry.ts"),
+  config: () => import("../../src/components/omo-sdk/config/runtime-entry.ts"),
+  enroll: () => import("../../src/components/omo-sdk/enroll/runtime-entry.ts"),
+}
+
 describe("the boundary between the files carries data and functions only", () => {
-  test("#given the thread file's entry module #then every export is a plain function or plain data (an object or the build stamp), never a class", async () => {
-    const entry = await import("../../src/components/thread/sdk-core/runtime-entry.ts")
-    expect(row("threads").entry).toBe("src/components/thread/sdk-core/runtime-entry.ts")
-    for (const [name, value] of Object.entries(entry)) {
-      const kind = typeof value
-      expect({ name, kind: ["function", "object", "string"].includes(kind) ? "allowed" : kind }).toEqual({
-        name,
-        kind: "allowed",
-      })
-      if (kind === "function")
-        expect({ name, isClass: /^class\b/.test(Function.prototype.toString.call(value)) }).toEqual({
-          name,
-          isClass: false,
-        })
-      if (kind === "object")
-        expect({ name, prototype: Object.getPrototypeOf(value) === Object.prototype }).toEqual({
-          name,
-          prototype: true,
-        })
-    }
+  test("#given the table's lazy rows #then each has its entry module here, at the row's entry", () => {
+    expect(Object.keys(LAZY_ENTRIES).sort()).toEqual(
+      SDK_RUNTIME_FILES.filter((candidate) => candidate.lazy)
+        .map((candidate) => candidate.name)
+        .sort(),
+    )
   })
+
+  for (const lazy of SDK_RUNTIME_FILES.filter((candidate) => candidate.lazy))
+    test(`#given the ${lazy.name} file's entry module #then every export is a plain function or plain data (an object or the build stamp), never a class`, async () => {
+      const entry = await LAZY_ENTRIES[lazy.name]()
+      for (const [name, value] of Object.entries(entry)) {
+        const kind = typeof value
+        expect({ name, kind: ["function", "object", "string"].includes(kind) ? "allowed" : kind }).toEqual({
+          name,
+          kind: "allowed",
+        })
+        if (kind === "function")
+          expect({ name, isClass: /^class\b/.test(Function.prototype.toString.call(value)) }).toEqual({
+            name,
+            isClass: false,
+          })
+        if (kind === "object")
+          expect({ name, prototype: Object.getPrototypeOf(value) === Object.prototype }).toEqual({
+            name,
+            prototype: true,
+          })
+      }
+    })
 })

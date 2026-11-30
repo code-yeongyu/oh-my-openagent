@@ -9,6 +9,7 @@ import { type OmoPrincipal, ROOT_CALLS, type RootCallKey } from "../contract"
 import { inputAccepts } from "../contract/validate"
 import type { OmoSdkPorts } from "../options"
 import { assembleOmoSdk } from "../assembly"
+import { NODE_CONFIG_FILES } from "../config/files"
 import { createGatewayStore, type GatewayStore } from "../../thread/gateway/store"
 import type { RemoteThreadSurface } from "../../thread/remote/ports"
 import type { TableScenario } from "../../../../../../script/sdk-parity/expectation"
@@ -22,6 +23,7 @@ import { invalidInput } from "./assemble"
 import { RUNTIME_FILE_MISMATCH, RUNTIME_FILE_UNAVAILABLE, type ThreadsRuntime } from "./thread-runtime-file"
 import { threadsNamespace } from "./threads"
 import { boundaryRefusals } from "./authority"
+import type { ConfigRuntime } from "./config-runtime-file"
 
 // Security design 6, for the whole root (P1b's share): fake ports hold one canary per asset of 2.1; every call of the
 // root type runs through its ok path or its answer as built, a refusal for each refused principal kind and one injected
@@ -144,6 +146,9 @@ function filesUnder(root: string): string[] {
 const failing = (asset: string) => async (): Promise<never> => {
   throw new Error(`port failed while holding ${asset}`)
 }
+const failingSync = (asset: string) => (): never => {
+  throw new Error(`port failed while holding ${asset}`)
+}
 
 function canaryHost(fault: boolean): ThreadHost {
   const reject = failing(CANARIES.socketSecret)
@@ -191,7 +196,10 @@ const PORT_NAMES = {
   onUnexpected: true,
   deviceServiceStatus: true,
   signInProcess: true,
+  fileSystem: true,
   remoteTimers: true,
+  engineVersion: true,
+  currentSession: true,
   enroll: true,
 } as const satisfies Record<keyof OmoSdkPorts, true>
 
@@ -326,6 +334,27 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
     now: () => 1_764_000_000_000,
     // The owner's own local sink (security ruling B8): what reaches it is not an answer, so the scan only needs it quiet.
     onUnexpected: () => undefined,
+    // The config reads' engine version and calling session: faulting, each throws a canary; healthy, no session is current.
+    engineVersion: fault
+      ? () => {
+          throw new Error(CANARIES.providerKey)
+        }
+      : () => "0.0.0-scan",
+    currentSession: fault
+      ? () => {
+          throw new Error(CANARIES.providerKey)
+        }
+      : () => undefined,
+    // The config core's file reads (config.status's port among them): faulting, each throws a canary; healthy, the files
+    // under the scan's own home.
+    fileSystem: fault
+      ? {
+          existsSync: failingSync(CANARIES.providerKey),
+          readFileSync: failingSync(CANARIES.providerKey),
+          lstatSync: failingSync(CANARIES.providerKey),
+          realpathSync: failingSync(CANARIES.providerKey),
+        }
+      : { ...NODE_CONFIG_FILES },
     // devices.enroll's account and device-service reads: healthy, the target's new device is listed and online.
     enroll: {
       liveDeviceIds: fault ? failing(CANARIES.oauthToken) : async () => ["dev-1"],
@@ -449,6 +478,7 @@ const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, 
       "threads.locate",
       "threads.send",
       "threads.create",
+      "threads.resume",
       "threads.interrupt",
       "threads.close",
       "threads.release",
@@ -462,6 +492,7 @@ const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, 
       "threads.locate",
       "threads.send",
       "threads.create",
+      "threads.resume",
       "threads.interrupt",
       "threads.close",
       "threads.release",
@@ -474,13 +505,14 @@ const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, 
 // Built, permitted calls that answer without touching a port, with every port faulting (observed; each with its reason).
 // Permitted, built calls that still answer without a port: GAPS, each with the slice that gives the call its port. The
 // list is closed and self-retiring: once the call touches a port, the exact-list check below fails until its entry is
-// removed. config.status reads the config files under the home directly; daemon.warm opens the daemon's socket directly.
+// removed. daemon.warm opens the daemon's socket directly; config.explain refuses the scan's canary key (path_not_allowed)
+// before it reads a file, and reads through ports.fileSystem only for an allowlisted key.
 const PORT_GAPS: readonly {
   readonly call: RootCallKey
   readonly principals: readonly string[]
   readonly owner: string
 }[] = [
-  { call: "config.status", principals: ["script", "person"], owner: "C1b" },
+  { call: "config.explain", principals: ["script", "person"], owner: "config file-system port" },
   { call: "daemon.warm", principals: ["script", "person"], owner: "C1a" },
 ]
 const ANSWERED_WITHOUT_A_PORT: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
@@ -519,10 +551,32 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     port: "ports.signInProcess",
     scanned: true,
   },
+  // A pure probe: no port, and its whole answer is scanned. A session is held from it (root/held-allows.ts).
+  "account.signInCheck": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
   "account.whoami": {
     kinds: { script: ["ok"], person: ["ok"], session: ["ok"] },
     port: "ports.session",
     scanned: true,
+  },
+  "config.check": {
+    kinds: { script: ["ok", "path_not_allowed"], person: ["ok", "path_not_allowed"] },
+    port: "ports.fileSystem",
+    scanned: true,
+    notServed: { session: NOT_SERVED_CONFIG, service: NOT_SERVED_CONFIG },
+  },
+  "config.explain": {
+    kinds: { script: ["path_not_allowed"], person: ["path_not_allowed"] },
+    scanned: false,
+    owner: "config file-system port",
+    reason: "the scan's driver inputs name no allowlisted key, so no value is explained",
+    notServed: { session: NOT_SERVED_CONFIG, service: NOT_SERVED_CONFIG },
+  },
+  "config.modelSwaps": {
+    kinds: { script: ["session_not_found"], person: ["session_not_found"] },
+    scanned: false,
+    owner: "config file-system port",
+    reason: "the scan's fake ports name no current session, so no session record is read",
+    notServed: { session: NOT_SERVED_CONFIG, service: NOT_SERVED_CONFIG },
   },
   "config.status": {
     kinds: {
@@ -532,8 +586,6 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
       service: ["sender_not_allowed"],
     },
     scanned: true,
-    owner: "C1b",
-    reason: "answers with no port (PORT_GAPS)",
     notServed: { session: NOT_SERVED_CONFIG, service: NOT_SERVED_CONFIG },
   },
   "daemon.warm": { kinds: { script: ["not_implemented", "ok"], person: ["not_implemented", "ok"] }, scanned: true },
@@ -543,7 +595,8 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     scanned: true,
   },
   "devices.enroll": {
-    kinds: { script: ["ok"], person: ["ok"] },
+    // The input with only the required fields takes the code route with no onUserCode: the root refuses it (#14368).
+    kinds: { script: ["invalid_arguments", "ok"], person: ["invalid_arguments", "ok"] },
     port: "ports.enroll",
     scanned: true,
   },
@@ -558,6 +611,13 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     scanned: false,
     owner: "T1a",
     reason: "the scan's fake roster holds no device with the sample id",
+  },
+  "devices.revoke": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    port: "ports.session",
+    scanned: false,
+    owner: "A1c",
+    reason: "the scan's fake account lists no device the sample reference names, so nothing is revoked",
   },
   "threads.close": {
     kinds: { script: ["caller_context_missing", "not_found"], person: ["caller_context_missing", "not_found"] },
@@ -614,6 +674,12 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "T1a",
     reason: NO_THREAD,
   },
+  "threads.resume": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1a",
+    reason: NO_THREAD,
+  },
   "threads.resolve": {
     kinds: { script: ["not_found"], person: ["not_found"], session: ["not_found"] },
     scanned: false,
@@ -642,6 +708,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.read",
       "threads.locate",
       "threads.send",
+      "threads.resume",
       "threads.interrupt",
       "threads.close",
       "threads.release",
@@ -650,12 +717,14 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
+      "devices.revoke",
     ],
     person: [
       "threads.resolve",
       "threads.read",
       "threads.locate",
       "threads.send",
+      "threads.resume",
       "threads.interrupt",
       "threads.close",
       "threads.release",
@@ -664,9 +733,11 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
+      "devices.revoke",
     ],
     // A session's resolution calls name the address or device the session itself sent in their refusal (security design 4.6).
-    // The rename answers the device it renamed, whose id is the caller's own input.
+    // The rename answers the device it renamed, whose id is the caller's own input; a revoke that names no device or
+    // more than one answers the reference the caller typed (the resolver's details), likewise the caller's own input.
     session: ["threads.resolve", "threads.locate", "devices.rename", "devices.resolve"],
   },
   fault: {},
@@ -891,7 +962,7 @@ describe("the non-disclosure scan over the whole root", () => {
   // test's. A load that throws (its text holding canaries and a path) and a file that loads from another build (a stamp
   // and an export carrying canaries) are driven through every call, for every principal; nothing of either reaches an
   // answer, the console or a file. Script and person reach the loader and every thread call answers the typed reason;
-  // the other principals never reach it.
+  // the other principals never reach it. The config runtime file is driven with the same two faults.
   const LOADER_FAULTS: Readonly<
     Record<string, { readonly reason: string; readonly load: () => Promise<ThreadsRuntime> }>
   > = {
@@ -913,6 +984,7 @@ describe("the non-disclosure scan over the whole root", () => {
         }) as unknown as ThreadsRuntime,
     },
   }
+  const CONFIG_CALLS = (Object.keys(ROOT_CALLS) as RootCallKey[]).filter((key) => key.startsWith("config."))
   const THREAD_CALLS = (Object.keys(ROOT_CALLS) as RootCallKey[]).filter(
     (key) => key.startsWith("threads.") || key === "daemon.warm",
   )
@@ -939,6 +1011,7 @@ describe("the non-disclosure scan over the whole root", () => {
         })
         const captured: Captured[] = []
         let loads = 0
+        let configLoads = 0
         const options = {
           env: { OMO_SERVICE_API_URL: "https://accounts.example.test", HOME: home, OMO_CODING_AGENT_DIR: home },
           cwd: home,
@@ -952,6 +1025,10 @@ describe("the non-disclosure scan over the whole root", () => {
             loadThreadsRuntime: () => {
               loads += 1
               return load()
+            },
+            loadConfigRuntime: () => {
+              configLoads += 1
+              return load() as unknown as Promise<ConfigRuntime>
             },
           })
           for (const key of Object.keys(ROOT_CALLS) as RootCallKey[])
@@ -986,6 +1063,21 @@ describe("the non-disclosure scan over the whole root", () => {
         )
         // The calls the threads namespace serves load the file; every other thread call answers before any loader.
         expect({ reaches: loads > 0, answered }).toEqual({ reaches, answered: served })
+        // The config runtime file is the same boundary: a config call that loads it answers the typed reason, file "config".
+        const configAnswered = CONFIG_CALLS.filter((key) =>
+          captured.some(
+            (entry) =>
+              entry.key === key &&
+              Bun.deepEquals((entry.answer as { readonly error?: { readonly details?: unknown } }).error?.details, {
+                reason,
+                file: "config",
+              }),
+          ),
+        )
+        expect({ configReaches: configLoads > 0, configAnswered }).toEqual({
+          configReaches: configAnswered.length > 0,
+          configAnswered,
+        })
       })
 })
 

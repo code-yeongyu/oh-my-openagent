@@ -142,12 +142,19 @@ export type ThreadDelivery =
       readonly kind: "queued"
       readonly queue_position: number
       readonly waiting_on?:
-        | { readonly kind: "approval" | "hold" | "wake" | "host_identity_unproven"; readonly device?: string }
+        | {
+            readonly kind: "approval" | "hold" | "wake" | "host_identity_unproven"
+            readonly device?: string
+            /** On a `hold`: the guarded resume that lifts an interrupted run's hold (contract row 30). */
+            readonly next_action?: string
+          }
         | {
             readonly kind: "engine_turn_cap"
             readonly reason: string
             readonly count: number
             readonly device?: string
+            /** Who lifts the cap: a person's message or Resume, never a resend or a peer's resume. */
+            readonly next_action?: string
           }
     }
   /** Gateway only: the target has no answering endpoint; the message is durable and its drain takes it on the next start. */
@@ -475,6 +482,7 @@ export type ThreadSetMetadataResult =
   (ThreadLedgerSpread & { readonly kind: "ok"; readonly thread: string }) | ThreadDataError
 
 export type ThreadToolResult =
+  | import("../control/resume").ResumeAnswer
   | ThreadHandOverResult
   | ThreadSetMetadataResult
   | ThreadCreateResult
