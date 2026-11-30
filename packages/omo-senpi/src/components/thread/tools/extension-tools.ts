@@ -54,7 +54,8 @@ export async function recordThreadCreator(
   created: ThreadToolResult,
   metadata?: unknown,
 ): Promise<ThreadToolResult> {
-  if (created.kind !== "ok" || !("thread" in created) || typeof created.thread !== "string") return created
+  // Only a create's answer (it always carries `deduplicated`) records a creator.
+  if (created.kind !== "ok" || !("deduplicated" in created) || typeof created.thread !== "string") return created
   const createdId = created.thread
   const creator = resolveCallerDurableId(options, view, runtimeId)
   // The size was checked before the open; the hosting device stores the same value from the open's context.

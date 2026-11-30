@@ -587,23 +587,12 @@
         "properties": {},
         "required": []
       },
-      "cli": [
-        {
-          "edition": "native",
-          "via": "launcher",
-          "route": [
-            "telemetry",
-            "status"
-          ],
-          "flags": {},
-          "positionals": {},
-          "values": []
-        }
-      ],
+      "cli": [],
       "tool": [],
       "planned": {},
       "omitted": {
-        "tool": "Tool planned only if #14366 asks for one"
+        "tool": "CLI planned only if #14366 asks for a verb",
+        "cli": "CLI omitted: omo doctor prints it in its WARN config: lines, through diagnostics.run"
       },
       "projection": {},
       "scenarios": {
@@ -650,10 +639,10 @@
       ],
       "cells": [
         "`config.status()`",
-        "`omo doctor` (its `WARN config:` lines); `omo telemetry status` (the telemetry switch alone)",
+        "`omo doctor` (its `WARN config:` lines)",
         "none",
         "yes",
-        "Tool planned only if #14366 asks for one",
+        "CLI planned only if #14366 asks for a verb",
         "shipped"
       ]
     },
