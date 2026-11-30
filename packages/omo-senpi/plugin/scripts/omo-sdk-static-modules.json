@@ -705,7 +705,6 @@
     "packages/omo-senpi/src/components/omo-sdk/root/thread-failures.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/thread-runtime-file.ts",
     "packages/omo-senpi/src/components/omo-sdk/root/threads.ts",
-    "packages/omo-senpi/src/components/omo-sdk/root/wait-signal.ts",
     "packages/omo-senpi/src/components/omo-sdk/runtime-stamp.ts",
     "packages/omo-senpi/src/components/omo-sdk/terminal-check/agent-markers.ts",
     "packages/omo-senpi/src/components/omo-sdk/thread-assembly.ts",
