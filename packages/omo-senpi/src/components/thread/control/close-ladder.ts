@@ -99,9 +99,10 @@ export async function closeLadder(
   })
   type Unloaded = { readonly done: ThreadCloseAnswer } | { readonly refused: JsonObject }
   const unload = async (record: JsonObject): Promise<Unloaded> => {
+    const effect = options.record === false ? {} : { effectId: closeEffectId() }
     let answered: RecordAnswer
     try {
-      answered = await send({ ...UNLOAD, sessionId, effectId: closeEffectId(), ...record })
+      answered = await send({ ...UNLOAD, sessionId, ...effect, ...record })
     } catch (error) {
       // A terminal from before graceful close takes no unload_session.
       throw await refusedByTerminal(error, sessionId, send)

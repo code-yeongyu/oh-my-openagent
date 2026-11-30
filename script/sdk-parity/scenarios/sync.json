@@ -1147,6 +1147,566 @@
           "count": 0
         }
       ]
+    },
+    {
+      "id": "sync.recover/recovers-and-turns-sync-on",
+      "row": "sync.recover",
+      "kind": "effect",
+      "input": {
+        "confirm": {
+          "$callback": true
+        }
+      },
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.recover"
+        }
+      ]
+    },
+    {
+      "id": "sync.recover/declined-at-confirm",
+      "row": "sync.recover",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": {
+        "confirm": {
+          "$callback": false
+        }
+      },
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.recover",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.recover/no-recovery-phrase",
+      "row": "sync.recover",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "confirm": {
+          "$callback": true
+        }
+      },
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.recover",
+          "count": 1,
+          "result": {
+            "ok": false,
+            "reason": "no-recovery-key"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sync.recover/already-member",
+      "row": "sync.recover",
+      "kind": "refusal",
+      "refusal": "conflict",
+      "input": {
+        "confirm": {
+          "$callback": true
+        }
+      },
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.recover",
+          "count": 1,
+          "result": {
+            "ok": false,
+            "reason": "already-member"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sync.recover/history-incomplete",
+      "row": "sync.recover",
+      "kind": "refusal",
+      "refusal": "conflict",
+      "input": {
+        "confirm": {
+          "$callback": true
+        }
+      },
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.recover",
+          "count": 1,
+          "result": {
+            "ok": false,
+            "reason": "history-incomplete"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sync.recover/no-terminal-refused-before-reading",
+      "row": "sync.recover",
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": {
+        "confirm": {
+          "$callback": true
+        }
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "terminal": "no_controlling_terminal"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "sync.recover",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.recover/not-foreground-refused-before-reading",
+      "row": "sync.recover",
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": {
+        "confirm": {
+          "$callback": true
+        }
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "terminal": "not_foreground"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "sync.recover",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.recover/agent-marker-refused-before-reading",
+      "row": "sync.recover",
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": {
+        "confirm": {
+          "$callback": true
+        }
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "terminal": "agent_marker"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "sync.recover",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.recover/signed-out",
+      "row": "sync.recover",
+      "kind": "refusal",
+      "refusal": "signed_out",
+      "input": {
+        "confirm": {
+          "$callback": true
+        }
+      },
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1,
+          "result": null
+        },
+        {
+          "port": "session",
+          "op": "sync.recover",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.recover/joined-read-only",
+      "row": "sync.recover",
+      "kind": "effect",
+      "input": {
+        "confirm": {
+          "$callback": true
+        }
+      },
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.recover",
+          "count": 1,
+          "result": {
+            "ok": true,
+            "state": "joined-read-only",
+            "credentialId": "cred-1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sync.enable/turns-sync-on",
+      "row": "sync.enable",
+      "kind": "effect",
+      "input": {
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
+      },
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.enable"
+        }
+      ]
+    },
+    {
+      "id": "sync.enable/declined-at-confirm",
+      "row": "sync.enable",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": {
+        "confirm": {
+          "$callback": false
+        },
+        "onCode": "$callback"
+      },
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.enable",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.enable/join-expired",
+      "row": "sync.enable",
+      "kind": "refusal",
+      "refusal": "approval_expired",
+      "input": {
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
+      },
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.enable",
+          "count": 1,
+          "result": {
+            "stage": "join",
+            "outcome": {
+              "kind": "expired"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "sync.enable/join-refused",
+      "row": "sync.enable",
+      "kind": "refusal",
+      "refusal": "approval_denied",
+      "input": {
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
+      },
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.enable",
+          "count": 1,
+          "result": {
+            "stage": "join",
+            "outcome": {
+              "kind": "refused",
+              "reason": "the approval does not match this device's ceremony"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "sync.enable/ceremony-in-progress",
+      "row": "sync.enable",
+      "kind": "refusal",
+      "refusal": "conflict",
+      "input": {
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
+      },
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.enable",
+          "count": 1,
+          "result": {
+            "stage": "enable",
+            "outcome": {
+              "kind": "in_progress"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "sync.enable/no-terminal-refused-before-join",
+      "row": "sync.enable",
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": {
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "terminal": "no_controlling_terminal"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "sync.enable",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.enable/not-foreground-refused-before-join",
+      "row": "sync.enable",
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": {
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "terminal": "not_foreground"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "sync.enable",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.enable/agent-marker-refused-before-join",
+      "row": "sync.enable",
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": {
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "terminal": "agent_marker"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "session",
+          "op": "sync.enable",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.enable/signed-out",
+      "row": "sync.enable",
+      "kind": "refusal",
+      "refusal": "signed_out",
+      "input": {
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
+      },
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1,
+          "result": null
+        },
+        {
+          "port": "session",
+          "op": "sync.enable",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.enable/history-unchecked",
+      "row": "sync.enable",
+      "kind": "effect",
+      "input": {
+        "confirm": {
+          "$callback": true
+        },
+        "onCode": "$callback"
+      },
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.enable",
+          "count": 1,
+          "result": {
+            "stage": "joined",
+            "via": "genesis",
+            "notice": {
+              "rootCheck": {
+                "kind": "skipped",
+                "reason": "EACCES"
+              }
+            }
+          }
+        }
+      ]
     }
   ]
 }

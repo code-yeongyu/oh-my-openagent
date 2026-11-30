@@ -1,5 +1,6 @@
 import type { GatewayStore } from "../../thread/gateway/store"
 import type { ProvenanceWorkspaces } from "../../thread/gateway/provenance-resolver"
+import type { DeviceRow } from "../../remote/types"
 import type { RemoteThreadSurface } from "../../thread/remote/ports"
 import type { ThreadCore } from "../../thread/sdk-core"
 import type { ThreadHost } from "../../thread/tools/ports"
@@ -12,7 +13,10 @@ import type { Members, NamespaceServing } from "./members"
 import { notImplemented } from "./not-implemented"
 import { onRoot, threadFailure, threadToolFailureOf } from "./thread-failures"
 import type { RuntimeFileLoaders } from "./runtime-file"
+import type { SessionResolution } from "../../thread/sdk-core/resolution"
+import { mayReadThreads } from "./refusal-candidates"
 import { answered, isFailure, threadCoreAccess } from "./thread-runtime-file"
+import { stoppedBy, waitSignal } from "./wait-signal"
 
 /** The thread options of design 4.1: the facade's own options of the same meaning. */
 export type ThreadNamespaceOptions = {
@@ -86,6 +90,32 @@ async function settledExtension<T>(run: () => Promise<T>): Promise<T | undefined
   }
 }
 
+// With no account surface there is no listing to read the row from: answered with the code the remote client's resolve
+// answers when this device is signed out (remote/codes.ts: signed_out is host_unavailable).
+const NO_ACCOUNT: OmoFailure = {
+  kind: "error",
+  error: {
+    code: "host_unavailable",
+    message: "This device reaches no omo account, so no account listing holds the thread's row.",
+    next_action: "Sign in (omo login), then retry.",
+  },
+}
+
+// A session's answer never carries an unexpected exception's text (the B8 echo of the thread core's thrown(), admitted
+// only for a script and a person until slice T1b removes it): internal_error is answered with fixed text.
+/** The fixed answer for an unexpected exception (security ruling B8): no exception text in any field. */
+const UNEXPECTED: OmoFailure = {
+  kind: "error",
+  error: {
+    code: "internal_error",
+    message: "The thread operation failed unexpectedly.",
+    next_action: "Call it again; if it fails again, report the call and the time it failed.",
+  },
+}
+
+const sessionFailure = (error: Parameters<typeof threadFailure>[0]): OmoFailure =>
+  error.code === "internal_error" ? UNEXPECTED : threadFailure(error)
+
 const LIST = ["all_scope", "state", "children_of"]
 const READ = ["thread", "max_bytes", "cursor", "all_scope"]
 const SEND = ["thread", "message", "delivery", "expected_turn_id", "all_scope", "idempotency_key", "collapse_key"]
@@ -131,15 +161,6 @@ export function threadsNamespace(options: {
   /** Loads the thread runtime file; absent, its import-map specifier (test seam: no module mock, no timer). */
   readonly loadThreadsRuntime?: RuntimeFileLoaders["loadThreadsRuntime"]
 }): NamespaceServing & FacadeControls {
-  // Only a script or a person reaches the thread core through the root; every allowed cell of another principal is
-  // slice T2's or X1b's (design lane ruling), and the refused cells are answered before this at the root's boundary.
-  if (options.principal.kind !== "script" && options.principal.kind !== "person")
-    return {
-      members: {},
-      releaseLocated: async () => ({ success: false, error: "sender_not_allowed" }),
-      handOver: async () => NO_SESSION_CONTROL,
-      setMetadata: async () => NO_SESSION_CONTROL,
-    }
   // The thread runtime file loads on the first thread call, through the one path thread-runtime-file.ts owns (slice P1c,
   // #15031): every member reaches the core only through `use`, and the runtime's checked values through `runtimeOf`.
   const { use, runtimeOf, disposing, dispose } = threadCoreAccess({
@@ -161,6 +182,63 @@ export function threadsNamespace(options: {
       await options.ports?.store?.dispose()
     },
   })
+  /** devices.resolve over the core's device resolver (the remote client's roster); the row as the client lists it. */
+  const resolvedDevice = async (
+    device: string,
+    session?: SessionResolution,
+  ): Promise<OmoFailure | { readonly kind: "ok"; readonly value: DeviceRow }> => {
+    try {
+      const resolved = await use(async (core) =>
+        session === undefined ? core.resolveDevice(device) : core.resolveDeviceForSession(device, session),
+      )
+      if (!resolved.ran) return resolved.refusal
+      if (resolved.value === undefined) return NO_ACCOUNT
+      if (resolved.value.kind === "error") return (await import("./remote-failures")).remoteFailure(resolved.value)
+      return { kind: "ok", value: resolved.value.value }
+    } catch {
+      return UNEXPECTED
+    }
+  }
+  // A session reaches the resolution calls only, projected to what the owner decided (security design 4.6, revision 22;
+  // the owner's ruling B on T1a review LOW 1). The projections run in the thread core (sdk-core/resolution.ts); the root
+  // hands it the caller and its matrix answer for a candidate's preview. Every other allowed cell of a session or another
+  // principal is slice T2's or X1b's (design lane ruling), and the refused cells are answered before this at the root.
+  if (options.principal.kind === "session") {
+    const session: SessionResolution = {
+      caller: { kind: "session", id: options.principal.session_id },
+      reads: mayReadThreads(options.principal.kind),
+    }
+    return {
+      members: {
+        "threads.resolve": async (input) => {
+          const decided = await use(async (core) => core.resolveForSession(input, session))
+          if (!decided.ran) return decided.refusal
+          return decided.value.kind === "error" ? sessionFailure(decided.value.error) : decided.value
+        },
+        "threads.locate": async (input) => {
+          const located = await use(async (core) => core.locateForSession(input, session))
+          if (!located.ran) return located.refusal
+          return located.value.kind === "error" ? sessionFailure(located.value.error) : located.value
+        },
+        "devices.resolve": async (input) => {
+          const resolved = await resolvedDevice(input.device, session)
+          return resolved.kind === "error" ? resolved : { kind: "ok", value: { id: resolved.value.id } }
+        },
+      },
+      releaseLocated: async () => ({ success: false, error: "sender_not_allowed" }),
+      handOver: async () => NO_SESSION_CONTROL,
+      setMetadata: async () => NO_SESSION_CONTROL,
+      disposing,
+      dispose,
+    }
+  }
+  if (options.principal.kind !== "script" && options.principal.kind !== "person")
+    return {
+      members: {},
+      releaseLocated: async () => ({ success: false, error: "sender_not_allowed" }),
+      handOver: async () => NO_SESSION_CONTROL,
+      setMetadata: async () => NO_SESSION_CONTROL,
+    }
   const members: Members = {
     "threads.list": async (input = {}) =>
       (await unbuilt("threads.list", input, LIST)) ??
@@ -178,6 +256,26 @@ export function threadsNamespace(options: {
         (await unbuilt("threads.send", input, SEND)) ??
         answered(await use(async (core) => onRoot(await core.send(input))))
       )
+    },
+    "devices.resolve": async (input) => await resolvedDevice(input.device),
+    "threads.resolve": async (input) => {
+      const row = await use(async (core) => core.resolveAccountRow(input))
+      if (!row.ran) return row.refusal
+      const decided = row.value
+      if (decided.kind === "error") return threadFailure(decided.error)
+      if (decided.kind === "no_account") return NO_ACCOUNT
+      if (decided.kind === "remote_error") return (await import("./remote-failures")).remoteFailure(decided.failure)
+      if (decided.kind === "not_listed")
+        return {
+          kind: "error",
+          error: {
+            code: "not_found",
+            message: `${decided.thread} is not in the account's listing of its device.`,
+            next_action: "Run omo thread list --all-scope.",
+            details: { thread: decided.thread },
+          },
+        }
+      return decided
     },
     "threads.locate": async (input) =>
       answered(
@@ -202,6 +300,20 @@ export function threadsNamespace(options: {
             onRoot((await core.create(input as Parameters<ThreadCore["create"]>[0])) as result.ThreadCreateResult),
           ),
         )
+      )
+    },
+    // The core honours the signal and deadline (contract/cancellation.ts): a stop before the resume was written changed
+    // nothing and answers cancelled or timeout; one after it is the core's idempotency_uncertain.
+    "threads.resume": async (input, options = {}) => {
+      const stop = waitSignal(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => {
+          const answer = await core.resume(input, stop)
+          return answer.kind === "stopped"
+            ? stoppedBy(stop as AbortSignal)
+            : onRoot(answer as result.ThreadResumeResult)
+        }),
       )
     },
     "threads.interrupt": async (input) =>

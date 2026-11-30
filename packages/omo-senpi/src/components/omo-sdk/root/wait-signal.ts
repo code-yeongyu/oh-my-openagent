@@ -1,0 +1,28 @@
+import type { CallOptions, OmoFailure } from "../contract"
+import { OMO_CODE_REGISTRY } from "../contract/codes"
+
+/** A call's signal and deadline_ms as one signal, or undefined when it has neither. */
+export const waitSignal = (options: CallOptions): AbortSignal | undefined => {
+  const signals = [
+    ...(options.signal === undefined ? [] : [options.signal]),
+    ...(options.deadline_ms === undefined ? [] : [AbortSignal.timeout(options.deadline_ms)]),
+  ]
+  return signals.length === 0 ? undefined : AbortSignal.any(signals)
+}
+
+/** What a call that signal stopped answers: timeout once its deadline passed, cancelled otherwise. */
+export const stoppedBy = (signal: AbortSignal): OmoFailure => ({
+  kind: "error",
+  error:
+    signal.reason instanceof DOMException && signal.reason.name === "TimeoutError"
+      ? {
+          code: "timeout",
+          message: "The call passed its deadline_ms.",
+          next_action: OMO_CODE_REGISTRY.timeout.next_action,
+        }
+      : {
+          code: "cancelled",
+          message: "The call was cancelled by its signal.",
+          next_action: OMO_CODE_REGISTRY.cancelled.next_action,
+        },
+})
