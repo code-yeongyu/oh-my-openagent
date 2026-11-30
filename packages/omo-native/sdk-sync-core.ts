@@ -625,13 +625,14 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
       if (context.kind === "error") return context
       return answered(signal, async () => {
         const pending = await context.value.pairing.listPending()
-        // A device whose approval this root already holds is answered on the service, so it no longer reads as waiting.
+        const chosen = pendingTarget(pending, input?.id)
+        if (!("kind" in chosen)) return approvals.start(context.value, chosen.id, chosen.expires_at, signal)
+        // A device whose approval this root holds is answered on the service, so it no longer reads as waiting: name it
+        // where the refusal would otherwise say nothing waits, and keep every other refusal (ambiguous_target) as it is.
         const held = pending.find(
           (row) => approvals.holding(row.id) && (input?.id === undefined || row.id === input.id),
         )
-        const chosen = pendingTarget(pending, input?.id)
-        if (held !== undefined && ("kind" in chosen || chosen.id === held.id)) return approvalInProgress(held.id)
-        return "kind" in chosen ? chosen : approvals.start(context.value, chosen.id, chosen.expires_at)
+        return held !== undefined && chosen.error.code === "not_found" ? approvalInProgress(held.id) : chosen
       })
     },
     // Accepting is the person's code comparison, the only guard against a pairing in the middle, so it needs the 5.2

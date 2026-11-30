@@ -32,7 +32,15 @@ export async function approve(
   }
   const ready = await core.approve(requested === undefined ? {} : { id: requested })
   if (ready.kind === "error") return refused(dependencies, ready.error)
-  const accept = await dependencies.confirm(`Does the other device show ${spacedCode(ready.value.code)}?`)
+  let accept: boolean
+  try {
+    accept = await dependencies.confirm(`Does the other device show ${spacedCode(ready.value.code)}?`)
+  } catch (error) {
+    // The prompt could not be answered (its input closed): the approval is declined, so the ceremony ends now.
+    await core.confirmApproval({ token: ready.value.token, accept: false })
+    dependencies.error(error instanceof Error ? error.message : "omo sync: the operation failed")
+    return 1
+  }
   const answer = await core.confirmApproval({ token: ready.value.token, accept })
   if (answer.kind === "error") return refused(dependencies, answer.error)
   dependencies.output("The device is approved and will start syncing.")

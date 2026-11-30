@@ -11,6 +11,7 @@ import { deviceKeyring } from "../../memory-core/src/sync/genesis/vector.test-su
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
 import { type Approving, deviceApprove } from "../sdk-sync-approve"
+import { approve as renderApprove } from "../sync-approve-cli"
 import { classifyTerminal } from "../../omo-senpi/src/components/omo-sdk/terminal-check/check"
 import {
   terminalPorts,
@@ -31,22 +32,28 @@ const authority = { signal: new AbortController().signal, admit: <T>(dispatch: (
 const terminalOf = (world: () => World) => async () => classifyTerminal(terminalPorts(world()), TERMINAL_HOSTS)
 const admittedTerminal = terminalOf(virtualConsoleWorld)
 
+const portsOver = (
+  context: () => Promise<SyncContext>,
+  approving: Approving,
+  terminal: SyncCorePorts["terminal"] = admittedTerminal,
+): SyncCorePorts => ({
+  context,
+  engineStatus: unused,
+  ownership: { waiting: unused, waitingAt: unused, repoAt: unused, decide: unused },
+  cwd: "/work",
+  terminal,
+  recovery: unused,
+  enabling: unused,
+  approving,
+})
+
 function rootOver(
   context: () => Promise<SyncContext>,
   approving: Approving,
   principal?: OmoPrincipal,
   terminal: SyncCorePorts["terminal"] = admittedTerminal,
 ) {
-  const ports: SyncCorePorts = {
-    context,
-    engineStatus: unused,
-    ownership: { waiting: unused, waitingAt: unused, repoAt: unused, decide: unused },
-    cwd: "/work",
-    terminal,
-    recovery: unused,
-    enabling: unused,
-    approving,
-  }
+  const ports = portsOver(context, approving, terminal)
   return assembleOmoSdk(
     {
       env: { OMO_SERVICE_API_URL: "https://accounts.example.test" },
@@ -78,7 +85,9 @@ const pendingContext = (rows: readonly PendingApproval[]) => async (): Promise<S
 
 // The ceremony as memory-core runs it, reduced to the decision point: it shows the code, waits for the person's answer,
 // and appends only on yes. `ends` makes it stop before the code exists.
-function scripted(options: { readonly ends?: ApproveOutcome; readonly now?: () => number } = {}) {
+function scripted(
+  options: { readonly ends?: ApproveOutcome; readonly now?: () => number; readonly gate?: Promise<void> } = {},
+) {
   const appended: string[] = []
   const started: string[] = []
   const ended: string[] = []
@@ -89,6 +98,7 @@ function scripted(options: { readonly ends?: ApproveOutcome; readonly now?: () =
     run: async (_context, pendingId, confirmCode) => {
       started.push(pendingId)
       if (options.ends !== undefined) return options.ends
+      await options.gate
       const accepted = await confirmCode("123456")
       ended.push(`${pendingId}:${accepted ? "accepted" : "declined"}`)
       firstEnd.resolve(undefined)
@@ -96,7 +106,11 @@ function scripted(options: { readonly ends?: ApproveOutcome; readonly now?: () =
       appended.push(pendingId)
       return { kind: "approved", seq: 7 }
     },
-    schedule: (atMs, fire) => void timers.push({ atMs, fire }),
+    schedule: (atMs, fire) => {
+      const timer = { atMs, fire }
+      timers.push(timer)
+      return () => void timers.splice(timers.indexOf(timer), 1)
+    },
   }
   // Fires every timer due by `atMs`, as the clock reaching it would; later ones stay.
   const reach = (atMs: number) => {
@@ -104,7 +118,7 @@ function scripted(options: { readonly ends?: ApproveOutcome; readonly now?: () =
     timers.splice(0, timers.length, ...timers.filter((timer) => timer.atMs > atMs))
     for (const timer of due) timer.fire()
   }
-  return { approving, appended, started, ended, firstEnd: firstEnd.promise, reach }
+  return { approving, appended, started, ended, firstEnd: firstEnd.promise, reach, timers }
 }
 
 describe("sync.approve and sync.confirmApproval on the omo SDK root", () => {
@@ -227,7 +241,12 @@ describe("sync.approve and sync.confirmApproval on the omo SDK root", () => {
   test("#given a terminal the 5.2 check does not admit #when the person accepts #then it is refused, nothing is appended and the token still confirms from an admitted terminal", async () => {
     const world = scripted()
     let current: World = { ...virtualConsoleWorld(), terminal: null }
-    const root = rootOver(pendingContext([row("p-1")]), world.approving, undefined, terminalOf(() => current))
+    const root = rootOver(
+      pendingContext([row("p-1")]),
+      world.approving,
+      undefined,
+      terminalOf(() => current),
+    )
     const ready = await root.sync.approve({})
     if (ready.kind !== "ok") throw new Error("ready")
     expect(await root.sync.confirmApproval({ token: ready.value.token, accept: true })).toMatchObject({
@@ -258,6 +277,49 @@ describe("sync.approve and sync.confirmApproval on the omo SDK root", () => {
       error: { code: "approval_denied", details: { reason: "declined" } },
     })
     expect(world.appended).toEqual([])
+  })
+
+  test("#given two sync.approve calls for one device at once #when both run #then one ceremony starts and the other is refused", async () => {
+    const world = scripted()
+    const root = rootOver(pendingContext([row("p-1")]), world.approving)
+    const [a, b] = await Promise.all([root.sync.approve({ id: "p-1" }), root.sync.approve({ id: "p-1" })])
+    expect([a.kind, b.kind].sort()).toEqual(["error", "ok"])
+    expect([a, b].find((answer) => answer.kind === "error")).toMatchObject({
+      error: { code: "conflict", details: { reason: "approval_in_progress" } },
+    })
+    expect(world.started).toEqual(["p-1"])
+  })
+
+  test("#given a sync.approve cancelled before its code exists #when the code arrives #then it is declined, nothing is appended and the device can be approved again", async () => {
+    const gate = Promise.withResolvers<undefined>()
+    const world = scripted({ gate: gate.promise })
+    const root = rootOver(pendingContext([row("p-1")]), world.approving)
+    const controller = new AbortController()
+    const cancelled = root.sync.approve({ id: "p-1" }, { signal: controller.signal })
+    controller.abort()
+    expect(await cancelled).toMatchObject({ kind: "error", error: { code: "cancelled" } })
+    gate.resolve(undefined)
+    await world.firstEnd
+    expect([world.ended, world.appended]).toEqual([["p-1:declined"], []])
+    expect(await root.sync.approve({ id: "p-1" })).toMatchObject({ kind: "ok" })
+    expect(world.started).toEqual(["p-1", "p-1"])
+  })
+
+  test("#given an answered approval #when it is confirmed #then its expiry timer is cleared", async () => {
+    const world = scripted()
+    const root = rootOver(pendingContext([row("p-1")]), world.approving)
+    const ready = await root.sync.approve({})
+    if (ready.kind !== "ok") throw new Error("ready")
+    expect(world.timers).toHaveLength(1)
+    await root.sync.confirmApproval({ token: ready.value.token, accept: true })
+    expect(world.timers).toHaveLength(0)
+  })
+
+  test("#given one device held and two others waiting #when sync.approve names none #then it answers ambiguous_target, not approval_in_progress", async () => {
+    const world = scripted()
+    const root = rootOver(pendingContext([row("a"), row("b"), row("c")]), world.approving)
+    expect(await root.sync.approve({ id: "a" })).toMatchObject({ kind: "ok" })
+    expect(await root.sync.approve({})).toMatchObject({ kind: "error", error: { code: "ambiguous_target" } })
   })
 
   test("#given which devices wait #when sync.approve picks one #then none, several and an unknown id are typed refusals and nothing is answered", async () => {
@@ -377,5 +439,30 @@ describe("sync.approve against the account service, with a second device joining
     const { confirmed, appended } = await pairing(false)
     expect(confirmed).toMatchObject({ kind: "error", error: { code: "approval_denied" } })
     expect(appended).toBe(0)
+  })
+})
+
+describe("omo sync approve renders the two calls", () => {
+  test("#given the comparison prompt cannot be answered (its input closed) #when it throws #then the CLI prints the message, declines the approval and exits 1", async () => {
+    const world = scripted()
+    const core = createSyncCore(portsOver(pendingContext([row("p-1")]), world.approving))
+    const errors: string[] = []
+    const exit = await renderApprove(
+      {
+        context: unused,
+        clock: { now: () => 0, sleep: unused },
+        output: unused,
+        error: (line) => void errors.push(line),
+        confirm: async () => {
+          throw new Error("The prompt's input closed.")
+        },
+        interactive: true,
+      },
+      core,
+      undefined,
+    )
+    expect(exit).toBe(1)
+    expect(errors).toEqual(["The prompt's input closed."])
+    expect([world.ended, world.appended]).toEqual([["p-1:declined"], []])
   })
 })
