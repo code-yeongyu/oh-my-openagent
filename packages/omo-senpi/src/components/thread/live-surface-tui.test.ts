@@ -431,6 +431,7 @@ describe("thread tools over a terminal (tui) endpoint", () => {
       "set_model",
       "set_reasoning",
       "interrupt",
+      "close",
     ])
     expect(reasoning).toMatchObject({ kind: "ok", level: "high", scope: "turn" })
     expect(interrupted).toMatchObject({ kind: "ok", thread: "dur-new", interrupted: true, turn_id: "3" })

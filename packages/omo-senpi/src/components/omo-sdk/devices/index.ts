@@ -1,30 +1,13 @@
-import { ApiRefusal, type LiveDevice, renameDevice } from "@oh-my-opencode/omo-opencode/service-auth"
+import { ApiRefusal, type LiveDevice, renameDevice } from "@oh-my-opencode/account-core"
 import type { DeviceRow, RemoteClientDeps, RemoteFailure } from "../../remote"
 import { createDeviceConnection } from "../../remote/device-connection"
 import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import type { AccountAccess } from "../access"
 import { noDeviceServiceHome } from "../device-service"
 import { ok, type OmoResult, refused } from "../result"
+import type { DeviceListing, DevicesApi, ListedDevice } from "./types"
 
-export type { LiveDevice }
-
-/**
- * A device as this machine's device service lists it. The device service's roster has no `createdAt`, `machineBound` or
- * `syncing`; those are the account view's (`account.devices`).
- */
-export type ListedDevice = Omit<LiveDevice, "createdAt" | "machineBound" | "syncing">
-
-export type DevicesApi = {
-  /** The account's devices as this machine's device service lists them, this device `current`. */
-  readonly list: () => Promise<OmoResult<readonly ListedDevice[]>>
-  /** Renames a device of this account and answers it as the account lists it afterwards. */
-  readonly rename: (target: { readonly id: string; readonly name: string }) => Promise<OmoResult<LiveDevice>>
-}
-
-export type DeviceListing = {
-  readonly stateDir: () => string | undefined
-  readonly timers?: RemoteClientDeps["timers"]
-}
+export type { DeviceListing, DevicesApi, ListedDevice, LiveDevice } from "./types"
 
 // devices.list is the remote module's devices.list (omo#13413): one listing path for every caller. The SDK runs in an eval
 // cell that names no session of its own; the listing never reads the sender's id, only that it is a session.

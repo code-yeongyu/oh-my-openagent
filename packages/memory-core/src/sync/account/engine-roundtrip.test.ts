@@ -1,81 +1,18 @@
 import { afterAll, afterEach, expect, test } from "bun:test"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { creatorAnchor } from "../crypto/anchor.ts"
-import { appendEntries, emptyChain } from "../crypto/chain.ts"
-import { createRejectionCounter } from "../crypto/rejection.ts"
-import { pinTrustAnchor } from "../crypto/trust-pin.ts"
-import { GIT_TEST_TIMEOUT, gitRepo } from "../engine/engine-harness.test-support.ts"
-import { openDeviceSync } from "../engine/open.ts"
-import {
-  approve,
-  createWorld,
-  type Device,
-  freshStateDir,
-  newDevice,
-  removeWorldStateDirs,
-  type World,
-} from "../recovery/testing/world.test-support.ts"
-import { openAccountSession } from "./session.ts"
-import { startChainWireServer } from "./testing/chain-wire-server.test-support.ts"
+import { GIT_TEST_TIMEOUT } from "../engine/engine-harness.test-support.ts"
+import { removeWorldStateDirs } from "../recovery/testing/world.test-support.ts"
+import { twoMembers as members } from "./testing/two-members.test-support.ts"
 
-const SPACE = new Uint8Array(16).fill(3)
 const cleanup: (() => Promise<unknown>)[] = []
 afterEach(async () => {
   for (const fn of cleanup.splice(0).reverse()) await fn()
 })
 afterAll(removeWorldStateDirs)
 
-async function pinnedDir(world: World): Promise<string> {
-  const walked = await appendEntries(
-    emptyChain(world.account, creatorAnchor(world.account, world.owner.keyring)),
-    world.server.chain(world.account),
-    createRejectionCounter(),
-  )
-  if (!walked.ok || walked.state.pin === null) throw new Error("the fixture genesis does not anchor")
-  const dir = freshStateDir()
-  await pinTrustAnchor(dir, world.account, walked.state.pin)
-  return dir
-}
-
-async function twoMembers(name: string) {
-  const world = await createWorld(name)
-  const second = await newDevice()
-  await approve(world, second)
-  const server = startChainWireServer(world.account, world.server.chain(world.account))
-  cleanup.push(() => server.stop())
-
-  const device = async (label: string, who: Device) => {
-    const base = await mkdtemp(join(tmpdir(), `omo-account-${label}-`))
-    cleanup.push(() => rm(base, { recursive: true, force: true }))
-    const repo = join(base, "repo")
-    await mkdir(repo, { recursive: true })
-    await gitRepo(repo)
-    const token = server.tokenFor({ ...who.principal })
-    const opened = await openAccountSession({
-      baseUrl: server.url,
-      token: () => token,
-      account: world.account,
-      keyring: who.keyring,
-      pinDir: await pinnedDir(world),
-      spaceId: SPACE,
-    })
-    if (!opened.ok) throw new Error(`no session for ${label}: ${opened.reason}`)
-    const sync = await openDeviceSync({
-      repoDir: repo,
-      stateDir: join(base, "state"),
-      locksDir: join(base, "locks"),
-      session: opened.session,
-      machineId: `m-${label}`,
-    })
-    if (sync === null) throw new Error(`engine refused for ${label}`)
-    cleanup.push(() => sync.close())
-    return { repo, sync }
-  }
-  return [await device("a", world.owner), await device("b", second), server] as const
-}
+const twoMembers = (name: string) => members(name, cleanup)
 
 test(
   "two member devices converge through the real engine, account session and chain crypto",

@@ -9,15 +9,13 @@ import type { RemoteFailure } from "./types"
 export const REMOTE_CODES = [
   ...THREAD_ERROR_CODES,
   "timeout",
-  "cancelled",
   "session_ended",
   "sender_not_allowed",
   "local_only",
-  // #13414 W3, silent devices (relay-daemon#1137, omo#13406): the first three ran nothing; `undelivered` is safe to resend
+  // #13414 W3, silent devices (#13406): the first two ran nothing; `undelivered` is safe to resend
   // under a new op id; `transport_expired`, `unconfirmed` and `host_error` may have run (uncertain).
   "host_not_answering",
   "no_transport",
-  "device_offline",
   "undelivered",
   "transport_expired",
   "unconfirmed",
@@ -190,13 +188,16 @@ export const readFailureFromError = (error: unknown): RemoteFailure => {
 
 /**
  * Exit codes (B1): 0 ok, 1 a typed refusal, 3 unavailable (host_unavailable, relay_requires_paid_plan, the
- * device service not installed, a device that does not answer or cannot be reached), 4 session_ended, 124 timeout, 130
+ * device service not installed or not reachable, this device signed out, a device that does not answer or cannot be
+ * reached), 4 session_ended, 124 timeout, 130
  * cancelled. 2 (usage) is the CLI's own, never a failure.
  */
 export const exitCodeOf = (failure: RemoteFailure | undefined): 0 | 1 | 3 | 4 | 124 | 130 => {
   if (failure === undefined) return 0
   switch (failure.code) {
     case "host_unavailable":
+    case "device_service_unavailable":
+    case "signed_out":
     case "relay_requires_paid_plan":
     case "host_not_answering":
     case "no_transport":

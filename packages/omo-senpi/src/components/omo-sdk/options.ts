@@ -1,13 +1,15 @@
-import type { AccessPorts } from "./access"
-import type { AccountApi, SignInProcess } from "./account"
-import type { ConfigApi } from "./config"
+import type { AccessPorts } from "./access-types"
+import type { SignInProcess } from "./account/types"
+import type { ConfigPorts } from "./config/types"
 import type { Endpoint, OmoPrincipal, OmoSdkRoot } from "./contract"
-import type { DeviceServiceApi, DeviceServiceStatusPort } from "./device-service"
-import type { DeviceListing, DevicesApi } from "./devices"
+import type { DeviceServiceStatusPort } from "./device-service/types"
+import type { DeviceListing } from "./devices/types"
 import type { EnrollPorts } from "./enroll"
 import type { ThreadNamespaceOptions, ThreadPorts } from "./root/threads"
+import type { ShippedOmoSdk } from "./shipped-types"
 
 export type OmoSdkPorts = AccessPorts &
+  ConfigPorts &
   ThreadPorts & {
     readonly deviceServiceStatus?: DeviceServiceStatusPort
     /** The clock of devices.list's device-service client; absent, real timers. */
@@ -40,15 +42,10 @@ export type OmoSdkOptions = {
   readonly ports?: OmoSdkPorts
 }
 
-/** The surface `OMO_SDK_ROOT` shipped, with its own result types; its signatures come first, so they keep resolving. */
-export type ShippedOmoSdk = {
-  readonly account: AccountApi
-  readonly devices: DevicesApi
-  readonly deviceService: DeviceServiceApi
-  readonly config: ConfigApi
-  /** Aborts requests in flight; later account and device calls answer `internal_error`. */
-  readonly close: () => void
-}
+/** What a public entry takes: never the ports or the principal, which only `assembleOmoSdk` sets (assembly.ts). */
+export type PublicOmoSdkOptions = Omit<OmoSdkOptions, "ports" | "principal">
+
+export type { ShippedOmoSdk }
 
 /** The root is this entry, extended (design 4.1): the shipped surface, then every call of the root type. */
 export type OmoSdk = ShippedOmoSdk & OmoSdkRoot

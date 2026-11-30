@@ -34,15 +34,8 @@ import { remapSenpiEnvironment } from "./compiled-environment"
 import { SERVICE_ACCOUNTS_OPEN } from "../omo-opencode/src/cli/service-auth/commands"
 import { runServiceAuthCommand } from "./service-auth-command"
 import { runDaemonCommand } from "./bin/lib/daemon.js"
-import {
-  observedLaunch,
-  operatorHostLaunch,
-  RAW_HOST_LAUNCH_ENV,
-  takeRawHostLaunch,
-  withProductLaunchSpec,
-} from "./bin/lib/host-launch.js"
-import { runChild, propagateResult } from "./bin/lib/child-process.js"
-import { capturedStdoutHandoffFor, PRIVATE_FDS_ENV } from "./bin/lib/private-fd-table.js"
+import { operatorHostLaunch, RAW_HOST_LAUNCH_ENV, takeRawHostLaunch } from "./bin/lib/host-launch.js"
+import { adoptedTrustLaunchEnvironment, launchOperatorHost, observeCompiledHost } from "./operator-host-launch"
 import { runThreadCommand } from "./bin/lib/thread.js"
 import { isHostStatusAll, runHostStatusAll, sessionActivityReader } from "./bin/lib/host-status.js"
 import { runDoctor } from "./bin/lib/doctor.js"
@@ -62,7 +55,7 @@ import { applyCachedClaudeCode } from "../omo-senpi/src/components/claude-code/i
 import { buildSenpiArgs, shouldPrintCompiledBanner, trustLaunchKind } from "./compile-args"
 import { runLoroSmoke } from "./loro-smoke"
 import { runAccountCommand } from "./account-cli"
-import { registerHelperCandidates } from "../omo-opencode/src/cli/service-auth/keychain-helper/darwin-backend"
+import { registerHelperCandidates } from "../account-core/src/keychain-helper/darwin-backend"
 import { runDeviceServiceBootstrapCommand } from "./device-service-bootstrap-entry"
 import { refreshSessionHostUnit, runRemoteAttachCommand, runRemoteCommand } from "./remote-entry"
 import { sessionHostRuntimeVersion } from "./remote-cold-wake"
@@ -176,10 +169,6 @@ type CompiledLauncherSeams = {
   readonly threadSdk?: (options: Record<string, unknown>) => Promise<{ sdk?: unknown; error?: string }>
 }
 
-/** #15263: the launch profile of the primary a host ensure, handoff or `omo daemon run|handoff` left serving. */
-const observeCompiledHost = async (socket: string, timeout: number, options: { keyRoot: string }) =>
-  (await import("@code-yeongyu/senpi/host-probe")).observeProtocolInfo(socket, timeout, options)
-
 /** RULING-74: the runtime's keychain helper sits directly beside the binary (the desktop layout); every command uses it first. */
 export function compiledKeychainHelper(execDir: string): string {
   return join(execDir, "omo-keychain")
@@ -242,26 +231,7 @@ export async function runCompiledLauncher(
   if (refuseRetiredCommand(args)) return true
   if (operatorHostLaunch(args, canonicalAgentDir())) {
     if (takeRawHostLaunch(process.env, process.ppid)) return false
-    const pluginRoot = join(execDir, "plugin")
-    const launchEnv = { ...process.env, [RAW_HOST_LAUNCH_ENV]: String(process.pid) }
-    const launchArgs = withProductLaunchSpec(args, pluginRoot)
-    const child = await runChild(
-      process.execPath,
-      import.meta.url.startsWith("file:") && process.argv[1]?.endsWith("/compile-entry.ts")
-        ? [process.argv[1], ...launchArgs]
-        : launchArgs,
-      { ...capturedStdoutHandoffFor(launchEnv, process.env[PRIVATE_FDS_ENV]), captureStdout: true },
-    )
-    propagateResult(child)
-    const answer = await observedLaunch(
-      { exitCode: child.status ?? 1, stdout: child.stdout },
-      {
-        args,
-        pluginRoot,
-        agentDir: canonicalAgentDir(),
-        observe: observeCompiledHost,
-      },
-    )
+    const answer = await launchOperatorHost(args, execDir)
     process.stdout.write(answer.stdout)
     process.exitCode = answer.exitCode
     return true
@@ -271,11 +241,7 @@ export async function runCompiledLauncher(
   // node path here would re-enter omo itself and leave a phantom session behind.
   const engine = {
     run(engineArgs: string[], options: { env: Record<string, string | undefined> }) {
-      const marker = adoptedEngineTrust()
-      const trusted =
-        marker === undefined
-          ? options.env
-          : buildTrustLaunchEnvironment(options.env, { marker, hop: false, platform: process.platform })
+      const trusted = adoptedTrustLaunchEnvironment(options.env)
       // The caller (omo daemon) observes the host itself, as on npm, so its engine call goes straight to the engine.
       const env = operatorHostLaunch(engineArgs, canonicalAgentDir(), trusted)
         ? { ...trusted, [RAW_HOST_LAUNCH_ENV]: String(process.pid) }
@@ -349,7 +315,7 @@ export async function runCompiledLauncher(
         args: args.slice(1),
         options: migration,
       })
-    } else runDoctor(inventory, [], { daemonEngine: engine })
+    } else await runDoctor(inventory, [], { daemonEngine: engine })
     return true
   }
   // The same consent-gated import as `bin/omo.js`, with its coverage row answered by this binary.

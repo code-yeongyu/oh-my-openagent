@@ -349,11 +349,18 @@ describe("a row the tree builds is judged on its own run evidence", () => {
     expect(filledRows.length).toBeGreaterThan(0)
   })
 
-  test("#given a built row whose effect scenario observed nothing #then the row has no passing effect scenario", async () => {
+  // A pure row is built by an empty trace, so its broken record is the converse: one that touched a port.
+  test("#given a built row whose effect scenario observed nothing, or a pure one that touched a port #then the row has no passing effect scenario", async () => {
     const head = await headEvidence()
-    const broken = head.map((record) => (record.kind === "effect" ? { ...record, observed: [] } : record))
+    const pure = new Set(filledRows.filter((row) => row.pure === true).map((row) => row.id))
+    const broken = head.map((record) =>
+      record.kind !== "effect"
+        ? record
+        : { ...record, observed: pure.has(record.row) ? [{ port: "credentialStore", op: "read", args: {} }] : [] },
+    )
     const problems = conformanceProblems(filledRows, open, broken, CONTEXT)
     for (const row of filledRows) expect(problems).toContain(`row ${row.id} has no passing effect scenario`)
+    expect(pure.size).toBeGreaterThan(0)
     expect(conformanceProblems(filledRows, open, head, CONTEXT)).toEqual([])
   })
 })

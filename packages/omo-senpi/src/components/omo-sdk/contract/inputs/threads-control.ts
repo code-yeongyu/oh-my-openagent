@@ -33,10 +33,17 @@ const FirstPrompt = Type.Optional(
   ]),
 )
 
+// `resume` and `all_scope` select thread_create's resume branch, which reaches threads.resume (contract row 30).
 export const ThreadsCreate = Type.Object({
-  ...ThreadCreateParams.properties,
+  ...Type.Omit(ThreadCreateParams, ["resume", "all_scope"]).properties,
   prompt: FirstPrompt,
   launch_spec: LaunchSpec,
+})
+
+/** Lifts an interrupted run's hold, never a person's Stop; `resume: true` is the alias form thread_create passes. */
+export const ThreadsResume = Type.Object({
+  ...Type.Required(Type.Pick(ThreadCreateParams, ["thread"])).properties,
+  ...Type.Pick(ThreadCreateParams, ["resume", "all_scope"]).properties,
 })
 
 export const ThreadsInterrupt = ThreadInterruptParams

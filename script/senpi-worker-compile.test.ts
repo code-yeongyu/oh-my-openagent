@@ -9,7 +9,7 @@ import { senpiWorkerCompileArgs } from "./senpi-worker-compile"
 import { removeTreeSync } from "../test-support/remove-tree"
 
 test.each(["directory", "bun-link", "external-link"])(
-  "#given a %s worker engine #when compiled and relocated #then two workers start and the kill-guard judge imports without source files",
+  "#given a %s worker engine #when compiled and relocated #then two workers and the path identity worker start and the kill-guard judge imports without source files",
   (layout) => {
     const scratch = mkdtempSync(join(tmpdir(), "omo-worker-compile-"))
     try {
@@ -25,6 +25,7 @@ test.each(["directory", "bun-link", "external-link"])(
             : join(buildRoot, "engine")
       mkdirSync(join(physicalPackage, "dist/modes/rpc"), { recursive: true })
       mkdirSync(join(physicalPackage, "dist/core/kill-guard"), { recursive: true })
+      mkdirSync(join(physicalPackage, "dist/core/permission"), { recursive: true })
       if (layout !== "directory") {
         mkdirSync(dirname(packagePath), { recursive: true })
         symlinkSync(physicalPackage, packagePath, "junction")
@@ -37,6 +38,7 @@ test.each(["directory", "bun-link", "external-link"])(
           exports: {
             "./session-worker": { import: "./dist/modes/rpc/session-worker.js" },
             "./kill-guard": { import: "./dist/core/kill-guard/index.js" },
+            "./path-identity-worker": { import: "./dist/core/permission/path-identity-worker.js" },
           },
         }),
       )
@@ -44,6 +46,11 @@ test.each(["directory", "bun-link", "external-link"])(
       writeFileSync(worker, `import { parentPort } from "node:worker_threads"; parentPort.postMessage("ready");`)
       // The judge a codemode kernel imports by URL (senpi#5358 host.ts judgeModuleUrl), never through the bundle graph.
       writeFileSync(join(packagePath, "dist/core/kill-guard/index.js"), `export const KILL_GUARD_TAG = "judge-ok";`)
+      // The permission system starts this by the define's name, as senpi's path-identity-transport.ts does in a binary.
+      writeFileSync(
+        join(packagePath, "dist/core/permission/path-identity-worker.js"),
+        `import { parentPort } from "node:worker_threads"; parentPort.postMessage("path-identity-ok");`,
+      )
       const entry = join(root, "entry.ts")
       writeFileSync(
         entry,
@@ -62,7 +69,14 @@ await Promise.all([1, 2].map(() => new Promise((resolve, reject) => {
   worker.once("message", (value) => { message = value; });
   worker.once("exit", (code) => code === 0 && message !== undefined ? resolve(message) : reject(new Error(\`worker exited \${code} before ready\`)));
 })));
-console.log("two-workers-ready " + judge.KILL_GUARD_TAG);`,
+const identityEntry = typeof SENPI_PATH_IDENTITY_WORKER_ENTRY === "string" ? SENPI_PATH_IDENTITY_WORKER_ENTRY : "./src/core/extensions/builtin/permission-system/path-identity-worker.ts";
+const identity = await new Promise((resolve, reject) => {
+  const worker = new Worker(identityEntry);
+  worker.once("error", reject);
+  worker.once("message", (value) => { resolve(value); });
+});
+console.log("two-workers-ready " + judge.KILL_GUARD_TAG + " " + identity);
+process.exit(0);`,
       )
       const binary = join(scratch, process.platform === "win32" ? "omo.exe" : "omo")
       // when: use the same args as the release builder, then remove the entire source.
@@ -90,7 +104,7 @@ console.log("two-workers-ready " + judge.KILL_GUARD_TAG);`,
       const result = spawnSync(moved, [], { cwd: relocated, encoding: "utf8", timeout: 10_000 })
       // then
       expect(result.status, `signal=${result.signal} error=${result.error?.message} stderr=${result.stderr}`).toBe(0)
-      expect(result.stdout.trim()).toBe("two-workers-ready judge-ok")
+      expect(result.stdout.trim()).toBe("two-workers-ready judge-ok path-identity-ok")
     } finally {
       // Windows keeps a just-executed image locked briefly after the process exits; allow the same
       // bounded release window the isolation-core fixtures use for this EBUSY family.

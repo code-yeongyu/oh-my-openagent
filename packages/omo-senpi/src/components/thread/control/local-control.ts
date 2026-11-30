@@ -1,9 +1,11 @@
+import { callMutation } from "../../call-budget/call-deadline"
 import { threadLink } from "../thread-link"
 import { routingId, sessionPort, summary } from "../tools/internals"
 import { threadRow } from "../tools/thread-row"
 import { threadState } from "../tools/thread-state"
 import type { ThreadHostSession, ThreadToolSurfaceOptions } from "../tools/ports"
 import type { ThreadSummary } from "../contracts"
+import { terminalClosesOnlyGracefully } from "./close-ladder"
 import { interruptOver } from "./interrupt"
 import { refuse, sessionModelState, SESSION_ONLY_THINKING_SCOPE, type SessionControl } from "./port"
 import { waitForTurnEnd } from "./wait-settled"
@@ -26,16 +28,13 @@ export function createLocalControl(
     thread_id: threadId,
     title,
     visible: async () => visible(),
-    interrupt: (turnId) => interruptOver((request) => port.interrupt(routing, request, threadId), turnId),
+    interrupt: (turnId) => {
+      return interruptOver((request) => callMutation(port.interrupt, routing, request, threadId), turnId)
+    },
     close: async (closeOptions) => {
       // A terminal closes its own session only gracefully, and then exits by itself (omo#14313).
       if (session.endpoint_kind === "tui" && closeOptions?.graceful !== true)
-        throw refuse(
-          "unsupported",
-          `Thread ${threadId} belongs to an interactive terminal, which closes only gracefully.`,
-          "Close it with graceful: true (the terminal exits once its turn ends), or use thread_interrupt (tool.thread_interrupt() in an eval cell) to stop its turn.",
-          { command: "close_session", retry_with: { graceful: true } },
-        )
+        throw terminalClosesOnlyGracefully(threadId, "close_session")
       if (port.closeSession === undefined)
         throw refuse(
           "unsupported",
@@ -43,19 +42,22 @@ export function createLocalControl(
           "Update omo on this device and restart its host.",
           { command: "close_session" },
         )
-      return await port.closeSession(routing, threadId, closeOptions)
+
+      return await callMutation(port.closeSession, routing, threadId, closeOptions)
     },
-    setName: (name) => port.setSessionName(routing, name, threadId),
+    setName: (name) => {
+      return callMutation(port.setSessionName, routing, name, threadId)
+    },
     getAvailableModels: async () => ({ models: await port.getAvailableModels(routing), held: false }),
     getModelState: async () => sessionModelState(await port.getState(routing, threadId)),
     setModel: async (provider, id, options) => {
-      const selected = await port.setModel(routing, provider, id, threadId, options?.effectId)
+      const selected = await callMutation(port.setModel, routing, provider, id, threadId, options?.effectId)
       return { provider: selected.provider, id: selected.id }
     },
     getAvailableThinkingLevels: () => port.getAvailableThinkingLevels(routing),
     setThinkingLevel: async (level) => {
       try {
-        await port.setThinkingLevel(routing, level, SESSION_ONLY_THINKING_SCOPE, threadId)
+        await callMutation(port.setThinkingLevel, routing, level, SESSION_ONLY_THINKING_SCOPE, threadId)
       } catch (error) {
         if (!(error instanceof Error) || !error.message.startsWith(THINKING_LEVEL_UNSUPPORTED)) throw error
         throw refuse(
@@ -103,7 +105,7 @@ export function createLocalControl(
         )
       if (port.setSessionArchived === undefined) throw unsupported()
       try {
-        await port.setSessionArchived(routing, archived, threadId)
+        await callMutation(port.setSessionArchived, routing, archived, threadId)
       } catch (error) {
         if (error instanceof Error && error.message === ARCHIVE_UNSUPPORTED) throw unsupported()
         throw error

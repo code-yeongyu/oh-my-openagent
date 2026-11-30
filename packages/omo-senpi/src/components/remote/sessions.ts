@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto"
+import { createRelayControl } from "../thread/control/relay-control"
+import { createRelaySessionHost } from "../thread/control/relay-session-host"
 import { userInfo } from "node:os"
 import type { DeviceService } from "@oh-my-opencode/device-service-core/device-service"
 import type { ThreadThinkingLevel, ThreadToolResult } from "../thread/contracts"
@@ -6,14 +8,12 @@ import { DEFAULT_THREAD_DELIVERY } from "../thread/contracts/fields"
 import { isPermissionPreset, presetWithin } from "../thread/contracts/permission-presets"
 import { answered, closeOptions, closeThread, setModelOn, setThinkingLevelOn } from "../thread/control/operations"
 import { ControlRefusal, type SessionControl } from "../thread/control/port"
-import { createRelayControl } from "../thread/control/relay-control"
-import { createRelaySessionHost } from "../thread/control/relay-session-host"
 import type { SessionOpenRequest } from "../thread/control/session-host"
 import type { ThreadToolFailure } from "../thread/errors"
 import { hashArgs } from "../thread/gateway/hash-args"
 import { resolveProvenance } from "../thread/gateway/provenance-resolver"
 import type { ToolReceiptBegin } from "../thread/gateway/store-tool-receipts"
-import type { GatewaySender } from "../thread/gateway/types"
+import { senderClass, type GatewaySender } from "../thread/gateway/types"
 import { namedDeviceRow } from "../thread/remote/address-book"
 import { outcomeFailure } from "../thread/remote/outcome"
 import type { JsonObject, RemoteThreadSurface } from "../thread/remote/ports"
@@ -27,7 +27,8 @@ import { createDeviceServiceSessions } from "./port/device-service"
 import { idShaped } from "@oh-my-opencode/thread-address-core"
 import { budget, listingIncomplete, resolveRemoteDevice, type Stage } from "./resolve"
 import { canonicalizeThreadHandle, handleOf } from "./seams"
-import { clientMessageIdOf } from "./client-message-id"
+import { clientMessageIdOf, keyedMessageId, type KeyedThread } from "../thread/remote/client-message-id"
+import { held } from "../thread/remote/held-answers"
 import type { LocalSessions } from "./local-sessions"
 import { sessionDetail } from "./session-detail"
 import { attachPreSend, followsSend, type PreSend, preSendView, SEND_TAIL } from "./send-transcript"
@@ -162,6 +163,12 @@ const unknownSession = (device: string, session?: string): RemoteFailure =>
 const NO_SESSION: ReadonlySet<unknown> = new Set(["unknown_session", "session_not_found"])
 
 /** A resolved session: the device's row, the session part a member sends to it, and its listing row when listed. */
+const keyedThreadOf = (target: SessionTarget): KeyedThread => ({
+  device: target.device,
+  session: target.session,
+  durable: target.row?.durable_id,
+})
+
 export type SessionTarget = {
   readonly device: string
   readonly session: string
@@ -196,7 +203,13 @@ const selfDelivery = (device: string): RemoteFailure =>
     { details: { device } },
   )
 
-/** How many idempotency keys a client remembers for replay, in each of its stores (opens, sends, send receipts). */
+/**
+ * How many idempotency keys a client remembers for replay, in each of its stores (opens, sends, send receipts). These
+ * stores are a CACHE held by this process (#15011): a hit answers a repeat without a round trip, and a miss (an evicted
+ * key, a fresh process) must be safe. It is for a send: the prompt's client message id and a delivery's id are derived
+ * from the thread and the key (#15021), and the holder's engine admits each once. A keyed open has no such id at the holder yet
+ * (code-yeongyu/senpi#7475), so its at-most-once rests on this cache within the process.
+ */
 const KEYS_KEPT = 256
 
 /**
@@ -213,7 +226,8 @@ function keepNewest<V extends { readonly settled: boolean }>(held: Map<string, V
 
 /**
  * The receipts of this client's sends and opens: a repeat under one idempotency key replays the first answer. A send
- * without a key keeps a receipt under a fresh one nobody can retry, so the store keeps the newest (keepNewest).
+ * without a key keeps a receipt under a fresh one nobody can retry, so the store keeps the newest (keepNewest). A full
+ * store never refuses: it forgets the oldest settled receipt.
  */
 function createReceipts(now: () => number): RelayTransportOptions["store"] {
   type Receipt = { readonly hash: string; settled: boolean; result?: unknown; note?: string }
@@ -372,7 +386,15 @@ export function sessionMembers(core: ClientCore): SessionMembers {
   ): Promise<Outcome<SendReceipt>> => {
     const run = () =>
       onThisDevice(target.device, (local) =>
-        local.send(target, thread, device, request, clientMessageIdOf(caller, request.idempotency_key)),
+        local.send(
+          target,
+          thread,
+          device,
+          request,
+          held("send-derived-id-remote")
+            ? clientMessageIdOf(caller, request.idempotency_key)
+            : keyedMessageId(keyedThreadOf(target), "first_party", request.idempotency_key),
+        ),
       )
     const key = request.idempotency_key
     if (key === undefined) return await run()
@@ -519,7 +541,9 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       // answers it carries it too. The relay's steer record carries none, so a steer names none.
       const clientMessageId =
         from.sender.kind === "person" && mode !== "steer"
-          ? clientMessageIdOf(from.caller, request.idempotency_key)
+          ? held("send-derived-id-remote")
+            ? clientMessageIdOf(from.caller, request.idempotency_key)
+            : keyedMessageId(keyedThreadOf(target), senderClass(from.sender), request.idempotency_key)
           : undefined
       // A follow waits on this send: what the session held before it went out tells an engine's id-less turn from an
       // earlier identical send's (send-transcript.ts). A send nobody follows reads nothing.
