@@ -218,6 +218,8 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
         last_seen: "2023-11-14T22:13:20.000Z",
         this_device: false,
         listing: "incomplete",
+        listing_cause: "no_answer",
+        listing_next_action: expect.any(String),
         host_counts: null,
         threads: 0,
       },
@@ -234,6 +236,34 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
         threads: 0,
       },
     ])
+  })
+
+  test("#given three devices whose listing did not finish for different reasons #when thread_list runs #then each incomplete row names its own cause and next action: a slow-but-answering device, a silent one and a page-capped one never read the same (#15258)", async () => {
+    const roster = (device: string) => ({ device, label: device, online: true, last_seen_ms: null })
+    const a = account({
+      devices: [roster("slow"), roster("silent"), roster("big")],
+      rows: [
+        B_ROW,
+        { ...B_ROW, device: "slow", session_id: "rk-slow", durable_id: "dur-on-slow", source: "live" },
+        // A cached row of the silent device is the relay's snapshot, no sign the device answered this round.
+        { ...B_ROW, device: "silent", session_id: "rk-silent", durable_id: "dur-on-silent", source: "cache" },
+        { ...B_ROW, device: "big", session_id: "rk-big", durable_id: "dur-on-big", source: "live" },
+      ],
+      incomplete: ["slow", "silent", "big"],
+      states: { b: "answered", slow: "timed_out", silent: "timed_out", big: "page_cap" },
+    })
+    const { run } = surface(a.remote)
+    const listed = await run("thread_list", { all_scope: true })
+    const devices = listed.kind === "ok" && "devices" in listed ? (listed.devices ?? []) : []
+    const row = (device: string) => devices.find((entry) => entry.device === device)
+    expect(row("b")).toMatchObject({ listing: "listed" })
+    expect(row("b")).not.toHaveProperty("listing_cause")
+    expect(row("slow")).toMatchObject({ listing: "incomplete", listing_cause: "slow", threads: 1 })
+    expect(row("silent")).toMatchObject({ listing: "incomplete", listing_cause: "no_answer" })
+    expect(row("big")).toMatchObject({ listing: "incomplete", listing_cause: "row_cap", threads: 1 })
+    const actions = ["slow", "silent", "big"].map((device) => row(device)?.listing_next_action)
+    for (const action of actions) expect(typeof action === "string" && action.length > 0).toBe(true)
+    expect(new Set(actions).size).toBe(3)
   })
 
   test("#given an ended thread on b this device never held #when thread_create names it by id #then b names the session file for its id and opens that file, never the listed folder; no device is passed or needed (#14170)", async () => {

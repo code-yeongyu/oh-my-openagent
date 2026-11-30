@@ -1,4 +1,9 @@
-import { deviceListing, type DeviceListing } from "@oh-my-opencode/thread-address-core"
+import {
+  deviceListing,
+  deviceListingCause,
+  type DeviceListing,
+  type ListingCause,
+} from "@oh-my-opencode/thread-address-core"
 import type { RemoteClient, RemoteFailure } from "../../remote"
 import type { ThreadToolFailure } from "../errors"
 import { remoteReady } from "../remote/remote-ops"
@@ -81,6 +86,8 @@ export type Account = {
   readonly rows: readonly RemoteSessionRow[]
   readonly incomplete: readonly string[]
   readonly listingOf: (device: string) => DeviceListing
+  /** Why the device's listing is `incomplete` this round (#15258); undefined for a device listed in full or offline. */
+  readonly listingCauseOf: (device: string) => ListingCause | undefined
   /** The device an earlier round listed `id` on (a thread id or listing key), when that device missed this round. */
   readonly missedHolder: (id: string) => string | undefined
 }
@@ -162,6 +169,7 @@ export function rosterAccount(here: string | null, roster: readonly RemoteDevice
     rows: [],
     incomplete: [],
     listingOf: (device) => deviceListing(device, listing, online),
+    listingCauseOf: () => undefined,
     missedHolder: () => undefined,
   }
 }
@@ -204,6 +212,14 @@ export async function readAccount(remote: RemoteThreadSurface, given: AccountRea
       incomplete: listing.incomplete,
       ...("host_counts" in listing ? { host_counts: listing.host_counts } : {}),
       listingOf: (device) => deviceListing(device, listing, online),
+      listingCauseOf: (device) =>
+        deviceListing(device, listing, online) === "incomplete"
+          ? deviceListingCause(
+              device,
+              listing,
+              listing.rows.filter((row) => row.device === device && row.source !== "cache").length,
+            )
+          : undefined,
       missedHolder: (id) => {
         const device = earlier(id)
         return device !== undefined && device !== here && missing.has(device) ? device : undefined

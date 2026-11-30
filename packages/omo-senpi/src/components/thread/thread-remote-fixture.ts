@@ -246,6 +246,8 @@ export function createRemoteThreadFixture() {
       entries?: FakeEntryLog
       /** Devices the account listing names as not answering this round. */
       incomplete?: readonly string[]
+      /** Each device's round state as the device service names it (`answered`, `timed_out`, `page_cap`, ...). */
+      states?: Readonly<Record<string, string>>
       /** Extra devices the account lists beyond this one and b. */
       devices?: readonly RemoteDevice[]
       /** Devices removed from the account: the listing still carries their cached rows, the roster no longer names them. */
@@ -833,11 +835,13 @@ export function createRemoteThreadFixture() {
           if (options.failSessionsList === true) throw new Error("account list failed")
           const rows = listed()
           const incomplete = options.incomplete ?? []
+          const states = options.states === undefined ? {} : { states: options.states }
           return filter?.device === undefined
-            ? { rows, incomplete }
+            ? { rows, incomplete, ...states }
             : {
                 rows: rows.filter((row) => row.device === filter.device),
                 incomplete: incomplete.filter((device) => device === filter.device),
+                ...states,
               }
         },
         endpointCommand: async (device, rpc, endpointOptions) => {

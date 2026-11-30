@@ -1,3 +1,4 @@
+import type { ListingCause } from "@oh-my-opencode/thread-address-core"
 import type { ThreadErrorCode, ThreadToolFailure } from "../errors"
 import type { ReceiptOutcome } from "../gateway/types"
 import type { ThreadWorktree } from "../worktree/thread-worktree"
@@ -251,6 +252,14 @@ export type ThreadDevice = {
   readonly last_seen: string | null
   readonly this_device: boolean
   readonly listing: "listed" | "incomplete" | "offline"
+  /**
+   * On another device's `incomplete` row: why its listing did not finish this round (#15258). `slow`: the round ended
+   * while the device was still sending rows; `no_answer`: nothing came from it; `row_cap`: the relay's page limit stopped
+   * it; `listing_loop`: it repeated a page cursor; `undelivered`: the request never reached it; `skipped`: the relay did
+   * not ask it. `listing_next_action` says what to do about it.
+   */
+  readonly listing_cause?: ListingCause
+  readonly listing_next_action?: string
   readonly threads: number
   /** On this device's row: the inactive or archived threads this listing left out (`inactive_dropped`); absent when none were. */
   readonly dropped?: number
