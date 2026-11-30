@@ -3,7 +3,14 @@
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
-import { ACCEPTED_VALIDATIONS, ciJobs, ciWorkflow, proofHelper, proofHelperUrl, VALIDATIONS } from "./fixtures/publish-ci-validation"
+import {
+  ACCEPTED_VALIDATIONS,
+  ciJobs,
+  ciWorkflow,
+  proofHelper,
+  proofHelperUrl,
+  VALIDATIONS,
+} from "./fixtures/publish-ci-validation"
 
 const { ALLOWED_SKIPS, materializeWorkflow, RELEASE_PROOF_CONTRACT, verifyPushValidation } = proofHelper
 
