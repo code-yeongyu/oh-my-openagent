@@ -11,7 +11,8 @@ import { existsSync, readdir, rename, rm } from "../../fs/resilient"
 import { join } from "node:path"
 
 import { readJson, removeAtomic, TEMP_MARK, writeJson } from "./atomic"
-import type { KeptBackFiles } from "./kept-back"
+import { engineStateFile, journalDir } from "./journal-paths"
+import type { KeptBackFiles } from "./kept-back-copy"
 import { Outbox, type PendingOps } from "./outbox"
 import type { PulledEntry, RefusalCode } from "./ports"
 
@@ -153,14 +154,14 @@ export class SyncJournal {
   readonly outbox: Outbox
 
   constructor(gitDir: string) {
-    this.dir = join(gitDir, "omo-sync")
+    this.dir = journalDir(gitDir)
     this.tmpDir = join(this.dir, "tmp")
     this.outbox = new Outbox(this.dir)
   }
 
   async state(): Promise<EngineState> {
     // A state written by an older build lacks newer fields; they read as their empty value.
-    const { offlineCountVersion, ...stored } = await readJson<StoredState>(join(this.dir, "state.json"), EMPTY_STATE)
+    const { offlineCountVersion, ...stored } = await readJson<StoredState>(engineStateFile(this.dir), EMPTY_STATE)
     return {
       ...EMPTY_STATE,
       ...stored,
@@ -170,7 +171,7 @@ export class SyncJournal {
 
   async updateState(patch: Partial<EngineState>): Promise<EngineState> {
     const next = { ...(await this.state()), ...patch }
-    await writeJson(join(this.dir, "state.json"), { ...next, offlineCountVersion: OFFLINE_COUNT_VERSION })
+    await writeJson(engineStateFile(this.dir), { ...next, offlineCountVersion: OFFLINE_COUNT_VERSION })
     return next
   }
 

@@ -35,7 +35,7 @@ import {
 import { runItInAnAdmittedTerminal } from "./admitted-terminals"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
 import { type AccountMembers, accountMembers, type RowSync, rowSync } from "./sync-status-membership"
-import { type KeptBackRule, keptBackReason } from "../memory-core/src/sync/engine/kept-back.ts"
+import { type KeptBackRule, keptBackReason } from "../memory-core/src/sync/engine/kept-back-copy.ts"
 import { deviceKeptBack, type KeptBackRepo } from "./sdk-sync-kept-back"
 
 // The sync namespace of the omo SDK root (first-party design 6.6, slice A2b): one body per call, which `omo sync`

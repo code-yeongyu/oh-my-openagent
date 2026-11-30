@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdir, readdir, symlink, writeFile } from "node:fs/promises"
+import { mkdir, readdir } from "node:fs/promises"
 import { join } from "node:path"
 
 import type { AccountHttp, PairingHttp, PendingApproval } from "../../memory-core/src/sync/account/index.ts"
@@ -11,6 +11,8 @@ import {
   trustAnchorRoot,
 } from "../../memory-core/src/sync/device-retire.ts"
 import { createInMemoryDeviceKeyring } from "../../memory-core/src/sync/keyring-port"
+import { keptBackReason } from "../../memory-core/src/sync/engine/kept-back-copy.ts"
+import { SyncJournal } from "../../memory-core/src/sync/engine/journal.ts"
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract/principal.ts"
 import type { LiveDevice } from "../../account-core/src/devices"
@@ -203,12 +205,17 @@ describe("sync.status on the omo SDK root", () => {
     },
   )
 
-  test("#given a memory repository holding files whose name can never be synced #when sync.status runs #then each one is listed with its rule and a sentence, and the syncable file is not", async () => {
+  test("#given an engine whose last cycle kept files back by their name #when sync.status runs #then each one is listed with its rule and a sentence, read from the engine's recorded state", async () => {
     const memoryRoot = await temporaryHome()
     const repo = join(memoryRoot, "agents", "agent-a", "repo")
-    await mkdir(join(repo, ".git"), { recursive: true })
-    for (const name of ["note.md", "CON.md", "colon:name.md"]) await writeFile(join(repo, name), "x\n")
-    await symlink("note.md", join(repo, "link.md"))
+    const quiet = join(memoryRoot, "agents", "agent-b", "repo")
+    await mkdir(join(quiet, ".git"), { recursive: true })
+    const files = [
+      { path: "CON.md", rule: "reserved-device-name" },
+      { path: "colon:name.md", rule: "reserved-character" },
+      { path: "link.md", rule: "symlink" },
+    ] as const
+    await new SyncJournal(join(repo, ".git")).updateState({ keptBack: { files, since: 1 } })
     const ctx = await context({ disabled: [] }, { joined: true })
     const answer = await rootOver({
       context: async () => ctx,
@@ -217,15 +224,10 @@ describe("sync.status on the omo SDK root", () => {
     }).sync.status({})
     if (answer.kind !== "ok" || !answer.value.keptBack.ok)
       throw new Error(`no kept-back section: ${JSON.stringify(answer)}`)
-    const [listed] = answer.value.keptBack.list
-    expect(answer.value.keptBack.list).toHaveLength(1)
-    expect(listed?.repo).toBe(repo)
-    expect(listed?.files.map(({ path, rule }) => ({ path, rule }))).toEqual([
-      { path: "CON.md", rule: "reserved-device-name" },
-      { path: "colon:name.md", rule: "reserved-character" },
-      { path: "link.md", rule: "symlink" },
-    ])
-    expect(new Set(listed?.files.map((file) => file.reason)).size).toBe(3)
+    expect(answer.value.keptBack.list.map((listed) => listed.repo)).toEqual([repo])
+    expect(answer.value.keptBack.list[0]?.files).toEqual(
+      files.map(({ path, rule }) => ({ path, rule, reason: keptBackReason(rule) })),
+    )
   })
 
   test("#given a device that is not signed in #when sync.status runs #then it answers signed_out in the sign-in's own words and reads no engine", async () => {

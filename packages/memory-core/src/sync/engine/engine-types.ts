@@ -1,7 +1,7 @@
 // The engine's public shapes: what its status shows, a failure as shown, and what one cycle reports.
 
 import type { SyncFailure } from "./failure"
-import type { KeptBackFile } from "./kept-back"
+import type { KeptBackFile } from "./kept-back-copy"
 import type { FreezeReason, RefusalCode } from "./ports"
 
 export type EngineStatus =
