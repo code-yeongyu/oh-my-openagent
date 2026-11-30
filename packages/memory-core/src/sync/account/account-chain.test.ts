@@ -265,6 +265,7 @@ describe("account chain over served pages", () => {
         chain: http,
         transport: createHttpTransport({ baseUrl: server.url, token: () => token }),
         account: world.account,
+        serviceDeviceId: "service-device",
         keyring: world.owner.keyring,
         pinDir,
         spaceId: new Uint8Array(16).fill(9),
