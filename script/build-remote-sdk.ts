@@ -56,7 +56,8 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // 1,261,351 at omo train 2026-11-30 train 19, measured = ruled exactly: 1,257,848 + #15745 +401 + #15449 +3,102 (LEAD-ruled)
     // 1,280,322 at omo train 2026-11-30 train 20, measured: 1,261,351 + A1b +111,935 + A1c +2,231 + (C) -102,530 (sign-in graph
     // externalised) + A1d +1,321 + #13660 +73 + #15805 -105 + #15702 +4,896 + #15709 +1,150 (LEAD-approved)
-    ceiling: 1_280_322,
+    // 1,281,439 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +1,117 (LEAD-approved)
+    ceiling: 1_281_439,
     external: [
       "#omo-sdk-account-runtime",
       "#omo-sdk-config-runtime",
