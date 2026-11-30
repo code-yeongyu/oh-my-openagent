@@ -28,7 +28,8 @@ import {
   staticSetPath,
 } from "./omo-sdk-static-set.mjs"
 import { createBuildFixture, BUILD_HOOK_OUTER_BOUND_MS } from "./build-extension.test-support.mjs"
-import { THREAD_CLIENT_UNAVAILABLE, thrown } from "../../src/components/thread/sdk-core/failures.ts"
+import { THREAD_CLIENT_UNAVAILABLE } from "../../src/components/thread/errors.ts"
+import { thrown } from "../../src/components/thread/sdk-core/failures.ts"
 
 // The runtimes the built extension ships beside omo.js: the gateway store worker sidecar and the
 // thread SDK that runs on it. One build is shared by the whole file.
