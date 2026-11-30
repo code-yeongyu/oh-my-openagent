@@ -2,14 +2,14 @@ import { describe, expect, test } from "bun:test"
 import { createHash, createPublicKey, verify } from "node:crypto"
 import { readdir, stat } from "node:fs/promises"
 import { join } from "node:path"
-import { createSession } from "../../omo-opencode/src/cli/service-auth/session"
+import { createSession } from "../../account-core/src/session"
 import {
   fakeApi,
   grant,
   memorySecrets,
   refusal,
   temporaryHome,
-} from "../../omo-opencode/src/cli/service-auth/test-support"
+} from "../../account-core/src/test-support"
 import { ACCOUNT_EXIT } from "../account-cli"
 import { runSignInVerb, type SignInEvent } from "../account-sign-in"
 

@@ -1,7 +1,7 @@
 import { readDeviceServiceDevices, readDeviceServiceStatus } from "@oh-my-opencode/device-service-core"
 import { deviceServiceStateDir } from "@oh-my-opencode/device-service-core/state-dir"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
-import { mintDeviceInvite, signWithDeviceKey } from "@oh-my-opencode/omo-opencode/service-auth"
+import { mintDeviceInvite, signWithDeviceKey } from "@oh-my-opencode/account-core"
 import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import type { AccountAccess } from "../access"
 import { deviceRevoked, liveDevices } from "../account"

@@ -1,4 +1,4 @@
-import type { MintAnswer, MintRefusalCode } from "@oh-my-opencode/omo-opencode/service-auth"
+import type { MintAnswer, MintRefusalCode } from "@oh-my-opencode/account-core"
 import {
   eventsOf,
   type RefusalEntry,
