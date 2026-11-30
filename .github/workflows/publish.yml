@@ -929,9 +929,9 @@ jobs:
         with:
           bun-version: "1.4.4"
 
-      # build-extension.mjs derives its --external list from the runner's builtinModules, so
-      # the node version changes the bundle bytes; every job that builds a released bundle
-      # pins node 24 so a release reproduces the same bytes (#8329).
+      # build-extension.mjs derives its --external list from the runner's builtinModules;
+      # the senpi-compatibility freshness check runs it on node 24, so this job must too, or
+      # the stamped bundle is byte-divergent and rejected as stale (#8329).
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -1795,7 +1795,7 @@ jobs:
     # no package is published before the tag is right.
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9928.
     runs-on: ubuntu-24.04
-    needs: [gate-reuse, preflight-trust, release-metadata, prepare-release-state, tag-prepared-source, release-build-preflight, publish-platform]
+    needs: [gate-reuse, preflight-trust, release-metadata, prepare-release-state, verify-exact-pinned-stamp]
     if: >-
       always() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
@@ -1807,9 +1807,6 @@ jobs:
       needs.prepare-release-state.result == 'success'
     permissions:
       contents: write
-      needs.prepare-release-state.result == 'success' &&
-      (inputs.lazycodex_only == true || needs.release-build-preflight.result == 'success') &&
-      (inputs.skip_platform == true || inputs.lazycodex_only == true || needs.publish-platform.result == 'success')
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1873,7 +1870,7 @@ jobs:
     # lazycodex publish decision has to cross the job boundary as an output.
     outputs:
       lazycodex_publish_skipped: ${{ steps.check-lazycodex.outputs.skip }}
-    needs: [gate-reuse, preflight-trust, release-metadata, prepare-release-state, tag-prepared-source, publish-platform]
+    needs: [gate-reuse, preflight-trust, release-metadata, prepare-release-state, tag-prepared-source, release-build-preflight, publish-platform]
     if: >-
       always() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
@@ -1883,6 +1880,7 @@ jobs:
       needs.release-metadata.result == 'success' &&
       needs.prepare-release-state.result == 'success' &&
       needs.tag-prepared-source.result == 'success' &&
+      (inputs.lazycodex_only == true || needs.release-build-preflight.result == 'success') &&
       (inputs.skip_platform == true || inputs.lazycodex_only == true || needs.publish-platform.result == 'success')
     steps:
       - uses: actions/checkout@v7

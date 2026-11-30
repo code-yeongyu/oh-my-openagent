@@ -3,11 +3,7 @@
 import { execFileSync } from "node:child_process"
 import { realpathSync } from "node:fs"
 import { pathToFileURL } from "node:url"
-import {
-  isReleaseNotesPath,
-  isVersionStampedPath,
-  stampRefusals,
-} from "./release-state-paths.mjs"
+import { isReleaseNotesPath, isVersionStampedPath, stampRefusals } from "./release-state-paths.mjs"
 
 // The proof ci.yml needs before a release-state pull request skips the macOS/Windows matrix (#14847): the stamp commit
 // changes nothing but versions over the pinned source. Stricter than `release-state-paths.mjs --check-stamp`, which
@@ -93,8 +89,7 @@ function strictStampRefusals(pin, stamp) {
     let reason
     if (/(?:^|\/)package\.json$/.test(path) && isVersionStampedPath(path)) reason = manifestDifference(before, after)
     else if (path === "bun.lock") reason = lockDifference(before, after, versions)
-    else if (isVersionStampedPath(path))
-      reason = bundleDifference(before, after, versions)
+    else if (isVersionStampedPath(path)) reason = bundleDifference(before, after, versions)
     else reason = "outside the release stamp's files"
     if (reason !== undefined) refusals.push(`${path}: ${reason}`)
   }

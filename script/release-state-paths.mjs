@@ -35,9 +35,7 @@ const VERSION_STAMPED_PATHS = [
 const matches = (patterns, path) => patterns.some((pattern) => pattern.test(path))
 
 export function isReleaseStatePath(path) {
-  return (
-    matches(PROSE_PATHS, path) || matches(VERSION_STAMPED_PATHS, path)
-  )
+  return matches(PROSE_PATHS, path) || matches(VERSION_STAMPED_PATHS, path)
 }
 
 export const isVersionStampedPath = (path) => matches(VERSION_STAMPED_PATHS, path)
