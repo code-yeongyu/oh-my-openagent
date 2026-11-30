@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test"
-import { existsSync, watch } from "node:fs"
+import { describe, expect, spyOn, test } from "bun:test"
+import { existsSync, readdirSync, statSync } from "node:fs"
+import { Server } from "node:net"
 import { dirname } from "node:path"
-import { awaitWithinTestBudget } from "../../../test-support/test-deadline"
+import { remainingTestTime } from "../../../test-support/test-deadline"
 import { connectDeviceService } from "../../device-service-core/src/index.ts"
 import { startFakeOwner } from "../../device-service-core/test/local-api/conformance/fake-owner.ts"
 import {
@@ -76,6 +77,49 @@ async function owner(duplicate: false | "other" | "self" = false) {
   })
   owners.push(fake)
   return fake
+}
+
+type CloseSeen = { called?: number; fired?: number }
+
+// The endpoint server's close, observed without changing it (#15681): when close() was called on the server listening at
+// `socket`, and when its callback fired. remote-attach removes the endpoint's directory in that callback.
+function observeServerClose(socket: string): { readonly seen: CloseSeen; readonly restore: () => void } {
+  const seen: CloseSeen = {}
+  const close = Server.prototype.close
+  const spy = spyOn(Server.prototype, "close").mockImplementation(function (
+    this: Server,
+    callback?: (error?: Error) => void,
+  ) {
+    if (this.address() !== socket) return close.call(this, callback)
+    seen.called = performance.now()
+    return close.call(this, (error?: Error) => {
+      seen.fired = performance.now()
+      callback?.(error)
+    })
+  })
+  return { seen, restore: () => spy.mockRestore() }
+}
+
+// #15681: a bounded existence poll on the endpoint path itself. fs.watch on the shared OS tmpdir resolved only on an event
+// seen after the removal, which macOS FSEvents/kqueue coalescing can fold away. At the budget it fails naming what is
+// left and what the endpoint's server did, so a wait-out tells a removal that never ran from a close that never ended.
+async function endpointRemoved(endpoint: string, closedAt: number, close: CloseSeen): Promise<void> {
+  const deadline = performance.now() + remainingTestTime()
+  while (existsSync(endpoint)) {
+    if (performance.now() >= deadline) {
+      const after = (at?: number) => (at === undefined ? "never" : `${(at - closedAt).toFixed(1)} ms after the close`)
+      let left: string
+      try {
+        left = `${statSync(endpoint).isDirectory() ? "a directory" : "a file"} holding [${readdirSync(endpoint).join(", ")}]`
+      } catch (error) {
+        left = String(error)
+      }
+      throw new Error(
+        `the attach endpoint ${endpoint} still exists (${left}); server.close called: ${after(close.called)}, its callback fired: ${after(close.fired)}`,
+      )
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
 }
 
 describe("#13010 remote CLI session identity", () => {
@@ -170,16 +214,15 @@ describe("#13010 remote CLI session identity", () => {
         const endpoint = dirname(socket)
         expect(existsSync(endpoint)).toBe(true)
         // Closing the service ends the attach (#13414 4c-2: the client's attach owns the endpoint), and the attach's end
-        // removes the endpoint's directory: watched from its parent before the close, so the removal is not missed.
-        const removed = new Promise<void>((resolve) => {
-          const watcher = watch(dirname(endpoint), () => {
-            if (existsSync(endpoint)) return
-            watcher.close()
-            resolve()
-          })
-        })
-        service.close()
-        await awaitWithinTestBudget(removed, "the attach endpoint's removal")
+        // removes the endpoint's directory.
+        const close = observeServerClose(socket)
+        try {
+          const closedAt = performance.now()
+          service.close()
+          await endpointRemoved(endpoint, closedAt, close.seen)
+        } finally {
+          close.restore()
+        }
         expect(existsSync(endpoint)).toBe(false)
       } finally {
         service.close()
