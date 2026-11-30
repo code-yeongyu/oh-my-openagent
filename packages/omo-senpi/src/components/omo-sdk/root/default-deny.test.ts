@@ -158,13 +158,20 @@ describe("a held pair answers its own refusal through the root", () => {
     })
 })
 
-// The held pairs, enumerated (LEAD rulings: the session's account reads and config.status for a session and a service): a
+// The held pairs, enumerated (LEAD rulings: the session's account reads, and config.status with the config reads that take
+// its cells (#15298), for a session and a service): a
 // removed entry would let its pair fall to its line's conditional allow, so the list itself is pinned (review 6084226979, L1).
 // The structural check (no allow whose condition is unmet) is the first commit of omo#15015.
-test("#given the held list #then it holds exactly the four ruled pairs", () => {
+test("#given the held list #then it holds exactly the ten ruled pairs", () => {
   expect(HELD_ALLOWS.map((entry) => `${entry.call} ${entry.principal}`).toSorted()).toEqual([
     "account.show session",
     "account.signInCheck session",
+    "config.check service",
+    "config.check session",
+    "config.explain service",
+    "config.explain session",
+    "config.modelSwaps service",
+    "config.modelSwaps session",
     "config.status service",
     "config.status session",
   ])

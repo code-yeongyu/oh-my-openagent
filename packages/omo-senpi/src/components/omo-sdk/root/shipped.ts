@@ -1,7 +1,7 @@
 import type { AccountAccess } from "../access"
 import { createAccountApi, type SignInProcess } from "../account"
 import { launcherSignInProcess } from "../account/sign-in-process"
-import { type ConfigFileSystemPort, createConfigApi } from "../config"
+import type { ConfigPorts } from "../config"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { deviceServiceStateDir, deviceServiceStateDirIn } from "@oh-my-opencode/device-service-core/state-dir"
 import type { CallOptions, OmoFailure } from "../contract"
@@ -11,10 +11,11 @@ import { createDevicesApi, type DeviceListing } from "../devices"
 import type { EnrollPorts } from "../enroll"
 import type { UnexpectedPort } from "../unexpected-port"
 import { type EnrollRuntime, enrollRuntime } from "./enroll-runtime-file"
-import type { RuntimeFileLoaders } from "./runtime-file"
 import type { MemberOf } from "./members"
 import { accountSignIn } from "./account-sign-in"
+import { configNamespace } from "./config"
 import type { NamespaceServing } from "./members"
+import type { RuntimeFileLoaders } from "./runtime-file"
 import { stoppedBy, waitSignal } from "./wait-signal"
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -121,8 +122,9 @@ export function shippedNamespaces(options: {
   readonly home?: string
   readonly signInProcess?: SignInProcess
   readonly deviceServiceStatus?: DeviceServiceStatusPort
-  readonly fileSystem?: ConfigFileSystemPort
   readonly remoteTimers?: DeviceListing["timers"]
+  readonly configPorts?: ConfigPorts
+  readonly loadConfigRuntime?: RuntimeFileLoaders["loadConfigRuntime"]
   readonly enrollPorts?: Partial<Omit<EnrollPorts, "origin">>
   readonly loadEnrollRuntime?: RuntimeFileLoaders["loadEnrollRuntime"]
   readonly onUnexpected?: UnexpectedPort
@@ -155,23 +157,27 @@ export function shippedNamespaces(options: {
         ...options.enrollPorts,
       }),
   )
-  const config = createConfigApi({
+  const config = configNamespace({
     cwd: options.cwd,
     env: options.env,
-    ...(options.fileSystem === undefined ? {} : { fileSystem: options.fileSystem }),
+    ...(options.configPorts === undefined ? {} : { ports: options.configPorts }),
+    ...(options.onUnexpected === undefined ? {} : { onUnexpected: options.onUnexpected }),
+    ...(options.loadConfigRuntime === undefined ? {} : { loadConfigRuntime: options.loadConfigRuntime }),
   })
   return {
     members: {
       "account.whoami": account.whoami,
       "account.devices": answeredInTime(account.devices),
       "account.signIn": accountSignIn(account, options.access.origin),
+      // A probe that the sign-in call exists (first-party design 6.4), as `omo account sign-in --check` is: it touches nothing.
+      "account.signInCheck": async () => ({ kind: "ok", value: { ready: true } }),
       "devices.list": devices.list,
       "devices.enroll": enroll,
       "devices.rename": devices.rename,
-      "devices.revoke": async (input) => {
+      "devices.revoke": async (input, callOptions = {}) => {
         const loaded = await loadEnroll()
         if ("kind" in loaded) return loaded
-        const answer = await loaded.devicesRevoke(options.access)(input)
+        const answer = await loaded.devicesRevoke(options.access)(input, waitSignal(callOptions))
         if (answer.kind === "ok") return answer
         const { error } = answer
         if ("next_action" in error) return { kind: "error", error }
@@ -179,6 +185,9 @@ export function shippedNamespaces(options: {
       },
       "deviceService.status": serviceStatus(deviceService),
       "config.status": config.status,
+      "config.explain": config.explain,
+      "config.check": config.check,
+      "config.modelSwaps": config.modelSwaps,
     },
     legacy: ["account.signIn"],
     close: options.access.close,
