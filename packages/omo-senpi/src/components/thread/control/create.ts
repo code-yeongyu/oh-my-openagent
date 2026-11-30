@@ -40,6 +40,7 @@ import { createLaunch } from "./create-launch"
 import { createLocalSessionHost, workspaceNote } from "./local-session-host"
 import { locateControl } from "./locate"
 import { closeThread } from "./operations"
+import { unacted } from "./unacted"
 import type { PromptStart } from "./prompt-start"
 import { controlRefusalOf } from "./port"
 import type { ThreadWorktree } from "../worktree/thread-worktree"
@@ -169,6 +170,8 @@ export async function createThread(
     if (retriesElsewhere && (plan.kind === "done" || !plan.creates || plan.host.adopt === undefined))
       return stillUncertain()
     if (plan.kind === "done") {
+      // Placement only reads: its refusal (a device offline, a thread no device lists) opened and claimed nothing (#14323).
+      if (plan.result.kind === "error") return unacted(plan.result)
       // A thread live already answers from placement (deduplicated); its prompt, if any, still goes to it (#14335).
       if (plan.thread !== undefined && plan.result.kind === "ok") opened = plan.thread
       return await withAlias(options.remote, value.alias, plan.result, plan.device)

@@ -59,38 +59,11 @@ export type Enrolled = {
 
 export type Enabled = { readonly enabled: boolean }
 
-type Section<T> = ({ readonly ok: true } & T) | { readonly ok: false; readonly reason: string }
-
-/** `omo sync status --json` (N/sdk-sync-core.ts SyncStatusReport): ids, flags, times and counts, never key material. */
-export type SyncStatusReport = {
-  readonly account: string
-  readonly deviceId: string
-  readonly device: Section<{ readonly joined: boolean; readonly switch: "on" | "off" }>
-  readonly devices: Section<{
-    readonly list: readonly {
-      readonly id: string
-      readonly name: string
-      readonly syncing?: boolean
-      readonly lastSeenAt?: string
-      readonly current: boolean
-    }[]
-  }>
-  readonly pending: Section<{
-    readonly list: readonly { readonly id: string; readonly expiresAt: string; readonly answered: boolean }[]
-  }>
-  readonly engine:
-    | { readonly kind: "no_engine" }
-    | { readonly kind: "running" }
-    | { readonly kind: "unreadable"; readonly reason: string }
-}
-
-export type SyncDisabled = { readonly enabled: false }
-
-export type SyncApproved = { readonly approved: true; readonly device: string }
-
-export type PinRetired = { readonly retired: true }
-
-/** The memory repositories whose engine waits for the signed-in account's choice, with the files a use would upload. */
-export type OwnershipWaiting = { readonly waiting: readonly { readonly repo: string; readonly files: number }[] }
-
-export type OwnershipRecorded = { readonly recorded: "use" | "set_aside"; readonly repo: string }
+export type {
+  OwnershipRecorded,
+  OwnershipWaiting,
+  PinRetired,
+  SyncApproved,
+  SyncDisabled,
+  SyncStatusReport,
+} from "../../sync-types"

@@ -489,7 +489,9 @@ async function driveOnce(key: RootCallKey, member: unknown, captured: Captured[]
   }
 }
 
-// Where the B8 echo is expected today: the thread calls that reach a faulting host for a principal the root serves.
+// Where the B8 echo is expected today: the thread calls that reach a faulting host for a principal the root serves. The
+// keyed controls (create, interrupt, close, setModel, rename) are admitted through the gateway store first (#14995), so a
+// faulting store answers them with fixed text before any host is reached.
 const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, readonly string[]>>>> = {
   ok: {},
   fault: {
@@ -499,13 +501,8 @@ const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, 
       "threads.read",
       "threads.locate",
       "threads.send",
-      "threads.create",
       "threads.resume",
-      "threads.interrupt",
-      "threads.close",
       "threads.release",
-      "threads.setModel",
-      "threads.rename",
     ],
     person: [
       "threads.list",
@@ -513,13 +510,8 @@ const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, 
       "threads.read",
       "threads.locate",
       "threads.send",
-      "threads.create",
       "threads.resume",
-      "threads.interrupt",
-      "threads.close",
       "threads.release",
-      "threads.setModel",
-      "threads.rename",
     ],
   },
 }
