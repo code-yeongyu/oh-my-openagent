@@ -14,7 +14,7 @@
 // sweep survive (#12900). The claim lives on `globalThis` under a registry symbol, so every
 // copy of this module loaded into one process shares it.
 
-import { realpathSync } from "node:fs"
+import { realpathSync } from "@oh-my-opencode/memory-core/fs"
 import { TRANSIENT_RUN_MAX_AGE_MS } from "./transient-sweep"
 
 const CLAIMS = Symbol.for("omo.memory.transient-sweep.claims")
