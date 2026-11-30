@@ -12,7 +12,7 @@ const unused = (): never => {
 }
 
 // The join and approve ceremonies poll every 2 s; this clock yields to the event loop instead of waiting.
-export const ceremonyClock: CeremonyClock = {
+const ceremonyClock: CeremonyClock = {
   now: () => Date.now(),
   sleep: () => new Promise((resolve) => setImmediate(resolve)),
 }

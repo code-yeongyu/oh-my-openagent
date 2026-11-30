@@ -60,29 +60,38 @@ const expired = (): OmoFailure =>
 
 // memory-core's refusals (approve.ts) as closed classes with fixed sentences: an unknown reason is never echoed.
 const REFUSALS: ReadonlyArray<{ readonly prefix: string; readonly reason: string; readonly sentence: string }> = [
-  { prefix: "this device has not joined", reason: "not_member", sentence: "this device does not sync this account's memory" },
-  { prefix: "this device is not a member", reason: "not_member", sentence: "this device does not sync this account's memory" },
+  {
+    prefix: "this device has not joined",
+    reason: "not_member",
+    sentence: "this device does not sync this account's memory",
+  },
+  {
+    prefix: "this device is not a member",
+    reason: "not_member",
+    sentence: "this device does not sync this account's memory",
+  },
   {
     prefix: "the joining device revealed keys",
     reason: "commitment_mismatch",
     sentence: "the new device revealed keys its request did not name",
   },
-  { prefix: "this device cannot open", reason: "no_epoch_key", sentence: "this device cannot open the current memory key" },
+  {
+    prefix: "this device cannot open",
+    reason: "no_epoch_key",
+    sentence: "this device cannot open the current memory key",
+  },
   { prefix: "the service refused", reason: "service_refused", sentence: "the service refused the approval" },
   { prefix: "the account kept changing", reason: "busy", sentence: "the account kept changing while approving" },
 ]
 
 function notApproved(outcome: ApproveOutcome & { readonly kind: "refused" }): OmoFailure {
   const known = REFUSALS.find((refusal) => outcome.reason.startsWith(refusal.prefix))
-  return refuser(
-    "approval_denied",
-    `Not approved: ${known?.sentence ?? "the approval was not accepted"}.`,
-    AGAIN,
-    { reason: known?.reason ?? "refused" },
-  )
+  return refuser("approval_denied", `Not approved: ${known?.sentence ?? "the approval was not accepted"}.`, AGAIN, {
+    reason: known?.reason ?? "refused",
+  })
 }
 
-export const endedEarly = (outcome: ApproveOutcome): OmoFailure =>
+const endedEarly = (outcome: ApproveOutcome): OmoFailure =>
   outcome.kind === "refused" ? notApproved(outcome) : expired()
 
 export function pendingTarget(
@@ -90,7 +99,8 @@ export function pendingTarget(
   id: string | undefined,
 ): PendingApproval | OmoFailure {
   const waiting = pending.filter((row) => row.answer === null)
-  const chosen = id === undefined ? (waiting.length === 1 ? waiting[0] : undefined) : waiting.find((row) => row.id === id)
+  const chosen =
+    id === undefined ? (waiting.length === 1 ? waiting[0] : undefined) : waiting.find((row) => row.id === id)
   if (chosen !== undefined) return chosen
   if (waiting.length === 0)
     return refuser("not_found", "No device is waiting to join.", "Run omo sync enable on the new device first.")
@@ -137,7 +147,9 @@ export function createApprovalBook(approving: Approving) {
     confirm: async (
       token: string,
       accept: boolean,
-    ): Promise<{ readonly kind: "ok"; readonly value: { readonly approved: true; readonly device: string } } | OmoFailure> => {
+    ): Promise<
+      { readonly kind: "ok"; readonly value: { readonly approved: true; readonly device: string } } | OmoFailure
+    > => {
       const entry = held.get(token)
       if (entry === undefined)
         return refuser(
