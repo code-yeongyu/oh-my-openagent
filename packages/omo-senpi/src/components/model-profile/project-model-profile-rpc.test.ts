@@ -40,11 +40,19 @@ describe("project model_profile RPC (#13188)", () => {
 
     const reply = setProjectModelProfile(trusted(cwd), { modelProfile: "anthropic/claude-opus-5-5" })
 
-    expect(reply).toMatchObject({ kind: "ok", exists: true, modelProfile: "anthropic/claude-opus-5-5", parseError: null })
+    expect(reply).toMatchObject({
+      kind: "ok",
+      exists: true,
+      modelProfile: "anthropic/claude-opus-5-5",
+      parseError: null,
+    })
     const text = configText(cwd)
     expect(text).toContain("// keep me")
     expect(text).toContain('"side_panel"')
-    expect(getProjectModelProfile(trusted(cwd))).toMatchObject({ kind: "ok", modelProfile: "anthropic/claude-opus-5-5" })
+    expect(getProjectModelProfile(trusted(cwd))).toMatchObject({
+      kind: "ok",
+      modelProfile: "anthropic/claude-opus-5-5",
+    })
   })
 
   test("#given a folder with no omo config #when a builtin profile is set #then the file is created with it", () => {
@@ -104,7 +112,18 @@ describe("project model_profile RPC (#13188)", () => {
 
   test("#given values that are not a profile #when set #then each is refused before any write", () => {
     const cwd = folder(COMMENTED)
-    for (const modelProfile of ["not-a-profile", "provider/", "/model", " daily-heavy", "a/b\nc", "a/b\u2028c", "a/\u202eb", "a/\u200bb", 42, "x".repeat(201)]) {
+    for (const modelProfile of [
+      "not-a-profile",
+      "provider/",
+      "/model",
+      " daily-heavy",
+      "a/b\nc",
+      "a/b\u2028c",
+      "a/\u202eb",
+      "a/\u200bb",
+      42,
+      "x".repeat(201),
+    ]) {
       expect(setProjectModelProfile(trusted(cwd), { modelProfile })).toMatchObject({
         kind: "refused",
         code: "invalid_model_profile",
@@ -125,7 +144,10 @@ describe("project model_profile RPC (#13188)", () => {
     const previous = process.env.HOME
     process.env.HOME = home
     try {
-      expect(setProjectModelProfile(trusted(home), { modelProfile: "a/b" })).toMatchObject({ kind: "refused", code: "home_folder" })
+      expect(setProjectModelProfile(trusted(home), { modelProfile: "a/b" })).toMatchObject({
+        kind: "refused",
+        code: "home_folder",
+      })
       expect(getProjectModelProfile(trusted(home))).toMatchObject({ kind: "refused", code: "home_folder" })
       expect(configText(home)).toBe(COMMENTED)
     } finally {
