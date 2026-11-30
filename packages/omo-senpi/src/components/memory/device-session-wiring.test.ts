@@ -32,7 +32,12 @@ afterEach(async () => {
 })
 
 const sessionEventContext = (): unknown => ({
-  sessionManager: { getEntries: () => [], getSessionId: () => SESSION_ID, getBranch: () => [] },
+  sessionManager: {
+    getEntryCount: () => [].length,
+    getEntries: async () => [],
+    getSessionId: () => SESSION_ID,
+    getBranch: async () => [],
+  },
   ui: { notify: () => {} },
   hasUI: true,
 })

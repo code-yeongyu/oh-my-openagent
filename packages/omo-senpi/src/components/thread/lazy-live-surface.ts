@@ -5,6 +5,8 @@ import type { ThreadSessionPort } from "./tools/ports"
 
 export type LazyLiveThreadSurfaceOptions = LiveThreadSurfaceOptions & {
   readonly loadRuntime?: () => Promise<Pick<typeof import("./live-surface"), "createLiveThreadSurface">>
+  /** The error a failed load is answered with; absent, `host_unavailable:<socket>`, which the thread tools classify. */
+  readonly loadFailure?: (cause: unknown) => Error
 }
 
 /** Registration stays synchronous; the RPC client is constructed on the first async operation and rebuilt after a failed one. */
@@ -23,9 +25,9 @@ export function createLazyLiveThreadSurface(
       .then(({ createLiveThreadSurface }) => createLiveThreadSurface(pi, { ...options, socket }))
       .catch((error: unknown) => {
         runtime = undefined
-        throw new Error(`host_unavailable:${socket}`, { cause: error })
+        throw options.loadFailure?.(error) ?? new Error(`host_unavailable:${socket}`, { cause: error })
       }))
-  const sessionPort = (endpoint?: string): ThreadSessionPort => {
+  const sessionPort = (endpoint?: string): ThreadSessionPort & Required<Pick<ThreadSessionPort, "watchSession">> => {
     const target = async () => {
       const host = await load()
       return endpoint === undefined ? host : host.endpoint(endpoint)
@@ -43,13 +45,18 @@ export function createLazyLiveThreadSurface(
         const port = await target()
         return await port.prompt(sessionId, message, options, durableId)
       },
-      interrupt: async (sessionId, turnId, durableId) => {
+      interrupt: async (sessionId, request, durableId) => {
         const port = await target()
-        return await port.interrupt(sessionId, turnId, durableId)
+        return await port.interrupt(sessionId, request, durableId)
       },
       setSessionName: async (sessionId, name, durableId) => {
         const port = await target()
         return await port.setSessionName(sessionId, name, durableId)
+      },
+      setSessionArchived: async (sessionId, archived, durableId) => {
+        const port = await target()
+        if (port.setSessionArchived === undefined) throw new Error("unsupported:set_session_archived")
+        return await port.setSessionArchived(sessionId, archived, durableId)
       },
       setModel: async (sessionId, provider, modelId, durableId) => {
         const port = await target()
@@ -77,10 +84,15 @@ export function createLazyLiveThreadSurface(
         if (port.releaseSession === undefined) throw new Error("unsupported:release_session")
         return await port.releaseSession(sessionId, request, durableId)
       },
-      closeSession: async (sessionId, durableId) => {
+      closeSession: async (sessionId, durableId, options) => {
         const port = await target()
         if (port.closeSession === undefined) throw new Error("unsupported:close_session")
-        return await port.closeSession(sessionId, durableId)
+        return await port.closeSession(sessionId, durableId, options)
+      },
+      watchSession: async (sessionId, handlers, durableId) => {
+        const port = await target()
+        if (port.watchSession === undefined) throw new Error("unsupported:subscribe_sessions")
+        return await port.watchSession(sessionId, handlers, durableId)
       },
     }
   }
@@ -98,16 +110,6 @@ export function createLazyLiveThreadSurface(
         const gateway = (await load()).gateway
         if (gateway.releaseSession === undefined) throw new Error("unsupported:releaseSession")
         return await gateway.releaseSession(endpoint, request)
-      },
-      classifyLiveness: async (endpoint) => {
-        const gateway = (await load()).gateway
-        if (gateway.classifyLiveness === undefined) throw new Error("unsupported:classifyLiveness")
-        return await gateway.classifyLiveness(endpoint)
-      },
-      respondUi: async (endpoint, answer) => {
-        const gateway = (await load()).gateway
-        if (gateway.respondUi === undefined) throw new Error("unsupported:respondUi")
-        return await gateway.respondUi(endpoint, answer)
       },
     },
   }

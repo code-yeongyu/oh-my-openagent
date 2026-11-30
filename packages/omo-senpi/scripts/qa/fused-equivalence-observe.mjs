@@ -6,7 +6,8 @@ import { collectPluginState } from "./fused-equivalence-plugin-state.mjs"
  * Id namespaces the plugin generates per run, by the key that carries them (plan §6.2: one-to-one first-occurrence token
  * maps per id namespace). The harness normalizer maps its own id keys; these are the plugin's: task ids are
  * time-derived, a memory identity and its binding hash are derived from the sandbox path, and a memory commit sha
- * hashes its date, and the desktop engine mints an `ActionReport`'s audit ids as ULIDs. A short sha (a 7+ character
+ * hashes its date, and the desktop engine mints an `ActionReport`'s audit ids as ULIDs and its frame ids as
+ * `frame-<engine instance ULID>-<counter>` (carried by `computerSession.point`/`capture`). A short sha (a 7+ character
  * prefix of a mapped sha) maps to the same token with `:short`.
  */
 const PLUGIN_ID_KEYS = {
@@ -17,6 +18,7 @@ const PLUGIN_ID_KEYS = {
   headSha: ["sha", /^[0-9a-f]{40}$/],
   sha: ["sha", /^[0-9a-f]{40}$/],
   auditIds: ["audit", /^[0-9A-HJKMNP-TV-Z]{26}$/],
+  frameId: ["frame", /^frame-[0-9a-hjkmnp-tv-z]{26}-\d+$/],
 }
 
 /** Literal roots for every plugin id the raw observations carry under a PLUGIN_ID_KEYS key, in first-occurrence order. */
@@ -65,10 +67,10 @@ function dropMeasurements(node) {
  * measurements dropped, the plugin id namespaces token-mapped, and a ranked timestamp's zone offset dropped with it.
  * The run-scoped roots and host facts are the harness's, unchanged.
  */
-export function observeOmo(run, observables, harness) {
+export function observeOmo(run, observables, harness, settledStatus = []) {
   const raw = Object.fromEntries(observables.map((id) => [id, dropMeasurements(harness.collectors[id](run))]))
   if (raw.O5) raw.O5 = { ...raw.O5, plugin: dropMeasurements(collectPluginState(run)) }
-  if (raw.O6) raw.O6 = raw.O6.map(splitStatusChannels)
+  if (raw.O6) raw.O6 = raw.O6.map((client) => splitStatusChannels(client, settledStatus))
   const normalize = harness.createNormalizer({
     roots: [
       { prefix: run.box.dir, token: "<sandbox>" },

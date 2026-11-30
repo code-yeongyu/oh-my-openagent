@@ -1,11 +1,12 @@
 import type { ExtensionContext, SessionStartEvent } from "@code-yeongyu/senpi"
+import { resolveAgentDirOnly } from "@oh-my-opencode/omo-config-core"
 import { join } from "node:path"
 
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
 import { getBuiltinSkillsRoot, getOmoNativeStateDir } from "../telemetry/product-identity"
 import { readDisabledSkills, resolveBundledSkillProvenance } from "../bundled-skills/contributed-skill"
 import { readAgentEndOutcome } from "../ulw-execute-continuation/agent-end-eligibility"
-import { loadOnboardingScanRuntime } from "./scan-component"
+import { loadOnboardingScanRuntime } from "./scan-runtime-loader"
 import type { OnboardingScanEnvironment } from "./scan-runtime"
 import { registerSessionHistoryRpc } from "./session-history-rpc"
 import { createOnboardingSessionHistoryTool } from "./session-history-tool"
@@ -49,6 +50,8 @@ export interface OnboardingComponentDependencies {
   readonly stateDir?: string
   /** The bounded background summary of this machine's agent sessions; defaults to the scan runtime's. */
   readonly sessionHistory?: () => Promise<string | undefined>
+  /** omo#15455: the engine's `contextFiles.agentDirOnly`; defaults to the env and the agent dir's settings. */
+  readonly agentDirOnly?: () => boolean
 }
 
 export interface TuiScanResult extends TuiOnboardingScan {
@@ -115,6 +118,9 @@ export function createOnboardingComponent(
   return {
     name: "onboarding",
     register(pi: SenpiExtensionAPI, componentContext: ComponentContext): void {
+      // omo#15455: an engine run for a separate assistant identity never sees the owner's past sessions, so under
+      // agentDirOnly nothing of onboarding exists: no tour, no session-history read, no tools that could read it.
+      if ((dependencies.agentDirOnly ?? (() => resolveAgentDirOnly({ env: process.env })))()) return
       const stateDir = dependencies.stateDir ?? getOmoNativeStateDir(process.env)
       // #12150: the tour names the skill, never its install path, so the context is identical
       // for identical builds whatever the install location. The skills listing resolves
@@ -288,9 +294,9 @@ export function createOnboardingComponent(
               return
           } else if (!(await claim(ctx, forced))) return
           if (
-            ctx.sessionManager
-              .getBranch()
-              .some((entry) => entry.type === "custom_message" && entry.customType === "omo-onboarding:context")
+            (await ctx.sessionManager.getBranch()).some(
+              (entry) => entry.type === "custom_message" && entry.customType === "omo-onboarding:context",
+            )
           )
             return
           return {

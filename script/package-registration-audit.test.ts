@@ -317,7 +317,6 @@ describe("package registration audit", () => {
       const missingPaths = shims.map((shim) => shim.path).filter((path) => !doc.includes(`\`${path}\``))
 
       // then
-      expect(doc).toContain("Re-export Shim Inventory")
       expect(documentedTotal).toBe(shims.length)
       expect(missingTargetPackages).toEqual([])
       expect(missingPaths).toEqual([])

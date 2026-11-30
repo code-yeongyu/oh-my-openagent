@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { fileURLToPath } from "node:url"
 import { dirname, join, sep } from "node:path"
 import {
@@ -236,7 +236,7 @@ function withoutAgentDirOverrides(env: TelemetryEnv): TelemetryEnv {
 
 function userHome(env: TelemetryEnv): string {
   const fromEnv = (process.platform === "win32" ? env["USERPROFILE"] : env["HOME"])?.trim()
-  return fromEnv ? fromEnv : homedir()
+  return fromEnv ? fromEnv : userHomeDir()
 }
 
 function readOrCreateInstallId(path: string): string {
