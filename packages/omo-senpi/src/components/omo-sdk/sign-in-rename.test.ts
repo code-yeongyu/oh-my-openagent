@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { ApiRefusal, type Credentials } from "@oh-my-opencode/omo-opencode/service-auth"
-import { type OmoResult, type OmoSdkPorts, type SignInProcess, type UserCode } from "."
-import { testOmoSdk } from "./sdk-root.test-support"
+import { createOmoSdk, type OmoResult, type OmoSdkPorts, type SignInProcess, type UserCode } from "."
 
 const ORIGIN = "https://accounts.example.test"
 const code: UserCode = {
@@ -30,7 +29,7 @@ function scripted(lines: readonly unknown[], exit = 0): { process: SignInProcess
 }
 
 const sdkWith = (ports: OmoSdkPorts) =>
-  testOmoSdk({
+  createOmoSdk({
     env: { OMO_SERVICE_API_URL: ORIGIN, PATH: "/usr/bin" },
     ports: { desktopLaunch: () => false, ...ports },
   })
@@ -123,7 +122,7 @@ describe("account.signIn", () => {
   })
 
   test("#given an engine the omo launcher did not start #when signIn runs #then it refuses without running anything", async () => {
-    const sdk = testOmoSdk({ env: {}, ports: { desktopLaunch: () => false } })
+    const sdk = createOmoSdk({ env: {}, ports: { desktopLaunch: () => false } })
     expect(errorOf(await sdk.account.signIn({ onUserCode: () => undefined })).code).toBe("internal_error")
   })
 

@@ -1,9 +1,28 @@
 import { LocalApiError, readDeviceServiceStatus } from "@oh-my-opencode/device-service-core"
 import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import { ok, type OmoResult, refused } from "../result"
-import type { DeviceServiceApi, DeviceServiceStatus, DeviceServiceStatusPort } from "./types"
 
-export type { DeviceServiceApi, DeviceServiceStatus, DeviceServiceStatusPort }
+type ServiceStatus = Exclude<Awaited<ReturnType<typeof readDeviceServiceStatus>>, "not_running" | "no_answer">
+
+export type DeviceServiceStatusPort = (options: {
+  readonly stateDir: string
+  readonly signal?: AbortSignal
+}) => Promise<Pick<ServiceStatus, "state" | "device"> | "not_running" | "no_answer">
+
+export type DeviceServiceStatus = {
+  /**
+   * `not_running` when no device service listens on this machine, `no_answer` when one is there but did not answer in
+   * time (unknown, not offline); otherwise the service's own state.
+   */
+  readonly state: ServiceStatus["state"] | "not_running" | "no_answer"
+  readonly connected: boolean
+  readonly device: { readonly id: string; readonly name: string } | null
+}
+
+export type DeviceServiceApi = {
+  /** `signal` stops the wait: the answer is then `no_answer`. */
+  readonly status: (options?: { readonly signal?: AbortSignal }) => Promise<OmoResult<DeviceServiceStatus>>
+}
 
 const readStatus: DeviceServiceStatusPort = ({ stateDir, signal }) =>
   readDeviceServiceStatus({

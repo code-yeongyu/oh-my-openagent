@@ -17,11 +17,11 @@ const shownIn = (screen: string): ReadonlyArray<string> =>
     .filter((word) => WORDS.has(word))
 const tokensOf = (text: string): ReadonlySet<string> => new Set(text.toLowerCase().split(/[^a-z]+/u))
 
-// Contract sec 7 / review F5, under the terminal check of 5.2 (step 1: standard input and output are the controlling
-// terminal): with stdout and stderr redirected to files the verb is refused before any phrase exists, names the routes,
-// and neither file nor the terminal holds a wordlist word. #13696: it exits on its own (the driver answers 91 when not).
+// Contract sec 7 / review F5: on a real controlling terminal with stdout and stderr redirected to files, the phrase
+// genesis completes and neither file holds a single wordlist word; the words reach only the terminal. #13696: after the
+// success line the command exits by itself with no further key (the driver answers 91 when it does not).
 test.skipIf(process.platform === "win32")(
-  "#given stdout and stderr redirected to files and a real pty as the terminal #when enable runs #then the terminal check refuses it before any phrase exists and it exits on its own",
+  "#given stdout and stderr redirected to files and a real pty as the terminal #when a phrase genesis runs #then no word reaches either file and the command exits on its own",
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "omo-phrase-pty-"))
     dirs.push(dir)
@@ -42,15 +42,12 @@ test.skipIf(process.platform === "win32")(
         env: { ...process.env, TMPDIR: dir, PI_CODING_AGENT: undefined, AI_AGENT: undefined, CI: undefined },
       },
     )
-    expect(await child.exited).toBe(2)
+    expect(await child.exited).toBe(0)
     const stdout = await readFile(out ?? "", "utf8")
     const stderr = await readFile(err ?? "", "utf8")
-    expect(stderr.trim().split("\n")).toEqual([
-      "Run `omo sync enable` yourself in a terminal.",
-      "Or turn memory sync on in the OmO desktop app.",
-    ])
+    expect(stdout).toContain("Memory sync is on for this device.")
     const shown = shownIn(await readFile(transcript ?? "", "utf8"))
-    expect(shown).toEqual([])
+    expect(shown.length).toBe(24)
     // The success line is CLI copy that holds BIP39 words ("memory", "device"); only other lines can leak.
     const written = tokensOf(
       `${stdout}\n${stderr}`

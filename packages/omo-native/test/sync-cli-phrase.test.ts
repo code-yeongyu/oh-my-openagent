@@ -11,10 +11,6 @@ import { failAnchorListingAfterPin } from "../../memory-core/src/sync/crypto/tes
 import { configureSyncCommands, EXIT_UNSUPPORTED_HERE, type SyncCommandDependencies } from "../sync-cli"
 import type { SyncContext } from "../sync-context"
 import type { PhraseTerminal } from "../sync-phrase-tty"
-import {
-  terminalPorts,
-  virtualConsoleWorld,
-} from "../../omo-senpi/src/components/omo-sdk/terminal-check/fake.test-support"
 
 const WORDS = new Set(BIP39_ENGLISH_ROWS.join(" ").split(" "))
 const initialExitCode = process.exitCode
@@ -83,7 +79,6 @@ const runEnable = async (
   const err: string[] = []
   const program = new Command("omo").exitOverride()
   configureSyncCommands(program, {
-    terminalPorts: () => terminalPorts(virtualConsoleWorld()),
     context: async () => context,
     clock: { now: () => 0, sleep: async () => undefined },
     output: (line) => void out.push(line),
@@ -159,10 +154,7 @@ test("#given a phrase genesis that pinned but could not read the retired pins #w
     mock.restore()
     expect(r.exit).toBe(0)
     expect(r.out).toContain("Memory sync is on for this device.")
-    // The skipped check is named once, its cause as a closed class (the SDK owner's ruling), never the errno text.
-    expect(r.err.filter((line) => line.includes("could not check whether"))).toEqual([
-      "This device could not check whether this account's memory history changed (its records could not be read: permission denied). If you did not reset memory sync, check your devices.",
-    ])
+    expect(r.err.filter((line) => line.includes("EACCES"))).toHaveLength(1)
   } finally {
     mock.restore()
   }
@@ -221,7 +213,6 @@ test("#given a void notice on the terminal #when the person cancels it instead o
   const err: string[] = []
   const program = new Command("omo").exitOverride()
   configureSyncCommands(program, {
-    terminalPorts: () => terminalPorts(virtualConsoleWorld()),
     context: async () => ({
       ...base,
       authority: { signal: new AbortController().signal, admit: (dispatch) => dispatch() },
@@ -255,16 +246,12 @@ const writeVoidMarker = async (f: Awaited<ReturnType<typeof fixture>>) =>
     },
   )
 
-// B11 (security owner's ruling): under an agent marker the verb refuses before anything; a pending void notice is not
-// shown there (it belongs on the person's terminal) and stays unacknowledged.
-test("#given an undelivered void notice and an agent marker #when enable runs #then it refuses before anything, shows no notice and acknowledges nothing", async () => {
+test("#given an undelivered void notice and an agent marker #when enable runs #then the notice goes to stderr, is NOT acknowledged, and the person is told to run it themselves", async () => {
   const terminal = scriptedTerminal()
   const r = await runEnable({ env: { CI: "" }, terminal: terminal.open }, writeVoidMarker)
   expect(r.exit).toBe(EXIT_UNSUPPORTED_HERE)
-  expect(r.err).toEqual([
-    "Run `omo sync enable` yourself in a terminal.",
-    "Or turn memory sync on in the OmO desktop app.",
-  ])
+  expect(r.err).toContain("The recovery phrase you saw was not saved to your account. Do not keep it.")
+  expect(r.err).toContain("Run `omo sync enable` yourself in a terminal.")
   expect(terminal.opened()).toBe(0)
   expect(await phraseMarkerExists(r.f.input.pinDir, r.f.keyring.principal().id)).toBe(true)
 })
@@ -277,19 +264,15 @@ test("#given the person cancels before the words are shown #when enable runs #th
   expect(r.f.entries).toEqual([])
 })
 
-test("#given a device already in the chain whose earlier shown phrase was never saved #when a person runs enable #then it reports sync on and delivers the void notice on the terminal, never stderr", async () => {
-  const terminal = scriptedTerminal()
-  const r = await runEnable({ env: {}, terminal: terminal.open }, async (f) => {
+test("#given a device already in the chain whose earlier shown phrase was never saved #when enable runs #then it reports sync on and still delivers the void notice", async () => {
+  const r = await runEnable({ env: { CI: "" } }, async (f) => {
     expect(await enableSync(f.input)).toEqual({ kind: "joined", created: true })
     await writeVoidMarker(f)
   })
   expect(r.exit).toBe(0)
   expect(r.out).toContain("Memory sync is on for this device.")
-  expect(terminal.written.join("")).toContain(
-    "The recovery phrase you saw was not saved to your account. Do not keep it.",
-  )
-  expect(r.err).not.toContain("The recovery phrase you saw was not saved to your account. Do not keep it.")
-  expect(await phraseMarkerExists(r.f.input.pinDir, r.f.keyring.principal().id)).toBe(false)
+  expect(r.err).toContain("The recovery phrase you saw was not saved to your account. Do not keep it.")
+  expect(await phraseMarkerExists(r.f.input.pinDir, r.f.keyring.principal().id)).toBe(true)
 })
 
 const BLOCKERS = [
