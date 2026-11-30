@@ -350,6 +350,53 @@ describe("legacy omo reclamation across link kinds", () => {
     const entry = await lstat(join(fixture.binDir, "omo"))
     expect(entry.isSymbolicLink()).toBe(true)
   })
+
+  it("#given bin/omo is an ELF image whose second line is the wrapper marker #when writing the canonical wrapper #then preserves it byte-identical", async () => {
+    // given: a compiled native binary can carry the exact marker line where a wrapper keeps it (#10205)
+    const fixture = await createRepoFixture()
+    await mkdir(fixture.binDir, { recursive: true })
+    const native = Buffer.concat([
+      Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01, 0x01, 0x00]),
+      Buffer.from("\n# OMO_GENERATED_RUNTIME_WRAPPER\n"),
+      Buffer.alloc(8192),
+    ])
+    const nativePath = join(fixture.binDir, "omo")
+    await writeFile(nativePath, native)
+
+    // when
+    await linkRootRuntimeBin({ ...fixture, platform: "linux" })
+
+    // then
+    expect(await readFile(nativePath)).toEqual(native)
+  })
+
+  it("#given the OmO Native installer recorded bin/omo as its binPath #when writing the canonical wrapper #then leaves that file alone even if it reads like a wrapper", async () => {
+    // given
+    const fixture = await createRepoFixture()
+    const home = mkdtempSync(join(tmpdir(), "omo-codex-native-home-"))
+    await mkdir(fixture.binDir, { recursive: true })
+    const nativePath = join(fixture.binDir, "omo")
+    const content = "#!/bin/sh\n# OMO_GENERATED_RUNTIME_WRAPPER\n"
+    await writeFile(nativePath, content)
+    await mkdir(join(home, ".omo"), { recursive: true })
+    await writeFile(join(home, ".omo", "install.json"), JSON.stringify({ method: "standalone", binPath: nativePath }))
+    const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
+    process.env.HOME = home
+    process.env.USERPROFILE = home
+    try {
+      // when
+      await linkRootRuntimeBin({ ...fixture, platform: "linux" })
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+      await rm(home, { recursive: true, force: true })
+    }
+
+    // then
+    expect(await readFile(nativePath, "utf8")).toBe(content)
+  })
 })
 
 describe("command shim header checks on the win32 link path", () => {
@@ -359,10 +406,13 @@ describe("command shim header checks on the win32 link path", () => {
     const binDir = join(root, "bin")
     await mkdir(pluginRoot, { recursive: true })
     await writeFile(join(pluginRoot, "target.cjs"), "console.log('hi')\n")
-    await writeFile(join(pluginRoot, "package.json"), JSON.stringify({
-      name: "shim-header-fixture",
-      bin: { mytool: "target.cjs" },
-    }))
+    await writeFile(
+      join(pluginRoot, "package.json"),
+      JSON.stringify({
+        name: "shim-header-fixture",
+        bin: { mytool: "target.cjs" },
+      }),
+    )
     return { root, pluginRoot, binDir }
   }
 
