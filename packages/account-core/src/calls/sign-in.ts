@@ -9,7 +9,7 @@ import type { ChooseDevice, ListedDevice, MachineDevice } from "../protocol"
 import type { DeviceServiceHandoff, Session } from "../session"
 import { type Audited, audited, type CustodyLog } from "./custody-log"
 import { type CallOutcome, ok, refusedWith } from "./outcome"
-import { type SignInRefusal, signInRefusal } from "./sign-in-refusal"
+import { callbackRefusal, type SignInRefusal, signInRefusal } from "./sign-in-refusal"
 
 // account.signIn (first-party design 6.4, security design 5.4): the device-code sign-in and the browser sign-in as one
 // call, run in this process. The codes a person approves go to onUserCode and nowhere else. `omo login` and
@@ -125,6 +125,7 @@ async function signIn(deps: SignInDependencies, request: SignInRequest): Promise
   if (cancelled()) return refusedWith({ code: "cancelled" })
   let limitDevices: readonly ListedDevice[] | undefined
   let callback: Promise<void> = Promise.resolve()
+  let callbackFailure: { readonly error: unknown } | undefined
   let replacedDeviceId: string | undefined
   try {
     const health = await beginLogin(deps.session, deps.deviceService, deps.api)
@@ -160,7 +161,11 @@ async function signIn(deps: SignInDependencies, request: SignInRequest): Promise
         ...(deps.now === undefined ? {} : { now: deps.now }),
         ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
         show: (code) => {
-          callback = Promise.resolve(request.onUserCode(code, signal))
+          callback = new Promise<void>((resolve) => resolve(request.onUserCode(code, signal))).catch(
+            (error: unknown) => {
+              callbackFailure = { error }
+            },
+          )
         },
       },
     })
@@ -168,11 +173,9 @@ async function signIn(deps: SignInDependencies, request: SignInRequest): Promise
     // Past the commit point: a callback still pending is no longer waited on once the caller aborts.
     await untilAborted(callback, signal)
   } catch (error) {
-    await untilAborted(
-      callback.catch(() => undefined),
-      signal,
-    )
+    await untilAborted(callback, signal)
     if (cancelled() && (await deps.store.read().catch(() => null)) === null) return refusedWith({ code: "cancelled" })
+    if (callbackFailure !== undefined) return refusedWith(callbackRefusal(callbackFailure.error))
     return refusedWith(signInRefusal(error, limitDevices))
   }
   const stored = await deps.store.read()

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { ApiRefusal, type Credentials } from "@oh-my-opencode/account-core"
+import { createSession } from "@oh-my-opencode/account-core/session"
+import { fakeApi, memorySecrets, refusal, temporaryHome } from "@oh-my-opencode/account-core/test-support"
 import { type OmoResult, type OmoSdkPorts, type SignInProcess, type UserCode } from "."
 import { testOmoSdk } from "./sdk-root.test-support"
 
@@ -127,6 +129,24 @@ describe("account.signIn", () => {
     ).toBe("internal_error")
   })
 
+  test("#given an onUserCode that throws #when the code then expires #then the answer names the callback's failure, not the process", async () => {
+    const { process } = scripted([
+      { event: "code", ...code },
+      { event: "refused", code: "approval_expired", message: "expired", next_action: "start a new sign-in" },
+    ])
+    const error = errorOf(
+      await sdkWith({ signInProcess: process }).account.signIn({
+        onUserCode: () => {
+          throw new TypeError("the code could not be shown")
+        },
+      }),
+    )
+    expect(error).toMatchObject({
+      code: "internal_error",
+      details: { reason: "on_user_code_failed", name: "TypeError" },
+    })
+  })
+
   test("#given an engine the omo launcher did not start #when signIn runs #then it refuses without running anything", async () => {
     const sdk = testOmoSdk({ env: {}, ports: { desktopLaunch: () => false } })
     expect(errorOf(await sdk.account.signIn({ onUserCode: () => undefined })).code).toBe("internal_error")
@@ -175,6 +195,17 @@ function account(initial: Record<string, string>) {
   return { ports, requests, names }
 }
 
+describe("a 404 from the account service (#14523)", () => {
+  test("#given /v1/me answers 404 #when whoami runs #then not_found names the account, not a device", async () => {
+    const api = fakeApi(() => refusal("not_found", undefined, 404))
+    const store = memorySecrets().store(api)
+    await store.write(stored)
+    const session = createSession({ api, store, home: await temporaryHome(), beforeKeysDiscarded: async () => undefined })
+    const error = errorOf(await sdkWith({ credentialStore: store, session }).account.whoami())
+    expect({ code: error.code, resource: error.details?.["resource"] }).toEqual({ code: "not_found", resource: "account" })
+  })
+})
+
 describe("devices.rename", () => {
   test("#given a device of the account #when renamed #then the list read back names it and one PATCH was sent", async () => {
     const { ports, requests } = account({ "dev-a": "device-a", "dev-b": "device-b" })
@@ -183,6 +214,15 @@ describe("devices.rename", () => {
     expect(requests.filter((request) => request.method === "PATCH")).toEqual([
       { method: "PATCH", path: "/v1/devices/dev-b", body: { name: "device-b2" } },
     ])
+  })
+
+  test.each([
+    ["an empty name", ""],
+    ["a 129-character name", "n".repeat(129)],
+  ])("#given %s #when renamed #then invalid_arguments and no request was sent (#14523)", async (_label, name) => {
+    const { ports, requests } = account({ "dev-a": "device-a" })
+    const result = await sdkWith(ports).devices.rename({ id: "dev-a", name })
+    expect({ code: errorOf(result).code, requests }).toEqual({ code: "invalid_arguments", requests: [] })
   })
 
   test("#given an id the account does not have #when renamed #then not_found and every name is unchanged", async () => {

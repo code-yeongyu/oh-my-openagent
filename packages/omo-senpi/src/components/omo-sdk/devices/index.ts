@@ -3,6 +3,7 @@ import type { DeviceRow, RemoteClientDeps, RemoteFailure } from "../../remote"
 import { createDeviceConnection } from "../../remote/device-connection"
 import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import type { AccountAccess } from "../access"
+import { OMO_CODE_REGISTRY } from "../contract/codes"
 import { noDeviceServiceHome } from "../device-service"
 import { ok, type OmoResult, refused } from "../result"
 import type { DeviceListing, DevicesApi, ListedDevice } from "./types"
@@ -53,6 +54,16 @@ function listingFailure(failure: RemoteFailure): OmoResult<never> {
   return refused("internal_error", "the device listing failed unexpectedly", "retry; report it if it repeats", details)
 }
 
+// A signal that fired ends the call: its deadline (a timeout reason) or the caller's cancel. The rename may have reached
+// the service before it fired, so the answer says the call stopped, not that nothing changed.
+const aborted = (signal: AbortSignal | undefined): boolean => signal?.aborted === true
+
+function stopped<T>(signal: AbortSignal | undefined): OmoResult<T> {
+  return signal?.reason instanceof DOMException && signal.reason.name === "TimeoutError"
+    ? refused("timeout", "the rename did not finish before its deadline", OMO_CODE_REGISTRY.timeout.next_action)
+    : refused("cancelled", "the rename was cancelled", OMO_CODE_REGISTRY.cancelled.next_action)
+}
+
 export function createDevicesApi(access: AccountAccess, listing: DeviceListing): DevicesApi {
   return {
     list: async () => {
@@ -82,12 +93,15 @@ export function createDevicesApi(access: AccountAccess, listing: DeviceListing):
         connection.close()
       }
     },
-    rename: ({ id, name }) =>
-      access.signedIn(async ({ session }) => {
-        const renamed = await renameDevice(session, id, name)
+    rename: async ({ id, name }, { signal } = {}) => {
+      if (aborted(signal)) return stopped(signal)
+      const answer = await access.signedIn(async ({ session }) => {
+        const renamed = await renameDevice(session, id, name.trim(), signal)
         // A device revoked between the rename and the read-back is gone from the account, as a 404 would have said.
-        if (renamed === undefined) throw new ApiRefusal("not_found", 404)
+        if (renamed === undefined) throw new ApiRefusal("not_found", 404, undefined, null, { resource: "device" })
         return renamed
-      }),
+      })
+      return answer.kind === "error" && aborted(signal) ? stopped(signal) : answer
+    },
   }
 }

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import type { CredentialStore } from "../keystore"
 import { createSession } from "../session"
-import { clock, fakeApi, grant, memorySecrets, minted, temporaryHome } from "../test-support"
+import { clock, fakeApi, grant, memorySecrets, minted, refusal, temporaryHome } from "../test-support"
 import type { CustodyLog } from "./custody-log"
 import { accountSignIn } from "./sign-in"
 
@@ -13,7 +13,7 @@ import { accountSignIn } from "./sign-in"
 
 const never = () => new Promise<never>(() => undefined)
 
-async function world(options: { readonly onToken?: () => void } = {}) {
+async function world(options: { readonly onToken?: () => void; readonly token?: () => Response } = {}) {
   const calls: string[] = []
   const api = fakeApi(async (request) => {
     const path = new URL(request.url).pathname
@@ -22,7 +22,7 @@ async function world(options: { readonly onToken?: () => void } = {}) {
     if (path === "/v1/device/code") return Response.json(minted)
     if (path === "/v1/device/token") {
       options.onToken?.()
-      return Response.json(grant)
+      return options.token?.() ?? Response.json(grant)
     }
     return new Response("", { status: 404 })
   })
@@ -91,6 +91,26 @@ test("#given a sign-in that completes #then its custody record closes ok", async
   const w = await world()
   expect(await run(w, { setUp: async () => "on" })).toMatchObject({ kind: "ok", value: { deviceService: "on" } })
   expect(w.records).toEqual(["ok"])
+})
+
+describe("an onUserCode that rejects (#14523)", () => {
+  const rejects = () => Promise.reject(new TypeError("the code could not be shown"))
+
+  test("#given no device is granted #then the answer names the callback's failure, not the sign-in's", async () => {
+    const w = await world({ token: () => refusal("expired_token") })
+    expect(await run(w, { onUserCode: rejects })).toMatchObject({
+      kind: "refused",
+      code: "internal_error",
+      details: { reason: "on_user_code_failed", name: "TypeError" },
+    })
+    expect(await w.store.read()).toBeNull()
+  })
+
+  test("#given the device is still granted and stored #then the call answers signed in", async () => {
+    const w = await world()
+    expect(await run(w, { onUserCode: rejects })).toMatchObject({ kind: "ok", value: { device: { id: grant.device.id } } })
+    expect(w.records).toEqual(["ok"])
+  })
 })
 
 describe("account.signIn cancelled before the commit point: nothing stored", () => {

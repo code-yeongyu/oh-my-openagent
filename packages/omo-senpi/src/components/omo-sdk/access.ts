@@ -63,6 +63,21 @@ const resolveOrigin = (api: string | undefined, env: Env): string =>
 
 export const SIGN_IN = "sign this device in to OmO, then retry"
 
+// A 404 names the resource the refused request was for (#14523); `details.resource` is absent when the request named
+// neither the account nor a device.
+function notFound<T>(resource: ApiRefusal["resource"]): OmoResult<T> {
+  switch (resource) {
+    case "account":
+      return refused("not_found", "the account service has no such account", SIGN_IN, { resource })
+    case "device":
+      return refused("not_found", "the account has no such device", "list the devices, then use one of their ids", {
+        resource,
+      })
+    case undefined:
+      return refused("not_found", "the account service has no such resource", "check the request, then retry")
+  }
+}
+
 // Every message here is the SDK's own text: a service or store message can carry a credential, so none is passed on.
 export function failure<T>(error: unknown): OmoResult<T> {
   if (error instanceof KeychainLockedError)
@@ -88,7 +103,7 @@ export function failure<T>(error: unknown): OmoResult<T> {
       deadline: new Date(error.deadline).toISOString(),
     })
   if (error instanceof ApiRefusal && error.status === 404 && error.code === "not_found")
-    return refused("not_found", "the account has no such device", "list the devices, then use one of their ids")
+    return notFound(error.resource)
   if (error instanceof ApiRefusal)
     return error.status === 401
       ? refused("session_ended", "the account refused this device's sign-in", SIGN_IN, { code: error.code })

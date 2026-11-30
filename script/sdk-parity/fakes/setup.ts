@@ -138,12 +138,18 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
     await remote.dispose()
     await deviceService.stop()
   }
+  // A scenario without the device service keeps no virtual clock, so the only abort it can place is one at 0 ms: the
+  // caller's signal has fired before the call starts. Any later abort is a scenario these fakes cannot run, and says so.
+  const noClock = (ms: number, fire: () => void): void => {
+    if (ms !== 0) throw new Error(`scenario ${scenario.id}: these fakes have no clock; abort.after_ms must be 0`)
+    fire()
+  }
   return {
     root: callScoped(root, begin, end),
     calls: recorder.calls,
     sandbox: scenarioRoot,
     live: { target: targetPort(recorder) },
-    ...(usesDeviceService ? { after: (ms: number, fire: () => void) => deviceService.clock.after(ms, fire) } : {}),
+    after: usesDeviceService ? (ms: number, fire: () => void) => deviceService.clock.after(ms, fire) : noClock,
   }
 }
 

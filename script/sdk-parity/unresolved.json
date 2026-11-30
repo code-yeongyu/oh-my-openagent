@@ -170,12 +170,6 @@
       "issue": "new"
     },
     {
-      "id": "devices.rename",
-      "gap": "no conformance scenario of its inputs yet",
-      "slice": "A1c",
-      "issue": "#14523"
-    },
-    {
       "id": "devices.revoke",
       "gap": "partial: scenario prefix-shared names a four-character prefix; decision 34's resolver takes six or more",
       "slice": "A1c",

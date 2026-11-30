@@ -208,7 +208,9 @@
           },
           "name": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
           }
         },
         "required": [
@@ -226,8 +228,21 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "devices.rename/renames-and-reads-back"
+        ],
+        "refusal": [
+          "devices.rename/caller-cancels",
+          "devices.rename/deadline-passes",
+          "devices.rename/missing-name",
+          "devices.rename/name-over-128",
+          "devices.rename/rename-refuses-connector",
+          "devices.rename/rename-refuses-service",
+          "devices.rename/revoked-before-read-back",
+          "devices.rename/signed-out",
+          "devices.rename/unknown-device",
+          "devices.rename/whitespace-only-name"
+        ]
       },
       "modules": []
     },

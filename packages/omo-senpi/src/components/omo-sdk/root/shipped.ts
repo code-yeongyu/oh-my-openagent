@@ -194,7 +194,10 @@ export function shippedNamespaces(options: {
       }),
       "devices.list": devices.list,
       "devices.enroll": enroll,
-      "devices.rename": devices.rename,
+      "devices.rename": (input: Parameters<typeof devices.rename>[0], callOptions?: CallOptions) => {
+        const signal = callOptions === undefined ? undefined : waitSignal(callOptions)
+        return devices.rename(input, signal === undefined ? {} : { signal })
+      },
       "devices.revoke": async (input) => {
         const loaded = await loadEnroll()
         if ("kind" in loaded) return loaded
