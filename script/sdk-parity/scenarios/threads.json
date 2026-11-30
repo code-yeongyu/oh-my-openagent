@@ -5406,6 +5406,21 @@
       }
     },
     {
+      "id": "threads.devices/roster",
+      "row": "threads.devices",
+      "kind": "effect",
+      "input": {},
+      "expect": [
+        {
+          "port": "remote",
+          "op": "devices.list"
+        }
+      ],
+      "answer": {
+        "transport": "relay"
+      }
+    },
+    {
       "id": "threads.sendAndFollow/on-other-device",
       "row": "threads.sendAndFollow",
       "kind": "effect",

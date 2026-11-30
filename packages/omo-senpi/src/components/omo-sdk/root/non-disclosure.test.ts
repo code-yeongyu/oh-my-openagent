@@ -790,6 +790,7 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
   },
   "threads.list": { kinds: { script: ["not_implemented", "ok"], person: ["not_implemented", "ok"] }, scanned: true },
   "threads.harnesses": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
+  "threads.devices": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
   "threads.locate": {
     kinds: { script: ["not_found"], person: ["not_found"], session: ["not_found"] },
     scanned: false,
