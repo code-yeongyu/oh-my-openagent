@@ -10,7 +10,10 @@ import type { CoreResolveRequest, createReads } from "./reads"
 type Reads = ReturnType<typeof createReads>
 type CoreLocateRequest = Parameters<Reads["locate"]>[0]
 /** A session caller and whether it may read a candidate's preview (the root's matrix answer). */
-export type SessionResolution = { readonly caller: { readonly kind: "session"; readonly id: string }; readonly reads: boolean }
+export type SessionResolution = {
+  readonly caller: { readonly kind: "session"; readonly id: string }
+  readonly reads: boolean
+}
 
 export function createResolution(context: ThreadCoreContext, reads: Reads) {
   const { options } = context
