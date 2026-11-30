@@ -150,7 +150,10 @@ describe("movedFileReport", () => {
   ): Trees => ({
     base: "BASE",
     read: (at, path) => (at === "BASE" || at.endsWith("^") ? before : at === "HEAD" ? head : after)[path],
-    list: (at, directory) => Object.keys(at === "HEAD" ? head : before).filter((file) => file.startsWith(directory)),
+    list: (at, directory) =>
+      Object.keys(at === "BASE" || at.endsWith("^") ? before : at === "HEAD" ? head : after).filter((file) =>
+        file.startsWith(directory),
+      ),
     resolver: () => () => "packages/x.ts",
     isImported: (file) => imported.includes(file),
     missing: () => [],
@@ -187,6 +190,49 @@ describe("movedFileReport", () => {
     const report = movedFileReport(set, trees({ [from]: original }, { [to]: original, [extra]: "export {}\n" }))
     expect(report.problems).toEqual([
       `${extra} is new in packages/account-core/src/ and is not one of the files moved by cccccccccc, eeeeeeeeee`,
+    ])
+  })
+
+  // A1b (#14996) adds the account calls to the layer after the last move: an ordinary later commit, never judged a move.
+  test("#given a code file the layer gains after the last recorded move #then it is an ordinary later addition and passes", () => {
+    const added = "packages/account-core/src/calls/show.ts"
+    const head = { [to]: original, [added]: "export const show = 1\n" }
+    expect(movedFileReport(set, trees({ [from]: original }, { [to]: original }, [added], head))).toEqual({
+      problems: [],
+      hops: [],
+      exempt: [],
+    })
+  })
+
+  // The boundary is the ledger's LAST recorded move, read per commit: a file the layer had at the second move but not at
+  // the first is judged as a move (and fails unrecorded); one that only appears after the second is a later commit's.
+  test("#given a file present at the ledger's last move but not its first #then it is judged; one first present after the last move is not", () => {
+    const between = "packages/account-core/src/between.ts"
+    const after = "packages/account-core/src/after.ts"
+    const atFirst = { [to]: original }
+    const atLast = { [to]: original, [laterTo]: original, [between]: "export const b = 1\n" }
+    const head = { ...atLast, [after]: "export const a = 1\n" }
+    const base = { [from]: original, [later]: original }
+    const treeAt = (at: string): Readonly<Record<string, string>> =>
+      at === "BASE" || at === `${"c".repeat(40)}^`
+        ? base
+        : at === "c".repeat(40)
+          ? atFirst
+          : at === `${"e".repeat(40)}^`
+            ? { ...base, ...atFirst }
+            : at === "e".repeat(40)
+              ? atLast
+              : head
+    const perCommit: Trees = {
+      base: "BASE",
+      read: (at, path) => treeAt(at)[path],
+      list: (at, directory) => Object.keys(treeAt(at)).filter((file) => file.startsWith(directory)),
+      resolver: () => () => "packages/x.ts",
+      isImported: () => false,
+      missing: () => [],
+    }
+    expect(movedFileReport(set, perCommit).problems).toEqual([
+      `${between} is new in packages/account-core/src/ and is not one of the files moved by cccccccccc, eeeeeeeeee`,
     ])
   })
 
