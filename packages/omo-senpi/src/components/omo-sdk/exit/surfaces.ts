@@ -262,6 +262,7 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "remote wake": REMOTE,
   "sync status": SYNC,
   "sync disable": SYNC,
+  "sync approve": SYNC,
   "sync ownership": SYNC,
   "sync ownership use": SYNC,
   "sync ownership set-aside": SYNC,

@@ -4,6 +4,7 @@ import { rowKey, rowName } from "@oh-my-opencode/thread-address-core"
 import { rowCreatedAt, rowFolder, rowStatus } from "../remote/ports"
 import { threadToolFailure, type ThreadToolFailure } from "../errors"
 import { openContext } from "../opened-by"
+import { refusal } from "../refusal-texts"
 import type { JsonObject, RemoteCommandOutcome, RemoteSessionRow, RemoteThreadSurface } from "../remote/ports"
 import { notSignedInFailure, outcomeFailure } from "../remote/outcome"
 import { replyData } from "../remote/remote-ops"
@@ -88,75 +89,31 @@ export function createRelaySessionHost(
   device: string,
   listed?: RemoteSessionRow,
 ): SessionHost {
-  const fail = (
-    code: Parameters<typeof threadToolFailure>[0],
-    message: string,
-    next: string,
-    details?: Readonly<Record<string, unknown>>,
-  ): SessionOpenOutcome => ({ kind: "error", error: threadToolFailure(code, message, next, details) })
+  const refused = (error: ThreadToolFailure): SessionOpenOutcome => ({ kind: "error", error })
   /**
-   * A create whose new session b's route does not reach (#14394): end it on b through the endpoint that opened it, so
-   * nothing is left behind, and refuse typed. `created` says whether a thread still exists there (the end failed).
+   * A create whose new session b's route does not reach (#14394): refused typed, naming what is left on b. Nothing on
+   * this device can end that session (#15393): a record naming a session travels only on that session's route, which
+   * does not list it, and the relay refuses one on the endpoint route (decision H1). The worktree a create made for it
+   * stays too (#14397 review M1, #14623 review M5): the session may run in it.
    */
-  const unreachable = async (
-    reason: string,
-    routingId: string | undefined,
-    thread: string,
-    worktree: ThreadWorktree | undefined,
-  ): Promise<SessionOpenOutcome> => {
-    const ended =
-      routingId === undefined
-        ? undefined
-        : await remote.sessions.endpointCommand(device, {
-            type: "unload_session",
-            sessionId: routingId,
-            force: true,
-            children: "detach",
-          })
-    const created = !(ended?.kind === "ok" && replyData(ended.response)["outcome"] === "unloaded")
-    // #14397 review M1: a worktree this call made on b for the session is removed with it; one b does not remove is
-    // named in the answer, never covered by "nothing was left behind". #14623 review M5: only once b's engine confirms
-    // the session is unloaded. The removal checks git state, not whether an engine still holds the folder, so after a
-    // refused, timed-out or unknown unload the folder stays (the session may still run in it) and is named.
-    const left = worktree === undefined || created ? undefined : await removeRemoteWorktree(remote, device, worktree)
+  const unreachable = (reason: string, thread: string, worktree: ThreadWorktree | undefined): SessionOpenOutcome => {
     const shown = escapeForDisplay(reason)
-    const session = created
-      ? routingId === undefined
-        ? `Device ${device} made thread ${thread}, but its route does not reach it (${shown}), and its open named no routing id to end it by: it is left with no live owner.`
-        : `Device ${device} made thread ${thread}, but its route does not reach it (${shown}), and ending it there failed: it is left with no live owner.`
-      : `Device ${device} took the open, but its route does not reach the session it made (${shown}): no thread host there that this account reaches takes new threads.`
-    const kept = worktree !== undefined && (created || left !== undefined)
-    const remains =
-      kept && worktree !== undefined
-        ? ` The worktree ${worktree.path} made for it is still on that device.`
-        : created
-          ? ""
-          : " Nothing was left behind."
-    return fail(
-      "host_unavailable",
-      `${session}${remains}`,
-      "Start omo on that device (an omo session, or omo daemon run), or create the thread on another device.",
-      {
-        device,
-        reason: shown,
-        created,
-        ...(created ? { thread } : {}),
-        ...(created && routingId === undefined ? { unload: "no_routing_id" } : {}),
-        ...(kept ? { worktree, ...(left === undefined ? {} : { cleanup: left.error }) } : {}),
-      },
+    // #15714: a thread the device made but no route reaches is named as left there, with no live owner; one template per
+    // shape (with or without the worktree it kept), so a receipt records the template and its slots (#14951).
+    return refused(
+      refusal(
+        worktree === undefined ? "control.relay_made_no_route" : "control.relay_made_no_route_worktree",
+        { device, thread, reason: shown, ...(worktree === undefined ? {} : { worktree: worktree.path }) },
+        {
+          device,
+          reason: shown,
+          created: true,
+          thread,
+          unload: "no_route",
+          ...(worktree === undefined ? {} : { worktree }),
+        },
+      ),
     )
-  }
-  /**
-   * The routing id b's engine holds a session under, from its own session list: an open whose reply named none, or a
-   * create adopted after its reply was lost (#14569), is still ended by it. Undefined when b's engine lists no such session.
-   */
-  const heldUnder = async (durable: string | undefined): Promise<string | undefined> => {
-    if (durable === undefined) return undefined
-    const listedHere = await remote.sessions.endpointCommand(device, { type: "list_sessions" })
-    if (listedHere.kind !== "ok") return undefined
-    const rows = replyData(listedHere.response)["sessions"]
-    const row = (Array.isArray(rows) ? rows : []).map(recordOf).find((entry) => entry["durableSessionId"] === durable)
-    return nonEmpty(row?.["sessionId"])
   }
   type Finish = {
     readonly name?: string
@@ -184,23 +141,18 @@ export function createRelaySessionHost(
           ? ({ kind: "refused", reason: "unnamed_session" } as const)
           : await remote.sessions.locate(device, engineId, step.located)
       if (located.kind !== "ok")
-        return fail(
-          "not_resumable",
-          `Device ${device} opened the thread's file, but the reopened session cannot be reached there (${escapeForDisplay(located.reason)}).`,
-          "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell), then open the thread by the id it lists.",
-          { device, reason: escapeForDisplay(located.reason) },
+        return refused(
+          refusal(
+            "control.relay_reopen_unreachable",
+            { device, reason: escapeForDisplay(located.reason) },
+            { device, reason: escapeForDisplay(located.reason) },
+          ),
         )
       threadId = located.sessionId
       if (listed !== undefined) remote.sessions.reopened?.(listed, located.sessionId)
     } else {
       const engineId = openedEngineId(data, state)
-      if (engineId === undefined)
-        return fail(
-          "internal_error",
-          `Device ${device} opened a session but did not name it.`,
-          "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to find the new thread.",
-          { device },
-        )
+      if (engineId === undefined) return refused(refusal("control.relay_open_unnamed", { device }, { device }))
       // The session exists on b from here on: a later step that fails is a warning on the created thread, never an
       // error, so a retry under the same key replays the thread and a new key cannot make a second session.
       const located = await remote.sessions.locate(device, engineId, step.located)
@@ -208,10 +160,9 @@ export function createRelaySessionHost(
       if (located.kind !== "ok")
         warnings.push(
           notSignedInFailure(located.reason, device)?.error ??
-            threadToolFailure(
-              "unsupported",
-              `Device ${device} created the thread but did not name its relay key (${escapeForDisplay(located.reason)}).`,
-              "Address it by its thread value once thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) lists it, or update omo on that device.",
+            refusal(
+              "control.relay_key_unnamed",
+              { device, reason: escapeForDisplay(located.reason) },
               { device, reason: escapeForDisplay(located.reason) },
             ),
         )
@@ -251,12 +202,7 @@ export function createRelaySessionHost(
         reached = await firstStep(threadId)
       }
       if (reached?.kind === "refused" && reached.reason === ROUTE_UNLISTED)
-        return await unreachable(
-          reached.reason,
-          nonEmpty(data["sessionId"]) ?? (await heldUnder(nonEmpty(state["durableSessionId"]))),
-          nonEmpty(state["durableSessionId"]) ?? threadId,
-          step.worktree,
-        )
+        return unreachable(reached.reason, nonEmpty(state["durableSessionId"]) ?? threadId, step.worktree)
     }
     const named = step.name === undefined ? undefined : reached
     if (named !== undefined) {
@@ -307,8 +253,8 @@ export function createRelaySessionHost(
    *
    * Only fresh evidence adopts it (#14623 review M4): a `cache` row is b's last snapshot, served because b did not
    * answer this round, so it proves nothing now; and the live row must answer one observing read through b's route.
-   * A read that does not reach b leaves the create uncertain; `route_unlisted` goes on to `finish`, which ends the
-   * orphan where b's engine holds it once a second route_unlisted confirms it. Only a successful observation through
+   * A read that does not reach b leaves the create uncertain; `route_unlisted` goes on to `finish`, which refuses it
+   * naming the orphan left on b once a second route_unlisted confirms it. Only a successful observation through
    * b's route makes the adoption a success (#14623 review round 2 M4): after a first route_unlisted, `finish` answering
    * ok means its later steps never reached b (a timeout, a lost route), so the create stays uncertain.
    */
@@ -370,13 +316,7 @@ export function createRelaySessionHost(
       const resolved = await resolveTypedDevice(remote.client, device)
       if (resolved.kind === "error") return resolved
       // The host is for the device with this id: a name or id prefix that matched another device names no device here.
-      if (resolved.device !== device)
-        return fail(
-          "not_found",
-          `No device named ${device} is signed in to this account.`,
-          "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to see the account's devices and threads.",
-          { device },
-        )
+      if (resolved.device !== device) return refused(refusal("control.relay_no_device", { device }, { device }))
       const { name, initialSkills, refuseApprovals, openedBy, metadata, permissionPreset, worktree, ...asked } = request
       const made =
         worktree === undefined ? undefined : await prepareRemoteWorktree(remote, device, asked.cwd ?? "", worktree)

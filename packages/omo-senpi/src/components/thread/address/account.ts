@@ -71,9 +71,16 @@ function onAccount(
  */
 export async function accountState(
   client: RemoteClient,
-): Promise<{ readonly state: string; readonly here: string | null } | RemoteFailure> {
+): Promise<{ readonly state: string; readonly here: string | null; readonly signInReason?: string } | RemoteFailure> {
   const status = await client.service.status()
-  return status.kind === "error" ? status : { state: status.value.state, here: status.value.device?.id ?? null }
+  if (status.kind === "error") return status
+  // omo#15863: why a sign_in_required service asks for sign-in, when it said (a 0.1.31+ service, asked by status.get).
+  const reason = status.value.detail?.sign_in_reason
+  return {
+    state: status.value.state,
+    here: status.value.device?.id ?? null,
+    ...(reason === undefined ? {} : { signInReason: reason }),
+  }
 }
 
 /** The account in one read: this device, its roster, the listing rows of devices still on it, each device's listing. */
