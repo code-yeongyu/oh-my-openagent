@@ -33,9 +33,11 @@ umask 022
 scratch="$(mktemp -d "${POSTMERGE_SCRATCH_ROOT:-/tmp}/pm.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 export CI=1 RUNNER_TEMP="$scratch/r" HOME="$scratch/h" TMPDIR="$scratch/t"
-# A whole run must not inherit an agent's environment: with OMO_*/SENPI_*/PI_* variables set, a test that runs the
-# compiled launcher in-process takes over the test runner, and every later file fails to load (#15884). The box has
-# none of these, and a host run must use `env -i` with a scratch HOME; clearing them here keeps the run honest either way.
+# A whole run must not inherit an agent's environment: with OSC7577_TOKEN set (agent-launched shells export it), the
+# first test that imports the compiled entry re-execs the image in the same pid and replaces the test runner, so every
+# later file fails to load (#15884, fixed at the source by #15910). The OMO_*/SENPI_*/PI_* variables are cleared too, so
+# no agent setting reaches the suite; a box has none of them, and a host run should still use `env -i` + a scratch HOME.
+unset OSC7577_TOKEN
 while IFS= read -r name; do unset "$name"; done < <(compgen -e | grep -E '^(OMO|SENPI|PI)_')
 rm -rf "$out/logs"
 mkdir -p "$RUNNER_TEMP" "$HOME" "$TMPDIR" "$out/logs"
