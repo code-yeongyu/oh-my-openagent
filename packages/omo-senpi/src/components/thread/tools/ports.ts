@@ -140,6 +140,8 @@ export type ThreadHost = {
     readonly activeTurnId?: string
     readonly model?: unknown
     readonly thinkingLevel?: unknown
+    /** The approval mode the session runs in (senpi `permissionModeOf`); thread_read reports it as the preset in use. */
+    readonly permissionPreset?: unknown
   }>
   readonly resumeGuarded?: (
     routing: string,
