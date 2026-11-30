@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test"
 import { existsSync, readdirSync, statSync } from "node:fs"
 import { Server } from "node:net"
 import { dirname } from "node:path"
-import { remainingTestTime } from "../../../test-support/test-deadline"
+import { awaitWithinTestBudget } from "../../../test-support/test-deadline"
 import { connectDeviceService } from "../../device-service-core/src/index.ts"
 import { startFakeOwner } from "../../device-service-core/test/local-api/conformance/fake-owner.ts"
 import {
@@ -82,9 +82,17 @@ async function owner(duplicate: false | "other" | "self" = false) {
 type CloseSeen = { called?: number; fired?: number }
 
 // The endpoint server's close, observed without changing it (#15681): when close() was called on the server listening at
-// `socket`, and when its callback fired. remote-attach removes the endpoint's directory in that callback.
-function observeServerClose(socket: string): { readonly seen: CloseSeen; readonly restore: () => void } {
+// `socket`, when its callback fired, and `closed`, which settles once that callback has run. remote-attach removes the
+// endpoint's directory synchronously inside the callback, so after `closed` the removal has happened or never will.
+// (fs.watch on the shared OS tmpdir resolved only on an event seen after the removal, which macOS FSEvents/kqueue
+// coalescing can fold away.)
+function observeServerClose(socket: string): {
+  readonly seen: CloseSeen
+  readonly closed: Promise<void>
+  readonly restore: () => void
+} {
   const seen: CloseSeen = {}
+  const { promise: closed, resolve } = Promise.withResolvers<void>()
   const close = Server.prototype.close
   const spy = spyOn(Server.prototype, "close").mockImplementation(function (
     this: Server,
@@ -94,32 +102,27 @@ function observeServerClose(socket: string): { readonly seen: CloseSeen; readonl
     seen.called = performance.now()
     return close.call(this, (error?: Error) => {
       seen.fired = performance.now()
-      callback?.(error)
+      try {
+        callback?.(error)
+      } finally {
+        resolve()
+      }
     })
   })
-  return { seen, restore: () => spy.mockRestore() }
+  return { seen, closed, restore: () => spy.mockRestore() }
 }
 
-// #15681: a bounded existence poll on the endpoint path itself. fs.watch on the shared OS tmpdir resolved only on an event
-// seen after the removal, which macOS FSEvents/kqueue coalescing can fold away. At the budget it fails naming what is
-// left and what the endpoint's server did, so a wait-out tells a removal that never ran from a close that never ended.
-async function endpointRemoved(endpoint: string, closedAt: number, close: CloseSeen): Promise<void> {
-  const deadline = performance.now() + remainingTestTime()
-  while (existsSync(endpoint)) {
-    if (performance.now() >= deadline) {
-      const after = (at?: number) => (at === undefined ? "never" : `${(at - closedAt).toFixed(1)} ms after the close`)
-      let left: string
-      try {
-        left = `${statSync(endpoint).isDirectory() ? "a directory" : "a file"} holding [${readdirSync(endpoint).join(", ")}]`
-      } catch (error) {
-        left = String(error)
-      }
-      throw new Error(
-        `the attach endpoint ${endpoint} still exists (${left}); server.close called: ${after(close.called)}, its callback fired: ${after(close.fired)}`,
-      )
-    }
-    await new Promise((resolve) => setTimeout(resolve, 5))
+// What a wait-out leaves to read: whether the endpoint still exists, and what its server did since the service closed.
+function closeDiagnostics(endpoint: string, closedAt: number, close: CloseSeen): string {
+  const after = (at?: number) => (at === undefined ? "never" : `${(at - closedAt).toFixed(1)} ms after the close`)
+  let left: string
+  try {
+    const entries = readdirSync(endpoint).join(", ")
+    left = `still exists (${statSync(endpoint).isDirectory() ? "a directory" : "a file"} holding [${entries}])`
+  } catch (error) {
+    left = existsSync(endpoint) ? `still exists (${String(error)})` : "is gone"
   }
+  return `the attach endpoint ${endpoint} ${left}; server.close called: ${after(close.called)}, its callback fired: ${after(close.fired)}`
 }
 
 describe("#13010 remote CLI session identity", () => {
@@ -219,7 +222,10 @@ describe("#13010 remote CLI session identity", () => {
         try {
           const closedAt = performance.now()
           service.close()
-          await endpointRemoved(endpoint, closedAt, close.seen)
+          await awaitWithinTestBudget(close.closed, "the attach endpoint server's close").catch((error: unknown) => {
+            const reason = error instanceof Error ? error.message : String(error)
+            throw new Error(`${reason}: ${closeDiagnostics(endpoint, closedAt, close.seen)}`)
+          })
         } finally {
           close.restore()
         }
