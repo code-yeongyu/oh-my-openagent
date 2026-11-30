@@ -1,9 +1,11 @@
+import { callMutation } from "../../call-budget/call-deadline"
 import { mergeRows, rowKey, type DeviceListing } from "@oh-my-opencode/thread-address-core"
 import type { ThreadDevice, ThreadState, ThreadToolResult } from "../contracts"
 import { threadToolFailure } from "../errors"
 import { displayedThread } from "../control/relay-session-host"
 import { threadRow } from "../tools/thread-row"
 import { listedStates } from "../tools/thread-state"
+import { hostCountsFor } from "./listing-liveness"
 import { type AliasRegistry, type RemoteDevice, type RemoteSessionRow, type RemoteThreadSurface } from "./ports"
 import { remoteNotSetUp } from "./address-book"
 import { readAccount } from "../address/account"
@@ -42,15 +44,17 @@ export async function planCreate(
     }
   const plan = placeFolder(await placeCreate(remote, value, local), value.worktree, local.callerCwd)
   if (plan.kind !== "open" || plan.request.forkFrom === undefined) return plan
-  // The engine's open_session does not read forkFrom (#13031): an open carrying it would start a blank thread.
+  // An engine that forks on open_session advertises it (senpi#7085); one that does not would open a blank thread for an
+  // open carrying forkFrom (#13031), so fork_from is refused there before anything opens.
+  if (await plan.host.forks()) return plan
   return {
     kind: "done",
     result: {
       kind: "error",
       error: threadToolFailure(
         "unsupported",
-        "fork_from cannot fork yet: the engine opens a blank session instead of a fork, so no thread was created.",
-        "Create the thread without fork_from and hand it the source's context with thread_send; thread_read reads the source (tool.thread_send() and tool.thread_read() in an eval cell).",
+        "fork_from cannot fork here: this engine opens a blank session instead of a fork, so no thread was created.",
+        "Update omo on the device that holds the source so its engine forks, or create the thread without fork_from and hand it the source's context with thread_send; thread_read reads the source (tool.thread_send() and tool.thread_read() in an eval cell).",
         {
           reason: "fork_unsupported",
           thread: plan.request.forkFrom,
@@ -100,7 +104,7 @@ export async function claimCreatedAlias(
   let claimed: Awaited<ReturnType<AliasRegistry["claim"]>>
   try {
     const holderDevice = device ?? (await accountDevices(remote.client)).here ?? ""
-    claimed = await remote.aliases.claim({
+    claimed = await callMutation(remote.aliases.claim, {
       alias,
       holder: { session_id: result.thread, device: holderDevice },
       idempotency_key: `create:${result.thread}`,
@@ -145,12 +149,12 @@ export async function renameAlias(
   const holderDevice = device ?? (await accountDevices(remote.client)).here ?? ""
   const changed =
     from === undefined
-      ? await remote.aliases.claim({
+      ? await callMutation(remote.aliases.claim, {
           alias,
           holder: { session_id: threadId, device: holderDevice },
           idempotency_key: key,
         })
-      : await remote.aliases.rename({ session_id: threadId, from, to: alias, idempotency_key: key })
+      : await callMutation(remote.aliases.rename, { session_id: threadId, from, to: alias, idempotency_key: key })
   if (changed.kind !== "error") return undefined
   // The account can be gone by the claim or rename even when aliasesOf answered (a token that expired in between).
   return signedOut(changed.error) ? { local: "sign_in" } : aliasFailure(changed.error)
@@ -164,7 +168,12 @@ function deviceRows(
   self: { readonly id: string | null; readonly name: string | null },
   listingOf: (device: string) => DeviceListing,
   threads: readonly { readonly device?: string }[],
-  local: { readonly dropped?: number; readonly incomplete: boolean },
+  local: {
+    readonly dropped?: number
+    readonly incomplete: boolean
+    readonly host_counts?: ThreadDevice["host_counts"]
+  },
+  remoteCounts?: Readonly<Record<string, unknown>>,
 ): readonly ThreadDevice[] {
   // The account roster leaves this device out (relayd lists only peers), so this device's row is made here.
   const devices: readonly RemoteDevice[] =
@@ -193,6 +202,7 @@ function deviceRows(
       this_device: thisDevice,
       // This device's threads come from its own endpoints, whose answers say whether it listed them in full.
       listing: thisDevice ? (local.incomplete ? "incomplete" : "listed") : listingOf(row.device),
+      host_counts: thisDevice ? (local.host_counts ?? null) : hostCountsFor(remoteCounts, row.device),
       threads: threads.filter((thread) => (thread.device ?? self.id) === row.device).length,
       ...(thisDevice && local.dropped !== undefined ? { dropped: local.dropped } : {}),
     }
@@ -266,10 +276,18 @@ export async function listAcross(
     threads,
     ...(roster.ok
       ? {
-          devices: deviceRows(roster.devices, { id: here, name: hereName }, account.listingOf, threads, {
-            dropped: local.inactive_dropped,
-            incomplete: local.listing === "incomplete",
-          }),
+          devices: deviceRows(
+            roster.devices,
+            { id: here, name: hereName },
+            account.listingOf,
+            threads,
+            {
+              dropped: local.inactive_dropped,
+              host_counts: local.host_counts,
+              incomplete: local.listing === "incomplete",
+            },
+            account.host_counts,
+          ),
         }
       : { remote_unavailable: "devices_unavailable" }),
   }

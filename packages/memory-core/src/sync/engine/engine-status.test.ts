@@ -185,8 +185,60 @@ test(
     })
     await b.engine.stop()
     load.mockRestore()
-    await b.engine.runCycle()
+    // A stopped engine refuses cycles (#15752); started again (its stream logs through the same throwing logger), its startup cycle runs.
+    b.engine.start()
+    await b.engine.nextCycle()
     expect(await b.engine.status()).toMatchObject({ kind: "synced" })
+  },
+  GIT_TEST_TIMEOUT,
+)
+
+test(
+  "a stranded lock that moves to another path is a new failure with its own action: fresh since, attempts 1 (#11759)",
+  async () => {
+    const { b } = await pair()
+    let lockPath = "/memory/.git/index.lock"
+    const load = spyOn(b.store, "load").mockImplementation(async () => {
+      throw new StrandedGitLockError([{ path: lockPath, reason: "owner-not-proven-dead" }])
+    })
+    const firstAt = b.clock.now()
+    await failedCycle(b)
+    b.clock.advance(10_000)
+    await failedCycle(b)
+    expect(await b.engine.status()).toMatchObject({ kind: "failing", since: firstAt, attempts: 2 })
+    lockPath = "/memory/.git/HEAD.lock"
+    b.clock.advance(10_000)
+    const movedAt = b.clock.now()
+    await failedCycle(b)
+    expect(await b.engine.status()).toMatchObject({
+      kind: "failing",
+      since: movedAt,
+      attempts: 1,
+      failure: { kind: "stranded_lock", paths: [lockPath] },
+    })
+    b.clock.advance(10_000)
+    await failedCycle(b)
+    expect(await b.engine.status()).toMatchObject({ kind: "failing", since: movedAt, attempts: 2 })
+    load.mockRestore()
+  },
+  GIT_TEST_TIMEOUT,
+)
+
+test(
+  "a caller that changes a returned failing status does not change the engine's next status",
+  async () => {
+    const { b } = await pair()
+    const load = spyOn(b.store, "load").mockImplementation(async () => {
+      throw new StrandedGitLockError([{ path: "/memory/.git/index.lock", reason: "owner-not-proven-dead" }])
+    })
+    await failedCycle(b)
+    const first = await b.engine.status()
+    if (first.kind !== "failing" || first.failure.kind !== "stranded_lock") throw new Error("expected a stranded lock")
+    const expected = structuredClone(first)
+    Reflect.set(first.failure, "action", "tampered")
+    Reflect.set(first.failure.paths, 0, "/elsewhere.lock")
+    expect(await b.engine.status()).toEqual(expected)
+    load.mockRestore()
   },
   GIT_TEST_TIMEOUT,
 )
@@ -303,6 +355,32 @@ test(
   },
   GIT_TEST_TIMEOUT,
 )
+
+test("every cycle the service refuses tells the owner, even when the shown failure stays the same and no status change is heard (#14150)", async () => {
+  const server = new FakeSyncServer()
+  let changes = 0
+  let refusals = 0
+  const b = await makeDevice(server, "b", undefined, {
+    onStatusChange: () => (changes += 1),
+    onServiceRefused: () => (refusals += 1),
+  })
+  devices.push(b)
+  // The service's answer to a device whose sync was turned off (omo-service: 403 entitlement_required).
+  const refused = spyOn(b.store, "load").mockImplementation(async () => {
+    throw new SyncHttpError("entitlement_required", 403, false)
+  })
+  await failedCycle(b)
+  await failedCycle(b)
+  expect(changes).toBe(1)
+  expect(refusals).toBe(2)
+  refused.mockRestore()
+  const offline = spyOn(b.store, "load").mockImplementation(async () => {
+    throw new SyncNetworkError(new TypeError("fetch failed"))
+  })
+  await failedCycle(b)
+  expect(refusals).toBe(2)
+  offline.mockRestore()
+})
 
 test(
   "only a successful cycle clears a shown failure: an offline blip right after it keeps it shown and says nothing (omo #10637 review H1)",

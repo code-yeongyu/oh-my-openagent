@@ -73,7 +73,7 @@ describe("installHooks", () => {
     expect(await readFile(hookPath, "utf8")).toBe(first)
     if (process.platform !== "win32") {
       for (const hook of installed) {
-        expect(statSync(hook.path).mode & 0o777).toBe(0o755)
+        expect(statSync(hook.path).mode & 0o777).toBe(0o700)
       }
     }
   })
