@@ -23,6 +23,30 @@ const OUT_OF_SCOPE_NEXT =
 
 const GOLDENS: readonly Golden[] = [
   {
+    id: "control.create_alias_failed_after_prompt_taken",
+    slots: { cause: "alias registry failed.", thread: "dur-9", receipt: " (delivery d-1)", delivery: "started" },
+    message: "alias registry failed. Thread dur-9 exists and its first prompt was already delivered (delivery d-1): started.",
+    next: 'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({ thread: "dur-9", alias, all_scope: true }). Choose another alias; the holder is named in details.',
+  },
+  {
+    id: "control.create_alias_failed_after_prompt_invalid",
+    slots: { cause: "alias registry failed.", thread: "dur-9", receipt: " (delivery d-1)", delivery: "started" },
+    message: "alias registry failed. Thread dur-9 exists and its first prompt was already delivered (delivery d-1): started.",
+    next: 'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({ thread: "dur-9", alias, all_scope: true }). Use 1-64 visible characters that do not look like a session id.',
+  },
+  {
+    id: "control.create_alias_failed_after_prompt_not_found",
+    slots: { cause: "alias registry failed.", thread: "dur-9", receipt: " (delivery d-1)", delivery: "started" },
+    message: "alias registry failed. Thread dur-9 exists and its first prompt was already delivered (delivery d-1): started.",
+    next: 'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({ thread: "dur-9", alias, all_scope: true }). Call thread_list (tool.thread_list() in an eval cell) to see the threads and their aliases.',
+  },
+  {
+    id: "control.create_alias_failed_after_prompt_unavailable",
+    slots: { cause: "alias registry failed.", thread: "dur-9", receipt: " (delivery d-1)", delivery: "started" },
+    message: "alias registry failed. Thread dur-9 exists and its first prompt was already delivered (delivery d-1): started.",
+    next: 'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({ thread: "dur-9", alias, all_scope: true }). Retry when the account service is reachable.',
+  },
+  {
     id: "control.close_working_unnamed",
     slots: { thread: "dur-1", state: "turn_active: bash" },
     message:
@@ -428,6 +452,11 @@ const GUIDANCE_GOLDENS: readonly {
     id: "control.create_prompt_queued_next_on_device",
     slots: { thread: "dur-on-b", device: "b" },
     text: "The prompt is stored on device b and runs when dur-on-b wakes: do not send it again. Check it with thread_read (tool.thread_read({ thread }) in an eval cell).",
+  },
+  {
+    id: "control.create_prompt_behind_cap",
+    slots: { thread: "dur-on-b", reason: "cap-per-resume-window", count: "8" },
+    text: "The prompt is recorded but dur-on-b paused its automatic turns (cap-per-resume-window at 8): it runs when a person sends it a message or resumes it. Do not send it again; check it with thread_read (tool.thread_read({ thread }) in an eval cell).",
   },
 ]
 
