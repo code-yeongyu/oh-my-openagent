@@ -42,6 +42,7 @@ import { runDoctor } from "./bin/lib/doctor.js"
 import { isSelfUpdate, updateUsageAnswer } from "./bin/lib/update-args.js"
 import { detectHarnesses } from "./bin/lib/setup-detect.js"
 import { runSetup } from "./bin/lib/setup-import.js"
+import { runTelemetryCommand } from "./bin/lib/telemetry-command.js"
 import { runCompiledDoctor, type CompiledDoctorOptions } from "./compiled-doctor"
 import {
   compiledDiagnosticRuntimeLoader,
@@ -193,6 +194,10 @@ export async function runCompiledLauncher(
   }
   if (args[0] === "sync") {
     await runSyncCommand(args)
+    return true
+  }
+  if (args[0] === "telemetry") {
+    process.exitCode = runTelemetryCommand(args.slice(1))
     return true
   }
   if (args[0] === "account") {
@@ -370,7 +375,7 @@ function setTrustExitCode(action: "static" | "import-exec" | "ensure" | "usage" 
 const STATIC_HELP = `Usage: omo [options] [message...]
        omo <command> [args]
 
-Commands: setup, doctor, update, daemon, thread, remote, login, logout, whoami, sync, account
+Commands: setup, doctor, update, daemon, thread, remote, login, logout, whoami, sync, account, telemetry
 Options: --version, -v, --help, -p, --print, --mode <json|rpc>, --session <file>`
 
 const HELP_WITHOUT_ENGINE = `Usage: omo [options] [message...]

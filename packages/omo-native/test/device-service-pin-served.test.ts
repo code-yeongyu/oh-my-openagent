@@ -13,9 +13,9 @@ import { DEVICE_SERVICE_ORIGIN } from "../../device-service-core/src/release/acq
 const RELEASE_GATE = process.env.OMO_RELEASE_GATE === "1"
 const SKIP_REASON = "skipped: release gate only, set OMO_RELEASE_GATE=1 to read the live origin"
 
-// sha256 of the published device-service-v0.1.56 checksums.txt; the committed fixture in
-// fixtures/device-service-0.1.56/ is the same file (remote-bootstrap-published-release.test.ts).
-const PINNED_CHECKSUMS_SHA256 = "a9402fca592c3168cfb9cfe91b50c6b2b8e0b7a3e50d4e04047c207b00820bb4"
+// sha256 of the published device-service-v0.1.57 checksums.txt; the committed fixture in
+// fixtures/device-service-0.1.57/ is the same file (remote-bootstrap-published-release.test.ts).
+const PINNED_CHECKSUMS_SHA256 = "1e7a6b75c7b5cd3a01e8b74e329bbfcf25e8c32f496264cd7888690c02c99b11"
 const FETCH_TIMEOUT_MS = 30_000
 
 const download = async (url: string): Promise<Uint8Array> => {
