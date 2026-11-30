@@ -123,6 +123,28 @@ describe("thread_create with an approval mode (#13409): the creator may keep or 
       }
     })
 
+  // FAP host table (#15871 coverage ruling): with no preset named, full-access when the creator's mode allows it, else
+  // the first of auto, accept-edits, read-only it allows; a creator allowing none of them keeps its own mode.
+  const defaults: Array<[creator: string | undefined, opened: string | undefined]> = [
+    ["full-access", "full-access"],
+    ["workspace", "accept-edits"],
+    ["accept-edits", "accept-edits"],
+    ["auto", "auto"],
+    ["read-only", "read-only"],
+    ["ask", "ask"],
+    [undefined, undefined],
+  ]
+  for (const [creator, opened] of defaults)
+    test(`#given a creator in ${creator ?? "an unknown mode"} #when it creates a thread on b naming no preset #then the frame ${opened === undefined ? "names none" : `names ${opened}`}`, async () => {
+      const a = account()
+      const { run } = surface(creator === undefined ? a.remote : { ...a.remote, permissionPreset: () => creator })
+      expect(await run("thread_create", { name: "thread-create-options-default", device: "studio" })).toMatchObject({
+        kind: "ok",
+      })
+      const [frame] = openFrames(a.sent) as Array<Record<string, unknown>>
+      expect(frame?.["permissionPreset"]).toBe(opened)
+    })
+
   test("#given a creator in workspace #when it asks for read-only here #then this device's open names read-only", async () => {
     const a = account()
     const { run, openSession } = surface({ ...a.remote, permissionPreset: () => "workspace" })

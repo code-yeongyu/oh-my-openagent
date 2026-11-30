@@ -331,6 +331,8 @@ export type ThreadReadResult =
       readonly truncated: boolean
       readonly next_cursor?: string
       readonly source: ThreadReadSource
+      /** The approval mode the live session runs in (FAP's preset in use); absent on a file read or when the engine says none. */
+      readonly permission_preset?: string
       readonly state?: ThreadState
       readonly liveness?: ThreadResultSummary["liveness"]
       readonly verification?: "unverified"
