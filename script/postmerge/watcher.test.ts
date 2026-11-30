@@ -100,7 +100,7 @@ function createWorld(options: { readonly boxes?: number; readonly parts?: number
 }
 
 describe("dev post-merge watcher", () => {
-  test("#given two merges between ticks #when both finish #then each head gets its own final status and each box pauses", async () => {
+  test("#given two merges between ticks #when the newest finishes #then only it runs and the older head takes its verdict", async () => {
     const { world, start, finish, last } = createWorld()
     const watcher = start()
     await watcher.tick()
@@ -108,15 +108,22 @@ describe("dev post-merge watcher", () => {
     await watcher.tick()
     world.dev.push(sha(2), sha(3))
     await watcher.tick()
-    expect(last(sha(2))?.description).toBe("running: 0/1 parts done")
-    finish(sha(2))
+    expect((await watcher.state()).running.map((run) => run.sha)).toEqual([sha(3)])
+    expect(last(sha(2))).toMatchObject({
+      state: "pending",
+      description: `superseded: covered by the run of ${sha(3).slice(0, 10)}`,
+    })
     finish(sha(3), 1, ["lint", "knip"])
     await watcher.tick()
 
     expect(last(sha(1))).toMatchObject({ state: "success", targetUrl: `https://gist.example/${sha(1).slice(0, 6)}` })
-    expect(last(sha(2))?.state).toBe("success")
     expect(last(sha(3))).toMatchObject({ state: "failure", description: "2/10 failed: lint, knip" })
-    expect(world.idled).toEqual(["box-1", "box-1", "box-2"])
+    expect(last(sha(2))).toMatchObject({
+      state: "failure",
+      description: `covered by ${sha(3).slice(0, 10)}: 2/10 failed: lint, knip`,
+      targetUrl: `https://gist.example/${sha(3).slice(0, 6)}`,
+    })
+    expect(world.idled).toEqual(["box-1", "box-1"])
   })
 
   test("#given a head split into three parts #when parts finish one by one #then it settles only after the last, merging failures", async () => {
@@ -134,24 +141,41 @@ describe("dev post-merge watcher", () => {
     expect(last(sha(1))).toMatchObject({ state: "failure", description: "1/30 failed: senpi compatibility tests" })
   })
 
-  test("#given more landed parts than boxes #when ticking #then the extra parts wait queued and no head is skipped", async () => {
-    const { world, start, finish, last } = createWorld({ boxes: 2 })
-    world.dev = [sha(1), sha(2), sha(3), sha(4)]
+  test("#given merges landing faster than boxes free up #when ticking #then a started head finishes, unstarted ones are covered and none is left without a status", async () => {
+    const { world, start, finish, last } = createWorld({ boxes: 1 })
     const watcher = start()
     await watcher.tick()
-    world.dev.push(sha(5), sha(6))
+    world.dev.push(sha(2), sha(3))
     await watcher.tick()
-    expect((await watcher.state()).running.map((run) => run.sha)).toEqual([sha(4), sha(5)])
-    expect(last(sha(6))).toMatchObject({ state: "pending", description: "queued" })
+    world.dev.push(sha(4))
+    await watcher.tick()
+    expect((await watcher.state()).running.map((run) => run.sha)).toEqual([sha(1)])
+    expect((await watcher.state()).queue.map((work) => work.sha)).toEqual([sha(4)])
 
+    finish(sha(1))
+    await watcher.tick()
     finish(sha(4))
-    finish(sha(5))
-    await watcher.tick()
-    finish(sha(6))
     await watcher.tick()
 
-    expect([sha(4), sha(5), sha(6)].map((head) => last(head)?.state)).toEqual(["success", "success", "success"])
-    expect(world.stored.finished.map((done) => done.queuedAt)).toEqual([0, 0, 0])
+    expect([1, 2, 3, 4].map((n) => last(sha(n))?.state)).toEqual(["success", "success", "success", "success"])
+    expect(last(sha(2))?.description).toBe(`covered by ${sha(4).slice(0, 10)}: 10 Linux steps passed`)
+    expect(world.stored.covered).toEqual({})
+  })
+
+  test("#given a requested head older than the newest #when merges land #then it still runs its own parts", async () => {
+    const { world, start, finish, last } = createWorld({ boxes: 1 })
+    const watcher = start()
+    await watcher.tick()
+    world.requests = [sha(9)]
+    world.dev.push(sha(2))
+    await watcher.tick()
+    expect((await watcher.state()).queue.map((work) => work.sha).sort()).toEqual([sha(2), sha(9)].sort())
+    for (const head of [sha(1), sha(2), sha(9)]) {
+      finish(head)
+      await watcher.tick()
+    }
+    expect(last(sha(2))?.state).toBe("success")
+    expect(last(sha(9))).toMatchObject({ state: "success", description: "10 Linux steps passed" })
   })
 
   test("#given a restart while one part runs and one waits #when a new watcher loads the saved state #then both finish", async () => {
