@@ -20,6 +20,8 @@
         "src/account-home.fixture.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/refresh-child.fixture.ts",
+        // a child-process fixture: test-support-home.test.ts runs it in its own bun test process, nothing imports it
+        "src/test-support-home.fixture.ts",
       ],
     }
   },
