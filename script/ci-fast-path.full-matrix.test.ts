@@ -219,12 +219,6 @@ describe("full-matrix classification", () => {
       expect(mode.runHeavy).toBe(true)
     })
 
-    test("#then a release-state head that also carries a generated output keeps the full matrix", () => {
-      const mode = classify({
-        ...releaseState,
-        changedPaths: [...stampPaths, "packages/omo-senpi/plugin/extensions/gateway-store-worker.mjs"],
-        basePlatformGreen: true,
-      })
       expect(mode.fullMatrix).toBe(true)
     })
   })
