@@ -66,7 +66,7 @@ import { isHostTimeout } from "./tools/session-error"
 import { loadRefusalTexts, refusalTextsLoaded } from "./refusal-texts"
 import { thrown, type ThrownWording } from "./sdk-core/failures"
 import { controlIdentity, controlRefusalOf } from "./control/port"
-import { CANCELLED_BEFORE_START, createReceipts, type Retrying } from "./control/receipts"
+import { CANCELLED_BEFORE_START, createReceipts, type Retrying } from "./control/receipt-book"
 import { registerExtensionTools, resolveCallerDurableId, type ExtensionToolHost } from "./tools/extension-tools"
 import { originateSubsessionNotice, type SubsessionNoticeDeps } from "./subsession-notice"
 import { createMonitorTargetResolver, installMonitorTargetResolution } from "./tools/monitor-target"
@@ -92,7 +92,7 @@ import {
 } from "./tools/internals"
 import { threadRow } from "./tools/thread-row"
 
-export { RECEIPT_RECOVERY_MAX_KEYS } from "./control/receipts"
+export { RECEIPT_RECOVERY_MAX_KEYS } from "./control/receipt-recovery"
 /** #13426: read through a call, so a check after an await is not narrowed away by an earlier one. */
 const isCancelled = (signal: AbortSignal | undefined): boolean => signal?.aborted === true
 

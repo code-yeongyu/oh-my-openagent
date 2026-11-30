@@ -1,5 +1,5 @@
 import type { ThreadToolResult } from "../contracts"
-import { createReceipts, type Receipts } from "../control/receipts"
+import { createReceipts, type Receipts } from "../control/receipt-book"
 import type { GatewayStore } from "../gateway/store"
 import type { DeliveryOutcome, DeliveryTarget } from "../gateway/transport"
 

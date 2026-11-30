@@ -21,7 +21,7 @@ import { answered, interruptThread, NOT_LIVE, setModelOn } from "../control/oper
 import { RetractStopped, retractThread } from "../control/retract"
 import { closeLocated, holderPort } from "../remote/lazy-ops"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
-import { createReceipts, type Retrying } from "../control/receipts"
+import { createReceipts, type Retrying } from "../control/receipt-book"
 import { renameThread } from "../control/rename"
 import { resumeAddress, ResumeStopped } from "../control/resume"
 import { threadToolFailure } from "../errors"

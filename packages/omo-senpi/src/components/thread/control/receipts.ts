@@ -6,7 +6,7 @@ import { isLockWaitExceeded } from "../gateway/lock-wait"
 import type { GatewayStore } from "../gateway/store"
 import { thrown } from "../sdk-core/failures"
 import { reportUnexpected, type UnexpectedPort } from "../../omo-sdk/unexpected-port"
-import { failure, uncertainFailure } from "../tools/internals"
+import { uncertainFailure } from "../tools/internals"
 import { decodeNote, decodeResult, encodeNote, encodeResult, rerunsOnRepeat, storedKey } from "./receipt-record"
 import { currentResult } from "../tools/thread-row"
 import { controlRefusalOf } from "./port"
@@ -14,8 +14,9 @@ import { isUnacted } from "./unacted"
 
 import { createRecoverySlots, RECEIPT_RECOVERY_MAX_KEYS } from "./receipt-recovery"
 import { KEY_CONFLICT, keyBusy, recoveryFullRefusal, STORE_FAILED, STORE_LOCKED } from "./receipt-refusals"
+import { CANCELLED_BEFORE_START } from "./receipt-book"
 
-export { RECEIPT_RECOVERY_MAX_KEYS }
+// The book itself ships in the thread client sidecar (#15955); every surface holds it through receipt-book.ts.
 
 /**
  * The repeat horizon of a control call's idempotency key (#14951): for this long after a keyed call is admitted, a repeat
@@ -28,12 +29,6 @@ export { RECEIPT_RECOVERY_MAX_KEYS }
  */
 export const RECEIPT_HORIZON_MS = GATEWAY_RECEIPT_RETENTION_MS
 
-/** #13426: the caller cancelled the call before it started; nothing ran. */
-export const CANCELLED_BEFORE_START = failure(
-  "cancelled",
-  "The call was cancelled before it started; nothing ran.",
-  "Call it again if it is still wanted.",
-)
 /** #13426: the closed note a reserved create recovery keeps when it is cancelled before it started and had no first cause. */
 const CANCELLED_NOTE = encodeNote({ code: "cancelled" }, undefined)
 
