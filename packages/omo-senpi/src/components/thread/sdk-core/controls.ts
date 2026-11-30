@@ -2,7 +2,6 @@ import { join } from "node:path"
 import { randomUUID } from "node:crypto"
 
 import {
-  DEFAULT_THREAD_DELIVERY,
   parseThreadParams,
   threadToolParamSchemas,
   type ThreadCloseInput,
@@ -18,13 +17,13 @@ import { createThread } from "../control/create"
 import { handOverThreadOp, setThreadMetadataOp } from "../control/ledger-ops"
 import { locateControl } from "../control/locate"
 import { answered, interruptThread, NOT_LIVE, setModelOn } from "../control/operations"
-import { closeLocated } from "../control/close-located"
+import { closeLocated, holderPort } from "../remote/lazy-ops"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
 import { createReceipts, type Retrying } from "../control/receipts"
 import { renameThread } from "../control/rename"
 import { resumeAddress, ResumeStopped } from "../control/resume"
 import { threadToolFailure } from "../errors"
-import { locate } from "../sdk-send"
+import { locate, sendToTarget } from "../sdk-send"
 import { hostView } from "../tools/internals"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { waitWithinCallBudget } from "../../call-budget/call-deadline"
@@ -65,7 +64,7 @@ type ControlName = "thread_create" | "thread_interrupt" | "thread_close" | "thre
  * itself, never as a session, so `self` is `caller_context_missing` and a created thread records no creator.
  */
 export function createControls(context: ThreadCoreContext) {
-  const { options, principal, store, surface, pipeline, controls, view } = context
+  const { options, principal, store, surface, pipeline, controls, view, host } = context
   // The key is honoured here, by the receipt protocol the tools run (#14995), so the SDK, the root and omo thread act once.
   const receipts = createReceipts(store, controls.now ?? store.now)
   // One session control as its tool runs it: the tool's parameter schema, its receipt, then its body, a control's typed
@@ -155,18 +154,20 @@ export function createControls(context: ThreadCoreContext) {
           callerId: UNKNOWN_CALLER,
           retrying,
           view,
-          deliverPrompt: async (_current, target, send, key) => {
-            // The script created the thread, so its first prompt carries the creator's authority (#14045), as the tool's does.
-            const sent = await pipeline.deliver({
-              sender: { kind: "cli", uid: options.uid, user: options.user },
-              caller_id: principal,
+          deliverPrompt: async (current, target, send, key) => {
+            // The script created the thread, so its first prompt carries the creator's authority (#14045), as the tool's does,
+            // and goes the way every send of this SDK goes: on another device as the person's own prompt (#15006).
+            const sent = await sendToTarget(
+              controls,
+              pipeline,
+              current,
               target,
-              text: send.message,
-              mode: send.delivery ?? DEFAULT_THREAD_DELIVERY,
-              idempotency_key: key,
-              args: send,
-              authority: "creator",
-            })
+              send,
+              key,
+              { kind: "operator", uid: options.uid, user: options.user },
+              send,
+              { authority: "creator" },
+            )
             if (sent.kind === "error") return { kind: "error", error: sent.error }
             const { thread_id, ...facts } = sent
             return { ...facts, thread: thread_id } as ThreadToolResult
@@ -195,7 +196,18 @@ export function createControls(context: ThreadCoreContext) {
         if (value.mine === true) return MINE_WITHOUT_SESSION
         const found = await located(value.thread ?? "self", value.all_scope)
         if (found.kind === "error") return found.result
-        return await closeLocated(found, value, { sessions: join(options.agentDir, "sessions"), now: Date.now }, store)
+        const remote = options.remote
+        return await closeLocated(
+          found,
+          value,
+          {
+            sessions: join(options.agentDir, "sessions"),
+            now: Date.now,
+            ...(remote === undefined ? {} : { holder: holderPort(remote) }),
+            ...(host.retireSession === undefined ? {} : { engine: host.retireSession }),
+          },
+          store,
+        )
       }),
     handOver: (request: Scoped & { readonly thread: string; readonly to: string }): Promise<ThreadToolResult> =>
       guarded(

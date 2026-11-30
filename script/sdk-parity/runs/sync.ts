@@ -11,6 +11,7 @@ const ROWS = [
   "sync.ownership.use",
   "sync.recover",
   "sync.enable",
+  "sync.retirePin",
 ]
 
 const withSyncCore: SetupOptions = {

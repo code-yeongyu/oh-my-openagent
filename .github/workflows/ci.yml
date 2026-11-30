@@ -19,6 +19,12 @@ on:
         type: choice
         options: [all, non-linux]
         default: all
+      only_job:
+        # One macOS/Windows job to run alone (one of bisectLegs in script/platform-red-bisect-plan.mjs): the pinned-run bisect re-runs
+        # only the red leg on a midpoint merge (#15542). Empty runs every leg.
+        description: Run only this macOS/Windows job
+        type: string
+        default: ""
   workflow_call:
 
 concurrency:
@@ -88,6 +94,7 @@ jobs:
       full_matrix: ${{ steps.classify.outputs.full_matrix }}
       runtime_touching: ${{ steps.classify.outputs.runtime_touching }}
       label_refused: ${{ steps.classify.outputs.label_refused }}
+      only_job: ${{ steps.classify.outputs.only_job }}
       shard_timings_key: ${{ steps.shard-timings.outputs.cache-matched-key }}
       # Runner of the heavy Linux jobs. Pushes to dev/master, workflow_dispatch and PRs whose head branch lives in this
       # repository run on this repository's own ephemeral InstaBox runners (one job per box, wiped after it); fork PRs,
@@ -111,6 +118,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_REF: ${{ github.ref }}
           CI_PLATFORMS: ${{ inputs.platforms }}
+          CI_ONLY_JOB: ${{ inputs.only_job }}
         run: |
           set -euo pipefail
 
@@ -170,6 +178,11 @@ jobs:
           jq -r '"full_matrix=\(.fullMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"runtime_touching=\(.runtimeTouching)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"label_refused=\(.labelRefused)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          if [ -n "${CI_ONLY_JOB:-}" ] && ! node -e 'import("./script/platform-red-bisect-plan.mjs").then((m) => process.exit(m.legOf(process.argv[1]) === process.argv[1] ? 0 : 1))' "$CI_ONLY_JOB"; then
+            echo "::error::only_job '$CI_ONLY_JOB' is not a bisectable macOS/Windows job"
+            exit 1
+          fi
+          echo "only_job=${CI_ONLY_JOB:-}" >> "$GITHUB_OUTPUT"
           if jq -e '.labelRefused' <<< "$MODE_JSON" > /dev/null; then
             echo "::warning title=ci:full-matrix refused::This diff touches no platform path and the PR body has no 'Platform-reason: <why>' line, so this run stays on Linux. Add the line or remove the label."
           fi
@@ -282,7 +295,7 @@ jobs:
   test-windows-2:
     name: test-windows-2 (${{ matrix.part }})
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true' && (needs.ci-mode.outputs.only_job == '' || needs.ci-mode.outputs.only_job == 'test-windows-2')
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
@@ -656,7 +669,7 @@ jobs:
   # every root test file exactly once.
   macos-combined-1:
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true' && (needs.ci-mode.outputs.only_job == '' || needs.ci-mode.outputs.only_job == 'macos-combined-1')
     runs-on: macos-latest
     # Each part has its own step timeout so one hung part fails only its own context. The job budget is the sum of the
     # part budgets (69) plus 10 minutes for checkout, setup, install (measured 2-6 min) and the upload/summary steps;
@@ -757,7 +770,7 @@ jobs:
 
   macos-combined-2:
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true' && (needs.ci-mode.outputs.only_job == '' || needs.ci-mode.outputs.only_job == 'macos-combined-2')
     runs-on: macos-latest
     # The job budget is the sum of the part budgets (40) plus 10 minutes for checkout, setup, install (measured 2-6 min)
     # and the upload/summary steps; ci-macos-combined.test.ts checks that sum.
@@ -930,7 +943,7 @@ jobs:
   test-windows-1:
     name: test-windows-1 (${{ matrix.part }})
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true' && (needs.ci-mode.outputs.only_job == '' || needs.ci-mode.outputs.only_job == 'test-windows-1')
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
@@ -1301,7 +1314,7 @@ jobs:
   senpi-tests-windows:
     name: senpi-tests-windows (${{ matrix.part }})
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true' && (needs.ci-mode.outputs.only_job == '' || needs.ci-mode.outputs.only_job == 'senpi-tests-windows')
     # #11815: without a job budget a hung leg sits until GitHub's 360-minute default.
     timeout-minutes: 100
     runs-on: windows-latest
@@ -1973,7 +1986,7 @@ jobs:
   # second reuses the runtime), requiring its eval and pty steps to succeed.
   native-binary-parity:
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true' && (needs.ci-mode.outputs.only_job == '' || needs.ci-mode.outputs.only_job == 'native-binary-parity')
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:

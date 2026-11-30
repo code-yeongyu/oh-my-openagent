@@ -36,6 +36,14 @@ export declare const OMO_CODE_REGISTRY: {
         readonly namespaces: readonly ["devices", "sync"];
         readonly next_action: "Start again; the approval window passed.";
     };
+    readonly backup_mismatch: {
+        readonly namespaces: readonly ["config"];
+        readonly next_action: "restore the file by hand from your own copy";
+    };
+    readonly backup_missing: {
+        readonly namespaces: readonly ["config"];
+        readonly next_action: "restore the file by hand from your own copy";
+    };
     readonly caller_context_missing: {
         readonly namespaces: readonly ["threads"];
         readonly next_action: "Name the thread: self is an address only a session can use.";
@@ -47,6 +55,10 @@ export declare const OMO_CODE_REGISTRY: {
     readonly chain_count_limit: {
         readonly namespaces: readonly ["threads"];
         readonly next_action: "End the chain; it is longer than the delivery chain limit.";
+    };
+    readonly changed_since_edit: {
+        readonly namespaces: readonly ["config"];
+        readonly next_action: "read the file's current state; edit it again instead of reverting";
     };
     readonly conflict: {
         readonly namespaces: readonly ["sync"];
@@ -140,6 +152,14 @@ export declare const OMO_CODE_REGISTRY: {
         readonly namespaces: readonly ["account", "boulder", "config", "daemon", "deviceService", "devices", "diagnostics", "engine", "install", "sync", "threads", "worktrees"];
         readonly next_action: "Fix the named input and call it again.";
     };
+    readonly invalid_config: {
+        readonly namespaces: readonly ["config"];
+        readonly next_action: "run the configuration check to read the file's problems, fix them by hand, then edit again";
+    };
+    readonly invalid_value: {
+        readonly namespaces: readonly ["config"];
+        readonly next_action: "pass a model id, a list of model ids, a reasoning token, or a value of the engine setting's type";
+    };
     readonly local_only: {
         readonly namespaces: readonly ["threads"];
         readonly next_action: "Call it on the device that holds the thread.";
@@ -177,6 +197,10 @@ export declare const OMO_CODE_REGISTRY: {
         readonly namespaces: readonly ["threads"];
         readonly next_action: "Only the thread's opener (its created_by in threads.list) can do this; act without mine, or from the thread that opened it.";
     };
+    readonly not_editable_here: {
+        readonly namespaces: readonly ["config"];
+        readonly next_action: "edit omo_user, omo_project, engine_global or engine_project; under a desktop launch, change the engine's settings in the desktop app";
+    };
     readonly not_found: {
         readonly namespaces: readonly ["boulder", "daemon", "devices", "diagnostics", "engine", "sync", "threads", "worktrees"];
         readonly next_action: "Call threads.list or devices.list for the current ids, then call it again.";
@@ -213,9 +237,21 @@ export declare const OMO_CODE_REGISTRY: {
         readonly namespaces: readonly ["config"];
         readonly next_action: "use a model-routing key or a typed engine setting";
     };
+    readonly policy_blocked: {
+        readonly namespaces: readonly ["config"];
+        readonly next_action: "ask the user; pass the confirmed rules in acknowledge, or change the edit";
+    };
     readonly queue_full: {
         readonly namespaces: readonly ["threads"];
         readonly next_action: "Wait for the target to read its queue (threads.wait), then send again.";
+    };
+    readonly receipt_mismatch: {
+        readonly namespaces: readonly ["config"];
+        readonly next_action: "pass the receipt config.edit answered, unchanged";
+    };
+    readonly receipt_not_found: {
+        readonly namespaces: readonly ["config"];
+        readonly next_action: "pass the receipt config.edit answered, unchanged";
     };
     readonly relay_requires_paid_plan: {
         readonly namespaces: readonly ["devices", "threads"];
@@ -253,6 +289,10 @@ export declare const OMO_CODE_REGISTRY: {
         readonly namespaces: readonly ["account", "deviceService", "devices", "sync", "threads"];
         readonly next_action: "Sign in (omo login), then retry.";
     };
+    readonly symlink_refused: {
+        readonly namespaces: readonly ["config"];
+        readonly next_action: "replace the symlink with the real file, or edit the file it points to by hand";
+    };
     readonly target_auth_failed: {
         readonly namespaces: readonly ["devices"];
         readonly next_action: "The target refused this caller's credentials; give it a key or login it accepts, then call devices.enroll again.";
@@ -284,6 +324,10 @@ export declare const OMO_CODE_REGISTRY: {
     readonly turn_conflict: {
         readonly namespaces: readonly ["threads"];
         readonly next_action: "Call threads.get for the active turn, then retry with that expected_turn_id.";
+    };
+    readonly unchanged: {
+        readonly namespaces: readonly ["config"];
+        readonly next_action: "nothing to do; no backup or record was written";
     };
     readonly unconfirmed: {
         readonly namespaces: readonly ["threads"];
