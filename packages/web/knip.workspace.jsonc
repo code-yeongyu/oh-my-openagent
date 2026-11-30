@@ -197,8 +197,6 @@
     // pre-existing at origin dev 4686e425b5: unused export(s) default
     "packages/web/playwright.reading.config.ts": ["default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) default
-    "packages/web/postcss.config.mjs": ["default"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) config
-    "packages/web/proxy.ts": ["config"]
+    "packages/web/postcss.config.mjs": ["default"]
   }
 }
