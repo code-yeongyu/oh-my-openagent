@@ -38,3 +38,10 @@ fcb7fb27bd3fa34853efd746b62097b6308a604f:packages/omo-native/bin/lib/service-aut
 fcb7fb27bd3fa34853efd746b62097b6308a604f:packages/omo-senpi/plugin/extensions/omo-feedback.js:generic-api-key:2
 fcb7fb27bd3fa34853efd746b62097b6308a604f:packages/omo-senpi/plugin/extensions/omo-telemetry-otlp.js:generic-api-key:2
 fcb7fb27bd3fa34853efd746b62097b6308a604f:packages/omo-senpi/plugin/extensions/omo.js:generic-api-key:2
+# generic-api-key in #14984's own bundle regenerations (b4904ca00a on dev + #14937, 224044fb8c on train 15's base): telemetry-core's
+# default PostHog key, the public ingestion key dev already ships (omo.js, omo-feedback.js), and one minified local variable
+# compared with the undefined value (remote-sdk.generated.js line 70). Code and a public client key, not credentials.
+b4904ca00ac80568910c87f4db8775f16332dfeb:packages/omo-senpi/plugin/extensions/omo-feedback.js:generic-api-key:2
+b4904ca00ac80568910c87f4db8775f16332dfeb:packages/omo-senpi/plugin/extensions/omo.js:generic-api-key:2
+224044fb8c7879f573b4cd1da1239f7e6383b88f:packages/omo-senpi/plugin/extensions/omo.js:generic-api-key:2
+224044fb8c7879f573b4cd1da1239f7e6383b88f:packages/omo-native/bin/lib/remote-sdk.generated.js:generic-api-key:70
