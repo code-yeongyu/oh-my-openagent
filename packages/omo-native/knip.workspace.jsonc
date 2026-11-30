@@ -35,6 +35,9 @@
         // plugin lists it as an exports-unchecked entry and its exports would go unchecked without this row
         "test/process-tree-cpu.ts",
         "test/daemon-test-support.ts",
+        // the desktop main the memory-sync definition-of-done test signs in through (#15701): a test-support module, so knip's
+        // test plugin lists it as an exports-unchecked entry and its exports would go unchecked without this row
+        "test/desktop-main.test-support.ts",
         // the shared install fixture and capture of the doctor golden suites (#14984): a test-support module, so knip's test
         // plugin lists it as an exports-unchecked entry and its exports would go unchecked without this row
         "test/doctor-golden.test-support.ts",
