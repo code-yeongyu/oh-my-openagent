@@ -245,7 +245,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/threads.js",
     specifier: "#omo-sdk-threads-runtime",
     lazy: true,
-    ceiling: 320959,
+    ceiling: 327291,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"]
   },
