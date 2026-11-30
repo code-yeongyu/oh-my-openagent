@@ -147,13 +147,13 @@ export class SyncEngine {
   }
 
   runCycle(): Promise<CycleReport> {
+    // A cycle admitted before stop() still runs and stop() waits for it; one asked for after stop() is never admitted.
+    if (this.stopped) return Promise.reject(new SyncEngineStoppedError())
     const previous = this.running ?? Promise.resolve(null)
     let keyAtStart: string | null = null
     const run = previous
       .catch(() => null)
       .then(() => {
-        // Checked where the cycle would start, so a cycle queued before stop() is refused too.
-        if (this.stopped) throw new SyncEngineStoppedError()
         keyAtStart = this.statusKey()
         return this.cycle()
       })
