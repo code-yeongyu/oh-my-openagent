@@ -16,6 +16,7 @@ import type { RuntimeFileLoaders } from "./runtime-file"
 import type { SessionResolution } from "../../thread/sdk-core/resolution"
 import { mayReadThreads } from "./refusal-candidates"
 import { answered, isFailure, threadCoreAccess } from "./thread-runtime-file"
+import { stoppedBy, waitSignal } from "./wait-signal"
 
 /** The thread options of design 4.1: the facade's own options of the same meaning. */
 export type ThreadNamespaceOptions = {
@@ -299,6 +300,20 @@ export function threadsNamespace(options: {
             onRoot((await core.create(input as Parameters<ThreadCore["create"]>[0])) as result.ThreadCreateResult),
           ),
         )
+      )
+    },
+    // The core honours the signal and deadline (contract/cancellation.ts): a stop before the resume was written changed
+    // nothing and answers cancelled or timeout; one after it is the core's idempotency_uncertain.
+    "threads.resume": async (input, options = {}) => {
+      const stop = waitSignal(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => {
+          const answer = await core.resume(input, stop)
+          return answer.kind === "stopped"
+            ? stoppedBy(stop as AbortSignal)
+            : onRoot(answer as result.ThreadResumeResult)
+        }),
       )
     },
     "threads.interrupt": async (input) =>
