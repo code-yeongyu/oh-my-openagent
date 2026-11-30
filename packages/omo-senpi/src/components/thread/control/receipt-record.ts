@@ -155,13 +155,22 @@ function decodeValue(value: unknown, input: unknown): unknown {
 type StoredGuide = { readonly [GUIDE]: { readonly id: GuidanceId; readonly slots: Readonly<Record<string, unknown>> } }
 const isGuide = (item: unknown): item is StoredGuide => typeof item === "object" && item !== null && GUIDE in item
 
-/** The calls whose record is their outcome code only: a repeat re-runs them (a read has no effect to protect). */
-export const RERUN_ON_REPEAT: ReadonlySet<string> = new Set(["thread_list", "thread_read"])
+/**
+ * The calls whose answer content is never recorded: a repeat of one that answered re-runs it (a read has no effect to
+ * protect). A refusal is recorded like any call's (template, slots, identifier details) and replayed, so a repeat of a
+ * read that was cancelled or refused answers that outcome instead of running again (#13426).
+ */
+const RERUN_ON_REPEAT: ReadonlySet<string> = new Set(["thread_list", "thread_read"])
+
+/** Whether a repeat of `operation` whose receipt holds `record` runs the call again instead of replaying it. */
+export function rerunsOnRepeat(operation: string, record: unknown): boolean {
+  const refused = typeof record === "object" && record !== null && Reflect.get(record, "kind") === "error"
+  return RERUN_ON_REPEAT.has(operation) && !refused
+}
 
 /** The record a receipt stores for `result`, given the call's own input. */
 export function encodeResult(operation: string, result: ThreadToolResult, input: unknown): unknown {
-  if (RERUN_ON_REPEAT.has(operation))
-    return result.kind === "error" ? { kind: "error", error: { code: result.error.code } } : { kind: result.kind }
+  if (RERUN_ON_REPEAT.has(operation) && result.kind !== "error") return { kind: result.kind }
   const leaves = inputLeaves(input)
   if (result.kind === "error") return { kind: "error", error: encodeRefusal(result.error, leaves) }
   return encodeValue(result, leaves)

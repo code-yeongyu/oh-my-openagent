@@ -32,6 +32,15 @@ export function repeatedGuidance(
   slots: Readonly<Record<string, string>>,
   recorded: Readonly<Record<string, unknown>>,
 ): string | undefined {
-  const again = queuedPromptGuidance(repeatedPromptKind(recorded), slots["thread"] ?? "", slots["device"])
+  const delivery = repeatedPromptKind(recorded)
+  // A prompt held behind its thread's engine-turn cap keeps that guidance while it still waits on the cap.
+  if (id === "control.create_prompt_behind_cap") {
+    const { kind, waiting_on } = (delivery ?? {}) as {
+      readonly kind?: unknown
+      readonly waiting_on?: { readonly kind?: unknown }
+    }
+    return kind === "queued" && waiting_on?.kind === "engine_turn_cap" ? guidance(id, slots) : undefined
+  }
+  const again = queuedPromptGuidance(delivery, slots["thread"] ?? "", slots["device"])
   return again?.id === id ? guidance(id, slots) : undefined
 }

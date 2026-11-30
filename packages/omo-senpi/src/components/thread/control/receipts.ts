@@ -6,7 +6,7 @@ import { isLockWaitExceeded } from "../gateway/lock-wait"
 import type { GatewayStore } from "../gateway/store"
 import { thrown } from "../sdk-core/failures"
 import { failure, uncertainFailure } from "../tools/internals"
-import { decodeNote, decodeResult, encodeNote, encodeResult, RERUN_ON_REPEAT, storedKey } from "./receipt-record"
+import { decodeNote, decodeResult, encodeNote, encodeResult, rerunsOnRepeat, storedKey } from "./receipt-record"
 import { currentResult } from "../tools/thread-row"
 import { controlRefusalOf } from "./port"
 import { isUnacted } from "./unacted"
@@ -168,7 +168,7 @@ export function createReceipts(
           ? { kind: "accepted", expires_at: admission.expires_at }
           : { kind: "retry", error_note: admission.recovery.error_note, expires_at: admission.expires_at }
     if (!inspect || admission.kind === "replay" || admission.kind === "uncertain") slots.forget(key)
-    if (admission.kind === "replay" && RERUN_ON_REPEAT.has(scope.operation) && !inspect) {
+    if (admission.kind === "replay" && rerunsOnRepeat(scope.operation, admission.result) && !inspect) {
       // A keyed read records no content: a repeat with the same fingerprint runs the read again (#14951).
       rerunning.add(key)
       return { kind: "run", expires_at: admission.expires_at }
