@@ -4,8 +4,8 @@ import {
   type PairingHttp,
   type PendingApproval,
 } from "../../../packages/memory-core/src/sync/account/index.ts"
-import { mkdirSync, writeFileSync } from "node:fs"
-import { join, relative } from "node:path"
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs"
+import { basename, dirname, join, relative, sep } from "node:path"
 
 import type { SyncPinFiles } from "../../../packages/memory-core/src/sync/account/device-switch.ts"
 import {
@@ -81,8 +81,30 @@ function pairing(recorder: Recorder): PairingHttp {
   }
 }
 
+// A path as the product's realpath spells it (memoryRepoAt resolves a named repository through fs/promises realpath,
+// which is the native one): the nearest existing ancestor resolved, the rest appended. On a Windows runner the temp dir
+// is the 8.3 `RUNNER~1` spelling and the native realpath the long `runneradmin` one.
+const canonicalPath = (path: string): string => {
+  try {
+    return realpathSync.native(path)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+    const parent = dirname(path)
+    return parent === path ? path : join(canonicalPath(parent), basename(path))
+  }
+}
+
+// A path under the memory root in the scenario table's form: both sides canonical, so two spellings of one directory
+// name it the same, and forward slashes on every platform. A path outside the root still reads `<memory-root>/../`.
+export const memoryRootName = (
+  memoryRoot: string,
+  path: string,
+  paths: { readonly relative: (from: string, to: string) => string; readonly sep: string } = { relative, sep },
+  canonical: (path: string) => string = canonicalPath,
+): string => `<memory-root>/${paths.relative(canonical(memoryRoot), canonical(path)).split(paths.sep).join("/")}`
+
 function ownership(recorder: Recorder, memoryRoot: string): OwnershipPort {
-  const named = (path: string) => `<memory-root>/${relative(memoryRoot, path)}`
+  const named = (path: string) => memoryRootName(memoryRoot, path)
   let seeded = false
   const seed = () => {
     if (seeded) return

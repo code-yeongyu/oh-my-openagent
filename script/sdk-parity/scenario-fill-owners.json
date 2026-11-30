@@ -2,6 +2,8 @@
   "version": 1,
   "rows": {
     "account.devices": "P1b",
+    "devices.resolve": "T1a",
+    "devices.enroll": "A1c",
     "sync.disable": "A2b",
     "sync.status": "A2b",
     "sync.ownership.list": "A2b",

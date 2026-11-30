@@ -1,3 +1,4 @@
+import { ADMITTED_TERMINAL_HOSTS, runItInAnAdmittedTerminal } from "../admitted-terminals"
 import { afterAll, expect, test } from "bun:test"
 import { WRITE_HOLD_NEXT_STEP } from "../../memory-core/src/sync/recovery/write-hold"
 import { removeWorldStateDirs, verified } from "../../memory-core/src/sync/recovery/testing/world.test-support"
@@ -123,29 +124,44 @@ test("#given the enrolled phrase and a rotation append the service refuses #when
 const NOTICE = "Note: this terminal is not yet checked as strictly as OmO will check it; it is allowed as before."
 const inTmux = { ...listedEmulatorWorld(), holders: [node(3000, rootFile("/usr/bin/tmux"))] }
 
-// #15597: while no host is listed on a platform, the 5.2 check answers platform_unsupported for every refused holder, a
-// held reason, so the shipped verb works as today; the holder-class notice applies once a host is listed (#15604).
-test("#given a tmux pane while no host is listed #when omo sync recover runs #then it recovers as today and says once that the stricter check is not yet applied", async () => {
+// The hold is read per platform (heldForShippedVerb): on Linux #15649 retires it, so a terminal the 5.2 check refuses
+// is refused, and the person is told to run it in a terminal or the desktop app; on a platform with no listed host yet
+// (Windows) a held platform_unsupported works as today with one fixed notice line (the LEAD's ruling on #15601 and #15649).
+const inAnUnlistedEmulator = listedEmulatorWorld()
+const desktopLine = (err: readonly string[]) => err.some((line) => line.includes("OmO desktop app"))
+
+test("#given a tmux pane on Linux #when omo sync recover runs #then it is refused before the phrase terminal opens, naming the desktop app, with no notice", async () => {
   const terminal = typing([ENROLLED.join(" ")])
-  const r = await runRecover({ terminal: terminal.open, terminalPorts: () => terminalPorts(inTmux) })
-  expect(r.exit).toBe(0)
-  expect(r.err.filter((line) => line === NOTICE)).toHaveLength(1)
+  const r = await runRecover({ terminal: terminal.open, terminalPorts: () => terminalPorts(inTmux), platform: "linux" })
+  expect(r.exit).toBe(2)
+  // The same admitted-terminal list use names (admitted-terminals.ts), so the two verbs cannot drift apart.
+  expect(r.err).toContain(runItInAnAdmittedTerminal("`omo sync recover`"))
+  expect(r.err.some((line) => line.includes(ADMITTED_TERMINAL_HOSTS))).toBe(true)
+  expect(desktopLine(r.err)).toBe(true)
+  expect(r.err).not.toContain(NOTICE)
+  expect(terminal.opened()).toBe(0)
 })
 
-// The LEAD's ruling on #15601: a held platform_unsupported says so in one fixed line, with no holder details.
-test("#given a platform the 5.2 check does not support yet #when omo sync recover runs #then it recovers as today and prints exactly the fixed notice line", async () => {
+test("#given an emulator outside every list on Linux #when omo sync recover runs #then it is refused the same way, with no notice", async () => {
+  const terminal = typing([ENROLLED.join(" ")])
+  const r = await runRecover({
+    terminal: terminal.open,
+    terminalPorts: () => terminalPorts(inAnUnlistedEmulator),
+    platform: "linux",
+  })
+  expect(r.exit).toBe(2)
+  expect(desktopLine(r.err)).toBe(true)
+  expect(r.err).not.toContain(NOTICE)
+  expect(terminal.opened()).toBe(0)
+})
+
+test("#given a platform the 5.2 check does not support yet (Windows) #when omo sync recover runs #then it recovers as today and prints exactly the fixed notice line", async () => {
   const terminal = typing([ENROLLED.join(" ")])
   const r = await runRecover({
     terminal: terminal.open,
     terminalPorts: () => terminalPorts({ ...virtualConsoleWorld(), identityPlatform: null }),
+    platform: "win32",
   })
   expect(r.exit).toBe(0)
   expect(r.err.filter((line) => line.startsWith("Note:"))).toEqual([NOTICE])
-})
-
-test("#given an emulator outside every list while no host is listed #when omo sync recover runs #then it recovers as today with the notice", async () => {
-  const terminal = typing([ENROLLED.join(" ")])
-  const r = await runRecover({ terminal: terminal.open, terminalPorts: () => terminalPorts(listedEmulatorWorld()) })
-  expect(r.exit).toBe(0)
-  expect(r.err.filter((line) => line === NOTICE)).toHaveLength(1)
 })

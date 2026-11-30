@@ -372,11 +372,10 @@ The `state` filter, as a fixed table. The thread vocabulary is `opening`, `runni
 | Capability and SDK inputs | CLI today | Tool | SDK today | Adapter | Slice |
 |---|---|---|---|---|---|
 | `devices.list()` | `omo remote devices`; `omo account devices` | `thread_list` (its `devices` block) | yes; one listing after #14881 | None | shipped |
-| `devices.resolve({ device })` | implicit in every `<device>/...` | none | partial: remote module | Tool and CLI omitted: resolution is part of each verb | T1a |
+| `devices.resolve({ device })` | implicit in every `<device>/...` | none | yes | Tool and CLI omitted: resolution is part of each verb | T1a |
 | `devices.rename({ id, name })`, the name bounded as the sign-in bounds it (#14523) | none | none | yes | CLI planned (A1c): `omo account devices rename`. Tool omitted: an account-level change a person makes | A1c |
 | `devices.revoke({ device, confirm_name })`: by id, name or unique prefix; an ambiguity revokes nothing; never this device | `omo account devices revoke <id>` | none | **no** (#14364 keeps it as its last step) | Tool omitted: it destroys a sign-in and is the person's decision | A1c |
-
-`devices.enroll` (#14365) is outside this program; the name is reserved.
+| `devices.enroll({ target, deviceName?, replace?, onUserCode })`: signs the target (a unibox box, a Doriterm machine, `sshTarget(...)`) into this account through its own device-code sign-in, installing omo there when it is missing; the codes go to `onUserCode`; the answer is the device, `already`, the API origin and every step's receipt, or a typed refusal naming the step it stopped at | none | none | yes | CLI omitted: the target is a live object only a script holds. Tool omitted: it signs another machine into the account and is the person's decision | A1c |
 
 ### 6.4 Account
 
@@ -778,6 +777,6 @@ The design was reviewed CLEAR at `3af8d30c50`. Each later change is numbered her
 ## 12. Not in this program
 
 - Step 2 of the 2026-11-10 ruling on #13016: both transports accepting both sender kinds.
-- Remote approval-mode enforcement, device enrollment (#14365), configuration editing (#14366) and the session address format of #14044 beyond what section 5 needs. Each has its own issue; this design reserves their SDK names and does not design them.
+- Remote approval-mode enforcement, configuration editing (#14366) and the session address format of #14044 beyond what section 5 needs. Each has its own issue; this design reserves their SDK names and does not design them.
 - The desktop app's own adapters. The app follows the SDK surface this program settles; its migration is tracked in its repository.
 - Any change to which capabilities exist or to who may use them. This program moves where they live and adds the SDK calls that are missing; it removes nothing a user can do today and grants nothing a caller cannot do today.
