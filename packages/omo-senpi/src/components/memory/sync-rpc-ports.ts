@@ -25,7 +25,11 @@ export interface SyncRpcContext {
 }
 
 export interface SyncRpcRegistration {
-  handle(name: string, handler: (data: unknown, context?: SyncRpcContext) => unknown | Promise<unknown>): void
+  handle(
+    name: string,
+    handler: (data: unknown, context?: SyncRpcContext) => unknown | Promise<unknown>,
+    options?: { readonly observe?: "device" | "session" },
+  ): void
 }
 
 export interface SyncRpcAuthority {

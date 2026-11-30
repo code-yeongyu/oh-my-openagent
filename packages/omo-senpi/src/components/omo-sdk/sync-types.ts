@@ -25,9 +25,24 @@ export type SyncStatusReport = {
   }>
   readonly engine:
     | { readonly kind: "no_engine" }
-    | { readonly kind: "running" }
+    | { readonly kind: "running"; readonly details: EngineSyncDetails }
     | { readonly kind: "unreadable"; readonly reason: string }
 }
+
+/** The engine's memory sync state, read without attaching to any session (#14456); memory keys, never paths. */
+export type EngineSync = {
+  readonly state: "never_synced" | "synced" | "paused" | "failing" | "unavailable"
+  readonly lastSyncedAtISO?: string
+  readonly appliedWhileOffline?: number
+  readonly unavailable?: { readonly code: string; readonly reason: string }
+  readonly failure?: { readonly kind: string; readonly reason: string; readonly action: string }
+  readonly held?: { readonly keys: readonly string[]; readonly reason: string; readonly action: string }
+}
+
+/** `read`: null when this device does not sync. `not_offered`: an engine older than the read, or nothing loaded. */
+export type EngineSyncDetails =
+  | { readonly kind: "read"; readonly sync: EngineSync | null }
+  | { readonly kind: "not_offered"; readonly reason: "engine_predates_read" | "no_session_loaded" }
 
 export type SyncDisabled = { readonly enabled: false }
 

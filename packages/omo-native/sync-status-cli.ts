@@ -1,17 +1,43 @@
 import type { SyncStatusReport } from "./sdk-sync-core"
-import type { EngineSyncRead } from "./sync-engine-status"
+import type { EngineSync, EngineSyncDetails, EngineSyncRead } from "./sync-engine-status"
 
 // `omo sync status` (#14435) renders sync.status's report (sdk-sync-core.ts) as lines; --json prints the report itself.
 
-function engineLine(engine: EngineSyncRead): string {
+function engineLines(engine: EngineSyncRead): string[] {
   switch (engine.kind) {
     case "no_engine":
-      return "Engine: no engine is running on this machine."
+      return ["Engine: no engine is running on this machine."]
     case "running":
-      return "Engine: running. Its memory sync details are not readable from the CLI yet (see code-yeongyu/senpi#7107); the TUI footer and the desktop app show them."
+      return detailLines(engine.details)
     case "unreadable":
-      return `Engine: could not be checked (${engine.reason}).`
+      return [`Engine: could not be checked (${engine.reason}).`]
   }
+}
+
+function detailLines(details: EngineSyncDetails): string[] {
+  switch (details.kind) {
+    case "read":
+      return syncLines(details.sync)
+    case "not_offered":
+      return [
+        details.reason === "no_session_loaded"
+          ? "Engine: running, with no session loaded to report its memory sync."
+          : "Engine: running. It is older than the read of its memory sync details; update omo to see them here.",
+      ]
+  }
+}
+
+function syncLines(sync: EngineSync | null): string[] {
+  if (sync === null) return ["Engine: running; memory sync is not active on this device."]
+  const synced = sync.lastSyncedAtISO === undefined ? "" : `, last synced ${sync.lastSyncedAtISO}`
+  const lines = [`Engine: running; memory sync ${sync.state}${synced}.`]
+  if (sync.unavailable !== undefined) lines.push(`  ${sync.unavailable.reason}`)
+  if (sync.failure !== undefined) lines.push(`  ${sync.failure.reason} ${sync.failure.action}`)
+  if (sync.held !== undefined)
+    lines.push(`  Held back (${sync.held.keys.length}): ${sync.held.keys.join(", ")}. ${sync.held.action}`)
+  if (sync.appliedWhileOffline !== undefined)
+    lines.push(`  Memories updated after the last offline gap: ${sync.appliedWhileOffline}`)
+  return lines
 }
 
 export function syncStatusLines(report: SyncStatusReport): string[] {
@@ -36,6 +62,6 @@ export function syncStatusLines(report: SyncStatusReport): string[] {
     for (const row of report.pending.list)
       lines.push(`  ${row.id}: expires ${row.expiresAt}${row.answered ? ", answered" : ", waiting"}`)
   }
-  lines.push(engineLine(report.engine))
+  lines.push(...engineLines(report.engine))
   return lines
 }

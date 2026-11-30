@@ -90,7 +90,18 @@ async function status(args: string[], ctx: SyncContext, engine: EngineSyncRead) 
   return { out, err, exit: process.exitCode }
 }
 
-const RUNNING: EngineSyncRead = { kind: "running" }
+const RUNNING: EngineSyncRead = {
+  kind: "running",
+  details: {
+    kind: "read",
+    sync: {
+      state: "synced",
+      lastSyncedAtISO: "2026-11-20T00:30:00.000Z",
+      appliedWhileOffline: 2,
+      held: { keys: ["notes/big.md"], reason: "It is over the size limit.", action: "Make it smaller." },
+    },
+  },
+}
 
 describe("omo sync status", () => {
   test("reports account, join, switch, the account's devices, pending joins and the engine as JSON", async () => {
@@ -128,6 +139,21 @@ describe("omo sync status", () => {
     expect(out).toContain("    old (dev_old): sync unknown")
     expect(out).toContain("  pend_1: expires 2026-11-20T02:00:00.000Z, waiting")
     expect(out).toContain("Engine: no engine is running on this machine.")
+  })
+
+  test("a running engine's memory sync details, or why it gave none, are shown as lines (#14456)", async () => {
+    // given a joined device, and an engine that answers, one too old to answer, and one with nothing loaded
+    const ctx = await context({ joined: true })
+    // when status runs against each
+    const read = (await status([], ctx, RUNNING)).out
+    const old = (await status([], ctx, { kind: "running", details: { kind: "not_offered", reason: "engine_predates_read" } })).out
+    const idle = (await status([], ctx, { kind: "running", details: { kind: "not_offered", reason: "no_session_loaded" } })).out
+    // then the answer's state, last sync, held files and offline count are lines, and each gap says why
+    expect(read).toContain("Engine: running; memory sync synced, last synced 2026-11-20T00:30:00.000Z.")
+    expect(read).toContain("  Held back (1): notes/big.md. Make it smaller.")
+    expect(read).toContain("  Memories updated after the last offline gap: 2")
+    expect(old.some((line) => line.startsWith("Engine: running. It is older"))).toBe(true)
+    expect(idle).toContain("Engine: running, with no session loaded to report its memory sync.")
   })
 
   test("a refused device list reports its own reason and leaves the other sections readable", async () => {
@@ -186,35 +212,61 @@ describe("omo sync status", () => {
   )
 
   test.skipIf(process.platform === "win32")(
-    "the operator socket decides: absent or a leftover file is no engine, a listener is running and receives nothing",
+    "the engine is read with one observing read_extension_state: its answer, an older engine and nothing loaded (#14456)",
     async () => {
-      // given an agent dir with no socket, then a stale regular file at the path, then a real listener
+      // given an agent dir with no socket, then a stale regular file at the path, then a host answering line records
       const home = await temporaryHome()
       const socket = `${home}/rpc.sock`
       const env = { OMO_CODING_AGENT_DIR: home, OMO_RPC_SOCKET: socket }
-      // when the engine is read through that socket each time
       const absent = await readEngineSyncStatus(env)
       await Bun.write(socket, "")
       const stale = await readEngineSyncStatus(env)
       await Bun.file(socket).delete()
-      const received: Buffer[] = []
-      const closed = Promise.withResolvers<void>()
+      const requests: Record<string, unknown>[] = []
+      let answer: Record<string, unknown> = {}
       const server = createServer((connection) => {
-        connection.on("data", (chunk: Buffer) => received.push(chunk))
-        connection.on("close", () => closed.resolve())
+        let buffered = ""
+        connection.on("data", (chunk: Buffer) => {
+          buffered += chunk.toString("utf8")
+          for (let end = buffered.indexOf("\n"); end >= 0; end = buffered.indexOf("\n")) {
+            const request = JSON.parse(buffered.slice(0, end)) as Record<string, unknown>
+            buffered = buffered.slice(end + 1)
+            requests.push(request)
+            const reply =
+              request.type === "get_protocol_info" ? { success: true, data: {} } : answer
+            connection.write(`${JSON.stringify({ id: request.id, type: "response", command: request.type, ...reply })}\n`)
+          }
+        })
       })
       await new Promise<void>((resolve) => server.listen(socket, resolve))
       try {
-        const running = await readEngineSyncStatus(env)
-        await Promise.race([
-          closed.promise,
-          new Promise((_, reject) => setTimeout(() => reject(new Error("waited 5s for the probe to close")), 5_000)),
-        ])
-        // then only the listener reads as running, and the probe sent no request (no auth, no attach)
+        // when the engine answers, then refuses as an older engine, then has no session loaded
+        answer = { success: true, data: { sync: { state: "synced", lastSyncedAtISO: "2026-11-20T00:30:00.000Z" } } }
+        const read = await readEngineSyncStatus(env)
+        answer = { success: false, error: "Unknown command: read_extension_state", errorCode: "unknown_command" }
+        const older = await readEngineSyncStatus(env)
+        answer = { success: false, error: "extension_runtime_unavailable" }
+        const idle = await readEngineSyncStatus(env)
+        // then each answer maps to its details, and every request was an observing read of the sync state only
         expect(absent).toEqual({ kind: "no_engine" })
         expect(stale).toEqual({ kind: "no_engine" })
-        expect(running).toEqual({ kind: "running" })
-        expect(Buffer.concat(received).length).toBe(0)
+        expect(read).toEqual({
+          kind: "running",
+          details: { kind: "read", sync: { state: "synced", lastSyncedAtISO: "2026-11-20T00:30:00.000Z" } },
+        })
+        expect(older).toEqual({ kind: "running", details: { kind: "not_offered", reason: "engine_predates_read" } })
+        expect(idle).toEqual({ kind: "running", details: { kind: "not_offered", reason: "no_session_loaded" } })
+        expect(requests.map((request) => [request.type, request.observe, request.sessionId])).toEqual(
+          Array.from({ length: 3 }, () => [
+            ["get_protocol_info", true, undefined],
+            ["read_extension_state", true, undefined],
+          ]).flat(),
+        )
+        expect(requests.filter((request) => request.type === "read_extension_state").map((r) => r.name)).toEqual([
+          "omo.memory.sync.state",
+          "omo.memory.sync.state",
+          "omo.memory.sync.state",
+        ])
         // and a socket this user may not open is "could not be checked", never "no engine"
         if (process.getuid?.() !== 0) {
           await chmod(socket, 0o000)
