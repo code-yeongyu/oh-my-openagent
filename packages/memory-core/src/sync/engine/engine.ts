@@ -7,21 +7,20 @@
 import { claimAccount } from "./account-journal"
 import { advance, applyVerified } from "./apply"
 import type { EngineDeps } from "./engine-deps"
-import type { SyncFailure } from "./failure"
 import { logCycleFailure, type SyncStage } from "./failure-cause"
 import { batchBound, heldShown, recordHeld } from "./held"
 import { type EngineState, SyncJournal } from "./journal"
 import { type CaptureHolds, capture } from "./local-capture"
 import { pushCycle } from "./push-cycle"
 import { receive } from "./receive"
-import { StatusTracker } from "./status-tracker"
+import { failureKey, StatusTracker } from "./status-tracker"
 import { StreamState } from "./stream-state"
 import { EngineTimers } from "./engine-timers"
 import type { CycleReport, EngineStatus } from "./engine-types"
 
 export { CrashInjected, type EngineFault, INBOUND_POINTS, OUTBOUND_POINTS } from "./engine-deps"
 export type { SyncFailure, SyncFailureKind } from "./failure"
-export type { CycleReport, EngineStatus, Failing } from "./engine-types"
+export type { CycleReport, EngineStatus, Failing, HeldShown } from "./engine-types"
 
 export const POLL_MS = 10_000
 export const LOCAL_DEBOUNCE_MS = 300
@@ -80,7 +79,8 @@ export class SyncEngine {
 
   /**
    * What a UI shows: a shown failure until a cycle succeeds, paused at a refused entry (carrying any
-   * held items along), the items held out of the push while any is, else the last successful sync.
+   * held items along), the items held out of the push (with the last successful sync) while any is, else the
+   * last successful sync.
    */
   async status(): Promise<EngineStatus> {
     // Failing outranks paused on purpose: while no cycle completes nothing moves at all, and a paused refusal shows again after the first good cycle.
@@ -91,7 +91,7 @@ export class SyncEngine {
     // A refused entry is never hidden behind a held item (#12284 review L3); the pause carries the hold along.
     if (s.paused !== null)
       return { kind: "paused", seq: s.paused.seq, code: s.paused.code, ...(held === null ? {} : { held }) }
-    if (held !== null) return { kind: "failing", ...held }
+    if (held !== null) return { kind: "held", at: s.lastSyncedAt, held }
     if (s.lastSyncedAt === null) return { kind: "never_synced" }
     return {
       kind: "synced",
@@ -232,7 +232,10 @@ export class SyncEngine {
       this.loaded = true
     }
     if (this.tracker.offline()) this.gap ??= { applied: 0 }
-    const before = await journal.updateState({ eventHead: Math.max(this.eventHead, (await journal.state()).eventHead) })
+    const current = await journal.state()
+    const eventHead = Math.max(this.eventHead, current.eventHead)
+    // An unchanged event cursor is not written again: an idle poll costs no state write for it (#12393).
+    const before = eventHead === current.eventHead ? current : await journal.updateState({ eventHead })
     let holds: CaptureHolds = { held: new Map(), withheld: new Set(), joining: new Set() }
     if (before.cycle !== null) {
       this.stage = "resume"
@@ -290,30 +293,23 @@ export class SyncEngine {
     this.tracker.frozen = pushedCycle.frozen
     this.stage = "finish"
     const pushed = pushedCycle.pushed
-    const heldKeys = await recordHeld(deps, journal, holds.held, holds.withheld)
+    // The offline count describes the latest entries this device received: the cycle that closes a gap records what
+    // the gap's cycles updated, entries received with no gap before them end an older count, and a cycle that
+    // received nothing leaves it as it is (the cycle right after a start would otherwise erase it unread).
+    const count =
+      this.gap !== null ? { updatedWhileOffline: this.gap.applied } : memories > 0 ? { updatedWhileOffline: null } : {}
+    const settled = refused === 0 ? { lastSyncedAt: deps.clock.now(), ...count } : {}
+    // A refused entry was recorded in the state this cycle (receive.ts), so a hold is written with it.
+    const heldKeys = await recordHeld(deps, journal, { holds, settled, wroteState: refused > 0 })
+    if (refused === 0) this.gap = null
     const heldNow = (await journal.state()).held
     this.nextHeldKey = heldNow === null ? null : failureKey(heldShown(heldNow, batchBound(deps)).failure)
-    if (refused === 0) {
-      // The offline count describes the latest entries this device received: the cycle that closes a gap records what
-      // the gap's cycles updated, entries received with no gap before them end an older count, and a cycle that
-      // received nothing leaves it as it is (the cycle right after a start would otherwise erase it unread).
-      const count =
-        this.gap !== null
-          ? { updatedWhileOffline: this.gap.applied }
-          : memories > 0
-            ? { updatedWhileOffline: null }
-            : {}
-      await journal.updateState({ lastSyncedAt: deps.clock.now(), ...count })
-      this.gap = null
-    }
     this.appliedMirror = (await journal.state()).applied
     this.cyclesRun += 1
     const rejectedItems = (await journal.state()).rejectedItems - before.rejectedItems
     return { applied, refused, rejectedItems, pushed, snapshot, held: heldKeys }
   }
 }
-
-const failureKey = (failure: SyncFailure): string => `${failure.kind}\n${failure.action}`
 
 /** Keys whose render this cycle owes instead of landing: held edits, and files of keys the device is joining. */
 const notRenderedNow = (holds: CaptureHolds): Set<string> => new Set([...holds.held.keys(), ...holds.joining])
