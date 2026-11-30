@@ -52,7 +52,7 @@ export async function pushCycle(input: PushCycleInput): Promise<PushCycleResult>
   }
   if (input.settleFirst && ended(await settle())) await input.inbound()
   for (let attempt = 0; attempt < PUSH_ATTEMPTS; attempt += 1) {
-    const outcome = await push(deps, journal, deps.batchBytes, input.withheld())
+    const outcome = await push(deps, journal, input.withheld())
     if (outcome !== "stale") {
       if (outcome === "pushed") frozen = null
       return { pushed: outcome === "pushed", frozen }

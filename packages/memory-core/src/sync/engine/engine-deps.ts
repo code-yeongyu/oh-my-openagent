@@ -60,7 +60,7 @@ export interface EngineDeps {
   readonly log?: SyncLog
   /** Called when the failure status() shows appears, changes kind or clears. */
   readonly onStatusChange?: () => void
-  /** The plaintext bound per pushed batch; defaults to MAX_BATCH_BYTES. */
+  /** The plaintext bound per pushed batch; defaults to the sealer's `limitBytes`. */
   readonly batchBytes?: number
   readonly random?: () => number
   /** Ends a service freeze (rotation on revoke); absent, a frozen push is retried as a plain stale base. */

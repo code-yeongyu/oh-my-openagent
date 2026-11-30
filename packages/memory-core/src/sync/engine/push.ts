@@ -7,8 +7,9 @@
 
 import { createHash, randomBytes } from "node:crypto"
 
-import { MAX_BATCH_BYTES, planBatches } from "./batches"
+import { planBatches } from "./batches"
 import type { EngineDeps } from "./engine-deps"
+import { batchBudget } from "./held"
 import type { SyncJournal } from "./journal"
 import type { OutgoingBatch, PendingItem, PendingOps } from "./outbox"
 
@@ -58,24 +59,18 @@ async function seal(
 export async function push(
   deps: EngineDeps,
   journal: SyncJournal,
-  batchBytes = MAX_BATCH_BYTES,
   withheld: ReadonlySet<string> = new Set(),
 ): Promise<PushOutcome> {
   let outcome: PushOutcome = "idle"
   for (;;) {
-    const step = await pushOne(deps, journal, batchBytes, withheld)
+    const step = await pushOne(deps, journal, withheld)
     if (step === "idle") return outcome
     if (step === "stale") return "stale"
     outcome = "pushed"
   }
 }
 
-async function pushOne(
-  deps: EngineDeps,
-  journal: SyncJournal,
-  batchBytes: number,
-  withheld: ReadonlySet<string>,
-): Promise<PushOutcome> {
+async function pushOne(deps: EngineDeps, journal: SyncJournal, withheld: ReadonlySet<string>): Promise<PushOutcome> {
   const pending = await journal.pending()
   let out = pending.outgoing
   if (out !== null && deps.sealer.sealedBySelf !== undefined && !(await deps.sealer.sealedBySelf(out))) {
@@ -84,7 +79,7 @@ async function pushOne(
     out = null
   }
   if (out === null) {
-    const plan = planBatches(pending.items, batchBytes, withheld)
+    const plan = planBatches(pending.items, batchBudget(deps), withheld)
     // Only ops this device could not wind back are left here (#12284 review L4): never sent, always said.
     for (const key of new Set(plan.held.map((item) => item.key)))
       deps.log?.(`sync.item.held side=push len=${Buffer.byteLength(key, "utf8")}`)

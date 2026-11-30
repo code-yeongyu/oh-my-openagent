@@ -9,7 +9,7 @@ import { advance, applyVerified } from "./apply"
 import type { EngineDeps } from "./engine-deps"
 import type { SyncFailure } from "./failure"
 import { logCycleFailure, type SyncStage } from "./failure-cause"
-import { batchBound, heldShown, recordHeld } from "./held"
+import { batchBudget, heldShown, recordHeld } from "./held"
 import { type EngineState, SyncJournal } from "./journal"
 import { type CaptureHolds, capture } from "./local-capture"
 import { pushCycle } from "./push-cycle"
@@ -87,7 +87,7 @@ export class SyncEngine {
     const tracked = this.tracker.tracked()
     if (tracked !== null) return tracked
     const s = await this.journal.state()
-    const held = s.held === null ? null : heldShown(s.held, batchBound(this.deps))
+    const held = s.held === null ? null : heldShown(s.held, batchBudget(this.deps).limit)
     // A refused entry is never hidden behind a held item (#12284 review L3); the pause carries the hold along.
     if (s.paused !== null)
       return { kind: "paused", seq: s.paused.seq, code: s.paused.code, ...(held === null ? {} : { held }) }
@@ -292,7 +292,7 @@ export class SyncEngine {
     const pushed = pushedCycle.pushed
     const heldKeys = await recordHeld(deps, journal, holds.held, holds.withheld)
     const heldNow = (await journal.state()).held
-    this.nextHeldKey = heldNow === null ? null : failureKey(heldShown(heldNow, batchBound(deps)).failure)
+    this.nextHeldKey = heldNow === null ? null : failureKey(heldShown(heldNow, batchBudget(deps).limit).failure)
     if (refused === 0) {
       // The offline count describes the latest entries this device received: the cycle that closes a gap records what
       // the gap's cycles updated, entries received with no gap before them end an older count, and a cycle that

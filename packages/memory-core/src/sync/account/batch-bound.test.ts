@@ -3,7 +3,7 @@ import { afterAll, afterEach, expect, test } from "bun:test"
 import { creatorAnchor } from "../crypto/anchor.ts"
 import { appendEntries, emptyChain } from "../crypto/chain.ts"
 import { createRejectionCounter } from "../crypto/rejection.ts"
-import { MAX_BATCH_BYTES, planBatches } from "../engine/batches.ts"
+import { planBatches } from "../engine/batches.ts"
 import { createWorld, freshStateDir, removeWorldStateDirs } from "../recovery/testing/world.test-support.ts"
 import { pinTrustAnchor } from "../crypto/trust-pin.ts"
 import { openAccountSession } from "./session.ts"
@@ -48,6 +48,12 @@ test("items whose ops fill the batch bound are planned into batches every receiv
   })
   if (!opened.ok) throw new Error(`no session: ${opened.reason}`)
   const session = opened.session
+  // The batcher is asked through the Sealer port, as the engine asks it (#13676).
+  const MAX_BATCH_BYTES = session.sealer.limitBytes
+  const budget = {
+    limit: MAX_BATCH_BYTES,
+    cost: (i: { key: string; bytes: number }) => session.sealer.recordBytes(i.key, i.bytes),
+  }
 
   // 1024 items whose ops sum to just under 8 MiB; one of them is sized so the records before it,
   // framing included, fill the first batch to exactly the bound.
@@ -62,7 +68,7 @@ test("items whose ops fill the batch bound are planned into batches every receiv
   })
   expect(items.reduce((sum, item) => sum + item.bytes, 0)).toBeLessThan(MAX_BATCH_BYTES)
 
-  const plan = planBatches(items)
+  const plan = planBatches(items, budget)
   expect(plan.held).toEqual([])
   let baseSeq = world.server.chain(world.account).length
   const received: string[] = []
@@ -80,4 +86,4 @@ test("items whose ops fill the batch bound are planned into batches every receiv
   const first = plan.batches[0] ?? []
   expect(first.at(-1)?.key).toBe(keyOf(fitting))
   expect(first.reduce((sum, item) => sum + framed(item.key, item.bytes), 0)).toBe(MAX_BATCH_BYTES)
-}, 60_000)
+})

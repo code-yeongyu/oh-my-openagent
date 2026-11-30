@@ -171,7 +171,10 @@ test(
   async () => {
     const server = new FakeSyncServer()
     let outcome: FreezeOutcome = { kind: "frozen", reason: "unverified" }
-    const a = await makeDevice(server, "a", undefined, { batchBytes: SMALL_BATCH, freeze: { settle: async () => outcome } })
+    const a = await makeDevice(server, "a", undefined, {
+      batchBytes: SMALL_BATCH,
+      freeze: { settle: async () => outcome },
+    })
     devices.push(a)
     const keys = ["one.md", "two.md", "three.md"]
     for (const key of keys) await a.write(key, `${key} body\n`)

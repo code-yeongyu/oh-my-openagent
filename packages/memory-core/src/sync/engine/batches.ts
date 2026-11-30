@@ -1,9 +1,3 @@
-import { framedRecordBytes } from "../crypto/build.ts"
-import { PLAINTEXT_LIMIT } from "../crypto/vendor/sync-format/stream.ts"
-
-/** sync-design §6: at most 8 MiB of plaintext per batch, a hard bound the receiver enforces. */
-export const MAX_BATCH_BYTES = PLAINTEXT_LIMIT.ops
-
 /** A pending item as the batch split sees it: its key and its ops' plaintext size. */
 export interface SizedItem {
   readonly key: string
@@ -11,11 +5,15 @@ export interface SizedItem {
 }
 
 /**
- * What one item takes of a batch's plaintext: its ops inside the record framing the sealer wraps
- * them in, which the receiver counts against the bound too (#12306). The sealer adds no record
- * besides the items' own (account/sealer.ts), so a batch's payload is exactly the sum of these.
+ * How a batch is measured: the plaintext bound a receiver enforces and what one item takes of it,
+ * its ops inside the record framing the sealer wraps them in (#12306). Both come from the Sealer
+ * port (held.ts `batchBudget`), so the engine never reads the wire format itself (#13676). The
+ * sealer adds no record besides the items' own, so a batch's payload is exactly the sum of costs.
  */
-export const batchCost = (item: SizedItem): number => framedRecordBytes(item.key, item.bytes)
+export interface BatchBudget {
+  readonly limit: number
+  cost(item: SizedItem): number
+}
 
 export interface PushPlan<T extends SizedItem> {
   readonly batches: readonly (readonly T[])[]
@@ -24,15 +22,15 @@ export interface PushPlan<T extends SizedItem> {
 }
 
 /**
- * Splits pending items between items, in capture order, so no batch's payload exceeds `limit`
- * plaintext bytes. An item that alone exceeds the bound is never sliced, truncated or sent: it is held back
+ * Splits pending items between items, in capture order, so no batch's payload exceeds the budget's
+ * limit. An item that alone exceeds the bound is never sliced, truncated or sent: it is held back
  * whole, and so is every later op of its key, which builds on it (#12284). Every other item is
  * still batched, so one oversized item never stops the rest of the device's changes. `withheld` keys
  * (ops this device must not send) are held the same way, from their first op on.
  */
 export function planBatches<T extends SizedItem>(
   items: readonly T[],
-  limit = MAX_BATCH_BYTES,
+  budget: BatchBudget,
   withheld: ReadonlySet<string> = new Set(),
 ): PushPlan<T> {
   const batches: T[][] = []
@@ -41,13 +39,13 @@ export function planBatches<T extends SizedItem>(
   let current: T[] = []
   let size = 0
   for (const item of items) {
-    const bytes = batchCost(item)
-    if (bytes > limit || heldKeys.has(item.key)) {
+    const bytes = budget.cost(item)
+    if (bytes > budget.limit || heldKeys.has(item.key)) {
       heldKeys.add(item.key)
       held.push(item)
       continue
     }
-    if (current.length > 0 && size + bytes > limit) {
+    if (current.length > 0 && size + bytes > budget.limit) {
       batches.push(current)
       current = []
       size = 0
