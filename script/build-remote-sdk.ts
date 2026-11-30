@@ -53,7 +53,9 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // (the config.edit and config.revert call-table entries, input checks, refusal codes, config-write matrix line and
     // call answers); edit and revert run in the externalised config runtime, so their code adds nothing here
     // 1,261,351 at omo train 2026-11-30 train 19, measured = ruled exactly: 1,257,848 + #15745 +401 + #15449 +3,102 (LEAD-ruled)
-    ceiling: 1_261_351,
+    // 1,261,357 with #15450, measured with bun 1.4.4: +6 B, the "omo" entry in the telemetry skill-name enum
+    // (event-schemas.ts), which omo-ai/sdk inlines with the telemetry schema
+    ceiling: 1_261_357,
     external: ["#omo-sdk-config-runtime"],
     define: { OMO_SDK_SCRIPT_BUNDLE: "true" },
   },
