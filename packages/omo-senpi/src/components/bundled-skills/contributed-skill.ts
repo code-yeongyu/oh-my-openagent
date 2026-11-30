@@ -1,7 +1,8 @@
 import { existsSync, realpathSync } from "node:fs"
 import { resolve } from "node:path"
 
-import { collectDisabledSkills, loadOmoConfig } from "@oh-my-opencode/omo-config-core"
+import { collectDisabledSkills, collectEnabledSkills, loadOmoConfig } from "@oh-my-opencode/omo-config-core"
+import { resolveSkillAlias } from "@oh-my-opencode/skills-loader-core/opencode-skill-loader/skill-name-aliases"
 
 import type { SenpiExtensionAPI } from "../../extension/types"
 
@@ -12,8 +13,28 @@ export function readDisabledSkills(cwd: string, env: Record<string, string | und
       harness: "senpi",
       layers: loaded.layers,
       ...(loaded.profile === undefined ? {} : { profile: loaded.profile }),
-    }),
+    }).map(resolveSkillAlias),
   )
+}
+
+/**
+ * The skills a run may list (`enabled_skills`, #15613) minus `disabled_skills`, aliases resolved; undefined when no
+ * layer sets an allow-list, so every skill is listed as before.
+ */
+export function readSkillAllowList(
+  cwd: string,
+  env: Record<string, string | undefined>,
+): readonly string[] | undefined {
+  const loaded = loadOmoConfig({ cwd, env })
+  const options = {
+    harness: "senpi" as const,
+    layers: loaded.layers,
+    ...(loaded.profile === undefined ? {} : { profile: loaded.profile }),
+  }
+  const enabled = collectEnabledSkills(options)
+  if (enabled === undefined) return undefined
+  const disabled = new Set(collectDisabledSkills(options).map(resolveSkillAlias))
+  return [...new Set(enabled.map(resolveSkillAlias))].filter((name) => !disabled.has(name))
 }
 
 export type ContributedSkill =

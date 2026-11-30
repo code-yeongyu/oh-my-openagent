@@ -39,7 +39,7 @@ export const CATEGORY_PROMPT_APPEND_RESOLVERS: Record<string, (model: string | u
 // gate is declared only on the definition. A gate lists every id that opens the category; one present
 // id is enough. ultrabrain and deep-high gate on gpt-6.2-astra alone and deep-low on gpt-6.2-sol alone
 // (#14155), so a registry without a lane's exact model never falls through to an older or Fast model.
-export const BUILTIN_CATEGORY_REQUIRES_MODEL: Record<string, readonly string[]> = Object.fromEntries(
+const BUILTIN_CATEGORY_REQUIRES_MODEL: Record<string, readonly string[]> = Object.fromEntries(
   BUILTIN_CATEGORIES.filter((definition) => definition.requiresModel !== undefined).map((definition) => [
     definition.name,
     typeof definition.requiresModel === "string" ? [definition.requiresModel] : definition.requiresModel!,

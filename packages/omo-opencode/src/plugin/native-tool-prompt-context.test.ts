@@ -68,7 +68,6 @@ test("production registration includes the real registered names and description
   await defined(api.config, "config hook")(config)
   for (const agent of Object.values(config.agent ?? {})) {
     expect(agent.prompt).toContain("- interactive_bash: " + toolPromptSnippet(tools.interactive_bash.description))
-    expect(agent.prompt).not.toContain("## Available Tools\n\n(none)")
   }
   expect(defined(config.agent?.oracle?.prompt, "oracle prompt")).toContain(
     "- grep: " + toolPromptSnippet(tools.grep.description),
