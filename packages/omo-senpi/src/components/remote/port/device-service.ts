@@ -386,6 +386,9 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
       } catch {
         return { kind: "refused", reason: "invalid_record" }
       }
+      // #15393: the relay derives the engine-facing sessionId from the route only (decision H1) and refuses an endpoint
+      // record that names one, so such a record is never sent: a session is addressed on its own route (sessionCommand).
+      if ("sessionId" in record) return { kind: "refused", reason: "invalid_record" }
       if (commandWaitMs(SEND_WAIT_MS) <= 0) return { kind: "refused", reason: "request_timeout" }
       let dialed: { readonly conn: DeviceService; readonly owned: boolean }
       try {
