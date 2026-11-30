@@ -40,6 +40,9 @@ export type OmoSdkOptions = {
   readonly ports?: OmoSdkPorts
 }
 
+/** What a public entry takes: never the ports or the principal, which only `assembleOmoSdk` sets (assembly.ts). */
+export type PublicOmoSdkOptions = Omit<OmoSdkOptions, "ports" | "principal">
+
 /** The surface `OMO_SDK_ROOT` shipped, with its own result types; its signatures come first, so they keep resolving. */
 export type ShippedOmoSdk = {
   readonly account: AccountApi
