@@ -25,6 +25,7 @@ import {
   type ThreadSetModelInput,
   type ThreadSetReasoningInput,
   type ThreadArchiveInput,
+  type HarnessesInput,
   type ThreadToolName,
   type ThreadToolResult,
 } from "./contracts"
@@ -43,6 +44,7 @@ import { createGatewayServices } from "./tools/gateway-services"
 import { listThreads, readThread, withBacklog } from "./tools/read-ops"
 import { withParentage, withReadParentage } from "./tools/parentage"
 import { archiveThread } from "./tools/archive-ops"
+import { omoHarnesses } from "./tools/harnesses"
 import { rowState, threadModel } from "./tools/thread-state"
 import { threadToolPermission } from "./tools/local-permission"
 import { withThreadRenderers } from "./tools/render"
@@ -86,6 +88,10 @@ import { threadRow } from "./tools/thread-row"
 export { RECEIPT_RECOVERY_MAX_KEYS } from "./control/receipts"
 /** #13426: read through a call, so a check after an await is not narrowed away by an earlier one. */
 const isCancelled = (signal: AbortSignal | undefined): boolean => signal?.aborted === true
+
+/** The tools that only read: their receipt is admitted up front and they own their result once started. */
+const readsOnly = (name: ThreadToolName): boolean =>
+  name === "thread_read" || name === "thread_list" || name === "harnesses"
 
 /** #13426: thrown inside a call that was cancelled before its side effect started. */
 const NOT_STARTED = Symbol("thread-tool-not-started")
@@ -286,7 +292,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       // Replay or recover an existing key before doing any work. For a fresh mutation the
       // authoritative, transactional admission waits until its port has finished preparing.
       if (receipted) {
-        if (name === "thread_read" || name === "thread_list") {
+        if (readsOnly(name)) {
           const prior = await admit()
           if (isCancelled(signal)) return await notStarted()
           if (prior !== undefined) return prior
@@ -310,7 +316,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
               : await view(receipted ? undefined : { offline: true })
           // Reads own their result once started; mutators claim dispatch at the first write instead.
           if (signal?.aborted === true) throw NOT_STARTED
-          if (name === "thread_read" || name === "thread_list") dispatched = true
+          if (readsOnly(name)) dispatched = true
           return await sideEffect(current, value, scope.idempotency_key, callerId, retrying)
         },
         signal,
@@ -647,12 +653,31 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         signal,
       ),
   }
+  const harnesses: AnyTool = {
+    ...metadata("harnesses"),
+    parameters: threadToolParamSchemas.harnesses,
+    execute: (id: string, args: HarnessesInput, signal, _onUpdate, ectx) =>
+      execute("harnesses", id, args, ectx, async () => await omoHarnesses(options.host, process.env), signal),
+  }
   const dispose = () => {
     pipeline.dispose()
     receipts.dispose()
   }
   return {
-    tools: [create, list, read, send, interrupt, close, handoff, rename, setModel, setReasoning, archive].map((tool) =>
+    tools: [
+      create,
+      list,
+      read,
+      send,
+      interrupt,
+      close,
+      handoff,
+      rename,
+      setModel,
+      setReasoning,
+      archive,
+      harnesses,
+    ].map((tool) =>
       withThreadRenderers({
         ...tool,
         permissionParser: tool.permissionParser ?? threadToolPermission(tool.name, options),

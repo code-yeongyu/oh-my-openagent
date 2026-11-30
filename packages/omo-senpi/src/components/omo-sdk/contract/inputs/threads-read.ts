@@ -1,5 +1,6 @@
 import { Type } from "typebox"
 
+import { HarnessesParams } from "../../../thread/contracts/harnesses"
 import { ThreadListParams, ThreadReadParams } from "../../../thread/contracts/params"
 import { DeadlineMs, PositiveInteger, SendAnchor, Thread } from "./thread-fields"
 
@@ -60,3 +61,5 @@ export const ThreadsWait = Type.Object({
 export const ThreadsFollow = Type.Object({ thread: Thread, from: SendAnchor })
 
 export const ThreadsLocate = Type.Object({ thread: Thread, all_scope: AllScope })
+
+export const ThreadsHarnesses = HarnessesParams

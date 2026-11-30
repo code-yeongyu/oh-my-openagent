@@ -13,6 +13,7 @@ import {
   ThreadDeliveryMode,
   thinkingLevel,
 } from "./fields"
+import { HarnessesParams } from "./harnesses"
 import { ThreadCreateParams } from "./create-params"
 
 export { ThreadCreateParams }
@@ -253,6 +254,7 @@ const ThreadArchiveParams = Type.Object({
 
 // Each schema's static type, written out in ./param-types (pinned there to these schemas).
 export type {
+  HarnessesInput,
   ThreadArchiveInput,
   ThreadCloseInput,
   ThreadCreateInput,
@@ -279,4 +281,5 @@ export const threadToolParamSchemas = {
   thread_set_model: ThreadSetModelParams,
   thread_set_reasoning: ThreadSetReasoningParams,
   thread_archive: ThreadArchiveParams,
+  harnesses: HarnessesParams,
 } as const
