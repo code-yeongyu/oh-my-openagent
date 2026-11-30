@@ -1,4 +1,4 @@
-import type { UserCode } from "../account/sign-in"
+import type { UserCode } from "../account/types"
 import type { EnrollTarget } from "./target"
 
 export type EnrollRequest = {
