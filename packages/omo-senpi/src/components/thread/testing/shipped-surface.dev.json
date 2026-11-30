@@ -4305,7 +4305,7 @@
     "device": "b7c41e09d2a64f1e",
     "dropped_deliveries": [],
     "closed": true,
-    "reason": "retired"
+    "reason": "closed"
   },
   "sdk rename | here live": {
     "kind": "error",

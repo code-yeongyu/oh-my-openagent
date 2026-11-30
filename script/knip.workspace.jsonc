@@ -31,6 +31,7 @@
         "script/desktop-engine-ci-proof.ts",
         "script/desktop-engine-release.ts",
         "script/dev-pinned-platforms.mjs",
+        "script/emergency.ts",
         "script/engine-trust-helper-smoke.ts",
         "script/generate-changelog.ts",
         "script/install-codex-dev.ts",
@@ -330,6 +331,7 @@
     "script/root-test-serial-quarantine.ts": ["ROOT_TEST_SERIAL_QUARANTINE"],
     // scenario-driver entries: conformance-run.ts loadScenarioRuns reads each runs/ module's runs export by path
     "script/sdk-parity/runs/config-reads.ts": ["runs"],
+    "script/sdk-parity/runs/config-writes.ts": ["runs"],
     "script/sdk-parity/runs/diagnostics.ts": ["runs"],
     // pre-existing at origin dev 4686e425b5: unused export(s) runStats
     "script/stats.ts": ["runStats"],
