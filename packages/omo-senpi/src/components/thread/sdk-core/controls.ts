@@ -219,7 +219,7 @@ export function createControls(context: ThreadCoreContext) {
       ),
     // omo#15187: cancels or moves an unloaded session's pending deliveries in the gateway store, never loading it.
     backlog: (request: BacklogRequest) =>
-      guarded(
+      context.guard(
         async () => unknownKeys(request, BACKLOG_KEYS) ?? transferBacklog(controls, await view(), principal, request),
       ),
     setMetadata: (request: Scoped & { readonly thread: string; readonly value: unknown }): Promise<ThreadToolResult> =>
