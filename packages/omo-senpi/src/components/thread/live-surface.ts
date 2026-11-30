@@ -1,4 +1,4 @@
-import { dispatchCall, preparesMutation } from "../call-budget/call-deadline"
+import { callSignal, commandWaitMs, dispatchCall, preparesMutation } from "../call-budget/call-deadline"
 import { createConnection, type Socket } from "node:net"
 import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -136,6 +136,9 @@ type RequestOptions = {
  * every other line is skipped. A terminal control endpoint authenticates the connection with its
  * 32-byte secret, which is written before the request. The correlation id is written last: no
  * command field can overwrite it.
+ *
+ * #15636: inside a tool call the request is bounded by what is left of the call's budget and closed by its abort signal
+ * (call-deadline.ts), whatever bound its caller asked for; outside a call it keeps that bound.
  */
 export async function requestFrame(
   socketPath: string,
@@ -145,7 +148,13 @@ export async function requestFrame(
 ): Promise<RpcFrame> {
   return await withRpcSocket(
     socketPath,
-    { connect, secret: options.secret, timeoutMs: options.timeoutMs ?? REQUEST_TIMEOUT_MS, readCommand: command.type },
+    {
+      connect,
+      secret: options.secret,
+      timeoutMs: commandWaitMs(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
+      signal: callSignal(),
+      readCommand: command.type,
+    },
     async (request) => {
       const send = () =>
         typeof command.type === "string" && (command.type.startsWith("get_") || command.type === "list_sessions")
@@ -566,7 +575,8 @@ export function createLiveThreadSurface(
       {
         connect: dial,
         secret,
-        timeoutMs: tui ? TUI_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
+        // The watch is stopped by its own waiter; only its opening requests are bounded by the call's budget.
+        timeoutMs: commandWaitMs(tui ? TUI_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS),
         listen: {
           frame: (entry) => (held === undefined ? apply(entry) : held.push(entry)),
           closed: () => end("connection_closed"),

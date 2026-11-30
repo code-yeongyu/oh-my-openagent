@@ -21,11 +21,16 @@ export { resolveRpcSocketTransport } from "./socket-transport"
  * `SOCKET_HANDSHAKE_TIMEOUT_MS`), which a blocked caller cannot send; a read (`isReadCommand`) that lost its connection
  * that way (the host dropped it before any response byte, after a stall that began after the dial, while the caller had
  * written nothing yet or had not yet run on time again), with budget left, is dialed once more. Nothing else is retried.
+ *
+ * `signal` is the caller's: once it aborts, the connection is closed and the conversation fails at once (#9451), never
+ * redialed. A signal that already aborted dials nothing, and neither does a budget that is already spent (`timeoutMs`
+ * at or below zero: the caller's deadline has passed, #15636).
  */
 export async function withRpcSocket<T>(
   endpoint: string,
   options: {
     readonly timeoutMs: number
+    readonly signal?: AbortSignal
     readonly readCommand?: unknown
     readonly secret?: Uint8Array
     readonly connect?: (endpoint: string) => Socket
@@ -33,6 +38,8 @@ export async function withRpcSocket<T>(
   },
   operation: (request: RpcRequest) => Promise<T>,
 ): Promise<T> {
+  if (options.signal?.aborted === true) throw abortedError()
+  if (options.timeoutMs <= 0) throw timedOutError()
   const diagnostic = readRpcDiagnostic(options.readCommand)
   const redial = options.listen === undefined && isReadCommand(options.readCommand)
   // One budget for the whole call (#14624 review M1): a redial gets what is left of options.timeoutMs, never a fresh one.
@@ -129,6 +136,9 @@ function callerStallMeter(): CallerStallMeter {
   }
 }
 
+const abortedError = (): Error => new Error("thread RPC request aborted")
+const timedOutError = (): Error => new Error("thread RPC request timed out")
+
 const transportFailures = new WeakSet<Error>()
 /** Transport failures that lost the connection before any response byte, with the caller stall seen until then. */
 const lostConnections = new WeakMap<Error, { readonly duringStall: boolean }>()
@@ -198,7 +208,7 @@ async function converse<T>(
       timer = setTimeout(
         () => {
           if (due() > performance.now()) return wait()
-          fail(new Error("thread RPC request timed out"), false)
+          fail(timedOutError(), false)
           socket.destroy()
         },
         Math.max(0, due() - performance.now()),
@@ -206,6 +216,11 @@ async function converse<T>(
     }
     wait()
   }
+  const abort = () => {
+    fail(abortedError(), false)
+    socket.destroy()
+  }
+  options.signal?.addEventListener("abort", abort, { once: true })
   socket.once("error", (error: Error) => {
     const code = "code" in error ? error.code : undefined
     fail(error, typeof code === "string" && HOST_DROPS.has(code))
@@ -267,6 +282,7 @@ async function converse<T>(
     })
     return await operation(request)
   } finally {
+    options.signal?.removeEventListener("abort", abort)
     clear()
     socket.destroy()
   }
