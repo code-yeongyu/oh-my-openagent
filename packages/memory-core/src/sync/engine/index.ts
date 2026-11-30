@@ -8,6 +8,7 @@ export {
   SyncEngine,
 } from "./engine"
 export type { SyncFailureCause, SyncStage } from "./failure-cause"
+export { describeKeptBack, type KeptBackFile, type KeptBackRule, keptBackReason } from "./kept-back"
 // The sync sidecar re-exports the Loro loader so a packaged install can prove the wasm beside it loads.
 export { loadLoroRuntime } from "../../crdt/loro-runtime"
 export { caseFold } from "../item/casefold"

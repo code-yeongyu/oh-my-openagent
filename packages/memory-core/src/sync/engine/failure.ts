@@ -138,7 +138,7 @@ function describeCausedFailure(error: unknown, stage: SyncStage): SyncFailure {
 const MIB = 1024 * 1024
 const sizeText = (bytes: number): string => (bytes % MIB === 0 ? `${bytes / MIB} MiB` : `${bytes} bytes`)
 
-const nameKeys = (keys: readonly string[]): string =>
+export const nameKeys = (keys: readonly string[]): string =>
   keys.length <= 3 ? keys.join(", ") : `${keys.slice(0, 3).join(", ")} and ${keys.length - 3} more`
 
 /**

@@ -11,6 +11,7 @@ import { existsSync, readdir, rename, rm } from "../../fs/resilient"
 import { join } from "node:path"
 
 import { readJson, removeAtomic, TEMP_MARK, writeJson } from "./atomic"
+import type { KeptBackFiles } from "./kept-back"
 import { Outbox, type PendingOps } from "./outbox"
 import type { PulledEntry, RefusalCode } from "./ports"
 
@@ -95,6 +96,8 @@ export interface EngineState {
    * (#12284), since the cycle that first held any, and for how many cycles in a row; null when none.
    */
   readonly held: HeldItems | null
+  /** Working files the last cycle kept back because their name can never be an item (#15912); null when none. */
+  readonly keptBack: KeptBackFiles | null
   /** Keys whose file still owes a peer's edit; discharged by the cycle that renders them. */
   readonly owed: readonly OwedRender[]
   readonly cycle: CycleRecord | null
@@ -123,6 +126,7 @@ const EMPTY_STATE: EngineState = {
   refused: 0,
   rejectedItems: 0,
   held: null,
+  keptBack: null,
   owed: [],
   cycle: null,
   paused: null,

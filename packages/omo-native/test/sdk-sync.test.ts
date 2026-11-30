@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { mkdir, readdir } from "node:fs/promises"
+import { mkdir, readdir, symlink, writeFile } from "node:fs/promises"
+import { join } from "node:path"
 
 import type { AccountHttp, PairingHttp, PendingApproval } from "../../memory-core/src/sync/account/index.ts"
 import { syncPinFiles } from "../../memory-core/src/sync/account/device-switch.ts"
@@ -16,6 +17,7 @@ import type { LiveDevice } from "../../account-core/src/devices"
 import { ApiRefusal, RequestFailure, SignInError } from "../../account-core/src/protocol"
 import { temporaryHome } from "../../account-core/src/test-support"
 import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
+import { deviceKeptBack } from "../sdk-sync-kept-back"
 import type { SyncContext } from "../sync-context"
 
 const unused = (): never => {
@@ -78,13 +80,14 @@ const noOwnership: Pick<SyncCorePorts, "ownership" | "cwd" | "terminal" | "recov
 }
 
 function rootOver(
-  given: Pick<SyncCorePorts, "context" | "engineStatus"> & Partial<Pick<SyncCorePorts, "members" | "retiring">>,
+  given: Pick<SyncCorePorts, "context" | "engineStatus"> & Partial<Pick<SyncCorePorts, "members" | "retiring" | "keptBack">>,
   principal?: OmoPrincipal,
 ) {
   const ports: SyncCorePorts = {
     ...noOwnership,
     members: MEMBERS,
     retiring: unused,
+    keptBack: async () => [],
     ...given,
     enabling: unused,
     approving: { clock: { now: unused }, run: unused, schedule: unused },
@@ -133,6 +136,7 @@ describe("sync.status on the omo SDK root", () => {
         devices: { ok: true, list: [{ id: "dev_svc", name: "laptop", sync: "syncing", syncing: true, current: true }] },
         pending: { ok: true, list: [{ id: "pend_1", expiresAt: "2026-11-20T02:00:00.000Z", answered: false }] },
         engine: { kind: "no_engine" },
+        keptBack: { ok: true, list: [] },
       },
     })
   })
@@ -198,6 +202,31 @@ describe("sync.status on the omo SDK root", () => {
       })
     },
   )
+
+  test("#given a memory repository holding files whose name can never be synced #when sync.status runs #then each one is listed with its rule and a sentence, and the syncable file is not", async () => {
+    const memoryRoot = await temporaryHome()
+    const repo = join(memoryRoot, "agents", "agent-a", "repo")
+    await mkdir(join(repo, ".git"), { recursive: true })
+    for (const name of ["note.md", "CON.md", "colon:name.md"]) await writeFile(join(repo, name), "x\n")
+    await symlink("note.md", join(repo, "link.md"))
+    const ctx = await context({ disabled: [] }, { joined: true })
+    const answer = await rootOver({
+      context: async () => ctx,
+      engineStatus: engine,
+      keptBack: deviceKeptBack(memoryRoot, async (path) => path),
+    }).sync.status({})
+    if (answer.kind !== "ok" || !answer.value.keptBack.ok)
+      throw new Error(`no kept-back section: ${JSON.stringify(answer)}`)
+    const [listed] = answer.value.keptBack.list
+    expect(answer.value.keptBack.list).toHaveLength(1)
+    expect(listed?.repo).toBe(repo)
+    expect(listed?.files.map(({ path, rule }) => ({ path, rule }))).toEqual([
+      { path: "CON.md", rule: "reserved-device-name" },
+      { path: "colon:name.md", rule: "reserved-character" },
+      { path: "link.md", rule: "symlink" },
+    ])
+    expect(new Set(listed?.files.map((file) => file.reason)).size).toBe(3)
+  })
 
   test("#given a device that is not signed in #when sync.status runs #then it answers signed_out in the sign-in's own words and reads no engine", async () => {
     let engineReads = 0
