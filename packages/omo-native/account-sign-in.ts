@@ -11,10 +11,7 @@ import {
 import { deviceName, devicePlatform } from "../account-core/src/device-name"
 import { CredentialStoreError, KeychainLockedError } from "../account-core/src/keystore"
 import { AccountsUnreachable, beginLogin } from "../account-core/src/login-prelude"
-import {
-  MachineAlreadySignedIn,
-  MachineCredentialUnreadable,
-} from "../account-core/src/machine-device"
+import { MachineAlreadySignedIn, MachineCredentialUnreadable } from "../account-core/src/machine-device"
 import { advertisesMachineIdentity, readMachineDigest } from "../account-core/src/machine-digest"
 import { ApiRefusal, type ListedDevice, RequestFailure } from "../account-core/src/protocol"
 import { type Refusal, refusal, SIGN_IN_ROUTES, type SignInEvent } from "./account-sign-in-events"
