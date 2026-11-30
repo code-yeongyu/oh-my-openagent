@@ -268,16 +268,6 @@ var SDK_RUNTIME_FILES = [
     ceiling: 294236,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"]
-  },
-  {
-    name: "account",
-    entry: "src/components/omo-sdk/account/runtime-entry.ts",
-    output: "runtime/omo-sdk/account.js",
-    specifier: "#omo-sdk-account-runtime",
-    lazy: true,
-    ceiling: 335753,
-    staticSet: "omo-sdk-account-static-modules.json",
-    packages: ["zod"]
   }
 ];
 var runtimeArtifactPaths = (table = SDK_RUNTIME_FILES) => table.map((row) => join3(...row.output.split("/")));

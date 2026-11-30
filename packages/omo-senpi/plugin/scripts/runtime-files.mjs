@@ -157,6 +157,25 @@ export const SDK_RUNTIME_FILES = [
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },
+  {
+    name: "account",
+    entry: "src/components/omo-sdk/account/runtime-entry.ts",
+    output: "runtime/omo-sdk/account.js",
+    specifier: "#omo-sdk-account-runtime",
+    lazy: true,
+    // 345,502 at its introduction (design amendment 36, slice A1b #14996), measured on t17 589691637f: the account calls'
+    // bodies over the account core (account-members.ts), whoami's body, the custody log (lock, recovery, process scope,
+    // recovery clock), B4's behaviour-change table and the keychain store switch; the car that introduces a file sets its
+    // pin. Its only node package is zod; the rest is the account core and the account view it shares with the root.
+    // 345,754 on t17 f67b70b8af: +252 B base-brought, all contract/codes.ts (the code registry t17 grew, 12,134 -> 12,386).
+    // 345,718 with A1b's account show reading home through the shared resolver (account-core calls/show.ts, -36 B).
+    // 346,670 on #15737's car 2e12b7c8be: +952 B, all #15762-brought (contract/codes.ts +1,041); A1b net -112.
+    // 335,753 with the review fixes on 7ec85ea539 (-10,917 B): the file no longer carries a default loader that imported
+    // itself, so its modules are no longer wrapped for lazy init; account.show gains background-setup.ts (+1,570).
+    ceiling: 335_753,
+    staticSet: "omo-sdk-account-static-modules.json",
+    packages: ["zod"],
+  },
 ]
 
 export const runtimeArtifactPaths = (table = SDK_RUNTIME_FILES) => table.map((row) => join(...row.output.split("/")))
