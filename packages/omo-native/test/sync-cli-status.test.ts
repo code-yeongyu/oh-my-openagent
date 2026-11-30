@@ -11,6 +11,7 @@ import type { LiveDevice } from "../../account-core/src/devices"
 import { ApiRefusal } from "../../account-core/src/protocol"
 import { temporaryHome } from "../../account-core/src/test-support"
 import { keptBackReason } from "../../memory-core/src/sync/engine/kept-back-copy.ts"
+import { keptBackUncheckedReason } from "../sdk-sync-kept-back"
 import { configureSyncCommands, type SyncCommandDependencies } from "../sync-cli"
 import type { SyncContext } from "../sync-context"
 import { type EngineSyncRead, readEngineSyncStatus } from "../sync-engine-status"
@@ -162,12 +163,27 @@ describe("omo sync status", () => {
       { path: "link.md", rule: "symlink" as const },
     ]
     // when status runs
-    const { out, exit } = await status([], ctx, RUNNING, async () => [{ repo: "/m/agents/a/repo", files }])
+    const { out, exit } = await status([], ctx, RUNNING, async () => [
+      { repo: "/m/agents/a/repo", checked: true, files },
+    ])
     // then each file is on its own line with the rule's sentence, never the rule code alone
     expect(exit).toBe(0)
     expect(out).toContain("  /m/agents/a/repo:")
     for (const { path, rule } of files) expect(out).toContain(`    ${path}: ${keptBackReason(rule)}`)
     expect(out.some((line) => line.includes("reserved-device-name"))).toBe(false)
+  })
+
+  test("a repository whose names are not checked yet is named as not checked, never counted as none", async () => {
+    // given one repository whose engine has not recorded a cycle
+    const ctx = await context({ joined: true })
+    // when status runs
+    const { out, exit } = await status([], ctx, RUNNING, async () => [
+      { repo: "/m/agents/a/repo", checked: false, why: "no_cycle_yet" },
+    ])
+    // then it is listed as not checked with why, and the status never says no file is kept back
+    expect(exit).toBe(0)
+    expect(out).toContain(`  /m/agents/a/repo: not checked (${keptBackUncheckedReason("no_cycle_yet")})`)
+    expect(out).not.toContain("Files not syncing: none")
   })
 
   test("a device that is not joined and switched off says so, and no engine is reported as such", async () => {
