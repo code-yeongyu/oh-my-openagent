@@ -767,7 +767,7 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "T1a",
     reason: NO_THREAD,
   },
-  "threads.list": { kinds: { script: ["not_implemented", "ok"], person: ["not_implemented", "ok"] }, scanned: true },
+  "threads.list": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
   "threads.harnesses": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
   "threads.devices": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
   "threads.locate": {
@@ -776,12 +776,26 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "T1a",
     reason: NO_THREAD,
   },
+  "threads.messages": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1b",
+    reason: NO_THREAD,
+  },
   "threads.read": {
-    kinds: { script: ["not_found", "not_implemented"], person: ["not_found", "not_implemented"] },
+    kinds: { script: ["cursor_invalid", "not_found"], person: ["cursor_invalid", "not_found"] },
     scanned: false,
     owner: "T1a",
     reason: NO_THREAD,
   },
+  "threads.readAfterWait": {
+    kinds: { script: ["cursor_invalid", "not_found"], person: ["cursor_invalid", "not_found"] },
+    scanned: false,
+    owner: "T1b",
+    reason: NO_THREAD,
+  },
+  // The receipt of a delivery the scan never made: outcome_unavailable, read from the store before any view.
+  "threads.receipt": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
   "threads.release": {
     kinds: { script: ["not_found", "not_implemented"], person: ["not_found", "not_implemented"] },
     scanned: false,
@@ -826,6 +840,9 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
     script: [
       "threads.resolve",
       "threads.read",
+      "threads.readAfterWait",
+      "threads.receipt",
+      "threads.messages",
       "threads.locate",
       "threads.send",
       "threads.resume",
@@ -843,6 +860,9 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
     person: [
       "threads.resolve",
       "threads.read",
+      "threads.readAfterWait",
+      "threads.receipt",
+      "threads.messages",
       "threads.locate",
       "threads.send",
       "threads.resume",

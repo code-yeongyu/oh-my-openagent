@@ -596,12 +596,6 @@
       "issue": "#14951"
     },
     {
-      "id": "threads.messages",
-      "gap": "no SDK call",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
       "id": "threads.read",
       "gap": "partial: no `idempotency_key`; `--limit` is sliced in the CLI (`N/bin/lib/thread.js:92-95`)",
       "slice": "T1b",
@@ -657,7 +651,7 @@
     },
     {
       "id": "threads.setModel",
-      "gap": "partial: `set_model` on the facade; the key is accepted and not honoured (`T/sdk.ts:501-506`)",
+      "gap": "partial: `setModel` answers applied, after the next compaction, partial, not_applied or uncertain and honours its key (#14939); its core ignores `signal` and `deadline_ms`",
       "slice": "T1b",
       "issue": "new"
     },

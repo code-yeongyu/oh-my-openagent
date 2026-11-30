@@ -600,8 +600,32 @@
             ]
           },
           "permission_preset": {
-            "type": "string",
-            "minLength": 1
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "full-access"
+              },
+              {
+                "type": "string",
+                "const": "workspace"
+              },
+              {
+                "type": "string",
+                "const": "accept-edits"
+              },
+              {
+                "type": "string",
+                "const": "auto"
+              },
+              {
+                "type": "string",
+                "const": "read-only"
+              },
+              {
+                "type": "string",
+                "const": "ask"
+              }
+            ]
           },
           "prompt": {
             "anyOf": [
@@ -1779,7 +1803,7 @@
       "id": "threads.messages",
       "kind": "capability",
       "sdk": "threads.messages",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "T1b"
       ],
@@ -1787,6 +1811,10 @@
         "properties": {
           "thread": {
             "type": "string"
+          },
+          "max_bytes": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": [
@@ -1818,8 +1846,19 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.messages/list",
+          "threads.messages/budget",
+          "threads.messages/budget-over-cap-clamped",
+          "threads.messages/on-other-device"
+        ],
+        "refusal": [
+          "threads.messages/missing",
+          "threads.messages/budget-not-positive",
+          "threads.messages/messages-refuses-session",
+          "threads.messages/messages-refuses-connector",
+          "threads.messages/messages-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -3172,7 +3211,7 @@
         "`threads.messages({ thread })`: the engine's message list",
         "`omo host session read <ref> --messages`",
         "none",
-        "**no**",
+        "yes",
         "Tool omitted: same reason. CLI planned (T3)",
         "T1b"
       ]
@@ -3396,7 +3435,7 @@
         "`threads.setModel({ thread, model, provider?, idempotency_key?, all_scope? })`",
         "`omo remote model <s> <provider/id>`; `omo host session model <ref> <provider/id>`",
         "`thread_set_model`",
-        "partial: `set_model` on the facade; the key is accepted and not honoured (`T/sdk.ts:501-506`)",
+        "partial: outcomes and the key built (#14939); `signal` and `deadline_ms` not honoured (T1b)",
         "CLI planned (T3): `omo thread model`",
         "T1b"
       ]

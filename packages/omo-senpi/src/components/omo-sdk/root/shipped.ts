@@ -187,7 +187,8 @@ export function shippedNamespaces(options: {
   return {
     members: {
       "account.whoami": account.whoami,
-      "account.devices": answeredInTime(account.devices),
+      // Its core waits on the account service and takes neither option (design lane ruling (A)).
+      "account.devices": answeredInTime(() => account.devices()),
       "account.signIn": accountSignIn(account, {
         access: options.access,
         principal: options.principal,

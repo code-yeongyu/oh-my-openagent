@@ -1,5 +1,4 @@
 import { join } from "node:path"
-import { randomUUID } from "node:crypto"
 
 import {
   parseThreadParams,
@@ -17,11 +16,11 @@ import { resolve } from "../address"
 import { createThread } from "../control/create"
 import { handOverThreadOp, setThreadMetadataOp } from "../control/ledger-ops"
 import { locateControl } from "../control/locate"
-import { answered, interruptThread, NOT_LIVE, setModelOn } from "../control/operations"
+import { answered, interruptThread, modelSwitchEffectId, NOT_LIVE, setModelOn } from "../control/operations"
 import { RetractStopped, retractThread } from "../control/retract"
 import { closeLocated, holderPort } from "../remote/lazy-ops"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
-import { createReceipts, type Retrying } from "../control/receipt-book"
+import type { Retrying } from "../control/receipts"
 import { renameThread } from "../control/rename"
 import { resumeAddress, ResumeStopped } from "../control/resume"
 import { threadToolFailure } from "../errors"
@@ -69,10 +68,8 @@ type ControlName =
  */
 export function createControls(context: ThreadCoreContext) {
   const { options, principal, store, surface, pipeline, controls, view, host } = context
-  // The key is honoured here, by the receipt protocol the tools run (#14995), so the SDK, the root and omo thread act once.
-  const receipts = createReceipts(store, controls.now ?? store.now, options.onUnexpected)
-  // One session control as its tool runs it: the tool's parameter schema, its receipt, then its body, a control's typed
-  // refusal as data.
+  // One session control as its tool runs it: the tool's parameter schema, the core's receipt book for its key (#14995,
+  // sdk-core/keyed.ts), then its body, a control's typed refusal as data.
   function control<I extends { readonly idempotency_key?: string }>(
     name: ControlName,
     request: I,
@@ -82,25 +79,7 @@ export function createControls(context: ThreadCoreContext) {
       const parsed = parseThreadParams(threadToolParamSchemas[name], request)
       if (parsed.kind === "error") return parsed as ThreadToolResult
       const value = parsed.value as I
-      const key = value.idempotency_key?.trim()
-      const scope = {
-        principal,
-        operation: name,
-        idempotency_key: key !== undefined && key.length > 0 ? key : `call:${randomUUID()}`,
-      }
-      const admission = await receipts.admit(scope, value)
-      if (admission.kind === "answer") return admission.result
-      let result: ThreadToolResult
-      try {
-        result = await answered(() => body(value, scope.idempotency_key, admission.retrying))
-      } catch (error) {
-        // A retract stopped before its refusal was written changed nothing: the key is free to run again.
-        if (error instanceof RetractStopped) await receipts.abandon(scope, admission.retrying)
-        else await receipts.fail(scope, error)
-        throw error
-      }
-      await receipts.settle(scope, result, admission.retrying)
-      return result
+      return await context.keyed(name, value, value.idempotency_key, (key, retrying) => body(value, key, retrying))
     })
   }
   async function located(address: string, allScope: boolean | undefined) {
@@ -257,7 +236,15 @@ export function createControls(context: ThreadCoreContext) {
         const found = await located(value.thread, value.all_scope)
         if (found.kind === "error") return found.result
         if (found.kind === "not_live") return NOT_LIVE
-        return await setModelOn(found.control, value.model, value.provider)
+        // #14939: the key is the switch's effect id, so a repeat under it is answered from the holder's effect ledger.
+        return await setModelOn(
+          found.control,
+          value.model,
+          value.provider,
+          value.idempotency_key === undefined
+            ? {}
+            : { effectId: modelSwitchEffectId(principal, value.idempotency_key) },
+        )
       }),
   }
 }
