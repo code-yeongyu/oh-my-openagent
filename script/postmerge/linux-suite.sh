@@ -33,6 +33,10 @@ umask 022
 scratch="$(mktemp -d "${POSTMERGE_SCRATCH_ROOT:-/tmp}/pm.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 export CI=1 RUNNER_TEMP="$scratch/r" HOME="$scratch/h" TMPDIR="$scratch/t"
+# A whole run must not inherit an agent's environment: with OMO_*/SENPI_*/PI_* variables set, a test that runs the
+# compiled launcher in-process takes over the test runner, and every later file fails to load (#15884). The box has
+# none of these, and a host run must use `env -i` with a scratch HOME; clearing them here keeps the run honest either way.
+while IFS= read -r name; do unset "$name"; done < <(compgen -e | grep -E '^(OMO|SENPI|PI)_')
 rm -rf "$out/logs"
 mkdir -p "$RUNNER_TEMP" "$HOME" "$TMPDIR" "$out/logs"
 : > "$out/steps"
@@ -53,7 +57,7 @@ run_step() {
   start=$SECONDS
   ("$@") > "$log" 2>&1
   rc=$?
-  if [ "$rc" -eq 0 ]; then truncated "$label" "$log" || rc=97; fi
+  if ! truncated "$label" "$log" && [ "$rc" -eq 0 ]; then rc=97; fi
   printf '%s rc=%d secs=%d%s\n' "$label" "$rc" "$((SECONDS - start))" "${soft:+ soft}" >> "$out/steps"
   if [ "$rc" -ne 0 ] && [ -z "$soft" ]; then failed=$((failed + 1)); fi
   return "$rc"
@@ -61,17 +65,19 @@ run_step() {
 # A bun test run that stops loading files part-way can still exit 0 (an omo whole run stopped at ~4,800 of ~50,800
 # tests after a test file failed to load). A test step therefore fails when its log shows a file that failed to load,
 # or when the tests it ran, summed over its bun test runs, fall below the floor named for its label. Each floor is about
-# 90% of the count a full run of that step reached on an InstaBox box; <out-dir>/counts records every step's count.
+# 90% of the count a full run of that step reached on an InstaBox box at 09252700b3 (10,447 / 22,749 / 4,311 / 14,033);
+# <out-dir>/counts records every step's count, so a floor can follow the suite as it grows.
 declare -A test_floor=(
   ["omo-opencode tests"]=9400
-  ["root quarantine + remainder"]=25000
-  ["senpi compatibility tests"]=9000
+  ["root quarantine + remainder"]=20400
+  ["memory-core tests"]=3800
+  ["senpi compatibility tests"]=12600
 )
 truncated() {
   local label="$1" log="$2" ran
   ran="$(grep -aoE '^Ran [0-9]+ tests? across' "$log" | awk '{ n += $2 } END { print n + 0 }')"
   printf '%s tests=%d\n' "$label" "$ran" >> "$out/counts"
-  if grep -aqE 'Cannot use (describe|test|it|expect)[^ ]* outside of the test runner' "$log"; then
+  if grep -aqE 'Cannot use [A-Za-z.]+ outside of the test runner' "$log"; then
     echo "a test file failed to load, so the run stopped early" >> "$log"
     return 1
   fi
