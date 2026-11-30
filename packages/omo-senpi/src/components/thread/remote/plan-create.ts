@@ -49,6 +49,8 @@ export type LocalExisting =
       readonly cwd?: string
       /** The thread the file holds, as the address resolved it. */
       readonly thread?: string
+      /** The thread is retired (`retired.ts`), so its reopen asks the engine to lift that (`reopenRetired`). */
+      readonly retired?: true
     }
   | { readonly kind: "error"; readonly result: ThreadToolResult }
 
@@ -144,8 +146,13 @@ export async function planCreate(
     return {
       kind: "open",
       host: local.host,
-      request: { sessionPath: existing.sessionPath, ...(existing.cwd === undefined ? {} : { cwd: existing.cwd }) },
+      request: {
+        sessionPath: existing.sessionPath,
+        ...(existing.cwd === undefined ? {} : { cwd: existing.cwd }),
+        ...(existing.retired === true ? { reopenRetired: true as const } : {}),
+      },
       creates: false,
+      reopenedId: existing.thread,
       ...(existing.name === undefined ? {} : { previousName: existing.name }),
       ...(existing.thread === undefined ? {} : { reopenedId: existing.thread }),
     }
@@ -263,7 +270,11 @@ export async function planCreate(
     return {
       kind: "open",
       host: createRelaySessionHost(remote, target.row.device, target.row),
-      request: { sessionPath: file.path, ...(file.cwd === undefined ? {} : { cwd: file.cwd }) },
+      request: {
+        sessionPath: file.path,
+        ...(file.cwd === undefined ? {} : { cwd: file.cwd }),
+        ...(file.retired === true ? { reopenRetired: true as const } : {}),
+      },
       creates: false,
       ...(target.row.title === "" ? {} : { previousName: target.row.title }),
       ...(target.row.durable_id === undefined || target.row.durable_id === ""

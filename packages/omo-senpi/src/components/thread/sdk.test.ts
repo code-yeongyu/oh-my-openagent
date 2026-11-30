@@ -157,7 +157,7 @@ function fixture(
     firstPromptWaitMs: 0,
   })
   sdks.push(sdk)
-  return { sdk, store, wakes, releases, views }
+  return { sdk, store, wakes, releases, views, agentDir }
 }
 
 /** The remote surface with every device-service and alias-registry call it takes recorded by method name. */
@@ -465,6 +465,40 @@ describe("thread SDK: read reaches the account like the agent tools (#12833)", (
     expect((await store.woken.list()).map((row) => ({ durable_id: row.durable_id, state: row.state }))).toEqual([
       { durable_id: "dur-parked", state: "requested" },
     ])
+  })
+
+  // omo#15268, measured on two devices: `omo thread send` of b's thread b's engine had retired answered not_resumable
+  // (unknown_session): the person's prompt goes straight to b's session and never asked b's engine.
+  test("#given b's engine retired its thread #when omo thread send names it #then it answers target_retired naming b", async () => {
+    const account = remoteFixture.account({
+      rowState: "ended",
+      live: [],
+      retiredOnB: ["dur-on-b"],
+      aliases: new Map([["lane-b", { session_id: "dur-on-b", device: "b" }]]),
+    })
+    const { sdk } = fixture({ remote: account.remote })
+
+    expect(await sdk.send({ thread: "lane-b", text: "still there?" })).toMatchObject({
+      kind: "error",
+      error: { code: "target_retired", details: { thread: "dur-on-b", device: "b" } },
+    })
+  })
+
+  // omo#15268, measured on two devices: the engine retired this device's parked session at another device's request, and
+  // `omo thread send` here still queued a delivery for it (the CLI send skipped the retired check the tool makes).
+  test("#given a parked thread its engine retired #when omo thread send names it #then it is refused target_retired and nothing is queued or woken", async () => {
+    const { sdk, store, agentDir } = fixture({ noHostAnswering: true, diskOnly: ["dur-parked"] })
+    mkdirSync(join(agentDir, "retired-sessions"), { recursive: true })
+    writeFileSync(
+      join(agentDir, "retired-sessions", "dur-parked.json"),
+      JSON.stringify({ version: 1, retiredAt: "2026-11-29T09:14:25.517Z", reason: "requested" }),
+    )
+
+    expect(await sdk.send({ thread: "dur-parked", text: "wake up" })).toMatchObject({
+      kind: "error",
+      error: { code: "target_retired", details: { thread: "dur-parked" } },
+    })
+    expect(await store.woken.list()).toEqual([])
   })
 
   test("#given a published thread id and the account surface set #when omo thread send names that id #then it is delivered with no host listing, no alias call and no listing, and its one device-service call is the device read that stamps its sender device (#12860, #13004)", async () => {
@@ -901,12 +935,21 @@ describe("thread SDK: session controls (#13413)", () => {
         .filter((entry) => entry.device === "b" && entry.rpc !== undefined)
         .map((entry) => entry.rpc?.["type"])
         .filter((type) => type !== "get_state"),
-    ).toEqual(["interrupt", "set_session_name", "get_available_models", "set_model", "unload_session"])
+    ).toEqual([
+      "interrupt",
+      "set_session_name",
+      "get_available_models",
+      "set_model",
+      "unload_session",
+      "retire_session",
+    ])
   })
 
-  test("#given a thread that ended on device b #when a script closes it #then it retires it for device b and nothing reaches b's engine", async () => {
+  // omo#15268: the retirement is b's engine's to keep; one retire_session reaches it, and no session command does.
+  test("#given a thread that ended on device b #when a script closes it #then b's engine retires it by id and no session command reaches b", async () => {
     const account = remoteFixture.account({
       rowState: "ended",
+      live: [],
       aliases: new Map([["lane-b", { session_id: "dur-on-b", device: "b" }]]),
     })
     const { sdk } = fixture({ remote: account.remote })
@@ -919,6 +962,7 @@ describe("thread SDK: session controls (#13413)", () => {
       dropped_deliveries: [],
     })
     expect(account.sent.filter((entry) => entry.via === "session")).toEqual([])
+    expect(account.sent.filter((entry) => entry.rpc?.["type"] === "retire_session")).toHaveLength(1)
   })
 
   test("#given device b online #when a script creates a thread on b #then b's engine opens it and the result names device b", async () => {

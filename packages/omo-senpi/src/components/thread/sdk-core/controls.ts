@@ -18,7 +18,7 @@ import { createThread } from "../control/create"
 import { handOverThreadOp, setThreadMetadataOp } from "../control/ledger-ops"
 import { locateControl } from "../control/locate"
 import { answered, interruptThread, NOT_LIVE, setModelOn } from "../control/operations"
-import { closeLocated } from "../control/close-located"
+import { closeLocated, holderPort } from "../remote/lazy-ops"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
 import { renameThread } from "../control/rename"
 import { resumeAddress, ResumeStopped } from "../control/resume"
@@ -65,7 +65,7 @@ type ControlSchema = (typeof threadToolParamSchemas)[
  * itself, never as a session, so `self` is `caller_context_missing` and a created thread records no creator.
  */
 export function createControls(context: ThreadCoreContext) {
-  const { options, principal, store, surface, pipeline, controls, view } = context
+  const { options, principal, store, surface, pipeline, controls, view, host } = context
   // One session control as its tool runs it: the tool's parameter schema, then its body, a control's typed refusal as data.
   function control<I>(
     schema: ControlSchema,
@@ -174,7 +174,18 @@ export function createControls(context: ThreadCoreContext) {
         if (value.mine === true) return MINE_WITHOUT_SESSION
         const found = await located(value.thread ?? "self", value.all_scope)
         if (found.kind === "error") return found.result
-        return await closeLocated(found, value, { sessions: join(options.agentDir, "sessions"), now: Date.now }, store)
+        const remote = options.remote
+        return await closeLocated(
+          found,
+          value,
+          {
+            sessions: join(options.agentDir, "sessions"),
+            now: Date.now,
+            ...(remote === undefined ? {} : { holder: holderPort(remote) }),
+            ...(host.retireSession === undefined ? {} : { engine: host.retireSession }),
+          },
+          store,
+        )
       }),
     handOver: (request: Scoped & { readonly thread: string; readonly to: string }): Promise<ThreadToolResult> =>
       guarded(
