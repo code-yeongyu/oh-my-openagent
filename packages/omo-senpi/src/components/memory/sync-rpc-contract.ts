@@ -154,8 +154,12 @@ export interface ApprovalProgress {
   readonly pendingId: PendingId
   readonly expiresAt: number
   readonly code: PairingCode | null
-  readonly outcome: ApproveOutcome | null
+  readonly outcome: SyncApproveOutcome | null
 }
+
+/** An approval's end as a client sees it: a refusal is the same typed problem every verb answers, never the service's words. */
+export type SyncApproveOutcome =
+  Exclude<ApproveOutcome, { readonly kind: "refused" }> | Extract<SyncRpcProblem, { readonly kind: "refused" }>
 
 export type SyncApproveResponse = ApprovalProgress | SyncRpcProblem
 
