@@ -164,12 +164,6 @@
       "issue": "new"
     },
     {
-      "id": "devices.rename",
-      "gap": "no conformance scenario of its inputs yet",
-      "slice": "A1c",
-      "issue": "#14523"
-    },
-    {
       "id": "deviceService.bootstrap",
       "gap": "partial: remote module, `admin.ts`",
       "slice": "A2a",

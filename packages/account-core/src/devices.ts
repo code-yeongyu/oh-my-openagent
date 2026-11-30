@@ -40,9 +40,16 @@ const live = (device: Listed): LiveDevice => ({
   current: device.current === true,
 })
 
-export async function listLiveDevices(session: Pick<Session, "accessToken" | "request">): Promise<LiveDevice[]> {
+/** `signal`, when given, ends the request: the caller cancelled or its deadline passed. */
+export async function listLiveDevices(
+  session: Pick<Session, "accessToken" | "request">,
+  signal?: AbortSignal,
+): Promise<LiveDevice[]> {
   const access = await session.accessToken()
-  const body = await session.request("/v1/devices", { headers: syncRequestHeaders(access) })
+  const body = await session.request("/v1/devices", {
+    headers: syncRequestHeaders(access),
+    ...(signal === undefined ? {} : { signal }),
+  })
   return listedSchema
     .parse(body)
     .devices.filter((device) => device.revokedAt === null)
@@ -107,12 +114,14 @@ export async function renameDevice(
   session: Pick<Session, "accessToken" | "request">,
   id: string,
   name: string,
+  signal?: AbortSignal,
 ): Promise<LiveDevice | undefined> {
   const access = await session.accessToken()
   await session.request(`/v1/devices/${encodeURIComponent(id)}`, {
     ...jsonRequest({ name }),
     method: "PATCH",
     headers: { ...syncRequestHeaders(access), "content-type": "application/json" },
+    ...(signal === undefined ? {} : { signal }),
   })
-  return (await listLiveDevices(session)).find((device) => device.id === id)
+  return (await listLiveDevices(session, signal)).find((device) => device.id === id)
 }

@@ -171,6 +171,13 @@ export interface SealedBatch {
 /** The outgoing half of the crypto port: encrypt and sign a batch for upload. */
 export interface Sealer {
   seal(batchId: string, baseSeq: number, payload: BatchPayload): Promise<SealedBatch>
+  /** The plaintext bound every receiver enforces on one batch's payload (sync-design §6). */
+  readonly limitBytes: number
+  /**
+   * What one record of `bodyBytes` under `itemKey` adds to that payload: its framing, key and body
+   * (#12306). The batcher sizes batches by this, so the wire format stays behind this port (#13676).
+   */
+  recordBytes(itemKey: string, bodyBytes: number): number
   /**
    * Whether a batch sealed earlier carries this session's own record signature. A journal can hold a
    * batch a previous principal of this machine sealed (its keys were discarded, then a new principal
