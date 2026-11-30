@@ -1,14 +1,9 @@
-import { dirname, join } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import * as sessionManager from "@code-yeongyu/senpi"
+
 import type { JsonObject, SessionProjector } from "./remote/ports"
 import type { ThreadTranscriptEntry } from "./reader"
 
-// senpi's own session projection (what its engine's get_messages answers), loaded from the pinned dist like
-// senpi-test-runtime.ts loads its modules.
-const sessionManager = (await import(
-  pathToFileURL(join(dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi"))), "core", "session-manager.js"))
-    .href
-)) as Pick<typeof import("@code-yeongyu/senpi"), "buildSessionContext" | "buildSessionProjection">
+// senpi's own session projection (what its engine's get_messages answers), from its package entry.
 
 export const senpiProjector: SessionProjector = (entries, leafId) =>
   sessionManager.buildSessionProjection(entries as never, leafId).entries

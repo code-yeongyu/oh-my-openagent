@@ -10,7 +10,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "./agent-dir.js"
 import { basename, dirname, isAbsolute, join } from "node:path"
 import { findBunBinary } from "./bun-runtime.js"
 import { findOmoOnPath, readLauncherVersion, realpathOrSelf, reportsVersion } from "./path-omo.js"
@@ -120,7 +120,7 @@ async function updateInto(input) {
   const { versionsDir, current } = install
   const finalDir = join(versionsDir, target)
   const unchanged = `${current} still points at ${before}`
-  const bun = findBunBinary({ env, platform, homedir: () => env.HOME ?? homedir() })
+  const bun = findBunBinary({ env, platform, homedir: () => env.HOME ?? userHomeDir() })
   if (bun === undefined) {
     error(`omo: ${versionsDir} is a bun-managed install, but no bun was found; ${unchanged}`)
     return 1
