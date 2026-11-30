@@ -251,8 +251,18 @@ const ThreadArchiveParams = Type.Object({
   idempotency_key: IdempotencyKey,
 })
 
+const ModelsParams = Type.Object({
+  harness: Type.String({
+    description: 'The harness whose models to list: "omo", the one harness this device runs threads on.',
+  }),
+  refresh: Type.Optional(
+    Type.Boolean({ description: "true reloads the device's model registry before listing, past what it has loaded." }),
+  ),
+})
+
 // Each schema's static type, written out in ./param-types (pinned there to these schemas).
 export type {
+  ModelsInput,
   ThreadArchiveInput,
   ThreadCloseInput,
   ThreadCreateInput,
@@ -279,4 +289,5 @@ export const threadToolParamSchemas = {
   thread_set_model: ThreadSetModelParams,
   thread_set_reasoning: ThreadSetReasoningParams,
   thread_archive: ThreadArchiveParams,
+  models: ModelsParams,
 } as const
