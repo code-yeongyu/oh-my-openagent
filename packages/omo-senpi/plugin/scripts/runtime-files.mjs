@@ -114,7 +114,8 @@ export const SDK_RUNTIME_FILES = [
     // admit through, behind the lazy boundary (per input, pre-minify: thread/control/receipts.ts +5,618 new,
     // thread/tools/thread-row.ts +2,129, thread/gateway/hash-args.ts +498 new, sdk-core/controls.ts +389); LEAD-ruled.
     // 332,121 at train 18b: dev's 327,291 (with #15715) + #15691 +4,830 (LEAD-ruled); measured, exact
-    ceiling: 332_121,
+    // 333,504 at omo train 2026-11-30 train 19, measured = ruled exactly: 332,121 + #15735 +1,173 + #14490 +1,308 + #15786 -89 + #15519 -1,009 (each LEAD-ruled)
+    ceiling: 333_504,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
