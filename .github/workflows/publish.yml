@@ -209,7 +209,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: ${{ (inputs.source_sha || inputs.emergency_prs) && '0' || '1' }}
+          fetch-depth: ${{ (inputs.source_sha || inputs.prepared_release_sha || inputs.emergency_prs) && '0' || '1' }}
 
       # #15779: an emergency release skips dev's platform and CI gates, so only admin or maintain may start one, it must
       # say why and link its incident, and it never mixes with the pinned, receipt, LazyCodex-only or operator paths. The
@@ -338,21 +338,16 @@ jobs:
           echo "operator_darwin_artifacts ${OPERATOR_DARWIN_ARTIFACTS} admitted for ${ACTOR}."
 
       # Pull requests run Linux only (#13802); a macOS/Windows job that fails on dev opens the ci:platform-red
-      # issue (platform-red-tracker.yml). Both the release cut and the publish run refuse while it is open.
+      # issue (platform-red-tracker.yml). Both the release cut and the publish run refuse while it is open, unless the
+      # release is pinned to a source that predates every red it records (platform-red-release-gate.sh logs each one).
       - name: Refuse while a dev macOS/Windows job is red
         if: inputs.emergency_prs == ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          open="$(gh issue list --label ci:platform-red --state open --json number,url --jq '.[] | "#\(.number) \(.url)"')"
-          if [ -n "$open" ]; then
-            echo "::error::A macOS/Windows job is red on dev; fix it (or close the issue with the reason) before releasing: $open"
-            exit 1
-          fi
-          echo "No open ci:platform-red issue."
+          RELEASE_SHA: ${{ inputs.source_sha || inputs.prepared_release_sha }}
+        run: bash .github/scripts/platform-red-release-gate.sh
 
       - name: Require successful CI for prepared release source
         id: source_ci
