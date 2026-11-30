@@ -24,7 +24,14 @@ import { UNKNOWN_CALLER } from "../tools/ports"
 import type { JsonObject, RemoteCommandOutcome, RemoteSessionRow, RemoteThreadSurface } from "./ports"
 import { replyData } from "./remote-ops"
 import { resolveTypedDevice } from "../address/device"
-import { BUSY_DEVICE, chainCountLimitFailure, engineNotReady, LOST_ANSWER, outcomeFailure } from "./outcome"
+import {
+  BUSY_DEVICE,
+  chainCountLimitFailure,
+  engineLacksRecord,
+  engineNotReady,
+  LOST_ANSWER,
+  outcomeFailure,
+} from "./outcome"
 import { holderLookup } from "./find-session"
 import { promptDeliveryId } from "./prompt-delivery-id"
 import { reopenParkedRow } from "./reopen-parked"
@@ -68,18 +75,6 @@ const fail = (
   slots: Readonly<Record<string, string>> = {},
   details?: Readonly<Record<string, unknown>>,
 ): Failure => ({ kind: "error", error: refusal(id, slots, details) })
-
-// The refusals that mean the other side has no `admit_external_message` record (senpi#6240): the device service refuses a
-// record the engine's method classes do not name before it leaves the device (`method_unclassified`), senpi's delegated
-// connection refuses an unclassified type (`delegation_unclassified`), and an older engine refuses an unknown command.
-const ADMIT_UNSUPPORTED: ReadonlySet<string> = new Set([
-  "method_unclassified",
-  "delegation_unclassified",
-  "unknown_command",
-  "engine_capability_missing",
-  "unsupported_command",
-  "method_unknown",
-])
 
 const ROUTE_UNLISTED = "route_unlisted"
 
@@ -667,7 +662,7 @@ export function createRelayTransport(
     if (
       sent.kind === "refused" &&
       engineNotReady(sent) === undefined &&
-      (ADMIT_UNSUPPORTED.has(sent.reason) || sent.reason.startsWith("Unknown command"))
+      engineLacksRecord(sent.reason)
     )
       return fail(
         "relay.admit_unsupported",
