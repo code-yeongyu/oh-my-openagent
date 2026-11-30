@@ -204,7 +204,12 @@ describe("telemetry schema artifacts", () => {
       .filter(([, spec]) => !spec.required)
       .map(([key]) => key)
       .sort()
-    expect(optional).toEqual(["gen_ai.request.model", "gen_ai.response.model", "omo.session.role"])
+    expect(optional).toEqual([
+      "gen_ai.request.model",
+      "gen_ai.response.model",
+      "omo.native_delivered",
+      "omo.session.role",
+    ])
     for (const [event, attributes] of Object.entries(SENPI.events)) {
       expect(attributes["log.record.uid"]?.required).toBe(true)
       if (attributes["session.id"] !== undefined) {

@@ -10,6 +10,7 @@ import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
 
 import { readFile } from "../../fs/resilient"
+import { systemCommand } from "../../git/win32-executable"
 
 export function deviceFingerprint(machineId: string, stateDir: string): string {
   return createHash("sha256").update(`omo-item-device:${machineId}\0${stateDir}`).digest("hex")
@@ -48,7 +49,9 @@ async function darwinPlatformUuid(): Promise<string | null> {
 }
 
 async function windowsMachineGuid(): Promise<string | null> {
-  const out = await run("reg", ["query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid"])
+  const reg = systemCommand("reg")
+  if (reg === null) return null
+  const out = await run(reg, ["query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid"])
   return /MachineGuid\s+REG_SZ\s+(\S+)/.exec(out ?? "")?.[1] ?? null
 }
 

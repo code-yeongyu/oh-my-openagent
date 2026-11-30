@@ -19,11 +19,12 @@ import { locateControl } from "../control/locate"
 import { answered, interruptThread, NOT_LIVE, setModelOn } from "../control/operations"
 import { closeLocated, holderPort } from "../remote/lazy-ops"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
-import { createReceipts, type Retrying, withReceiptExpiry } from "../control/receipts"
+import { createReceipts, type Retrying } from "../control/receipts"
 import { renameThread } from "../control/rename"
 import { resumeAddress, ResumeStopped } from "../control/resume"
 import { threadToolFailure } from "../errors"
 import { locate, sendToTarget } from "../sdk-send"
+import { BACKLOG_KEYS, transferBacklog, type BacklogRequest } from "../tools/backlog-ops"
 import { hostView } from "../tools/internals"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { waitWithinCallBudget } from "../../call-budget/call-deadline"
@@ -84,9 +85,7 @@ export function createControls(context: ThreadCoreContext) {
         operation: name,
         idempotency_key: key !== undefined && key.length > 0 ? key : `call:${randomUUID()}`,
       }
-      // A key the caller named is the caller's contract for RECEIPT_HORIZON_MS: its answers carry when it expires.
-      const named = key !== undefined && key.length > 0
-      const admission = await receipts.admit(scope, value, { explicit: named })
+      const admission = await receipts.admit(scope, value)
       if (admission.kind === "answer") return admission.result
       let result: ThreadToolResult
       try {
@@ -96,7 +95,7 @@ export function createControls(context: ThreadCoreContext) {
         throw error
       }
       await receipts.settle(scope, result, admission.retrying)
-      return named ? withReceiptExpiry(result, admission.expires_at) : result
+      return result
     })
   }
   async function located(address: string, allScope: boolean | undefined) {
@@ -217,6 +216,11 @@ export function createControls(context: ThreadCoreContext) {
           unknownKeys(request, HAND_OVER_KEYS) ??
           missingText(request, ["thread", "to"]) ??
           handOverThreadOp(controls, await view(), request, UNKNOWN_CALLER),
+      ),
+    // omo#15187: cancels or moves an unloaded session's pending deliveries in the gateway store, never loading it.
+    backlog: (request: BacklogRequest) =>
+      guarded(
+        async () => unknownKeys(request, BACKLOG_KEYS) ?? transferBacklog(controls, await view(), principal, request),
       ),
     setMetadata: (request: Scoped & { readonly thread: string; readonly value: unknown }): Promise<ThreadToolResult> =>
       context.guard(

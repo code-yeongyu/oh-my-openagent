@@ -7,12 +7,19 @@ import type {
 import { createConsentGatedFetch } from "@oh-my-opencode/telemetry-core/injected"
 
 type PostHogRuntime = { readonly createDefaultPostHogTransport: TelemetryTransportFactory }
+export type { PostHogRuntime }
 type LazyPostHogOptions = {
   readonly load?: () => Promise<PostHogRuntime>
   readonly loadOtlp?: (message: TelemetryCaptureMessage) => Promise<TelemetryTransport | null>
   /** Events the OTLP side can carry; others never start a load, so a null load is a final refusal. */
   readonly isOtlpEvent?: (event: string) => boolean
   readonly consent?: () => boolean
+  /**
+   * Fired once when the native PostHog transport is created, so the OTLP leg can mark the records that
+   * leg's own native twin already delivers to PostHog (#15811). Never fired when the load fails or
+   * the transport is never built, which keeps those sessions' collector copies relayed.
+   */
+  readonly onNativeTransportReady?: () => void
   readonly timeoutMs?: number
   readonly diagnostics?: (input: TelemetryDiagnosticInput) => void
   readonly source?: string
@@ -109,6 +116,7 @@ export function createLazyPostHogTransportFactory(input: LazyPostHogOptions = {}
         if (module === undefined) return undefined
         try {
           transport = module.createDefaultPostHogTransport(apiKey, options)
+          input.onNativeTransportReady?.()
         } catch (error) {
           report("telemetry_posthog_init_failed", error)
           return undefined

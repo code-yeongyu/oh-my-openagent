@@ -132,6 +132,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -192,6 +193,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -252,6 +254,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -312,6 +315,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -372,6 +376,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -432,6 +437,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -492,6 +498,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -552,6 +559,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -612,6 +620,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -672,6 +681,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -744,6 +754,11 @@
         "required": false,
         "posthog_name": "custom_category_count"
       },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
+      },
       "omo.source": {
         "type": "string",
         "values": [
@@ -799,6 +814,11 @@
         ],
         "required": false,
         "posthog_name": "host_platform"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.source": {
         "type": "string",
@@ -892,6 +912,11 @@
         "required": false,
         "posthog_name": "host_platform"
       },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
+      },
       "session.id": {
         "type": "string",
         "pattern": "^[0-9a-f]{64}$",
@@ -930,6 +955,11 @@
         ],
         "required": false,
         "posthog_name": "host_platform"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.permission": {
         "type": "string",
@@ -971,6 +1001,11 @@
         "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
         "required": false,
         "posthog_name": "day_utc"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.start_trigger": {
         "type": "string",
@@ -1124,6 +1159,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -1186,6 +1222,11 @@
         ],
         "required": false,
         "posthog_name": "model_source"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.output_tokens": {
         "type": "number",
@@ -1414,6 +1455,11 @@
         "required": false,
         "posthog_name": "name"
       },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
+      },
       "session.id": {
         "type": "string",
         "pattern": "^[0-9a-f]{64}$",
@@ -1437,6 +1483,11 @@
         ],
         "required": false,
         "posthog_name": "feature"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "session.id": {
         "type": "string",
@@ -1484,6 +1535,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -1535,6 +1587,11 @@
         ],
         "required": false,
         "posthog_name": "model_id"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.next_reply_usd": {
         "type": "number",
@@ -1668,6 +1725,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -1719,6 +1777,11 @@
         ],
         "required": false,
         "posthog_name": "model_top"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.nudge_gap_ms_median": {
         "type": "number",
@@ -1984,6 +2047,11 @@
         "required": false,
         "posthog_name": "modeled_wallclock_saved_ms"
       },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
+      },
       "omo.non_eval_joined_calls": {
         "type": "number",
         "min": 0,
@@ -2070,6 +2138,11 @@
         ],
         "required": false,
         "posthog_name": "detection"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.process_kind": {
         "type": "string",
@@ -2221,6 +2294,11 @@
         "required": false,
         "posthog_name": "keyword_variant"
       },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
+      },
       "omo.prompt.is_real_user": {
         "type": "boolean",
         "required": false,
@@ -2312,6 +2390,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -2417,6 +2496,11 @@
         "max": 1000000000,
         "required": false,
         "posthog_name": "model_count"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.provider_count": {
         "type": "number",
@@ -2585,6 +2669,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -2717,6 +2802,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -2849,6 +2935,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -2965,6 +3052,11 @@
         "max": 1000000000,
         "required": false,
         "posthog_name": "model_count"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.other_cost_usd": {
         "type": "number",
@@ -3106,6 +3198,11 @@
         "required": true,
         "posthog_name": "event_id"
       },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
+      },
       "omo.skill_name": {
         "type": "string",
         "values": [
@@ -3136,7 +3233,9 @@
           "ulw-plan",
           "ulw-research",
           "visual-qa",
-          "visualize"
+          "visualize",
+          "dag-library",
+          "git-master"
         ],
         "required": false,
         "posthog_name": "skill_name"
@@ -3191,6 +3290,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -3251,6 +3351,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -3359,6 +3460,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -3410,6 +3512,11 @@
         ],
         "required": true,
         "posthog_name": "model_id"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.provider": {
         "type": "string",
@@ -3537,6 +3644,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -3596,6 +3704,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -3655,6 +3764,7 @@
           "claude-fable-5",
           "claude-fable-5-1",
           "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -3950,5 +4060,5 @@
       }
     }
   },
-  "sha256": "155c525648b8d4628308237b1191abe600896599502bc01c95eab0f3ab638191"
+  "sha256": "d74728cdef1997320bc7b3fd64aad9802101ebe82e356e228c6c9901fa6c5198"
 }
