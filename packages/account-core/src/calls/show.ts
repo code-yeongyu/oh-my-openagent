@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { type CredentialStore, credentialId } from "../keystore"
 import { type Credentials, serviceOrigin } from "../protocol"
 import { readRecoveryClock, type RecoveryClock } from "../recovery-clock"
@@ -69,6 +69,6 @@ export async function accountShow(
       ...sync,
       ...storage,
     })
-  const marker = await readSignedOutMarker(signedOutMarkerPath(deps.home ?? homedir(), credentialId(deps.api)))
+  const marker = await readSignedOutMarker(signedOutMarkerPath(deps.home ?? userHomeDir(), credentialId(deps.api)))
   return ok({ signedIn: false, ...(marker === null ? {} : { signedOut: marker }), ...sync, ...storage })
 }
