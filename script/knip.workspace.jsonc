@@ -19,6 +19,7 @@
         "script/build.ts",
         "script/bun-panic-retry.ts",
         "script/bundle-guards.ts",
+        "script/cancel-closed-pr-runs.mjs",
         "script/capture-shipped-thread-refusals.ts",
         "script/changelog-section.ts",
         "script/check-cargo-pinned-deps.mjs",
@@ -108,6 +109,7 @@
         "script/backfill-changelog.ts",
         // type declarations for script/beta-follows-latest.mjs, which publish.yml runs by path and only a test imports
         "script/beta-follows-latest.d.mts",
+        "script/cancel-closed-pr-runs.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/build-help-schemas.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
