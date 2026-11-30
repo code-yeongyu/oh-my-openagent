@@ -8,6 +8,7 @@ import {
   PrivateNameLeakError,
 } from "./changelog-release-notes"
 import { RELEASE_VERSION_PATTERN } from "./release-latest-flag"
+import { fitReleaseBody } from "./release-notes-budget"
 
 export { neutralizeCrossRepoReferences }
 
@@ -158,7 +159,7 @@ async function main() {
   if (notes.length === 0) {
     console.log("No notable changes")
   } else {
-    const body = notes.join("\n")
+    const body = fitReleaseBody(notes, previousTag)
     try {
       assertNoPrivateNames(body)
     } catch (error) {

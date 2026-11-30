@@ -3,8 +3,7 @@ import { describe, expect, test } from "bun:test"
 // The public @code-yeongyu/senpi export map exposes neither ToolSearchService nor the search
 // engine, so this test drives the installed package's compiled dist file directly: the
 // catalog eligibility under test is shipped code.
-import { ToolSearchService } from "../../../node_modules/@code-yeongyu/senpi/dist/core/extensions/builtin/tool-search/service.js"
-import type { ToolInfo } from "../../../node_modules/@code-yeongyu/senpi/dist/core/extensions/types.js"
+import { type ToolInfo, ToolSearchService } from "@code-yeongyu/senpi/extension-host"
 
 import { THREAD_FAMILY_PROMPT_GUIDELINES, THREAD_TOOL_EXPOSURE, THREAD_TOOL_METADATA } from "./metadata"
 
@@ -19,14 +18,7 @@ const THREAD_TOOL_NAMES = [
   "thread_rename",
   "thread_set_model",
   "thread_set_reasoning",
-  "thread_bind",
-  "thread_unbind",
-  "thread_rebind",
-  "thread_bindings",
-  "thread_report",
-  "thread_outbox",
-  "thread_outbox_ack",
-  "thread_answer",
+  "thread_archive",
 ] as const
 
 const sampleParameters: ToolInfo["parameters"] = {
@@ -55,7 +47,7 @@ function entryToolInfos(): ToolInfo[] {
 
 describe("thread tools and the real tool-search service", () => {
   test("eval-exposed entries are not in the catalog and a session query finds none of them", () => {
-    // given the eighteen tools registered with their shipped metadata
+    // given the eleven tools registered with their shipped metadata
     const active: string[] = []
     const service = new ToolSearchService({
       getAllTools: () => entryToolInfos(),
@@ -76,7 +68,7 @@ describe("thread tools and the real tool-search service", () => {
 })
 
 describe("thread family metadata shape", () => {
-  test("the family carries eighteen entries with unique names", () => {
+  test("the family carries eleven entries with unique names", () => {
     expect(THREAD_TOOL_METADATA.map((entry) => entry.name)).toEqual([...THREAD_TOOL_NAMES])
     const names = THREAD_TOOL_METADATA.map((entry) => entry.name)
     expect(new Set(names).size).toBe(names.length)
@@ -94,14 +86,7 @@ describe("thread family metadata shape", () => {
       "Rename session",
       "Switch session model",
       "Set session reasoning level",
-      "Bind session to chat thread",
-      "Unbind chat thread",
-      "Rebind chat thread",
-      "List chat bindings",
-      "Report to chat thread",
-      "Read chat outbox",
-      "Acknowledge chat outbox",
-      "Answer relayed question",
+      "Archive session",
     ])
   })
 
