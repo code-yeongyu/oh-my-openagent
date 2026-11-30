@@ -2,7 +2,8 @@ import { spyOn } from "bun:test"
 import * as nodeFs from "node:fs"
 import * as nodeFsPromises from "node:fs/promises"
 
-import { homedir, tmpdir } from "node:os"
+import { tmpdir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { posix } from "node:path"
 
 import * as memoryFs from "@oh-my-opencode/memory-core/fs"
@@ -20,7 +21,7 @@ const isTrigger = (path: unknown): boolean => {
   if (!text.startsWith("/")) return false
   const under = (path: string, root: string) => path === root || path.startsWith(`${root}/`)
   const lexical = posix.resolve(text).toLowerCase()
-  const home = posix.resolve(homedir()).toLowerCase()
+  const home = posix.resolve(userHomeDir()).toLowerCase()
   const roots = ["/home", "/net", "/system/volumes/data/home", "/system/volumes/data/net"]
   // Fixture temp dirs are the test's own paths: a host whose TMPDIR sits under /home but outside HOME must not
   // trap them (#11547). A TMPDIR that is itself a trigger root (or `/`) exempts nothing.
@@ -49,10 +50,12 @@ export async function withAutomountTrap(body: () => unknown): Promise<string[]> 
     const original = module[name]
     if (typeof original !== "function") return
     const native = (original as { native?: (...args: unknown[]) => unknown }).native
-    const spy = spyOn(module as Record<string, (...args: unknown[]) => unknown>, name).mockImplementation((path: unknown, ...rest: unknown[]) => {
-      trap(`${label}.${name}`, path)
-      return (original as (...args: unknown[]) => unknown)(path, ...rest)
-    })
+    const spy = spyOn(module as Record<string, (...args: unknown[]) => unknown>, name).mockImplementation(
+      (path: unknown, ...rest: unknown[]) => {
+        trap(`${label}.${name}`, path)
+        return (original as (...args: unknown[]) => unknown)(path, ...rest)
+      },
+    )
     if (native !== undefined) {
       Object.assign(spy, {
         native: (path: unknown, ...rest: unknown[]) => {
@@ -64,10 +67,15 @@ export async function withAutomountTrap(body: () => unknown): Promise<string[]> 
     spies.push(spy)
   }
   try {
-    for (const [module, label] of [[nodeFs, "fs"], [memoryFs, "memoryFs"]] as const) {
-      for (const name of ["realpathSync", "lstatSync", "statSync", "existsSync", "readFileSync", "realpath"]) wrapSync(module as unknown as Record<string, unknown>, name, label)
+    for (const [module, label] of [
+      [nodeFs, "fs"],
+      [memoryFs, "memoryFs"],
+    ] as const) {
+      for (const name of ["realpathSync", "lstatSync", "statSync", "existsSync", "readFileSync", "realpath"])
+        wrapSync(module as unknown as Record<string, unknown>, name, label)
     }
-    for (const name of ["realpath", "lstat", "stat"]) wrapSync(nodeFsPromises as unknown as Record<string, unknown>, name, "fsp")
+    for (const name of ["realpath", "lstat", "stat"])
+      wrapSync(nodeFsPromises as unknown as Record<string, unknown>, name, "fsp")
     Object.defineProperty(process, "platform", { value: "darwin", configurable: true })
     await body()
   } finally {

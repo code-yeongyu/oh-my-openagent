@@ -13,30 +13,21 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { packageRoot, resolveSenpi } from "./package-paths.js"
+import { packageRoot } from "./package-paths.js"
+import { finding } from "./diagnostics-findings.js"
 
 export const COVERAGE_RUNTIME = join("plugin", "runtime", "category-coverage", "index.js")
 
 async function loadEngine() {
-  const core = join(resolveSenpi().packageRoot, "dist", "core")
-  const load = (name) => import(pathToFileURL(join(core, name)).href)
-  const subscriptionDir = join("extensions", "builtin", "anthropic-subscription")
-  const [runtime, auth, store, settings, subscription, subscriptionSettings] = await Promise.all([
-    load("model-runtime.js"),
-    load("auth-storage.js"),
-    load("models-store.js"),
-    load("settings-manager.js"),
-    load(join(subscriptionDir, "index.js")),
-    load(join(subscriptionDir, "settings.js")),
-  ])
+  const coverage = await import("@code-yeongyu/senpi/model-coverage")
   return {
-    ModelRuntime: runtime.ModelRuntime,
-    AuthStorage: auth.AuthStorage,
-    ReadOnlyAuthStorage: auth.ReadOnlyAuthStorage,
-    InMemoryCodingAgentModelsStore: store.InMemoryCodingAgentModelsStore,
-    SettingsManager: settings.SettingsManager,
-    registerAnthropicSubscription: subscription.registerAnthropicSubscriptionExtension,
-    loadAnthropicSubscriptionSettings: subscriptionSettings.loadAnthropicSubscriptionProviderSettings,
+    ModelRuntime: coverage.ModelRuntime,
+    AuthStorage: coverage.AuthStorage,
+    ReadOnlyAuthStorage: coverage.ReadOnlyAuthStorage,
+    InMemoryCodingAgentModelsStore: coverage.InMemoryCodingAgentModelsStore,
+    SettingsManager: coverage.SettingsManager,
+    registerAnthropicSubscription: coverage.registerAnthropicSubscriptionExtension,
+    loadAnthropicSubscriptionSettings: coverage.loadAnthropicSubscriptionProviderSettings,
   }
 }
 
@@ -48,9 +39,13 @@ async function loadEngine() {
 // read from the inspected agent dir (the extension's default reads the engine's own default dir).
 function extensionProviders(register, cwd) {
   const providers = []
-  const capture = (name, config) => { providers.push([name, config]) }
+  const capture = (name, config) => {
+    providers.push([name, config])
+  }
   // The extension reads the session's absolute cwd (senpi 2026.10.25-1 refuses to register without one).
-  register(new Proxy({}, { get: (_, key) => key === "cwd" ? cwd : key === "registerProvider" ? capture : () => undefined }))
+  register(
+    new Proxy({}, { get: (_, key) => (key === "cwd" ? cwd : key === "registerProvider" ? capture : () => undefined) }),
+  )
   return providers
 }
 
@@ -73,9 +68,10 @@ async function loadRuntime() {
  */
 export async function engineAvailableModels(input) {
   const engine = await (input.loadEngine ?? loadEngine)()
-  const credentials = input.authEntries === undefined
-    ? new engine.ReadOnlyAuthStorage(join(input.agentDir, "auth.json"))
-    : engine.AuthStorage.inMemory(input.authEntries)
+  const credentials =
+    input.authEntries === undefined
+      ? new engine.ReadOnlyAuthStorage(join(input.agentDir, "auth.json"))
+      : engine.AuthStorage.inMemory(input.authEntries)
   const scratch = input.modelsDocument === undefined ? undefined : mkdtempSync(join(tmpdir(), "omo-coverage-"))
   try {
     const modelsPath = scratch === undefined ? join(input.agentDir, "models.json") : join(scratch, "models.json")
@@ -87,8 +83,12 @@ export async function engineAvailableModels(input) {
       allowModelNetwork: false,
     })
     const cwd = input.cwd ?? process.cwd()
-    const readSettings = () => engine.loadAnthropicSubscriptionSettings(engine.SettingsManager.create(cwd, input.agentDir))
-    for (const [name, config] of extensionProviders((pi) => engine.registerAnthropicSubscription(pi, { readSettings }), resolve(cwd))) {
+    const readSettings = () =>
+      engine.loadAnthropicSubscriptionSettings(engine.SettingsManager.create(cwd, input.agentDir))
+    for (const [name, config] of extensionProviders(
+      (pi) => engine.registerAnthropicSubscription(pi, { readSettings }),
+      resolve(cwd),
+    )) {
       await runtime.registerProvider(name, config, { refresh: false })
     }
     return (await runtime.getAvailable()).map((model) => ({ provider: model.provider, id: model.id }))
@@ -112,7 +112,12 @@ export async function engineAvailableModels(input) {
  */
 export async function categoryCoverage(input) {
   const runtime = await (input.loadRuntime ?? loadRuntime)()
-  return runtime.categoryCoverage({ models: input.models, cwd: input.cwd, env: input.env, pinnedCategories: input.pinnedCategories ?? [] })
+  return runtime.categoryCoverage({
+    models: input.models,
+    cwd: input.cwd,
+    env: input.env,
+    pinnedCategories: input.pinnedCategories ?? [],
+  })
 }
 
 function total(coverage) {
@@ -132,12 +137,26 @@ function gapLine(gap) {
 }
 
 /** @param {CategoryCoverage} coverage */
-export function formatDoctorCoverageLines(coverage) {
-  if (coverage.unusable.length === 0) return [`PASS task categories: all ${total(coverage)} usable with your connected providers`]
+export function coverageFindings(coverage) {
+  const counts = { usable: coverage.usable, total: total(coverage) }
+  if (coverage.unusable.length === 0)
+    return [
+      finding(
+        "task-categories",
+        "ok",
+        `task categories: all ${total(coverage)} usable with your connected providers`,
+        counts,
+      ),
+    ]
   const usable = coverage.usable.length > 0 ? ` (${coverage.usable.join(", ")})` : ""
   return [
-    `WARN task categories: ${coverage.usable.length} of ${total(coverage)} usable with your connected providers${usable}`,
-    ...coverage.unusable.map((gap) => `WARN ${gapLine(gap)}`),
+    finding(
+      "task-categories",
+      "warn",
+      `task categories: ${coverage.usable.length} of ${total(coverage)} usable with your connected providers${usable}`,
+      counts,
+    ),
+    ...coverage.unusable.map((gap) => finding("task-categories", "warn", gapLine(gap), { gap })),
   ]
 }
 
@@ -145,7 +164,10 @@ export function formatDoctorCoverageLines(coverage) {
 export function coverageSummaryParts(coverage) {
   if (coverage.unusable.length === 0) return [`all ${total(coverage)} usable with these providers`]
   const usable = coverage.usable.length > 0 ? ` (${coverage.usable.join(", ")})` : ""
-  return [`${coverage.usable.length} of ${total(coverage)} usable with these providers${usable}`, ...coverage.unusable.map(gapLine)]
+  return [
+    `${coverage.usable.length} of ${total(coverage)} usable with these providers${usable}`,
+    ...coverage.unusable.map(gapLine),
+  ]
 }
 
 /**
@@ -157,16 +179,21 @@ export function coverageSummaryParts(coverage) {
  *   loadRuntime?: () => Promise<any>,
  * }} DoctorCoverageOptions
  * @param {DoctorCoverageOptions} options
- * @returns {Promise<string[]>}
+ * @returns {Promise<import("./diagnostics-contract").DiagnosticFinding[]>}
  */
-export async function doctorCoverageLines(options) {
+export async function doctorCoverageFindings(options) {
   try {
     // The runtime first: a payload without it fails fast, before the engine import.
     const runtime = await (options.loadRuntime ?? loadRuntime)()
     const cwd = options.cwd ?? process.cwd()
     const models = await engineAvailableModels({ agentDir: options.agentDir, cwd, loadEngine: options.loadEngine })
-    const coverage = await categoryCoverage({ models, cwd, env: options.env ?? process.env, loadRuntime: async () => runtime })
-    return formatDoctorCoverageLines(coverage)
+    const coverage = await categoryCoverage({
+      models,
+      cwd,
+      env: options.env ?? process.env,
+      loadRuntime: async () => runtime,
+    })
+    return coverageFindings(coverage)
   } catch {
     return []
   }
@@ -195,15 +222,30 @@ export async function setupCoverage(input) {
     if (credentials.malformed || providers.models.malformed) return undefined
     const runtime = await (input.loadRuntime ?? loadRuntime)()
     const authEntries = { ...credentials.current.entries }
-    for (const item of [...credentials.result.additions, ...providers.result.keys]) authEntries[item.provider] ??= { type: "api_key", key: item.key }
+    for (const item of [...credentials.result.additions, ...providers.result.keys])
+      authEntries[item.provider] ??= { type: "api_key", key: item.key }
     const added = providers.result.added
-    const modelsDocument = added.length === 0 ? undefined : {
-      ...providers.models.document,
-      providers: { ...providers.models.document.providers, ...Object.fromEntries(added.map((provider) => [provider.id, provider.config])) },
-    }
+    const modelsDocument =
+      added.length === 0
+        ? undefined
+        : {
+            ...providers.models.document,
+            providers: {
+              ...providers.models.document.providers,
+              ...Object.fromEntries(added.map((provider) => [provider.id, provider.config])),
+            },
+          }
     const cwd = input.cwd ?? process.cwd()
-    const models = await engineAvailableModels({ agentDir: input.agentDir, authEntries, modelsDocument, cwd, loadEngine: input.loadEngine })
-    const pinnedCategories = modelChoices.items.filter((item) => item.kind === "categories" && item.state === "pending").map((item) => item.name)
+    const models = await engineAvailableModels({
+      agentDir: input.agentDir,
+      authEntries,
+      modelsDocument,
+      cwd,
+      loadEngine: input.loadEngine,
+    })
+    const pinnedCategories = modelChoices.items
+      .filter((item) => item.kind === "categories" && item.state === "pending")
+      .map((item) => item.name)
     return await categoryCoverage({
       models,
       cwd,

@@ -3,10 +3,14 @@ import type { ResourceLoader, SettingsManager } from "@code-yeongyu/senpi"
 import { senpiBarrel } from "../../lazy/senpi-barrel"
 
 export type ChildResourceLoaderOptions = {
+  readonly onProviderRequest?: () => void
   readonly cwd: string
   readonly agentDir?: string
   readonly settingsManager: SettingsManager
   readonly systemPrompt?: string
+  // Tools an engine-owned worker may run without asking (its own task tools); the preset itself is left to the
+  // permission system's resolver.
+  readonly allowTools?: readonly string[]
 }
 
 // Use senpi's own loader as the single source of truth for builtin extensions, but suppress every
@@ -23,11 +27,25 @@ export function createChildResourceLoader(options: ChildResourceLoaderOptions): 
     noPromptTemplates: true,
     noThemes: true,
     noContextFiles: true,
+    ...(options.onProviderRequest === undefined
+      ? {}
+      : {
+          extensionFactories: [
+            (pi) => {
+              pi.on("before_provider_request", () => {
+                options.onProviderRequest?.()
+              })
+            },
+          ],
+        }),
     ...(options.systemPrompt === undefined ? {} : { systemPrompt: options.systemPrompt }),
     extensionsOverride: (loaded) => {
       // Process children are launched with --no-ask-user. Set the same builtin flag before the
       // AgentSession consumes the loaded extension set so ask_user remains parent-only.
       loaded.runtime.flagValues.set("no-ask-user", true)
+      if (options.allowTools !== undefined && options.allowTools.length > 0) {
+        loaded.runtime.flagValues.set("permission", options.allowTools.map((tool) => `${tool}=allow`).join(","))
+      }
       return loaded
     },
   })

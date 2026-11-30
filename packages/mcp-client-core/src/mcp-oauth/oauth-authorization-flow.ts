@@ -7,6 +7,25 @@ export type OAuthCallbackResult = {
   state: string
 }
 
+export class McpOAuthPkceUnsupportedError extends Error {
+  constructor(readonly issuer: string) {
+    super(
+      `OAuth authorization server ${issuer} does not advertise PKCE S256 (code_challenge_methods_supported); refusing to authorize without proof-key protection`,
+    )
+    this.name = "McpOAuthPkceUnsupportedError"
+  }
+}
+
+/** The MCP authorization spec requires refusing servers that do not advertise S256, including by omission. */
+export function assertPkceS256Supported(metadata: {
+  issuer: string
+  codeChallengeMethodsSupported?: readonly string[]
+}): void {
+  if (!metadata.codeChallengeMethodsSupported?.includes("S256")) {
+    throw new McpOAuthPkceUnsupportedError(metadata.issuer)
+  }
+}
+
 export function generateCodeVerifier(): string {
   return randomBytes(32).toString("base64url")
 }
@@ -24,7 +43,8 @@ export function buildAuthorizationUrl(
     state: string
     scopes?: string[]
     resource?: string
-  }
+    prompt?: string
+  },
 ): string {
   const url = new URL(authorizationEndpoint)
   url.searchParams.set("response_type", "code")
@@ -38,6 +58,9 @@ export function buildAuthorizationUrl(
   }
   if (options.resource) {
     url.searchParams.set("resource", options.resource)
+  }
+  if (options.prompt) {
+    url.searchParams.set("prompt", options.prompt)
   }
   return url.toString()
 }
@@ -58,10 +81,11 @@ export function startCallbackServer(port: number, validation?: IssuerValidation)
 
       const requestUrl = new URL(request.url ?? "/", `http://localhost:${port}`)
       const issuer = requestUrl.searchParams.get("iss")
-      if (validation && (
-        (issuer !== null && issuer !== validation.issuer)
-        || (issuer === null && validation.authorizationResponseIssParameterSupported)
-      )) {
+      if (
+        validation &&
+        ((issuer !== null && issuer !== validation.issuer) ||
+          (issuer === null && validation.authorizationResponseIssParameterSupported))
+      ) {
         response.writeHead(400, { "content-type": "text/html" })
         response.end("<html><body><h1>Authorization failed</h1></body></html>")
         server.close()
@@ -133,14 +157,18 @@ function openBrowser(url: string): void {
   }
 }
 
-export async function runAuthorizationCodeRedirect(options: IssuerValidation & {
-  authorizationEndpoint: string
-  callbackPort: number
-  clientId: string
-  redirectUri: string
-  scopes?: string[]
-  resource?: string
-}): Promise<{ code: string; verifier: string }> {
+export async function runAuthorizationCodeRedirect(
+  options: IssuerValidation & {
+    authorizationEndpoint: string
+    callbackPort: number
+    clientId: string
+    redirectUri: string
+    scopes?: string[]
+    resource?: string
+    prompt?: string
+    openBrowser?: (url: string) => void
+  },
+): Promise<{ code: string; verifier: string }> {
   const verifier = generateCodeVerifier()
   const challenge = generateCodeChallenge(verifier)
   const state = randomBytes(16).toString("hex")
@@ -152,10 +180,11 @@ export async function runAuthorizationCodeRedirect(options: IssuerValidation & {
     state,
     scopes: options.scopes,
     resource: options.resource,
+    prompt: options.prompt,
   })
 
   const callbackPromise = startCallbackServer(options.callbackPort, options)
-  openBrowser(authorizationUrl)
+  ;(options.openBrowser ?? openBrowser)(authorizationUrl)
 
   const result = await callbackPromise
   if (result.state !== state) {

@@ -2,7 +2,6 @@ import { cancelPausedDagNode } from "../../../../senpi-task/src/dag/paused-contr
 import { DagNodeControlError } from "../../../../senpi-task/src/dag/node-control-context"
 import type { DagSchedulerOptions } from "../../../../senpi-task/src/dag/scheduler"
 import type { DagNodeId, DagRunId } from "../../../../senpi-task/src/dag/types"
-import type { DagRunRecordV1 } from "../../../../senpi-task/src/dag/manager"
 import { isTerminalRecord } from "../../../../senpi-task/src/manager/manager-helpers"
 import type { TaskManager } from "../../../../senpi-task/src/manager/types"
 
@@ -28,30 +27,18 @@ export function endedChildClosure(manager: ChildLookup): PausedNodeHoldPort {
   }
 }
 
-/** Every paused node child of a user-stopped run is ended before the run is journaled cancelled. */
-export async function endPausedRunChildren(
-  manager: ChildLookup & Pick<TaskManager, "cancelTask">,
-  record: DagRunRecordV1,
-  closure: PausedNodeHoldPort,
-): Promise<void> {
-  for (const node of record.nodes) {
-    if (node.taskId === undefined) continue
-    const task = manager.get(node.taskId)
-    if (task === undefined || isTerminalRecord(task)) continue
-    await manager.cancelTask(node.taskId, "run_cancelled", { expectedRunEpoch: task.notification.run_epoch })
-    await closure.closeHold(node.taskId, "run_cancelled")
-  }
-}
-
 export function createPausedNodeCancel(
   options: (runId: DagRunId) => DagSchedulerOptions,
   holds: PausedNodeHoldPort | undefined,
 ): (runId: DagRunId, nodeId: string) => Promise<void> {
   return async (runId, nodeId) => {
     const context = options(runId)
-    if (holds === undefined) throw new DagNodeControlError({
-      code: "node_not_continuable", message: "The engine's inherited-hold close port is not configured.", runId,
-    })
+    if (holds === undefined)
+      throw new DagNodeControlError({
+        code: "node_not_continuable",
+        message: "The engine's inherited-hold close port is not configured.",
+        runId,
+      })
     await cancelPausedDagNode(context, runId, nodeId as DagNodeId, holds)
   }
 }

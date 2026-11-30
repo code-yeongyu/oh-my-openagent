@@ -32,7 +32,7 @@ export interface DreamTriggerSession {
   readonly identity: string
   readonly identityPaths: MemoryIdentityPaths
   readonly getJournal: (conversationId: string) => Promise<Pick<TranscriptJournal, "captureReflectionSnapshot">>
-  readonly store: Pick<ReflectionReservationStore, "tryReserve">
+  readonly store: Pick<ReflectionReservationStore, "tryReserve" | "readState">
   readonly launch: (run: ReservedRun) => void
 }
 
@@ -54,7 +54,8 @@ const defaultScheduler: DreamTriggerScheduler = {
   },
 }
 
-export type DreamFireRejection = DreamGateRejection | "no_unreflected_content" | "no_session" | "aborted" | "parked"
+export type DreamFireRejection =
+  DreamGateRejection | "no_unreflected_content" | "no_session" | "aborted" | "parked" | "run_in_flight"
 
 export type DreamFireOutcome =
   | { readonly fired: true; readonly runId: string; readonly status: "active" | "pending" }
@@ -96,22 +97,30 @@ export interface DreamTriggerWiring {
 export function createDreamTriggerWiring(options: DreamTriggerWiringOptions): DreamTriggerWiring {
   const now = options.now ?? Date.now
   const scheduler = options.scheduler ?? defaultScheduler
-  const timers = new Map<string, {
-    readonly handle: unknown
-    readonly eventCtx: unknown
-  }>()
+  const timers = new Map<
+    string,
+    {
+      readonly handle: unknown
+      readonly eventCtx: unknown
+    }
+  >()
   const inFlight = new Set<Promise<void>>()
-  const launch = (session: DreamTriggerSession, origin: "idle" | "shutdown" | "manual" | "pressure", request: ManualDreamRequest & {
-    readonly signal?: AbortSignal
-    readonly deadlineAt?: number
-  }) =>
+  const launch = (
+    session: DreamTriggerSession,
+    origin: "idle" | "shutdown" | "manual" | "pressure",
+    request: ManualDreamRequest & {
+      readonly signal?: AbortSignal
+      readonly deadlineAt?: number
+    },
+  ) =>
     fireDream({
       session,
       origin,
       settings: options.resolveSettings(session.identity),
       request,
       now,
-      warnLaunchFailure: (error) => options.logger?.warn("omo-senpi memory dream launch failed", { error: describe(error) }),
+      warnLaunchFailure: (error) =>
+        options.logger?.warn("omo-senpi memory dream launch failed", { error: describe(error) }),
     })
 
   function track(task: () => Promise<void>): void {
@@ -171,11 +180,15 @@ export function createDreamTriggerWiring(options: DreamTriggerWiringOptions): Dr
 
   return {
     register(pi: SenpiExtensionAPI): void {
-      pi.on("agent_settled", (_payload, eventCtx) => {
-        const session = options.resolveSession(eventCtx)
-        if (session === undefined) return
-        arm(session, eventCtx)
-      }, { hookLabel: "dream.armIdle" })
+      pi.on(
+        "agent_settled",
+        (_payload, eventCtx) => {
+          const session = options.resolveSession(eventCtx)
+          if (session === undefined) return
+          arm(session, eventCtx)
+        },
+        { hookLabel: "dream.armIdle" },
+      )
       pi.on("input", (_payload, eventCtx) => resetFor(eventCtx))
       pi.on("agent_start", (_payload, eventCtx) => resetFor(eventCtx))
       pi.on("session_compact", (_payload, eventCtx) => resetFor(eventCtx))

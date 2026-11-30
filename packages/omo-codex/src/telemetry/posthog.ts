@@ -11,13 +11,10 @@ import type {
 } from "@oh-my-opencode/telemetry-core"
 
 import { getActivityStateDir } from "./data-path"
+import { isOmoConfigTelemetryEnabled } from "./config-gate"
 import { writeTelemetryDiagnostic } from "./diagnostics"
 import { getPostHogActivityCaptureState } from "./posthog-activity-state"
-import {
-  DEFAULT_POSTHOG_API_KEY,
-  DEFAULT_POSTHOG_HOST,
-  createCodexTelemetryProductConfig,
-} from "./product-identity"
+import { DEFAULT_POSTHOG_API_KEY, DEFAULT_POSTHOG_HOST, createCodexTelemetryProductConfig } from "./product-identity"
 
 export { DEFAULT_POSTHOG_API_KEY, DEFAULT_POSTHOG_HOST }
 
@@ -69,10 +66,11 @@ function resolveActivityStateProvider(options: CreatePostHogClientOptions): Acti
   return () => getPostHogActivityCaptureState(options.now ?? new Date())
 }
 
-function createPostHogClient(
-  source: PostHogSource,
-  options: CreatePostHogClientOptions = {},
-): PostHogClient {
+function createPostHogClient(source: PostHogSource, options: CreatePostHogClientOptions = {}): PostHogClient {
+  if (!isOmoConfigTelemetryEnabled(options.env ?? process.env)) {
+    return NO_OP_POSTHOG
+  }
+
   const client = createTelemetryClient({
     diagnostics: writeTelemetryDiagnostic,
     env: options.env ?? process.env,
@@ -90,13 +88,14 @@ function createPostHogClient(
 
   return {
     trackActive: (reason) => {
-      const activityState = options.stateDir === undefined
-        ? activityStateProvider()
-        : getDailyActiveCaptureState({
-            diagnostics: writeTelemetryDiagnostic,
-            now: options.now,
-            stateDir: options.stateDir,
-          })
+      const activityState =
+        options.stateDir === undefined
+          ? activityStateProvider()
+          : getDailyActiveCaptureState({
+              diagnostics: writeTelemetryDiagnostic,
+              now: options.now,
+              stateDir: options.stateDir,
+            })
       if (!activityState.captureDaily) {
         return
       }
@@ -125,10 +124,7 @@ export function createPluginPostHog(): PostHogClient {
   return createPostHogClient("plugin")
 }
 
-export function __createPostHogForTesting(
-  source: PostHogSource,
-  options: CreatePostHogClientOptions,
-): PostHogClient {
+export function __createPostHogForTesting(source: PostHogSource, options: CreatePostHogClientOptions): PostHogClient {
   return createPostHogClient(source, options)
 }
 
