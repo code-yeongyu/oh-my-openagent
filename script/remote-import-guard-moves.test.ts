@@ -147,6 +147,7 @@ describe("movedFileReport", () => {
     after: Readonly<Record<string, string>>,
     imported: readonly string[] = [],
     head: Readonly<Record<string, string>> = after,
+    renamed: ReadonlyMap<string, string> = new Map(),
   ): Trees => ({
     base: "BASE",
     read: (at, path) => (at === "BASE" || at.endsWith("^") ? before : at === "HEAD" ? head : after)[path],
@@ -156,6 +157,7 @@ describe("movedFileReport", () => {
       ),
     resolver: () => () => "packages/x.ts",
     isImported: (file) => imported.includes(file),
+    renameSources: () => renamed,
     missing: () => [],
   })
 
@@ -204,6 +206,38 @@ describe("movedFileReport", () => {
     })
   })
 
+  // H4 of the review at 7ec85ea539: a git mv out of a layer a move left, made after the last recorded move (edited or not),
+  // is a move the ledger does not record; it never passes as a later addition.
+  test.each([
+    ["unchanged", original],
+    ["edited", original.replace("= x", "= x + 1")],
+  ])(
+    "#given a file git reports as renamed from the old layer after the last recorded move (%s) #then it is refused",
+    (_how, text) => {
+      const stray = "packages/omo-opencode/src/cli/service-auth/c.ts"
+      const strayTo = "packages/account-core/src/c.ts"
+      const head = { [to]: original, [strayTo]: text }
+      const report = movedFileReport(
+        set,
+        trees({ [from]: original, [stray]: original }, { [to]: original }, [], head, new Map([[strayTo, stray]])),
+      )
+      expect(report.problems).toEqual([
+        `${strayTo} is renamed from ${stray} after the last recorded move eeeeeeeeee, and the move ledger does not record it`,
+      ])
+    },
+  )
+
+  test("#given a file renamed into the layer from outside every moved-from layer after the last move #then it is a later addition and passes", () => {
+    const outside = "packages/utils/src/c.ts"
+    const strayTo = "packages/account-core/src/c.ts"
+    const head = { [to]: original, [strayTo]: original }
+    const report = movedFileReport(
+      set,
+      trees({ [from]: original }, { [to]: original }, [], head, new Map([[strayTo, outside]])),
+    )
+    expect(report.problems).toEqual([])
+  })
+
   // The boundary is the ledger's LAST recorded move, read per commit: a file the layer had at the second move but not at
   // the first is judged as a move (and fails unrecorded); one that only appears after the second is a later commit's.
   test("#given a file present at the ledger's last move but not its first #then it is judged; one first present after the last move is not", () => {
@@ -229,6 +263,7 @@ describe("movedFileReport", () => {
       list: (at, directory) => Object.keys(treeAt(at)).filter((file) => file.startsWith(directory)),
       resolver: () => () => "packages/x.ts",
       isImported: () => false,
+      renameSources: () => new Map(),
       missing: () => [],
     }
     expect(movedFileReport(set, perCommit).problems).toEqual([
