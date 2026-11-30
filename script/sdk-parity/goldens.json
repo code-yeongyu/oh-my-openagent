@@ -592,5 +592,18 @@
         ]
       }
     }
+  },
+  "deviceService.status/env-without-home": {
+    "answer": {
+      "kind": "error",
+      "error": {
+        "code": "device_service_unavailable",
+        "message": "this SDK's environment names no home and no device-service state dir, so it has no device service to reach",
+        "next_action": "pass home, or set HOME (USERPROFILE on Windows) or OMO_DEVICE_SERVICE_STATE_DIR in the env you give createOmoSdk",
+        "details": {
+          "code": "no_home"
+        }
+      }
+    }
   }
 }
