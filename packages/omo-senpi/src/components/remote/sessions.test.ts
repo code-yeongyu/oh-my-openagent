@@ -467,7 +467,11 @@ describe("sessions controls", () => {
   test("#given the live session #when its model and reasoning are set #then set_model has scope session and set_thinking_level scope turn", async () => {
     const { owner, sent } = await onWorld()
     const client = clientOn(owner.stateDir, fakeClock())
-    expect(await valueOf(client.sessions.setModel(LIVE, "anthropic/claude"))).toEqual({ model: "anthropic/claude" })
+    expect(await valueOf(client.sessions.setModel(LIVE, "anthropic/claude"))).toEqual({
+      model: "anthropic/claude",
+      model_switch: "applied",
+      in_effect: { model: "anthropic/claude", thinking_level: "high" },
+    })
     expect(await valueOf(client.sessions.setReasoning(LIVE, "high"))).toEqual({ reasoning: "high" })
     expect(sent("set_model")).toEqual([
       expect.objectContaining({ provider: "anthropic", modelId: "claude", scope: "session" }),
@@ -538,7 +542,11 @@ describe("durable-id addressing", () => {
       const { client, sent } = await opened()
       const thread = handleOf(PEER, session)
       expect(await valueOf(client.sessions.send(thread, { text: "go" }))).toMatchObject({ lane: "started" })
-      expect(await valueOf(client.sessions.setModel(thread, "anthropic/claude"))).toEqual({ model: "anthropic/claude" })
+      expect(await valueOf(client.sessions.setModel(thread, "anthropic/claude"))).toEqual({
+        model: "anthropic/claude",
+        model_switch: "applied",
+        in_effect: { model: "anthropic/claude", thinking_level: "high" },
+      })
       expect(await valueOf(client.sessions.interrupt(thread))).toMatchObject({ interrupted: true })
       expect(await valueOf(client.sessions.close(thread))).toEqual({ closed: true, dropped_deliveries: [] })
       for (const type of ["prompt", "set_model", "interrupt", "unload_session"])
