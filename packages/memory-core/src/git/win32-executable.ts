@@ -5,8 +5,9 @@
 // cycle that spawned it (#15784). This resolver reads only fully qualified PATH directories and never the
 // working directory, so callers hand Windows an absolute path and no search happens anywhere.
 
-import { statSync } from "node:fs"
 import { win32 } from "node:path"
+
+import { statSync } from "../fs/resilient"
 
 /** Whether `path` names a regular file; injected by tests that model a Windows filesystem on any OS. */
 export type IsFile = (path: string) => boolean
