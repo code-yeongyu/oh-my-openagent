@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises"
 import { builtinModules, createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
@@ -703,9 +703,16 @@ function pruneChunkExports(text, used) {
   })
 }
 
+// Windows paths compare without case (a drive letter can come back either way); every other OS compares exactly.
+const samePathPrefix = (path, prefix) =>
+  process.platform === "win32" ? path.toLowerCase().startsWith(prefix.toLowerCase()) : path.startsWith(prefix)
+
 async function buildSplitRuntimeFiles(outputs, buildDefines, table, stamp) {
   const outDir = dirname(Object.values(outputs)[0])
-  const work = await mkdtemp(join(tmpdir(), "omo-sdk-runtime-split-"))
+  // The bundler's metafile names the one-line entries by their real path. The temp dir is created under the real path
+  // of tmpdir(), so the entries are told apart from the sources on every OS: macOS reaches tmpdir() through /var ->
+  // /private/var and Windows can through an 8.3 short name (train 23's macOS/Windows legs, run 46561741474).
+  const work = await mkdtemp(join(await realpath(tmpdir()), "omo-sdk-runtime-split-"))
   try {
     const entries = join(work, "entries")
     const out = join(work, "out")
@@ -748,7 +755,7 @@ async function buildSplitRuntimeFiles(outputs, buildDefines, table, stamp) {
     ])
     const meta = JSON.parse(await readFile(metafile, "utf8"))
     const repoInputs = (inputs) =>
-      Object.keys(inputs ?? {}).filter((input) => !resolve(repoRoot, input).startsWith(entries))
+      Object.keys(inputs ?? {}).filter((input) => !samePathPrefix(resolve(repoRoot, input), entries))
     const files = new Map(
       Object.entries(meta.outputs).map(([key, output]) => [
         basename(key),
