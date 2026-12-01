@@ -16,7 +16,7 @@ const release = (x: unknown) => ({
 export const repoOps = (gh: GitHub) => ({
   view: op({
     description:
-      "Repository facts: default branch, visibility, archived, description, counts, topics. Replaces `gh repo view --json`.",
+      "Repository facts: default branch, visibility, archived, description, counts, topics, and the merge settings (allowed merge methods, auto-merge, delete branch on merge, update branch). Replaces `gh repo view --json` including squashMergeAllowed, deleteBranchOnMerge and autoMergeAllowed.",
     input: s.object({ repo: repoField }),
     annotations: reads,
     run: async ({ repo }) => {
@@ -37,6 +37,14 @@ export const repoOps = (gh: GitHub) => ({
         ),
         pushedAt: optStr(x, "pushed_at"),
         url: str(x, "html_url"),
+        merge: {
+          mergeCommit: at(x, "allow_merge_commit") !== false,
+          squash: at(x, "allow_squash_merge") !== false,
+          rebase: at(x, "allow_rebase_merge") !== false,
+          autoMerge: at(x, "allow_auto_merge") === true,
+          deleteBranchOnMerge: at(x, "delete_branch_on_merge") === true,
+          updateBranch: at(x, "allow_update_branch") === true,
+        },
       };
     },
   }),
