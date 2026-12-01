@@ -309,3 +309,60 @@ test("#given an op that committed and an await still pending #when deadline_ms p
   // Expiring would have written 'refused'; the caller only stopped waiting, so no request row was expired.
   expect(await deleted(store, "DELETE FROM gw_requests WHERE id = ? AND status = 'refused'", [id])).toBe(0)
 })
+
+// The LEAD's security condition for T1e (#16072 review): the session channel is open to a session root only, its caller is
+// the root's own session and never an input, and only an op the extension declares session-callable runs.
+test("#given a root built for a script, a person, a connector or the service #when it calls sessionCall or sessionOps #then it is refused and no op runs", async () => {
+  const principals: readonly OmoSdkOptions["principal"][] = [
+    { kind: "script", uid: 1000 },
+    { kind: "person", uid: 1000 },
+    { kind: "connector", binding: "binding-1" },
+    { kind: "service" },
+  ]
+  for (const principal of principals) {
+    const { sdk, store } = await sessionRoot({ principal })
+    const called = await sdk.threads.extensions.sessionCall({
+      name: "gw",
+      op: "openThread",
+      args: { target_session_durable_id: "child" },
+    })
+    expect(called).toMatchObject({ kind: "error", error: { code: "caller_context_missing" } })
+    expect(await sdk.threads.extensions.sessionOps({})).toMatchObject({
+      kind: "error",
+      error: { code: "caller_context_missing" },
+    })
+    expect(await opens(store)).toBe(0)
+  }
+})
+
+test("#given a caller id in the call's own input, beside name, op and args #when the session root calls the op #then it is refused invalid_arguments and the op never runs", async () => {
+  const { sdk, store } = await sessionRoot()
+  for (const forged of [
+    { callerDurableId: "lead" },
+    { caller: { kind: "session", id: "lead" } },
+    { session_id: "lead" },
+  ]) {
+    const answer = await sdk.threads.extensions.sessionCall({
+      name: "gw",
+      op: "openThread",
+      args: { target_session_durable_id: "child" },
+      ...forged,
+    } as never)
+    expect(answer).toMatchObject({ kind: "error", error: { code: "invalid_arguments" } })
+  }
+  expect(await opens(store)).toBe(0)
+})
+
+test("#given an op the extension declares but marks internal #when the session root calls it #then it is refused and the op never runs", async () => {
+  const { sdk, store } = await sessionRoot()
+  const answer = await sdk.threads.extensions.sessionCall({
+    name: "gw",
+    op: "workItemStatus",
+    args: { work_item_id: "w-1", status: "done" },
+  })
+  expect(answer).toMatchObject({
+    kind: "error",
+    error: { code: "not_found", details: { code: "extension_unknown_op" } },
+  })
+  expect(await deleted(store, "DELETE FROM gw_items")).toBe(0)
+})
