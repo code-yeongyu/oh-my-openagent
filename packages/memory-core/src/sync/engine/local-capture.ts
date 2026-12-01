@@ -202,7 +202,8 @@ export async function capture(
       if (ops === null || budget.cost({ key, bytes: ops.byteLength }) > budget.limit) {
         // The doc did not move (held ops are never imported), so this version is the one the next cycle compares.
         held.set(key, unchanged && prior !== undefined ? prior : heldPrint(text, await deps.store.version(key)))
-        await rejectItem(deps, journal, "capture", key, "oversized")
+        // Said once per hold (#12547): a key held last cycle with the same fingerprint is the same hold.
+        if (!unchanged) await rejectItem(deps, journal, "capture", key, "oversized")
         continue
       }
       captured.push(await segment.add(key, ops))
