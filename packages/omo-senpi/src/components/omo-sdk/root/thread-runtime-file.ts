@@ -67,7 +67,6 @@ export const CORE_CALLS = [
   "create",
   "resume",
   "interrupt",
-  "retract",
   "close",
   "rename",
   "setModel",

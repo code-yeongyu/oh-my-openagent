@@ -98,7 +98,6 @@ describe("SDK parity registry (#14947)", () => {
       "thread_list",
       "thread_read",
       "thread_rename",
-      "thread_retract",
       "thread_send",
       "thread_set_model",
       "thread_set_reasoning",

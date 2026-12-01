@@ -200,7 +200,6 @@ describe("thread tool registration", () => {
       "thread_read",
       "thread_send",
       "thread_interrupt",
-      "thread_retract",
       "thread_close",
       "thread_handoff",
       "thread_rename",

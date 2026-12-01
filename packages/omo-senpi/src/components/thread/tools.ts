@@ -18,7 +18,6 @@ import {
   type ThreadCreateInput,
   type ThreadHandoffInput,
   type ThreadInterruptInput,
-  type ThreadRetractInput,
   type ThreadListInput,
   type ThreadReadInput,
   type ThreadRenameInput,
@@ -60,7 +59,6 @@ import { notLiveAnswer } from "./control/not-live"
 import { createThread } from "./control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "./control/prompt-start"
 import { interruptThread, modelSwitchEffectId, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
-import { retractThread } from "./control/retract"
 import { renameThread } from "./control/rename"
 import { isHostTimeout } from "./tools/session-error"
 import { loadRefusalTexts, refusalTextsLoaded } from "./refusal-texts"
@@ -544,26 +542,6 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         signal,
       ),
   }
-  const retract: AnyTool = {
-    ...metadata("thread_retract"),
-    parameters: threadToolParamSchemas.thread_retract,
-    execute: (id: string, args: ThreadRetractInput, signal, _onUpdate, ectx) =>
-      execute(
-        "thread_retract",
-        id,
-        args,
-        ectx,
-        async (current, value, _operationId, callerId) =>
-          retractThread(
-            options,
-            current,
-            value,
-            callerId,
-            callerId === UNKNOWN_CALLER ? undefined : `session:${callerId}`,
-          ),
-        signal,
-      ),
-  }
   const close: AnyTool = {
     ...metadata("thread_close"),
     parameters: threadToolParamSchemas.thread_close,
@@ -700,7 +678,6 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       read,
       send,
       interrupt,
-      retract,
       close,
       handoff,
       rename,

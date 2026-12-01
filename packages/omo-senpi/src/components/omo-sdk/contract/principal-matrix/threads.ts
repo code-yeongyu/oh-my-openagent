@@ -5,7 +5,6 @@ const READS = ["threads.list", "threads.read", "threads.entries", "threads.get",
 const CONTROL = [
   "threads.resume",
   "threads.interrupt",
-  "threads.retract",
   "threads.close",
   "threads.setModel",
   "threads.setReasoning",

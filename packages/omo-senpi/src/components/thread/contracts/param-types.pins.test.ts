@@ -17,7 +17,6 @@ const pins: [
   Exact<Inputs.ThreadReadInput, Static<Schemas["thread_read"]>>,
   Exact<Inputs.ThreadSendInput, Static<Schemas["thread_send"]>>,
   Exact<Inputs.ThreadInterruptInput, Static<Schemas["thread_interrupt"]>>,
-  Exact<Inputs.ThreadRetractInput, Static<Schemas["thread_retract"]>>,
   Exact<Inputs.ThreadCloseInput, Static<Schemas["thread_close"]>>,
   Exact<Inputs.ThreadHandoffInput, Static<Schemas["thread_handoff"]>>,
   Exact<Inputs.ThreadRenameInput, Static<Schemas["thread_rename"]>>,
@@ -27,7 +26,7 @@ const pins: [
   Exact<Inputs.HarnessesInput, Static<Schemas["harnesses"]>>,
   Exact<Inputs.DevicesInput, Static<Schemas["devices"]>>,
   Exact<Inputs.ThreadToolName, keyof Schemas>,
-] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]
+] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true]
 
 /** thread_create's preset is exactly senpi's modes as PERMISSION_PRESETS lists them; a mapped union read as never (#15765). */
 const presetPin: Exact<NonNullable<Static<Schemas["thread_create"]>["permission_preset"]>, PermissionPreset> = true

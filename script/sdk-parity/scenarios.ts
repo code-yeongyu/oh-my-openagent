@@ -92,7 +92,6 @@ const REQUIRED_SAMPLES: Readonly<Record<string, unknown>> = {
   message: "hi",
   model: "m",
   level: "high",
-  turn_id: "1",
 }
 
 // One scenario per thread tool the rows bind: its required fields and one field it does not take (#15073). The refusal

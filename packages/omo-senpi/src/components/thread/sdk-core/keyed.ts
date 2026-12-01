@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto"
 import type { ThreadToolResult } from "../contracts"
 import { answered } from "../control/operations"
 import { createReceipts, type ReceiptOperation, type Retrying } from "../control/receipts"
-import { RetractStopped } from "../control/retract"
 import type { GatewayStore } from "../gateway/store"
 import type { UnexpectedPort } from "../../omo-sdk/unexpected-port"
 
@@ -34,9 +33,7 @@ export function createKeyed(
     try {
       result = await answered(() => body(scope.idempotency_key, admission.retrying))
     } catch (error) {
-      // A retract stopped before its refusal was written changed nothing: the key is free to run again.
-      if (error instanceof RetractStopped) await receipts.abandon(scope, admission.retrying)
-      else await receipts.fail(scope, error)
+      await receipts.fail(scope, error)
       throw error
     }
     await receipts.settle(scope, result, admission.retrying)

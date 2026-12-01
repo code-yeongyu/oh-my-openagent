@@ -38,8 +38,6 @@ export type RefusalReason =
   | "target_retired"
   /** A newer delivery from the same sender under the same collapse key replaced it before the target took it (#14428). */
   | "superseded"
-  /** Its sender withdrew the follow-up before its turn started (`thread_retract`, #15871). */
-  | "retracted"
   /** Dropped or re-queued on another session by the SDK's backlog call before the target took it (#15187). */
   | "cancelled"
   | "moved"

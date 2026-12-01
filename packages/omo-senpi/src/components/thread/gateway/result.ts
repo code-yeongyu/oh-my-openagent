@@ -26,10 +26,6 @@ export const REFUSAL_CODES: Readonly<Record<string, { readonly code: ThreadError
     code: "target_retired",
     next: "The thread was retired (closed, or its seat taken over); send to the session that holds its role now.",
   },
-  retracted: {
-    code: "not_resumable",
-    next: "Its sender withdrew it before its turn started; send it again if it still matters.",
-  },
   superseded: {
     code: "not_resumable",
     next: "A newer message from the same sender with the same collapse_key replaced this one before the target read it; nothing to do.",
@@ -110,10 +106,7 @@ export function resultFromRow(
     }
     const wait = admittedWait(row)
     const waiting: { readonly waiting_on?: DeliveryWait } = wait === undefined ? {} : { waiting_on: wait }
-    return {
-      ...base,
-      delivery: { kind: "queued", queue_position: Math.max(queuePosition, 1), ...waiting, ...promised },
-    }
+    return { ...base, delivery: { kind: "queued", queue_position: Math.max(queuePosition, 1), ...waiting, ...promised } }
   }
   if (row.state === "refused") {
     const mapped = REFUSAL_CODES[row.reason ?? ""] ?? {
