@@ -76,12 +76,23 @@ export function remotePort(recorder: Recorder): {
     : []
   // This device's own service (#15689): `signed_out` is a device not signed in, `unreachable` a service that cannot answer.
   const service = given["service"]
+  // `aliases: {<alias>: <thread>}` holds those aliases in the account's registry: `studio/<id>` held on b, any other
+  // thread on this device.
+  const held = (given["aliases"] ?? {}) as Readonly<Record<string, string>>
+  const heldAliases = new Map(
+    Object.entries(held).map(([alias, thread]) =>
+      thread.startsWith(`${STUDIO.label}/`)
+        ? [alias, { session_id: thread.slice(STUDIO.label.length + 1), device: STUDIO.id }]
+        : [alias, { session_id: thread, device: "here" }],
+    ),
+  )
   const fixture = createRemoteThreadFixture()
   const { remote } = fixture.account({
     rows: [row, ...hereRows],
     online,
     live: [STUDIO_THREAD],
     devices,
+    aliases: heldAliases,
     ...(given["devicesFail"] === true ? { devicesFail: true } : {}),
     // `listingFails: true`: the account listing (sessions.list) fails, as a device service that cannot read it does.
     ...(given["listingFails"] === true ? { failSessionsList: true } : {}),

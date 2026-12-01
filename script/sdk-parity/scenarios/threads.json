@@ -5217,7 +5217,23 @@
             "alias": "rev"
           }
         }
-      ]
+      ],
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "aliases": {
+              "rev": "t-1"
+            }
+          }
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "alias": "rev",
+        "device": "here"
+      }
     },
     {
       "id": "threads.aliases.resolve/free",
@@ -5233,9 +5249,6 @@
           "op": "aliases.resolve",
           "args": {
             "alias": "free"
-          },
-          "result": {
-            "code": "not_found"
           }
         }
       ]
@@ -5309,11 +5322,22 @@
           "port": "remote",
           "op": "aliases.clear",
           "args": {
-            "thread": "t-1"
+            "thread": "t-1",
+            "alias": "rev"
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "aliases": {
+              "rev": "t-1"
+            }
+          }
+        }
+      ]
     },
     {
       "id": "threads.aliases.clear/missing",
@@ -7247,7 +7271,7 @@
           "port": "remote",
           "op": "aliases.set",
           "args": {
-            "thread": "studio/t-2",
+            "thread": "t-2",
             "alias": "rev"
           }
         }
@@ -7266,11 +7290,186 @@
           "port": "remote",
           "op": "aliases.clear",
           "args": {
-            "thread": "studio/t-2"
+            "thread": "t-2",
+            "alias": "rev"
           }
         }
       ],
-      "target": "other_device"
+      "target": "other_device",
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "aliases": {
+              "rev": "studio/t-2"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.aliases.resolve/held-on-other-device",
+      "row": "threads.aliases.resolve",
+      "kind": "effect",
+      "input": {
+        "alias": "rev"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "aliases": {
+              "rev": "studio/t-2"
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "aliases.resolve",
+          "args": {
+            "alias": "rev"
+          }
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "thread": "t-2",
+        "alias": "rev",
+        "device": "b"
+      }
+    },
+    {
+      "id": "threads.aliases.resolve/caller-cancels",
+      "row": "threads.aliases.resolve",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": {
+        "alias": "rev"
+      },
+      "expect": [
+        {
+          "port": "remote",
+          "op": "aliases.resolve",
+          "count": 0
+        }
+      ],
+      "abort": {
+        "after_ms": 0
+      }
+    },
+    {
+      "id": "threads.aliases.set/caller-cancels",
+      "row": "threads.aliases.set",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": {
+        "thread": "t-1",
+        "alias": "rev"
+      },
+      "expect": [
+        {
+          "port": "remote",
+          "op": "aliases.set",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "abort": {
+        "after_ms": 0
+      }
+    },
+    {
+      "id": "threads.aliases.set/deadline-passes",
+      "row": "threads.aliases.set",
+      "kind": "refusal",
+      "refusal": "timeout",
+      "input": {
+        "thread": "t-1",
+        "alias": "rev"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "result": "pending"
+        },
+        {
+          "port": "remote",
+          "op": "aliases.set",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "wait": {
+        "deadline_ms": 1
+      }
+    },
+    {
+      "id": "threads.aliases.clear/caller-cancels",
+      "row": "threads.aliases.clear",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": {
+        "thread": "t-1"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "aliases": {
+              "rev": "t-1"
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "aliases.clear",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "abort": {
+        "after_ms": 0
+      }
+    },
+    {
+      "id": "threads.aliases.clear/deadline-passes",
+      "row": "threads.aliases.clear",
+      "kind": "refusal",
+      "refusal": "timeout",
+      "input": {
+        "thread": "t-1"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "aliases": {
+              "rev": "t-1"
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "result": "pending"
+        },
+        {
+          "port": "remote",
+          "op": "aliases.clear",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "wait": {
+        "deadline_ms": 1
+      }
     },
     {
       "id": "threads.archive/on-other-device",
