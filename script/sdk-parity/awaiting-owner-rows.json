@@ -13,11 +13,6 @@
     },
     {
       "section": "4.6",
-      "row": "threads.release",
-      "slice": "T1c"
-    },
-    {
-      "section": "4.6",
       "row": "daemon.run",
       "slice": "C1a"
     },

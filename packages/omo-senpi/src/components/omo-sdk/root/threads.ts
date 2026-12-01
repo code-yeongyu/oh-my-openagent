@@ -424,10 +424,15 @@ export function threadsNamespace(options: {
         await use(async (core) => stoppedOr<result.ThreadArchiveResult>(await core.archive(input, stop), stop)),
       )
     },
-    "threads.release": async (input) => {
-      const refused = await unbuilt("threads.release", input, ["thread", "interrupt", "force"])
+    "threads.release": async (input, options = {}) => {
+      const refused = await unbuilt("threads.release", input, ["thread", "interrupt", "force", "move"])
       if (refused !== undefined) return refused
-      const outcome = await use(async (core) => onRoot(await core.release(input)))
+      const stop = stopFor(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      const outcome = await use(async (core) => {
+        const answer = await core.release(input, stop)
+        return answer.kind === "stopped" ? stoppedBy(stop as AbortSignal) : onRoot(answer)
+      })
       if (!outcome.ran) return outcome.refusal
       const released = outcome.value
       if (released.kind === "error") return released

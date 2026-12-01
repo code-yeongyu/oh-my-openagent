@@ -33,6 +33,7 @@ const HONOURED = new Set<string>([
   "threads.setReasoning",
   "threads.rename",
   "threads.archive",
+  "threads.release",
   "threads.aliases.resolve",
   "threads.aliases.set",
   "threads.aliases.clear",

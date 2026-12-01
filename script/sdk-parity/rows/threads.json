@@ -2156,8 +2156,22 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.release/plain",
+          "threads.release/interrupt",
+          "threads.release/force",
+          "threads.release/move"
+        ],
+        "refusal": [
+          "threads.release/missing",
+          "threads.release/no-endpoint",
+          "threads.release/on-other-device",
+          "threads.release/caller-cancels",
+          "threads.release/deadline-passes",
+          "threads.release/release-refuses-connector",
+          "threads.release/release-refuses-session",
+          "threads.release/release-refuses-service"
+        ]
       },
       "modules": [],
       "addressScope": "this_device",
@@ -3490,7 +3504,7 @@
         "`threads.release({ thread, interrupt?, force?, move?: { id, target } })`, answering the engine's release reply (session path, attachments, what was dropped)",
         "part of `omo daemon adopt`",
         "none",
-        "yes on the facade (`release(located, request)`, `T/sdk.ts:153-156, 508-517`)",
+        "yes",
         "Tool omitted: it takes a session away from its host. CLI: reached through adopt",
         "T1c"
       ]

@@ -608,12 +608,6 @@
       "issue": "new"
     },
     {
-      "id": "threads.release",
-      "gap": "no conformance scenario of its inputs yet",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
       "id": "threads.rename",
       "gap": "no conformance scenario of its inputs yet",
       "slice": "T1b",

@@ -47,6 +47,20 @@ export const THREAD_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.6",
+    capability: "`threads.release`, `threads.adopt`: taking a session away from its host",
+    slug: "release",
+    rows: ["threads.release", "threads.adopt"],
+    cells: columns({
+      people: allow(),
+      session: refuse("sender_not_allowed", {
+        note: "new: it ends another session's host process, and no tool exists",
+      }),
+      connector: refuse("sender_not_allowed", { note: "new" }),
+      service: refuse("sender_not_allowed", { note: "new" }),
+    }),
+  },
+  {
+    section: "4.6",
     capability: "`threads.readAfterWait`: wait for the turn to end, then read",
     slug: "read-after-wait",
     rows: ["threads.readAfterWait"],

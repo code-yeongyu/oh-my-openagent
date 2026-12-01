@@ -799,7 +799,7 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
   // The receipt of a delivery the scan never made: outcome_unavailable, read from the store before any view.
   "threads.receipt": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
   "threads.release": {
-    kinds: { script: ["not_found", "not_implemented"], person: ["not_found", "not_implemented"] },
+    kinds: { script: ["not_found"], person: ["not_found"] },
     scanned: false,
     owner: "T1a",
     reason: NO_THREAD,
