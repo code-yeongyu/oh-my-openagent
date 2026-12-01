@@ -219,19 +219,33 @@ const RUNTIMES = [
   ["bun", process.execPath],
 ] as const
 
+// Node has no OS credential API (Bun.secrets): off Linux, where no file store stands in, a call that reads the stored
+// sign-in answers the keychain as unavailable to this process (account-core keystore), never signed_out. On macOS the
+// person-only sync calls and the hand-over read it before their terminal check; on Windows the terminal check refuses
+// first (platform_unsupported).
+const keychainUnavailable = {
+  kind: "error",
+  error: { code: "credential_store_unavailable", details: { reason: "keychain_unavailable" } },
+}
+const signedOut = { kind: "error", error: { code: "signed_out" } }
+const keychainless = (runtime: string) => runtime === "node" && process.platform !== "linux"
+const whoamiAnswer = (runtime: string) => (keychainless(runtime) ? keychainUnavailable : signedOut)
+const personOnlyAnswer = (runtime: string) =>
+  keychainless(runtime) && process.platform === "darwin" ? keychainUnavailable : refusedAtTerminal
+
 describe("omo-ai/sdk from the packed tarball", () => {
   test.each(RUNTIMES)(
     "#given a %s script and no terminal #when it calls sync and config #then the reads run, config.status runs the shipped core, and use, enable, recover and the hand-over refuse",
     async (_name, runtime) => {
       const answers = await runScript(runtime, "current")
-      expect(answers["status"]).toMatchObject({ kind: "error", error: { code: "signed_out" } })
-      expect(answers["list"]).toMatchObject({ kind: "error", error: { code: "signed_out" } })
-      expect(answers["use"]).toMatchObject(refusedAtTerminal)
-      expect(answers["enable"]).toMatchObject(refusedAtTerminal)
-      expect(answers["recover"]).toMatchObject(refusedAtTerminal)
+      expect(answers["status"]).toMatchObject(signedOut)
+      expect(answers["list"]).toMatchObject(signedOut)
+      expect(answers["use"]).toMatchObject(personOnlyAnswer(runtime))
+      expect(answers["enable"]).toMatchObject(personOnlyAnswer(runtime))
+      expect(answers["recover"]).toMatchObject(personOnlyAnswer(runtime))
       expect(answers["config"]).toMatchObject({ kind: "ok" })
-      expect(answers["whoami"]).toMatchObject({ kind: "error", error: { code: "signed_out" } })
-      expect(answers["handOver"]).toMatchObject(refusedAtTerminal)
+      expect(answers["whoami"]).toMatchObject(whoamiAnswer(runtime))
+      expect(answers["handOver"]).toMatchObject(personOnlyAnswer(runtime))
     },
   )
 
@@ -257,8 +271,8 @@ describe("omo-ai/sdk from the packed tarball", () => {
     async (_name, runtime) => {
       const answers = await runScript(runtime, "planted")
       expect(answers["config"]).toMatchObject({ kind: "ok" })
-      expect(answers["whoami"]).toMatchObject({ kind: "error", error: { code: "signed_out" } })
-      expect(answers["handOver"]).toMatchObject(refusedAtTerminal)
+      expect(answers["whoami"]).toMatchObject(whoamiAnswer(runtime))
+      expect(answers["handOver"]).toMatchObject(personOnlyAnswer(runtime))
       expect(existsSync(join(dir, "planted", "planted-loaded"))).toBe(false)
     },
   )

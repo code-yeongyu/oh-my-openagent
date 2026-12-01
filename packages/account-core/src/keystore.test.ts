@@ -9,6 +9,7 @@ import {
   InvalidCredentialState,
   KeychainLockedError,
   type SecretApi,
+  SecretServiceUnavailableError,
 } from "./keystore"
 import type { SecretServiceLockState } from "./secret-service-lock"
 import { grant, memorySecrets, privateKeys, temporaryHome } from "./test-support"
@@ -90,10 +91,16 @@ describe("OS credential storage", () => {
     }
   })
 
+  // A runtime with no OS credential API (node, where Bun.secrets is absent) cannot reach the keychain at all: that is the
+  // keychain being unavailable to this process, which every surface reports as such (the SDK's
+  // credential_store_unavailable / keychain_unavailable, omo account's exit 8), never as an unreadable service answer.
   test.each(["darwin", "win32"] as const)(
-    "unsupported runtimes on %s fail closed with no file fallback",
+    "unsupported runtimes on %s fail closed with no file fallback, as the keychain being unavailable",
     (platform) => {
       expect(() => createCredentialStore("https://api.omo.dev", { secrets: null, platform })).toThrow("Bun")
+      expect(() => createCredentialStore("https://api.omo.dev", { secrets: null, platform })).toThrow(
+        SecretServiceUnavailableError,
+      )
     },
   )
 
