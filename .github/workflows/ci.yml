@@ -64,6 +64,11 @@ jobs:
       - name: Lint ratchet
         run: bun run lint:ratchet
 
+      - name: PostHog single-sink ratchet
+        run: |
+          bun script/check-posthog-sinks.mjs
+          bun test ./script/check-posthog-sinks.test.mjs
+
       - name: Write job summary
         if: always()
         shell: bash
@@ -166,7 +171,7 @@ jobs:
             --base-platform-green "$BASE_PLATFORM_GREEN" \
             --ref "${CI_REF:-}" \
             --platforms "${CI_PLATFORMS:-}" \
-            --draft "$PR_DRAFT" \
+            --draft "${PR_DRAFT:-false}" \
             < "$PATHS_FILE")"
 
           jq -r '"generated_release_push=\(.generatedReleasePush)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"

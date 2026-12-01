@@ -62,6 +62,7 @@ function admit(overrides: Record<string, string>) {
     CI_BASIS_RECEIPT: "",
     LAZYCODEX_ONLY: "false",
     OPERATOR_DARWIN_ARTIFACTS: "",
+    PLATFORM_RED_WAIVER: "",
     PREPARED_RELEASE_SHA: "",
     ACTOR: "owner",
     TRIGGERING_ACTOR: "lane",
@@ -83,6 +84,10 @@ describe("emergency admission (publish.yml gate-reuse)", () => {
     [
       { OPERATOR_DARWIN_ARTIFACTS: "operator-darwin-111111111111" },
       "cannot be combined with operator_darwin_artifacts",
+    ],
+    [
+      { PLATFORM_RED_WAIVER: "https://github.com/o/r/issues/1#issuecomment-2" },
+      "cannot be combined with platform_red_waiver",
     ],
     [{ TRIGGERING_ACTOR: "writer" }, "writer has repository role 'write'"],
   ])("refuses %o with its own error before any git or registry work", (overrides, expected) => {

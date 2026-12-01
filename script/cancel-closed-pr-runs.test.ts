@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test"
-import { runsToCancel } from "../.github/scripts/cancel-closed-pr-runs.mjs"
+import { runsToCancel } from "./cancel-closed-pr-runs.mjs"
 
 const pr = { number: 7, headRef: "feat/x", headRepo: "code-yeongyu/oh-my-openagent", selfRunId: 1 }
 const run = (id: number, overrides: Record<string, unknown> = {}) => ({

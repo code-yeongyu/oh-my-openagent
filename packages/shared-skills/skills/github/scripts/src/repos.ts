@@ -2,6 +2,7 @@ import { op, s } from "../vendor/surface/index.ts";
 import { enc, limitField, reads, repoField } from "./fields.ts";
 import type { GitHub } from "./http.ts";
 import { arr, at, bool, num, optNum, optStr, str } from "./read.ts";
+import { findRelease } from "./release-download.ts";
 
 const release = (x: unknown) => ({
   tag: str(x, "tag_name"),
@@ -60,22 +61,22 @@ export const releaseOps = (gh: GitHub) => ({
   }),
   view: op({
     description:
-      "One release by tag (latest when omitted) with notes and assets. Replaces `gh release view`.",
+      "One release by tag (latest when omitted), drafts included, with its id, notes and assets (with ids). Replaces `gh release view`.",
     input: s.object({ repo: repoField, tag: s.optional(s.string()) }),
     annotations: reads,
     run: async ({ repo, tag }) => {
       const r = await gh.repo(repo);
-      const x = await gh.rest(
-        "GET",
+      const x =
         tag === undefined
-          ? `repos/${r.full}/releases/latest`
-          : `repos/${r.full}/releases/tags/${enc(tag)}`,
-      );
+          ? await gh.rest("GET", `repos/${r.full}/releases/latest`)
+          : await findRelease(gh, r.full, tag);
       return {
         repo: r.full,
         ...release(x),
         body: optStr(x, "body") ?? "",
+        id: num(x, "id"),
         assets: arr(at(x, "assets") ?? [], "assets").map((a) => ({
+          id: num(a, "id"),
           name: str(a, "name"),
           size: num(a, "size"),
           downloads: num(a, "download_count"),
