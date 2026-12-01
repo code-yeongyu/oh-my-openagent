@@ -1,0 +1,84 @@
+// Reads the bun JUnit reports a macOS/Windows CI job uploads, for the release platform waiver (#15970).
+// A report is candidate data: this only tokenizes tags and attributes, it never evaluates anything from it.
+// CLI: node release-platform-junit.mjs <dir> prints { reports: [{ name, commit, tests, failures }] } for its *.xml files.
+
+import { readdirSync, readFileSync } from "node:fs"
+import { join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" }
+
+function decode(text) {
+  return text.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);/g, (_, entity) => {
+    if (entity.startsWith("#x")) return String.fromCodePoint(Number.parseInt(entity.slice(2), 16))
+    if (entity.startsWith("#")) return String.fromCodePoint(Number.parseInt(entity.slice(1), 10))
+    return ENTITIES[entity]
+  })
+}
+
+function attributes(source) {
+  const values = {}
+  for (const match of source.matchAll(/([A-Za-z_:][\w:.-]*)="([^"]*)"/g)) values[match[1]] = decode(match[2])
+  return values
+}
+
+/** One test's identity across platforms and runs: its file with forward slashes, its describe chain and its name. */
+export function testKey(file, suites, name) {
+  const clean = (value) => value.replace(/\s+/g, " ").trim()
+  return [clean(file.replaceAll("\\", "/")), ...suites.map(clean), clean(name)].join(" > ")
+}
+
+/**
+ * Parses one bun JUnit report into { commit, tests, failures }: `commit` is the report's commit property (empty when it
+ * has none), `tests` the root testsuites count, `failures` the sorted keys of every failed or errored test case. A failure
+ * reported by a testsuite itself (a file whose hooks or top level threw, which bun shows as "(unnamed)") is keyed as the
+ * test "(file)" of that suite chain, so it can only be waived as exactly that.
+ * Throws when the text is not a bun JUnit report.
+ */
+export function parseJunit(xml) {
+  const root = /<testsuites\b([^>]*)>/.exec(xml)
+  if (!root) throw new Error("not a JUnit report: no <testsuites> element")
+  const tests = Number(attributes(root[1]).tests)
+  if (!Number.isInteger(tests) || tests < 0) throw new Error("the JUnit report has no test count")
+  let commit = ""
+  const failures = new Set()
+  const stack = []
+  let testcase = null
+  for (const match of xml.matchAll(/<(\/?)(testsuite|testcase|failure|error|property)\b([^>]*?)(\/?)>/g)) {
+    const [, closing, tag, attrs, selfClosing] = match
+    if (tag === "testsuite") {
+      if (closing) stack.pop()
+      else if (!selfClosing) stack.push({ ...attributes(attrs), failed: false })
+      continue
+    }
+    if (tag === "property") {
+      const property = attributes(attrs)
+      if (property.name === "commit" && !commit) commit = property.value ?? ""
+      continue
+    }
+    if (tag === "testcase") {
+      if (closing) {
+        testcase = null
+        continue
+      }
+      const values = attributes(attrs)
+      testcase = selfClosing ? null : values
+      continue
+    }
+    if (closing) continue
+    const file = stack.find((suite) => suite.file)?.file
+    if (!file) throw new Error(`a <${tag}> outside any file's testsuite`)
+    const suites = stack.slice(1).map((suite) => suite.name ?? "")
+    if (testcase) failures.add(testKey(file, suites, testcase.name ?? ""))
+    else failures.add(testKey(file, suites, "(file)"))
+  }
+  if (stack.length !== 0) throw new Error("the JUnit report ends inside a testsuite")
+  return { commit, tests, failures: [...failures].sort() }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const dir = process.argv[2]
+  const names = readdirSync(dir).filter((name) => name.endsWith(".xml")).sort()
+  const reports = names.map((name) => ({ name, ...parseJunit(readFileSync(join(dir, name), "utf8")) }))
+  process.stdout.write(`${JSON.stringify({ reports })}\n`)
+}

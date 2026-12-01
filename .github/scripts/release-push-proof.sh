@@ -2,7 +2,53 @@
 
 # Publish sources this file only from the dispatch commit, extracted next to release-push-proof.mjs and
 # release-proof-contract.json; the helper is resolved here, so a later checkout cannot substitute candidate code.
-RELEASE_PUSH_PROOF_HELPER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/release-push-proof.mjs"
+RELEASE_PUSH_PROOF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+RELEASE_PUSH_PROOF_HELPER="${RELEASE_PUSH_PROOF_DIR}/release-push-proof.mjs"
+
+# Prints one side of the platform waiver evidence (#15970) for job $4: the JUnit reports in its artifact on run $2,
+# attempt $3, as {"reports": [...]}, or {"problem": ...} when the artifact is missing, expired or unreadable.
+# A missing artifact is never read as a failure: the judge refuses the job.
+platform_junit_side() {
+  local repo="$1" run="$2" attempt="$3" job="$4" pattern name meta id expired expires dir
+  pattern="$(jq -r --arg job "$job" '.platformWaivers.jobs[$job].artifact' "${RELEASE_PUSH_PROOF_DIR}/release-proof-contract.json")"
+  name="${pattern//\{run\}/$run}" name="${name//\{attempt\}/$attempt}"
+  if ! meta="$(gh api --method GET "repos/${repo}/actions/runs/${run}/artifacts" -f name="$name" -f per_page=100 \
+    --jq '[.artifacts[] | [.id, .expired, .expires_at] | @tsv] | first // empty')"; then
+    jq -cn --arg p "cannot list artifact ${name}" '{problem: $p}'
+    return 0
+  fi
+  IFS=$'\t' read -r id expired expires <<< "$meta"
+  if ! [[ "$id" =~ ^[0-9]+$ ]]; then
+    jq -cn --arg p "has no artifact ${name} for ${job}" '{problem: $p}'
+    return 0
+  fi
+  if [ "$expired" = true ]; then
+    jq -cn --arg p "artifact ${name} for ${job} expired at ${expires}" '{problem: $p}'
+    return 0
+  fi
+  dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/platform-junit.XXXXXXXXXX")"
+  if ! gh api "repos/${repo}/actions/artifacts/${id}/zip" > "${dir}/a.zip" || ! unzip -q -o "${dir}/a.zip" -d "${dir}/x" ||
+    ! node "${RELEASE_PUSH_PROOF_DIR}/release-platform-junit.mjs" "${dir}/x"; then
+    jq -cn --arg p "cannot read the JUnit reports in artifact ${name} for ${job}" '{problem: $p}'
+  fi
+  rm -rf "$dir"
+}
+
+# Prints the evidence object the proof judges a platform waiver with: for every job the waiver names, its JUnit
+# reports on the judged run attempt ($2, $3) and on the waiver's base run.
+platform_waiver_evidence() {
+  local repo="$1" run="$2" attempt="$3" waiver="$4" base base_attempt job release_side base_side evidence='{}'
+  base="$(jq -r '.baseRun' <<< "$waiver")"
+  base_attempt="$(gh api "repos/${repo}/actions/runs/${base}" --jq .run_attempt)" || base_attempt=1
+  while IFS= read -r job; do
+    [ -n "$job" ] || continue
+    [ "$(jq -r --arg job "$job" '.platformWaivers.jobs | has($job)' "${RELEASE_PUSH_PROOF_DIR}/release-proof-contract.json")" = true ] || continue
+    release_side="$(platform_junit_side "$repo" "$run" "$attempt" "$job")"
+    base_side="$(platform_junit_side "$repo" "$base" "$base_attempt" "$job")"
+    evidence="$(jq -c --arg job "$job" --argjson r "$release_side" --argjson b "$base_side" '.[$job] = {release: $r, base: $b}' <<< "$evidence")"
+  done < <(jq -r '[.pairs[].job] | unique | .[]' <<< "$waiver")
+  printf '%s' "$evidence"
+}
 
 # An exact overall-green push is only a candidate. Keep its run attempt so a
 # rerun cannot substitute jobs from a different attempt of the same run.
@@ -21,8 +67,9 @@ select_green_push() {
 
 # Closed world: every job and step the attempt reports, materialized from ci.yml at its exact SHA, must
 # match release-proof-contract.json and have passed (see release-push-proof.mjs).
+# $3, optional: the admitted platform waiver JSON (#15970); only a run that did not pass is judged with it.
 require_push_validation() {
-  local repo="$1" run="$2" id attempt sha jobs workflow
+  local repo="$1" run="$2" waiver="${3:-}" id attempt sha jobs workflow evidence="null"
   IFS=$'\t' read -r id attempt sha <<< "$run"
   if ! [[ "$id" =~ ^[1-9][0-9]*$ && "$attempt" =~ ^[1-9][0-9]*$ && "$sha" =~ ^[0-9a-f]{40}$ ]]; then
     echo "::error::Missing or invalid CI run attempt for release push proof." >&2
@@ -41,5 +88,11 @@ require_push_validation() {
     echo "::error::Cannot parse ci.yml at ${sha}; update the release proof contract to a supported ci.yml." >&2
     return 1
   fi
-  { printf '{"workflow":%s,"jobs":%s}' "$workflow" "$jobs"; } | node "$RELEASE_PUSH_PROOF_HELPER" "$id" "$attempt" "$sha"
+  if [ -n "$waiver" ]; then
+    evidence="$(platform_waiver_evidence "$repo" "$id" "$attempt" "$waiver")" || return 1
+  else
+    waiver="null"
+  fi
+  { printf '{"workflow":%s,"jobs":%s,"waiver":%s,"evidence":%s}' "$workflow" "$jobs" "$waiver" "$evidence"; } |
+    node "$RELEASE_PUSH_PROOF_HELPER" "$id" "$attempt" "$sha"
 }

@@ -12,7 +12,9 @@
 # PLATFORM_RED_WAIVER (#15695) waives ONE open tracker for ONE release source: the URL of an admin or maintainer's
 # unedited comment, at most 7 days old, on that tracker, holding exactly one ```platform-red-waiver block that names the
 # release source (release_sha: <40 hex>), the base run where the same tests were already red (base_run: <run URL>, a
-# failed run on a strict ancestor of the source) and each covered test (test: <name>). The dispatcher must be admin or maintain too; the tag-dispatched prepared-source
+# failed run on a strict ancestor of the source) and each covered test (test: <name>). job_test: <job> :: <test key> lines
+# (#15970, at most 30) name the macOS/Windows test failures the release push proof may accept in the release's own CI
+# run; this step only parses them and hands them on as waiver_platform. The dispatcher must be admin or maintain too; the tag-dispatched prepared-source
 # child runs as github-actions[bot] and inherits the waiver its parent already admitted. Every other open tracker still
 # goes through the rules above. Format: docs/reference/release-process.md.
 #
@@ -50,7 +52,7 @@ require_maintainer() {
 # record-platform-red-waiver job through GITHUB_OUTPUT (waiver_issue, waiver_record).
 admit_waiver() {
   local login issue comment meta author created updated comment_issue age body block bad sha base_run tests
-  local run_id run run_head run_conclusion delim
+  local run_id run run_head run_conclusion delim pairs pair_count
   for login in "${ACTOR:-}" "${TRIGGERING_ACTOR:-}"; do
     [ "$login" = "github-actions[bot]" ] && [ -n "${PREPARED_RELEASE_SHA:-}" ] && continue
     [[ "$login" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] ||
@@ -75,8 +77,9 @@ admit_waiver() {
   block="$(tr -d '\r' <<< "$body" | awk '/^```platform-red-waiver[[:space:]]*$/ { n++; on = 1; next }
     on && /^```/ { on = 0; next } on { print } END { if (n != 1 || on) exit 1 }')" ||
     refuse_waiver "comment ${comment} must hold exactly one closed \`\`\`platform-red-waiver block"
-  bad="$(grep -Ev '^(release_sha|base_run|test): [^ ]|^[[:space:]]*$' <<< "$block" || true)"
-  [ -z "$bad" ] || refuse_waiver "the waiver block has a line that is not release_sha, base_run or test: ${bad%%$'\n'*}"
+  bad="$(grep -Ev '^(release_sha|base_run|test): [^ ]|^job_test: [^ ].* :: [^ ]|^[[:space:]]*$' <<< "$block" || true)"
+  [ -z "$bad" ] ||
+    refuse_waiver "the waiver block has a line that is not release_sha, base_run, test or job_test (<job> :: <test>): ${bad%%$'\n'*}"
   sha="$(sed -n 's/^release_sha: //p' <<< "$block")"
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuse_waiver "the waiver block needs exactly one release_sha: <40 lowercase hex>"
   [ "$sha" = "$(git rev-parse --verify -q "${RELEASE_SHA}^{commit}")" ] ||
@@ -85,7 +88,10 @@ admit_waiver() {
   [[ "$base_run" =~ ^https://github\.com/"$GH_REPO"/actions/runs/[0-9]+(/job/[0-9]+)?$ ]] ||
     refuse_waiver "the waiver block needs exactly one base_run: https://github.com/${GH_REPO}/actions/runs/<id>"
   tests="$(grep -c '^test: ' <<< "$block" || true)"
-  [ "$tests" -ge 1 ] || refuse_waiver "the waiver block names no test: line"
+  pair_count="$(grep -c '^job_test: ' <<< "$block" || true)"
+  [ $((tests + pair_count)) -ge 1 ] || refuse_waiver "the waiver block names no test: or job_test: line"
+  [ "$pair_count" -le 30 ] ||
+    refuse_waiver "the waiver block names ${pair_count} job_test pairs; a release with more than 30 platform reds is stopped, not waived"
   # The base run is the evidence: a failed run on a strict ancestor of the release source, so the reds predate it.
   run_id="${base_run#*/actions/runs/}" run_id="${run_id%%/*}"
   run="$(gh api "repos/${GH_REPO}/actions/runs/${run_id}" --jq '[.head_sha, (.conclusion // "")] | @tsv')" ||
@@ -120,7 +126,17 @@ admit_waiver() {
       echo "- Waived tests (${tests}):"
       # shellcheck disable=SC2016 # the backticks are literal Markdown code spans, not command substitution
       sed -n 's/^test: \(.*\)$/  - `\1`/p' <<< "$block"
+      if [ "$pair_count" -gt 0 ]; then
+        echo "- Waived macOS/Windows release CI failures (${pair_count}), accepted only if the release push proof finds each one:"
+        # shellcheck disable=SC2016 # literal Markdown code spans
+        sed -n 's/^job_test: \(.*\) :: \(.*\)$/  - `\1`: `\2`/p' <<< "$block"
+      fi
       echo "$delim"
+      if [ "$pair_count" -gt 0 ]; then
+        pairs="$(sed -n 's/^job_test: //p' <<< "$block" | jq -Rn '[inputs | capture("^(?<job>.+?) :: (?<test>.+)$")]')"
+        jq -cn --arg releaseSha "$sha" --arg baseSha "$run_head" --arg baseRun "$run_id" --argjson pairs "$pairs" \
+          '{releaseSha: $releaseSha, baseSha: $baseSha, baseRun: $baseRun, pairs: $pairs}' | sed 's/^/waiver_platform=/'
+      fi
     } >> "$GITHUB_OUTPUT"
   fi
   echo "$issue"

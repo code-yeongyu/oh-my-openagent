@@ -235,6 +235,30 @@ describe("#given a platform_red_waiver on a release whose source carries the red
     },
   )
 
+  // #15970: job_test pairs are handed to the release push proof as waiver_platform; the proof judges them.
+  const withPairs = (pairs: string[]) => waiverBlock(at(2)).replace("test: b", `test: b\n${pairs.join("\n")}`)
+
+  posixBashTest("#when the block names job_test pairs #then they reach the push proof with the base run's head", () => {
+    const block = withPairs(["job_test: test-windows-2 (a) :: script/x.test.ts > s > #given t"])
+    const { status, dir } = gate([introduced], at(2), { block })
+    expect(status).toBe(0)
+    expect(JSON.parse(gateOutputs(dir)["waiver_platform"] ?? "null")).toEqual({
+      releaseSha: at(2),
+      baseSha: at(0),
+      baseRun: "7",
+      pairs: [{ job: "test-windows-2 (a)", test: "script/x.test.ts > s > #given t" }],
+    })
+  })
+
+  posixBashTest.each([
+    ["more than 30 job_test pairs", Array.from({ length: 31 }, (_, i) => `job_test: j :: t${i}`), "more than 30"],
+    ["a job_test line without its job", ["job_test: only a test"], "not release_sha, base_run, test or job_test"],
+  ])("#when the block has %s #then the release is refused", (_case, pairs, reason) => {
+    const { status, log } = gate([introduced], at(2), { block: withPairs(pairs) })
+    expect(status).not.toBe(0)
+    expect(log).toContain(reason)
+  })
+
   posixBashTest("#when a second open tracker is not waived #then its red still refuses the release", () => {
     const { status, log } = gate({ 15784: [introduced], 15800: [introduced] }, at(2), {})
     expect(status).not.toBe(0)

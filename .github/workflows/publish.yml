@@ -381,6 +381,8 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           RELEASE_CI_RUN: ${{ needs.pin-ci.outputs.ci_run_id || (inputs.prepared_release_sha != '' && inputs.source_ci_run) || '' }}
           RELEASE_CI_REF: ${{ needs.pin-ci.outputs.ci_ref }}
+          # The admitted waiver's job_test pairs (#15970): the release's own CI run may then fail only on them.
+          PLATFORM_WAIVER: ${{ steps.platform_red.outputs.waiver_platform }}
         run: |
           set -euo pipefail
 
@@ -631,13 +633,27 @@ jobs:
               # With its own run, the release judges only that run: another run's verdict (a superseded push, an older
               # attempt) never decides it. It fails fast: a job that already concluded red decides the outcome now, not when
               # the run ends (the 5.1.84 cut's run went red at minute 11 of 66). A cancelled job is not a verdict.
+              # With an admitted platform waiver (#15970), a failed waivable macOS/Windows job is not final: the finished run
+              # is judged by the push proof with the waiver's JUnit evidence. Any other red still decides the release now.
               if [ -n "$owned" ]; then
                 if [ "$owned_status" = completed ]; then
+                  if [ "$owned_conclusion" = failure ] && [ -n "${PLATFORM_WAIVER:-}" ] && [ "$sha" = "$SOURCE_SHA" ]; then
+                    push_run="$(printf '%s\t%s\t%s' "$owned_id" "$owned_attempt" "$owned_sha")"
+                    if require_push_validation "$REPOSITORY" "$push_run" "$PLATFORM_WAIVER"; then
+                      echo "CI run ${owned} passed required validation for ${sha} with the admitted platform waiver."
+                      return 0
+                    fi
+                  fi
                   echo "::error::The release's own CI run ${owned} for ${sha} concluded ${owned_conclusion}."
                   return 1
                 fi
+                waivable='[]'
+                if [ -n "${PLATFORM_WAIVER:-}" ] && [ "$sha" = "$SOURCE_SHA" ]; then
+                  waivable="$(jq -c '.platformWaivers | (.jobs | keys) + (.aggregates | keys)' "${RELEASE_PUSH_PROOF_DIR}/release-proof-contract.json")"
+                fi
                 RED="$(retry_gh "Read the release's own CI run jobs" gh api "repos/${REPOSITORY}/actions/runs/${owned}/jobs?filter=latest&per_page=100" \
-                  --jq '[.jobs[] | select(.status == "completed" and (.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")) | "\(.name)=\(.conclusion)"] | join(", ")')"
+                  --jq '[.jobs[] | select(.status == "completed" and (.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")) | "\(.name)=\(.conclusion)"] | join("\n")')"
+                RED="$(jq -nRr --argjson waivable "$waivable" '[inputs | select(. != "") | select((split("=") | .[-1]) != "failure" or ((split("=")[:-1] | join("=")) as $n | $waivable | index($n) | not))] | join(", ")' <<< "$RED")"
                 if [ -n "$RED" ]; then
                   echo "::error::The release's own CI run ${owned} for ${sha} is still running but already failed: ${RED}."
                   return 1
@@ -675,6 +691,8 @@ jobs:
             trap 'rm -rf "$proof_dir"' EXIT
             git show "${GITHUB_SHA}:.github/scripts/release-push-proof.sh" > "$proof_dir/release-push-proof.sh"
             git show "${GITHUB_SHA}:.github/scripts/release-push-proof.mjs" > "$proof_dir/release-push-proof.mjs"
+            git show "${GITHUB_SHA}:.github/scripts/release-platform-waiver.mjs" > "$proof_dir/release-platform-waiver.mjs"
+            git show "${GITHUB_SHA}:.github/scripts/release-platform-junit.mjs" > "$proof_dir/release-platform-junit.mjs"
             git show "${GITHUB_SHA}:.github/scripts/release-proof-contract.json" > "$proof_dir/release-proof-contract.json"
             source "$proof_dir/release-push-proof.sh"
             wait_for_ci "$SOURCE_SHA" "push"
@@ -1857,6 +1875,8 @@ jobs:
               # A reused stamp may already have exact push CI even though it cannot reuse the pin's CI.
               git show "${GITHUB_SHA}:.github/scripts/release-push-proof.sh" > "$proof_dir/release-push-proof.sh"
               git show "${GITHUB_SHA}:.github/scripts/release-push-proof.mjs" > "$proof_dir/release-push-proof.mjs"
+              git show "${GITHUB_SHA}:.github/scripts/release-platform-waiver.mjs" > "$proof_dir/release-platform-waiver.mjs"
+              git show "${GITHUB_SHA}:.github/scripts/release-platform-junit.mjs" > "$proof_dir/release-platform-junit.mjs"
               git show "${GITHUB_SHA}:.github/scripts/release-proof-contract.json" > "$proof_dir/release-proof-contract.json"
               source "$proof_dir/release-push-proof.sh"
               runs="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs" \
@@ -2485,7 +2505,7 @@ jobs:
   release:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9939.
     runs-on: ubuntu-24.04
-    needs: [release-metadata, prepare-release-state, publish-main, publish-platform]
+    needs: [release-metadata, prepare-release-state, publish-main, publish-platform, gate-reuse]
     outputs:
       created: ${{ steps.github-release.outputs.created }}
     if: >-
@@ -2518,6 +2538,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.release-metadata.outputs.version }}
+          WAIVER_RECORD: ${{ needs.gate-reuse.outputs.platform_red_waiver_record }}
         run: |
           # The release body comes from the CHANGELOG section stamped into the released commit,
           # so the notes are reviewed in the release PR rather than written after publication.
@@ -2525,6 +2546,10 @@ jobs:
           set -euo pipefail
           bun run script/generate-changelog.ts > /tmp/contributors.md || true
           bun run script/print-release-notes.ts "$VERSION" /tmp/contributors.md > /tmp/changelog.md
+          # A release published under a platform waiver says so, with every waived test (#15970).
+          if [ -n "$WAIVER_RECORD" ]; then
+            printf '\n## Known macOS/Windows test failures waived for this release\n\n%s\n' "$WAIVER_RECORD" >> /tmp/changelog.md
+          fi
           cat /tmp/changelog.md
 
 
