@@ -18,4 +18,5 @@ export {
   uninstallColdWake,
   type UnitState,
 } from "@oh-my-opencode/device-service-core"
+export { createLocalAttach } from "./local-attach"
 export { createLocalSessions } from "./local-sessions"

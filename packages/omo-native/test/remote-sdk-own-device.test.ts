@@ -50,9 +50,8 @@ describe("omo-ai/remote on its own device (#14931)", () => {
       expect(await valueOf(remote.sessions.close(session.thread))).toMatchObject({ closed: true })
 
       const sent = host.frames.map(({ frame }) => frame["type"])
-      expect(sent).toEqual(
-        expect.arrayContaining(["open_session", "prompt", "attach_session", "release_attachment", "close_session"]),
-      )
+      // The engine saw each verb: the open, the send's prompt, the read, the attach's snapshot.
+      expect(sent).toEqual(expect.arrayContaining(["open_session", "prompt", "get_messages", "get_snapshot"]))
       expect(owner.state.commands.map((rpc) => rpc["type"])).toEqual([])
     })
   })

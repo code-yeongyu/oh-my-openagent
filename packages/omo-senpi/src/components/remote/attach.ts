@@ -455,7 +455,9 @@ export async function openAttachment(core: ClientCore, thread: ThreadHandle, opt
     core.member(stage(DEADLINES.attachOpen), DEADLINES.attachOpen, false, (svc) =>
       attach(async () => {
         // A session on this device: the device service cannot attach a device to itself, so its engine's operator
-        // endpoint serves it (RemoteClientDeps.localAttach), found by the durable id the listing names it by.
+        // endpoint serves it (RemoteClientDeps.localAttach), found by the durable id the listing names it by, else by its
+        // handle's own part, which is its durable id on this device (local-sessions.ts): the service's listing need not
+        // carry the asking device's sessions (#14931). The engine refuses a durable id it does not hold.
         const self = await svc.thisDevice()
         if (self === null || self.id !== device) return (await attachAddressed(svc, device, session)).attached
         const local = core.deps.localAttach
@@ -468,10 +470,7 @@ export async function openAttachment(core: ClientCore, thread: ThreadHandle, opt
           )
         const listed = await svc.sessions({ device })
         const row = listed.rows.find((candidate) => candidate.session_id === target.session)
-        const durableId = row?.durable_id
-        if (durableId === undefined)
-          throw new LocalApiError("session_not_found", `this device lists no session ${target.session} with a durable id`)
-        return await local({ device, session: target.session, durableId })
+        return await local({ device, session: target.session, durableId: row?.durable_id ?? target.session })
       }),
     ),
   )

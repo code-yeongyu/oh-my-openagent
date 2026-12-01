@@ -13,6 +13,15 @@ export {
   /** @public */ REMOTE_CODES,
 } from "../omo-senpi/src/components/remote/index.ts"
 
+// This device's operator endpoint leg (#14931), as `omo remote` gives its person client: the module's admin entry, loaded
+// only when a member reaches a session on this device.
+const admin = () => import("../omo-senpi/src/components/remote/admin.ts")
+
 /** @public */
 export const openRemote: OpenRemote = (options = {}) =>
-  remoteClientForPerson({ version: packageJson.version, ...options })
+  remoteClientForPerson({
+    version: packageJson.version,
+    ...options,
+    localSessions: async () => (await admin()).createLocalSessions(),
+    localAttach: async (target) => await (await admin()).createLocalAttach()(target),
+  })
