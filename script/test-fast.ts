@@ -26,6 +26,17 @@ export function childEnv(parent: Readonly<Record<string, string | undefined>>): 
   return { ...parent, [REENTRY_ENV_VAR]: "1" }
 }
 
+/**
+ * The fleet heavy-run wrapper's per-job test-worker budget. Each group is one `bun test` process (one worker),
+ * so the budget is the number of groups that may run at once. Unset or not a positive integer means no cap.
+ */
+export const WORKER_BUDGET_ENV_VAR = "HEAVY_RUN_WORKERS"
+
+export function workerBudget(env: Readonly<Record<string, string | undefined>>): number | undefined {
+  const value = env[WORKER_BUDGET_ENV_VAR]?.trim() ?? ""
+  return /^[1-9]\d*$/.test(value) ? Number(value) : undefined
+}
+
 export function testFastGroups(): TestFastGroup[] {
   return [
     {
@@ -204,6 +215,7 @@ export async function runTestFast(
   log: LogLine = console.log,
   shutdownSurvivors: () => void | Promise<void> = () => {},
   spawnSerialGroup: SpawnTestGroup = spawnGroup,
+  maxParallelGroups: number | undefined = undefined,
 ): Promise<number> {
   const quarantine = testFastQuarantineGroup()
   log(`[test-fast] serial quarantine first: ${ROOT_TEST_SERIAL_QUARANTINE_PATHS.length} files`)
@@ -213,14 +225,47 @@ export async function runTestFast(
     return quarantineExit
   }
   const groups = testFastGroups()
-  log(`[test-fast] running ${groups.length} groups in parallel: ${groups.map((group) => group.name).join(", ")}`)
+  const width = Math.min(groups.length, maxParallelGroups ?? groups.length)
+  const names = groups.map((group) => group.name).join(", ")
+  log(
+    width < groups.length
+      ? `[test-fast] running ${groups.length} groups, ${width} at a time (${WORKER_BUDGET_ENV_VAR}=${width}): ${names}`
+      : `[test-fast] running ${groups.length} groups in parallel: ${names}`,
+  )
   try {
-    const exits = await Promise.all(groups.map(spawnGroup))
+    const exits = await runAtMost(width, groups, spawnGroup)
     return exits.every((exit) => exit === 0) ? 0 : 1
   } catch (error) {
     await shutdownSurvivors()
     throw error
   }
+}
+
+/**
+ * Runs every group with at most `width` in flight, starting them in list order. Once a spawn rejects, no further
+ * group starts, so the caller's shutdown sees every group that will ever run.
+ */
+async function runAtMost(
+  width: number,
+  groups: readonly TestFastGroup[],
+  spawnGroup: SpawnTestGroup,
+): Promise<number[]> {
+  const exits: number[] = []
+  const pending = groups.entries()
+  let failed = false
+  const lane = async (): Promise<void> => {
+    for (const [index, group] of pending) {
+      if (failed) return
+      try {
+        exits[index] = await spawnGroup(group)
+      } catch (error) {
+        failed = true
+        throw error
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: width }, lane))
+  return exits
 }
 
 if (import.meta.main) {
@@ -244,5 +289,6 @@ if (import.meta.main) {
       return shutdownChildren(registry, "SIGTERM", killGroup)
     },
     spawnInheritingStdio(registry, console.log, undefined, true),
+    workerBudget(process.env),
   )
 }
