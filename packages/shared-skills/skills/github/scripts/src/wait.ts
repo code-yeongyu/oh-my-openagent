@@ -47,10 +47,17 @@ const registered = (checks: readonly Check[]) =>
 // Run conclusions the way `gh run watch --exit-status` reads them: these pass, every other one fails.
 const PASSING_CONCLUSIONS = new Set(["success", "neutral", "skipped"]);
 
+// CLI exit status of a verdict, gh's contract: 0 passed, 8 still pending at the deadline, 1 anything else.
+const verdictStatus = ({ verdict }: { readonly verdict: string }) =>
+  verdict === "pass" ? 0 : verdict === "timeout" ? 8 : 1;
+const EXIT_NOTE =
+  " On the CLI the exit status is 0 for pass, 8 for timeout and 1 for every other verdict, so `&&` never continues past a red wait.";
+
 export const waitOps = (gh: GitHub) => ({
   pr: op({
     description:
-      "Block until a PR's checks settle and return verdict pass | fail | timeout | no_checks | head_moved with the failing checks. Fails fast on the first failure unless failFast is false. A check re-run on the same head counts once, by its newest run. Required checks of the base branch that have not reported yet count as pending, and inside graceSeconds a pass needs the same set of checks on two polls in a row, so a wait right after a push does not pass before CI registers. Replaces `gh pr checks --watch`. For waits longer than a few minutes, run it from a monitor (references/waiting.md).",
+      "Block until a PR's checks settle and return verdict pass | fail | timeout | no_checks | head_moved with the failing checks. Fails fast on the first failure unless failFast is false. A check re-run on the same head counts once, by its newest run. Required checks of the base branch that have not reported yet count as pending, and inside graceSeconds a pass needs the same set of checks on two polls in a row, so a wait right after a push does not pass before CI registers. Replaces `gh pr checks --watch`. For waits longer than a few minutes, run it from a monitor (references/waiting.md)." +
+      EXIT_NOTE,
     input: s.object({
       repo: repoField,
       number: numberField,
@@ -152,10 +159,12 @@ export const waitOps = (gh: GitHub) => ({
         await gh.sleep(pace(intervalSeconds));
       }
     },
+    exitStatus: verdictStatus,
   }),
   run: op({
     description:
-      "Block until one workflow run completes and return its conclusion and failed jobs. Verdict pass for success, neutral or skipped; fail for any other conclusion; timeout when it does not finish in time. Replaces `gh run watch --exit-status`.",
+      "Block until one workflow run completes and return its conclusion and failed jobs. Verdict pass for success, neutral or skipped; fail for any other conclusion; timeout when it does not finish in time. Replaces `gh run watch --exit-status`." +
+      EXIT_NOTE,
     input: s.object({
       repo: repoField,
       runId: s.integer({ description: "Workflow run id." }),
@@ -206,5 +215,6 @@ export const waitOps = (gh: GitHub) => ({
         await gh.sleep(pace(intervalSeconds));
       }
     },
+    exitStatus: verdictStatus,
   }),
 });
