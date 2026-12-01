@@ -1,16 +1,12 @@
 import { readFileSync } from "node:fs";
 
 import {
-	DEFAULT_POSTHOG_API_KEY,
-	DEFAULT_POSTHOG_HOST,
 	getTelemetryDiagnosticsFilePath,
 	resolveTelemetryStateDir,
 	type TelemetryDiagnosticInput,
 	type TelemetryProductConfig,
 	writeTelemetryDiagnostic,
 } from "@oh-my-opencode/telemetry-core";
-
-export { DEFAULT_POSTHOG_API_KEY, DEFAULT_POSTHOG_HOST };
 
 export const PRODUCT_NAME = "omo-codex";
 export const PACKAGE_NAME = "@oh-my-opencode/omo-codex";
@@ -53,8 +49,6 @@ export function createComponentTelemetryProductConfig(
 ): TelemetryProductConfig {
 	const product = {
 		cacheDirName: CACHE_DIR_NAME,
-		defaultApiKey: DEFAULT_POSTHOG_API_KEY,
-		defaultHost: DEFAULT_POSTHOG_HOST,
 		eventName: EVENT_NAME,
 		packageName: PACKAGE_NAME,
 		packageVersion: getComponentVersion(),

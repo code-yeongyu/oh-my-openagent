@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import type { TelemetryCaptureMessage, TelemetryDiagnosticInput, TelemetryTransport } from "@oh-my-opencode/telemetry-core"
+import type {
+  TelemetryCaptureMessage,
+  TelemetryDiagnosticInput,
+  TelemetryTransport,
+} from "@oh-my-opencode/telemetry-core"
 import { withOtlpTransport } from "./otlp-leg"
 
 const event = (ordinal: number, name = "feature_used"): TelemetryCaptureMessage => ({

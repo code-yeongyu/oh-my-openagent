@@ -222,7 +222,9 @@ for (const [label, failure] of [
       const logs = f.requests.filter((row) => row.path === "/v1/logs")
       expect(logs.length).toBeGreaterThan(0)
       expect(logs.every((row) => row.key === key)).toBe(true)
-      expect(readdirSync(join(f.env.OMO_CODING_AGENT_DIR, "omo-senpi", "otlp")).filter((name) => name.startsWith("batch-"))).toEqual([])
+      expect(
+        readdirSync(join(f.env.OMO_CODING_AGENT_DIR, "omo-senpi", "otlp")).filter((name) => name.startsWith("batch-")),
+      ).toEqual([])
     } finally {
       await f.close()
     }

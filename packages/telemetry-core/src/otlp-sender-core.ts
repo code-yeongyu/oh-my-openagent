@@ -8,13 +8,7 @@ import { BatchSender } from "./otlp-batch-sender"
 import { DEFAULT_REQUEST_TIMEOUT_MS } from "./otlp-http"
 import { resolveOtlpEndpoint, type WireAttributes } from "./otlp-config"
 import { safeConsent } from "./otlp-gate"
-import {
-  createBatchId,
-  SPOOL_CAP_BYTES,
-  SPOOL_MAX_AGE_MS,
-  sweepSpool,
-  type SpoolContext,
-} from "./otlp-spool-dir"
+import { createBatchId, SPOOL_CAP_BYTES, SPOOL_MAX_AGE_MS, sweepSpool, type SpoolContext } from "./otlp-spool-dir"
 import { DropCounter } from "./otlp-drop-counter"
 import { SpoolCap } from "./otlp-spool-cap"
 import { purgeReport, purgeSpool } from "./otlp-spool-purge"
