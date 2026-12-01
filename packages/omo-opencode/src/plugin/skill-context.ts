@@ -81,6 +81,7 @@ export async function createSkillContext(args: {
   try {
     const browserProvider: BrowserAutomationProvider = pluginConfig.browser_automation_engine?.provider ?? "playwright"
     const playwrightMcpArgs = pluginConfig.browser_automation_engine?.playwright_mcp_args
+    const playwrightMcpEnv = pluginConfig.browser_automation_engine?.playwright_mcp_env
 
     const disabledSkills = collectDisabledSkillAliases(pluginConfig)
 
@@ -89,6 +90,7 @@ export async function createSkillContext(args: {
       disabledSkills,
       teamModeEnabled: pluginConfig.team_mode?.enabled ?? false,
       playwrightMcpArgs,
+      playwrightMcpEnv,
       systemMcpNames: getSystemMcpServerNames(),
     })
 

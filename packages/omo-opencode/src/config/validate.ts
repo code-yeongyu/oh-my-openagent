@@ -85,26 +85,33 @@ function mergeViews(views: readonly LoadedConfigView[]): OhMyOpenCodeConfig {
 
 function protectUserFields(config: OhMyOpenCodeConfig, userConfig: Partial<OhMyOpenCodeConfig>): OhMyOpenCodeConfig {
   const userMcpEnvAllowlist = userConfig?.mcp_env_allowlist ?? []
-  const userPlaywrightMcpArgs = userConfig?.browser_automation_engine?.playwright_mcp_args
+  const userBrowserAutomation = userConfig?.browser_automation_engine
   const browserAutomationEngine =
     config.browser_automation_engine === undefined
       ? undefined
       : (() => {
-          const { playwright_mcp_args: _projectPlaywrightMcpArgs, ...browser } = config.browser_automation_engine
+          const {
+            playwright_mcp_args: _projectPlaywrightMcpArgs,
+            playwright_mcp_env: _projectPlaywrightMcpEnv,
+            ...browser
+          } = config.browser_automation_engine
           return browser
         })()
+  const userPlaywrightProcessFields = {
+    ...(userBrowserAutomation?.playwright_mcp_args === undefined
+      ? {}
+      : { playwright_mcp_args: userBrowserAutomation.playwright_mcp_args }),
+    ...(userBrowserAutomation?.playwright_mcp_env === undefined
+      ? {}
+      : { playwright_mcp_env: userBrowserAutomation.playwright_mcp_env }),
+  }
 
   return {
     ...config,
     mcp_env_allowlist: userMcpEnvAllowlist,
     ...(browserAutomationEngine === undefined
       ? {}
-      : {
-          browser_automation_engine:
-            userPlaywrightMcpArgs === undefined
-              ? browserAutomationEngine
-              : { ...browserAutomationEngine, playwright_mcp_args: userPlaywrightMcpArgs },
-        }),
+      : { browser_automation_engine: { ...browserAutomationEngine, ...userPlaywrightProcessFields } }),
   }
 }
 

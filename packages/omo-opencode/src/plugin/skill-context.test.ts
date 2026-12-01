@@ -257,6 +257,7 @@ describe("createSkillContext", () => {
       browser_automation_engine: {
         provider: "playwright",
         playwright_mcp_args: ["--headless", "--executable-path", "/opt/chromium/chrome"],
+        playwright_mcp_env: { PLAYWRIGHT_MCP_EXTENSION_TOKEN: "synthetic-token" },
       },
     })
 
@@ -276,6 +277,7 @@ describe("createSkillContext", () => {
         "--executable-path",
         "/opt/chromium/chrome",
       ])
+      expect(playwright?.mcpConfig?.playwright?.env).toEqual({ PLAYWRIGHT_MCP_EXTENSION_TOKEN: "synthetic-token" })
       expect(result.mergedSkills.some((skill) => skill.name === "dev-browser")).toBe(false)
       expect(result.availableSkills.some((skill) => skill.name === "dev-browser")).toBe(false)
     } finally {

@@ -82,8 +82,8 @@ describe("playwright browser skill facade", () => {
     expect(mcpArgs).toEqual(["@playwright/mcp@latest"])
   })
 
-  test("#given absent or empty custom args #when creating builtin skills #then the legacy singleton is reused", () => {
-    // given - default options and an explicitly empty override
+  test("#given absent or empty custom MCP overrides #when creating builtin skills #then the legacy singleton is reused", () => {
+    // given - default options, an explicitly empty args override, an empty env override
 
     // when
     const defaultSkill = createBuiltinSkills().find((skill) => skill.name === "playwright")
@@ -91,16 +91,64 @@ describe("playwright browser skill facade", () => {
       browserProvider: "playwright",
       playwrightMcpArgs: [],
     }).find((skill) => skill.name === "playwright")
+    const emptyEnvSkill = createBuiltinSkills({
+      browserProvider: "playwright",
+      playwrightMcpEnv: {},
+    }).find((skill) => skill.name === "playwright")
 
     // then
     expect(defaultSkill).toBe(directPlaywrightSkill)
     expect(emptyArgsSkill).toBe(directPlaywrightSkill)
+    expect(emptyEnvSkill).toBe(directPlaywrightSkill)
   })
 
   test("#given custom MCP args with alternate providers #when creating builtin skills #then the option is ignored", () => {
     for (const browserProvider of ["playwright-cli", "dev-browser"] as const) {
       // when
       const skills = createBuiltinSkills({ browserProvider, playwrightMcpArgs: ["--headless"] })
+      const browserSkill = skills.find((skill) => ["playwright", "dev-browser"].includes(skill.name))
+
+      // then
+      expect(browserSkill?.mcpConfig).toBeUndefined()
+    }
+  })
+
+  test("#given createPlaywrightSkill with mcp_env #when inspecting the server config #then the declared env is emitted", () => {
+    // given
+    const env = {
+      PLAYWRIGHT_MCP_EXECUTABLE_PATH: "C:\\Program Files\\Chromium\\chrome.exe",
+      PWTEST_EXTENSION_USER_DATA_DIR: "C:\\Users\\qa\\chromium-profile",
+      PLAYWRIGHT_MCP_EXTENSION_TOKEN: "synthetic-token",
+    }
+
+    // when
+    const skill = createPlaywrightSkill({ mcp_args: ["--extension"], mcp_env: env })
+
+    // then
+    expect(skill.mcpConfig?.playwright).toEqual({
+      command: "npx",
+      args: ["@playwright/mcp@latest", "--extension"],
+      env,
+    })
+  })
+
+  test("#given an empty or absent mcp_env #when inspecting the server config #then no env block is emitted", () => {
+    // when
+    const emptyEnv = createPlaywrightSkill({ mcp_env: {} }).mcpConfig?.playwright
+    const noEnv = createPlaywrightSkill().mcpConfig?.playwright
+
+    // then
+    expect(Object.hasOwn(emptyEnv ?? {}, "env")).toBe(false)
+    expect(Object.hasOwn(noEnv ?? {}, "env")).toBe(false)
+  })
+
+  test("#given custom MCP env with alternate providers #when creating builtin skills #then the option is ignored", () => {
+    for (const browserProvider of ["playwright-cli", "dev-browser"] as const) {
+      // when
+      const skills = createBuiltinSkills({
+        browserProvider,
+        playwrightMcpEnv: { PLAYWRIGHT_MCP_EXTENSION_TOKEN: "synthetic-token" },
+      })
       const browserSkill = skills.find((skill) => ["playwright", "dev-browser"].includes(skill.name))
 
       // then

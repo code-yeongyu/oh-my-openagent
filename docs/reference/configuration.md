@@ -88,7 +88,7 @@ Don't confuse these with `profiles.<name>` above: that key swaps configuration l
 
 #### Security Invariants
 
-`mcp_env_allowlist` and `browser_automation_engine.playwright_mcp_args` are honored only from the user layer, including the user layer's own active profile block. Project layers cannot extend them.
+`mcp_env_allowlist` and `browser_automation_engine.playwright_mcp_args` plus `browser_automation_engine.playwright_mcp_env` are honored only from the user layer, including the user layer's own active profile block. Project layers cannot extend them.
 
 JSONC supports `// line comments`, `/* block comments */`, and trailing commas.
 
@@ -1031,6 +1031,40 @@ Use the script tier for Chrome semantics, stealth, traces, and authenticated
 profiles; `launchPersistentContext` receives a CLONED profile, never the live one.
 Codex uses `browser:control-in-app-browser` for ordinary page control. These are
 skill execution paths, not new values of `browser_automation_engine.provider`.
+
+#### Playwright MCP arguments and environment
+
+The `playwright` provider launches `npx @playwright/mcp@latest`. Two user-layer
+keys extend that invocation, and both apply only when `provider` is `playwright`.
+
+| Key | Type | Description |
+| --- | --- | --- |
+| `playwright_mcp_args` | string[] | Extra CLI flags appended after the package name, such as `--headless` or `--executable-path`. |
+| `playwright_mcp_env` | record<string, string> | Environment variables declared on the MCP server entry and handed to the spawned `npx` process. |
+
+Chrome-extension mode needs both: the `--extension` flag plus its environment
+variables. Declare the token in `playwright_mcp_env` instead of exporting it,
+because the skill MCP client strips secret-shaped keys (`*_TOKEN`, `*_KEY`, ...)
+from the inherited environment before it spawns a server.
+
+```jsonc
+// ~/.omo/omo.jsonc
+{
+  "[opencode]": {
+    "browser_automation_engine": {
+      "provider": "playwright",
+      "playwright_mcp_args": ["--extension"],
+      "playwright_mcp_env": {
+        "PLAYWRIGHT_MCP_EXECUTABLE_PATH": "C:\\Program Files\\Chromium\\chrome.exe",
+        "PWTEST_EXTENSION_USER_DATA_DIR": "C:\\Users\\me\\chromium-profile",
+        "PLAYWRIGHT_MCP_EXTENSION_TOKEN": "<extension-token>"
+      }
+    }
+  }
+}
+```
+
+Both keys are honored only from the user layer; see Security Invariants above.
 
 ### Tmux Integration
 

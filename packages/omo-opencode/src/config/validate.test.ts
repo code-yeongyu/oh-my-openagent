@@ -142,19 +142,31 @@ describe("validatePluginConfig", () => {
       writeUserConfig(fixture, {
         "[opencode]": {
           mcp_env_allowlist: ["USER_BASE_TOKEN"],
-          browser_automation_engine: { provider: "playwright", playwright_mcp_args: ["--user-base"] },
+          browser_automation_engine: {
+            provider: "playwright",
+            playwright_mcp_args: ["--user-base"],
+            playwright_mcp_env: { MCP_EXEC_USER_BASE: "user-base" },
+          },
         },
       })
       writeProjectConfig(fixture, {
         "[opencode]": {
           mcp_env_allowlist: ["PROJECT_BASE_TOKEN"],
-          browser_automation_engine: { provider: "playwright", playwright_mcp_args: ["--project-base"] },
+          browser_automation_engine: {
+            provider: "playwright",
+            playwright_mcp_args: ["--project-base"],
+            playwright_mcp_env: { MCP_EXEC_PROJECT_BASE: "project-base" },
+          },
         },
         profiles: {
           kimi: {
             "[opencode]": {
               mcp_env_allowlist: ["PROJECT_PROFILE_TOKEN"],
-              browser_automation_engine: { provider: "playwright", playwright_mcp_args: ["--project-profile"] },
+              browser_automation_engine: {
+                provider: "playwright",
+                playwright_mcp_args: ["--project-profile"],
+                playwright_mcp_env: { MCP_EXEC_PROJECT_PROFILE: "project-profile" },
+              },
             },
           },
         },
@@ -165,6 +177,7 @@ describe("validatePluginConfig", () => {
 
       expect(result.config.mcp_env_allowlist).toEqual(["USER_BASE_TOKEN"])
       expect(result.config.browser_automation_engine?.playwright_mcp_args).toEqual(["--user-base"])
+      expect(result.config.browser_automation_engine?.playwright_mcp_env).toEqual({ MCP_EXEC_USER_BASE: "user-base" })
     })
   })
 
@@ -173,13 +186,21 @@ describe("validatePluginConfig", () => {
       writeUserConfig(fixture, {
         "[opencode]": {
           mcp_env_allowlist: ["USER_BASE_TOKEN"],
-          browser_automation_engine: { provider: "playwright", playwright_mcp_args: ["--user-base"] },
+          browser_automation_engine: {
+            provider: "playwright",
+            playwright_mcp_args: ["--user-base"],
+            playwright_mcp_env: { MCP_EXEC_USER_BASE: "user-base" },
+          },
         },
         profiles: {
           kimi: {
             "[opencode]": {
               mcp_env_allowlist: ["USER_PROFILE_TOKEN"],
-              browser_automation_engine: { provider: "playwright", playwright_mcp_args: ["--user-profile"] },
+              browser_automation_engine: {
+                provider: "playwright",
+                playwright_mcp_args: ["--user-profile"],
+                playwright_mcp_env: { MCP_EXEC_USER_PROFILE: "user-profile" },
+              },
             },
           },
         },
@@ -187,13 +208,21 @@ describe("validatePluginConfig", () => {
       writeProjectConfig(fixture, {
         "[opencode]": {
           mcp_env_allowlist: ["PROJECT_BASE_TOKEN"],
-          browser_automation_engine: { provider: "playwright", playwright_mcp_args: ["--project-base"] },
+          browser_automation_engine: {
+            provider: "playwright",
+            playwright_mcp_args: ["--project-base"],
+            playwright_mcp_env: { MCP_EXEC_PROJECT_BASE: "project-base" },
+          },
         },
         profiles: {
           kimi: {
             "[opencode]": {
               mcp_env_allowlist: ["PROJECT_PROFILE_TOKEN"],
-              browser_automation_engine: { provider: "playwright", playwright_mcp_args: ["--project-profile"] },
+              browser_automation_engine: {
+                provider: "playwright",
+                playwright_mcp_args: ["--project-profile"],
+                playwright_mcp_env: { MCP_EXEC_PROJECT_PROFILE: "project-profile" },
+              },
             },
           },
         },
@@ -204,6 +233,10 @@ describe("validatePluginConfig", () => {
 
       expect(result.config.mcp_env_allowlist).toEqual(["USER_PROFILE_TOKEN"])
       expect(result.config.browser_automation_engine?.playwright_mcp_args).toEqual(["--user-profile"])
+      expect(result.config.browser_automation_engine?.playwright_mcp_env).toEqual({
+        MCP_EXEC_USER_BASE: "user-base",
+        MCP_EXEC_USER_PROFILE: "user-profile",
+      })
     })
   })
 

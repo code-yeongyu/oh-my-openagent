@@ -817,6 +817,34 @@ describe("BrowserAutomationConfigSchema", () => {
     // then
     expect(result.success).toBe(false)
   })
+
+  test("accepts Playwright MCP environment variables", () => {
+    // given
+    const input = {
+      provider: "playwright",
+      playwright_mcp_env: {
+        PLAYWRIGHT_MCP_EXECUTABLE_PATH: "/opt/chromium/chrome",
+        PLAYWRIGHT_MCP_EXTENSION_TOKEN: "synthetic-token",
+      },
+    }
+
+    // when
+    const result = BrowserAutomationConfigSchema.parse(input)
+
+    // then
+    expect(result.playwright_mcp_env).toEqual(input.playwright_mcp_env)
+  })
+
+  test("rejects non-string Playwright MCP environment values", () => {
+    // given
+    const input = { provider: "playwright", playwright_mcp_env: { PLAYWRIGHT_MCP_BROWSER_PORT: 9222 } }
+
+    // when
+    const result = BrowserAutomationConfigSchema.safeParse(input)
+
+    // then
+    expect(result.success).toBe(false)
+  })
 })
 
 describe("OhMyOpenCodeConfigSchema - browser_automation_engine", () => {

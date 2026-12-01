@@ -175,7 +175,7 @@ Like `disabled_skills`, layers are unioned: a project file cannot let back in a 
 
 To see the effect, run `omo doctor --models`. It prints, for every category and task agent, the model a spawn runs first, the runtime retry chain in order, and each declared rung with its source (`built-in`, `omo.json`, or `category:<name>` for an agent that borrows a category) and its state (`runs first`, `fallback N`, `excluded by exclude_models "..."`, `no login`, `not reached`), then the main session's `model_profile` lane. Add `--json` for tooling. The answer comes from the same resolvers spawns use, so it cannot drift from what runs. Logins are read offline and credentials are not probed.
 
-Security invariant: the OpenCode plugin honors `mcp_env_allowlist` and `browser_automation_engine.playwright_mcp_args` only from the user layer, including the user layer's own active profile block. Project layers cannot extend them.
+Security invariant: the OpenCode plugin honors `mcp_env_allowlist`, `browser_automation_engine.playwright_mcp_args` and `browser_automation_engine.playwright_mcp_env` only from the user layer, including the user layer's own active profile block. Project layers cannot extend them.
 
 ### `keyword_detector` (OpenCode and Native harnesses)
 

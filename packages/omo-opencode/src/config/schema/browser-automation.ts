@@ -33,6 +33,22 @@ export const BrowserAutomationConfigSchema = z.object({
    * See https://github.com/microsoft/playwright-mcp for the full flag list.
    */
   playwright_mcp_args: z.array(z.string()).optional(),
+  /**
+   * Environment variables declared on the `playwright` MCP server entry. Only
+   * applied when `provider` is `"playwright"`.
+   *
+   * Extension mode (`["--extension"]` in `playwright_mcp_args`) needs
+   * `PLAYWRIGHT_MCP_EXECUTABLE_PATH`, `PWTEST_EXTENSION_USER_DATA_DIR` and
+   * `PLAYWRIGHT_MCP_EXTENSION_TOKEN`. The skill MCP client strips secret-shaped
+   * keys (`*_TOKEN`, `*_KEY`, ...) from the inherited environment before it
+   * spawns a server, so a globally exported token never arrives; declare it
+   * here instead.
+   *
+   * Like `playwright_mcp_args`, this option is honored only from user config:
+   * walked project config must not hand arbitrary environment to a child
+   * process.
+   */
+  playwright_mcp_env: z.record(z.string(), z.string()).optional(),
 })
 
 export type BrowserAutomationProvider = z.infer<typeof BrowserAutomationProviderSchema>
