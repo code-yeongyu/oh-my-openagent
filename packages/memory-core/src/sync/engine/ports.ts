@@ -289,6 +289,8 @@ export interface SyncRepo {
   syncIndex(paths: readonly string[]): Promise<void>
   /** True when a commit reachable from HEAD carries `Sync-Seq: <range>`. */
   hasSyncCommit(range: string): Promise<boolean>
+  /** This repository with every git command it runs stopped (SIGTERM, then the exec's kill) once `signal` aborts (#16063). */
+  abortable?(signal: AbortSignal): SyncRepo
 }
 
 /**

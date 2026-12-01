@@ -196,7 +196,7 @@ function describeStall(error: SyncLockHoldTimeoutError, stage: SyncStage): SyncF
     kind: "apply_stalled",
     stage: error.stage,
     heldSince: error.since,
-    reason: `Memory sync stalled: its ${error.stage} step held the memory-write lock for ${minutesText(error.heldMs)} without finishing, so sync gave the lock back. Memory writes on this device work; nothing syncs until that step ends.`,
+    reason: `Memory sync stalled: its ${error.stage} step held the memory-write lock for ${minutesText(error.heldMs)} ${error.bound === "idle" ? "without making progress" : "without finishing"}, so sync stopped it and gave the lock back. Memory writes on this device work; nothing syncs until that step ends.`,
     action:
       "Sync retries on its own once the stalled step ends. If this stays, restart OmO; with OMO_DEBUG=1 the memory log names the step.",
     cause: causeOf(error, stage),

@@ -32,16 +32,18 @@ export class SyncCommitError extends Error {
 export interface GitSyncRepoOptions {
   readonly root: string
   readonly exec?: GitExec
+  /** Stops every git command this repo runs once it aborts (SyncRepo.abortable). */
+  readonly signal?: AbortSignal
 }
 
 export function createGitSyncRepo(options: GitSyncRepoOptions): SyncRepo {
   const { root } = options
   const exec = options.exec ?? createNodeGitExec()
   const gitDir = join(root, ".git")
+  const base = { cwd: root, timeoutMs: TIMEOUT_MS, ...(options.signal === undefined ? {} : { signal: options.signal }) }
   const run = async (argv: readonly string[], env?: NodeJS.ProcessEnv, stdin?: string): Promise<string> => {
     const result = await exec.run(argv, {
-      cwd: root,
-      timeoutMs: TIMEOUT_MS,
+      ...base,
       ...(env === undefined ? {} : { env: { ...process.env, ...env } }),
       ...(stdin === undefined ? {} : { stdin }),
     })
@@ -52,7 +54,7 @@ export function createGitSyncRepo(options: GitSyncRepoOptions): SyncRepo {
     return result.stdout.trim()
   }
   const head = async (): Promise<string | null> => {
-    const result = await exec.run(["rev-parse", "--verify", "-q", "HEAD"], { cwd: root, timeoutMs: TIMEOUT_MS })
+    const result = await exec.run(["rev-parse", "--verify", "-q", "HEAD"], base)
     return result.code === 0 ? result.stdout.trim() : null
   }
   const treeOnto = async (parent: string | null, paths: readonly string[]): Promise<string> => {
@@ -76,10 +78,7 @@ export function createGitSyncRepo(options: GitSyncRepoOptions): SyncRepo {
     }
   }
   const moveHead = async (commit: string, parent: string | null): Promise<boolean> => {
-    const moved = await exec.run(["update-ref", "-m", "omo-sync", "HEAD", commit, parent ?? "0".repeat(40)], {
-      cwd: root,
-      timeoutMs: TIMEOUT_MS,
-    })
+    const moved = await exec.run(["update-ref", "-m", "omo-sync", "HEAD", commit, parent ?? "0".repeat(40)], base)
     if (moved.code === 0) return true
     if (LOCK_FILE_EXISTS.test(moved.stderr))
       throw new SyncCommitError(`git update-ref failed (${moved.code}): ${moved.stderr.trim()}`)
@@ -118,6 +117,7 @@ export function createGitSyncRepo(options: GitSyncRepoOptions): SyncRepo {
       if (paths.length > 0)
         await withStrandedGitLockRecovery(root, () => run([LITERAL, "reset", "-q", "HEAD", "--", ...paths]))
     },
+    abortable: (signal) => createGitSyncRepo({ ...options, exec, signal }),
     async hasSyncCommit(range) {
       if ((await head()) === null) return false
       const trailers = await run([

@@ -1,33 +1,54 @@
 // The bound on a cycle's hold of the memory-write lock (#16063). Capture and apply run under that lock, which every
-// memory tool write on the device needs, so a step that never finishes refused every memory write until the process
-// died. Past LOCK_HOLD_MS the hold gives up: the step is fenced (each store, repo and journal call it makes after that
-// throws, so nothing it does lands once the lock is gone), the cycle fails with a typed timeout naming the stalled
-// stage, and the writer lock's own release runs as for any other failure. The abandoned step keeps running until its
-// next fenced call; the engine starts no cycle beside it and retries once it settles. A process that dies mid-hold
-// leaves a lock record naming a dead pid, which the lock layer reclaims on its dead-owner proof.
+// memory tool write on the device needs, so a step that never finished refused every memory write until the process
+// died. The step now stalls when it makes no progress (no store, repo or journal call completes) for LOCK_IDLE_MS, or
+// when it is still running after LOCK_HOLD_MAX_MS even while progressing (a livelock); a large apply that keeps
+// progressing is never cut short before that ceiling, and a cut one resumes from its journaled renders.
+//
+// On a stall the step is aborted: its git child is killed (SyncRepo.abortable), and every later store, repo, journal
+// or outbox call it makes throws. The lock stays held until the step settles, so a call already in flight (a file
+// write, a git command) lands under the lock and never beside the next memory write. Only when the step has not
+// settled RELEASE_GRACE_MS after the stall (longer than git's own kill grace) is the lock given back anyway: what is
+// left then is either an await that will never resolve (nothing to land) or a file-system call the kernel never
+// returned, and keeping the lock for that is exactly the defect. The cycle then fails with SyncLockHoldTimeoutError and
+// the writer lock releases on it like any other failure. The engine starts no cycle until the step settles.
+//
+// Not fenced: plain fs calls the step makes between fenced calls (each follows a fenced call that refuses after the
+// abort), the sealer and verifier (pure, no IO), and the transport (never called under the lock). A process that dies
+// mid-hold leaves a lock record naming a dead pid, which the lock layer reclaims on its dead-owner proof.
 
 import type { EngineDeps } from "./engine-deps"
 import type { SyncStage } from "./failure-cause"
 import type { SyncJournal } from "./journal"
 
-/** How long one cycle may hold the memory-write lock for one capture-and-apply (or resume) step. */
-export const LOCK_HOLD_MS = 5 * 60_000
+/** A locked step that completes no store, repo or journal call for this long is stalled. */
+export const LOCK_IDLE_MS = 2 * 60_000
+/** A locked step still running this long is stalled even while it progresses. */
+export const LOCK_HOLD_MAX_MS = 15 * 60_000
+/** After a stall, how long the lock stays held for the aborted step to settle (git's kill grace is 10 s). */
+export const RELEASE_GRACE_MS = 15_000
+/** How long the timeout's item count may read the journal once the step settled or the grace passed. */
+const ITEMS_READ_MS = 5_000
 
 export class SyncLockHoldTimeoutError extends Error {
   override readonly name = "SyncLockHoldTimeoutError"
   readonly code = "memory_write_lock_hold_timeout"
 
   constructor(
-    /** The step that was running when the hold ran out. */
+    /** The step that was running when it stalled. */
     readonly stage: SyncStage,
     /** When the stalled step took the lock, on the engine clock. */
     readonly since: number,
+    /** How long it had held the lock when it was found stalled. */
     readonly heldMs: number,
-    /** Items waiting in the journal (pending outgoing ops and verified incoming items); null when it was unreadable. */
+    /** Why: no progress for LOCK_IDLE_MS, or LOCK_HOLD_MAX_MS reached. */
+    readonly bound: "idle" | "ceiling",
+    /** Items waiting in the journal (pending outgoing ops and verified incoming items); null when not read in time. */
     readonly items: number | null,
+    /** The aborted step had not settled when the lock was given back. */
+    readonly unsettled: boolean,
   ) {
     super(
-      `memory sync ${stage} held the memory-write lock for ${heldMs} ms without finishing (items=${items ?? "unknown"}); the lock was released and the step abandoned`,
+      `memory sync ${stage} held the memory-write lock for ${heldMs} ms (${bound === "idle" ? "no progress" : "ceiling reached"}, items=${items ?? "unknown"}); the step was aborted${unsettled ? " and had not settled when the lock was released" : ""}`,
     )
   }
 }
@@ -35,35 +56,55 @@ export class SyncLockHoldTimeoutError extends Error {
 interface Hold {
   readonly deps: EngineDeps
   readonly journal: SyncJournal
-  /** The step the work is in, read when the bound runs out. */
+  /** The step the work is in, read when it stalls. */
   readonly stage: () => SyncStage
-  /** Called once when the bound runs out; `settled` resolves when the abandoned work ends, however it ends. */
+  /** Called once on a stall, before the lock goes back; `settled` resolves when the aborted work ends. */
   readonly abandoned: (error: SyncLockHoldTimeoutError, settled: Promise<void>) => void
 }
 
-/** `target` with every method throwing the signal's reason once it aborted. */
-function fenced<T extends object>(target: T, signal: AbortSignal): T {
+/** Class instances reached through a fenced object are fenced too; data (plain objects, arrays, bytes) passes as is. */
+const isInstance = (value: unknown): value is object => {
+  if (typeof value !== "object" || value === null || Array.isArray(value) || ArrayBuffer.isView(value)) return false
+  if (value instanceof Promise) return false
+  const proto: unknown = Object.getPrototypeOf(value)
+  return proto !== null && proto !== Object.prototype
+}
+
+/** `target` with every method throwing the signal's reason once it aborted, and `progress` called as each completes. */
+function fenced<T extends object>(target: T, signal: AbortSignal, progress: () => void): T {
+  const guard = (value: unknown): unknown => (isInstance(value) ? fenced(value, signal, progress) : value)
   return new Proxy(target, {
     get(object, property) {
       const value: unknown = Reflect.get(object, property, object)
-      if (typeof value !== "function") return value
+      if (typeof value !== "function") return guard(value)
       return (...args: unknown[]) => {
         signal.throwIfAborted()
-        return Reflect.apply(value, object, args)
+        const out: unknown = Reflect.apply(value, object, args)
+        if (!(out instanceof Promise)) {
+          progress()
+          return guard(out)
+        }
+        return out.then((resolved: unknown) => {
+          progress()
+          return guard(resolved)
+        })
       }
     },
   })
 }
 
-const fencedDeps = (deps: EngineDeps, signal: AbortSignal): EngineDeps => ({
-  ...deps,
-  store: fenced(deps.store, signal),
-  repo: fenced(deps.repo, signal),
-  fault: (point) => {
-    signal.throwIfAborted()
-    deps.fault?.(point)
-  },
-})
+function fencedDeps(deps: EngineDeps, signal: AbortSignal, progress: () => void): EngineDeps {
+  return {
+    ...deps,
+    store: fenced(deps.store, signal, progress),
+    repo: fenced(deps.repo.abortable?.(signal) ?? deps.repo, signal, progress),
+    fault: (point) => {
+      signal.throwIfAborted()
+      progress()
+      deps.fault?.(point)
+    },
+  }
+}
 
 /** What the journal holds waiting to sync, for the timeout's diagnostics; null when it cannot be read. */
 async function waitingItems(journal: SyncJournal): Promise<number | null> {
@@ -79,50 +120,80 @@ async function waitingItems(journal: SyncJournal): Promise<number | null> {
 }
 
 /**
- * Runs `work` (already under the writer lock) for at most LOCK_HOLD_MS on the engine clock. The work gets fenced deps
- * and journal; when the bound runs out it is abandoned and the returned promise rejects with SyncLockHoldTimeoutError,
- * which the caller's writer lock releases on like any other failure.
+ * Runs `work` (already under the writer lock) over fenced deps and journal until it settles or stalls; on a stall the
+ * returned promise rejects with SyncLockHoldTimeoutError once the aborted work settled or RELEASE_GRACE_MS passed.
  */
 export function holdBounded<T>(hold: Hold, work: (deps: EngineDeps, journal: SyncJournal) => Promise<T>): Promise<T> {
   const { deps, journal } = hold
-  const since = deps.clock.now()
+  const { clock } = deps
+  const since = clock.now()
+  let lastProgress = since
   const fence = new AbortController()
-  const run = work(fencedDeps(deps, fence.signal), fenced(journal, fence.signal))
+  const progress = () => {
+    lastProgress = clock.now()
+  }
+  const run = work(fencedDeps(deps, fence.signal, progress), fenced(journal, fence.signal, progress))
+  const ended = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  /** `promise`, or `fallback` once `ms` passes on the engine clock. */
+  const within = <V>(promise: Promise<V>, ms: number, fallback: V): Promise<V> => {
+    const late = Promise.withResolvers<V>()
+    const cancel = clock.after(ms, () => late.resolve(fallback), "deadline")
+    return Promise.race([promise, late.promise]).finally(cancel)
+  }
   return new Promise<T>((resolve, reject) => {
-    let settled = false
-    const cancel = deps.clock.after(
-      LOCK_HOLD_MS,
-      () => {
-        const stage = hold.stage()
-        // Counted while the lock is still held: work that finishes meanwhile keeps its result.
-        void waitingItems(journal).then((items) => {
-          if (settled) return
-          settled = true
-          const error = new SyncLockHoldTimeoutError(stage, since, LOCK_HOLD_MS, items)
-          fence.abort(error)
-          hold.abandoned(
-            error,
-            run.then(
-              () => undefined,
-              () => undefined,
-            ),
-          )
-          reject(error)
-        })
-      },
-      "deadline",
-    )
+    let done = false
+    const timers: (() => void)[] = []
+    const cancelAll = () => {
+      for (const cancel of timers.splice(0)) cancel()
+    }
+    const stall = (bound: "idle" | "ceiling") => {
+      if (done) return
+      done = true
+      cancelAll()
+      const stage = hold.stage()
+      const heldMs = clock.now() - since
+      fence.abort(new Error(`memory sync ${stage} stalled under the memory-write lock`))
+      // Read while the lock is still held; awaited only after the step settled or the grace passed, and bounded.
+      const items = waitingItems(journal)
+      void within(
+        ended.then(() => false),
+        RELEASE_GRACE_MS,
+        true,
+      ).then(async (unsettled) => {
+        const counted = await within(items, ITEMS_READ_MS, null)
+        const error = new SyncLockHoldTimeoutError(stage, since, heldMs, bound, counted, unsettled)
+        hold.abandoned(error, ended)
+        reject(error)
+      })
+    }
+    const watchIdle = (): void => {
+      timers.push(
+        clock.after(
+          lastProgress + LOCK_IDLE_MS - clock.now(),
+          () => {
+            if (clock.now() - lastProgress >= LOCK_IDLE_MS) stall("idle")
+            else watchIdle()
+          },
+          "deadline",
+        ),
+      )
+    }
+    watchIdle()
+    timers.push(clock.after(LOCK_HOLD_MAX_MS, () => stall("ceiling"), "deadline"))
     run.then(
       (value) => {
-        if (settled) return
-        settled = true
-        cancel()
+        if (done) return
+        done = true
+        cancelAll()
         resolve(value)
       },
       (error: unknown) => {
-        if (settled) return
-        settled = true
-        cancel()
+        if (done) return
+        done = true
+        cancelAll()
         reject(error)
       },
     )
