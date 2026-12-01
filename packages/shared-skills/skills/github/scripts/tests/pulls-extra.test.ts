@@ -87,13 +87,13 @@ describe("pr updateBranch and revert", () => {
     const res = await pullExtraOps(gh).updateBranch.invoke({
       number: 5,
       rebase: true,
-      expectedHeadSha: "abc",
+      expectedHeadSha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     });
     expect(query(seen[1]?.body)).toContain("updatePullRequestBranch");
     expect(vars(seen[1]?.body)).toEqual({
       id: "PR_5",
       method: "REBASE",
-      sha: "abc",
+      sha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     });
     expect(res.method).toBe("rebase");
   });
@@ -124,7 +124,7 @@ describe("pr updateBranch and revert", () => {
       await kindOf(
         pullExtraOps(gh).updateBranch.invoke({
           number: 5,
-          expectedHeadSha: "x",
+          expectedHeadSha: "cccccccccccccccccccccccccccccccccccccccc",
         }),
       ),
     ).toBe("conflict");

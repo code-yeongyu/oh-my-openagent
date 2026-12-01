@@ -6,7 +6,7 @@ import { relayAddressEntry } from "../remote/address-book"
 import type { JsonObject, RemoteSessionRow, RemoteThreadSurface } from "../remote/ports"
 import { outcomeFailure } from "../remote/outcome"
 import { readContextTail } from "../remote/transcript-tail"
-import { selectEntryPage } from "../paged-reader"
+import { entryReadWindow, selectEntryPage } from "../paged-reader"
 import { replyData } from "../remote/remote-ops"
 import type { ModelChoice } from "../tools/model-match"
 import { REMOTE_GRACEFUL_MAX_WAIT_MS } from "../contracts/fields"
@@ -154,7 +154,7 @@ export function createRelayControl(
     readEntryPage: async (read) => {
       const project = await remote.loadProjector?.().catch(() => undefined)
       if (project === undefined) return { kind: "unsupported" }
-      const tail = await readContextTail(remote.sessions, device, sessionId, project)
+      const tail = await readContextTail(remote.sessions, device, sessionId, project, entryReadWindow(read))
       if (tail.kind === "unsupported") return tail
       if (tail.kind === "failed") return outcomeFailure(tail.outcome, device)
       return selectEntryPage(tail.tail, read)

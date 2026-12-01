@@ -86,6 +86,15 @@ export const labelOps = (gh: GitHub) => ({
       return { repo: r.full, items };
     },
   }),
+  view: op({
+    description: "One label by name (case-insensitive) with color, description and id. Replaces `gh api .../labels/{name}`.",
+    input: s.object({ repo: repoField, name: s.string() }),
+    annotations: reads,
+    run: async ({ repo, name }) => {
+      const r = await gh.repo(repo);
+      return { repo: r.full, ...restLabel(await gh.rest("GET", `repos/${r.full}/labels/${enc(name)}`)) };
+    },
+  }),
   create: op({
     description:
       "Create a label; GitHub picks a color when none is given. With `force`, an existing label of that name gets the given color and description instead of failing. Replaces `gh label create`.",

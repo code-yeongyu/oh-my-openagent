@@ -161,8 +161,16 @@ export type ThreadDelivery =
             readonly next_action?: string
           }
     }
-  /** Gateway only: the target has no answering endpoint; the message is durable and its drain takes it on the next start. */
-  | { readonly kind: "queued_offline"; readonly queue_position: number; readonly reason?: "wake_unavailable" }
+  /**
+   * Gateway only: the target has no answering endpoint; the message is durable and its drain takes it on the next start.
+   * `next_action` names what actually brings such a session back: the explicit reopen drains the queue (#15249).
+   */
+  | {
+      readonly kind: "queued_offline"
+      readonly queue_position: number
+      readonly reason?: "wake_unavailable"
+      readonly next_action?: { readonly resume: "reopen"; readonly tool: "thread_create"; readonly thread: string }
+    }
 
 /**
  * What a send through the session gateway adds to a delivery result: the durable `delivery_id` and the lane the target
@@ -311,6 +319,8 @@ export type ThreadListResult =
        */
       readonly listing?: "incomplete"
       readonly unanswered_endpoints?: number
+      /** With `limit`: the matching threads this answer left out. */
+      readonly rows_omitted?: number
     }
   | ThreadDataError
 
@@ -341,6 +351,8 @@ export type ThreadReadResult =
       readonly device?: string
       /** Set when the read asked to wait (`wait_ms`): how the wait ended, read before the transcript. */
       readonly wait?: ThreadWaitOutcome
+      /** A `limit` over the window's ceiling (200): what was asked and what the read used (#15146). */
+      readonly reduced?: { readonly limit: { readonly requested: number; readonly used: number } }
     }
   | ThreadDataError
 
@@ -348,10 +360,11 @@ export type ThreadReadResult =
  * A `thread_read` wait (#13417). `settled`: a turn end was observed (`turn_id`), or the thread showed no run for the
  * quiet window and is idle (no `turn_id`); a snapshot's idle alone never settles it.
  * `timeout`: `wait_ms` passed with the thread still running. `cancelled`: the call was aborted. `ended`: the watch
- * could not continue (the session closed for good or the access ended; `status` names why).
+ * could not continue (the session closed for good or the access ended; `status` names why). `not_waited`: `wait_ms` was
+ * 0, so the read ran at once (#15073).
  */
 export type ThreadWaitOutcome = {
-  readonly outcome: "settled" | "timeout" | "cancelled" | "ended"
+  readonly outcome: "settled" | "timeout" | "cancelled" | "ended" | "not_waited"
   readonly status: string
   readonly waited_ms: number
   /** The turn whose observed end settled the wait; absent when the session showed no run and settled on its idle. */

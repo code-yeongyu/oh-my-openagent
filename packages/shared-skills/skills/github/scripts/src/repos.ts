@@ -2,6 +2,7 @@ import { op, s } from "../vendor/surface/index.ts";
 import { enc, limitField, reads, repoField } from "./fields.ts";
 import type { GitHub } from "./http.ts";
 import { arr, at, bool, num, optNum, optStr, str } from "./read.ts";
+import { findRelease } from "./release-download.ts";
 
 const release = (x: unknown) => ({
   tag: str(x, "tag_name"),
@@ -16,7 +17,7 @@ const release = (x: unknown) => ({
 export const repoOps = (gh: GitHub) => ({
   view: op({
     description:
-      "Repository facts: default branch, visibility, archived, description, counts, topics. Replaces `gh repo view --json`.",
+      "Repository facts: default branch, visibility, archived, description, counts, topics, and the merge settings (allowed merge methods, auto-merge, delete branch on merge, update branch). Replaces `gh repo view --json` including squashMergeAllowed, deleteBranchOnMerge and autoMergeAllowed.",
     input: s.object({ repo: repoField }),
     annotations: reads,
     run: async ({ repo }) => {
@@ -37,6 +38,14 @@ export const repoOps = (gh: GitHub) => ({
         ),
         pushedAt: optStr(x, "pushed_at"),
         url: str(x, "html_url"),
+        merge: {
+          mergeCommit: at(x, "allow_merge_commit") !== false,
+          squash: at(x, "allow_squash_merge") !== false,
+          rebase: at(x, "allow_rebase_merge") !== false,
+          autoMerge: at(x, "allow_auto_merge") === true,
+          deleteBranchOnMerge: at(x, "delete_branch_on_merge") === true,
+          updateBranch: at(x, "allow_update_branch") === true,
+        },
       };
     },
   }),
@@ -60,22 +69,22 @@ export const releaseOps = (gh: GitHub) => ({
   }),
   view: op({
     description:
-      "One release by tag (latest when omitted) with notes and assets. Replaces `gh release view`.",
+      "One release by tag (latest when omitted), drafts included, with its id, notes and assets (with ids). Replaces `gh release view`.",
     input: s.object({ repo: repoField, tag: s.optional(s.string()) }),
     annotations: reads,
     run: async ({ repo, tag }) => {
       const r = await gh.repo(repo);
-      const x = await gh.rest(
-        "GET",
+      const x =
         tag === undefined
-          ? `repos/${r.full}/releases/latest`
-          : `repos/${r.full}/releases/tags/${enc(tag)}`,
-      );
+          ? await gh.rest("GET", `repos/${r.full}/releases/latest`)
+          : await findRelease(gh, r.full, tag);
       return {
         repo: r.full,
         ...release(x),
         body: optStr(x, "body") ?? "",
+        id: num(x, "id"),
         assets: arr(at(x, "assets") ?? [], "assets").map((a) => ({
+          id: num(a, "id"),
           name: str(a, "name"),
           size: num(a, "size"),
           downloads: num(a, "download_count"),

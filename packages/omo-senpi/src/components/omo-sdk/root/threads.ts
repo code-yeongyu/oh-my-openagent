@@ -117,8 +117,8 @@ const UNEXPECTED: OmoFailure = {
 const sessionFailure = (error: Parameters<typeof threadFailure>[0]): OmoFailure =>
   error.code === "internal_error" ? UNEXPECTED : threadFailure(error)
 
-const LIST = ["all_scope", "state", "children_of"]
-const READ = ["thread", "max_bytes", "cursor", "all_scope"]
+const LIST = ["all_scope", "state", "children_of", "query", "limit"]
+const READ = ["thread", "max_bytes", "cursor", "limit", "from_start", "all_scope"]
 const SEND = ["thread", "message", "delivery", "expected_turn_id", "all_scope", "idempotency_key", "collapse_key"]
 /** The members only the compatibility facades reach: the thread facade's release, ledger and backlog controls. */
 export type FacadeControls = {

@@ -165,7 +165,6 @@ function pinCi(input: Pin): Outcome {
     SOURCE_SHA: input.pin,
     SOURCE_SHA_LOWER: input.pin.toLowerCase(),
     LAZYCODEX_ONLY: "false",
-    CI_BASIS_RECEIPT: "",
     PREPARED_RELEASE_SHA: "",
     CI_YML: join(root, "ci.yml"),
     GITHUB_RUN_ID: "900",

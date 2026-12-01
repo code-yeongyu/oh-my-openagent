@@ -1,4 +1,4 @@
-import { op, s } from "../vendor/surface/index.ts";
+import { op, s, SurfaceError } from "../vendor/surface/index.ts";
 import { limitField, reads } from "./fields.ts";
 import type { GitHub } from "./http.ts";
 import { arr, at, bool, num, optStr, str } from "./read.ts";
@@ -17,29 +17,54 @@ const issueItem = (i: unknown) => ({
   updatedAt: optStr(i, "updated_at"),
 });
 
+type Sort = "updated" | "created" | "comments" | "reactions" | "best";
+
+// A repository that is private to the token, renamed or gone answers 422 "cannot be searched", not 404.
+const unsearchable = (error: unknown) => {
+  if (error instanceof SurfaceError && /cannot be searched/i.test(error.message))
+    throw new SurfaceError(
+      "not_found",
+      error.message,
+      "a repo: or user: qualifier names something this token cannot see, or it was renamed; check it with repo.view",
+    );
+  throw error;
+};
+
 export const searchRaw = async (
   gh: GitHub,
   q: string,
   limit: number,
-): Promise<{ total: number | null; raw: readonly unknown[] }> => {
-  const query = { q, sort: "updated", order: "desc" };
-  if (limit > 100)
-    return {
-      total: null,
-      raw: await gh.list("search/issues", limit, { query, key: "items" }),
-    };
-  const page = await gh.rest("GET", "search/issues", {
-    query: { ...query, per_page: Math.max(1, limit) },
-  });
+  sort: Sort = "updated",
+): Promise<{
+  total: number | null;
+  incomplete: boolean;
+  raw: readonly unknown[];
+}> => {
+  const query = sort === "best" ? { q } : { q, sort, order: "desc" };
+  const first = await gh
+    .rest("GET", "search/issues", {
+      query: { ...query, per_page: Math.max(1, Math.min(limit, 100)) },
+    })
+    .catch(unsearchable);
+  const total = num(first, "total_count");
+  const incomplete = at(first, "incomplete_results") === true;
+  if (limit <= 100)
+    return { total, incomplete, raw: arr(at(first, "items"), "items") };
   return {
-    total: num(page, "total_count"),
-    raw: arr(at(page, "items"), "items"),
+    total,
+    incomplete,
+    raw: await gh.list("search/issues", limit, { query, key: "items" }),
   };
 };
 
-const searchItems = async (gh: GitHub, q: string, limit: number) => {
-  const { total, raw } = await searchRaw(gh, q, limit);
-  return { total, items: raw.map(issueItem) };
+const searchItems = async (gh: GitHub, q: string, limit: number, sort?: Sort) => {
+  const { total, incomplete, raw } = await searchRaw(gh, q, limit, sort);
+  return {
+    total,
+    incomplete,
+    truncated: total !== null && total > raw.length,
+    items: raw.map(issueItem),
+  };
 };
 
 const scoped = (q: string, repo: string | undefined, extra: string) =>
@@ -55,10 +80,15 @@ export const searchOps = (gh: GitHub) => ({
       query: s.string({ description: "GitHub issue search syntax." }),
       type: s.optional(s.enum(["issue", "pr", "any"])),
       repo: s.optional(s.string({ description: "owner/name to scope to." })),
+      sort: s.optional(
+        s.enum(["updated", "created", "comments", "reactions", "best"], {
+          description: "Default updated (newest first); best is GitHub's best match.",
+        }),
+      ),
       limit: limitField(30),
     }),
     annotations: reads,
-    run: ({ query, type, repo, limit }) =>
+    run: ({ query, type, repo, sort, limit }) =>
       searchItems(
         gh,
         scoped(
@@ -67,6 +97,7 @@ export const searchOps = (gh: GitHub) => ({
           type === "pr" ? "is:pr" : type === "issue" ? "is:issue" : "",
         ),
         limit ?? 30,
+        sort,
       ),
   }),
   code: op({

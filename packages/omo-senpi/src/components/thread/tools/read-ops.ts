@@ -13,6 +13,7 @@ import { threadLink } from "../thread-link"
 import { addressBook, degradedSummary, failure, rowNamed, sendAddressBook, summary } from "./internals"
 import { readItem } from "./read-item"
 import { readProof, withReadProof } from "./read-liveness"
+import { conflictingWindow, NOT_WAITED, readWindow, withReduced } from "./read-window"
 import { threadRow } from "./thread-row"
 import { listedStates } from "./thread-state"
 import { countHostAnswers } from "../remote/listing-liveness"
@@ -128,17 +129,23 @@ export async function withBacklog(
   }
 }
 
-/**
- * A first read takes the newest entries of the trailing window that fit the budget; a read that carries a cursor
- * pages from it (a first read's cursor names the older part of that window). Tail mode ignores the cursor, so following
- * next_cursor in tail mode returned the same slice again.
- */
-function readWindow(value: ThreadReadInput): { mode: "tail" | "page"; max_bytes?: number; cursor?: string } {
-  return { mode: value.cursor === undefined ? "tail" : "page", max_bytes: value.max_bytes, cursor: value.cursor }
-}
-
 /** `thread_read`: the live transcript through the thread's control, wherever it is held; else its JSONL when its endpoint here is dead. */
 export async function readThread(
+  options: ThreadToolSurfaceOptions,
+  current: ThreadHostView,
+  value: ThreadReadInput,
+  callerId: string,
+  signal?: AbortSignal,
+): Promise<ThreadToolResult> {
+  const refused = conflictingWindow(value)
+  if (refused !== undefined) return refused
+  if (value.wait_ms !== 0) return withReduced(await readLocated(options, current, value, callerId, signal), value)
+  const { wait_ms: _zero, ...now } = value
+  const read = withReduced(await readLocated(options, current, now, callerId, signal), value)
+  return read.kind === "ok" ? { ...read, wait: NOT_WAITED } : read
+}
+
+async function readLocated(
   options: ThreadToolSurfaceOptions,
   current: ThreadHostView,
   value: ThreadReadInput,
@@ -192,15 +199,19 @@ async function readLive(
  * no longer pages is stale.
  */
 async function pagedReadResult(control: SessionControl, value: ThreadReadInput): Promise<ThreadToolResult | undefined> {
+  // A read from the first message pages forward over the whole transcript, which the holder's tail cannot answer.
+  if (value.from_start === true) return undefined
   const entryCursor = value.cursor !== undefined && isEntryCursor(value.cursor)
   if (value.cursor !== undefined && !entryCursor) {
     // A file cursor cannot name a live position. Never load the entire live log to discover that.
     const cursor = decodeTranscriptCursor(value.cursor)
     return cursor?.direction === "file_scan" || cursor?.direction === "file_tail" ? staleEntryCursor() : undefined
   }
+  const { tail_items: window } = readWindow(value)
   const page = await control.readEntryPage?.({
     ...(value.max_bytes === undefined ? {} : { max_bytes: value.max_bytes }),
     ...(value.cursor === undefined ? {} : { cursor: value.cursor }),
+    ...(window === undefined ? {} : { window }),
   })
   if (page === undefined || page.kind === "unsupported") {
     if (!entryCursor) return undefined
