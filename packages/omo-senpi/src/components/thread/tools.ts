@@ -56,6 +56,7 @@ import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAI
 import { interruptThread, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
 import { renameThread } from "./control/rename"
 import { isHostTimeout, sessionErrorText } from "./tools/session-error"
+import type { HostEnsureFailure } from "./wake/host-ensure"
 import { controlIdentity, controlRefusalOf } from "./control/port"
 import { CANCELLED_BEFORE_START, createReceipts, type Retrying } from "./control/receipts"
 import { registerExtensionTools, resolveCallerDurableId, type ExtensionToolHost } from "./tools/extension-tools"
@@ -160,9 +161,15 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
   }
   const { store, pipeline } = createGatewayServices(options, () => view({ offline: true }))
   const now = options.now ?? store.now
-  async function view(request?: ThreadHostViewRequest): Promise<ThreadHostView> {
+  async function view(
+    request?: ThreadHostViewRequest,
+    notStarted?: (failure: HostEnsureFailure) => void,
+  ): Promise<ThreadHostView> {
     // An offline view reads nothing live, so it needs no host (omo#15650: only a live view ensures one).
-    if (request?.offline !== true) await options.ensureHost?.()
+    if (request?.offline !== true) {
+      const failure = await options.ensureHost?.()
+      if (failure !== undefined) notStarted?.(failure)
+    }
     return hostView(options, request)
   }
   // Every receipted call is admitted, replayed and settled by the thread core's one receipt protocol (#14995).
@@ -230,11 +237,27 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       if (isCancelled(signal)) throw NOT_STARTED
       if (receipted && !admitted && (await admit()) !== undefined) throw NOT_STARTED
     }
+    // omo#14376: why the host ensure this call ran started no host; a host_unavailable that follows is answered with it.
+    let ensureFailure: HostEnsureFailure | undefined
     const failed = async (error: unknown): Promise<ToolOutput> => {
       const message = sessionErrorText(error)
       if (admitted) await receipts.fail(scope, message)
       const schema = gatewaySchemaRefusal(error)
       if (schema !== undefined) return output({ kind: "error", error: schema })
+      if (ensureFailure !== undefined && message.startsWith("host_unavailable:")) {
+        return output(
+          failure(
+            "host_unavailable",
+            "No thread host runs on this device, and the engine could not start one.",
+            "Run omo host ensure --json on this device and read its answer, then retry.",
+            {
+              reason: "host_not_started",
+              ensure: ensureFailure.reason,
+              ...(ensureFailure.exit === undefined ? {} : { exit: ensureFailure.exit }),
+            },
+          ),
+        )
+      }
       if (message.startsWith("host_unavailable:")) {
         return output(
           failure(
@@ -311,7 +334,9 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
           const current =
             sendTo !== ""
               ? await viewForSend(options, sendTo, () => view({ offline: true }))
-              : await view(receipted ? undefined : { offline: true })
+              : await view(receipted ? undefined : { offline: true }, (failure) => {
+                  ensureFailure = failure
+                })
           // Reads own their result once started; mutators claim dispatch at the first write instead.
           if (signal?.aborted === true) throw NOT_STARTED
           if (name === "thread_read" || name === "thread_list") dispatched = true

@@ -9,6 +9,7 @@ import { WAKE_MEMORY_FLOOR_BYTES } from "./memory-headroom"
 import { heldSinceLastProbe, sessionFileSize as fileSize } from "./held-session"
 import { resolveWakeTarget, type WakeSessionKind } from "./session-target"
 import { ledgerDevice } from "../delivery-ledger"
+import type { HostEnsure } from "./host-ensure"
 
 /** A person's wait that arose after admission is closed after this long with only the carrier attached (A3.2.6). */
 const PERSON_WAIT_CLOSE_MS = 30 * 60_000
@@ -59,7 +60,7 @@ export type CarrierEvent = {
 export type CarrierOptions = {
   readonly store: GatewayStore
   readonly sessionsDirectory: string
-  readonly ensureHost: () => Promise<void>
+  readonly ensureHost: HostEnsure
   readonly connect: () => Promise<CarrierHostConnection>
   /** `session_wake.wake_limit`; 0 means no bound (A3.5.3). */
   readonly wakeLimit?: () => number

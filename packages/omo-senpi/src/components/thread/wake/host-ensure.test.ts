@@ -55,8 +55,11 @@ function unusedHost(): ThreadHost {
   }
 }
 
-/** The engine CLI's side: each `host ensure` it is asked starts the operator host, which did not run before. */
-async function engineCliControl(): Promise<{
+/**
+ * The engine CLI's side: each `host ensure` it is asked starts the operator host, which did not run before; with
+ * `refuse`, the ensure exits with that code and starts nothing.
+ */
+async function engineCliControl(refuse?: number): Promise<{
   readonly path: string
   readonly calls: { readonly argv: string[]; readonly env: Record<string, string> }[]
   readonly host: () => FakeEngineHost | undefined
@@ -71,6 +74,10 @@ async function engineCliControl(): Promise<{
         JSON.parse(chunk.toString("utf8").trim()) as { readonly argv: string[]; readonly env: Record<string, string> },
       )
       void (async () => {
+        if (refuse !== undefined) {
+          socket.end(`${JSON.stringify({ line: { kind: "error", reason: "spawn_failed" }, exit: refuse })}\n`)
+          return
+        }
         host ??= await startFakeEngineHost()
         socket.end(`${JSON.stringify({ line: { action: "start", reused: false }, exit: 0 })}\n`)
       })()
@@ -299,10 +306,12 @@ test("#given the instruction scope in the caller's environment #when the carrier
 
 // omo#15650: a fresh terminal session's first thread_create, with no operator host running, starts the host through the
 // same engine ensure the wake's carrier uses, then creates the thread on it, instead of answering host_unavailable.
-test("#given a fresh terminal session and no operator host running #when its first thread_create runs #then the engine's host ensure starts the host and the thread is created on it", async () => {
+// omo#14376: when that ensure fails, the refusal names the failed start, not a socket nothing serves.
+for (const refuse of [undefined, 1] as const)
+test(`#given a fresh terminal session and no operator host running, ${refuse === undefined ? "an ensure that starts one" : "an ensure that fails"} #when its first thread_create runs #then ${refuse === undefined ? "the thread is created on the started host" : "it answers host_unavailable with reason host_not_started and the ensure's exit"}`, async () => {
   const h: GatewayHarness = createGatewayHarness()
   cleanups.push(() => h.dispose())
-  const control = await engineCliControl()
+  const control = await engineCliControl(refuse)
   const store = h.store()
   const env = { HOME: h.agentDir, OMO_CODING_AGENT_DIR: h.agentDir, FAKE_ENGINE_CLI_CONTROL: control.path }
   const latch: ThreadWakeLatch = {}
@@ -360,8 +369,17 @@ test("#given a fresh terminal session and no operator host running #when its fir
     sessionManager: { getSessionId: () => "dur-caller" },
   })
 
-  expect(result.details.result).toMatchObject({ kind: "ok", thread: "dur-qa-peer" })
-  expect(control.calls.map((call) => call.argv)).toEqual([
+  expect(result.details.result).toMatchObject(
+    refuse === undefined
+      ? { kind: "ok", thread: "dur-qa-peer" }
+      : {
+          kind: "error",
+          error: { code: "host_unavailable", details: { reason: "host_not_started", ensure: "ensure_failed", exit: "1" } },
+        },
+  )
+  expect(JSON.stringify(result.details.result)).not.toContain(operator)
+  // A failed ensure is asked again by the create's own open; its first ask is the one this call answers with.
+  expect(control.calls.slice(0, 1).map((call) => call.argv)).toEqual([
     [
       "host",
       "ensure",

@@ -13,6 +13,7 @@ import type { ProvenanceRuntime } from "../gateway/provenance-resolver"
 import type * as ResumeControl from "../control/resume"
 import type { SameDeviceWake } from "../gateway/same-device-wake"
 import type { HolderRetirement } from "../remote/holder-retire"
+import type { HostEnsure } from "../wake/host-ensure"
 import type { GatewayStore } from "../gateway/store"
 import type { ThreadTranscriptEntry } from "../reader"
 import type { RemoteThreadSurface } from "../remote/ports"
@@ -250,7 +251,8 @@ export type ThreadToolSurfaceOptions = {
    * never to another device's holder. The SDK, which has no permission shortcut, leaves it unset.
    */
   readonly sessionFileApprovesHere?: true
-  readonly ensureHost?: () => Promise<void>
+  /** omo#14376: a failed ensure answers why, so a call that then finds no host says the host could not be started. */
+  readonly ensureHost?: HostEnsure
   /** A same-device send to a session that is not running becomes a wake (#13037 5.3); absent, it is queued offline. */
   readonly sameDeviceWake?: SameDeviceWake
   /**
