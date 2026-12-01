@@ -18,6 +18,8 @@ export type Deps = {
   /** The environment child processes start from. */
   readonly env: () => Readonly<Record<string, string | undefined>>;
   readonly token: () => Promise<string>;
+  /** Drop a cached token so the next token() reads it again (after a 401: rotated or refreshed credentials). */
+  readonly forgetToken?: () => void;
   readonly originRepo: () => Promise<string | undefined>;
   readonly sleep: (ms: number) => Promise<void>;
   readonly now: () => number;

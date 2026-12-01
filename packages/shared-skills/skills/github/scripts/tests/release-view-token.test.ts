@@ -59,3 +59,50 @@ describe("token lookup", () => {
     expect([await token(), await token(), calls]).toEqual(["from-gh", "from-gh", 1]);
   });
 });
+
+describe("a 401 re-reads the token once", () => {
+  test("a token rotated since it was cached is read again and the request resent", async () => {
+    let current = "old";
+    const source = tokenSource(
+      () => ({ GH_TOKEN: current }),
+      () => Promise.resolve({ out: undefined, why: "" }),
+    );
+    const sent: string[] = [];
+    const fake = fakeDeps([]);
+    const gh = createClient({
+      ...fake.deps,
+      token: source,
+      forgetToken: source.forget,
+      fetch: (_url, init) => {
+        const auth = new Headers(init.headers).get("authorization") ?? "";
+        sent.push(auth);
+        return Promise.resolve(
+          auth === "Bearer new" ? json({ login: "octo" }) : json({ message: "Bad credentials" }, 401),
+        );
+      },
+    });
+    await source();
+    current = "new";
+    expect(await gh.api.rest({ path: "user" })).toMatchObject({ login: "octo" });
+    expect(sent).toEqual(["Bearer old", "Bearer new"]);
+  });
+
+  test("a token that stays the same fails as auth after one re-read", async () => {
+    const source = tokenSource(() => ({ GH_TOKEN: "same" }), () => Promise.resolve({ out: undefined, why: "" }));
+    let calls = 0;
+    const gh = createClient({
+      ...fakeDeps([]).deps,
+      token: source,
+      forgetToken: source.forget,
+      fetch: () => {
+        calls++;
+        return Promise.resolve(json({ message: "Bad credentials" }, 401));
+      },
+    });
+    const kind = await gh.api.rest({ path: "user" }).then(
+      () => "resolved",
+      (e: { kind?: string }) => e.kind,
+    );
+    expect([kind, calls]).toEqual(["auth", 1]);
+  });
+});
