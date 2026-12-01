@@ -1128,7 +1128,9 @@ export function openClaims(
   ctx: StoreContext,
   now: number,
 ): { readonly open: boolean; readonly expired_targets: readonly string[] } {
-  const open = ctx.sql.one(["n"], "SELECT 1 AS n FROM deliveries WHERE state IN ('admitting', 'admitted') LIMIT 1", []) !== undefined
+  const open =
+    ctx.sql.one(["n"], "SELECT 1 AS n FROM deliveries WHERE state IN ('admitting', 'admitted') LIMIT 1", []) !==
+    undefined
   if (!open) return { open, expired_targets: [] }
   const expired = ctx.sql
     .all(
