@@ -81,6 +81,7 @@ export type SessionBinder = (
 
 export function createSessionBinder(deps: SessionBinderDeps): SessionBinder {
   const { pi, ctx, env, now, cwd, loadConfig, sessions, wiring, syncRunner } = deps
+  const warnedSplits = new Set<string>()
   return async (
     surface: SessionSurface,
     eventCtx: unknown,
@@ -104,6 +105,15 @@ export function createSessionBinder(deps: SessionBinderDeps): SessionBinder {
     const resolved = isAutoAgentValue(sessionConfig.agent)
       ? resolveAutoIdentity(sessionCwd, env, sessionConfig.auto_identity)
       : resolveMemoryIdentity(sessionConfig.agent, sessionCwd, env)
+    // #15916: this host kept the identity its physical (symlink-resolved) path named, while other
+    // hosts of the account bind the canonical id for the same workspace; say so once instead of silently splitting.
+    if (resolved.canonicalId !== undefined && !warnedSplits.has(resolved.id)) {
+      warnedSplits.add(resolved.id)
+      ctx.logger.warn("omo-senpi memory kept a physical-path identity; other devices bind the canonical id", {
+        bound: resolved.id,
+        canonical: resolved.canonicalId,
+      })
+    }
     const previous = findLatestMemoryBinding(await surface.readEntries())
     const adoption = adoptSessionIdentity({
       recorded: previous,

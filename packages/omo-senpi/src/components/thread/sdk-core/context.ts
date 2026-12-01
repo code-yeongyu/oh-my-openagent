@@ -9,7 +9,10 @@ import { createGatewayServices } from "../tools/gateway-services"
 import { hostView } from "../tools/internals"
 import { UNKNOWN_CALLER, type ThreadHost, type ThreadToolSurfaceOptions } from "../tools/ports"
 import { lazySameDeviceWake } from "../wake/lazy-same-device-wake"
-import { THREAD_CLIENT_UNAVAILABLE } from "./failures"
+import { THREAD_CLIENT_UNAVAILABLE } from "../errors"
+import { loadRefusalTexts, refusalTextsLoaded } from "../refusal-texts"
+import { guarded, thrown } from "./failures"
+import type { UnexpectedPort } from "../../omo-sdk/unexpected-port"
 
 export type ThreadCoreOptions = {
   readonly agentDir: string
@@ -33,6 +36,8 @@ export type ThreadCoreOptions = {
   /** How long a create waits for its first prompt to start on this device; absent, FIRST_PROMPT_START_WAIT_MS (test seam). */
   readonly firstPromptWaitMs?: number
   readonly now?: () => number
+  /** Where an unexpected exception goes (security ruling B8); absent, nowhere. Never part of an answer. */
+  readonly onUnexpected?: UnexpectedPort
   /**
    * The account's other devices and its alias registry (the CLI passes the thread client sidecar's `createCliRemoteSurface`):
    * `read` then resolves an address exactly as the agent's `thread_read` does. Absent, it reads this device only; the
@@ -106,5 +111,18 @@ export function createThreadCoreContext(given: ThreadCoreOptions) {
     ...surface,
     ...(options.remote === undefined ? {} : { remote: options.remote }),
   }
-  return { options, principal, env, host, store, surface, view, pipeline, controls }
+  // Every operation's failure mapping, bound to this core's logger port (B8): an unexpected exception reaches it alone.
+  // Each operation loads the refusal templates first (#15812), so a refusal it renders is synchronous.
+  const guard = <T>(body: () => Promise<T>) =>
+    guarded(
+      refusalTextsLoaded()
+        ? body
+        : async () => {
+            await loadRefusalTexts()
+            return await body()
+          },
+      options.onUnexpected,
+    )
+  const fault = (error: unknown) => thrown(error, options.onUnexpected)
+  return { options, principal, env, host, store, surface, view, pipeline, controls, guard, fault }
 }

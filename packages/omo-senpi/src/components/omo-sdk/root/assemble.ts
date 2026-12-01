@@ -4,6 +4,7 @@ import { OMO_CODE_REGISTRY } from "../contract/codes"
 import { ROOT_CALL_ANSWERS } from "../contract/call-answers"
 import type { CoreContext, CoreLoaders, NamespaceServing } from "./members"
 import { notImplemented } from "./not-implemented"
+import { RUNTIME_FILE_UNAVAILABLE } from "./runtime-file"
 
 type Node = Record<string, unknown>
 type Call = (...args: unknown[]) => unknown
@@ -320,11 +321,26 @@ async function admittedArgs(key: RootCallKey, args: readonly unknown[]): Promise
 // meanwhile answers the disposed refusal here too, before the member runs.
 function legacyChecked(key: RootCallKey, member: Call, lifecycle: Lifecycle): Call {
   const disposed = refusing(key, ROOT_DISPOSED, [])
+  const unavailable = refusing(key, ROOT_PART_UNAVAILABLE, [])
   return async (...args) => {
     const admission = inputShape(key)
     lifecycle.admitting(admission)
-    await admission
+    if (!(await admissionLoaded(admission))) return unavailable()
     return lifecycle.isDisposed() ? disposed() : member(...args)
+  }
+}
+
+/**
+ * Whether an admission's lazily loaded part of the root (the call table and its schemas, a chunk of the same build since
+ * #15857) loaded. A chunk that is absent, or present only under another build's name, fails the import; the call then
+ * answers ROOT_PART_UNAVAILABLE, and the next call imports again.
+ */
+async function admissionLoaded(admission: Promise<unknown>): Promise<boolean> {
+  try {
+    await admission
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -337,9 +353,11 @@ type Lifecycle = {
 function checked(key: RootCallKey, member: Call, servings: readonly NamespaceServing[], lifecycle: Lifecycle): Call {
   const refuse = refusing(key, invalidInput(key), servings)
   const disposed = refusing(key, ROOT_DISPOSED, [])
+  const unavailable = refusing(key, ROOT_PART_UNAVAILABLE, [])
   const run = async (args: readonly unknown[]) => {
     const admission = admittedArgs(key, args)
     lifecycle.admitting(admission)
+    if (!(await admissionLoaded(admission))) return unavailable()
     const given = await admission
     // dispose() may have begun while the input was checked: the call then builds and reaches nothing.
     if (lifecycle.isDisposed()) return disposed()
@@ -384,6 +402,15 @@ function ownData(value: unknown): Record<string, unknown> | undefined {
     if (field !== undefined && "value" in field) copy[key] = field.value
   }
   return copy
+}
+
+/** A lazily loaded part of the root's own build that could not be imported (admissionLoaded), fixed text. */
+const ROOT_PART_UNAVAILABLE: OmoFailure["error"] = {
+  code: "internal_error",
+  message:
+    "A part of the omo SDK runtime could not be loaded. Reinstall or update the omo package, then retry; if it still fails, restart this process.",
+  next_action: OMO_CODE_REGISTRY.internal_error.next_action,
+  details: { reason: RUNTIME_FILE_UNAVAILABLE, file: "root" },
 }
 
 /** Design ruling on the disposed root: one answer for every call after close() or dispose(), fixed text. */
