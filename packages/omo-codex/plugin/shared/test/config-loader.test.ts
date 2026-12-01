@@ -222,7 +222,7 @@ describe("getCodexOmoConfig", () => {
       ),
     ).toBe(true)
     expect(result.warnings).toContain(
-      "omo-codex: configuration migration: skipped: [codex].telemetry.enabled legacy=false kept=true",
+      "omo-codex: configuration migration: skipped: [codex].telemetry.enabled",
     )
   })
 
