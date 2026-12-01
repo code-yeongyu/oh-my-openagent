@@ -198,6 +198,12 @@ const GOLDENS: readonly Golden[] = [
     next: "Pass the exact provider/id the device lists (thread_set_model, tool.thread_set_model() in an eval cell, shows them).",
   },
   {
+    id: "control.launch_preset_unsupported",
+    slots: { requested: '"yolo"' },
+    message: 'permission_preset "yolo" is not a mode this host runs.',
+    next: "Pass one of the supported modes, or leave permission_preset unset.",
+  },
+  {
     id: "control.launch_preset_wider",
     slots: { creator: "an unknown approval mode", requested: "yolo" },
     message:
