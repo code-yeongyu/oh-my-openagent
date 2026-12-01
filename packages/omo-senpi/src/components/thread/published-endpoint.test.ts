@@ -221,14 +221,18 @@ test("a busy RPC owner that lists after 1.8 s is live to thread_list, send and s
   expect(target.runtime.enqueueCalls.map((call) => call.lane).sort()).toEqual(["followUp", "steer"])
 }, 15000)
 
-test("a published listener that never answers is not live to thread_list; a send and a steer to it are refused host_unavailable, and nothing is stored or delivered", async () => {
+test("a published listener that never answers, with no claim file naming its session, lists unknown, naming it as the host that did not answer; a send and a steer to it are refused host_unavailable, and nothing is stored or delivered (#16025)", async () => {
   useTestTimeout(30000)
   const w = await world()
   const target = await w.owner("a")
+  // Another endpoint answers, so the listing itself succeeds and shows what it reads of the silent owner.
+  await w.owner("spectator", undefined, "spectator")
   target.runtime.beginUserTurn()
   target.listing.answer = false
   const { listed, send, steer } = await listSendSteer(w, target)
-  expect(listed === undefined || listed.state === "inactive").toBe(true)
+  // Row 29 (#15221): the listing reads the owner the gateway published, as the send does, so the two never disagree: the
+  // thread is unknown on its silent holder, never an inactive (or missing) thread a send would queue offline.
+  expect(listed).toMatchObject({ state: "unknown", liveness: { kind: "unknown", reason: "host_not_answering" } })
   // Row 29: the owner's own socket did not answer within the listing budget, so its thread is unknown to a send.
   const refused = {
     kind: "error",
