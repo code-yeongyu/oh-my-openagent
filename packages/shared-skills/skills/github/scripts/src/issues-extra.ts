@@ -10,6 +10,7 @@ import {
   writes,
 } from "./fields.ts";
 import type { GitHub } from "./http.ts";
+import { issueCommentsOp } from "./comments.ts";
 import { developOp } from "./issue-develop.ts";
 import { at, bool, names, num, optStr, str } from "./read.ts";
 import { byNumber, statusSearch } from "./status-search.ts";
@@ -52,6 +53,7 @@ const pinOp = (gh: GitHub, pin: boolean) => {
 };
 
 export const issueExtraOps = (gh: GitHub) => ({
+  comments: issueCommentsOp(gh),
   delete: op({
     description:
       "Delete an issue permanently; needs admin rights and cannot be undone. Replaces `gh issue delete`.",

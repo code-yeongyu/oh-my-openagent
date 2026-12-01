@@ -60,13 +60,14 @@ const GOLDEN: Record<
       next_action: "Address another thread.",
     },
   },
+  // #15276: a refused sender is pointed at the holder machine, never at another thread on the same device.
   wake_sender_not_admitted: {
-    id: "relay.wake_not_wakeable",
+    id: "relay.wake_sender_not_admitted",
     slots: { device: "dev-b", reason: "sender_not_admitted" },
     want: {
       code: "not_resumable",
       message: "Device dev-b cannot wake that session (sender_not_admitted).",
-      next_action: "Address another thread.",
+      next_action: "Send from the machine that holds the thread, or ask the owner of dev-b to admit this one.",
     },
   },
   wake_queue_full: {

@@ -9,6 +9,7 @@ import {
   writes,
 } from "./fields.ts";
 import type { GitHub } from "./http.ts";
+import { compareOp } from "./refs.ts";
 import { arr, at, bool, num, optStr, str } from "./read.ts";
 import { strings } from "./repo-settings.ts";
 
@@ -36,6 +37,7 @@ const license = (x: unknown) => ({
 });
 
 export const repoExtraOps = (gh: GitHub) => ({
+  compare: compareOp(gh),
   autolink: {
     list: op({
       description:
