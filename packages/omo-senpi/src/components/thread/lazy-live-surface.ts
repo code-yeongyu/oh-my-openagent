@@ -114,6 +114,7 @@ export function createLazyLiveThreadSurface(
     openSession: preparesMutation(async (params) => (await load()).openSession(params)),
     listView: async (request) => (await load()).listView(request),
     listTarget: async (durableId, endpoint) => (await load()).listTarget(durableId, endpoint),
+    attachSession: async (target) => (await load()).attachSession(target),
     endpoint: (socket) => sessionPort(socket),
     gateway: {
       wake: async (endpoint, deliveryIds) => (await load()).gateway.wake(endpoint, deliveryIds),

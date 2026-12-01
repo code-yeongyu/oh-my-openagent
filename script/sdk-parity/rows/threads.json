@@ -375,10 +375,11 @@
       "id": "threads.attach",
       "kind": "capability",
       "sdk": "threads.attach",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1c",
-        "S0"
+        "S0",
+        "T1d"
       ],
       "input": {
         "properties": {
@@ -412,8 +413,17 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.attach/authority-base",
+          "threads.attach/authority-this-device",
+          "threads.attach/authority-other-device",
+          "threads.attach/authority-thread"
+        ],
+        "refusal": [
+          "threads.attach/attach-refuses-connector",
+          "threads.attach/attach-refuses-session",
+          "threads.attach/attach-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -1317,9 +1327,10 @@
       "id": "threads.follow",
       "kind": "capability",
       "sdk": "threads.follow",
-      "today": "partial",
+      "today": "yes",
       "slices": [
-        "T1c"
+        "T1c",
+        "T1d"
       ],
       "input": {
         "properties": {
@@ -1363,8 +1374,20 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.follow/from-now",
+          "threads.follow/anchored",
+          "threads.follow/on-other-device",
+          "threads.follow/on-this-device"
+        ],
+        "refusal": [
+          "threads.follow/read-refuses-connector",
+          "threads.follow/read-refuses-service",
+          "threads.follow/missing",
+          "threads.follow/old-device",
+          "threads.follow/caller-cancels",
+          "threads.follow/deadline-passes"
+        ]
       },
       "modules": []
     },
@@ -3516,9 +3539,9 @@
         "`threads.follow({ thread, from? })`: status changes, turn ends and the turn's stream",
         "none by itself",
         "none",
-        "partial: remote module `sessions.follow`",
+        "yes",
         "Tool omitted: a tool result is one bounded payload and nothing streams into a model call. CLI planned (T3): `omo thread follow`",
-        "T1c"
+        "T1c, T1d"
       ]
     },
     {
@@ -3787,9 +3810,9 @@
         "`threads.attach({ thread })` answering `{ snapshot, events, read, pending, answer, command, serveEndpoint, detach }`; the served endpoint closes when the attach ends, including when the connection drops",
         "`omo remote attach <s>` (TUI); `omo remote answer` arrives with #14890",
         "none",
-        "partial: remote module `attach`",
+        "yes",
         "Tool omitted: answering another session's approval dialog is an authority decision, and no ruling gives a session that authority over a peer",
-        "T1c, after S0"
+        "T1c, T1d, after S0"
       ]
     },
     {

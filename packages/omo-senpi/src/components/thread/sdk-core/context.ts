@@ -1,5 +1,7 @@
 import { join } from "node:path"
 
+import type { DeviceService, RemoteAttach, RemoteClientDeps } from "../../remote"
+
 import { createGatewayStore, type GatewayStore } from "../gateway/store"
 import type { ProvenanceWorkspaces } from "../gateway/provenance-resolver"
 import { createLazyLiveThreadSurface } from "../lazy-live-surface"
@@ -47,6 +49,8 @@ export type ThreadCoreOptions = {
   readonly remote?: RemoteThreadSurface
   /** The SDK root's account and device service (#15689): with no `remote`, the core builds its surface from it. */
   readonly remoteSource?: RootRemoteSource
+  /** The clock a session on this device is followed and attached on (the root's remote clock); real timers when absent. */
+  readonly remoteTimers?: RemoteClientDeps<DeviceService, RemoteAttach>["timers"]
 }
 
 /** What every operation of the core shares: the engine host, the gateway store, the tool surface and the pipeline. */

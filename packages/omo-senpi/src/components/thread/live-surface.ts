@@ -10,6 +10,8 @@ import {
   type RpcObject,
   type RpcRequest,
 } from "@oh-my-opencode/senpi-task/rpc-socket-client"
+import { createLocalAttach } from "../remote/admin"
+import { LocalApiError } from "../remote"
 import { resolveThreadSocket } from "./live-surface-paths"
 import { holderVersion } from "./tools/thread-state"
 import { engineEvidence } from "./tools/row-liveness"
@@ -388,7 +390,7 @@ type EndpointListing = {
 }
 
 export type LiveThreadSurface = ThreadHost &
-  Required<Pick<ThreadHost, "endpoint" | "listView" | "listTarget" | "watchSession">> & {
+  Required<Pick<ThreadHost, "endpoint" | "listView" | "listTarget" | "watchSession" | "attachSession">> & {
     readonly gateway: GatewayEndpointPort
   }
 
@@ -1068,6 +1070,16 @@ export function createLiveThreadSurface(
 
   return {
     socket: legacy,
+    // A terminal endpoint takes no attach_session; a host endpoint is attached as the remote module's local attach does.
+    attachSession: async (target) => {
+      const at = target.socket ?? legacy
+      if (kindOf(at) === "tui") throw new LocalApiError("unsupported", "a terminal endpoint takes no attach_session")
+      return await createLocalAttach({
+        socket: at,
+        keyRoot,
+        connect,
+      })({ device: target.device, session: target.sessionId, durableId: target.durableId })
+    },
     listTarget: async (durableId, endpoint) => {
       kinds.set(resolve(endpoint.socket), endpoint.kind)
       // The owner is listed exactly as thread_list lists it (the same per-kind budget and failure
@@ -1157,6 +1169,9 @@ export function createLiveThreadSurface(
 
 export { createServiceAliasRegistry } from "./remote/alias-registry"
 export { remoteClient, remoteSessionsPort } from "../remote/index"
+// This device's operator endpoint legs: the SDK root's follow and attach of a session here, and those of the person
+// client `omo-ai/remote` opens (#14931).
+export { createLocalAttach, createLocalSessions, thisDeviceSession } from "../remote/admin"
 export { createCliRemoteSurface } from "./remote/cli-remote-surface"
 export {
   claimCreatedAlias,

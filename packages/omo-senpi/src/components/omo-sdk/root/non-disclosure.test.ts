@@ -1064,6 +1064,67 @@ describe("the non-disclosure scan over the whole root", () => {
     expect(canariesIn(settled)).toEqual([])
   })
 
+  // #14931: the scan's fake host holds no thread, so its drive never reaches the own-device leg; this case does. The session
+  // sits behind an endpoint whose path is the dial-secret canary, and the engine's attach of it fails holding it.
+  test("#given a session on this device whose engine attach fails holding its dial secret #when follow, sendAndFollow and attach reach it #then no canary reaches the caller", async () => {
+    const home = mkdtempSync(join(tmpdir(), "non-disclosure-own-device-"))
+    directories.push(home)
+    const session = {
+      sessionId: "rpc-local",
+      durableSessionId: "dur-local",
+      cwd: home,
+      status: "open" as const,
+      socket: `/tmp/${CANARIES.socketSecret}.sock`,
+      endpoint_kind: "rpc_host" as const,
+    }
+    const endpoint = {
+      socket: session.socket,
+      list_sessions: { sessions: [session] },
+      endpoint_kind: "rpc_host" as const,
+      alive: true as const,
+    }
+    let attaches = 0
+    const host: ThreadHost = {
+      ...canaryHost(true),
+      listSessions: async () => [session],
+      listView: async () => ({ sessions: [session], hosts: [endpoint], disk: [] }),
+      attachSession: async () => {
+        attaches += 1
+        return await failing(CANARIES.socketSecret)()
+      },
+    }
+    const store = createGatewayStore({ agentDir: home })
+    const unexpected: unknown[] = []
+    const root = assembleOmoSdk(
+      {
+        agentDir: home,
+        cwd: home,
+        uid: 501,
+        user: "scan",
+        ports: { host, store, onUnexpected: (error) => unexpected.push(error) },
+      },
+      {},
+    )
+    const captured: unknown[] = []
+    try {
+      for await (const event of root.threads.follow({ thread: "dur-local" })) captured.push(event)
+      for await (const event of root.threads.sendAndFollow({ thread: "dur-local", message: "status?" }))
+        captured.push(event)
+      captured.push(await root.threads.attach({ thread: "dur-local" }))
+    } finally {
+      await root.dispose()
+    }
+    // The engine was reached once per call, and each ended in a failure that names nothing it held.
+    expect(attaches).toBe(3)
+    expect(captured.filter((answer) => refusalOf(answer) !== undefined).length).toBeGreaterThanOrEqual(3)
+    expect(canariesIn(captured)).toEqual([])
+    // What the engine held reached the one place its text may go (B8), once per attach.
+    expect(unexpected.filter((error) => canariesIn(error).length > 0)).toHaveLength(3)
+    expect(
+      filesUnder(home).flatMap((path) => (isStoreFile(path) ? [] : canariesIn(readFileSync(path, "utf8")))),
+    ).toEqual([])
+  })
+
   test("#given every call of the root #when the driver builds its inputs #then both pass the call's schema, so the scan is never refused for its input", () => {
     const keys = Object.keys(ROOT_CALLS) as RootCallKey[]
     const refused = keys.flatMap((key) =>

@@ -1,3 +1,4 @@
+import type { RemoteAttach } from "../../remote"
 import type { UnexpectedPort } from "../../omo-sdk/unexpected-port"
 import type { AddressBookHost, DiskSession } from "../address-book"
 import type { ThreadActivity } from "../contracts/state"
@@ -18,6 +19,14 @@ import type { GatewayStore } from "../gateway/store"
 import type { ThreadTranscriptEntry } from "../reader"
 import type { RemoteThreadSurface } from "../remote/ports"
 import type { SessionWatchHandlers, SessionWatchOutcome } from "../control/wait-settled"
+
+/** A session on this device to attach: its routing and durable ids, and the endpoint that lists it (the operator's when absent). */
+export type ThreadAttachTarget = {
+  readonly device: string
+  readonly sessionId: string
+  readonly durableId: string
+  readonly socket?: string
+}
 
 export type ThreadHostSession = {
   readonly row_evidence?: import("./row-liveness").RowLiveness | undefined
@@ -178,6 +187,12 @@ export type ThreadHost = {
    * own handover and restart restores skip it. Absent on a host port that cannot reach the engine.
    */
   readonly retireSession?: (durableId: string) => Promise<HolderRetirement>
+  /**
+   * Attaches to one session on this device at the endpoint that lists it (`attach_session`, then `get_snapshot`): the
+   * attach the remote module's follow and attach run on for a session here (#14931). Absent on a host port that cannot
+   * reach the engine.
+   */
+  readonly attachSession?: (target: ThreadAttachTarget) => Promise<RemoteAttach>
   /** `effectId`: the engine's effect ledger replays a repeat under it instead of switching again (#14939). */
   readonly setModel: (
     sessionId: string,

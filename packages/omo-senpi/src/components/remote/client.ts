@@ -16,7 +16,7 @@ import {
   type Timers,
 } from "@oh-my-opencode/device-service-core/device-service"
 import { aliasMembers } from "./aliases"
-import { attachMember } from "./attach"
+import { attachMember, openAttachment } from "./attach"
 import { nextActionFor, remoteFailure } from "./codes"
 import { DEADLINES, withinDeadline } from "./deadlines"
 import { createDeviceConnection, ok, type Outcome } from "./device-connection"
@@ -323,7 +323,7 @@ export function createRemoteClient(sender: RemoteSender, deps: RemoteClientDeps)
       list: sessionsList,
       resolve: resolveMember(core),
       ...sessionMembers(core),
-      ...streamMembers(core),
+      ...streamMembers(core, (thread, opts) => openAttachment(core, thread, opts)),
     },
     attach: attachMember(core),
     aliases: aliasMembers(core),

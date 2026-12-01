@@ -9,7 +9,7 @@
       "row": "threads.attach",
       "kind": "effect",
       "input": {
-        "thread": "studio"
+        "thread": "studio/t-2"
       },
       "expect": [
         {
@@ -24,15 +24,20 @@
       "kind": "effect",
       "target": "this_device",
       "input": {
-        "thread": "studio"
+        "thread": "t-1"
       },
       "expect": [
         {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
           "port": "remote",
           "op": "sessions.attach",
-          "args": {
-            "thread": "studio"
-          }
+          "count": 0
         }
       ]
     },
@@ -42,14 +47,14 @@
       "kind": "effect",
       "target": "other_device",
       "input": {
-        "thread": "laptop/studio"
+        "thread": "studio/t-2"
       },
       "expect": [
         {
           "port": "remote",
           "op": "sessions.attach",
           "args": {
-            "thread": "laptop/studio"
+            "thread": "studio/t-2"
           }
         }
       ]
@@ -59,14 +64,14 @@
       "row": "threads.attach",
       "kind": "effect",
       "input": {
-        "thread": "studio"
+        "thread": "studio/t-2"
       },
       "expect": [
         {
           "port": "remote",
           "op": "sessions.attach",
           "args": {
-            "thread": "studio"
+            "thread": "studio/t-2"
           }
         }
       ]
@@ -1874,7 +1879,7 @@
       "id": "threads.attach/attach-refuses-connector",
       "row": "threads.attach",
       "input": {
-        "thread": "studio"
+        "thread": "t-1"
       },
       "principal": {
         "kind": "connector",
@@ -1894,7 +1899,7 @@
       "id": "threads.attach/attach-refuses-session",
       "row": "threads.attach",
       "input": {
-        "thread": "studio"
+        "thread": "t-1"
       },
       "principal": {
         "kind": "session",
@@ -1914,7 +1919,7 @@
       "id": "threads.attach/attach-refuses-service",
       "row": "threads.attach",
       "input": {
-        "thread": "studio"
+        "thread": "t-1"
       },
       "principal": {
         "kind": "service"

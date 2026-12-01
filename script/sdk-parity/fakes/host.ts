@@ -2,6 +2,8 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import { callSignal } from "../../../packages/omo-senpi/src/components/call-budget/call-deadline"
+import { scriptedAttach } from "../../../packages/omo-senpi/src/components/remote/testing/scripted-attach"
+import type { JsonObject } from "../../../packages/omo-senpi/src/components/remote/types"
 import type { ThreadHost, ThreadHostSession } from "../../../packages/omo-senpi/src/components/thread/tools/ports"
 import type { Recorder } from "./recorder"
 
@@ -118,6 +120,21 @@ export function hostPort(
       )
   }
   const durableOf = (routing: string, durable?: string): string => durable ?? routing.replace(/^rpc-/, "")
+  // #14931: the engine's attach of one session (host.subscribe {thread}). The session runs one turn as it is attached,
+  // what a follow that sends nothing sees, and one more stamped with each delivery the gateway woke it with, before or
+  // after the attach, so a follow from a send ends on that send's own turn.
+  const attached = new Map<string, ReturnType<typeof scriptedAttach>[]>()
+  const woken = new Map<string, string[]>()
+  const turn = (delta: string, clientMessageId?: string): JsonObject[] => {
+    const stamp: JsonObject = clientMessageId === undefined ? {} : { clientMessageId }
+    return [
+      { type: "agent_start", runId: `run-${delta}` },
+      { type: "turn_start", ...stamp },
+      { type: "message_update", ...stamp, message: {}, assistantMessageEvent: { type: "text_delta", delta } },
+      { type: "agent_end", messages: [], willRetry: false, ...stamp },
+      { type: "agent_settled" },
+    ]
+  }
   let current: { provider: string; id: string } = { ...CATALOG[0] }
   const effects = new Set<string>()
   const listView: NonNullable<ThreadHost["listView"]> = async (request = {}) => {
@@ -180,6 +197,14 @@ export function hostPort(
       if (Object.keys(state).length === 0)
         return { isStreaming, model: current, thinkingLevel: "off", pendingModelSwitch: null }
       return { isStreaming, ...engineState(state) }
+    },
+    attachSession: async (target) => {
+      recorder.record("host", "subscribe", { thread: target.durableId })
+      const engine = scriptedAttach({ device: target.device, session: target.sessionId })
+      attached.set(target.durableId, [...(attached.get(target.durableId) ?? []), engine])
+      engine.push(turn("attached"))
+      for (const delivery of woken.get(target.durableId) ?? []) engine.push(turn(delivery, delivery))
+      return engine.attach
     },
     capabilities: async () => {
       const { result } = recorder.record("host", "get_protocol_info", {})
@@ -250,6 +275,10 @@ export function hostPort(
       // never prompts a session itself); the session's drain admits what it was handed.
       wake: async (endpoint, deliveryIds) => {
         recorder.record("host", "prompt", { thread: endpoint.durable_session_id })
+        const thread = endpoint.durable_session_id
+        woken.set(thread, [...(woken.get(thread) ?? []), ...deliveryIds])
+        for (const engine of attached.get(thread) ?? [])
+          for (const delivery of deliveryIds) engine.push(turn(delivery, delivery))
         return { admitted: deliveryIds.map((delivery_id) => ({ delivery_id, kind: "queued" as const })) }
       },
       releaseSession: async (endpoint, request) => {
