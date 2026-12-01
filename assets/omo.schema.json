@@ -2190,6 +2190,10 @@
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991
         },
+        "integrate_after_history_replace": {
+          "default": true,
+          "type": "boolean"
+        },
         "agents": {
           "default": {},
           "type": "object",
@@ -4772,6 +4776,9 @@
               "exclusiveMinimum": 0,
               "maximum": 9007199254740991
             },
+            "integrate_after_history_replace": {
+              "type": "boolean"
+            },
             "agents": {
               "type": "object",
               "propertyNames": {
@@ -7328,6 +7335,9 @@
               "exclusiveMinimum": 0,
               "maximum": 9007199254740991
             },
+            "integrate_after_history_replace": {
+              "type": "boolean"
+            },
             "agents": {
               "type": "object",
               "propertyNames": {
@@ -9883,6 +9893,9 @@
               "type": "integer",
               "exclusiveMinimum": 0,
               "maximum": 9007199254740991
+            },
+            "integrate_after_history_replace": {
+              "type": "boolean"
             },
             "agents": {
               "type": "object",
@@ -12446,6 +12459,9 @@
                 "exclusiveMinimum": 0,
                 "maximum": 9007199254740991
               },
+              "integrate_after_history_replace": {
+                "type": "boolean"
+              },
               "agents": {
                 "type": "object",
                 "propertyNames": {
@@ -15001,6 +15017,9 @@
                     "type": "integer",
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991
+                  },
+                  "integrate_after_history_replace": {
+                    "type": "boolean"
                   },
                   "agents": {
                     "type": "object",
@@ -17558,6 +17577,9 @@
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991
                   },
+                  "integrate_after_history_replace": {
+                    "type": "boolean"
+                  },
                   "agents": {
                     "type": "object",
                     "propertyNames": {
@@ -20113,6 +20135,9 @@
                     "type": "integer",
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991
+                  },
+                  "integrate_after_history_replace": {
+                    "type": "boolean"
                   },
                   "agents": {
                     "type": "object",

@@ -274,6 +274,8 @@ const externalSpecifiers = [
   "#omo-memory-commands-runtime",
   // memory-core's lazy dream archive link repair; the plugin manifest maps it to the memory-commands sidecar.
   "#memory-completion-links",
+  // memory-core's replay onto a replaced history (#15918); the plugin manifest maps it to the memory-commands sidecar.
+  "#memory-rebase-replaced",
   "#omo-session-history-runtime",
   "#omo-recall-store-runtime",
   "#omo-device-service-runtime",
