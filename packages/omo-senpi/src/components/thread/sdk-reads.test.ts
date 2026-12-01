@@ -184,9 +184,13 @@ describe("threads.read inputs", () => {
   test("#given a thread with several transcript items #when the root reads with limit 1 #then the one newest item of the unlimited read", async () => {
     const { root } = rootOn()
     const all = (await root.threads.read({ thread: "dur-local" })) as { readonly items: readonly unknown[] }
-    const one = (await root.threads.read({ thread: "dur-local", limit: 1 })) as { readonly items: readonly unknown[] }
+    const one = (await root.threads.read({ thread: "dur-local", limit: 1 })) as {
+      readonly items: readonly { readonly seq: number }[]
+    }
     expect(all.items.length).toBeGreaterThan(1)
-    expect(one.items).toEqual(all.items.slice(-1))
+    // readThread windows a live read to `limit` and numbers that slice from 1 (#16086), so the message is compared.
+    const message = ({ seq: _seq, ...rest }: { readonly seq: number }) => rest
+    expect(one.items.map(message)).toEqual(all.items.slice(-1).map((item) => message(item as { readonly seq: number })))
   })
 
   test("#given a read under a key #when it is repeated, then reused for another thread #then the first answer, then idempotency_conflict", async () => {
