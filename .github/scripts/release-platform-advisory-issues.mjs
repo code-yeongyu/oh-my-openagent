@@ -7,10 +7,10 @@ import { execFileSync } from "node:child_process"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-export const LABEL = "platform-advisory"
+const LABEL = "platform-advisory"
 // A run that fails more tests than this files the first ones and names the rest in the log: a broken leg must not
 // open hundreds of issues.
-export const MAX_ISSUES = 40
+const MAX_ISSUES = 40
 const MAX_TITLE = 240
 
 // bun prints each failed test as "(fail) <describe > test> [12.34ms]" after GitHub's timestamp column.
