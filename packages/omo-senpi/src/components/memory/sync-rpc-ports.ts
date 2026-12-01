@@ -1,5 +1,5 @@
 import type { DeviceKeyring } from "@oh-my-opencode/memory-core/keyring"
-import type { DeviceSyncReader } from "./sync-rpc-devices"
+import type { DeviceSyncRead } from "./sync-rpc-devices"
 import type {
   AccountHttp,
   PairingHttp,
@@ -90,6 +90,13 @@ export interface SyncRpcRuntime {
       readonly credentialId?: string
     },
   ): Promise<{ readonly ok: true }>
+  /**
+   * This device's own pin and switch and the members of its verified chain, for the devices RPC (#15907). Read only;
+   * no pin, a refused walk or an unreachable chain answers members null, never an error.
+   */
+  deviceSync(
+    input: Pick<SyncRpcCeremonyInput, "account" | "keyring" | "chain" | "pinDir"> & { readonly serviceDeviceId: string },
+  ): Promise<DeviceSyncRead>
   /** Turns sync off on this device only (#14093): the service's switch for it, then the local one. */
   disableSync(
     input: Pick<SyncRpcCeremonyInput, "account" | "pairing" | "pinDir" | "authority" | "signal"> & {
@@ -141,8 +148,6 @@ export interface SyncRpcOptions {
   readonly clock?: CeremonyClock
   /** Releases recovery-phrase key creation (amendment A1); absent means off. */
   readonly phraseGate?: PhraseGate
-  /** Proves each listed device's membership for the devices RPC (#15907); the verified chain walk by default. */
-  readonly deviceSync?: DeviceSyncReader
   /** Receives one warning each time the status read's unavailable cause changes. */
   readonly warn?: (message: string, fields: Record<string, unknown>) => void
 }

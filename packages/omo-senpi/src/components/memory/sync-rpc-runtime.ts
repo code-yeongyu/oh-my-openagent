@@ -26,6 +26,7 @@ export function createSyncRpcRuntime(options: SyncRpcWiringOptions, phraseGate: 
     runtime: {
       enableSync: async (input) => (await import("#omo-memory-sync-runtime")).enableSync(input),
       disableSync: async (input) => (await import("#omo-memory-sync-runtime")).disableSync(input),
+      deviceSync: async (input) => (await import("#omo-memory-sync-runtime")).readDeviceSync(input),
       joinAccount: async (input) => (await import("#omo-memory-sync-runtime")).joinAccount(input),
       approveDevice: async (input) => (await import("#omo-memory-sync-runtime")).approveDevice(input),
       phraseNoticeStatus: async (place) => (await import("#omo-memory-sync-runtime")).phraseNoticeStatus(place),

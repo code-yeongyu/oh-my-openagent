@@ -21,6 +21,7 @@ export {
 export { type ApproveOutcome, approveDevice } from "../account/approve"
 export { type EnableMethod, type EnableOutcome, enableSync } from "../account/enable"
 export { type DisableOutcome, disableSync, isDeviceSyncOff } from "../account/device-switch"
+export { accountMembers, type MembershipInput, ownSyncState } from "../account/device-membership"
 export {
   acknowledgePhraseVoid,
   type AcknowledgeInput,

@@ -234,9 +234,8 @@ test("#given a malformed device timestamp #when devices is requested #then schem
 })
 
 test("#given distinct service and sync IDs #when devices is requested #then original service fields are retained", async () => {
-  const f = await setup({
-    deviceSync: async () => ({ own: { joined: true, switch: "on" }, members: new Set(["different-principal"]) }),
-  })
+  const f = await setup()
+  f.runtime.deviceSync = async () => ({ own: { joined: true, switch: "on" }, members: new Set(["different-principal"]) })
   const original = f.account.forOperation
   const device = {
     id: "service-device",

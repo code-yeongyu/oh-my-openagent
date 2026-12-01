@@ -33,7 +33,8 @@ const isDeviceList = (value: unknown): value is { readonly devices: readonly Syn
   typeof value === "object" && value !== null && "devices" in value && Array.isArray(value.devices)
 
 async function devicesWith(read: DeviceSyncRead) {
-  const f = await setup({ deviceSync: async () => read })
+  const f = await setup()
+  f.runtime.deviceSync = async () => read
   const original = f.account.forOperation
   f.account.forOperation = async (authority) => ({ ...(await original(authority)), devices: async () => LISTED })
   const answer = await f.call("devices", owner("a").context)
