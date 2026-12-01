@@ -2,7 +2,7 @@
 // component, a real seeded memory repository and the host events a session goes through. Only the
 // reflection runtime is replaced so a settle never spawns a worker.
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, readdirSync, realpathSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs"
 import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -84,7 +84,6 @@ async function turn(h: Host, sessionId: string, grants: Grants) {
   const statuses: Array<string | undefined> = []
   const ctx = eventContext(sessionId, grants, statuses)
   const entryTypes: string[] = []
-  const queuedBefore = queued(h.identity)
   const dispatch = async (event: string, payload: unknown): Promise<unknown[]> => {
     const first = h.pi.entries.length
     const results = await h.pi.dispatch(event, payload, ctx)
@@ -125,7 +124,7 @@ async function turn(h: Host, sessionId: string, grants: Grants) {
     recalled: results.some((result) => JSON.stringify(result ?? null).includes(RECALL_CUSTOM_TYPE)),
     memoryStatus: statuses.some((text) => text !== undefined),
     transcript: existsSync(join(h.identity.paths.transcripts, sessionId)),
-    factsQueued: queued(h.identity) > queuedBefore,
+    factsQueued: queuedFor(h.identity, sessionId),
     toolWrote: write.isError !== true,
   })
   return { finish }
@@ -135,9 +134,14 @@ async function runSession(h: Host, sessionId: string, grants: Grants) {
   return (await turn(h, sessionId, grants)).finish()
 }
 
-function queued(identity: MemoryIdentity): number {
-  if (!existsSync(identity.paths.factsQueue)) return 0
-  return readdirSync(identity.paths.factsQueue).length
+function queuedFor(identity: MemoryIdentity, sessionId: string): boolean {
+  if (!existsSync(identity.paths.factsQueue)) return false
+  return readdirSync(identity.paths.factsQueue, { recursive: true, encoding: "utf8" })
+    .filter((name) => name.endsWith(".json"))
+    .some((name) => {
+      const entry: unknown = JSON.parse(readFileSync(join(identity.paths.factsQueue, name), "utf8"))
+      return typeof entry === "object" && entry !== null && "conversationId" in entry && entry.conversationId === sessionId
+    })
 }
 
 const EVERYTHING = {
