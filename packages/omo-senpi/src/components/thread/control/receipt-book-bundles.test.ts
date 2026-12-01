@@ -75,3 +75,43 @@ describe("the model switch outcome and effect id ship only in the thread client 
     expect(carrying).toEqual([])
   })
 })
+
+// #14951 B5 (LEAD ruling, train 25): the keyed path every thread call runs (control/keyed-run.ts) and the control bodies
+// that locate their thread first (control/located-bodies.ts, tools/archive-ops.ts) run only inside a thread tool or an
+// SDK root call, so they ship in the sidecar too.
+const CONTROL_PROBES = [
+  // keyed-run.ts: the marker a call stopped before its side effect throws.
+  "thread-call-not-started",
+  // located-bodies.ts unloadThread: the state its turn_active refusal names (close-ladder.ts renders the same template
+  // ids for the engine's own refusals, and the `omo remote` verbs carry it).
+  "a turn is running",
+  // archive-ops.ts: the caller's own thread refused mid-turn.
+  "archiving it mid-turn is refused",
+]
+// threads.unload's parameter schema (contract/inputs/threads-control.ts) is the SDK root's contract, so only omo.js,
+// which takes no unload, must not carry it.
+const UNLOAD_SCHEMA_PROBE = "Drop the queued input instead of keeping it for the reopen."
+
+describe("the keyed path and the located control bodies ship only in the thread client sidecar", () => {
+  it("#given the built sidecar #when each probe is looked up #then every probe is there", () => {
+    const sidecar = bundle(SIDECAR)
+    expect(CONTROL_PROBES.filter((probe) => !sidecar.includes(probe))).toEqual([])
+  })
+
+  it("#given omo.js, the thread SDK, remote-sdk and every SDK root file #when each probe is looked up #then none is there", () => {
+    const sdkRoot = readdirSync(SDK_ROOT_DIR)
+      .filter((name) => name.endsWith(".js"))
+      .map((name) => join(SDK_ROOT_DIR, name))
+    const carrying = [OMO, ...SDK_FILES, ...sdkRoot].flatMap((path) => {
+      const text = bundle(path)
+      return CONTROL_PROBES.filter((probe) => text.includes(probe)).map(
+        (probe) => `${path.slice(repoRoot.length)}: ${probe}`,
+      )
+    })
+    expect(carrying).toEqual([])
+  })
+
+  it("#given omo.js #when the unload schema is looked up #then it is not there", () => {
+    expect(bundle(OMO).includes(UNLOAD_SCHEMA_PROBE)).toBe(false)
+  })
+})
