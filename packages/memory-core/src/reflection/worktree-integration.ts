@@ -3,6 +3,7 @@ import { rm } from "../fs/resilient"
 import { resolve } from "node:path"
 import type { GitExec } from "../git"
 import { describeDirtyParent } from "../git/porcelain"
+import { validateCompletion } from "./completion-validation"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import type { ReflectionCleanupReceipt, ReflectionWorktree } from "./worktree"
 import {
@@ -15,11 +16,10 @@ import {
   type IndexLockRetry,
 } from "./worktree-integration-git"
 import { healStrandedMerge } from "./worktree-integration-heal"
-import { mergeValidatedTip } from "./worktree-integration-merge"
-import { BASE_REPLACED_REASON, rebaseOntoReplacedBase } from "./worktree-integration-rebase"
+import { BASE_REPLACED_REASON, mergeValidatedTip } from "./worktree-integration-merge"
 
 export type { IndexLockRetry } from "./worktree-integration-git"
-export { BASE_REPLACED_REASON } from "./worktree-integration-rebase"
+export { BASE_REPLACED_REASON } from "./worktree-integration-merge"
 
 export interface ValidatedReflectionTip {
   readonly tipSha: string
@@ -139,7 +139,11 @@ export async function integrateValidatedReflection(
         retry,
       })
     }
-    const rebased = await rebaseOntoReplacedBase(worktree, input.validated.tipSha, input.rebaseOnReplacedBase ?? true)
+    // The replay and purge guard run only after a history replacement; bundles that map `#memory-rebase-replaced`
+    // (omo-senpi's omo.js) load them from a sidecar.
+    const rebased = await (
+      await import("#memory-rebase-replaced")
+    ).rebaseOntoReplacedBase(worktree, input.validated.tipSha, input.rebaseOnReplacedBase ?? true, validateCompletion)
     if (rebased.status === "dropped") {
       return { outcome: "no_changes", reason: BASE_REPLACED_REASON, detail: rebased.detail }
     }
