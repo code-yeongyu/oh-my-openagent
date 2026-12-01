@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { randomUUID } from "node:crypto"
-import { appendFileSync, readdirSync, rmSync, statSync, watch, writeFileSync } from "node:fs"
+import { appendFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import { WAKE_LEASE_MS } from "../gateway/constants"
@@ -1016,24 +1016,10 @@ describe("a wake that does not open gives the session's own drain its rows back 
       const inbox = join(h.agentDir, "gateway", "inbox", "s1")
       const [marker] = readdirSync(inbox)
       if (marker === undefined) throw new Error("the queued row has no inbox marker")
-      let settle: (error?: Error) => void = () => undefined
-      const republished = new Promise<void>((resolve, reject) => {
-        settle = (error) => (error === undefined ? resolve() : reject(error))
-      })
-      const watcher = watch(inbox, (_event, name) => {
-        if (name === marker) settle()
-      })
-      const timer = setTimeout(
-        () => settle(new Error(`waited 5s for the inbox marker ${marker} to be published again`)),
-        5_000,
-      )
-      republished.finally(() => {
-        clearTimeout(timer)
-        watcher.close()
-      }).catch(() => undefined)
+      const before = statSync(join(inbox, marker)).ino
       expect(await carrier.wake("s1")).toMatchObject({ kind: outcome })
-      await republished
-      expect(readdirSync(inbox)).toContain(marker)
+      // A new file renamed over the marker: the rename the session's inbox watch turns into a drain.
+      expect(statSync(join(inbox, marker)).ino).not.toBe(before)
     },
   )
 
