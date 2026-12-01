@@ -39,7 +39,12 @@ export type RuntimeFileExports = {
   >
   readonly account: Pick<
     typeof AccountRuntimeEntry,
-    "RUNTIME_STAMP" | "accountMembers" | "accountWhoami" | "openCustodyLog" | "replaceFromSessionExpectation"
+    | "RUNTIME_STAMP"
+    | "accountMembers"
+    | "accountWhoami"
+    | "openCustodyLog"
+    | "readEngineSyncStatus"
+    | "replaceFromSessionExpectation"
   >
   readonly custody: Pick<typeof CustodyRuntimeEntry, "RUNTIME_STAMP" | "custodyHandOver">
   readonly engine: Pick<typeof EngineRuntimeEntry, "RUNTIME_STAMP" | "defaultEnginePort">

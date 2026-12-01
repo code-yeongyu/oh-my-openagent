@@ -20,7 +20,9 @@ import {
   RUN_IT_YOURSELF,
   updateDeviceFirst,
 } from "./sync-creation-guidance"
-import { readEngineSyncStatus, type EngineSyncRead } from "./sync-engine-status"
+import { readEngineSyncStatus } from "../omo-senpi/src/components/omo-sdk/account/engine-sync-read"
+import type { EngineSyncRead } from "../omo-senpi/src/components/omo-sdk/sync-types"
+import { canonicalAgentDir } from "./bin/lib/agent-dir.js"
 import { recover, recoverRefused } from "./sync-recover-cli"
 import { syncStatusLines } from "./sync-status-cli"
 import type { AccountMembers } from "../memory-core/src/sync/account/device-membership.ts"
@@ -205,7 +207,7 @@ const syncPorts = (dependencies: SyncCommandDependencies): SyncCorePorts => {
   const ownership = dependencies.ownership ?? deviceOwnership(memoryRoot)
   return {
     context: dependencies.context,
-    engineStatus: dependencies.engineStatus ?? (() => readEngineSyncStatus(dependencies.env)),
+    engineStatus: dependencies.engineStatus ?? (() => readEngineSyncStatus(env, canonicalAgentDir({ ...env }))),
     keptBack: dependencies.keptBack ?? deviceKeptBack(memoryRoot, ownership.repoAt),
     ownership,
     cwd: process.cwd(),

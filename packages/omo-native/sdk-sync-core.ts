@@ -33,7 +33,9 @@ import {
   pendingTarget,
 } from "./sdk-sync-approve"
 import { runItInAnAdmittedTerminal } from "./admitted-terminals"
-import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
+import type { EngineSyncRead } from "../omo-senpi/src/components/omo-sdk/sync-types"
+import { canonicalAgentDir } from "./bin/lib/agent-dir.js"
+import { loadPluginAccountRuntime } from "./sdk-config-runtime"
 import { type KeptBackRule, keptBackReason } from "../memory-core/src/sync/engine/kept-back-copy.ts"
 import {
   deviceKeptBack,
@@ -833,7 +835,8 @@ export const deviceSyncCore = (root: CoreContext): SyncCore => {
   const ownership = deviceOwnership(memoryRoot)
   return createSyncCore({
     context: () => signedInSyncContext({ env: { ...root.env }, cwd: root.cwd }),
-    engineStatus: () => readEngineSyncStatus(root.env),
+    engineStatus: async () =>
+      (await loadPluginAccountRuntime()).readEngineSyncStatus(root.env, canonicalAgentDir({ ...root.env })),
     keptBack: deviceKeptBack(memoryRoot, ownership.repoAt),
     ownership,
     cwd: root.cwd,

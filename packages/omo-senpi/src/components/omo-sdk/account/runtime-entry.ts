@@ -5,4 +5,5 @@
 export { accountWhoami } from "@oh-my-opencode/account-core/calls/whoami"
 export { openCustodyLog, replaceFromSessionExpectation } from "../root/account-file-bodies"
 export { accountMembers } from "../root/account-members"
+export { readEngineSyncStatus } from "./engine-sync-read"
 export { RUNTIME_STAMP } from "../runtime-stamp"
