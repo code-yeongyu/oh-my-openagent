@@ -80,7 +80,8 @@ export const SDK_RUNTIME_FILES = [
     // 623,485 at omo train 2026-11-30 train 21: 622,526 + #15729 +585 + #15189 +162 + #15816 +212 (LEAD-approved)
     // 623,743 at omo train 2026-11-30 train 22 (measured; #15741, #15880, #15834 as LEAD-approved)
     // 623,799 at #15919 standalone (measured; the qwen3.8-max chain entry, +56)
-    ceiling: 623_799,
+    // 625,412 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14692 +4, #14785 +9, #14701 +272, #16086 +415, #16090 (#15073) +913; the other merges add 0 B
+    ceiling: 625_412,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -123,7 +124,9 @@ export const SDK_RUNTIME_FILES = [
     // 333,579 at train 20: 333,504 + #15805 +72 + 3 B (LEAD-approved)
     // 335,935 at train 21: 333,579 + #15189 +2,356 (kept list + thread/tools/backlog-ops.ts) (LEAD-approved)
     // 337,129 at train 22 (measured; #15880's sign_in_required relabel reaches the thread runtime, LEAD-approved)
-    ceiling: 337_129,
+    // 344,092 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #16082 +226, #16087 +88, #16086 +1,461, #16080 +478, #16089 +956, #16085 +461,
+    // #16090 (#15073) +3,205, #16079 +88; the other merges add 0 B
+    ceiling: 344_092,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
@@ -176,7 +179,8 @@ export const SDK_RUNTIME_FILES = [
     // 295,248 at train 21: 295,036 + #15816 +212 (LEAD-approved)
     // 295,420 at train 22 (measured; #15834, #15880, LEAD-approved)
     // 295,476 at #15919 standalone (measured; +56)
-    ceiling: 295_476,
+    // 295,501 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14701 +27 (enroll was 295,474 measured under the 295,476 ceiling)
+    ceiling: 295_501,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },
@@ -217,7 +221,8 @@ export const SDK_RUNTIME_FILES = [
     // +54 codes.ts (#15803's codes), -18 custody/hand-over.ts (the terminal opened after admission); LEAD-ruled.
     // 53,955 at train 20: 52,592 + #15449's code registry +1,363 (LEAD-approved)
     // 54,548 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +593
-    ceiling: 54_548,
+    // 54,572 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14701 +24
+    ceiling: 54_572,
     staticSet: "omo-sdk-custody-static-modules.json",
     packages: [],
   },
@@ -234,7 +239,8 @@ export const SDK_RUNTIME_FILES = [
     // 454,060 at train 20: 450,115 (450,102 + 13 B train-19 thread inputs) + #15805 -26 + #15702 +3,223 + #15709 +748 (LEAD-approved; the credential lock and owed revokes live in this runtime)
     // 454,620 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +560
     // 454,766 at train 22 (measured; #15834, #15872, #15880, LEAD-approved)
-    ceiling: 454_766,
+    // 456,347 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14701 +24, #16086 +412, #16090 (#15073) +1,178 (signIn was 454,733 under the 454,766 ceiling)
+    ceiling: 456_347,
     staticSet: "omo-sdk-sign-in-static-modules.json",
     packages: ["typebox", "zod"],
   },
