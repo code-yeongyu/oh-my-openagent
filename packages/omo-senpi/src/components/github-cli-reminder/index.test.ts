@@ -3,7 +3,8 @@ import { describe, expect, it } from "bun:test"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import type { ComponentContext } from "../../extension/types"
-import { createGithubCliReminderComponent, GITHUB_CLI_REMINDER, lineRunsGh } from "./index"
+import { lineRunsGh } from "./detect"
+import { createGithubCliReminderComponent, GITHUB_CLI_REMINDER } from "./index"
 
 interface ToolResultTransform {
   content: ReadonlyArray<{ type: string; text?: string }>
@@ -69,7 +70,7 @@ describe("lineRunsGh", () => {
       'git commit -m "use gh pr view"',
       "grep -rn 'gh api' src",
       "bun ~/.omo/plugin/skills/github/scripts/cli.ts pr view 12",
-      "cd ~/.omo/plugin/skills/github && gh auth status",
+      "bun ~/.omo/plugin/skills/github/scripts/cli.ts pr view 12 || gh pr view 12",
     ])
       expect({ line, runs: lineRunsGh(line) }).toEqual({ line, runs: false })
   })
