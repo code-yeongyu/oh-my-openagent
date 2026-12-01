@@ -313,7 +313,10 @@ describe("thread state on this device's rows", () => {
       }
     })
     const directory = scratch()
-    const result = await listThreads(surfaceOptions(directory), { sessions, hosts: [], disk: [] }, true, ["running", "idle"])
+    const result = await listThreads(surfaceOptions(directory), { sessions, hosts: [], disk: [] }, true, [
+      "running",
+      "idle",
+    ])
     const seen: Record<string, unknown> = {}
     for (const row of rows(result)) {
       const detail = row as { state: string; activity?: string; error_code?: string; turn_id?: string }
