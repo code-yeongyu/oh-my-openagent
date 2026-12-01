@@ -100,8 +100,8 @@ describe("omo daemon run through the JS launcher", () => {
         encoding: "utf8",
         env,
         maxBuffer: 8 << 20,
-        // A circuit breaker for the pre-fix hang, far beyond a healthy run; the run itself never waits on it.
-        timeout: 20_000,
+        // A circuit breaker for the pre-fix hang, inside the test's default bound and far beyond a healthy run.
+        timeout: 4_000,
       },
     )
     // then
@@ -119,5 +119,5 @@ describe("omo daemon run through the JS launcher", () => {
       stderr: "",
     })
     expect(result.stdout).toBe(`${JSON.stringify({ action: "start", pid: 4242, detail: "x".repeat(1 << 18) })}\n`)
-  }, 30_000)
+  })
 })
