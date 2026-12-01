@@ -267,7 +267,7 @@
           "run_started"
         ],
         "required": false,
-        "posthog_name": "trigger"
+        "posthog_name": "reason"
       },
       "omo.utc_offset_minutes": {
         "type": "number",
@@ -326,5 +326,5 @@
   },
   "resource_projections": {},
   "derived_properties": {},
-  "sha256": "ee8b014b34c61da2b33f8ef613f6c7fc7337862d4a821b141224365c33d4054a"
+  "sha256": "9b8aa03b89ed4fe6b35fd4c422a0146976725bf7129ec3c123ad1abb280f707b"
 }

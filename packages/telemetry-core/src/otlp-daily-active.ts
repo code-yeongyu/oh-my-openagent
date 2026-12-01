@@ -119,7 +119,8 @@ export function projectDailyActive(
     if (typeof value === "string" && value !== "") out[wire] = value
   }
   text("omo.day_utc", properties["day_utc"])
-  // The collector's field-name rule bans *reason names (free text); the value is a fixed enum, sent as trigger.
+  // The collector bans *reason WIRE keys (free text), so the fixed-enum value travels as omo.trigger; its PostHog name
+  // stays `reason` (a closed value's PostHog name only meets the identity bans, omo-telemetry #15976 ruling).
   text("omo.trigger", properties["reason"])
   text("omo.source", properties["source"])
   text("omo.package_name", properties["package_name"])
