@@ -25,10 +25,8 @@ const BRANCH = [
 ]
 
 const roots: string[] = []
-const cleanups: Array<() => Promise<void>> = []
 
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0)) await cleanup()
   await Promise.all(
     roots.splice(0).map((root) => rmEfaultTolerant(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })),
   )
@@ -36,7 +34,13 @@ afterEach(async () => {
 
 type Grants = unknown
 
-async function host(): Promise<{ readonly pi: MemoryFakeExtensionAPI; readonly identity: MemoryIdentity }> {
+type Host = {
+  readonly pi: MemoryFakeExtensionAPI
+  readonly identity: MemoryIdentity
+  readonly logs: ReturnType<typeof componentContext>["logs"]
+}
+
+async function host(): Promise<Host> {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-memory-grants-")))
   roots.push(root)
   const cwd = join(root, "project")
@@ -51,14 +55,15 @@ async function host(): Promise<{ readonly pi: MemoryFakeExtensionAPI; readonly i
   })
   await ensureIdentityRuntimeDirs(identity.paths)
   const pi = new MemoryFakeExtensionAPI()
+  const ctx = componentContext()
   const runtime = { store: { evaluate: async () => null }, launch: () => {}, reconcile: async () => {}, settled: async () => {} }
   createMemoryComponent({
     env,
     loadConfig: () => loadedMemoryConfig(settings),
     resolveCwd: () => cwd,
     createRuntime: () => runtime as unknown as MemoryIdentityRuntime,
-  }).register(pi, componentContext())
-  return { pi, identity }
+  }).register(pi, ctx)
+  return { pi, identity, logs: ctx.logs }
 }
 
 function eventContext(sessionId: string, grants: Grants, statuses: Array<string | undefined>): Record<string, unknown> {
@@ -74,26 +79,29 @@ function eventContext(sessionId: string, grants: Grants, statuses: Array<string 
   }
 }
 
-async function runSession(
-  h: { readonly pi: MemoryFakeExtensionAPI; readonly identity: MemoryIdentity },
-  sessionId: string,
-  grants: Grants,
-) {
+// The host's entry list is shared, so each session keeps the entries appended while ITS events ran.
+async function turn(h: Host, sessionId: string, grants: Grants) {
   const statuses: Array<string | undefined> = []
   const ctx = eventContext(sessionId, grants, statuses)
-  const firstEntry = h.pi.entries.length
+  const entryTypes: string[] = []
   const queuedBefore = queued(h.identity)
-  await h.pi.dispatch("session_start", { type: "session_start" }, ctx)
-  await h.pi.dispatch("input", { source: "interactive", inputId: `${sessionId}-in`, text: "Map the tide tables." }, ctx)
-  await h.pi.dispatch("input_disposition", { inputId: `${sessionId}-in`, disposition: "started" }, ctx)
+  const dispatch = async (event: string, payload: unknown): Promise<unknown[]> => {
+    const first = h.pi.entries.length
+    const results = await h.pi.dispatch(event, payload, ctx)
+    entryTypes.push(...h.pi.entries.slice(first).map((entry) => entry.customType))
+    return results
+  }
+  await dispatch("session_start", { type: "session_start" })
+  await dispatch("input", { source: "interactive", inputId: `${sessionId}-in`, text: "Map the tide tables." })
+  await dispatch("input_disposition", { inputId: `${sessionId}-in`, disposition: "started" })
   await new PendingNudges(h.identity.paths.recallPending).write(sessionId, [{ path: "system/persona.md", hint: "persona" }])
-  const results = await h.pi.dispatch(
-    "before_agent_start",
-    { type: "before_agent_start", prompt: "Map the tide tables.", systemPrompt: "You are senpi." },
-    ctx,
-  )
-  await h.pi.dispatch("agent_end", { type: "agent_end", messages: [] }, ctx)
-  await h.pi.dispatch("agent_settled", { type: "agent_settled" }, ctx)
+  const results = await dispatch("before_agent_start", {
+    type: "before_agent_start",
+    prompt: "Map the tide tables.",
+    systemPrompt: "You are senpi.",
+  })
+  await dispatch("agent_end", { type: "agent_end", messages: [] })
+  await dispatch("agent_settled", { type: "agent_settled" })
   const tool = h.pi.tools.find((candidate) => candidate.name === "memory")
   const execute = tool?.execute as (...args: unknown[]) => Promise<{ readonly isError?: boolean }>
   const write = await execute(
@@ -103,11 +111,14 @@ async function runSession(
     undefined,
     ctx,
   )
-  cleanups.push(async () => {
-    await h.pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "quit" }, ctx)
-  })
-  const entryTypes = h.pi.entries.slice(firstEntry).map((entry) => entry.customType)
-  return {
+  // session_shutdown is the component's own settle signal: its drain awaits the bind's floating work (the status
+  // refresh among it) before it returns, and a drain that outlived its budget is reported, never passed on timing.
+  const finish = async () => {
+    await dispatch("session_shutdown", { type: "session_shutdown", reason: "quit" })
+    expect(h.logs.filter((entry) => entry.message === "memory shutdown drain hit its budget")).toEqual([])
+    return observe()
+  }
+  const observe = () => ({
     bound: entryTypes.includes(MEMORY_BINDING_CUSTOM_TYPE),
     pinned: entryTypes.includes(PROJECTION_PIN_ENTRY_TYPE),
     projected: results.some((result) => JSON.stringify(result ?? null).includes(PERSONA_BODY)),
@@ -116,7 +127,12 @@ async function runSession(
     transcript: existsSync(join(h.identity.paths.transcripts, sessionId)),
     factsQueued: queued(h.identity) > queuedBefore,
     toolWrote: write.isError !== true,
-  }
+  })
+  return { finish }
+}
+
+async function runSession(h: Host, sessionId: string, grants: Grants) {
+  return (await turn(h, sessionId, grants)).finish()
 }
 
 function queued(identity: MemoryIdentity): number {
@@ -151,8 +167,10 @@ describe("memory honours the engine's session grants", () => {
     const h = await host()
 
     // when
-    const restricted = await runSession(h, "session-restricted", new Set<string>())
-    const unrestricted = await runSession(h, "session-open", NO_SESSION_FIELD)
+    const restrictedTurn = await turn(h, "session-restricted", new Set<string>())
+    const openTurn = await turn(h, "session-open", NO_SESSION_FIELD)
+    const restricted = await restrictedTurn.finish()
+    const unrestricted = await openTurn.finish()
 
     // then
     expect(restricted).toEqual(NOTHING)
