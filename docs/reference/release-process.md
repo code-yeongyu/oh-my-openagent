@@ -28,36 +28,11 @@ gh workflow run publish.yml --ref dev -f source_sha=<full-40-hex-sha> -f bump=pa
 
 The pin must be an ancestor of `origin/dev` with a successful `ci.yml` **push** run at that exact SHA. The workflow stamps the version directly on the pin and merges the release-state PR into `dev`. It tags and publishes the stamp, not the merge commit, and refuses to tag it if its first parent is not the pin.
 
-The publish gate reuses the pin's CI only if `release-state-paths.mjs --check-stamp` verifies the delta. Otherwise it requires successful CI at the stamp SHA. A tag whose workflow predates `source_sha` uses its existing exact-stamp CI gate. Leave `source_sha` empty for the ordinary release; it cannot be combined with `lazycodex_only` or the CI receipt waiver.
+The publish gate reuses the pin's CI only if `release-state-paths.mjs --check-stamp` verifies the delta. Otherwise it requires successful CI at the stamp SHA. A tag whose workflow predates `source_sha` uses its existing exact-stamp CI gate. Leave `source_sha` empty for the ordinary release; it cannot be combined with `lazycodex_only`.
 
-## The ci:platform-red refusal and its waiver
+## Platform validation
 
-While a `ci:platform-red` issue is open (a macOS or Windows job failed on `dev`), both publish runs refuse unless the release is pinned through `source_sha` to a source older than every red the tracker records (`.github/scripts/platform-red-release-gate.sh`). Only close-when-green closes the tracker.
-
-When the LEAD rules that a tracker's open reds do not block one release, for example because every failing test was already red with the same name on a commit before the release train, an admin or maintainer posts a waiver comment on that tracker and the release is dispatched with its URL (#15695):
-
-````markdown
-```platform-red-waiver
-release_sha: <full 40-hex source_sha of this release>
-base_run: https://github.com/code-yeongyu/oh-my-openagent/actions/runs/<id>
-test: <failing test name, one line per test>
-test: <...>
-```
-````
-
-```bash
-gh workflow run publish.yml --ref dev -f source_sha=<same 40-hex sha> -f bump=patch \
-  -f platform_red_waiver='https://github.com/code-yeongyu/oh-my-openagent/issues/<tracker>#issuecomment-<id>'
-```
-
-The gate accepts the waiver only if all of these hold, and refuses the release otherwise:
-
-- the dispatching actor and triggering actor hold admin or maintain (the tag-dispatched publish child runs as `github-actions[bot]` and re-checks everything else on the waiver its parent admitted);
-- the comment is on an open `ci:platform-red` issue of this repository, by an admin or maintainer, at most 7 days old and never edited (`updated_at` equals `created_at`; to change a waiver, post a new comment);
-- the comment holds exactly one closed `platform-red-waiver` block with only `release_sha`, `base_run` and `test` lines: one `release_sha` equal to the release source, one `base_run` URL of a run in this repository, and at least one `test`;
-- the base run is real pre-release evidence: its conclusion is `failure` and its head commit is a strict ancestor of the release source. Otherwise the run fails with `waiver base_run not a pre-release red` and the reason in the log.
-
-The waiver covers that one tracker for that one source. Any other open tracker still goes through the refusal above, a waiver needs a pinned `source_sha`, and it cannot be combined with an emergency release. The step summary records the tracker, comment URL, author, source SHA, base run and number of test names. The parent run's `record-platform-red-waiver` job, the only job with `issues: write`, then comments on the tracker with the release source, the publish run link, the base run and the waived test names. The comment carries a run-id marker, so a rerun does not post it twice, and the child run does not post. The publish child re-runs the gate with the same waiver, so a release source older than this waiver support cannot use it.
+Pull requests run Linux only; every push to `dev` runs the full matrix (Linux, macOS, Windows). A pinned release (`source_sha`) dispatches its own full-matrix `ci.yml` run on the pin and judges only that run (or a green push run at the pin) against the release proof contract. An unpinned release takes green CI at the prepared SHA (its release-state pull request) and proves macOS and Windows through the full-matrix push run of the `dev` head the stamp sits on, only when `release-state-paths.mjs --check-stamp` verifies the delta is the release stamp. There is no waiver: a red push run means fixing or reverting the change on `dev`, then releasing a green commit.
 
 ## Emergency release
 
@@ -78,7 +53,7 @@ gh workflow run publish.yml --repo code-yeongyu/oh-my-openagent --ref dev -f bum
 
 What the run does:
 
-1. `gate-reuse` admits it: the actor and triggering actor hold admin or maintain, the reason and incident are set, the base tag (default: npm `latest` of `omo-ai`) is published, and every PR is merged into `dev` with its merge commit on `dev`. It refuses `source_sha`, `ci_basis_receipt`, `platform_red_waiver`, `lazycodex_only` and operator darwin artifacts alongside. `pin-ci`, the `ci:platform-red` refusal and the CI wait do not run.
+1. `gate-reuse` admits it: the actor and triggering actor hold admin or maintain, the reason and incident are set, the base tag (default: npm `latest` of `omo-ai`) is published, and every PR is merged into `dev` with its merge commit on `dev`. It refuses `source_sha`, `lazycodex_only` and operator darwin artifacts alongside. `pin-ci` and the CI wait do not run.
 2. `prepare-release-state` builds the source on `hotfix/v<version>`: the base tag, each merge commit cherry-picked in merge order (`-m 1`), and the release tooling (`publish.yml`, `publish-platform.yml`, `installer-mirror.yml`, `.github/scripts/`, `script/release-*`) from the dispatch commit, all through `script/release-emergency.mjs`. A conflict only in files the stamp regenerates (committed bundles, lockfiles) takes the pick's side; the stamp rebuilds them. The workflow's own stamp procedure stamps it, gitleaks scans `base..HEAD`, and the stamp is pushed. No release-state PR is opened and nothing waits for `dev` before the publish.
 3. The tagged child repeats the admission and proves its tree is exactly the base, the picks, the release tooling and a release stamp (`release-emergency.mjs check-delta`). Then `publish-platform` (builds, per-platform smoke, signing and notarization), `publish-main`, `publish-wrapper`, the GitHub release, `registry-wait`, `post-publish-verify` and the installer mirror run as for every release.
 4. After the release, without gating it: `emergency-land` lands the stamp on `dev` as the release-state PR (the same landing a pinned release uses) and arms auto-merge, and `emergency-verify` runs the full `ci.yml` matrix on `hotfix/v<version>`. Either one files an issue when it fails.
