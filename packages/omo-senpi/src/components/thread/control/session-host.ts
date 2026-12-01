@@ -24,6 +24,8 @@ export type SessionOpenRequest = {
   readonly openedBy?: { readonly thread: string; readonly device: string }
   /** The new thread's metadata value (#15221 row 25), carried on the context so its hosting device stores it too. */
   readonly metadata?: unknown
+  /** What each turn's answer satisfies (FAP `json_schema`, prompted), carried on the context to the hosting device's session. */
+  readonly jsonSchema?: Readonly<Record<string, unknown>>
   readonly permissionPreset?: string
   readonly provider?: string
   readonly modelId?: string

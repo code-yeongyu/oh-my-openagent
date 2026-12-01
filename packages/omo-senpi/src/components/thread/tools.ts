@@ -47,6 +47,7 @@ import { createGatewayServices } from "./tools/gateway-services"
 import { listThreads, readThread, withBacklog } from "./tools/read-ops"
 import { withQueuedTurns } from "./tools/queued-turns"
 import { withParentage, withReadParentage } from "./tools/parentage"
+import { withStructuredTurn } from "./tools/structured-turn"
 import { archiveThread } from "./tools/archive-ops"
 import { omoHarnesses } from "./tools/harnesses"
 import { rowState, threadModel } from "./tools/thread-state"
@@ -471,7 +472,15 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         async (current, value, _operationId, callerId) =>
           withQueuedTurns(
             options.store,
-            await withReadParentage(options.store, await readThread(options, current, value, callerId, signal)),
+            await withReadParentage(
+              options.store,
+              withStructuredTurn(
+                options,
+                current,
+                await readThread(options, current, value, callerId, signal),
+                value.cursor,
+              ),
+            ),
           ),
         signal,
       ),
