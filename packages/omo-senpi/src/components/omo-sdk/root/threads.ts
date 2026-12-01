@@ -120,6 +120,18 @@ const sessionExtensionFailure = (refusal: StoreExtensionRefusal): OmoFailure => 
     : failure
 }
 
+const SESSION_CALL_FIELDS: ReadonlySet<string> = new Set(["name", "op", "args"])
+
+const sessionCallExtraFields = (fields: readonly string[]): OmoFailure => ({
+  kind: "error",
+  error: {
+    code: "invalid_arguments",
+    message: `threads.extensions.sessionCall takes only name, op and args; it does not take ${fields.join(", ")}.`,
+    next_action: "Call it again with name, op and args only: the caller is always this session.",
+    details: { fields },
+  },
+})
+
 /** The declared session tools, grouped by extension in the store's order (threads.extensions.sessionOps). */
 function sessionOpsOf(declared: readonly DeclaredSessionOp[]): SessionOps {
   const extensions: { name: string; ops: SessionOps["extensions"][number]["ops"][number][] }[] = []
@@ -463,8 +475,28 @@ export function threadsNamespace(options: {
           // A stop before the op is sent changed nothing; one during its declared await is the store's own answer.
           const stop = stopFor(options)
           if (stop?.aborted) return stoppedBy(stop)
+          // The caller is the root's own session, never an input: a field beside name, op and args is refused, not dropped.
+          const extra = Object.keys(input).filter((field) => !SESSION_CALL_FIELDS.has(field))
+          if (extra.length > 0) return sessionCallExtraFields(extra)
           return answered(
             await use(async (core) => {
+              // Only an op the extension declares as a session tool: an internal op is its own component's channel.
+              const declared = await settledExtension(async () => core.extensions.sessionOps())
+              if (declared === undefined) return EXTENSION_UNEXPECTED
+              if (!declared.some((entry) => entry.extension === input.name && entry.op === input.op))
+                return sessionExtensionFailure(
+                  declared.some((entry) => entry.extension === input.name)
+                    ? {
+                        kind: "refused",
+                        code: "extension_unknown_op",
+                        message: `${input.op} is not a session tool of ${input.name}.`,
+                      }
+                    : {
+                        kind: "refused",
+                        code: "extension_unknown_name",
+                        message: `${input.name} declares no session tool.`,
+                      },
+                )
               const reply = await settledExtension(async () =>
                 core.extensions.sessionCall(
                   input.name,
