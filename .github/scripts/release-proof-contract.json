@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "be6b04c019cd9ad320b5df365927db569f8d8f1eb246c2196844ef43ffa4a2ff",
+  "workflowSha256": "e87f0afa4d8143db539f4145089bfe3d29b1dd305254b2fb13948f24deabcbc4",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -7,6 +7,7 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Install dependencies",
       "Lint ratchet",
+      "PostHog single-sink ratchet",
       "Write job summary"
     ],
     "ci-mode": [
@@ -620,5 +621,118 @@
       "job": "lazycodex-published-smoke",
       "reason": "Smokes the already-published lazycodex-ai on dev pushes only; a dispatched release-ci run has nothing published to smoke."
     }
-  ]
+  ],
+  "platformWaivers": {
+    "jobs": {
+      "test-windows-1 (a)": {
+        "artifact": "windows-root-test-telemetry-{run}-{attempt}-shard-1a",
+        "steps": {
+          "Run root test shard 1a with Windows telemetry": [
+            "shard-1a.junit.xml"
+          ]
+        }
+      },
+      "test-windows-1 (b)": {
+        "artifact": "windows-root-test-telemetry-{run}-{attempt}-shard-1b",
+        "steps": {
+          "Run root test shard 1b with Windows telemetry": [
+            "shard-1b.junit.xml"
+          ]
+        }
+      },
+      "test-windows-2 (a)": {
+        "artifact": "windows-root-test-telemetry-{run}-{attempt}-shard-2a",
+        "steps": {
+          "Run root test shard 2a with Windows telemetry": [
+            "shard-2-rpc-host.junit.xml",
+            "shard-2a.junit.xml"
+          ]
+        }
+      },
+      "test-windows-2 (b)": {
+        "artifact": "windows-root-test-telemetry-{run}-{attempt}-shard-2b",
+        "steps": {
+          "Run root test shard 2b with Windows telemetry": [
+            "shard-2-quarantine.junit.xml",
+            "shard-2b.junit.xml"
+          ]
+        }
+      },
+      "macos-combined-1": {
+        "artifact": "macos-junit-1-{run}-{attempt}",
+        "steps": {
+          "Run root test shard 1 memory-core sync": [
+            "root-1a.xml"
+          ],
+          "Run root test shard 1 rest": [
+            "root-1b.xml"
+          ],
+          "Run root test shard 2 light": [
+            "root-2-rest.xml"
+          ]
+        }
+      },
+      "macos-combined-2": {
+        "artifact": "macos-junit-2-{run}-{attempt}",
+        "steps": {
+          "Run root test shard 2 heavy": [
+            "root-2-quarantine.xml",
+            "root-2-script.xml"
+          ],
+          "Run Senpi compatibility tests": [
+            "senpi-1.xml",
+            "senpi-2.xml"
+          ]
+        }
+      },
+      "senpi-tests-windows (one)": {
+        "artifact": "windows-senpi-compatibility-telemetry-{run}-{attempt}-one",
+        "steps": {
+          "Run Senpi compatibility tests with Windows telemetry": [
+            "senpi-one.junit.xml"
+          ]
+        }
+      },
+      "senpi-tests-windows (two)": {
+        "artifact": "windows-senpi-compatibility-telemetry-{run}-{attempt}-two",
+        "steps": {
+          "Run Senpi compatibility tests with Windows telemetry": [
+            "senpi-two.junit.xml"
+          ]
+        }
+      },
+      "senpi-tests-windows (three)": {
+        "artifact": "windows-senpi-compatibility-telemetry-{run}-{attempt}-three",
+        "steps": {
+          "Run Senpi compatibility tests with Windows telemetry": [
+            "senpi-three-worker.junit.xml",
+            "senpi-three-rest.junit.xml"
+          ]
+        }
+      }
+    },
+    "aggregates": {
+      "test (windows-latest, 1/2)": [
+        "Write job summary"
+      ],
+      "test (windows-latest, 2/2)": [
+        "Write job summary"
+      ],
+      "test (macos-latest, 1/2)": [
+        "Write job summary"
+      ],
+      "test (macos-latest, 2/2)": [
+        "Write job summary"
+      ],
+      "senpi-compatibility (windows-latest)": [
+        "Write job summary"
+      ],
+      "senpi-compatibility (macos-latest)": [
+        "Write job summary"
+      ],
+      "codex-compatibility (macos-latest, platform)": [
+        "Write job summary"
+      ]
+    }
+  }
 }
