@@ -63,12 +63,3 @@ export function gitWorktreeRoot(dir: string): string | null {
   }
   return root
 }
-
-export function sameWorkspace(entryCwd: string, callerRoot: string): boolean {
-  const entryRoot = gitWorktreeRoot(entryCwd)
-  const callerRootTop = gitWorktreeRoot(callerRoot)
-  if (entryRoot !== null && callerRootTop !== null) {
-    return canonicalPath(entryRoot) === canonicalPath(callerRootTop)
-  }
-  return canonicalPath(entryCwd) === canonicalPath(callerRoot)
-}
