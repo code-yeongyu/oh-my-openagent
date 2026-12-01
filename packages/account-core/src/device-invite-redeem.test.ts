@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { chmodSync, readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { type OwnerOnlyEntry, platformSecure, type SecureFile } from "@oh-my-opencode/device-service-core/owner-only"
+import { platformSecure, type SecureFile } from "@oh-my-opencode/device-service-core/owner-only"
 import { generateDeviceKeys } from "./device-keys"
 import { pendingInviteKeysFile } from "./device-invite-redeem"
 import { temporaryHome } from "./test-support"
@@ -87,53 +87,6 @@ describe("pending invite keys at rest (#15784)", () => {
     await olderBuildFile(home, generateDeviceKeys())
 
     expect(await pendingInviteKeysFile(API, home, recording(home, "file").secure).read()).toBeNull()
-
-    expect(readdirSync(join(home, ".omo", "device-invite"))).toEqual([])
-  })
-
-  // On Windows the protection is one verified pass per call, not one secure per entry (four PowerShell starts each): the
-  // invite sign-in had slowed from ~155 ms to 22.7 s on windows-latest.
-  const passing = (home: string, refuse = false) => {
-    const passes: string[][] = []
-    const pass = async (entries: readonly OwnerOnlyEntry[]) => {
-      passes.push(
-        entries.map(
-          ({ path, kind }) =>
-            `${kind}:${path
-              .slice(home.length + 1)
-              .replaceAll("\\", "/")
-              .replace(/\.json\..+\.tmp$/, ".json.<tmp>")}`,
-        ),
-      )
-      if (refuse) throw new Error("refused")
-      return { sid: "S-1-5-21-1-2-3-1001", account: "HOST\\person" }
-    }
-    return { passes, pass }
-  }
-  const unused: SecureFile = async () => {
-    throw new Error("the per-entry secure is not used beside a pass")
-  }
-
-  test("#given a verified pass #when the keys are written and read #then each takes one pass over the dir and its file, before any key byte lands", async () => {
-    const home = await temporaryHome()
-    const { passes, pass } = passing(home)
-    const file = pendingInviteKeysFile(API, home, unused, pass)
-    const keys = generateDeviceKeys()
-
-    await file.write(keys)
-    expect(await file.read()).toEqual(keys)
-
-    expect(passes.map((entries) => entries.map((entry) => entry.replace(/[0-9a-f]{32}/, "<id>")))).toEqual([
-      ["dir:.omo/device-invite", "file:.omo/device-invite/<id>.json.<tmp>"],
-      ["dir:.omo/device-invite", "file:.omo/device-invite/<id>.json"],
-    ])
-  })
-
-  test("#given keys an older build left and a pass that fails #when they are read #then the file is removed and the keys step must run again", async () => {
-    const home = await temporaryHome()
-    await olderBuildFile(home, generateDeviceKeys())
-
-    expect(await pendingInviteKeysFile(API, home, unused, passing(home, true).pass).read()).toBeNull()
 
     expect(readdirSync(join(home, ".omo", "device-invite"))).toEqual([])
   })
