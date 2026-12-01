@@ -1,5 +1,5 @@
 import type { TelemetryDiagnosticInput } from "@oh-my-opencode/telemetry-core"
-import { isPermanentDeliveryError } from "@oh-my-opencode/telemetry-core/immediate-send"
+import { TelemetryDeliveryError } from "@oh-my-opencode/telemetry-core/immediate-send"
 
 import type { NativeCaptureState } from "./omo-native-summary-wiring"
 import type { PublishSummary, SummaryPublication } from "./session-summary-publisher"
@@ -29,7 +29,7 @@ export async function sendSummaryRecord(
       context.storage.removePending(record.uuid)
   } catch (error) {
     context.report("telemetry_capture_failed", error)
-    if (isPermanentDeliveryError(error)) {
+    if (TelemetryDeliveryError.isPermanent(error)) {
       context.storage.removePending(record.uuid)
       context.countDropped(1)
     }
