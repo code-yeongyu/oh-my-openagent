@@ -4,7 +4,7 @@ import { createControls } from "./controls"
 import { createLifecycle } from "./lifecycle"
 import { createReads } from "./reads"
 import { createResolution } from "./resolution"
-import { createSend } from "./send"
+import { createHandoff, createSend } from "./send"
 import { omoDevices } from "../tools/devices"
 import { omoHarnesses } from "../tools/harnesses"
 
@@ -27,6 +27,7 @@ export function createThreadCore(options: ThreadCoreOptions) {
     ...reads,
     ...createResolution(context, reads),
     send: createSend(context),
+    handoff: createHandoff(context),
     ...createControls(context),
     ...createAliases(context),
     ...lifecycle,

@@ -7,7 +7,6 @@ import {
   unlessAborted,
   waitWithinCallBudget,
 } from "../call-budget/call-deadline"
-import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { threadToolFailure } from "./errors"
 import { type Static } from "typebox"
 import {
@@ -33,27 +32,24 @@ import {
 } from "./contracts"
 import { THREAD_FAMILY_PROMPT_GUIDELINES } from "./metadata"
 import { withClosedRows } from "./remote/closed-rows"
-import { threadLink } from "./thread-link"
 import { isReadCursor } from "../../../../omo-native/bin/lib/thread-read-cursor.js"
 import { invalidReadCursor } from "./reader"
-import { sentThreadLink } from "./tools/send-link"
+import { renderSend } from "./tools/send-render"
 export type { ThreadTranscriptEntry } from "./reader"
 import { resolve } from "./address/lazy"
 import { locate, sendThread, sendToTarget, viewForSend, type DeliveryEnvelopeMarks } from "./sdk-send"
 import { accountDevices } from "./address/account"
-import type { DeliveryOutcome, DeliveryTarget } from "./gateway/transport"
 import { createGatewayServices } from "./tools/gateway-services"
 import { listThreads, readThread, withBacklog } from "./tools/read-ops"
 import { withQueuedTurns } from "./tools/queued-turns"
 import { withParentage, withReadParentage } from "./tools/parentage"
 import { archiveThread } from "./tools/archive-ops"
 import { omoHarnesses } from "./tools/harnesses"
-import { rowState, threadModel } from "./tools/thread-state"
 import { threadToolPermission } from "./tools/local-permission"
 import { withThreadRenderers } from "./tools/render"
 import { threadSendPermission } from "./tools/reply-permission"
 import { closeLocated, holderPort, listAcross, omoDevices, readReceipt } from "./remote/lazy-ops"
-import { type RemoteThreadSurface, rowCreatedAt, rowFolder } from "./remote/ports"
+import type { RemoteThreadSurface } from "./remote/ports"
 import { locateControl } from "./control/locate"
 import { notLiveAnswer } from "./control/not-live"
 import { createThread } from "./control/create"
@@ -78,19 +74,7 @@ import {
   type ThreadHostViewRequest,
   type ThreadToolSurfaceOptions,
 } from "./tools/ports"
-import {
-  degradedSummary,
-  failure,
-  hostView,
-  metadata,
-  output,
-  sendAddressBook,
-  summary,
-  targetSession,
-  type AnyTool,
-  type ToolOutput,
-} from "./tools/internals"
-import { threadRow } from "./tools/thread-row"
+import { failure, hostView, metadata, output, type AnyTool, type ToolOutput } from "./tools/internals"
 
 export { RECEIPT_RECOVERY_MAX_KEYS } from "./control/receipts"
 /** The tools that only read: their receipt is admitted up front and they own their result once started. */
@@ -660,94 +644,6 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       envelope,
     )
     return routed.kind === "error" ? routed : renderSend(options, current, routed.target, routed.sent, resolvedBy)
-  }
-}
-
-/** Render delivery facts in the tool contract, including links and handoff target details. */
-function renderSend(
-  options: ThreadToolSurfaceOptions,
-  current: ThreadHostView,
-  target: DeliveryTarget,
-  sent: DeliveryOutcome,
-  resolvedBy?: "exact_name" | "fuzzy",
-): ThreadToolResult {
-  if (sent.kind === "error") return { kind: "error", error: sent.error }
-  if ("device" in sent) {
-    // The relay leg answers with the same delivery facts as the local one (#13014, #13036); it knows no endpoint on that device.
-    const facts = {
-      ...(sent.outcome === undefined ? {} : { outcome: sent.outcome }),
-      ...(sent.delivery_id === undefined ? {} : { delivery_id: sent.delivery_id }),
-      ...(sent.effective_mode === undefined ? {} : { effective_mode: sent.effective_mode }),
-      device: sent.device,
-    }
-    const row = target.kind === "remote" ? target.row : undefined
-    // #13304: another device's title and project are printed escaped.
-    if (resolvedBy === undefined || row === undefined)
-      return {
-        kind: "ok",
-        thread: sent.thread_id,
-        link: sentThreadLink(sent.thread_id, undefined, target),
-        delivery: sent.delivery,
-        deduplicated: sent.deduplicated,
-        ...facts,
-      }
-    const seen = new Date(row.updated_ms).toISOString()
-    return {
-      kind: "ok",
-      ...threadRow({
-        thread_id: sent.thread_id,
-        name: escapeForDisplay(row.title),
-        status: "live",
-        state: rowState(row),
-        ...threadModel(row.model),
-        cwd: escapeForDisplay(rowFolder(row)),
-        created_at: rowCreatedAt(row),
-        updated_at: seen,
-        device: row.device,
-        link: threadLink(sent.thread_id, escapeForDisplay(row.title)),
-      }),
-      resolved_by: resolvedBy,
-      delivery: sent.delivery,
-      deduplicated: sent.deduplicated,
-      ...facts,
-    } as ThreadToolResult
-  }
-  const threadId = sent.thread_id
-  const facts = {
-    ...(sent.outcome === undefined ? {} : { outcome: sent.outcome }),
-    delivery_id: sent.delivery_id,
-    effective_mode: sent.effective_mode,
-    ...(sent.collapsed === true ? { collapsed: true as const } : {}),
-  }
-  if (resolvedBy === undefined) {
-    return {
-      kind: "ok",
-      thread: threadId,
-      link: sentThreadLink(threadId, current, target),
-      delivery: sent.delivery,
-      message_seq: sent.message_seq,
-      deduplicated: sent.deduplicated,
-      ...facts,
-    }
-  }
-  const session = targetSession(current, threadId)
-  const entry = sendAddressBook(options, current, threadId, true).find((candidate) => candidate.thread_id === threadId)
-  const thread =
-    session !== undefined ? summary(session, entry) : entry !== undefined ? degradedSummary(entry) : undefined
-  if (thread === undefined)
-    return failure(
-      "not_found",
-      `Thread ${threadId} is not in the address book.`,
-      "Call thread_list (tool.thread_list() in an eval cell) and retry.",
-    )
-  return {
-    kind: "ok",
-    ...threadRow(thread),
-    resolved_by: resolvedBy,
-    delivery: sent.delivery,
-    message_seq: sent.message_seq,
-    deduplicated: sent.deduplicated,
-    ...facts,
   }
 }
 

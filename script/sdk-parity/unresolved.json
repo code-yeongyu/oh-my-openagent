@@ -548,12 +548,6 @@
       "issue": "new"
     },
     {
-      "id": "threads.handoff",
-      "gap": "no SDK call",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
       "id": "threads.list",
       "gap": "partial: no `workspace`, `device`, `project`, `name`, `archived` in the thread SDK (remote module has them, `R/types.ts:68, 233-239`)",
       "slice": "T1b",

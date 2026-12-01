@@ -58,6 +58,7 @@ export const CORE_CALLS = [
   "receipt",
   "messages",
   "send",
+  "handoff",
   "locate",
   "resolveForSession",
   "locateForSession",

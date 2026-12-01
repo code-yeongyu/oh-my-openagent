@@ -467,6 +467,13 @@ export function threadsNamespace(options: {
         }
       return released
     },
+    "threads.handoff": async (input, options = {}) => {
+      const stop = stopFor(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => stoppedOr<result.ThreadHandoffResult>(await core.handoff(input, stop), stop)),
+      )
+    },
     "threads.aliases.resolve": async (input, options = {}) => await aliasResolved(input, options),
     // thread_rename's alias branch, the one body that sets an alias (#15974): no name, so only the alias changes.
     "threads.aliases.set": async (input, options = {}) => {

@@ -1411,7 +1411,7 @@
       "id": "threads.handoff",
       "kind": "capability",
       "sdk": "threads.handoff",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "T1c"
       ],
@@ -1499,8 +1499,32 @@
       "omitted": {},
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.handoff/exact",
+          "threads.handoff/delivery-auto",
+          "threads.handoff/follow-up",
+          "threads.handoff/steer",
+          "threads.handoff/all-scope",
+          "threads.handoff/idempotent-repeat",
+          "threads.handoff/session-ended",
+          "threads.handoff/on-other-device",
+          "threads.handoff/session-live"
+        ],
+        "refusal": [
+          "threads.handoff/steer-without-turn",
+          "threads.handoff/outside-workspace",
+          "threads.handoff/missing",
+          "threads.handoff/device-offline",
+          "threads.handoff/caller-cancels",
+          "threads.handoff/deadline-passes",
+          "threads.handoff/match-exact",
+          "threads.handoff/match-fuzzy",
+          "threads.handoff/fuzzy-target-refuses-person",
+          "threads.handoff/fuzzy-target-refuses-script",
+          "threads.handoff/fuzzy-target-refuses-connector",
+          "threads.handoff/control-refuses-connector",
+          "threads.handoff/control-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -3654,7 +3678,7 @@
         "`threads.handoff({ thread, match?, message, delivery?, expected_turn_id?, summary?, idempotency_key?, all_scope? })`",
         "none",
         "`thread_handoff`",
-        "**no**",
+        "yes",
         "CLI planned (T3): `omo thread handoff`, exact unless `--match fuzzy`",
         "T1c"
       ]

@@ -180,7 +180,9 @@ export const THREAD_LINES: readonly MatrixLine[] = [
     cells: columns({
       people: refuse("not_found", { note: "exact matching only" }),
       session: allow("for handoff only"),
-      connector: refuse("not_found", { note: "exact matching only" }),
+      connector: refuse("sender_not_allowed", {
+        note: "exact matching only; the control line refuses a connector's every handoff at the boundary first (B5), so no input reaches the resolver",
+      }),
       service: NA,
     }),
   },

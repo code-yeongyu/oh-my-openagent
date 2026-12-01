@@ -822,6 +822,12 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "T1c",
     reason: NO_THREAD,
   },
+  "threads.handoff": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
   "threads.adopt": {
     kinds: { script: ["not_found"], person: ["not_found"] },
     scanned: false,
@@ -896,6 +902,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.aliases.set",
       "threads.aliases.clear",
       "threads.archive",
+      "threads.handoff",
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
@@ -922,6 +929,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.aliases.set",
       "threads.aliases.clear",
       "threads.archive",
+      "threads.handoff",
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",

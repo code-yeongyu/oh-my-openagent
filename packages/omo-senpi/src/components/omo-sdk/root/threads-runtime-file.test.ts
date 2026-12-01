@@ -52,6 +52,7 @@ function fullCore(overrides: Readonly<Record<string, unknown>> = {}): Record<str
         "receipt",
         "messages",
         "send",
+        "handoff",
         "locate",
         "resolveForSession",
         "locateForSession",
@@ -594,6 +595,7 @@ const MEMBER_INPUTS: Readonly<Record<string, unknown>> = {
   "threads.receipt": { thread: "t", delivery_id: "d" },
   "threads.messages": { thread: "t" },
   "threads.send": { thread: "t", message: "m" },
+  "threads.handoff": { thread: "t", message: "m" },
   "threads.locate": { thread: "t" },
   "threads.resume": { thread: "t" },
   "threads.interrupt": { thread: "t" },
@@ -620,8 +622,8 @@ describe("a thread core that cannot be built from a loaded file", () => {
   }
   const members = Object.keys(namespace(() => Promise.resolve(throwingRuntime)).members)
 
-  test("#given the namespace #then it serves the twenty-nine thread members this boundary covers", () => {
-    expect(members).toHaveLength(29)
+  test("#given the namespace #then it serves the thirty thread members this boundary covers", () => {
+    expect(members).toHaveLength(30)
   })
 
   for (const member of members)
@@ -893,7 +895,7 @@ describe("a core's refusal and the root's refusal are told apart for every membe
   const members = Object.keys(namespace(() => Promise.resolve(refusingRuntime([]))).members)
 
   test("#given the members the namespace serves #then the pair below covers every one of them", () => {
-    expect(members.length).toBe(29)
+    expect(members.length).toBe(30)
   })
 
   for (const member of members) {
