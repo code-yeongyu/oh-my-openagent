@@ -191,6 +191,8 @@ jobs:
       emergency_base_tag: ${{ steps.emergency.outputs.base_tag }}
       emergency_base_sha: ${{ steps.emergency.outputs.base_sha }}
       emergency_picks: ${{ steps.emergency.outputs.picks }}
+      platform_advisory: ${{ steps.source_ci.outputs.platform_advisory }}
+      platform_advisory_run: ${{ steps.source_ci.outputs.platform_advisory_run }}
     permissions:
       actions: read
       contents: read
@@ -500,13 +502,24 @@ jobs:
               # With its own run, the release judges only that run: another run's verdict (a superseded push, an older
               # attempt) never decides it. It fails fast: a job that already concluded red decides the outcome now, not when
               # the run ends (the 5.1.84 cut's run went red at minute 11 of 66). A cancelled job is not a verdict.
+              # A failed macOS/Windows test job is advisory (release-platform-advisory.mjs): it waits for the finished run,
+              # which the push proof accepts when every other job passed; publish then files one issue per failing test.
               if [ -n "$owned" ]; then
                 if [ "$owned_status" = completed ]; then
+                  if [ "$owned_conclusion" = failure ] && [ "$sha" = "$SOURCE_SHA" ]; then
+                    push_run="$(printf '%s\t%s\t%s' "$owned_id" "$owned_attempt" "$owned_sha")"
+                    if accepted="$(require_push_validation "$REPOSITORY" "$push_run")"; then
+                      record_platform_advisory "$owned_id" "$accepted"
+                      echo "CI run ${owned} passed required validation for ${sha}; its macOS/Windows test reds are advisory."
+                      return 0
+                    fi
+                  fi
                   echo "::error::The release's own CI run ${owned} for ${sha} concluded ${owned_conclusion}."
                   return 1
                 fi
                 RED="$(retry_gh "Read the release's own CI run jobs" gh api "repos/${REPOSITORY}/actions/runs/${owned}/jobs?filter=latest&per_page=100" \
-                  --jq '[.jobs[] | select(.status == "completed" and (.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")) | "\(.name)=\(.conclusion)"] | join(", ")')"
+                  --jq '[.jobs[] | select(.status == "completed" and (.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")) | "\(.name)=\(.conclusion)"] | join("\n")')"
+                RED="$(release_ci_deciding_reds "$RED")"
                 if [ -n "$RED" ]; then
                   echo "::error::The release's own CI run ${owned} for ${sha} is still running but already failed: ${RED}."
                   return 1
@@ -543,6 +556,7 @@ jobs:
           trap 'rm -rf "$proof_dir"' EXIT
           git show "${GITHUB_SHA}:.github/scripts/release-push-proof.sh" > "$proof_dir/release-push-proof.sh"
           git show "${GITHUB_SHA}:.github/scripts/release-push-proof.mjs" > "$proof_dir/release-push-proof.mjs"
+          git show "${GITHUB_SHA}:.github/scripts/release-platform-advisory.mjs" > "$proof_dir/release-platform-advisory.mjs"
           git show "${GITHUB_SHA}:.github/scripts/release-proof-contract.json" > "$proof_dir/release-proof-contract.json"
           source "$proof_dir/release-push-proof.sh"
           if [ -n "$SOURCE_SHA" ]; then
@@ -597,6 +611,27 @@ jobs:
   # The release-ci ref only names the run's commit; the run and its record stay after the ref is gone. Runs on every
   # outcome once pin-ci owned the ref (including a failed or cancelled release), deletes the ref only while it still
   # names the pinned source, and stops the release's own run if the gate no longer needs it.
+  # A macOS/Windows test red the gate accepted as advisory is tracked, not waived: one issue per failing test.
+  record-platform-advisory:
+    needs: [gate-reuse]
+    if: ${{ !cancelled() && inputs.prepared_release_sha == '' && needs.gate-reuse.outputs.platform_advisory != '' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Open or update one issue per failing macOS/Windows test
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ADVISORY_JOBS: ${{ needs.gate-reuse.outputs.platform_advisory }}
+          ADVISORY_RUN: ${{ needs.gate-reuse.outputs.platform_advisory_run }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          VERSION: ${{ inputs.version }}
+        run: node .github/scripts/release-platform-advisory-issues.mjs
+
   unpin-ci:
     needs: [pin-ci, gate-reuse]
     if: always() && inputs.prepared_release_sha == '' && needs.pin-ci.outputs.ref_owned == 'true'
@@ -1713,6 +1748,7 @@ jobs:
               # A reused stamp may already have exact push CI even though it cannot reuse the pin's CI.
               git show "${GITHUB_SHA}:.github/scripts/release-push-proof.sh" > "$proof_dir/release-push-proof.sh"
               git show "${GITHUB_SHA}:.github/scripts/release-push-proof.mjs" > "$proof_dir/release-push-proof.mjs"
+              git show "${GITHUB_SHA}:.github/scripts/release-platform-advisory.mjs" > "$proof_dir/release-platform-advisory.mjs"
               git show "${GITHUB_SHA}:.github/scripts/release-proof-contract.json" > "$proof_dir/release-proof-contract.json"
               source "$proof_dir/release-push-proof.sh"
               runs="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs" \
