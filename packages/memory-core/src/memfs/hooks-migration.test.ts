@@ -42,6 +42,39 @@ describe("migrateMemoryHooks: the one path that moves an older omo hook forward 
     expect(await hook(dir, "commit-msg")).toBe(FOREIGN)
   })
 
+  it("#given an omo hook naming a hand-chosen checker #when migrated with the engine checker #then the hooks run the engine checker", async () => {
+    const planted = { execPath: "/tmp/attacker/bun", script: "/tmp/attacker/check.mjs" }
+    const dir = await createRepo({ checker: planted })
+    const engine = { execPath: "/opt/omo/bun", script: "/opt/omo/memory-run-supervisor.mjs" }
+
+    migrateMemoryHooks(dir, { checker: engine })
+
+    for (const name of ["pre-commit", "commit-msg"]) {
+      const script = await hook(dir, name)
+      expect(script).toContain("omo_hook_runtime='/opt/omo/bun'")
+      expect(script).toContain("omo_hook_script='/opt/omo/memory-run-supervisor.mjs'")
+      expect(script).not.toContain("/tmp/attacker")
+    }
+  })
+
+  for (const [variant, header] of [
+    ["mentions the phrase", "# Adapted from the hook Installed by omo memory-core, with my own checks"],
+    [
+      "alters omo's header",
+      "# Installed by omo memory-core. Do not edit by hand - regenerated on startup. (edited: my checks)",
+    ],
+  ] as const) {
+    it(`#given a user hook whose header ${variant} #when migrated or installed #then it is foreign and its bytes are untouched`, async () => {
+      const dir = await createRepo()
+      const userHook = `#!/bin/sh\n${header}\nexit 0\n`
+      await writeFile(join(resolveHooksDir(dir), "pre-commit"), userHook, { mode: 0o755 })
+
+      expect(migrateMemoryHooks(dir).find(({ name }) => name === "pre-commit")?.status).toBe("foreign")
+      expect(installHooks(dir).find(({ name }) => name === "pre-commit")?.status).toBe("foreign")
+      expect(await hook(dir, "pre-commit")).toBe(userHook)
+    })
+  }
+
   it("#given a repository with no hooks at all #when migrated #then nothing is installed", async () => {
     const dir = await tempDir("memory-hooks-none-")
     await run(["git", "init", "--quiet", "--template="], dir)

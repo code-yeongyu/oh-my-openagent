@@ -8,8 +8,15 @@ export type { MemoryHookChecker } from "./hooks-commit-msg"
 export { resolveCommonGitDir, resolveHooksDir } from "../git/git-dir"
 
 const HOOK_MODE = 0o700
-// Every hook script omo has ever installed carries this phrase in its header comment (memory-core port onward).
-const OMO_HOOK_MARKER = "Installed by omo memory-core"
+// The header line every hook script omo has installed carries, from the memory-core port onward (git history holds no
+// other): pre-commit and post-commit, then commit-msg. A hook is omo's only when one of its lines IS one of these, so
+// a user's hook that merely mentions the phrase is foreign and never rewritten.
+const OMO_HOOK_HEADERS: ReadonlySet<string> = new Set([
+  "# Installed by omo memory-core. Do not edit by hand - regenerated on startup.",
+  "# Refuse a hand-written claim receipt header in memory notes. Installed by omo memory-core; regenerated on startup.",
+])
+
+const isOmoHook = (script: string): boolean => script.split(/\r?\n/).some((line) => OMO_HOOK_HEADERS.has(line))
 const CHECKER_LINE_RE = /^omo_hook_(runtime|script)='((?:[^']|'\\'')*)'$/gm
 
 export interface InstalledHook {
@@ -45,11 +52,15 @@ export function installHooks(
 
 /**
  * The migration every memory writer runs before it commits (#12221): an omo hook an older release installed is
- * rewritten to this release's script, keeping the engine checker it was installed with, so the hook and the
- * writers always enforce the same rule. A repository with no hooks gets none, and a foreign hook is left alone.
+ * rewritten to this release's script, so the hook and the writers always enforce the same rule. A repository with no
+ * hooks gets none, and a foreign hook is left alone. The hooks run the writer's own engine `checker` when it is
+ * given; only without one do they keep the checker the old hook names, which a hand-edited hook could have chosen.
  */
-export function migrateMemoryHooks(repoPath: string): InstalledHook[] {
-  return syncMemoryHooks(repoPath, { checker: undefined, installMissing: false })
+export function migrateMemoryHooks(
+  repoPath: string,
+  options: { readonly checker?: MemoryHookChecker } = {},
+): InstalledHook[] {
+  return syncMemoryHooks(repoPath, { checker: options.checker, installMissing: false })
 }
 
 function syncMemoryHooks(
@@ -66,7 +77,7 @@ function syncMemoryHooks(
     const path = join(hooksDir, name)
     const current = installed.get(name)
     if (current === undefined && !options.installMissing) return []
-    if (current !== undefined && current.trim() !== "" && !current.includes(OMO_HOOK_MARKER))
+    if (current !== undefined && current.trim() !== "" && !isOmoHook(current))
       return [{ name, path, status: "foreign" }]
     if (current === script) return [{ name, path, status: "current" }]
     replaceAtomically(path, script)
@@ -86,7 +97,7 @@ function readInstalled(hooksDir: string): Map<string, string> {
 // The checker block withMemoryHookChecker wrote into an omo hook, read back so a migration keeps it.
 function installedChecker(installed: ReadonlyMap<string, string>): MemoryHookChecker | undefined {
   for (const script of installed.values()) {
-    if (!script.includes(OMO_HOOK_MARKER)) continue
+    if (!isOmoHook(script)) continue
     const values = new Map(
       [...script.matchAll(CHECKER_LINE_RE)].map((match) => [match[1], (match[2] ?? "").replaceAll("'\\''", "'")]),
     )
