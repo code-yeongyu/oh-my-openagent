@@ -198,8 +198,9 @@ function wakeRefusal(received: string, device: string, data: JsonObject = {}): F
     case "ambiguous_session":
       return fail("relay.wake_ambiguous_session", { device }, details)
     case "not_wakeable":
-    case "sender_not_admitted":
       return fail("relay.wake_not_wakeable", { device, reason }, details)
+    case "sender_not_admitted":
+      return fail("relay.wake_sender_not_admitted", { device, reason }, details)
     case "queue_full":
       return fail("relay.wake_queue_full", { device }, details)
     case "overloaded": {
