@@ -2,7 +2,8 @@
 // advertised head beyond the applied cursor, a 10 s poll while the event stream is down, a local
 // commit after a 300 ms debounce - only request a cycle; cycles run one at a time. A cycle resumes any
 // journaled work, receives outside the lock, captures and applies under it, then pushes outside it;
-// a stale base receives first and retries.
+// a stale base receives first and retries. A step under the lock is bounded (lock-hold.ts, #16063): past the
+// bound it is abandoned, the lock goes back, and no cycle starts until the abandoned step has ended.
 
 import { claimAccount } from "./account-journal"
 import { CycleLog } from "./cycle-log"
@@ -12,6 +13,7 @@ import { logCycleFailure, type SyncStage } from "./failure-cause"
 import { batchBudget, heldShown, recordHeld } from "./held"
 import { type EngineState, SyncJournal } from "./journal"
 import { type CaptureHolds, capture } from "./local-capture"
+import { holdBounded, type SyncLockHoldTimeoutError } from "./lock-hold"
 import { pushCycle } from "./push-cycle"
 import { receive } from "./receive"
 import { failureKey, StatusTracker } from "./status-tracker"
@@ -83,6 +85,11 @@ export class SyncEngine {
    * sync ever, failed cycles below that threshold and a dropped event stream (the engine polls instead) are not gaps.
    */
   private gap: { applied: number } | null = null
+  /**
+   * The timeout of a hold that ran out while its abandoned step is still running (#16063): every cycle fails with it
+   * at once, without taking the lock, and the step's end requests the retry.
+   */
+  private stalled: SyncLockHoldTimeoutError | null = null
 
   constructor(private readonly deps: EngineDeps) {
     this.journal = new SyncJournal(deps.repo.gitDir)
@@ -283,8 +290,34 @@ export class SyncEngine {
     this.request(trigger)
   }
 
+  /** Runs `work` under the memory-write lock for at most the hold bound, over fenced deps and journal (lock-hold.ts). */
+  private underLock<T>(work: (deps: EngineDeps, journal: SyncJournal) => Promise<T>): Promise<T> {
+    return this.deps.lock.withLock(() =>
+      holdBounded(
+        {
+          deps: this.deps,
+          journal: this.journal,
+          stage: () => this.stage,
+          abandoned: (error, settled) => {
+            this.stalled = error
+            void settled.then(() => {
+              this.stalled = null
+              this.deps.log?.(`sync: the stalled ${error.stage} step ended; sync retries`)
+              this.request()
+            })
+          },
+        },
+        work,
+      ),
+    )
+  }
+
   private async cycle(): Promise<CycleReport> {
     const { deps, journal } = this
+    if (this.stalled !== null) {
+      this.stage = this.stalled.stage
+      throw this.stalled
+    }
     this.stage = "load"
     const wasLoaded = this.loaded
     if (!this.loaded) {
@@ -304,11 +337,11 @@ export class SyncEngine {
     if (before.cycle !== null) {
       this.stage = "resume"
       const resumed = before.cycle
-      await deps.lock.withLock(async () => {
+      await this.underLock(async (held, heldJournal) => {
         // A cycle resumed at merged re-renders its keys over the working files: capture any edit made
         // since the crash first, so it merges into the doc instead of being overwritten.
-        if (resumed.stage === "merged") holds = await capture(deps, journal, resumed)
-        await advance(deps, journal, resumed, notRenderedNow(holds))
+        if (resumed.stage === "merged") holds = await capture(held, heldJournal, resumed)
+        await advance(held, heldJournal, resumed, notRenderedNow(holds))
       })
     }
     let applied = 0
@@ -321,16 +354,16 @@ export class SyncEngine {
       refused += got.refused
       snapshot = got.snapshot ?? snapshot
       this.stage = "capture"
-      const done = await deps.lock.withLock(async () => {
-        holds = await capture(deps, journal)
+      const done = await this.underLock(async (held, heldJournal) => {
+        holds = await capture(held, heldJournal)
         this.stage = "apply"
-        const appliedNow = await applyVerified(deps, journal, notRenderedNow(holds))
+        const appliedNow = await applyVerified(held, heldJournal, notRenderedNow(holds))
         // A joining file adopts the space's state in this same cycle, so its edit goes out with this push.
         if (holds.joining.size > 0) {
           this.stage = "capture"
-          holds = await capture(deps, journal)
+          holds = await capture(held, heldJournal)
         }
-        this.nextCapturedHead = await deps.repo.head()
+        this.nextCapturedHead = await held.repo.head()
         return appliedNow
       })
       applied += done.batches
