@@ -18,6 +18,7 @@
     "sync.ownership.use": "A2b",
     "threads.resume": "T1b",
     "threads.messages": "T1b",
+    "threads.read": "T1b",
     "sync.recover": "A2c",
     "sync.enable": "A2b",
     "devices.revoke": "A1c",

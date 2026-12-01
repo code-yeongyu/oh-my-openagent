@@ -10,10 +10,36 @@ import type { Recorder } from "./recorder"
 // session file under the agent dir, so a thread the scenario gives as ended is resumable from disk and not live. The
 // host spans two workspaces: t-1 runs in the caller's cwd and t-3 in another folder; a scenario moves a thread to that
 // other workspace with `given: {thread, workspace: "elsewhere"}`, so a call finds it only with all_scope.
+// get_messages answers a scenario's stated `result: {items: n}` with that many messages (none by default). An engine
+// that pages its entries is one the scenario gives `{pages: true}`: its sessions then hold PAGED_MESSAGES messages
+// (entries m0..m5) that get_entries answers, so a read names each by its durable id (#14951); without it the host has no
+// get_entries, as an engine before it.
 
 const HOST_SOCKET = "/tmp/i-0123456789abcdef.sock"
 const HOST_THREADS = ["t-1", "t-3"] as const
 const ELSEWHERE_THREADS: readonly string[] = ["t-3"]
+
+const PAGED_MESSAGES = 6
+
+/** A linear session of `count` message entries, m0 the root, alternating user and assistant. */
+const pagedEntries = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    type: "message",
+    id: `m${index}`,
+    parentId: index === 0 ? null : `m${index - 1}`,
+    timestamp: new Date(Date.UTC(2026, 10, 1) + index * 1000).toISOString(),
+    message: { role: index % 2 === 0 ? "user" : "assistant", content: `message ${index}`, timestamp: index },
+  }))
+
+/** `n` messages, as a stated `{items: n}` asks get_messages to answer. */
+const messagesOf = (result: unknown) => {
+  const count = Reflect.get(Object(result), "items")
+  return Array.from({ length: typeof count === "number" ? count : 0 }, (_, index) => ({
+    role: index % 2 === 0 ? "user" : "assistant",
+    content: `message ${index}`,
+    timestamp: index,
+  }))
+}
 
 // #14939: the catalog every thread on this host reads (a read the table has no operation for, so it is not recorded), and
 // the levels its models take. A model in the table is a `provider/id` string; the engine answers `{ provider, id }`.
@@ -48,6 +74,7 @@ export function hostPort(
   const given = recorder.given("host")
   const ended = given["session"] === "ended" ? [given["thread"]] : []
   const moved = given["workspace"] === "elsewhere" ? [given["thread"]] : []
+  const pages = given["pages"] === true
   const cwdOf = (thread: string): string =>
     ELSEWHERE_THREADS.includes(thread) || moved.includes(thread) ? where.elsewhere : where.cwd
   const session = (thread: string, name: string): ThreadHostSession => ({
@@ -99,9 +126,26 @@ export function hostPort(
     listView,
     openSession: unused("openSession"),
     getMessages: async (sessionId) => {
-      recorder.record("host", "get_messages", { thread: durableOf(sessionId) })
-      return []
+      const { result } = recorder.record("host", "get_messages", { thread: durableOf(sessionId) })
+      return messagesOf(result)
     },
+    ...(pages
+      ? {
+          getEntries: async (sessionId: string, page: Readonly<Record<string, unknown>>) => {
+            recorder.record("host", "get_entries", { thread: durableOf(sessionId) })
+            const entries = pagedEntries(PAGED_MESSAGES)
+            // `since` asks for the entries after one, `before` for those before it; a page holds the rest at once.
+            const at = (id: unknown) => entries.findIndex((entry) => entry.id === id)
+            const range =
+              page["since"] !== undefined
+                ? entries.slice(at(page["since"]) + 1)
+                : page["before"] !== undefined
+                  ? entries.slice(0, Math.max(0, at(page["before"])))
+                  : entries
+            return { entries: range, leafId: entries.at(-1)?.id ?? null, hasMore: false }
+          },
+        }
+      : {}),
     getState: async (sessionId, durable) => {
       const { result } = recorder.record("host", "get_state", { thread: durableOf(sessionId, durable) })
       // A stated failure is a read that got no answer (a lost reply): the socket client throws it the same way.

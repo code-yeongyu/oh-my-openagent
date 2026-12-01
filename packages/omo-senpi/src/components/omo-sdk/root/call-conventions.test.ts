@@ -188,6 +188,12 @@ const RACED: Readonly<
     late: [],
     held: heldRosterRead,
   },
+  // threads.read on an engine without get_entries reads the same held getMessages.
+  "threads.read": {
+    call: (sdk, options) => sdk.threads.read({ thread: "t-1" }, options),
+    late: [],
+    held: heldMessagesRead,
+  },
 }
 const unhandled: unknown[] = []
 const onUnhandled = (reason: unknown) => unhandled.push(reason)

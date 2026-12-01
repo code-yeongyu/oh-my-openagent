@@ -596,12 +596,6 @@
       "issue": "#14951"
     },
     {
-      "id": "threads.read",
-      "gap": "partial: no `idempotency_key`; `--limit` is sliced in the CLI (`N/bin/lib/thread.js:92-95`)",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
       "id": "threads.readAfterWait",
       "gap": "no SDK call",
       "slice": "T1b",
