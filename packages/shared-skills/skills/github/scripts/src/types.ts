@@ -52,7 +52,11 @@ export type GitHub = {
   readonly list: (
     path: string,
     limit: number,
-    req?: Request & { readonly key?: string },
+    req?: Request & {
+      readonly key?: string;
+      readonly keep?: (row: unknown) => boolean;
+      readonly onPage?: (body: unknown) => void;
+    },
   ) => Promise<unknown[]>;
   readonly text: (path: string, accept: string) => Promise<string>;
   readonly logs: (path: string) => Promise<string>;

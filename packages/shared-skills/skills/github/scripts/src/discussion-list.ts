@@ -16,11 +16,6 @@ pageInfo{endCursor hasNextPage} nodes{${DISCUSSION}}}}}`;
 const SEARCH = `query($q:String!,$first:Int!,$after:String){search(type:DISCUSSION,query:$q,first:$first,after:$after){
 pageInfo{endCursor hasNextPage} nodes{... on Discussion{${DISCUSSION}}}}}`;
 
-type Page = {
-  readonly items: readonly unknown[];
-  readonly next: string | null;
-};
-
 const pages = async (
   limit: number,
   after: string | undefined,
@@ -28,20 +23,14 @@ const pages = async (
 ) => {
   const items: unknown[] = [];
   let cursor = after ?? null;
-  let next: string | null = cursor;
+  let hasNextPage = false;
   do {
     const conn = await fetch(Math.min(100, limit - items.length), cursor);
-    const page: Page = {
-      items: nodes(conn),
-      next: bool(conn, "pageInfo", "hasNextPage")
-        ? optStr(conn, "pageInfo", "endCursor")
-        : null,
-    };
-    items.push(...page.items);
-    next = page.next;
-    cursor = next;
-  } while (next !== null && items.length < limit);
-  return { items, endCursor: next };
+    items.push(...nodes(conn));
+    hasNextPage = bool(conn, "pageInfo", "hasNextPage");
+    cursor = hasNextPage ? optStr(conn, "pageInfo", "endCursor") : null;
+  } while (cursor !== null && items.length < limit);
+  return { items: items.slice(0, limit), endCursor: cursor, truncated: hasNextPage || items.length > limit };
 };
 
 const quote = (v: string) => `"${v.replaceAll('"', "")}"`;
@@ -79,7 +68,7 @@ export const discussionListOp = (gh: GitHub) =>
         input.author !== undefined ||
         (input.labels?.length ?? 0) > 0 ||
         input.search !== undefined;
-      const { items, endCursor } = await pages(
+      const { items, endCursor, truncated } = await pages(
         input.limit ?? 30,
         input.after,
         async (first, after) => {
@@ -121,6 +110,6 @@ export const discussionListOp = (gh: GitHub) =>
           );
         },
       );
-      return { repo: r.full, items: items.map(discussionSummary), endCursor };
+      return { repo: r.full, items: items.map(discussionSummary), endCursor, truncated };
     },
   });

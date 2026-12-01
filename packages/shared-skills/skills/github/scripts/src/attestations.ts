@@ -90,12 +90,13 @@ export const attestationOps = (gh: GitHub) => ({
         scope = { owner: input.owner };
         path = `${kind === "Organization" ? "orgs" : "users"}/${enc(input.owner)}/attestations/${enc(digest)}`;
       }
-      const raw = await gh.list(path, input.limit ?? 30, {
+      const max = input.limit ?? 30;
+      const raw = await gh.list(path, max + 1, {
         query: { predicate_type: input.predicateType },
         key: "attestations",
       });
       const items = await Promise.all(
-        raw.map(async (a) => {
+        raw.slice(0, max).map(async (a) => {
           const inline = at(a, "bundle");
           const url = optStr(a, "bundle_url");
           const bundle: unknown =
@@ -129,6 +130,7 @@ export const attestationOps = (gh: GitHub) => ({
         ...scope,
         digest,
         items,
+        truncated: raw.length > max,
         ...(out === undefined ? {} : { path: out }),
       };
     },
