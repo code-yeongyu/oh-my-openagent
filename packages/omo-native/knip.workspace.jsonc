@@ -53,6 +53,8 @@
         "test/sdk-sync-dod.test-support.ts",
         "test/sync-cli-recover.test-support.ts",
         "test/fixtures/compiled-setup/entry.ts",
+        // the host process host-exit-record.test.ts spawns by path (omo#15673)
+        "test/fixtures/host-exit-fixture.ts",
         "test/fixtures/provisioned-handoff/entry.ts",
         "test/fixtures/senpi-hooks-state-child.mjs",
         "test/fixtures/senpi-hooks-state-consumer.mjs",
