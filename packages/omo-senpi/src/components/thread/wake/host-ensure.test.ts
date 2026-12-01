@@ -57,9 +57,13 @@ function unusedHost(): ThreadHost {
 
 /**
  * The engine CLI's side: each `host ensure` it is asked starts the operator host, which did not run before; with
- * `refuse`, the ensure exits with that code and starts nothing.
+ * `refuse`, the ensure exits with that code and starts nothing; with `answer`, it prints that line, exits with that
+ * code and starts nothing.
  */
-async function engineCliControl(refuse?: number): Promise<{
+async function engineCliControl(
+  refuse?: number,
+  answer?: { readonly line: unknown; readonly exit: number },
+): Promise<{
   readonly path: string
   readonly calls: { readonly argv: string[]; readonly env: Record<string, string> }[]
   readonly host: () => FakeEngineHost | undefined
@@ -76,6 +80,10 @@ async function engineCliControl(refuse?: number): Promise<{
       void (async () => {
         if (refuse !== undefined) {
           socket.end(`${JSON.stringify({ line: { kind: "error", reason: "spawn_failed" }, exit: refuse })}\n`)
+          return
+        }
+        if (answer !== undefined) {
+          socket.end(`${JSON.stringify(answer)}\n`)
           return
         }
         host ??= await startFakeEngineHost()
@@ -210,6 +218,30 @@ test("#given no launchSpecPath #when the carrier's ensure runs from the source t
   const spec = call?.argv[3]
   expect(typeof spec).toBe("string")
   expect(existsSync(spec ?? "")).toBe(true)
+})
+
+// #15435: the engine CLI refuses `foreign_writer` when the running host did not answer its protocol probe in time and
+// another live process wrote its pidfile; invariant I1 forbids touching it. The host is there, owned elsewhere: the
+// carrier attaches to it, so a refusal of that kind is said once per change, never at every wake.
+test("#given a running host another process owns #when the carrier's ensure is refused foreign_writer at every wake #then it says so once", async () => {
+  const refusal = {
+    line: { action: "refuse", reason: "foreign_writer", socket: "/tmp/rpc.sock", holder: { pid: 1 }, host: null },
+    exit: 3,
+  }
+  const control = await engineCliControl(undefined, refusal)
+  const warnings: string[] = []
+  const ensure = engineHostEnsure({
+    env: { HOME: process.env.HOME, FAKE_ENGINE_CLI_CONTROL: control.path },
+    socket: "/tmp/omo-wake-ensure-foreign.sock",
+    agentDir: "/tmp/omo-wake-ensure-agent",
+    launch: () => ({ command: process.execPath, prefixArgs: [FAKE_CLI] }),
+    warn: (line) => warnings.push(line),
+  })
+  // A host is there: no ensure answers a failure, and only the first one says whose host it is.
+  expect([await ensure(), await ensure(), await ensure()]).toEqual([undefined, undefined, undefined])
+  expect(control.calls).toHaveLength(3)
+  expect(warnings).toHaveLength(1)
+  expect(warnings[0]).toContain("foreign_writer")
 })
 
 // #13456's LOW 4: a host the carrier ensures runs with `omo daemon`'s own host env: the agent dir is named, and the
