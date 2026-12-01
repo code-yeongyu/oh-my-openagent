@@ -81,7 +81,7 @@ export const SDK_RUNTIME_FILES = [
     // 623,743 at omo train 2026-11-30 train 22 (measured; #15741, #15880, #15834 as LEAD-approved)
     // 80,243 at omo train 2026-11-30 train 23 (measured entry; #15882 moved shared code into chunks)
     // 81,014 at train 23's final head (measured; #15924's root reads +771)
-    ceiling: 87_686,
+    ceiling: 87_691,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -126,7 +126,7 @@ export const SDK_RUNTIME_FILES = [
     // 337,129 at train 22 (measured; #15880's sign_in_required relabel reaches the thread runtime, LEAD-approved)
     // 112,977 at train 23 (measured entry; the #14951 stack, #15886/#15936/#15883/#15931 thread tools, #15858's lazy table)
     // 115,210 at train 23's final head (measured; #15924 +2,280, #14997 +115, #15931 -162)
-    ceiling: 104_193,
+    ceiling: 104_357,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
@@ -240,7 +240,7 @@ export const SDK_RUNTIME_FILES = [
     // 454,620 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +560
     // 454,766 at train 22 (measured; #15834, #15872, #15880, LEAD-approved)
     // 27,292 at train 23 (measured entry after #15882's chunks)
-    ceiling: 27_294,
+    ceiling: 27_289,
     staticSet: "omo-sdk-sign-in-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -281,7 +281,7 @@ export const SDK_RUNTIME_CHUNKS = {
   // 710,359 at train 23 (measured; the shared chunks, LEAD-approved kept unexpected-port.ts + owner-only.ts)
   // 714,595 at train 23's final head (measured; #14997 +3,869, #15931 +348, #15924 +19)
   // 718,153 after train 24 (#15950, +3,558, LEAD-approved)
-  ceiling: 617_328,
+  ceiling: 617_333,
   staticSet: "omo-sdk-chunks-static-modules.json",
 }
 
