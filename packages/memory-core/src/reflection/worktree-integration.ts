@@ -141,9 +141,9 @@ export async function integrateValidatedReflection(
     }
     // The replay and purge guard run only after a history replacement; bundles that map `#memory-rebase-replaced`
     // (omo-senpi's omo.js) load them from a sidecar.
-    const rebased = await (
-      await import("#memory-rebase-replaced")
-    ).rebaseOntoReplacedBase(worktree, input.validated.tipSha, input.rebaseOnReplacedBase ?? true, validateCompletion)
+    const { rebaseOntoReplacedBase } = await import("#memory-rebase-replaced")
+    const enabled = input.rebaseOnReplacedBase ?? true
+    const rebased = await rebaseOntoReplacedBase(worktree, input.validated.tipSha, enabled, validateCompletion)
     if (rebased.status === "dropped") {
       return { outcome: "no_changes", reason: BASE_REPLACED_REASON, detail: rebased.detail }
     }
