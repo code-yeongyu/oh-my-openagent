@@ -18,6 +18,30 @@ const skippedEntry = z.object({
 
 const hint = "A before_agent_start handler without previewSafe blocks the prompt-cache prewarm."
 
+interface PrewarmRecord {
+  readonly position: number
+  readonly skippedReason?: string
+}
+
+interface PrewarmHistory {
+  count: number
+  readonly records: PrewarmRecord[]
+}
+
+// Module-level, so the engine memoizes its fold per session: the history is read once per load and every later
+// lifecycle edge folds only the entries appended since (#15434). Most sessions never get a prewarm entry, so a
+// scan that re-read the history until it found one re-parsed the whole transcript on every turn.
+const prewarmHistory = {
+  initial: (): PrewarmHistory => ({ count: 0, records: [] }),
+  add: (state: PrewarmHistory, entry: unknown): PrewarmHistory => {
+    const position = state.count++
+    if (!prewarmEntry.safeParse(entry).success) return state
+    const skipped = skippedEntry.safeParse(entry)
+    state.records.push(skipped.success ? { position, skippedReason: skipped.data.data.reason } : { position })
+    return state
+  },
+}
+
 /** Per-composition ownership survives late registrations through each component's retained API. */
 export function createPrewarmDiagnostics(pi: SenpiExtensionAPI, logger: ComponentLogger) {
   const settles = createSettleObservers(pi, logger)
@@ -31,28 +55,14 @@ export function createPrewarmDiagnostics(pi: SenpiExtensionAPI, logger: Componen
   const observe = async (_event: unknown, context?: unknown): Promise<void> => {
     const session = sessionOf(context)
     if (session === undefined || warnedSessions.has(session.id) || settledSessions.has(session.id)) return
-    const stream: unknown =
-      typeof session.entries === "function" ? Reflect.apply(session.entries, session.manager, []) : undefined
-    if (!isAsyncIterable(stream)) return
+    // A host without the memoized fold gets no diagnostic: reading the whole history instead is the cost it avoids.
+    if (typeof session.reduceHistory !== "function") return
     const startCount = startCounts.get(session.id) ?? 0
-    let index = 0
-    let settled = false
+    let records: readonly PrewarmRecord[]
     try {
-      // The history streams one entry at a time.
-      for await (const entry of stream) {
-        const position = index++
-        if (!prewarmEntry.safeParse(entry).success) continue
-        if (position >= startCount) settled = true
-        const skipped = skippedEntry.safeParse(entry)
-        if (!skipped.success) continue
-        warnedSessions.add(session.id)
-        logger.warn(`omo-senpi prompt-cache prewarm skipped. ${hint}`, {
-          sessionId: session.id,
-          reason: skipped.data.data.reason,
-          handlers: registrations.filter(({ previewSafe }) => !previewSafe),
-        })
-        return
-      }
+      const history: unknown = await Reflect.apply(session.reduceHistory, session.manager, [prewarmHistory])
+      if (!isPrewarmHistory(history)) return
+      records = history.records
     } catch (error: unknown) {
       // A diagnostic never fails the lifecycle event it observes; the next edge reads again.
       logger.debug?.("omo-senpi prompt-cache prewarm diagnostic read failed", {
@@ -61,7 +71,17 @@ export function createPrewarmDiagnostics(pi: SenpiExtensionAPI, logger: Componen
       })
       return
     }
-    if (settled) settledSessions.add(session.id)
+    const skipped = records.find((record) => record.skippedReason !== undefined)
+    if (skipped !== undefined) {
+      warnedSessions.add(session.id)
+      logger.warn(`omo-senpi prompt-cache prewarm skipped. ${hint}`, {
+        sessionId: session.id,
+        reason: skipped.skippedReason,
+        handlers: registrations.filter(({ previewSafe }) => !previewSafe),
+      })
+      return
+    }
+    if (records.some((record) => record.position >= startCount)) settledSessions.add(session.id)
   }
 
   // Senpi arms prewarm at session_start and runs it on the first draft activity.
@@ -117,7 +137,7 @@ export function createPrewarmDiagnostics(pi: SenpiExtensionAPI, logger: Componen
 function sessionOf(
   context: unknown,
 ):
-  | { readonly id: string; readonly manager: object; readonly entries: unknown; readonly getEntryCount: unknown }
+  | { readonly id: string; readonly manager: object; readonly reduceHistory: unknown; readonly getEntryCount: unknown }
   | undefined {
   if (typeof context !== "object" || context === null) return undefined
   const manager: unknown = Reflect.get(context, "sessionManager")
@@ -126,9 +146,14 @@ function sessionOf(
   if (typeof getSessionId !== "function") return undefined
   const id: unknown = Reflect.apply(getSessionId, manager, [])
   if (typeof id !== "string") return undefined
-  return { id, manager, entries: Reflect.get(manager, "entries"), getEntryCount: Reflect.get(manager, "getEntryCount") }
+  return {
+    id,
+    manager,
+    reduceHistory: Reflect.get(manager, "reduceHistory"),
+    getEntryCount: Reflect.get(manager, "getEntryCount"),
+  }
 }
 
-function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
-  return typeof value === "object" && value !== null && typeof Reflect.get(value, Symbol.asyncIterator) === "function"
+function isPrewarmHistory(value: unknown): value is PrewarmHistory {
+  return typeof value === "object" && value !== null && Array.isArray(Reflect.get(value, "records"))
 }

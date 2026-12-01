@@ -6,15 +6,15 @@ import type { MemoryIdentityContext } from "./context"
 import { activeBranchEntries, memoryToolProvenance } from "./memory-tool-provenance"
 import { MEMORY_TOOL_NAME } from "./tool-metadata"
 import { joinFields, noticeComponent } from "./worker/entry-renderers"
-
-export const ACCEPTED_TURNS_ENTRY_TYPE = "omo-memory:accepted-turns"
-
-export interface AcceptedTurnsRecord {
-  readonly version: 1
-  readonly sessionId: string
-  readonly priorUserTurns: number
-  readonly sessionBaselineTurns: number
-}
+import {
+  ACCEPTED_TURNS_ENTRY_TYPE,
+  type AcceptedTurnsRecord,
+  isTurn,
+  readNudgeHistory,
+  readSession,
+  readSessionId,
+  sessionStartedAt,
+} from "./nudge-history"
 
 export interface ResolvedNudgeSettings {
   readonly enabled: boolean
@@ -114,11 +114,11 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
   return {
     register(pi): void {
       pi.on("session_start", async (_payload, eventCtx) => {
-        const session = await readSession(eventCtx)
+        const session = await readNudgeHistory(eventCtx)
         if (session === undefined) return
-        sessionStarts.set(session.id, sessionStartedAt(eventCtx, session.entries) ?? new Date())
+        sessionStarts.set(session.id, sessionStartedAt(eventCtx, session.history.earliest) ?? new Date())
         scans.delete(session.id)
-        const hydrated = findLatestAcceptedTurns(session.entries, session.id)
+        const hydrated = session.history.accepted.get(session.id)
         if (hydrated !== undefined) {
           sessions.set(session.id, hydrated)
           return
@@ -196,71 +196,10 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
   }
 }
 
-function findLatestAcceptedTurns(entries: readonly unknown[], sessionId: string): AcceptedTurnsRecord | undefined {
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index]
-    if (!isRecord(entry) || entry.type !== "custom" || entry.customType !== ACCEPTED_TURNS_ENTRY_TYPE) continue
-    if (isAcceptedTurnsRecord(entry.data) && entry.data.sessionId === sessionId) return entry.data
-  }
-  return undefined
-}
-
-function isAcceptedTurnsRecord(value: unknown): value is AcceptedTurnsRecord {
-  return (
-    isRecord(value) &&
-    value.version === 1 &&
-    typeof value.sessionId === "string" &&
-    isTurn(value.priorUserTurns) &&
-    isTurn(value.sessionBaselineTurns) &&
-    value.sessionBaselineTurns <= value.priorUserTurns
-  )
-}
-
-async function readSession(eventCtx: unknown): Promise<{ id: string; entries: readonly unknown[] } | undefined> {
-  if (!isRecord(eventCtx) || !isRecord(eventCtx.sessionManager)) return undefined
-  const manager = eventCtx.sessionManager
-  const getSessionId = manager.getSessionId
-  const getEntries = manager.getEntries
-  if (typeof getSessionId !== "function" || typeof getEntries !== "function") return undefined
-  const id = Reflect.apply(getSessionId, manager, [])
-  const entries: unknown = await Reflect.apply(getEntries, manager, [])
-  return typeof id === "string" && id.length > 0 && Array.isArray(entries) ? { id, entries } : undefined
-}
-
-/** When the session began: its header, else its oldest entry. Undefined when neither carries a time. */
-function sessionStartedAt(eventCtx: unknown, entries: readonly unknown[]): Date | undefined {
-  const manager = isRecord(eventCtx) && isRecord(eventCtx.sessionManager) ? eventCtx.sessionManager : undefined
-  const getHeader = manager?.getHeader
-  const header = typeof getHeader === "function" ? Reflect.apply(getHeader, manager, []) : undefined
-  const stamps = [
-    isRecord(header) ? header.timestamp : undefined,
-    ...entries.map((entry) => (isRecord(entry) ? entry.timestamp : undefined)),
-  ]
-  let earliest: number | undefined
-  for (const stamp of stamps) {
-    const time = typeof stamp === "string" ? Date.parse(stamp) : typeof stamp === "number" ? stamp : Number.NaN
-    if (Number.isFinite(time) && (earliest === undefined || time < earliest)) earliest = time
-  }
-  return earliest === undefined ? undefined : new Date(earliest)
-}
-
-function readSessionId(eventCtx: unknown): string | undefined {
-  if (!isRecord(eventCtx) || !isRecord(eventCtx.sessionManager)) return undefined
-  const manager = eventCtx.sessionManager
-  const getter = manager.getSessionId
-  if (typeof getter !== "function") return undefined
-  const value = Reflect.apply(getter, manager, [])
-  return typeof value === "string" && value.length > 0 ? value : undefined
-}
-
 function parseTurn(value: string | undefined): number | undefined {
   if (value === undefined || !/^\d+$/.test(value)) return undefined
   const turn = Number(value)
   return isTurn(turn) ? turn : undefined
-}
-
-function isTurn(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
 }
 
 function isMemoryToolName(value: unknown): boolean {

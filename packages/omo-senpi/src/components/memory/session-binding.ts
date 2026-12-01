@@ -17,7 +17,9 @@ import {
   MEMORY_BINDING_CUSTOM_TYPE,
   createMemoryBinding,
   findLatestMemoryBinding,
-  type SessionEntryLike,
+  isMemorySessionBinding,
+  latestMemoryBinding,
+  type MemorySessionBinding,
 } from "./binding"
 import { logBindReconcileFailure } from "./bind-reconcile-log"
 import type { MemoryExtensionAPI } from "./capabilities"
@@ -32,12 +34,11 @@ import type { createMemoryWiring } from "./wiring"
 export type SessionUi = { notify(message: string, level: "error" | "warning"): void }
 export type SessionSurface = {
   /**
-   * The session's full history, read only when a bind needs its recorded binding. On a reopened
-   * compacted session `getEntries()` re-parses the whole transcript file and keeps it until the session
-   * settles idle, so reading it eagerly on every `before_agent_start` pinned about four times the
-   * transcript for each run (senpi#3110).
+   * The session's recorded binding. Read through the engine's memoized history fold: a bind that fails
+   * closed retries on every `before_agent_start`, and a full-history read there re-parsed the whole
+   * transcript each turn (senpi#3110, #15434).
    */
-  readonly readEntries: () => Promise<readonly SessionEntryLike[]>
+  readonly readLatestBinding: () => Promise<MemorySessionBinding | undefined>
   readonly id: string
   readonly ui?: SessionUi
   readonly hasUI?: boolean
@@ -104,7 +105,7 @@ export function createSessionBinder(deps: SessionBinderDeps): SessionBinder {
     const resolved = isAutoAgentValue(sessionConfig.agent)
       ? resolveAutoIdentity(sessionCwd, env, sessionConfig.auto_identity)
       : resolveMemoryIdentity(sessionConfig.agent, sessionCwd, env)
-    const previous = findLatestMemoryBinding(await surface.readEntries())
+    const previous = await surface.readLatestBinding()
     const adoption = adoptSessionIdentity({
       recorded: previous,
       resolved,
@@ -183,18 +184,24 @@ export function releaseSession(state: SessionState | undefined, syncRunner?: Syn
 }
 
 export function readSessionSurface(value: unknown): SessionSurface {
-  if (!isRecord(value)) return { readEntries: async () => [], id: "unknown-session" }
+  if (!isRecord(value)) return { readLatestBinding: async () => undefined, id: "unknown-session" }
   const manager = isRecord(value.sessionManager) ? value.sessionManager : undefined
   const getSessionId = manager?.getSessionId
+  const reduceHistory = manager?.reduceHistory
   const getEntries = manager?.getEntries
   const id = typeof getSessionId === "function" ? Reflect.apply(getSessionId, manager, []) : "unknown-session"
-  const readEntries = async (): Promise<readonly SessionEntryLike[]> => {
+  const readLatestBinding = async (): Promise<MemorySessionBinding | undefined> => {
+    if (typeof reduceHistory === "function") {
+      const latest: unknown = await Reflect.apply(reduceHistory, manager, [latestMemoryBinding])
+      return isMemorySessionBinding(latest) ? latest : undefined
+    }
+    // A host without the fold: its whole history is the only place the binding is recorded.
     const entries: unknown = typeof getEntries === "function" ? await Reflect.apply(getEntries, manager, []) : []
-    return Array.isArray(entries) ? entries : []
+    return Array.isArray(entries) ? findLatestMemoryBinding(entries) : undefined
   }
   const ui = isSessionUi(value.ui) ? value.ui : undefined
   return {
-    readEntries,
+    readLatestBinding,
     id: typeof id === "string" && id.length > 0 ? id : "unknown-session",
     ...(ui === undefined ? {} : { ui }),
     ...(typeof value.hasUI === "boolean" ? { hasUI: value.hasUI } : {}),

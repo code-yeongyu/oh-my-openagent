@@ -9,7 +9,8 @@ import { buildIdentityPaths, proposalId } from "@oh-my-opencode/memory-core"
 import { createMemoryBinding } from "./binding"
 import { createMemoryIdentityContext } from "./context"
 import { MemoryFakeExtensionAPI } from "./memory.test-support"
-import { ACCEPTED_TURNS_ENTRY_TYPE, createMemoryNudgeWiring } from "./nudge-wiring"
+import { ACCEPTED_TURNS_ENTRY_TYPE } from "./nudge-history"
+import { createMemoryNudgeWiring } from "./nudge-wiring"
 import { rmEfaultTolerant } from "./teardown.test-support"
 
 const roots: string[] = []
