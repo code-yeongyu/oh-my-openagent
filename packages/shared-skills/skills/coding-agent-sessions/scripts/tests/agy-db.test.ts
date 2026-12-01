@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { connect } from "../sdk.ts"
@@ -192,12 +192,7 @@ test("a recognized zero-step DB remains a successful empty session", async () =>
 test.each([-1, 0, 1])("a DB tail honors an event boundary with byte-budget delta %s", async (delta) => {
   // given
   const path = writeAgyDb(store(), "boundary", [step(0, 14, field(2, "x"))])
-  const expected = {
-    step_index: 0,
-    created_at: "2026-11-01T20:00:00.123Z",
-    type: "USER_INPUT",
-    content: "x",
-  }
+  const expected = { step_index: 0, created_at: "2026-11-01T20:00:00.123Z", type: "USER_INPUT", content: "x" }
   const maxBytes = new TextEncoder().encode(`${JSON.stringify(expected)}\n`).length + delta
 
   // when
@@ -215,10 +210,7 @@ test("a catalog ID cannot redirect DB fallback outside the conversation director
   const id = relative(join(store(), "conversations"), outside).slice(0, -3)
   writeDb(join(store(), "conversation_summaries.db"), [
     "CREATE TABLE conversation_summaries (conversation_id TEXT, step_count INTEGER, last_modified_time TEXT, workspace_uris TEXT, agent_name TEXT, parent_conversation_id TEXT)",
-    {
-      sql: "INSERT INTO conversation_summaries VALUES (?, 1, '2026-11-02', '[]', '', '')",
-      params: [id],
-    },
+    { sql: "INSERT INTO conversation_summaries VALUES (?, 1, '2026-11-02', '[]', '', '')", params: [id] },
   ])
 
   // when
@@ -260,7 +252,8 @@ test.each(["removed", "empty"])("a checkpointed WAL-mode DB is readable with %s 
   db.run("PRAGMA journal_mode = WAL")
   db.close()
   if (sidecars === "empty") writeFileSync(`${path}-wal`, "")
-  const before = readFileSync(path)
+  const files = [path, `${path}-wal`, `${path}-shm`].filter(existsSync)
+  const before = files.map((file) => readFileSync(file))
   const names = readdirSync(store(), { recursive: true }).map(String).sort()
 
   // when
@@ -270,6 +263,6 @@ test.each(["removed", "empty"])("a checkpointed WAL-mode DB is readable with %s 
   expect(result.kind === "ok" ? result.events.map((event) => event.record) : result).toMatchObject([
     { content: "checkpointed prompt" },
   ])
-  expect(readFileSync(path)).toEqual(before)
+  expect(files.map((file) => readFileSync(file))).toEqual(before)
   expect(readdirSync(store(), { recursive: true }).map(String).sort()).toEqual(names)
 })

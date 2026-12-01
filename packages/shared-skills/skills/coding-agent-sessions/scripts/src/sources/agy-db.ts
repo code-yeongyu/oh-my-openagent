@@ -35,15 +35,14 @@ function stepText(message: Proto, type: number): JsonMap {
     case 14: {
       const user = body(message, 19)
       const direct = user.text(2)
-      const parts =
-        direct === undefined
-          ? user.messages(3).map((part) => {
-              const text = part.text(1)
-              if (text === undefined) throw new ProtobufError("unrecognized user text part")
-              return text
-            })
-          : [direct]
-      return { type: "USER_INPUT", content: joinTextParts(parts) }
+      const parts = user.messages(3).map((part) => {
+        const text = part.text(1)
+        if (text === undefined) throw new ProtobufError("unrecognized user text part")
+        return text
+      })
+      if (direct !== undefined && parts.length > 0 && direct !== joinTextParts(parts))
+        throw new ProtobufError("conflicting user text")
+      return { type: "USER_INPUT", content: joinTextParts(direct === undefined ? parts : [direct]) }
     }
     case 15: {
       const planner = body(message, 20)
@@ -101,11 +100,7 @@ function decodeStep(row: SqlRow): JsonMap {
   const message = new Proto(payload)
   if (message.int(1) !== type) throw new ProtobufError("step type mismatch")
   const created = timestamp(message)
-  return {
-    step_index: index,
-    ...(created === undefined ? {} : { created_at: created }),
-    ...stepText(message, type),
-  }
+  return { step_index: index, ...(created === undefined ? {} : { created_at: created }), ...stepText(message, type) }
 }
 
 /** Unsupported or malformed stores return a refusal, never an empty success or a guessed transcript. */

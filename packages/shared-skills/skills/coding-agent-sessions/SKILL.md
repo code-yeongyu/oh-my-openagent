@@ -9,7 +9,7 @@ Find local coding-agent sessions across agent products before answering from mem
 
 ## Start narrow
 
-`sessions.list`, `sessions.search` and `sessions.get` scan the stores of the sources they select, so **`source` is what makes them cheap**: one source reads one product's store, no source reads every store on the machine. `since`, `until`, `cwd`, `model` and `limit` filter what the scan found; they do not shrink the scan. Read a transcript as a slice with `transcript.read({ path: row.path })`, which opens that one file and nothing else; `sessions.get` returns every event.
+`sessions.list`, `sessions.search` and `sessions.get` scan the stores of the sources they select, so **`source` is what makes them cheap**: one source reads one product's store, no source reads every store on the machine. `since`, `until`, `cwd`, `model` and `limit` filter what the scan found; they do not shrink the scan. Read a transcript as a slice with `transcript.read({ path: row.path })`, which avoids a source scan. JSONL reads open only that file; agy DB reads may also inspect SQLite sidecars and create a temporary private copy. `sessions.get` returns every event.
 
 From a `js` eval cell or a bun script (`skillDir` is the folder holding this SKILL.md):
 

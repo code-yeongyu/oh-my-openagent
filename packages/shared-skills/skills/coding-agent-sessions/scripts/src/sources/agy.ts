@@ -41,10 +41,11 @@ async function scanRoot(root: string): Promise<readonly Session[]> {
     seen.add(id)
     sessions.push(await catalogSession(root, dbPath, row, catalog.parents.get(id)))
   }
-  const uncatalogued = new Set([
-    ...recent(glob(join(root, "brain"), "*", "dirs")).map((dir) => basename(dir)),
-    ...recent(glob(join(root, "conversations"), "*.db")).map((path) => basename(path, ".db")),
-  ])
+  const uncatalogued = new Set(
+    recent([...glob(join(root, "brain"), "*", "dirs"), ...glob(join(root, "conversations"), "*.db")]).map((path) =>
+      basename(path.startsWith(join(root, "conversations")) ? path.slice(0, -3) : path),
+    ),
+  )
   for (const id of uncatalogued) {
     if (seen.has(id)) continue
     const transcript = await readTranscript(root, id)
@@ -96,7 +97,7 @@ async function readTranscript(root: string, id: string): Promise<Transcript> {
     return {
       path: dbPath,
       prompts: rows.filter((row) => row["type"] === "USER_INPUT").map((row) => asText(row["content"]) ?? ""),
-      created: asText(rows[0]?.["created_at"]) || null,
+      created: rows.map((row) => asText(row["created_at"])).find((value) => value) ?? null,
     }
   }
   const prompts: string[] = []
