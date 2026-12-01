@@ -30,7 +30,7 @@ const pins: [
   Exact<Inputs.ModelsInput, Static<Schemas["models"]>>,
   Exact<Inputs.ThreadToolName, keyof Schemas>,
   Exact<Inputs.ThreadUnloadInput, Static<typeof ThreadUnloadParams>>,
-] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]
+] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]
 
 /** thread_create's preset is exactly senpi's modes as PERMISSION_PRESETS lists them; a mapped union read as never (#15765). */
 const presetPin: Exact<NonNullable<Static<Schemas["thread_create"]>["permission_preset"]>, PermissionPreset> = true
