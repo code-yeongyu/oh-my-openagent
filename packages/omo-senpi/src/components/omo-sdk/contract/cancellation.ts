@@ -13,7 +13,13 @@ type WaitingCallKey = {
  * Read calls whose core takes neither option, honoured by the root racing the answer (design lane ruling (A) on account.devices):
  * root/call-conventions.test.ts generates its cancel, deadline and dispose cases over this list.
  */
-export const ROOT_RACED_CALLS = ["account.devices", "threads.messages", "threads.harnesses", "threads.devices"] as const
+export const ROOT_RACED_CALLS = [
+  "account.devices",
+  "threads.messages",
+  "threads.harnesses",
+  "threads.devices",
+  "threads.extensions.sessionOps",
+] as const
 
 const HONOURED = new Set<string>([
   ...ROOT_RACED_CALLS,
@@ -36,6 +42,9 @@ const HONOURED = new Set<string>([
   "threads.aliases.resolve",
   "threads.aliases.set",
   "threads.aliases.clear",
+  // A stop before the op is sent answers cancelled or timeout; one during its declared await ends the wait with the store's
+  // own await_unresolved (the op committed), T1e #14953.
+  "threads.extensions.sessionCall",
   "devices.enroll",
   "devices.rename",
   "devices.resolve",

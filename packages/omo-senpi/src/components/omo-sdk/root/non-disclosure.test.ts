@@ -757,6 +757,14 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "T1a",
     reason: NO_THREAD,
   },
+  "threads.extensions.sessionOps": { kinds: { session: ["ok"] }, port: "ports.store", scanned: true },
+  "threads.extensions.sessionCall": {
+    kinds: { session: ["not_found"] },
+    port: "ports.store",
+    scanned: false,
+    owner: "T1e",
+    reason: NO_THREAD,
+  },
   "threads.interrupt": {
     kinds: { script: ["not_found"], person: ["not_found"] },
     scanned: false,
@@ -900,7 +908,14 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
     // A session's resolution calls name the address or device the session itself sent in their refusal (security design 4.6).
     // The rename answers the device it renamed, whose id is the caller's own input; a revoke that names no device or
     // more than one answers the reference the caller typed (the resolver's details), likewise the caller's own input.
-    session: ["threads.resolve", "threads.locate", "devices.rename", "devices.resolve"],
+    // A session's own extension call that names no registered extension answers the name it sent (the store's not_found).
+    session: [
+      "threads.resolve",
+      "threads.locate",
+      "devices.rename",
+      "devices.resolve",
+      "threads.extensions.sessionCall",
+    ],
   },
   fault: {},
 }
