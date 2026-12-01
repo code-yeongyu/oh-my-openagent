@@ -79,8 +79,7 @@ export function hasSink(source, path = "") {
       source,
     ) ||
     /\bnew\s+PostHog\b/.test(source) ||
-    /\b[a-z0-9-]+\.i\.posthog\.com\b/i.test(source) ||
-    /\bphc_[a-zA-Z0-9_]+/.test(source) ||
+    hasKeyOrHost(source) ||
     /(?:["'`](?:https?:\/\/[^\s"'`]+)?|\})\/(?:batch|capture|i\/v0\/e|e)\/?(?=["'`?#])/.test(source) ||
     // Include the shared constructors so adapters cannot add a second native leg.
     /\bcreateTelemetryClient\s*\(|\bcreateDefaultPostHogTransport\b/.test(source)
