@@ -244,6 +244,20 @@ export const SDK_RUNTIME_FILES = [
     staticSet: "omo-sdk-sign-in-static-modules.json",
     packages: ["typebox", "zod"],
   },
+  {
+    name: "engine",
+    entry: "src/components/omo-sdk/engine/runtime-entry.ts",
+    output: "runtime/omo-sdk/engine.js",
+    specifier: "#omo-sdk-engine-runtime",
+    lazy: true,
+    // The one row with an external beyond node builtins (LEAD ruling on #15878, condition 1): the installed engine's
+    // exports, resolved at run time from the engine this file runs in or omo-ai's pinned one, never inlined (13.37 MB).
+    externals: ["@code-yeongyu/senpi/engine"],
+    // 1,238 at its first build (#15878), measured: the version gate and the port over the external engine export.
+    ceiling: 1_238,
+    staticSet: "omo-sdk-engine-static-modules.json",
+    packages: [],
+  },
 ]
 
 export const runtimeArtifactPaths = (table = SDK_RUNTIME_FILES) => table.map((row) => join(...row.output.split("/")))

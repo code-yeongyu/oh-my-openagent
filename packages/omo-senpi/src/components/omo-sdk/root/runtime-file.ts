@@ -2,6 +2,7 @@ import type * as ThreadsRuntimeEntry from "../../thread/sdk-core/runtime-entry"
 import type * as AccountRuntimeEntry from "../account/runtime-entry"
 import type * as ConfigRuntimeEntry from "../config/runtime-entry"
 import type * as CustodyRuntimeEntry from "../custody/runtime-entry"
+import type * as EngineRuntimeEntry from "../engine/runtime-entry"
 import type * as EnrollRuntimeEntry from "../enroll/runtime-entry"
 import type { InProcessSignIn } from "./account-sign-in"
 import type { OmoFailure } from "../contract"
@@ -41,6 +42,7 @@ export type RuntimeFileExports = {
     "RUNTIME_STAMP" | "accountMembers" | "accountWhoami" | "openCustodyLog" | "replaceFromSessionExpectation"
   >
   readonly custody: Pick<typeof CustodyRuntimeEntry, "RUNTIME_STAMP" | "custodyHandOver">
+  readonly engine: Pick<typeof EngineRuntimeEntry, "RUNTIME_STAMP" | "defaultEnginePort">
   /** The sign-in file (account/sign-in-runtime-entry.ts), typed by its contract so the root never types the launcher. */
   readonly signIn: { readonly RUNTIME_STAMP: string; readonly signInInLauncher: InProcessSignIn }
 }

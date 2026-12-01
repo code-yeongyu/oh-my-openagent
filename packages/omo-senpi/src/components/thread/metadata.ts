@@ -138,6 +138,13 @@ export const THREAD_TOOL_METADATA: readonly ThreadToolEntry[] = [
       "Lists the account's devices a session can be created on, by name, with whether each is online and which one is this machine, for when a caller must pick a device before creating a session",
     exposure: THREAD_TOOL_EXPOSURE,
   },
+  {
+    name: "models",
+    label: "List models",
+    description:
+      "Lists the models this device can run a session on, as the provider/id tool.thread_create() and tool.thread_set_model() take in an eval cell, for when the user asks which models are available",
+    exposure: THREAD_TOOL_EXPOSURE,
+  },
 ]
 
 /**

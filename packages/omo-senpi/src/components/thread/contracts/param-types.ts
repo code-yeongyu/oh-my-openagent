@@ -132,6 +132,11 @@ export type HarnessesInput = {
 /** No input: the static type of `Type.Object({})`. */
 export type DevicesInput = object
 
+export type ModelsInput = {
+  harness: string
+  refresh?: boolean
+}
+
 export type ThreadToolName =
   | "thread_create"
   | "thread_list"
@@ -147,3 +152,4 @@ export type ThreadToolName =
   | "thread_archive"
   | "harnesses"
   | "devices"
+  | "models"

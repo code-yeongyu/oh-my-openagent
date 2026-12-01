@@ -28,6 +28,7 @@ import {
   type ThreadArchiveInput,
   type DevicesInput,
   type HarnessesInput,
+  type ModelsInput,
   type ThreadToolName,
   type ThreadToolAnswer,
   type ThreadToolResult,
@@ -50,6 +51,7 @@ import { withParentage, withReadParentage } from "./tools/parentage"
 import { withStructuredTurn } from "./tools/structured-turn"
 import { archiveThread } from "./tools/archive-ops"
 import { omoHarnesses } from "./tools/harnesses"
+import { listModels } from "./tools/models-op"
 import { rowState, threadModel } from "./tools/thread-state"
 import { threadToolPermission } from "./tools/local-permission"
 import { withThreadRenderers } from "./tools/render"
@@ -686,6 +688,27 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         signal,
       ),
   }
+  // FAP `models` reads only the session's model registry: no thread, host view or receipt is involved.
+  const models: AnyTool = {
+    ...metadata("models"),
+    parameters: threadToolParamSchemas.models,
+    execute: async (_id: string, args: ModelsInput, signal, _onUpdate, ectx) => {
+      if (isCancelled(signal)) return output(CANCELLED_BEFORE_START)
+      const parsed = parseThreadParams(threadToolParamSchemas.models, args, { tool: "models" })
+      if (parsed.kind === "error") return output(parsed)
+      try {
+        return output(await listModels(parsed.value, ectx))
+      } catch {
+        return output(
+          failure(
+            "internal_error",
+            "Reading the model list failed.",
+            "Retry without refresh, or pass a provider/id the device runs.",
+          ),
+        )
+      }
+    },
+  }
   const harnesses: AnyTool = {
     ...metadata("harnesses"),
     parameters: threadToolParamSchemas.harnesses,
@@ -718,6 +741,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       archive,
       harnesses,
       devices,
+      models,
     ].map((tool) =>
       withThreadRenderers({
         ...tool,
@@ -842,7 +866,7 @@ function renderSend(
 }
 
 /**
- * Registers the eleven tools, and with `pi.on` the store extensions' session tools at each `session_start`
+ * Registers the twelve tools, and with `pi.on` the store extensions' session tools at each `session_start`
  * (`tools/extension-tools.ts`); `dispose` (shutdown) drops the receipt-recovery keys.
  */
 export function registerThreadTools(

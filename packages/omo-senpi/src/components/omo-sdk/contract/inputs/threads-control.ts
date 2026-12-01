@@ -96,6 +96,8 @@ export const ThreadsAliasesClear = Type.Object({ thread: Type.String({ minLength
 
 export const ThreadsArchive = threadToolParamSchemas.thread_archive
 
+export const ThreadsModels = threadToolParamSchemas.models
+
 export const ThreadsHandoff = ThreadHandoffParams
 
 export const ThreadsExtensionsRegister = Type.Object({

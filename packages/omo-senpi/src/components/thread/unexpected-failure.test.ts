@@ -117,6 +117,7 @@ describe("B8: an unexpected exception on every thread surface", () => {
       harnesses: {},
       devices: {},
       thread_retract: { thread: "dur-local", turn_id: "turn-1" },
+      models: { harness: "omo" },
     }
     expect(Object.keys(minimal).sort()).toEqual(Object.keys(threadToolParamSchemas).sort())
     const answers = []

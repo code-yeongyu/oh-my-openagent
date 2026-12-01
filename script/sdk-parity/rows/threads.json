@@ -1870,6 +1870,58 @@
       "modules": []
     },
     {
+      "id": "threads.models",
+      "kind": "capability",
+      "sdk": "threads.models",
+      "today": "yes",
+      "slices": [
+        "T1b"
+      ],
+      "input": {
+        "properties": {
+          "harness": {
+            "type": "string"
+          },
+          "refresh": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "harness"
+        ]
+      },
+      "cli": [],
+      "tool": [
+        {
+          "name": "models",
+          "branch": "models",
+          "when": {
+            "present": [],
+            "absent": []
+          },
+          "reads": [
+            "harness",
+            "refresh"
+          ]
+        }
+      ],
+      "planned": {
+        "cli": "T3"
+      },
+      "omitted": {},
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "threads.models/listed"
+        ],
+        "refusal": [
+          "threads.models/unknown-harness",
+          "threads.models/engine-outdated"
+        ]
+      },
+      "modules": []
+    },
+    {
       "id": "threads.read",
       "kind": "capability",
       "sdk": "threads.read",

@@ -454,7 +454,15 @@ const OMO_SDK_EXTERNALS = [...sdkExternalSpecifiers, "#omo-wake-runtime", "#omo-
 export const runtimeFileExternals = (row, table = SDK_RUNTIME_FILES) => [
   ...OMO_SDK_EXTERNALS,
   ...table.filter((other) => other !== row).map((other) => other.specifier),
+  ...(row.externals ?? []),
 ]
+
+// The senpi version this package pins, written into the SDK runtime files (the engine row refuses an older engine) and
+// into their build stamp, so a pin bump rebuilds them.
+const senpiPin = async () => {
+  const manifest = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8"))
+  return manifest.peerDependencies["@code-yeongyu/senpi"]
+}
 
 export async function buildExtension(options = {}) {
   const packageManifest = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8"))
@@ -646,7 +654,8 @@ export function buildRuntimeFile(
  * never the file this build's files import: a mixed install fails to load, typed, and never runs mixed code. stamp.json
  * lists the chunks; the installer, the freshness check and the payload check read that list.
  */
-export async function buildSdkRuntimeFiles(outputs, buildDefines, table = SDK_RUNTIME_FILES) {
+export async function buildSdkRuntimeFiles(outputs, packageDefines, table = SDK_RUNTIME_FILES) {
+  const buildDefines = { ...packageDefines, OMO_SDK_SENPI_PIN: await senpiPin() }
   const unstamped = await buildSplitRuntimeFiles(outputs, { ...buildDefines, OMO_SDK_RUNTIME_STAMP: "" }, table, "")
   const sources = new Set([...Object.values(unstamped.inputs).flat(), ...unstamped.chunkInputs])
   const stamp = await sourceStamp([...sources].sort(), buildDefines)
