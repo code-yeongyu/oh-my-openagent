@@ -238,6 +238,7 @@ export async function locate(
       here,
       probe: true,
       id_prefix: { exclude: callerId },
+      ...(options.sessionFileApprovesHere === true ? { file_here: "local" as const } : {}),
     },
   )
   if (resolved.kind === "error") return refuse(resolved)

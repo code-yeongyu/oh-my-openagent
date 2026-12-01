@@ -226,16 +226,20 @@ function fileHere(
           ),
         )
   }
-  const live = elsewhere.filter((entry) => entry.status === "live")
+  const approvedHere = opts.file_here === "local"
+  const live = approvedHere ? [] : elsewhere.filter((entry) => entry.status === "live")
   const holder = live.length === 1 ? ladder(ctx, live, text, opts) : undefined
   if (holder?.kind === "ok") return found(holder, opts.all_scope)
   const refusal = holdersRefusal(
     thread,
     [here.entry, ...elsewhere],
     account,
-    `Session ${thread} is only a session file on this device and is held on another device, and no single running holder decides which one is meant; none was picked.`,
+    approvedHere
+      ? `Session ${thread} has a session file on this device and is held on another device; a call approved for this device does not reach the other one, so none was picked.`
+      : `Session ${thread} is only a session file on this device and is held on another device, and no single running holder decides which one is meant; none was picked.`,
   )
-  return { ...refusal, details: { ...refusal.details, reason: "session_file_without_engine" } }
+  const reason = approvedHere ? "approved_for_this_device" : "session_file_without_engine"
+  return { ...refusal, details: { ...refusal.details, reason } }
 }
 
 /** The devices a miss cannot rule out: the one an earlier round listed `text` on, else every device this round missed. */
