@@ -7,7 +7,10 @@ import { safeJoin, unzip } from "./zip.ts";
 
 // A zip starts with a local file header (PK\x03\x04) or, when empty, the end record (PK\x05\x06).
 const isZip = (b: Uint8Array) =>
-  b[0] === 0x50 && b[1] === 0x4b && (b[2] === 0x03 || b[2] === 0x05) && (b[3] === 0x04 || b[3] === 0x06);
+  b[0] === 0x50 &&
+  b[1] === 0x4b &&
+  (b[2] === 0x03 || b[2] === 0x05) &&
+  (b[3] === 0x04 || b[3] === 0x06);
 
 export const runDownloadOp = (gh: GitHub) =>
   op({
@@ -43,8 +46,6 @@ export const runDownloadOp = (gh: GitHub) =>
       )
         .filter((a) => !bool(a, "expired"))
         .map((a) => ({ id: num(a, "id"), name: str(a, "name") }))
-        // Ids grow with time, so the highest id of a name is the newest attempt's artifact.
-        .sort((x, y) => y.id - x.id)
         .filter(
           (a) =>
             !filtered ||
@@ -57,11 +58,13 @@ export const runDownloadOp = (gh: GitHub) =>
           `run ${runId} has no unexpired artifacts${filtered ? " matching the filter" : ""}`,
           "artifacts expire after the retention window; check names with `api rest`",
         );
+      // Ids grow with time, so of several artifacts with one name the highest id is the newest attempt's.
       const newest = new Map<string, { id: number; name: string }>();
-      const skipped: { id: number; name: string }[] = [];
-      for (const a of chosen)
-        if (newest.has(a.name)) skipped.push(a);
-        else newest.set(a.name, a);
+      for (const a of chosen) {
+        const seen = newest.get(a.name);
+        if (seen === undefined || a.id > seen.id) newest.set(a.name, a);
+      }
+      const skipped = chosen.filter((a) => newest.get(a.name)?.id !== a.id);
       const flat = names?.length === 1 && patterns === undefined;
       const root = dir ?? ".";
       const planned = [];
@@ -104,7 +107,11 @@ export const runDownloadOp = (gh: GitHub) =>
           dir: a.dir,
           files: a.entries.map((e) => e.target),
         })),
-        skipped: skipped.map((a) => ({ id: a.id, name: a.name, reason: "an older artifact with the same name" })),
+        skipped: skipped.map((a) => ({
+          id: a.id,
+          name: a.name,
+          reason: "an older artifact with the same name",
+        })),
       };
     },
   });
