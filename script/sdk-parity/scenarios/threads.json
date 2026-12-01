@@ -1167,17 +1167,23 @@
       "row": "threads.follow",
       "kind": "effect",
       "input": {
-        "thread": "t-1"
+        "thread": "studio/t-2"
       },
       "expect": [
         {
           "port": "remote",
           "op": "sessions.follow",
           "args": {
-            "thread": "t-1"
+            "thread": "studio/t-2"
           }
         }
       ],
+      "answer": {
+        "kind": "ok",
+        "value": {
+          "reason": "settled"
+        }
+      },
       "target": "other_device"
     },
     {
@@ -1185,9 +1191,9 @@
       "row": "threads.follow",
       "kind": "effect",
       "input": {
-        "thread": "t-1",
+        "thread": "studio/t-2",
         "from": {
-          "thread": "t-1",
+          "thread": "studio/t-2",
           "delivery_id": "d1"
         }
       },
@@ -1196,10 +1202,8 @@
           "port": "remote",
           "op": "sessions.follow",
           "args": {
-            "thread": "t-1",
-            "from": {
-              "delivery_id": "d1"
-            }
+            "thread": "studio/t-2",
+            "from": "d1"
           }
         }
       ],
@@ -1228,12 +1232,15 @@
       "kind": "refusal",
       "refusal": "unsupported",
       "input": {
-        "thread": "old/t-2"
+        "thread": "studio/t-2"
       },
       "expect": [
         {
           "port": "remote",
           "op": "sessions.follow",
+          "args": {
+            "thread": "studio/t-2"
+          },
           "result": {
             "code": "unsupported"
           }
@@ -7606,7 +7613,7 @@
       "id": "threads.follow/on-this-device-today",
       "row": "threads.follow",
       "kind": "refusal",
-      "target": "this_device",
+      "refusal": "local_only",
       "input": {
         "thread": "t-1"
       },
@@ -7614,25 +7621,15 @@
         {
           "port": "remote",
           "op": "sessions.follow",
-          "args": {
-            "thread": "t-1"
-          },
-          "result": {
-            "code": "local_only"
-          }
+          "count": 0
         },
         {
           "port": "host",
           "op": "subscribe",
           "count": 0
-        },
-        {
-          "port": "host",
-          "op": "prompt",
-          "count": 0
         }
       ],
-      "refusal": "local_only",
+      "target": "this_device",
       "retires_with": "T1d"
     },
     {
@@ -8217,6 +8214,49 @@
           "count": 0
         }
       ]
+    },
+    {
+      "id": "threads.follow/caller-cancels",
+      "row": "threads.follow",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": {
+        "thread": "studio/t-2"
+      },
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.follow",
+          "count": 0
+        }
+      ],
+      "target": "other_device",
+      "abort": {
+        "after_ms": 0
+      }
+    },
+    {
+      "id": "threads.follow/deadline-passes",
+      "row": "threads.follow",
+      "kind": "refusal",
+      "refusal": "timeout",
+      "input": {
+        "thread": "studio/t-2"
+      },
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.follow",
+          "args": {
+            "thread": "studio/t-2"
+          },
+          "result": "pending"
+        }
+      ],
+      "target": "other_device",
+      "wait": {
+        "deadline_ms": 1
+      }
     },
     {
       "id": "threads.sendAndFollow/on-this-device",

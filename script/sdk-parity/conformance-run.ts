@@ -85,8 +85,10 @@ type Settled = { readonly answer: unknown } | { readonly broken: string }
 
 // Design 4.4: a stream ends with exactly one terminal event, the last one, carrying exactly one of outcome, failure or
 // cancelled. Anything else (no end, an event after the end, two ends, an end with none or several of them) is broken.
-async function settle(answer: unknown): Promise<Settled> {
-  if (!isStream(answer)) return { answer: await answer }
+// The fakes' setup makes a call's home before the member runs, so even a stream member comes back as a promise of it.
+async function settle(given: unknown): Promise<Settled> {
+  const answer: unknown = await given
+  if (!isStream(answer)) return { answer }
   const events: unknown[] = []
   for await (const event of answer) events.push(event)
   const ends = events.filter((event) => field(event, "kind") === "end")

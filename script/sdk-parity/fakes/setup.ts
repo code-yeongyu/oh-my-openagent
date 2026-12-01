@@ -84,12 +84,12 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
   const home = join(scenarioRoot, "home")
   const elsewhere = join(scenarioRoot, "elsewhere")
   const agentDir = join(home, ".omo", "agent")
-  const remote = remotePort(recorder)
   const usesDeviceService =
     scenario.row === "devices.list" ||
     scenario.row === "devices.enroll" ||
     (scenario.given ?? []).some((entry) => entry.port === "deviceService")
   const deviceService = deviceServicePort(recorder, usesDeviceService)
+  const remote = remotePort(recorder, deviceService.clock)
   const fakes: ScenarioFakes = {
     recorder,
     home,

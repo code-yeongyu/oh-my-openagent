@@ -10,6 +10,7 @@ export const runs = scenarioRuns([
   "threads.release",
   "threads.adopt",
   "threads.handoff",
+  "threads.follow",
   "threads.aliases.resolve",
   "threads.aliases.set",
   "threads.aliases.clear",

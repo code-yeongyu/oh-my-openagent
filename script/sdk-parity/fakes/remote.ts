@@ -4,6 +4,13 @@ import type {
 } from "../../../packages/omo-senpi/src/components/thread/remote/ports"
 import { createRemoteThreadFixture } from "../../../packages/omo-senpi/src/components/thread/thread-remote-fixture"
 import { CATALOG, engineState, LEVELS } from "./host"
+import { nextActionFor, type RemoteCode, remoteFailure } from "../../../packages/omo-senpi/src/components/remote/codes"
+import type {
+  FollowEvent,
+  FollowOpts,
+  RemoteStream,
+  ThreadHandle,
+} from "../../../packages/omo-senpi/src/components/remote/types"
 import type { Recorder } from "./recorder"
 
 // The thread core's cross-device port (RemoteThreadSurface) over the remote fixture's account, every member it reaches
@@ -39,7 +46,10 @@ const RPC_OPS: Readonly<Record<string, string>> = {
 
 type Fn = (...args: never[]) => unknown
 
-export function remotePort(recorder: Recorder): {
+export function remotePort(
+  recorder: Recorder,
+  clock: { readonly advance: (ms: number) => void } = { advance: () => undefined },
+): {
   readonly remote: RemoteThreadSurface
   readonly dispose: () => Promise<void>
 } {
@@ -222,12 +232,58 @@ export function remotePort(recorder: Recorder): {
     { list: () => ["devices.list", {}], resolve: (idOrName: string) => ["devices.resolve", { device: idOrName }] },
     (code: string) => ({ kind: "error", error: { code, message: `fake remote client: ${code}` } }),
   )
+  // sessions.follow (remote/follow.ts) as a stream: recorded as remote.sessions.follow {thread, from?: the receipt's
+  // delivery id}, then the remote given's `follow` events and a settled end. A stated `"pending"` is a follow that does not
+  // end: the virtual clock moves past any deadline and it holds until the call's signal ends it, as follow answers then.
+  const followEvents = Array.isArray(given["follow"]) ? (given["follow"] as readonly FollowEvent[]) : []
+  const followed = (thread: ThreadHandle, opts?: FollowOpts): RemoteStream<FollowEvent> => {
+    const slash = thread.indexOf("/")
+    const from = Reflect.get(Object(opts?.from), "delivery_id")
+    const { result } = recorder.record("remote", "sessions.follow", {
+      thread: address(thread.slice(0, slash), thread.slice(slash + 1)),
+      ...(typeof from === "string" ? { from } : {}),
+    })
+    const signal = opts?.signal
+    const cancelled: FollowEvent = {
+      kind: "failed",
+      failure: remoteFailure("cancelled", "The follow was cancelled.", nextActionFor("cancelled")),
+    }
+    return {
+      stop: () => undefined,
+      async *[Symbol.asyncIterator]() {
+        if (signal?.aborted === true) return yield cancelled
+        if (result === "pending") {
+          await new Promise((resolve) => {
+            signal?.addEventListener("abort", resolve, { once: true })
+            clock.advance(60_000)
+          })
+          return yield cancelled
+        }
+        const code = refusalOf(result)
+        if (code !== undefined)
+          return yield {
+            kind: "failed",
+            failure: remoteFailure(
+              code as RemoteCode,
+              `fake remote follow: ${code}`,
+              nextActionFor(code as RemoteCode),
+            ),
+          }
+        yield* followEvents
+        yield { kind: "end", outcome: { reason: "settled" } }
+      },
+    }
+  }
   return {
     remote: {
       ...remote,
       sessions,
       ...(aliases === undefined ? {} : { aliases }),
-      client: { ...remote.client, sessions: clientSessions, devices: clientDevices },
+      client: {
+        ...remote.client,
+        sessions: { ...clientSessions, follow: followed },
+        devices: clientDevices,
+      },
     },
     dispose: fixture.cleanup,
   }
