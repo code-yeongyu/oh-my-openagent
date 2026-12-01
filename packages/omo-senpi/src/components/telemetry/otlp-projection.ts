@@ -3,6 +3,7 @@ import { isOtlpEvent, type OtlpEvent } from "./otlp-events"
 export { isOtlpEvent } from "./otlp-events"
 
 import { OMO_NATIVE_EVENT_SCHEMAS, type OmoNativePropertySchema } from "./event-schemas"
+import { isValueListWireKey, knownValueList } from "./otlp-value-list"
 import { pinnedModelId } from "./pinned-model-ids"
 
 // Derived from omo-telemetry origin/main 13c6e61b40c49141868e7430e02a7b4b949d0c5d:
@@ -422,7 +423,10 @@ export const projectOtlpEvent: OtlpWireProjection = (event, properties) => {
     if (wire === "omo.start_trigger" && (typeof value !== "string" || !START_TRIGGERS[event]?.includes(value))) continue
     if (wire === "omo.suppression_cause" && (typeof value !== "string" || !SUPPRESSION_CAUSES.includes(value))) continue
     if (wire === "omo.custom_category_count" && (typeof value !== "number" || value < 0 || value > 1e9)) continue
-    if (typeof value === "string" && MODEL_WIRE_KEYS.has(wire)) {
+    if (typeof value === "string" && isValueListWireKey(wire)) {
+      const list = knownValueList(wire, value)
+      if (list !== undefined) attributes[wire] = list
+    } else if (typeof value === "string" && MODEL_WIRE_KEYS.has(wire)) {
       attributes[wire] = pinnedModelId(value)
     } else if (typeof value === "string" && RANKED_MODEL_WIRE_KEYS.has(wire)) {
       attributes[wire] = value === "none" ? value : pinnedModelId(value)
