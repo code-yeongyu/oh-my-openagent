@@ -87,6 +87,9 @@ describe("closed-world push validation", () => {
     if (!laterFailure) throw new Error("missing later-job fixture")
     laterFailure.conclusion = "failure"
     laterFailure.completed_at = "2026-11-30T23:59:40Z"
+    const undatedFailure = jobs.find((job) => job.name === "senpi-bundle-check")
+    if (!undatedFailure) throw new Error("missing undated-job fixture")
+    undatedFailure.conclusion = "failure"
     jobs.push(
       { name: "test-linux (${{ matrix.part }})", status: "completed", conclusion: "skipped", steps: [] },
       { name: "native-binary-parity", status: "completed", conclusion: "cancelled", steps: [] },
