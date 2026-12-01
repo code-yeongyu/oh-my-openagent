@@ -157,7 +157,7 @@ describe("memory honours the engine's session grants", () => {
     // then
     expect(restricted).toEqual(NOTHING)
     expect(unrestricted).toEqual(EVERYTHING)
-  }, 60_000)
+  })
 
   test("#given only memory.read #when the session runs a turn #then memory is projected and recalled but nothing is captured or written", async () => {
     // given
@@ -168,7 +168,7 @@ describe("memory honours the engine's session grants", () => {
 
     // then
     expect(observed).toEqual({ ...NOTHING, pinned: true, projected: true, recalled: true, memoryStatus: true })
-  }, 60_000)
+  })
 
   test("#given only memory.write #when the session runs a turn #then it is captured and may write but sees no projection, recall or status", async () => {
     // given
@@ -179,7 +179,7 @@ describe("memory honours the engine's session grants", () => {
 
     // then
     expect(observed).toEqual({ ...NOTHING, bound: true, transcript: true, factsQueued: true, toolWrote: true })
-  }, 60_000)
+  })
 
   test.each([
     ["a string", "memory.read"],
@@ -194,7 +194,7 @@ describe("memory honours the engine's session grants", () => {
 
     // then
     expect(observed).toEqual(NOTHING)
-  }, 60_000)
+  })
 
   test("#given a session whose grants are undefined #when it runs a turn #then memory behaves exactly as for an unrestricted session", async () => {
     // given
@@ -205,5 +205,5 @@ describe("memory honours the engine's session grants", () => {
 
     // then
     expect(observed).toEqual(EVERYTHING)
-  }, 60_000)
+  })
 })
