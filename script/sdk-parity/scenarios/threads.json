@@ -7985,53 +7985,6 @@
       "target": "other_device"
     },
     {
-      "id": "threads.follow/on-this-device-today",
-      "row": "threads.follow",
-      "kind": "refusal",
-      "refusal": "local_only",
-      "input": {
-        "thread": "t-1"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "count": 0
-        },
-        {
-          "port": "host",
-          "op": "subscribe",
-          "count": 0
-        }
-      ],
-      "target": "this_device",
-      "retires_with": "T1d"
-    },
-    {
-      "id": "threads.sendAndFollow/on-this-device-today",
-      "row": "threads.sendAndFollow",
-      "kind": "refusal",
-      "refusal": "local_only",
-      "input": {
-        "thread": "t-1",
-        "message": "status?"
-      },
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "count": 0
-        },
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "count": 0
-        }
-      ],
-      "target": "this_device",
-      "retires_with": "T1d"
-    },
-    {
       "id": "threads.wait/caller-cancels",
       "row": "threads.wait",
       "kind": "refusal",

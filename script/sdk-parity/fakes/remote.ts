@@ -5,6 +5,8 @@ import type {
 import { createRemoteThreadFixture } from "../../../packages/omo-senpi/src/components/thread/thread-remote-fixture"
 import { CATALOG, engineState, LEVELS } from "./host"
 import { nextActionFor, type RemoteCode, remoteFailure } from "../../../packages/omo-senpi/src/components/remote/codes"
+import { scriptedAttach } from "../../../packages/omo-senpi/src/components/remote/testing/scripted-attach"
+import { thisDeviceSession } from "../../../packages/omo-senpi/src/components/remote/this-device"
 import type {
   FollowEvent,
   FollowOpts,
@@ -274,6 +276,20 @@ export function remotePort(
       },
     }
   }
+  // attach (remote/attach.ts): recorded as remote.sessions.attach {thread}; its handle is the remote module's own
+  // attachment over a scripted engine, so the root reads a real snapshot and its detach ends the attach.
+  const attached = async (thread: ThreadHandle) => {
+    const slash = thread.indexOf("/")
+    const device = thread.slice(0, slash)
+    const session = thread.slice(slash + 1)
+    recorder.record("remote", "sessions.attach", { thread: address(device, session) })
+    const engine = scriptedAttach({ device, session })
+    return await thisDeviceSession({
+      sender: { kind: "cli", uid: "0" },
+      thread,
+      attach: async () => engine.attach,
+    }).attach()
+  }
   return {
     remote: {
       ...remote,
@@ -283,6 +299,7 @@ export function remotePort(
         ...remote.client,
         sessions: { ...clientSessions, follow: followed },
         devices: clientDevices,
+        attach: attached,
       },
     },
     dispose: fixture.cleanup,

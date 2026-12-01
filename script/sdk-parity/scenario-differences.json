@@ -2,12 +2,6 @@
   "version": 1,
   "entries": [
     {
-      "id": "threads.follow/on-this-device",
-      "differs": "a session on this device is followed through its own engine (host.subscribe), which the root does not do yet: it answers local_only (threads.follow/on-this-device-today).",
-      "owner": "T1c",
-      "retires_with": "T1d"
-    },
-    {
       "id": "threads.locate/on-other-device",
       "differs": "The address is resolved over the account listing (sessions.list, aliases.resolve), never through remote sessions.resolve (sdk-core/reads.ts:70).",
       "owner": "T1a",
