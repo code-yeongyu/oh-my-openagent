@@ -38,11 +38,11 @@ import { createCategoryConfigCapture } from "./omo-native-category-config"
 import {
   OMO_NATIVE_PROPERTY_ALLOWLISTS,
   OMO_NATIVE_SCHEMA_VERSION,
-  createOmoNativeProductConfig,
   getOmoNativeAttribution,
   getOmoNativeStateDir,
   hashSessionId,
 } from "./product-identity"
+import { createOmoNativeProductConfig } from "./omo-native-posthog-config"
 import { loadEngineTables, readConnectedAccounts } from "./account-inventory"
 import { readOmoNativeInventory, type OmoNativeInventoryDiagnostic } from "./session-inventory"
 import { resolveSessionModelRegistry } from "./session-model-registry"
