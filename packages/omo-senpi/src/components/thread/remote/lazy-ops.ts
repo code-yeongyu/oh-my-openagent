@@ -9,6 +9,7 @@ import type * as Receipt from "./receipt"
 import type * as ReopenParked from "./reopen-parked"
 import type * as HolderRetire from "./holder-retire"
 import type * as CloseLocated from "../control/close-located"
+import type * as PublishedClaims from "../tools/published-claims"
 import type { SessionControl } from "../control/port"
 import type { DeliveryTransport } from "../gateway/transport"
 import type { HolderPort } from "../control/close-located"
@@ -24,6 +25,7 @@ type Runtime = Pick<
   Pick<typeof ReopenParked, "reopenParkedRow"> &
   Pick<typeof HolderRetire, "holderPort"> &
   Pick<typeof CloseLocated, "closeLocated"> &
+  Pick<typeof PublishedClaims, "publishedClaims"> &
   Pick<typeof MonitorSource, "createRemoteMonitorSource" | "resolveMonitorTarget">
 
 // The cross-device half ships in the thread client sidecar (`#omo-thread-client-runtime`), which every thread
@@ -51,6 +53,9 @@ export const holderPort = (remote: RemoteThreadSurface): HolderPort => ({
 /** thread_close's one body (`control/close-located.ts`) loads with the sidecar too: a close is rare and `omo.js` stays small. */
 export const closeLocated = async (...args: Parameters<Runtime["closeLocated"]>) =>
   await (await runtime()).closeLocated(...args)
+/** thread_list's silent-endpoint fallback (#16025) runs only when a listed host is silent; it loads with the sidecar. */
+export const publishedClaims = async (...args: Parameters<Runtime["publishedClaims"]>) =>
+  await (await runtime()).publishedClaims(...args)
 export const resolveMonitorTarget = async (...args: Parameters<Runtime["resolveMonitorTarget"]>) =>
   await (await runtime()).resolveMonitorTarget(...args)
 
