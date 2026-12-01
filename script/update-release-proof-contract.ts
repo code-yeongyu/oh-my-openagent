@@ -2,8 +2,7 @@
 // Rewrites .github/scripts/release-proof-contract.json from ci.yml: every job and step name the Jobs API will report, and
 // the sha256 of the parsed definition, both computed by release-push-proof.mjs itself, so the contract and the check that
 // reads it cannot disagree. allowedSkips stay hand-written (each skip carries a reason); an entry that names a job or step
-// ci.yml no longer declares fails the update instead of being dropped. platformWaivers (#15970) stay hand-written the
-// same way. The diff is reviewed like any ci.yml change.
+// ci.yml no longer declares fails the update instead of being dropped. The diff is reviewed like any ci.yml change.
 // usage: bun script/update-release-proof-contract.ts [--root <repo root>]
 
 import { readFileSync, writeFileSync } from "node:fs"
@@ -15,16 +14,10 @@ interface AllowedSkip {
   reason?: string
 }
 
-interface PlatformWaivers {
-  jobs: Record<string, { artifact: string; steps: Record<string, string[]> }>
-  aggregates: Record<string, string[]>
-}
-
 interface Contract {
   workflowSha256: string
   jobs: Record<string, string[]>
   allowedSkips?: AllowedSkip[]
-  platformWaivers?: PlatformWaivers
 }
 
 function staleNames(owner: string, named: Record<string, string[]>, jobs: Record<string, string[]>): string[] {
@@ -49,22 +42,14 @@ export async function updateReleaseProofContract(root: string): Promise<{ jobs: 
   const contract = JSON.parse(readFileSync(contractPath, "utf8")) as Contract
 
   const jobs = Object.fromEntries([...helper.materializeWorkflow(workflow)].map(([name, job]) => [name, job.steps]))
-  const waivers = contract.platformWaivers ?? { jobs: {}, aggregates: {} }
-  const stale = [
-    ...(contract.allowedSkips ?? []).flatMap((skip) =>
-      staleNames("allowedSkips", { [skip.job]: skip.steps ?? [] }, jobs),
-    ),
-    ...staleNames(
-      "platformWaivers",
-      Object.fromEntries(Object.entries(waivers.jobs).map(([job, entry]) => [job, Object.keys(entry.steps)])),
-      jobs,
-    ),
-    ...staleNames("platformWaivers", waivers.aggregates, jobs),
-  ]
+  const stale = (contract.allowedSkips ?? []).flatMap((skip) =>
+    staleNames("allowedSkips", { [skip.job]: skip.steps ?? [] }, jobs),
+  )
   if (stale.length > 0) throw new Error(stale.join("\n"))
 
   const workflowSha256 = helper.workflowDefinitionSha256(workflow)
-  writeFileSync(contractPath, `${JSON.stringify({ ...contract, workflowSha256, jobs }, null, 2)}\n`)
+  const { allowedSkips } = contract
+  writeFileSync(contractPath, `${JSON.stringify({ workflowSha256, jobs, allowedSkips }, null, 2)}\n`)
   return { jobs: Object.keys(jobs).length, workflowSha256 }
 }
 

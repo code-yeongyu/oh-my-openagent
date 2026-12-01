@@ -4,7 +4,18 @@ import { shellSegments } from "../claim-receipt/shell-words"
 const SHELL_TOOLS: ReadonlySet<string> = new Set(["bash", "powershell"])
 const MAX_DEPTH = 3
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
-const SHELL_KEYWORDS: ReadonlySet<string> = new Set(["do", "then", "else", "elif", "if", "while", "until", "!", "{", "}"])
+const SHELL_KEYWORDS: ReadonlySet<string> = new Set([
+  "do",
+  "then",
+  "else",
+  "elif",
+  "if",
+  "while",
+  "until",
+  "!",
+  "{",
+  "}",
+])
 const WRAPPERS: ReadonlySet<string> = new Set(["env", "time", "nohup", "command", "exec", "sudo", "nice", "timeout"])
 const SHELLS: ReadonlySet<string> = new Set(["bash", "sh", "zsh"])
 // A line that runs the github skill's own scripts (its CLI, SDK or MCP) is the skill at work, not a gh habit.
