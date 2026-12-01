@@ -6048,16 +6048,75 @@
         "model": "anthropic/m-1",
         "reasoning": "off"
       },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
       "expect": [
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
         {
           "port": "host",
           "op": "set_model",
           "args": {
             "thread": "t-1",
-            "model": "anthropic/m-1:off"
+            "model": "anthropic/m-1"
           }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "args": {
+            "thread": "t-1",
+            "level": "off"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "off",
+            "pendingModelSwitch": null
+          },
+          "count": 3
         }
       ],
+      "answer": {
+        "kind": "ok",
+        "model_switch": "applied",
+        "in_effect": {
+          "model": {
+            "provider": "anthropic",
+            "id": "m-1"
+          },
+          "thinking_level": "off"
+        }
+      },
       "target": "this_device"
     },
     {
@@ -6069,16 +6128,75 @@
         "model": "anthropic/m-1",
         "reasoning": "minimal"
       },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
       "expect": [
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
         {
           "port": "host",
           "op": "set_model",
           "args": {
             "thread": "t-1",
-            "model": "anthropic/m-1:minimal"
+            "model": "anthropic/m-1"
           }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "args": {
+            "thread": "t-1",
+            "level": "minimal"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "minimal",
+            "pendingModelSwitch": null
+          },
+          "count": 3
         }
       ],
+      "answer": {
+        "kind": "ok",
+        "model_switch": "applied",
+        "in_effect": {
+          "model": {
+            "provider": "anthropic",
+            "id": "m-1"
+          },
+          "thinking_level": "minimal"
+        }
+      },
       "target": "this_device"
     },
     {
@@ -6090,16 +6208,75 @@
         "model": "anthropic/m-1",
         "reasoning": "low"
       },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
       "expect": [
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
         {
           "port": "host",
           "op": "set_model",
           "args": {
             "thread": "t-1",
-            "model": "anthropic/m-1:low"
+            "model": "anthropic/m-1"
           }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "args": {
+            "thread": "t-1",
+            "level": "low"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
         }
       ],
+      "answer": {
+        "kind": "ok",
+        "model_switch": "applied",
+        "in_effect": {
+          "model": {
+            "provider": "anthropic",
+            "id": "m-1"
+          },
+          "thinking_level": "low"
+        }
+      },
       "target": "this_device"
     },
     {
@@ -6111,16 +6288,75 @@
         "model": "anthropic/m-1",
         "reasoning": "medium"
       },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
       "expect": [
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
         {
           "port": "host",
           "op": "set_model",
           "args": {
             "thread": "t-1",
-            "model": "anthropic/m-1:medium"
+            "model": "anthropic/m-1"
           }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "args": {
+            "thread": "t-1",
+            "level": "medium"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "medium",
+            "pendingModelSwitch": null
+          },
+          "count": 3
         }
       ],
+      "answer": {
+        "kind": "ok",
+        "model_switch": "applied",
+        "in_effect": {
+          "model": {
+            "provider": "anthropic",
+            "id": "m-1"
+          },
+          "thinking_level": "medium"
+        }
+      },
       "target": "this_device"
     },
     {
@@ -6132,16 +6368,75 @@
         "model": "anthropic/m-1",
         "reasoning": "high"
       },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
       "expect": [
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
         {
           "port": "host",
           "op": "set_model",
           "args": {
             "thread": "t-1",
-            "model": "anthropic/m-1:high"
+            "model": "anthropic/m-1"
           }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "args": {
+            "thread": "t-1",
+            "level": "high"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "high",
+            "pendingModelSwitch": null
+          },
+          "count": 3
         }
       ],
+      "answer": {
+        "kind": "ok",
+        "model_switch": "applied",
+        "in_effect": {
+          "model": {
+            "provider": "anthropic",
+            "id": "m-1"
+          },
+          "thinking_level": "high"
+        }
+      },
       "target": "this_device"
     },
     {
@@ -6153,16 +6448,75 @@
         "model": "anthropic/m-1",
         "reasoning": "xhigh"
       },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
       "expect": [
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
         {
           "port": "host",
           "op": "set_model",
           "args": {
             "thread": "t-1",
-            "model": "anthropic/m-1:xhigh"
+            "model": "anthropic/m-1"
           }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "args": {
+            "thread": "t-1",
+            "level": "xhigh"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "xhigh",
+            "pendingModelSwitch": null
+          },
+          "count": 3
         }
       ],
+      "answer": {
+        "kind": "ok",
+        "model_switch": "applied",
+        "in_effect": {
+          "model": {
+            "provider": "anthropic",
+            "id": "m-1"
+          },
+          "thinking_level": "xhigh"
+        }
+      },
       "target": "this_device"
     },
     {
@@ -6174,16 +6528,75 @@
         "model": "anthropic/m-1",
         "reasoning": "max"
       },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
       "expect": [
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
         {
           "port": "host",
           "op": "set_model",
           "args": {
             "thread": "t-1",
-            "model": "anthropic/m-1:max"
+            "model": "anthropic/m-1"
           }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "args": {
+            "thread": "t-1",
+            "level": "max"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "max",
+            "pendingModelSwitch": null
+          },
+          "count": 3
         }
       ],
+      "answer": {
+        "kind": "ok",
+        "model_switch": "applied",
+        "in_effect": {
+          "model": {
+            "provider": "anthropic",
+            "id": "m-1"
+          },
+          "thinking_level": "max"
+        }
+      },
       "target": "this_device"
     },
     {
