@@ -241,9 +241,7 @@ export function createControls(context: ThreadCoreContext) {
           found.control,
           value.model,
           value.provider,
-          value.idempotency_key === undefined
-            ? {}
-            : { effectKey: { principal, key: value.idempotency_key } },
+          value.idempotency_key === undefined ? {} : { effectKey: { principal, key: value.idempotency_key } },
         )
       }),
   }

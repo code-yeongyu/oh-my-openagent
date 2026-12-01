@@ -34,7 +34,8 @@ export async function setModelOn(
   provider: string | undefined,
   { effectId: given, effectKey }: SetModelOptions = {},
 ): Promise<ThreadToolResult> {
-  const effectId = given ?? (effectKey === undefined ? undefined : modelSwitchEffectId(effectKey.principal, effectKey.key))
+  const effectId =
+    given ?? (effectKey === undefined ? undefined : modelSwitchEffectId(effectKey.principal, effectKey.key))
   const options = effectId === undefined ? {} : { effectId }
   const empty = modelPatternFailure(model)
   if (empty !== undefined) return empty

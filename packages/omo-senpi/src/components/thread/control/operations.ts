@@ -153,7 +153,10 @@ export async function setThinkingLevelOn(
   return refusal ?? { kind: "ok", ...controlIdentity(control), level, scope: scope ?? "session" }
 }
 
-export async function applyThinkingLevel(control: SessionControl, level: string): Promise<ThreadToolResult | undefined> {
+export async function applyThinkingLevel(
+  control: SessionControl,
+  level: string,
+): Promise<ThreadToolResult | undefined> {
   try {
     await control.setThinkingLevel(level)
   } catch (error) {

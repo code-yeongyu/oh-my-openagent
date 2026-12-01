@@ -68,7 +68,9 @@ describe("the model switch outcome and effect id ship only in the thread client 
       .map((name) => join(SDK_ROOT_DIR, name))
     const carrying = [OMO, ...SDK_FILES, ...sdkRoot].flatMap((path) => {
       const text = bundle(path)
-      return SWITCH_PROBES.filter((probe) => text.includes(probe)).map((probe) => `${path.slice(repoRoot.length)}: ${probe}`)
+      return SWITCH_PROBES.filter((probe) => text.includes(probe)).map(
+        (probe) => `${path.slice(repoRoot.length)}: ${probe}`,
+      )
     })
     expect(carrying).toEqual([])
   })
