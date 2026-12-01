@@ -218,7 +218,6 @@ describe("threads.follow on the root (#15974)", () => {
     expect(follows).toHaveLength(1)
   })
 
-
   test("#given sendAndFollow to another device #then the remote follow opens with the send's receipt promised, so it ends on that send's own turn", async () => {
     const { root, follows } = world([{ kind: "text", delta: "done" }])
     const events = await drain(root.threads.sendAndFollow({ thread: "dur-on-b", message: "status?" }))
@@ -241,7 +240,6 @@ describe("threads.follow on the root (#15974)", () => {
     expect(sends()).toBe(0)
     expect(follows[0]?.stopped).toBe(true)
   })
-
 })
 
 describe("threads.follow and sendAndFollow on this device (#14931)", () => {

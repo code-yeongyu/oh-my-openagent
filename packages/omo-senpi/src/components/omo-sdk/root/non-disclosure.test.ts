@@ -1120,9 +1120,9 @@ describe("the non-disclosure scan over the whole root", () => {
     expect(canariesIn(captured)).toEqual([])
     // What the engine held reached the one place its text may go (B8), once per attach.
     expect(unexpected.filter((error) => canariesIn(error).length > 0)).toHaveLength(3)
-    expect(filesUnder(home).flatMap((path) => (isStoreFile(path) ? [] : canariesIn(readFileSync(path, "utf8"))))).toEqual(
-      [],
-    )
+    expect(
+      filesUnder(home).flatMap((path) => (isStoreFile(path) ? [] : canariesIn(readFileSync(path, "utf8")))),
+    ).toEqual([])
   })
 
   test("#given every call of the root #when the driver builds its inputs #then both pass the call's schema, so the scan is never refused for its input", () => {
