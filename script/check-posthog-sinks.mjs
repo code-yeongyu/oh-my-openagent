@@ -7,7 +7,8 @@ import { POSTHOG_SINK_ALLOWLIST, QUERY_ONLY_ALLOWLIST, GENERATED_FILES } from ".
 // Structural ratchet: a new sink fails; removing a sink requires removing its exemption.
 // Scan source, not bundles, tests/fixtures, declarations, or vendored/tool-state trees.
 export function isSource(path) {
-  if (!/\.(?:[cm]?[jt]sx?|rs|py|go)$/.test(path) || /\.d\.[cm]?ts$/.test(path)) return false
+  if (!/\.(?:[cm]?[jt]sx?|rs|py|go)$/.test(path) && !isConfig(path)) return false
+  if (/\.d\.[cm]?ts$/.test(path)) return false
   if (/\.(?:test|spec|test-support|fixture)\./.test(path)) return false
   if (
     path
@@ -36,8 +37,31 @@ export function isSource(path) {
   return !GENERATED_FILES.some((pattern) => pattern.test(path))
 }
 
-export function hasSink(source) {
+// Config files and env templates (JSON, YAML incl. workflows, TOML, .env, .dev.vars, shell, Dockerfile)
+// can carry a project key or ingest host but no client code.
+export function isConfig(path) {
   return (
+    /\.(?:json|jsonc|ya?ml|toml|sh|ps1)$/.test(path) ||
+    /(?:^|\/)(?:\.env(?:\.[\w.-]+)?|\.dev\.vars(?:\.[\w.-]+)?|Dockerfile[\w.-]*)$/.test(path)
+  )
+}
+
+function hasKeyOrHost(source) {
+  return /\b[a-z0-9-]+\.i\.posthog\.com\b/i.test(source) || /\bphc_[a-zA-Z0-9_]+/.test(source)
+}
+
+// A name that sets a PostHog project key or ingest host (POSTHOG_KEY, POSTHOG_API_KEY, POSTHOG_HOST,
+// DEFAULT_POSTHOG_API_KEY, posthogHost, ...). Only the collector holds one. Read-only query
+// credentials (POSTHOG_PERSONAL_API_KEY, POSTHOG_API_HOST) are not capture config.
+export function hasKeyConfigName(source) {
+  return /(?:^|[^A-Za-z0-9])posthog[_-]?(?:project[_-]?)?(?:(?:api[_-]?)?key|host)(?![A-Za-z0-9])/i.test(source)
+}
+
+export function hasSink(source, path = "") {
+  // JSON carries values (knip ignore lists name constants), so names are checked in env-style config only.
+  if (isConfig(path)) return hasKeyOrHost(source) || (!/\.jsonc?$/.test(path) && hasKeyConfigName(source))
+  return (
+    hasKeyConfigName(source) ||
     /\b(?:from|import|require(?:\.resolve)?)\s*(?:\(\s*)?["'](?:posthog(?:-[\w-]+)?|@posthog\/[\w/-]+)(?:\/[^"']*)?["']/.test(
       source,
     ) ||
@@ -59,7 +83,7 @@ export function evaluate(sources, allowlist = POSTHOG_SINK_ALLOWLIST, queries = 
   const sinks = new Set()
   const queryFiles = new Set()
   for (const { path, source } of sources) {
-    if (hasSink(source)) {
+    if (hasSink(source, path)) {
       sinks.add(path)
       if (!Object.hasOwn(allowlist, path)) failures.push("Unexpected PostHog sink: " + path)
     }

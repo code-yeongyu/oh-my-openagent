@@ -11,6 +11,36 @@ const sink = 'import { PostHog } from "posthog-node"'
 const path = "apps/new-service.ts"
 const entry = (source, file = path) => ({ path: file, source })
 
+test("key/host config fails in code, env templates and workflows; query credentials and JSON names do not", () => {
+  for (const file of [
+    ".env.example",
+    "packages/x/.dev.vars.example",
+    ".github/workflows/release.yml",
+    "wrangler.toml",
+    "packages/x/scripts/install.sh",
+    "packages/x/scripts/install.ps1",
+    "Dockerfile",
+  ]) {
+    assert.equal(isSource(file), true, file)
+    for (const source of ["POSTHOG_KEY=x", "POSTHOG_HOST: x", "VITE_POSTHOG_API_KEY=x", "https://us.i.posthog.com"]) {
+      assert.equal(hasSink(source, file), true, `${file}: ${source}`)
+    }
+    assert.equal(hasSink("POSTHOG_PERSONAL_API_KEY: x\nPOSTHOG_API_HOST: y", file), false, file)
+  }
+  for (const source of [
+    "const host = process.env.POSTHOG_HOST",
+    'const key = env["POSTHOG_API_KEY"]',
+    "export const DEFAULT_POSTHOG_API_KEY = read()",
+    "const posthogHost = read()",
+  ]) {
+    assert.equal(hasSink(source, path), true, source)
+    assert.deepEqual(evaluate([entry(source)], {}), ["Unexpected PostHog sink: " + path])
+  }
+  assert.equal(hasSink("const key = process.env.POSTHOG_PERSONAL_API_KEY", path), false)
+  assert.equal(hasSink('{"ignore": ["DEFAULT_POSTHOG_HOST"]}', "knip.workspace.jsonc"), false)
+  assert.equal(hasSink('{"key": "phc_fixture"}', "config.json"), true)
+})
+
 test("new clients, endpoints, project keys, and shared constructors fail without an exemption", () => {
   for (const source of [
     sink,
