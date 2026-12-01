@@ -170,6 +170,24 @@ describe("threads.list filters", () => {
     expect(threads(await root.threads.list({ workspace: "/nowhere/else" }))).not.toContain("dur-local")
   })
 
+  // #15073's query/limit narrow the rows the scope filters already chose; they never widen past them.
+  test("#given a query naming the caller's thread from another workspace without all_scope #when the root lists #then the thread stays out", async () => {
+    const { root } = rootOn()
+    expect(threads(await root.threads.list({ query: "dur-local" }))).toEqual(["dur-local"])
+    expect(threads(await root.threads.list({ workspace: "/nowhere/else", query: "dur-local" }))).toEqual([])
+    const scoped = threads(await root.threads.list({ workspace: "/nowhere/else" }))
+    const queried = threads(await root.threads.list({ workspace: "/nowhere/else", query: "dur" }))
+    expect(queried.every((thread) => scoped.includes(thread))).toBe(true)
+  })
+
+  test("#given all_scope #when the root lists with a query #then only rows the scope already lists remain", async () => {
+    const { root } = rootOn()
+    const all = threads(await root.threads.list({ all_scope: true }))
+    const narrowed = threads(await root.threads.list({ all_scope: true, query: "dur" }))
+    expect(narrowed.every((thread) => all.includes(thread))).toBe(true)
+    expect(threads(await root.threads.list({ all_scope: true, device: "here", query: "dur-on-b" }))).toEqual([])
+  })
+
   test("#given a list under a key #when the key is reused with another filter #then idempotency_conflict", async () => {
     const { root } = rootOn()
     expect(await root.threads.list({ all_scope: true, idempotency_key: "k-list" })).toMatchObject({ kind: "ok" })
