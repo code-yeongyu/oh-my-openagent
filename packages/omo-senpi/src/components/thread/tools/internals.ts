@@ -278,7 +278,10 @@ export const sendBookFor =
     toThreadAddressEntries(sendAddressBook(options, view, address, true))
 
 /** A thread listed from disk because no engine holds it: resumable, or retired when closed for good; addressed by its durable id. */
-export function degradedSummary(entry: AddressEntry, retired = false): ThreadToolSummary & { readonly error_note?: string } {
+export function degradedSummary(
+  entry: AddressEntry,
+  retired = false,
+): ThreadToolSummary & { readonly error_note?: string } {
   return {
     sessionId: entry.durable_id,
     durableSessionId: entry.durable_id,

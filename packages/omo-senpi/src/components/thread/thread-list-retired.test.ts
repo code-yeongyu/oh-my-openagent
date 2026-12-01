@@ -70,7 +70,11 @@ const EMPTY: ThreadHostView = { sessions: [], hosts: [], disk: [] }
 
 function listed(result: ThreadToolResult): Record<string, { readonly state?: string; readonly status?: string }> {
   if (result.kind !== "ok" || !("threads" in result)) throw new Error(`not a list: ${JSON.stringify(result)}`)
-  const rows = result.threads as readonly { readonly thread: string; readonly state?: string; readonly status?: string }[]
+  const rows = result.threads as readonly {
+    readonly thread: string
+    readonly state?: string
+    readonly status?: string
+  }[]
   return Object.fromEntries(rows.map((row) => [row.thread, { state: row.state, status: row.status }]))
 }
 
