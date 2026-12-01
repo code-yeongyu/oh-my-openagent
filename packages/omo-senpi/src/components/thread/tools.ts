@@ -40,7 +40,8 @@ import { locate, sendThread, sendToTarget, viewForSend, type DeliveryEnvelopeMar
 import { accountDevices } from "./address/account"
 import type { DeliveryOutcome, DeliveryTarget } from "./gateway/transport"
 import { createGatewayServices } from "./tools/gateway-services"
-import { listThreads, readThread, withBacklog } from "./tools/read-ops"
+import { listThreads, readThread, receiptWindowRefusal, withBacklog } from "./tools/read-ops"
+import { narrowListing } from "./tools/list-narrowing"
 import { withParentage, withReadParentage } from "./tools/parentage"
 import { archiveThread } from "./tools/archive-ops"
 import { rowState, threadModel } from "./tools/thread-state"
@@ -71,6 +72,7 @@ import {
   type ThreadToolSurfaceOptions,
 } from "./tools/ports"
 import {
+  createScopeRefusal,
   degradedSummary,
   failure,
   hostView,
@@ -206,6 +208,8 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       typeof value.thread === "string"
     ) {
       // This branch precedes view()/ensureHost and the read tool's own receipt admission.
+      const refused = receiptWindowRefusal(value)
+      if (refused !== undefined) return output(refused)
       return output(await readReceipt(store, options.remote, callerId, value.thread, value.delivery_id, now()))
     }
     const explicitKey =
@@ -419,12 +423,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
                     "exact",
                   ),
                 )
-          if (value.all_scope !== undefined)
-            return failure(
-              "invalid_arguments",
-              "all_scope applies only to resume.",
-              "Remove all_scope or request resume.",
-            )
+          if (value.all_scope === false) return createScopeRefusal()
           return createThread(options, current, value, {
             operationId,
             callerId,
@@ -471,15 +470,19 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         args,
         ectx,
         async (current, value) =>
-          await withParentage(
-            options.store,
-            await listAcross(
-              options.remote,
-              await withBacklog(options.store, listThreads(options, current, value.all_scope, value.state)),
-              value.all_scope === true,
-              value.state,
+          narrowListing(
+            await withParentage(
+              options.store,
+              await listAcross(
+                options.remote,
+                await withBacklog(options.store, listThreads(options, current, value.all_scope, value.state)),
+                value.all_scope === true,
+                value.state,
+              ),
+              value.children_of,
             ),
-            value.children_of,
+            value.query,
+            value.limit,
           ),
         signal,
       ),
@@ -640,7 +643,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
           const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
           if (located.kind === "error") return located.result
           if (located.kind === "not_live") return NOT_LIVE
-          return await setModelOn(located.control, value.model, value.provider)
+          return await setModelOn(located.control, value.model, value.provider, value.reasoning)
         },
         signal,
       ),

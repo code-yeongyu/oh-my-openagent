@@ -51,6 +51,19 @@ export const ThreadListParams = Type.Object({
         "List only the threads this thread opened (a row's created_by.thread). Each listed row names its opener as created_by.",
     }),
   ),
+  query: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description:
+        "List only the threads whose thread value, name, alias or folder (cwd) contains this text, ignoring case. Also accepted as search.",
+    }),
+  ),
+  limit: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      description: "List at most this many threads, in listing order; rows_omitted counts the rest.",
+    }),
+  ),
   idempotency_key: IdempotencyKey,
 })
 
@@ -77,13 +90,13 @@ export const ThreadReadParams = Type.Object({
     Type.Integer({
       minimum: 1,
       maximum: THREAD_READ_MAX_BYTES,
-      description: `Byte budget for the returned transcript slice, default ${THREAD_READ_DEFAULT_BYTES} and capped at ${THREAD_READ_MAX_BYTES}; a longer transcript returns truncated with next_cursor.`,
+      description: `Byte budget for the returned transcript slice, default ${THREAD_READ_DEFAULT_BYTES} and capped at ${THREAD_READ_MAX_BYTES}; a longer transcript returns truncated with next_cursor. Also accepted as limit_bytes or bytes.`,
     }),
   ),
   limit: Type.Optional(
     Type.Integer({
       minimum: 1,
-      description: `How many of the newest messages the read's window holds, default ${THREAD_TAIL_DEFAULT_ITEMS}; more than ${THREAD_TAIL_MAX_ITEMS} reads ${THREAD_TAIL_MAX_ITEMS} and answers reduced.limit. next_cursor pages within the window. Not with cursor or from_start.`,
+      description: `How many of the newest messages the read's window holds, default ${THREAD_TAIL_DEFAULT_ITEMS}; more than ${THREAD_TAIL_MAX_ITEMS} reads ${THREAD_TAIL_MAX_ITEMS} and answers reduced.limit. next_cursor pages within the window. Not with cursor, from_start or delivery_id. Also accepted as tail, lines, count or last.`,
     }),
   ),
   from_start: Type.Optional(
@@ -94,9 +107,9 @@ export const ThreadReadParams = Type.Object({
   ),
   wait_ms: Type.Optional(
     Type.Integer({
-      minimum: 1,
+      minimum: 0,
       maximum: THREAD_READ_WAIT_MAX_MS,
-      description: "Wait up to this many ms for the thread's turn to end, then read; see result.wait.",
+      description: "Wait up to this many ms for the thread's turn to end, then read; see result.wait. 0 reads at once.",
     }),
   ),
   all_scope: AllScope,
@@ -206,7 +219,7 @@ export const ThreadRenameParams = Type.Object({
       minLength: 1,
       maxLength: 200,
       description:
-        "New display label for the thread; the thread keeps its id as its address, and a label already used by another visible thread returns name_conflict.",
+        "New display label for the thread; the thread keeps its id as its address, and a label already used by another visible thread returns name_conflict. Also accepted as title.",
     }),
   ),
   alias: Type.Optional(
@@ -233,6 +246,11 @@ export const ThreadSetModelParams = Type.Object({
       description:
         "Restricts resolution to one provider when the fragment alone would match models from several providers.",
     }),
+  ),
+  reasoning: Type.Optional(
+    thinkingLevel(
+      "Thinking level to apply after switching, the same as appending :<level> to model; a model that already ends in a different level is refused.",
+    ),
   ),
   all_scope: AllScope,
   idempotency_key: IdempotencyKey,

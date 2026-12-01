@@ -681,7 +681,10 @@
             "type": "string",
             "minLength": 1
           },
-          "metadata": {}
+          "metadata": {},
+          "all_scope": {
+            "type": "boolean"
+          }
         },
         "required": []
       },
@@ -753,7 +756,8 @@
             "prompt",
             "delivery",
             "idempotency_key",
-            "metadata"
+            "metadata",
+            "all_scope"
           ]
         }
       ],
@@ -1537,6 +1541,14 @@
           "children_of": {
             "type": "string",
             "minLength": 1
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": []
@@ -1598,7 +1610,9 @@
             "all_scope",
             "state",
             "idempotency_key",
-            "children_of"
+            "children_of",
+            "query",
+            "limit"
           ]
         }
       ],
@@ -1801,7 +1815,7 @@
           },
           "wait_ms": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 0,
             "maximum": 600000
           },
           "cursor": {
@@ -2631,6 +2645,38 @@
           },
           "idempotency_key": {
             "type": "string"
+          },
+          "reasoning": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "off"
+              },
+              {
+                "type": "string",
+                "const": "minimal"
+              },
+              {
+                "type": "string",
+                "const": "low"
+              },
+              {
+                "type": "string",
+                "const": "medium"
+              },
+              {
+                "type": "string",
+                "const": "high"
+              },
+              {
+                "type": "string",
+                "const": "xhigh"
+              },
+              {
+                "type": "string",
+                "const": "max"
+              }
+            ]
           }
         },
         "required": [
@@ -2684,7 +2730,8 @@
             "model",
             "provider",
             "all_scope",
-            "idempotency_key"
+            "idempotency_key",
+            "reasoning"
           ]
         }
       ],

@@ -25,7 +25,7 @@ import { resumeAddress, ResumeStopped } from "../control/resume"
 import { threadToolFailure } from "../errors"
 import { locate, sendToTarget } from "../sdk-send"
 import { BACKLOG_KEYS, transferBacklog, type BacklogRequest } from "../tools/backlog-ops"
-import { hostView } from "../tools/internals"
+import { createScopeRefusal, hostView } from "../tools/internals"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { waitWithinCallBudget } from "../../call-budget/call-deadline"
 import type { ThreadCoreContext } from "./context"
@@ -144,12 +144,13 @@ export function createControls(context: ThreadCoreContext) {
     create: (request: ThreadCreateInput) =>
       control("thread_create", request, async (value, key, retrying) => {
         // The root's create takes no resume; the thread facade routes thread_create's resume form to `resume`.
-        if (value.resume !== undefined || value.all_scope !== undefined)
+        if (value.resume !== undefined)
           return fail(
             "invalid_arguments",
-            "resume and all_scope apply only to a resume.",
-            "Resume through the thread SDK's resume({ thread }), or create without them.",
+            "resume applies only to a resume.",
+            "Resume through the thread SDK's resume({ thread }), or create without it.",
           )
+        if (value.all_scope === false) return createScopeRefusal()
         return createThread(controls, await view(), value, {
           operationId: key,
           callerId: UNKNOWN_CALLER,
@@ -240,7 +241,7 @@ export function createControls(context: ThreadCoreContext) {
         const found = await located(value.thread, value.all_scope)
         if (found.kind === "error") return found.result
         if (found.kind === "not_live") return NOT_LIVE
-        return await setModelOn(found.control, value.model, value.provider)
+        return await setModelOn(found.control, value.model, value.provider, value.reasoning)
       }),
   }
 }
