@@ -10,17 +10,19 @@ import type { RemoteSessionRow } from "../remote/ports"
 
 /**
  * The one state rule (#13403, #13407): the archived flag wins; a thread no engine holds (closed, its endpoint dead or
- * degraded, known only from disk, a row another device's cached listing still names) is `inactive`; otherwise the
+ * degraded, known only from disk, a row another device's cached listing still names) is `inactive`, or `retired` when it was
+ * closed for good (#16053); otherwise the
  * engine's activity. A field an older engine does not report reads as not archived and idle.
  */
 export function threadState(facts: {
   readonly archived?: unknown
   readonly held: boolean
+  readonly retired?: boolean
   readonly opening?: boolean
   readonly activity?: unknown
 }): ThreadState {
   if (facts.archived === true) return "archived"
-  if (!facts.held) return "inactive"
+  if (!facts.held) return facts.retired === true ? "retired" : "inactive"
   if (facts.opening) return "opening"
   // A queued or approval-waiting thread is mid-turn: running. A failed turn has ended: idle (its detail says errored).
   return facts.activity === "running" || facts.activity === "queued" || facts.activity === "awaiting_approval"
@@ -111,7 +113,7 @@ export function rowState(row: RemoteSessionRow): ThreadState {
   })
 }
 
-/** The states a `thread_list` returns: the ones asked for, else every state but `archived`. */
+/** The states a `thread_list` returns: the ones asked for, else every state but `archived` and `retired`. */
 export function listedStates(asked: readonly ThreadState[] | undefined): ReadonlySet<ThreadState> {
-  return new Set(asked ?? THREAD_STATES.filter((state) => state !== "archived"))
+  return new Set(asked ?? THREAD_STATES.filter((state) => state !== "archived" && state !== "retired"))
 }

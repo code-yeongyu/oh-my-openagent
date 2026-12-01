@@ -271,7 +271,8 @@ export function createSealedStore<T>(
       : null
   if (!secrets) {
     if (stateFile !== null) return { ...stateFile, storage: () => "file" }
-    throw new SignInError(
+    // No OS credential API in this runtime (node has no Bun.secrets): the keychain is unavailable to this process.
+    throw new SecretServiceUnavailableError(
       "OmO sign-in needs Bun 1.4 or newer with OS credential storage. No file fallback is available.",
     )
   }

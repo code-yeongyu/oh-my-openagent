@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -75,8 +76,11 @@ describe("omo thread: the unexpected-failure log (B8)", () => {
     const file = join(realpathSync(join(result.agentDir, "logs")), "thread-unexpected.log")
     expect(result.exit).toBe(5)
     expect(result.message).toBe(`${FIXED} The details are in ${file}.`)
-    expect(statSync(file).mode & 0o777).toBe(0o600)
-    expect(statSync(join(result.agentDir, "logs")).mode & 0o777).toBe(0o700)
+    // POSIX modes only: Windows reports 0o666/0o777 for every file and keeps privacy in the profile's ACL instead.
+    if (process.platform !== "win32") {
+      expect(statSync(file).mode & 0o777).toBe(0o600)
+      expect(statSync(join(result.agentDir, "logs")).mode & 0o777).toBe(0o700)
+    }
     expect(readFileSync(file, "utf8")).toContain(`${TAG}-message`)
     expect(readFileSync(file, "utf8")).toContain(`${TAG}-cause`)
     expect(result.stdout + result.stderr).not.toContain(TAG)
@@ -109,6 +113,13 @@ describe("omo thread: the unexpected-failure log (B8)", () => {
       })
     })
     const logs = join(result.agentDir, "logs")
+    // POSIX refuses a log others can read. Windows reports every file as 0o666 and keeps privacy in the profile's ACL,
+    // so there the same full log is rotated and the record written (the ACL-boundary rule of #16030).
+    if (process.platform === "win32") {
+      expect(result.message).toBe(`${FIXED} The details are in ${join(realpathSync(logs), "thread-unexpected.log")}.`)
+      expect(statSync(join(logs, "thread-unexpected.log.1")).size).toBe(UNEXPECTED_LOG_MAX_BYTES)
+      return
+    }
     expect(result.message).toBe(UNWRITTEN)
     expect(existsSync(join(logs, "thread-unexpected.log.1"))).toBe(false)
     expect(readFileSync(join(logs, "thread-unexpected.log"), "utf8")).not.toContain(TAG)
@@ -150,6 +161,39 @@ describe("omo thread: the unexpected-failure log (B8)", () => {
     const logs = join(result.agentDir, "logs")
     expect(statSync(join(logs, "thread-unexpected.log.1")).size).toBe(UNEXPECTED_LOG_MAX_BYTES)
     expect(readFileSync(join(logs, "thread-unexpected.log"), "utf8")).toContain(`${TAG}-message`)
-    expect(statSync(join(logs, "thread-unexpected.log")).mode & 0o777).toBe(0o600)
+    // POSIX mode only: Windows reports 0o666 for every file.
+    if (process.platform !== "win32") expect(statSync(join(logs, "thread-unexpected.log")).mode & 0o777).toBe(0o600)
+  })
+
+  // Windows reports POSIX mode bits as 0o666 for files and 0o777 for directories, so the owner-only mode check refuses
+  // every log there: the details were never written on Windows (train 23 Windows leg). On win32 the profile directory's
+  // ACL is the privacy boundary, so only the symlink and file-kind checks apply.
+  test("#given Windows mode bits (group and others set) #when a call fails unexpectedly #then the record is still written and its file is named", () => {
+    const agentDir = fixture.surface(undefined).agentDir
+    mkdirSync(join(agentDir, "logs"), { mode: 0o777 })
+    chmodSync(join(agentDir, "logs"), 0o777)
+    writeFileSync(join(agentDir, "logs", "thread-unexpected.log"), "", { mode: 0o666 })
+    chmodSync(join(agentDir, "logs", "thread-unexpected.log"), 0o666)
+    const port = agentDirUnexpectedLog(agentDir, undefined, "win32")
+    const named = port(new Error(`${TAG}-windows`))
+    expect(named).toBe(join(realpathSync(join(agentDir, "logs")), "thread-unexpected.log"))
+    expect(readFileSync(join(agentDir, "logs", "thread-unexpected.log"), "utf8")).toContain(`${TAG}-windows`)
+  })
+
+  test("#given the same group- and others-readable log on POSIX #when a call fails unexpectedly #then it is still refused", () => {
+    const agentDir = fixture.surface(undefined).agentDir
+    mkdirSync(join(agentDir, "logs"), { mode: 0o700 })
+    writeFileSync(join(agentDir, "logs", "thread-unexpected.log"), "", { mode: 0o644 })
+    chmodSync(join(agentDir, "logs", "thread-unexpected.log"), 0o644)
+    expect(agentDirUnexpectedLog(agentDir, process.getuid?.(), "linux")(new Error(`${TAG}-posix`))).toBe(false)
+  })
+
+  test("#given the log path is a symlink under the Windows rule #when a call fails unexpectedly #then nothing is written through it", () => {
+    const agentDir = fixture.surface(undefined).agentDir
+    const elsewhere = join(fixture.surface(undefined).agentDir, "elsewhere-win.log")
+    mkdirSync(join(agentDir, "logs"), { mode: 0o700 })
+    symlinkSync(elsewhere, join(agentDir, "logs", "thread-unexpected.log"))
+    expect(agentDirUnexpectedLog(agentDir, undefined, "win32")(new Error(`${TAG}-win-link`))).toBe(false)
+    expect(existsSync(elsewhere)).toBe(false)
   })
 })

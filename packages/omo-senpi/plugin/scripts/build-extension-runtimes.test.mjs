@@ -12,6 +12,7 @@ import {
   buildOmoSdkRuntime,
   buildRuntimeFile,
   buildSdkRuntimeFiles,
+  isSplitBuildEntry,
   runtimeFileExternals,
   omoSenpiBuildDefines,
   resolveOutputs,
@@ -534,6 +535,66 @@ describe("a row added to the SDK runtime file table", () => {
       reason: "missing-output",
       output: paths.probe,
     })
+  })
+})
+
+// The split build's one-line entries live in a temp dir, and the bundler's metafile names them by their real path. On
+// macOS the temp dir is reached through /var -> /private/var, on Windows through an 8.3 short name; train 23's macOS and
+// Windows legs (run 46561741474) took the entries for sources, then read one after the temp dir was gone (ENOENT).
+describe("the split build's one-line entries, as the bundler's metafile names them", () => {
+  test("#given each OS's spelling of a temp entry #then it is an entry, and no repository source is", () => {
+    for (const entry of [
+      "../../../../tmp/omo-sdk-runtime-split-AbC123/entries/account.ts",
+      "/private/var/folders/q2/T/omo-sdk-runtime-split-AbC123/entries/sdk.ts",
+      "/C:/Users/runneradmin/AppData/Local/Temp/omo-sdk-runtime-split-4MtFHx/entries/account.ts",
+      "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\omo-sdk-runtime-split-4MtFHx\\entries\\threads.ts",
+    ])
+      expect(isSplitBuildEntry(entry)).toBe(true)
+    for (const source of [
+      "packages/omo-senpi/src/extension/omo-sdk.ts",
+      "packages/omo-senpi/src/components/omo-sdk/account/entries/list.ts",
+      "packages/omo-senpi/src/omo-sdk-runtime-split-notes/entries/x/y.ts",
+    ])
+      expect(isSplitBuildEntry(source)).toBe(false)
+  })
+})
+
+describe("the SDK runtime split build under a temp dir reached through a symlink", () => {
+  test("#given TMPDIR names a symlink to the real temp dir #then the build stamps only repository sources and succeeds", async () => {
+    const source = await mkdtemp(join(packageRoot, "src", "extension", ".probe-symlinked-tmp-"))
+    const real = await mkdtemp(join(tmpdir(), "omo-sdk-real-tmp-"))
+    const linked = join(await mkdtemp(join(tmpdir(), "omo-sdk-linked-tmp-")), "tmp")
+    const out = await mkdtemp(join(tmpdir(), "omo-sdk-linked-out-"))
+    perTestRoots.push(source, real, dirname(linked), out)
+    await symlink(real, linked, "dir")
+    await writeFile(
+      join(source, "entry.ts"),
+      `export { RUNTIME_STAMP } from "../../components/omo-sdk/runtime-stamp"\nexport const entry = "entry"\n`,
+    )
+    const row = {
+      name: "linkedprobe",
+      entry: join(source, "entry.ts"),
+      output: "runtime/omo-sdk/linkedprobe.js",
+      specifier: "#omo-sdk-linkedprobe-runtime",
+      lazy: true,
+      ceiling: 4096,
+      staticSet: join(source, "kept.json"),
+      packages: [],
+    }
+    const saved = process.env.TMPDIR
+    process.env.TMPDIR = linked
+    try {
+      const inputs = await buildSdkRuntimeFiles(
+        sdkRuntimeOutputPaths(out, [row]),
+        omoSenpiBuildDefines(packageVersion),
+        [row],
+      )
+      expect(inputs.linkedprobe.some((input) => input.endsWith("entry.ts"))).toBe(true)
+      expect(inputs.linkedprobe.filter((input) => input.includes("omo-sdk-runtime-split-"))).toEqual([])
+    } finally {
+      if (saved === undefined) delete process.env.TMPDIR
+      else process.env.TMPDIR = saved
+    }
   })
 })
 

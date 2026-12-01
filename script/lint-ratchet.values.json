@@ -2447,11 +2447,6 @@
       30000
     ]
   },
-  "packages/omo-senpi/src/components/telemetry/ingest-key.test.ts": {
-    "timeout": [
-      2000
-    ]
-  },
   "packages/omo-senpi/src/components/telemetry/omo-native-disabled-load.test.ts": {
     "timeout": [
       60000,

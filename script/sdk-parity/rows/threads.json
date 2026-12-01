@@ -1794,6 +1794,10 @@
                 {
                   "type": "string",
                   "const": "archived"
+                },
+                {
+                  "type": "string",
+                  "const": "retired"
                 }
               ]
             },

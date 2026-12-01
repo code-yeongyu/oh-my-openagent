@@ -990,6 +990,8 @@ async function dispatchOp(ctx: ops.StoreContext, op: string, args: unknown): Pro
       return await ownership.clearEndpoint(ctx, args as Parameters<typeof ownership.clearEndpoint>[1])
     case "session_owner":
       return ownership.sessionOwner(ctx, args as string)
+    case "sessions_published_on":
+      return ownership.sessionsPublishedOn(ctx, args as readonly string[])
     default:
       throw new Error(`unknown gateway store op: ${op}`)
   }

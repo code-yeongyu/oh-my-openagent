@@ -11,6 +11,8 @@ export type RegisterIncarnationRequest = {
   readonly endpoint?: { readonly socket: string; readonly kind: GatewayEndpointKind }
 }
 export type ClearEndpointRequest = Pick<RegisterIncarnationRequest, "durable_id" | "incarnation">
+/** A session a registration published on an endpoint socket: the owner `sessionOwner` reads, from the socket's side. */
+export type PublishedSession = { readonly durable_id: string; readonly socket: string }
 
 /** The endpoint and its fencing token become visible in the same transaction. */
 export async function registerIncarnation(ctx: StoreContext, request: RegisterIncarnationRequest): Promise<void> {
@@ -41,6 +43,25 @@ export async function clearEndpoint(ctx: StoreContext, request: ClearEndpointReq
       [request.durable_id, request.incarnation],
     )
   })
+}
+
+/**
+ * The sessions registrations published on any of `sockets`: the same rows `sessionOwner` reads one id at a time, so a
+ * listing names the holder of a thread exactly as a send to it finds that holder (#16025).
+ */
+export function sessionsPublishedOn(ctx: StoreContext, sockets: readonly string[]): readonly PublishedSession[] {
+  if (sockets.length === 0) return []
+  return ctx.sql
+    .all(
+      ["durable_id", "endpoint_socket"],
+      `SELECT durable_id, endpoint_socket FROM session_meta WHERE incarnation IS NOT NULL AND endpoint_socket IN (${sockets.map(() => "?").join(", ")})`,
+      [...sockets],
+    )
+    .flatMap((row) =>
+      typeof row.durable_id === "string" && typeof row.endpoint_socket === "string"
+        ? [{ durable_id: row.durable_id, socket: row.endpoint_socket }]
+        : [],
+    )
 }
 
 /**

@@ -8,6 +8,8 @@ import type { LoroDoc } from "../../crdt/loro-runtime"
 import { analyzeHistory } from "./history"
 import { addRegisterValue } from "./key-writers"
 import { readKeyState, registerValues } from "./state"
+import type { FileStyle } from "./style"
+import { recordStyle } from "./style"
 
 export interface RegisterValue {
   readonly key: string
@@ -18,7 +20,7 @@ export interface RegisterValue {
 /**
  * One update holding `captured` (a capture's update, or null when the body and keys are unchanged)
  * plus every register value no entry ever held, active or superseded (an entry superseding nothing), committed under
- * `commitMessage`. Internal to captureOnDevice (device-capture.ts), the only capture entry point:
+ * `commitMessage`, with `style` recorded when the values write content (#15913). Internal to captureOnDevice (device-capture.ts), the only capture entry point:
  * adoption's capture and its register values land together and replay under the same receipts.
  * A production caller anywhere else would build an update with no receipt, no replay guard and no
  * device check (#10321).
@@ -29,6 +31,7 @@ export function withRegisterValues(
   doc: LoroDoc,
   captured: Uint8Array | null,
   values: readonly RegisterValue[],
+  style: FileStyle,
   commitMessage?: string,
 ): Uint8Array | null {
   if (values.length === 0) return captured
@@ -38,6 +41,7 @@ export function withRegisterValues(
     target.setRecordTimestamp(false)
     if (captured !== null) target.import(captured)
     values.forEach(({ key, value }, slot) => addRegisterValue(target, key, value, slot))
+    recordStyle(target, style)
     target.commit(commitMessage === undefined ? undefined : { message: commitMessage })
     const from = doc.oplogVersion()
     if (target.oplogVersion().compare(from) === 0) return null

@@ -5,7 +5,12 @@ import type { BacklogTransferOutcome, BacklogTransferRequest } from "./store-bac
 import type { ReceiptOutcomeRequest } from "./store-ops"
 import type { IntakeMarkStore, SessionWaitStore } from "./session-wait-types"
 import type { WokenSessionStore } from "./woken-types"
-import type { ClearEndpointRequest, RegisterIncarnationRequest, SessionOwner } from "./store-ownership"
+import type {
+  ClearEndpointRequest,
+  PublishedSession,
+  RegisterIncarnationRequest,
+  SessionOwner,
+} from "./store-ownership"
 import type {
   ClaimOutcome,
   ClaimRequest,
@@ -131,6 +136,8 @@ export type GatewayStore = ExtensionFacade & {
   readonly registerIncarnation: (request: RegisterIncarnationRequest) => Promise<void>
   readonly clearEndpoint: (request: ClearEndpointRequest) => Promise<void>
   readonly sessionOwner: (durableId: string) => Promise<SessionOwner | null>
+  /** Every session a registration published on one of `sockets` (#16025): `sessionOwner` read from the socket's side. */
+  readonly sessionsPublishedOn: (sockets: readonly string[]) => Promise<readonly PublishedSession[]>
   readonly onEvent: (listener: (event: GatewayStoreEvent) => void) => () => void
   /** Releases a `pause` test hook. */
   readonly resume: (hook: "beforeDbCommit" | "afterDbCommit") => void

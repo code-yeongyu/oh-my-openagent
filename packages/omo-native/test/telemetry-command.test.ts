@@ -34,6 +34,9 @@ afterEach(() => {
 })
 
 // `omo telemetry off` writes the one switch every product reads (#15899): the shared reader must see what it wrote.
+// Windows has no POSIX owner/group bits: Node reports a writable file as 0o666 there (as trust-ensure.test.ts expects).
+const modeOf = (posix: number): number => (process.platform === "win32" ? 0o666 : posix)
+
 describe("omo telemetry", () => {
   test("#given no omo config #when off runs #then the file is created and every product's reader sees the switch", () => {
     const dir = home()
@@ -42,7 +45,7 @@ describe("omo telemetry", () => {
 
     expect(result.code).toBe(0)
     expect(isTelemetrySwitchedOffInUserConfig({ HOME: dir })).toBe(true)
-    expect(statSync(join(dir, ".omo", "omo.jsonc")).mode & 0o777).toBe(0o600)
+    expect(statSync(join(dir, ".omo", "omo.jsonc")).mode & 0o777).toBe(modeOf(0o600))
   })
 
   test("#given a commented config with telemetry on #when off runs #then only that value changes", () => {
@@ -53,7 +56,7 @@ describe("omo telemetry", () => {
 
     const written = readFileSync(join(dir, ".omo", "omo.jsonc"), "utf8")
     expect(written).toBe(text.replace('"enabled": true', '"enabled": false'))
-    expect(statSync(join(dir, ".omo", "omo.jsonc")).mode & 0o777).toBe(0o640)
+    expect(statSync(join(dir, ".omo", "omo.jsonc")).mode & 0o777).toBe(modeOf(0o640))
     expect(isTelemetrySwitchedOffInUserConfig({ HOME: dir })).toBe(true)
   })
 

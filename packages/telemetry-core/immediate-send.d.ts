@@ -1,1 +1,1 @@
-export { createImmediateSender, isPermanentDeliveryError, TelemetryDeliveryError } from "./index"
+export { createImmediateSender, TelemetryDeliveryError } from "./index"

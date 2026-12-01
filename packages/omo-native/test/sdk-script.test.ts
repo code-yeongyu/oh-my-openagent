@@ -199,20 +199,26 @@ async function runFile(
   return JSON.parse(stdout)
 }
 
-// The terminal check refuses before it reads the terminal on a platform with no executable identity: only Linux and
-// macOS have one, so Windows answers platform_unsupported (terminal-check/os/index.ts, security design section 11).
-const TERMINAL_IDENTITY_PLATFORMS: readonly NodeJS.Platform[] = ["linux", "darwin"]
-const refusedAtTerminal = {
+// The terminal check reads executable identity from /proc on Linux and through bun:ffi (libproc and the code signature) on
+// macOS. Where it cannot read it, it refuses with platform_unsupported before anything else is read: on Windows (no
+// definition of executable identity, security design section 11) and under node on macOS (no bun:ffi). Node also has no
+// OS credential API (Bun.secrets), so off Linux, where no file store stands in, a read of the stored sign-in answers the
+// keychain as unavailable to this process (account-core keystore), never signed_out.
+const terminalRefusal = (reason: string) => ({
   kind: "error",
-  error: {
-    code: "sender_not_allowed",
-    details: {
-      reason: TERMINAL_IDENTITY_PLATFORMS.includes(process.platform)
-        ? "no_controlling_terminal"
-        : "platform_unsupported",
-    },
-  },
+  error: { code: "sender_not_allowed", details: { reason } },
+})
+const keychainUnavailable = {
+  kind: "error",
+  error: { code: "credential_store_unavailable", details: { reason: "keychain_unavailable" } },
 }
+const signedOut = { kind: "error", error: { code: "signed_out" } }
+const identityReadable = (runtime: string, platform: NodeJS.Platform) =>
+  platform === "linux" || (platform === "darwin" && runtime !== "node")
+const personOnlyAnswer = (runtime: string, platform: NodeJS.Platform = process.platform) =>
+  terminalRefusal(identityReadable(runtime, platform) ? "no_controlling_terminal" : "platform_unsupported")
+const whoamiAnswer = (runtime: string, platform: NodeJS.Platform = process.platform) =>
+  runtime === "node" && platform !== "linux" ? keychainUnavailable : signedOut
 
 const RUNTIMES = [
   ["node", "node"],
@@ -224,14 +230,14 @@ describe("omo-ai/sdk from the packed tarball", () => {
     "#given a %s script and no terminal #when it calls sync and config #then the reads run, config.status runs the shipped core, and use, enable, recover and the hand-over refuse",
     async (_name, runtime) => {
       const answers = await runScript(runtime, "current")
-      expect(answers["status"]).toMatchObject({ kind: "error", error: { code: "signed_out" } })
-      expect(answers["list"]).toMatchObject({ kind: "error", error: { code: "signed_out" } })
-      expect(answers["use"]).toMatchObject(refusedAtTerminal)
-      expect(answers["enable"]).toMatchObject(refusedAtTerminal)
-      expect(answers["recover"]).toMatchObject(refusedAtTerminal)
+      expect(answers["status"]).toMatchObject(signedOut)
+      expect(answers["list"]).toMatchObject(signedOut)
+      expect(answers["use"]).toMatchObject(personOnlyAnswer(runtime))
+      expect(answers["enable"]).toMatchObject(personOnlyAnswer(runtime))
+      expect(answers["recover"]).toMatchObject(personOnlyAnswer(runtime))
       expect(answers["config"]).toMatchObject({ kind: "ok" })
-      expect(answers["whoami"]).toMatchObject({ kind: "error", error: { code: "signed_out" } })
-      expect(answers["handOver"]).toMatchObject(refusedAtTerminal)
+      expect(answers["whoami"]).toMatchObject(whoamiAnswer(runtime))
+      expect(answers["handOver"]).toMatchObject(personOnlyAnswer(runtime))
     },
   )
 
@@ -257,8 +263,8 @@ describe("omo-ai/sdk from the packed tarball", () => {
     async (_name, runtime) => {
       const answers = await runScript(runtime, "planted")
       expect(answers["config"]).toMatchObject({ kind: "ok" })
-      expect(answers["whoami"]).toMatchObject({ kind: "error", error: { code: "signed_out" } })
-      expect(answers["handOver"]).toMatchObject(refusedAtTerminal)
+      expect(answers["whoami"]).toMatchObject(whoamiAnswer(runtime))
+      expect(answers["handOver"]).toMatchObject(personOnlyAnswer(runtime))
       expect(existsSync(join(dir, "planted", "planted-loaded"))).toBe(false)
     },
   )
@@ -305,4 +311,27 @@ describe("omo-ai/sdk from the packed tarball", () => {
           })
       },
     )
+
+  // Node on macOS, on every leg: the platform a node script reports is macOS (the preload sets process.platform before
+  // the package loads), so the macOS branches run under a runtime with neither bun:ffi nor Bun.secrets, as they do for a
+  // node script on a Mac. Each call answers typed: the person-only calls and the hand-over refuse at the terminal check (the
+  // hand-over opens the store only after the terminal is admitted, security design 5.2), the sign-in read answers the
+  // keychain as unavailable, and nothing throws.
+  test("#given a node script on macOS #when it calls sync, config, account and the hand-over #then each answers typed, the terminal check refusing as platform_unsupported", async () => {
+    writeFileSync(
+      join(dir, "current", "as-macos.mjs"),
+      'Object.defineProperty(process, "platform", { value: "darwin" })\n',
+    )
+    const answers = await runFile("node", "current", "--import=./as-macos.mjs", "probe.mjs")
+    expect(answers).toMatchObject({
+      status: signedOut,
+      list: signedOut,
+      use: personOnlyAnswer("node", "darwin"),
+      enable: personOnlyAnswer("node", "darwin"),
+      recover: personOnlyAnswer("node", "darwin"),
+      config: { kind: "ok" },
+      whoami: whoamiAnswer("node", "darwin"),
+      handOver: personOnlyAnswer("node", "darwin"),
+    })
+  })
 })

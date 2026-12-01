@@ -11,8 +11,9 @@ export { THREAD_ACTIVITIES, THREAD_STATES, type ThreadActivity, type ThreadModel
 
 export type ThreadDataError = { readonly kind: "error"; readonly error: ThreadToolFailure }
 
-/** Deprecated beside `state`, kept for one release: `resumable` when no engine holds the thread, else `live`. */
-export type ThreadStatus = "live" | "resumable"
+/** Deprecated beside `state`, kept for one release: `resumable` when no engine holds the thread (`retired` when it was
+ * closed for good, #16053), else `live`. */
+export type ThreadStatus = "live" | "resumable" | "retired"
 
 /**
  * A thread as the address book and the controls hold it, never as a tool answers it: `thread_id` is its durable id and

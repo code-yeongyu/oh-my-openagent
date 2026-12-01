@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:6609c7fe2f23a3133dd4a0570e12ae154e3c45bedb6dbef6953eff72df2f56c5:767f8ddfa4396fdbdb24eac43bb2187ecd10fd61f36d1289c75c75545ec68d1f
+// omo-codex-install:85327a57104dc2694b28e0646af1481115f48115ae17954d2dacebcf86758fdb:8749921d1e9a73229f60cb85ebe92bb688233b7c5ba55cd2c5ea1df56d200cae
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -19208,6 +19208,9 @@ var init_telemetry_delivery_error = __esm(() => {
       this.name = "TelemetryDeliveryError";
       this.status = status;
       this.permanent = status !== undefined && PERMANENT_STATUSES.has(status);
+    }
+    static isPermanent(error) {
+      return error instanceof Error && error.name === "TelemetryDeliveryError" && Reflect.get(error, "permanent") === true;
     }
   };
 });

@@ -152,6 +152,11 @@ export function answerCompiledFastPath(
     answerUpdateHint(args, manifest.buildInfo)
     return true
   }
+  // `omo telemetry` is a static launch: without this the compiled binary hands it to the service-auth program.
+  if (args[0] === "telemetry") {
+    process.exitCode = runTelemetryCommand(args.slice(1))
+    return true
+  }
   return false
 }
 

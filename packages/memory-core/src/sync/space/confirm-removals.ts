@@ -21,7 +21,7 @@ export interface RemovalDecision {
 }
 
 export function confirmRemovals(doc: LoroDoc, plan: AdoptionPlan, files: readonly Snapshot[]): RemovalDecision {
-  const committed = renderDocContent(doc)
+  const committed = normalizeInput(renderDocContent(doc))
   const registers = activeRegisters(doc)
   const remove: string[] = []
   const retained: RetainedSource[] = [...plan.retainedSources]

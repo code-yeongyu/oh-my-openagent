@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises"
 import { builtinModules, createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
@@ -714,9 +714,20 @@ function pruneChunkExports(text, used) {
   })
 }
 
+// The bundler's metafile names the one-line entries by a path of the temp dir, in a spelling that varies by OS: a real
+// path on macOS (/private/var), a long or 8.3 name on Windows, and there a drive-rooted "/C:/..." when the temp dir and
+// the repository are on different drives (D:\a on the hosted runner), which no join with the repository root can
+// match. An entry is told apart by its own shape instead: a file directly in omo-sdk-runtime-split-*/entries/, where
+// no repository source lives (train 23's Windows legs, run 46575756073).
+export const isSplitBuildEntry = (input) =>
+  /(?:^|\/)omo-sdk-runtime-split-[^/]+\/entries\/[^/]+$/.test(input.replaceAll("\\", "/"))
+
 async function buildSplitRuntimeFiles(outputs, buildDefines, table, stamp) {
   const outDir = dirname(Object.values(outputs)[0])
-  const work = await mkdtemp(join(tmpdir(), "omo-sdk-runtime-split-"))
+  // The bundler's metafile names the one-line entries by their real path. The temp dir is created under the real path
+  // of tmpdir(), so the entries are told apart from the sources on every OS: macOS reaches tmpdir() through /var ->
+  // /private/var and Windows can through an 8.3 short name (train 23's macOS/Windows legs, run 46561741474).
+  const work = await mkdtemp(join(await realpath(tmpdir()), "omo-sdk-runtime-split-"))
   try {
     const entries = join(work, "entries")
     const out = join(work, "out")
@@ -766,8 +777,7 @@ async function buildSplitRuntimeFiles(outputs, buildDefines, table, stamp) {
       ...externals.flatMap((specifier) => ["--external", specifier]),
     ])
     const meta = JSON.parse(await readFile(metafile, "utf8"))
-    const repoInputs = (inputs) =>
-      Object.keys(inputs ?? {}).filter((input) => !resolve(repoRoot, input).startsWith(entries))
+    const repoInputs = (inputs) => Object.keys(inputs ?? {}).filter((input) => !isSplitBuildEntry(input))
     const files = new Map(
       Object.entries(meta.outputs).map(([key, output]) => [
         basename(key),

@@ -13,6 +13,7 @@ import type * as Adopt from "../control/adopt"
 import type * as Devices from "../tools/devices"
 import type * as LocalEntryPages from "../control/local-entry-pages"
 import type * as ReadSlices from "../tools/read-slices"
+import type * as PublishedClaims from "../tools/published-claims"
 import type { SessionControl } from "../control/port"
 import type { DeliveryTransport } from "../gateway/transport"
 import type { HolderPort } from "../control/close-located"
@@ -32,6 +33,7 @@ type Runtime = Pick<
   Pick<typeof Devices, "omoDevices"> &
   Pick<typeof LocalEntryPages, "readLocalEntryPage"> &
   Pick<typeof ReadSlices, "liveReadResult" | "readArgumentsRefusal" | "readLiveSlice" | "readSessionFile"> &
+  Pick<typeof PublishedClaims, "publishedClaims"> &
   Pick<typeof MonitorSource, "createRemoteMonitorSource" | "resolveMonitorTarget">
 
 // The cross-device half ships in the thread client sidecar (`#omo-thread-client-runtime`), which every thread
@@ -81,6 +83,9 @@ export const liveReadResult = async (...args: Parameters<Runtime["liveReadResult
   (await runtime()).liveReadResult(...args)
 export const readSessionFile = async (...args: Parameters<Runtime["readSessionFile"]>) =>
   (await runtime()).readSessionFile(...args)
+/** thread_list's silent-endpoint fallback (#16025) runs only when a listed host is silent; it loads with the sidecar. */
+export const publishedClaims = async (...args: Parameters<Runtime["publishedClaims"]>) =>
+  await (await runtime()).publishedClaims(...args)
 export const resolveMonitorTarget = async (...args: Parameters<Runtime["resolveMonitorTarget"]>) =>
   await (await runtime()).resolveMonitorTarget(...args)
 

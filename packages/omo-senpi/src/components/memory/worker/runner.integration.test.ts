@@ -122,7 +122,7 @@ describe("SenpiSubprocessRunner integration", () => {
       "--system-prompt",
       spawn?.paths.persona,
       "--tools",
-      "bash,edit",
+      "read,grep,find,ls,edit,write,bash",
       "--no-extensions",
       "--no-skills",
       "--no-prompt-templates",
