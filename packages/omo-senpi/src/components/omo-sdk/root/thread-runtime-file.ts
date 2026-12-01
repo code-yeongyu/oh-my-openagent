@@ -77,6 +77,7 @@ export const CORE_CALLS = [
   "harnesses",
   "devices",
   "release",
+  "adopt",
   "releaseRow",
   "handOver",
   "setMetadata",

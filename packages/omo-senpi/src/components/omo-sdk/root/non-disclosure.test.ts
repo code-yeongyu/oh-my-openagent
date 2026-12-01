@@ -804,6 +804,12 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "T1a",
     reason: NO_THREAD,
   },
+  "threads.adopt": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
   "threads.rename": {
     kinds: { script: ["invalid_arguments", "not_found"], person: ["invalid_arguments", "not_found"] },
     scanned: false,
@@ -865,6 +871,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.close",
       "threads.unload",
       "threads.release",
+      "threads.adopt",
       "threads.setModel",
       "threads.setReasoning",
       "threads.rename",
@@ -888,6 +895,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.close",
       "threads.unload",
       "threads.release",
+      "threads.adopt",
       "threads.setModel",
       "threads.setReasoning",
       "threads.rename",

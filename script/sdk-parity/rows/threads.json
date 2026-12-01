@@ -5,7 +5,7 @@
       "id": "threads.adopt",
       "kind": "capability",
       "sdk": "threads.adopt",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1c"
       ],
@@ -51,8 +51,23 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.adopt/plan",
+          "threads.adopt/interrupt",
+          "threads.adopt/force",
+          "threads.adopt/replays-queued-input"
+        ],
+        "refusal": [
+          "threads.adopt/missing",
+          "threads.adopt/running",
+          "threads.adopt/not-running",
+          "threads.adopt/caller-cancels",
+          "threads.adopt/deadline-passes",
+          "threads.adopt/on-other-device",
+          "threads.adopt/release-refuses-connector",
+          "threads.adopt/release-refuses-session",
+          "threads.adopt/release-refuses-service"
+        ]
       },
       "modules": [],
       "addressScope": "this_device",
@@ -3519,7 +3534,7 @@
         "`threads.adopt({ thread, interrupt?, force? })`: one operation that releases and answers the launch plan: session path, working directory, and the queued prompts to replay in order",
         "`omo daemon adopt <s> [--interrupt] [--force] [--json]`",
         "none",
-        "partial: `locate` and `release`; the launch plan is built in the CLI (`N/bin/lib/daemon-adopt.js:118-155`)",
+        "yes",
         "Tool omitted: it ends in replacing a terminal process. That replacement stays in the CLI; the plan is SDK data",
         "T1c"
       ]

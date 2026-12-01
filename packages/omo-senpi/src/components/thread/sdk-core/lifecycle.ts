@@ -6,6 +6,7 @@ import { callMutation } from "../../call-budget/call-deadline"
 import type { ThreadToolResult } from "../contracts"
 import type { GatewayEndpointRef, ReleaseSessionReply, ReleaseSessionRequest } from "../gateway/adapter"
 import { resolveThreadSocket } from "../live-surface-paths"
+import { adoptLocated } from "../remote/lazy-ops"
 import type { ThreadCoreContext } from "./context"
 import type { Failure } from "./failures"
 import type { StoppedAnswer } from "./keyed"
@@ -61,6 +62,16 @@ export function createLifecycle(
         const found = await locate({ thread })
         if (found.kind === "error") return found
         return { kind: "ok" as const, value: await releaseRow(found.thread, flags) }
+      }),
+    /** The root's adopt (#15974): the release of a thread a host holds, answered as the launch plan that resumes it. */
+    adopt: async (
+      request: { readonly thread: string; readonly interrupt?: boolean; readonly force?: boolean },
+      stop?: AbortSignal,
+    ) =>
+      context.keyed.stoppable(stop, async () => {
+        const found = await locate({ thread: request.thread, all_scope: true })
+        if (found.kind === "error") return found
+        return await adoptLocated(found.thread, request, (flags) => releaseRow(found.thread, flags))
       }),
     /**
      * senpi's `warm` on the operator daemon (`omo daemon run`, after its ensure): the host loads omo with no session open,

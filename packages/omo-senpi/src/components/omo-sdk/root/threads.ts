@@ -450,6 +450,13 @@ export function threadsNamespace(options: {
         }
       return released
     },
+    "threads.adopt": async (input, options = {}) => {
+      const stop = stopFor(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => stoppedOr<result.ThreadAdoptResult>(await core.adopt(input, stop), stop)),
+      )
+    },
     "threads.extensions.register": async (input) => {
       if (options.checkModuleUrl !== false && !isAbsoluteFileUrl(input.moduleUrl))
         return {
