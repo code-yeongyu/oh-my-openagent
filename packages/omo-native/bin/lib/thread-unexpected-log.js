@@ -35,7 +35,7 @@ export function agentDirUnexpectedLog(agentDir, uid = process.getuid?.(), platfo
   return (error) => {
     try {
       if (!ownerOnlyDirectory(directory, private_)) return false
-      const descriptor = openOwnerOnly(file, private_)
+      const descriptor = openOwnerOnly(file, private_, platform === "win32" ? 0 : (constants.O_NOFOLLOW ?? 0))
       if (descriptor === undefined) return false
       try {
         writeSync(descriptor, record(error))
@@ -55,10 +55,17 @@ function ownerOnlyDirectory(directory, private_) {
   return stat.isDirectory() && !stat.isSymbolicLink() && private_(stat)
 }
 
-function openOwnerOnly(file, private_) {
-  const flags = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0)
+function openOwnerOnly(file, private_, nofollow) {
+  const flags = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | nofollow
+  // Windows has no O_NOFOLLOW: a symlink planted at the log path is refused by lstat before the open, and the opened
+  // file must still be the one lstat names afterwards (same device and inode), so a swap in between writes nothing.
+  if (isLink(file)) return undefined
   const descriptor = openSync(file, flags, 0o600)
   const stat = fstatSync(descriptor)
+  if (!sameFile(stat, file)) {
+    closeSync(descriptor)
+    return undefined
+  }
   // Ownership first: a file someone else made, or one readable by others, is neither appended to nor rotated.
   if (!ownerOnlyFile(stat, private_)) {
     closeSync(descriptor)
@@ -71,6 +78,19 @@ function openOwnerOnly(file, private_) {
   if (ownerOnlyFile(fstatSync(fresh), private_)) return fresh
   closeSync(fresh)
   return undefined
+}
+
+const isLink = (path) => {
+  try {
+    return lstatSync(path).isSymbolicLink()
+  } catch {
+    return false
+  }
+}
+
+const sameFile = (opened, path) => {
+  const named = lstatSync(path)
+  return !named.isSymbolicLink() && named.dev === opened.dev && named.ino === opened.ino
 }
 
 const ownerOnlyFile = (stat, private_) => stat.isFile() && private_(stat)
