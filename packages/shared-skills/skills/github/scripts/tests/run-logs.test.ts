@@ -25,9 +25,12 @@ const job = (id: number, name: string, conclusion: string | null, steps: readonl
 });
 const LOG = [
   "2026-12-01T00:00:01.0000000Z setting up",
+  "2026-12-01T00:00:04.0000000Z ##[group]bun test",
   "2026-12-01T00:00:05.0000000Z bun test",
-  "2026-12-01T00:00:06.0000000Z ##[error]expected 1",
+  "2026-12-01T00:00:07.0000000Z ##[error]expected 1",
+  "2026-12-01T00:00:08.0000000Z ##[group]Post",
   "2026-12-01T00:00:09.0000000Z cleanup",
+  "2026-12-01T00:00:11.0000000Z Cleaning up orphan processes",
 ].join("\n");
 const steps = [
   step(1, "Set up job", "success", "2026-12-01T00:00:00Z", "2026-12-01T00:00:02Z"),
@@ -84,10 +87,16 @@ describe("run.logs", () => {
   test("a step, a head, the whole log and an earlier attempt can each be chosen", async () => {
     const { gh, seen } = client([job(1, "build", "success", steps)]);
     const one = await gh.run.logs({ runId: 9, allJobs: true, step: "bun test" });
-    expect(one.items[0]).toMatchObject({ step: "bun test", lines: ["bun test", "##[error]expected 1"] });
-    expect((await gh.run.logs({ runId: 9, allJobs: true, step: 3 })).items[0]).toMatchObject({ lines: ["cleanup"] });
+    expect(one.items[0]).toMatchObject({
+      step: "bun test",
+      lines: ["##[group]bun test", "bun test", "##[error]expected 1"],
+    });
+    expect((await gh.run.logs({ runId: 9, allJobs: true, step: 3 })).items[0]).toMatchObject({
+      lines: ["##[group]Post", "cleanup"],
+    });
+    expect((await gh.run.logs({ runId: 9, allJobs: true, step: 1 })).items[0]).toMatchObject({ lines: ["setting up"] });
     expect((await gh.run.logs({ runId: 9, allJobs: true, head: 1 })).items[0]).toMatchObject({ lines: ["setting up"] });
-    expect((await gh.run.logs({ runId: 9, allJobs: true, full: true, tail: 1 })).items[0]?.lines).toHaveLength(4);
+    expect((await gh.run.logs({ runId: 9, allJobs: true, full: true, tail: 1 })).items[0]?.lines).toHaveLength(7);
     await gh.run.logs({ runId: 9, attempt: 2, allJobs: true });
     expect(seen.some((r) => r.url.includes("/runs/9/attempts/2/jobs"))).toBe(true);
   });

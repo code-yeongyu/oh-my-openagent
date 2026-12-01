@@ -76,13 +76,32 @@ const pickStep = (job: Job, step: string | number) => {
   return found;
 };
 
-/** A step's lines are the ones stamped between its start and its end (second precision, both inclusive). */
 const inStep = (stamp: string | undefined, st: Step) => {
   if (stamp === undefined || st.startedAt === null) return false;
   const t = Math.floor(Date.parse(stamp) / 1000);
   const from = Math.floor(Date.parse(st.startedAt) / 1000);
   const to = st.completedAt === null ? Number.POSITIVE_INFINITY : Math.floor(Date.parse(st.completedAt) / 1000);
   return t >= from && t <= to;
+};
+
+/**
+ * A step's lines: GitHub opens each step's section with a `##[group]<step name>` line, so the slice runs from that
+ * marker to the next step's. A step without a marker (Set up job, Complete job) falls back to the lines stamped
+ * within its start and end, which can share a boundary second with a neighbour.
+ */
+const stepLines = (stamped: readonly string[], job: Job, st: Step) => {
+  const marker = (s: Step) => stamped.findIndex((l) => l.replace(STAMP, "") === `##[group]${s.name}`);
+  const start = marker(st);
+  if (start === -1) return stamped.filter((l) => inStep(STAMP.exec(l)?.[1], st));
+  const later = job.steps
+    .filter((s) => s.number > st.number)
+    .map(marker)
+    .filter((i) => i > start);
+  const end = st.completedAt === null ? Number.POSITIVE_INFINITY : Math.floor(Date.parse(st.completedAt) / 1000);
+  return stamped.slice(start, later.length === 0 ? undefined : Math.min(...later)).filter((l) => {
+    const stamp = STAMP.exec(l)?.[1];
+    return stamp === undefined || Math.floor(Date.parse(stamp) / 1000) <= end;
+  });
 };
 
 const selectJobs = async (
@@ -162,7 +181,7 @@ export const runLogOps = (gh: GitHub) => ({
           try {
             const step = input.step === undefined ? undefined : pickStep(j, input.step);
             const stamped = (await gh.logs(`repos/${r.full}/actions/jobs/${j.id}/logs`)).trimEnd().split(/\r?\n/);
-            const scoped = step === undefined ? stamped : stamped.filter((l) => inStep(STAMP.exec(l)?.[1], step));
+            const scoped = step === undefined ? stamped : stepLines(stamped, j, step);
             const lines = scoped.map((l) => l.replace(STAMP, ""));
             const kept = match === undefined ? lines : lines.filter((l) => match.test(l));
             const chosen =
