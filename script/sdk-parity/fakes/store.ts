@@ -81,7 +81,22 @@ function receiptBook(
 // The delivery rows of the store's given state, kept per setup so a step sees what the call before it left. A refusal
 // takes a row only while it is queued, as the real store's (store-ops.ts refuseQueued), so a row a step already refused
 // answers false.
-function deliveryBook(recorder: Recorder): Pick<GatewayStore, "list" | "deliveryView" | "refuseQueued"> {
+function deliveryBook(
+  recorder: Recorder,
+  now: () => number,
+): Pick<
+  GatewayStore,
+  | "list"
+  | "deliveryView"
+  | "refuseQueued"
+  | "enqueue"
+  | "completeReceipt"
+  | "abandonReceipt"
+  | "receiptOutcome"
+  | "sessionOwner"
+  | "sessionWait"
+  | "woken"
+> {
   const rows = new Map<string, DeliveryRow>(
     ((recorder.given("store")["deliveries"] as readonly DeliveryRow[] | undefined) ?? []).map((row) => [
       row.delivery_id,
@@ -89,6 +104,59 @@ function deliveryBook(recorder: Recorder): Pick<GatewayStore, "list" | "delivery
     ]),
   )
   return {
+    // A delivery the gateway engine writes (store.insert_delivery {thread, mode, expected_turn_id?}): the row it inserts
+    // stays queued, as one no drain has taken yet; a stated `{ code }` is the store's refusal.
+    enqueue: async (request) => {
+      const { result } = recorder.record("store", "insert_delivery", {
+        thread: request.target_durable_id,
+        mode: request.mode,
+        ...(request.expected_turn_id === null ? {} : { expected_turn_id: request.expected_turn_id }),
+      })
+      const code = Reflect.get(Object(result), "code")
+      if (typeof code === "string")
+        return { kind: "refused", code: code as never, message: `fake store refused: ${code}` }
+      const row: DeliveryRow = {
+        delivery_id: request.delivery_id,
+        target_durable_id: request.target_durable_id,
+        seq: rows.size + 1,
+        sender: request.sender_principal,
+        sender_turn: request.sender_turn,
+        envelope: {} as DeliveryRow["envelope"],
+        body: request.body,
+        bytes: Buffer.byteLength(request.body),
+        mode_requested: request.mode,
+        mode_effective: null,
+        expected_turn_id: request.expected_turn_id,
+        state: "queued",
+        reason: null,
+        admitted_by: null,
+        claimed_at: null,
+        attempt: 0,
+        admission_kind: null,
+        wait_kind: null,
+        turn_epoch: null,
+        root_id: request.delivery_id,
+        hop: 0,
+        created_at: now(),
+        updated_at: now(),
+        expires_at: now() + 24 * 60 * 60 * 1000,
+      }
+      rows.set(row.delivery_id, row)
+      return { kind: "inserted", row, queue_position: 0 }
+    },
+    completeReceipt: async () => true,
+    abandonReceipt: async () => true,
+    receiptOutcome: async () => ({ kind: "pending" }),
+    sessionOwner: async () => null,
+    // A delivery no live session admitted (an ended session's) asks this process's same-device wake (#15689): no session
+    // is held, so the wake is requested, a bookkeeping row with no table operation.
+    sessionWait: {
+      read: async () => null,
+      write: async () => undefined,
+      clear: async () => undefined,
+      waitingOn: async () => null,
+    },
+    woken: { request: async () => undefined } as unknown as GatewayStore["woken"],
     list: async (filter = {}) => {
       recorder.record("store", "list_deliveries", { ...filter })
       return [...rows.values()].filter(
@@ -115,7 +183,7 @@ export function storePort(recorder: Recorder, now: () => number): GatewayStore {
     busyTimeoutMs: 0,
     now,
     ...receiptBook(now, recorder),
-    ...deliveryBook(recorder),
+    ...deliveryBook(recorder, now),
     registerStoreExtension: async (extension) => {
       const { result } = recorder.record("store", "register_extension", {
         name: extension.name,

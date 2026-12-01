@@ -7,7 +7,9 @@
     "threads.list.children_of": "a filter over the listed rows: it changes which rows answer, not which ports are called (the store is read for created_by on every listing, with or without it); tools/parentage.test.ts pins the filtering",
     "threads.close.mine": "it only refuses: with it a close goes ahead exactly as without it, or is refused not_creator (another session's thread) or caller_context_missing (a script) and nothing is closed; scenarios threads.close/mine-not-creator and threads.close/mine-from-script pin both",
     "threads.resume.resume": "the alias marker thread_create's resume branch passes: threads.resume({ thread }) and threads.resume({ thread, resume: true }) are one call, so no scenario can differ in it",
-    "threads.harnesses.account": "the omo harness reads no sign-in state without a turn, so its row is the same with or without account"
+    "threads.harnesses.account": "the omo harness reads no sign-in state without a turn, so its row is the same with or without account",
+    "threads.handoff.match": "a script or a person matches its target exactly (security design 4.1, fuzzy target: a session's alone), so match: fuzzy resolves as exact on the root; scenario threads.handoff/fuzzy-target-refuses-script pins that a near name is not_found",
+    "threads.handoff.summary": "accepted and not forwarded, as thread_handoff does today (design amendment 24): no leg carries a summary until slice T1s"
   },
   "scenarios": [
     {
@@ -5495,58 +5497,80 @@
       "row": "threads.handoff",
       "kind": "effect",
       "input": {
-        "thread": "review",
+        "thread": "t-1",
         "message": "take over"
       },
       "expect": [
         {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "exact"
-          }
-        },
-        {
           "port": "store",
           "op": "insert_delivery",
           "args": {
+            "thread": "t-1",
             "mode": "auto"
           }
         },
         {
           "port": "host",
-          "op": "prompt"
+          "op": "prompt",
+          "args": {
+            "thread": "t-1"
+          }
         }
       ],
       "target": "this_device"
     },
     {
-      "id": "threads.handoff/fuzzy",
+      "id": "threads.handoff/delivery-auto",
       "row": "threads.handoff",
       "kind": "effect",
       "input": {
-        "thread": "review",
+        "thread": "t-1",
         "message": "take over",
-        "match": "fuzzy"
+        "delivery": "auto"
       },
       "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "fuzzy"
-          }
-        },
         {
           "port": "store",
           "op": "insert_delivery",
           "args": {
+            "thread": "t-1",
             "mode": "auto"
           }
         },
         {
           "port": "host",
-          "op": "prompt"
+          "op": "prompt",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/follow-up",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "message": "take over",
+        "delivery": "follow_up"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "args": {
+            "thread": "t-1",
+            "mode": "follow_up"
+          }
+        },
+        {
+          "port": "host",
+          "op": "prompt",
+          "args": {
+            "thread": "t-1"
+          }
         }
       ],
       "target": "this_device"
@@ -5556,86 +5580,42 @@
       "row": "threads.handoff",
       "kind": "effect",
       "input": {
-        "thread": "review",
+        "thread": "t-1",
         "message": "take over",
         "delivery": "steer",
-        "expected_turn_id": "turn-3"
+        "expected_turn_id": "3"
       },
       "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "exact"
-          }
-        },
         {
           "port": "store",
           "op": "insert_delivery",
           "args": {
+            "thread": "t-1",
             "mode": "steer",
-            "expected_turn_id": "turn-3"
+            "expected_turn_id": 3
           }
         },
         {
           "port": "host",
-          "op": "steer"
+          "op": "prompt",
+          "args": {
+            "thread": "t-1"
+          }
         }
       ],
       "target": "this_device"
     },
     {
-      "id": "threads.handoff/summary",
+      "id": "threads.handoff/steer-without-turn",
       "row": "threads.handoff",
-      "kind": "effect",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
       "input": {
-        "thread": "review",
+        "thread": "t-1",
         "message": "take over",
-        "summary": "handoff"
+        "delivery": "steer"
       },
       "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "exact"
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "mode": "auto",
-            "summary": "handoff"
-          }
-        },
-        {
-          "port": "host",
-          "op": "prompt"
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.handoff/idempotent-repeat",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "input": {
-        "thread": "review",
-        "message": "take over",
-        "idempotency_key": "k1"
-      },
-      "expect": [
-        {
-          "port": "store",
-          "op": "idempotency_get",
-          "args": {
-            "key": "k1"
-          },
-          "result": {
-            "stored": true
-          }
-        },
         {
           "port": "store",
           "op": "insert_delivery",
@@ -5649,57 +5629,128 @@
       "row": "threads.handoff",
       "kind": "effect",
       "input": {
-        "thread": "review",
+        "thread": "t-3",
         "message": "take over",
         "all_scope": true
       },
       "expect": [
         {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "exact",
-            "scope": "all"
-          }
-        },
-        {
           "port": "store",
           "op": "insert_delivery",
           "args": {
+            "thread": "t-3",
             "mode": "auto"
           }
         },
         {
           "port": "host",
-          "op": "prompt"
+          "op": "prompt",
+          "args": {
+            "thread": "t-3"
+          }
         }
       ],
       "target": "this_device"
     },
     {
-      "id": "threads.handoff/close-runner-up",
+      "id": "threads.handoff/outside-workspace",
       "row": "threads.handoff",
       "kind": "refusal",
-      "refusal": "ambiguous_target",
+      "refusal": "scope_denied",
       "input": {
-        "thread": "review",
-        "message": "take over",
-        "match": "fuzzy"
+        "thread": "t-3",
+        "message": "take over"
       },
       "expect": [
         {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "fuzzy"
-          },
-          "result": {
-            "leader_margin": "below"
-          }
-        },
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/idempotent-repeat",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "message": "take over",
+        "idempotency_key": "k1"
+      },
+      "expect": [
         {
           "port": "store",
           "op": "insert_delivery",
+          "args": {
+            "thread": "t-1",
+            "mode": "auto"
+          }
+        },
+        {
+          "port": "host",
+          "op": "prompt",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "message": "take over",
+            "idempotency_key": "k1"
+          },
+          "kind": "effect",
+          "expect": [
+            {
+              "port": "store",
+              "op": "idempotency_get",
+              "args": {
+                "key": "k1"
+              }
+            },
+            {
+              "port": "store",
+              "op": "insert_delivery",
+              "count": 0
+            }
+          ]
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/session-ended",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "message": "take over"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "session": "ended"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "args": {
+            "thread": "t-1",
+            "mode": "auto"
+          }
+        },
+        {
+          "port": "host",
+          "op": "prompt",
           "count": 0
         }
       ],
@@ -5712,17 +5763,190 @@
       "refusal": "not_found",
       "input": {
         "thread": "nobody",
-        "message": "x"
+        "message": "take over"
       },
       "expect": [
         {
-          "port": "host",
-          "op": "list_sessions"
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/on-other-device",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "studio/t-2",
+        "message": "take over"
+      },
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.send",
+          "args": {
+            "thread": "studio/t-2"
+          }
         },
         {
           "port": "store",
           "op": "insert_delivery",
           "count": 0
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.handoff/device-offline",
+      "row": "threads.handoff",
+      "kind": "refusal",
+      "refusal": "device_offline",
+      "input": {
+        "thread": "studio/t-2",
+        "message": "take over"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "device": "studio",
+            "online": false
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        },
+        {
+          "port": "remote",
+          "op": "sessions.send",
+          "count": 0
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.handoff/caller-cancels",
+      "row": "threads.handoff",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": {
+        "thread": "t-1",
+        "message": "take over"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "abort": {
+        "after_ms": 0
+      }
+    },
+    {
+      "id": "threads.handoff/deadline-passes",
+      "row": "threads.handoff",
+      "kind": "refusal",
+      "refusal": "timeout",
+      "input": {
+        "thread": "t-1",
+        "message": "take over"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "result": "pending"
+        },
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "wait": {
+        "deadline_ms": 1
+      }
+    },
+    {
+      "id": "threads.handoff/match-exact",
+      "row": "threads.handoff",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "thread": "lane t",
+        "message": "take over",
+        "match": "exact"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/match-fuzzy",
+      "row": "threads.handoff",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "thread": "lane t",
+        "message": "take over",
+        "match": "fuzzy"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/session-live",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "message": "take over"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "session": "live"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "args": {
+            "thread": "t-1",
+            "mode": "auto"
+          }
+        },
+        {
+          "port": "host",
+          "op": "prompt",
+          "args": {
+            "thread": "t-1"
+          }
         }
       ],
       "target": "this_device"
@@ -5934,56 +6158,6 @@
         {
           "port": "remote",
           "op": "sessions.send",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.handoff/follow-up",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "input": {
-        "thread": "review",
-        "message": "take over",
-        "delivery": "follow_up"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "exact"
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "mode": "follow_up"
-          }
-        },
-        {
-          "port": "host",
-          "op": "follow_up"
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.handoff/steer-without-turn",
-      "row": "threads.handoff",
-      "kind": "refusal",
-      "refusal": "invalid_arguments",
-      "input": {
-        "thread": "review",
-        "message": "take over",
-        "delivery": "steer"
-      },
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
           "count": 0
         }
       ],
@@ -6460,68 +6634,6 @@
             "level": "high",
             "scope": "session"
           }
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.handoff/match-exact",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "input": {
-        "thread": "review",
-        "message": "take over",
-        "match": "exact"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "exact"
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "mode": "auto"
-          }
-        },
-        {
-          "port": "host",
-          "op": "prompt"
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.handoff/delivery-auto",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "input": {
-        "thread": "review",
-        "message": "take over",
-        "delivery": "auto"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "exact"
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "mode": "auto"
-          }
-        },
-        {
-          "port": "host",
-          "op": "prompt"
         }
       ],
       "target": "this_device"
@@ -7486,34 +7598,6 @@
             "thread": "studio/t-2",
             "archived": true
           }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.handoff/on-other-device",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "input": {
-        "thread": "studio/t-2",
-        "message": "take over"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.resolve",
-          "args": {
-            "match": "exact"
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "count": 0
-        },
-        {
-          "port": "remote",
-          "op": "sessions.send"
         }
       ],
       "target": "other_device"
@@ -9693,109 +9777,6 @@
       "wait": {
         "deadline_ms": 1
       }
-    },
-    {
-      "id": "threads.handoff/session-live",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "target": "this_device",
-      "input": {
-        "thread": "review",
-        "message": "take over"
-      },
-      "given": [
-        {
-          "port": "host",
-          "state": {
-            "thread": "t-1",
-            "session": "live"
-          }
-        }
-      ],
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "mode": "auto"
-          }
-        },
-        {
-          "port": "host",
-          "op": "prompt"
-        }
-      ]
-    },
-    {
-      "id": "threads.handoff/session-ended",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "target": "this_device",
-      "input": {
-        "thread": "review",
-        "message": "take over"
-      },
-      "given": [
-        {
-          "port": "host",
-          "state": {
-            "thread": "t-1",
-            "session": "ended"
-          }
-        }
-      ],
-      "expect": [
-        {
-          "port": "host",
-          "op": "open_session",
-          "args": {
-            "thread": "t-1"
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "mode": "auto"
-          }
-        },
-        {
-          "port": "host",
-          "op": "prompt"
-        }
-      ]
-    },
-    {
-      "id": "threads.handoff/device-offline",
-      "row": "threads.handoff",
-      "kind": "refusal",
-      "refusal": "device_offline",
-      "target": "other_device",
-      "input": {
-        "thread": "studio/review",
-        "message": "take over"
-      },
-      "given": [
-        {
-          "port": "remote",
-          "state": {
-            "device": "studio",
-            "online": false
-          }
-        }
-      ],
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "count": 0
-        },
-        {
-          "port": "remote",
-          "op": "sessions.send",
-          "count": 0
-        }
-      ]
     },
     {
       "id": "threads.create/recovery-admission-lost",

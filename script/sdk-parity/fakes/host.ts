@@ -202,7 +202,12 @@ export function hostPort(
     },
     getAvailableThinkingLevels: async () => [...LEVELS],
     gateway: {
-      wake: unused("gateway.wake"),
+      // The wake that hands a written delivery to its live session, named host.prompt {thread} in the table (the gateway
+      // never prompts a session itself); the session's drain admits what it was handed.
+      wake: async (endpoint, deliveryIds) => {
+        recorder.record("host", "prompt", { thread: endpoint.durable_session_id })
+        return { admitted: [...deliveryIds] }
+      },
       releaseSession: async (endpoint, request) => {
         const { result } = recorder.record("host", "release_session", {
           thread: endpoint.durable_session_id,

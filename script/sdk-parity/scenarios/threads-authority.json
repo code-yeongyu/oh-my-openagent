@@ -944,7 +944,7 @@
         "binding": "binding-1"
       },
       "kind": "refusal",
-      "refusal": "not_found",
+      "refusal": "sender_not_allowed",
       "expect": [
         {
           "port": "store",
