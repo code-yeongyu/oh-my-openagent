@@ -4,7 +4,7 @@ import type { Timers } from "@oh-my-opencode/device-service-core/device-service"
 
 import { assembleOmoSdk } from "../omo-sdk/assembly"
 import { scriptedAttach } from "../remote/testing/scripted-attach"
-import type { FollowEvent, FollowOpts, JsonObject, RemoteStream, ThreadHandle } from "../remote/types"
+import type { FollowEvent, FollowOpts, JsonObject, RemoteStream, SendReceipt, ThreadHandle } from "../remote/types"
 import { B_ROW, createRemoteThreadFixture } from "./thread-remote-fixture"
 import type { ThreadHost } from "./tools/ports"
 
@@ -219,6 +219,14 @@ describe("threads.follow on the root (#15974)", () => {
   })
 
 
+  test("#given sendAndFollow to another device #then the remote follow opens with the send's receipt promised, so it ends on that send's own turn", async () => {
+    const { root, follows } = world([{ kind: "text", delta: "done" }])
+    const events = await drain(root.threads.sendAndFollow({ thread: "dur-on-b", message: "status?" }))
+    const receipt = (events[0] as { event: { receipt: SendReceipt } }).event.receipt
+    expect(receipt).toMatchObject({ thread: "b/rk-on-b" })
+    expect(await follows[0]?.opts?.from).toEqual(receipt)
+  })
+
   test("#given sendAndFollow whose send is refused #then the refusal ends the stream and the follow is stopped", async () => {
     const { root, follows, sends } = world([], "hold")
     expect(
@@ -278,10 +286,12 @@ describe("threads.follow and sendAndFollow on this device (#14931)", () => {
     engine().push(turnRecords("mine", deliveryId))
     const rest: unknown[] = []
     for (let next = await events.next(); next.done !== true; next = await events.next()) rest.push(next.value)
+    // The fixture's session takes the delivery into its inbox, so the receipt's lane is queued and the follow says so first.
     expect(rest).toEqual([
+      { kind: "event", event: { kind: "waiting", state: "queued" } },
       { kind: "event", event: { kind: "waiting", state: "turn_running" } },
       { kind: "event", event: { kind: "text", delta: "mine" } },
-      { kind: "end", outcome: expect.objectContaining({ reason: "settled", text: "mine" }) },
+      { kind: "end", outcome: { reason: "settled", text: "mine" } },
     ])
     expect(remoteFollows).toEqual([])
   })
