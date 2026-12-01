@@ -110,11 +110,28 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # A source older than a .github/workflows change needs workflows:write to get its release-ci ref: GitHub refuses
+      # GITHUB_TOKEN a branch whose workflow files differ from the default branch (5.1.91 from 4dd5a371 after #16077).
+      # The release App's token is minted per run only when the App is configured (repository variable RELEASE_APP_ID,
+      # secret RELEASE_APP_PRIVATE_KEY), scoped to this repository, used for that one ref POST below and revoked when
+      # the job ends; it is never exported or passed to the dispatched run. Without the App the job keeps GITHUB_TOKEN.
+      - name: Mint the release App token for the pinned ref
+        id: app
+        if: ${{ vars.RELEASE_APP_ID != '' }}
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-workflows: write
+
       - name: Dispatch CI on the pinned source's own ref
         id: pin
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF_TOKEN: ${{ steps.app.outputs.token }}
           GH_REPO: ${{ github.repository }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
@@ -149,7 +166,8 @@ jobs:
           # The name is this attempt's alone, so cleanup is registered before the create: whatever its answer, unpin-ci
           # reconciles the ref (deletes it only while it names the source) and any run on it.
           echo "ref_owned=true" >> "$GITHUB_OUTPUT"
-          if ! gh api --method POST "repos/${GH_REPO}/git/refs" -f ref="refs/heads/${ref}" -f sha="$SOURCE_SHA" > /dev/null; then
+          # Only this POST uses the release App's token (empty without the App); every other call keeps GITHUB_TOKEN.
+          if ! GH_TOKEN="${REF_TOKEN:-$GH_TOKEN}" gh api --method POST "repos/${GH_REPO}/git/refs" -f ref="refs/heads/${ref}" -f sha="$SOURCE_SHA" > /dev/null; then
             # The ref exists only if this POST created it before its answer was lost.
             existing="$(gh api "repos/${GH_REPO}/git/ref/heads/${ref}" --jq .object.sha || true)"
             if [ "$existing" != "$SOURCE_SHA" ]; then
