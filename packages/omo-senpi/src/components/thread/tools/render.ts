@@ -114,6 +114,8 @@ function callTail(name: ThreadToolName, args: Args): string {
       ])
     case "thread_close":
       return target ?? "this thread"
+    case "models":
+      return joinRendererTokens([text(args.harness) || undefined, args.refresh === true ? "(refresh)" : undefined])
     default:
       return target ?? ""
   }
@@ -210,6 +212,14 @@ function resultView(name: ThreadToolName, result: ThreadToolResult, args: Args):
         headline: `${r.archived === true ? "archived" : "unarchived"} ${target}`,
         details: device(r),
       }
+    case "models": {
+      const ids = ((r.models ?? []) as readonly { readonly id?: string }[]).map((model) => text(model.id))
+      return {
+        tone: "success",
+        headline: `${ids.length} models for ${text(r.harness)}`,
+        details: [...ids.slice(0, LIST_HEAD), ...(ids.length > LIST_HEAD ? [`+${ids.length - LIST_HEAD} more`] : [])],
+      }
+    }
     case "devices":
       return { tone: "success", headline: "devices listed", details: [] }
     case "harnesses": {

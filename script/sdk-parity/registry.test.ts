@@ -90,6 +90,7 @@ describe("SDK parity registry (#14947)", () => {
     expect(tools.map((tool) => tool.name).toSorted()).toEqual([
       "devices",
       "harnesses",
+      "models",
       "thread_archive",
       "thread_close",
       "thread_create",

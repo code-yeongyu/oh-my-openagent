@@ -210,6 +210,7 @@ const PORT_NAMES = {
   accountAdopt: true,
   accountStore: true,
   custody: true,
+  engine: true,
 } as const satisfies Record<keyof OmoSdkPorts, true>
 
 function notFake(ports: OmoSdkPorts): string[] {
@@ -341,6 +342,8 @@ const LIVE_INPUTS: Partial<Record<RootCallKey, Readonly<Record<string, unknown>>
     },
   },
   "account.credentials.handOver": { what: "stored_credential", destination: { kind: "terminal" } },
+  // The one harness it lists, so the listing reaches the engine port instead of the unknown-harness refusal.
+  "threads.models": { harness: "omo" },
 }
 const EXTRA_INPUTS: Partial<Record<RootCallKey, readonly Readonly<Record<string, unknown>>[]>> = {
   "devices.enroll": [{ target: canaryTarget }, { target: canaryTarget, onUserCode: () => undefined }],
@@ -459,10 +462,26 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
       grantNamePrefix: fault ? failing(CANARIES.providerKey) : async () => "agent-",
       clock: { now: () => 1_764_000_000_000, sleep: async () => undefined },
     },
-    // The clock of every call's deadline_ms: a virtual clock the scan never moves, so each call is driven with the
-    // option and answers from its ports, never from a deadline racing wall time (a control that honours deadline_ms
-    // would otherwise answer timeout before its port answered, #14951).
-    remoteTimers: { after: () => () => undefined, now: () => 1_764_000_000_000 },
+    // threads.models's engine: faulting, the listing throws a canary; healthy, it lists one model.
+    engine: {
+      models: {
+        list: fault
+          ? failing(CANARIES.providerKey)
+          : async () => ({
+              kind: "ok" as const,
+              value: { models: [{ provider: "openai", id: "gpt-x", name: "GPT X" }] },
+            }),
+      },
+    },
+    // Real deadlines, so a device service that never answers still settles (devices.list). Each call's deadline_ms is long
+    // enough that a control honouring it answers from its ports first, never from the deadline (#14951).
+    remoteTimers: {
+      after: (ms: number, fn: () => void) => {
+        const timer = setTimeout(fn, ms)
+        return () => clearTimeout(timer)
+      },
+      now: () => Date.now(),
+    },
   })
 }
 
@@ -561,7 +580,7 @@ async function driveOnce(key: RootCallKey, member: unknown, captured: Captured[]
     // A call the root races (ROOT_RACED_CALLS) answers timeout once 5 ms of wall time pass, whatever it would answer, so
     // it is driven without the deadline: its kind is then its answer's, not the machine's speed.
     const raced = (ROOT_RACED_CALLS as readonly string[]).includes(key)
-    const answer = (member as (input: unknown, options: unknown) => unknown)(input, raced ? {} : { deadline_ms: 5 })
+    const answer = (member as (input: unknown, options: unknown) => unknown)(input, raced ? {} : { deadline_ms: 1_000 })
     if (typeof answer === "object" && answer !== null && Symbol.asyncIterator in answer) {
       for await (const event of answer as AsyncIterable<unknown>) captured.push({ key, answer: event })
       return
@@ -713,6 +732,11 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     scanned: true,
   },
   "devices.list": { kinds: { script: ["ok"], person: ["ok"], session: ["ok"] }, port: "deviceService", scanned: true },
+  "threads.models": {
+    kinds: { script: ["ok"], person: ["ok"], session: ["ok"], service: ["ok"] },
+    port: "ports.engine",
+    scanned: true,
+  },
   "devices.rename": {
     kinds: { script: ["ok"], person: ["ok"], session: ["ok"] },
     port: "ports.session",

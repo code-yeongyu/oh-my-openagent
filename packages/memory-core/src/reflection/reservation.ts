@@ -60,6 +60,8 @@ export interface ReflectionReservationLockOptions {
 
 export interface ReflectionCompletionOptions extends ReflectionReservationLockOptions {
   readonly failure?: ReflectionFailureSignal
+  /** The outcome says nothing about this identity's health (the parent's history moved under the run): park.json is left as it was. */
+  readonly parkNeutral?: boolean
 }
 
 export interface CompletionResult {
@@ -197,7 +199,7 @@ export class ReflectionReservationStore {
             lastRunId: runId,
           })
         }
-        const park = await this.parkFile.transition(current.active, runId, outcome, options?.failure)
+        const park = await this.parkFile.transition(current.active, runId, outcome, options)
         const launch =
           park.parked && transition.launch !== undefined && isAutomaticReflectionRequest(transition.launch.request)
             ? undefined

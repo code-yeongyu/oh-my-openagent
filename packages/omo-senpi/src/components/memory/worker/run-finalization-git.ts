@@ -161,6 +161,7 @@ export async function resolveFinalizationDecision(
     summary: `${ledger.trigger} ${ledger.runId}`,
     validated,
     withWriterLock: (operation) => writerLock(context, operation),
+    rebaseOnReplacedBase: context.integrateAfterHistoryReplace ?? true,
   })
   maybeKillAt("after-merge")
   if (integrated.outcome === "parent_dirty") {
@@ -171,6 +172,7 @@ export async function resolveFinalizationDecision(
     integrated.outcome === "merged" ? await validateSystemBudget(context, ledger, worktree, validated.changedPaths) : {}
   const decision: DurableFinalizationDecision = {
     outcome: integrated.outcome,
+    ...(integrated.reason === undefined ? {} : { reason: integrated.reason }),
     ...(integrated.detail === undefined && droppedNote === undefined
       ? {}
       : { detail: [integrated.detail, droppedNote].filter(Boolean).join("; ") }),

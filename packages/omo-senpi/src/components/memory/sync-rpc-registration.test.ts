@@ -27,6 +27,9 @@ function fixture() {
       disableSync: async () => {
         throw new Error("unexpected disable")
       },
+      deviceSync: async () => {
+        throw new Error("unexpected device read")
+      },
     },
     claims: {
       acquire: async () => {

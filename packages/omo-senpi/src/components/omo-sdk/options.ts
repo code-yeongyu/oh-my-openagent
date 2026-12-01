@@ -6,6 +6,7 @@ import type { ConfigPorts } from "./config/types"
 import type { Endpoint, OmoPrincipal, OmoSdkRoot } from "./contract"
 import type { DeviceServiceStatusPort } from "./device-service/types"
 import type { DeviceListing } from "./devices/types"
+import type { EnginePort } from "./engine/port"
 import type { EnrollPorts } from "./enroll"
 import type { ThreadNamespaceOptions, ThreadPorts } from "./root/threads"
 import type { ShippedOmoSdk } from "./shipped-types"
@@ -24,6 +25,8 @@ export type OmoSdkPorts = AccountAccessPorts &
     readonly accountStore?: StorePort
     /** The custody log the custody-bearing account calls write (security design 8.2); absent, this user's account home's. */
     readonly custody?: CustodyLog
+    /** threads.models's engine exports; absent, the installed engine's, through the engine runtime file. */
+    readonly engine?: EnginePort
   }
 
 export type OmoSdkOptions = {

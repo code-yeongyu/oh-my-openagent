@@ -27,6 +27,7 @@ const pins: [
   Exact<Inputs.ThreadArchiveInput, Static<Schemas["thread_archive"]>>,
   Exact<Inputs.HarnessesInput, Static<Schemas["harnesses"]>>,
   Exact<Inputs.DevicesInput, Static<Schemas["devices"]>>,
+  Exact<Inputs.ModelsInput, Static<Schemas["models"]>>,
   Exact<Inputs.ThreadToolName, keyof Schemas>,
   Exact<Inputs.ThreadUnloadInput, Static<typeof ThreadUnloadParams>>,
 ] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]

@@ -33,7 +33,9 @@ import {
   pendingTarget,
 } from "./sdk-sync-approve"
 import { runItInAnAdmittedTerminal } from "./admitted-terminals"
-import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
+import type { EngineSyncRead } from "../omo-senpi/src/components/omo-sdk/sync-types"
+import { canonicalAgentDir } from "./bin/lib/agent-dir.js"
+import { loadPluginAccountRuntime } from "./sdk-config-runtime"
 import { type KeptBackRule, keptBackReason } from "../memory-core/src/sync/engine/kept-back-copy.ts"
 import {
   deviceKeptBack,
@@ -41,7 +43,8 @@ import {
   type KeptBackUnchecked,
   keptBackUncheckedReason,
 } from "./sdk-sync-kept-back"
-import { type AccountMembers, accountMembers, type RowSync, rowSync } from "./sync-status-membership"
+import { type AccountMembers, accountMembers } from "../memory-core/src/sync/account/device-membership.ts"
+import { type RowSync, rowSync } from "../memory-core/src/sync/account/device-row-sync.ts"
 
 // The sync namespace of the omo SDK root (first-party design 6.6, slice A2b): one body per call, which `omo sync`
 // renders. Every failure message is this core's, the sign-in's or the account service's own product text; a lower
@@ -832,7 +835,8 @@ export const deviceSyncCore = (root: CoreContext): SyncCore => {
   const ownership = deviceOwnership(memoryRoot)
   return createSyncCore({
     context: () => signedInSyncContext({ env: { ...root.env }, cwd: root.cwd }),
-    engineStatus: () => readEngineSyncStatus(root.env),
+    engineStatus: async () =>
+      (await loadPluginAccountRuntime()).readEngineSyncStatus(root.env, canonicalAgentDir({ ...root.env })),
     keptBack: deviceKeptBack(memoryRoot, ownership.repoAt),
     ownership,
     cwd: root.cwd,

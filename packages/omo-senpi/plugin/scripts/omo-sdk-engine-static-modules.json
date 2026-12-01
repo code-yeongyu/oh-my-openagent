@@ -1,0 +1,11 @@
+{
+  "definition": "modules of runtime/omo-sdk/engine.js that keep bytes in its output and are reached from the entry by static edges only, plus the node builtins a kept module imports; named by real path, layout-independent",
+  "modules": [
+    "node:@code-yeongyu/senpi/engine",
+    "node:fs",
+    "node:path",
+    "node:url",
+    "packages/omo-senpi/src/components/omo-sdk/engine/default-port.ts",
+    "packages/omo-senpi/src/components/omo-sdk/runtime-stamp.ts"
+  ]
+}

@@ -55,6 +55,7 @@ test("#given the shipped extension #when the first sync verb is called #then eag
       "features",
       "pending",
       "recover",
+      "state",
       "status",
     ].map((verb) => `omo.memory.sync.${verb}`),
     registrationLoads: 0,

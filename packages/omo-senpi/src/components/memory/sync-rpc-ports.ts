@@ -1,4 +1,5 @@
 import type { DeviceKeyring } from "@oh-my-opencode/memory-core/keyring"
+import type { DeviceSyncRead } from "./sync-rpc-devices"
 import type {
   AccountHttp,
   PairingHttp,
@@ -28,7 +29,11 @@ export interface SyncRpcContext {
 }
 
 export interface SyncRpcRegistration {
-  handle(name: string, handler: (data: unknown, context?: SyncRpcContext) => unknown | Promise<unknown>): void
+  handle(
+    name: string,
+    handler: (data: unknown, context?: SyncRpcContext) => unknown | Promise<unknown>,
+    options?: { readonly observe?: "device" | "session" },
+  ): void
 }
 
 export interface SyncRpcAuthority {
@@ -92,6 +97,15 @@ export interface SyncRpcRuntime {
       readonly credentialId?: string
     },
   ): Promise<{ readonly ok: true }>
+  /**
+   * This device's own pin and switch and the members of its verified chain, for the devices RPC (#15907). Read only;
+   * no pin, a refused walk or an unreachable chain answers members null, never an error.
+   */
+  deviceSync(
+    input: Pick<SyncRpcCeremonyInput, "account" | "keyring" | "chain" | "pinDir"> & {
+      readonly serviceDeviceId: string
+    },
+  ): Promise<DeviceSyncRead>
   /** Turns sync off on this device only (#14093): the service's switch for it, then the local one. */
   disableSync(
     input: Pick<SyncRpcCeremonyInput, "account" | "pairing" | "pinDir" | "authority" | "signal"> & {
