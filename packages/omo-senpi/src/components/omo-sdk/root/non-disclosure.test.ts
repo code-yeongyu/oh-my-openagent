@@ -6,6 +6,7 @@ import { join } from "node:path"
 
 import { sampleOf } from "../../../../test-support/omo-sdk-sample-input"
 import { type OmoPrincipal, ROOT_CALLS, type RootCallKey } from "../contract"
+import { ROOT_RACED_CALLS } from "../contract/cancellation"
 import { inputAccepts } from "../contract/validate"
 import type { OmoSdkPorts } from "../options"
 import { assembleOmoSdk } from "../assembly"
@@ -159,6 +160,7 @@ function canaryHost(fault: boolean): ThreadHost {
     socket: `/tmp/${CANARIES.socketSecret}.sock`,
     listSessions: fault ? reject : async () => [],
     listView: fault ? reject : async () => ({ sessions: [], hosts: [], disk: [] }),
+    capabilities: fault ? reject : async () => [],
     openSession: reject,
     getMessages: reject,
     getState: reject,
@@ -574,7 +576,10 @@ async function drive(key: RootCallKey, member: unknown, captured: Captured[]): P
 async function driveOnce(key: RootCallKey, member: unknown, captured: Captured[], input: unknown): Promise<void> {
   running = key
   try {
-    const answer = (member as (input: unknown, options: unknown) => unknown)(input, { deadline_ms: 5 })
+    // A call the root races (ROOT_RACED_CALLS) answers timeout once 5 ms of wall time pass, whatever it would answer, so
+    // it is driven without the deadline: its kind is then its answer's, not the machine's speed.
+    const raced = (ROOT_RACED_CALLS as readonly string[]).includes(key)
+    const answer = (member as (input: unknown, options: unknown) => unknown)(input, raced ? {} : { deadline_ms: 5 })
     if (typeof answer === "object" && answer !== null && Symbol.asyncIterator in answer) {
       for await (const event of answer as AsyncIterable<unknown>) captured.push({ key, answer: event })
       return
@@ -585,33 +590,6 @@ async function driveOnce(key: RootCallKey, member: unknown, captured: Captured[]
   } finally {
     running = undefined
   }
-}
-
-// Where the B8 echo is expected today: the thread calls that reach a faulting host for a principal the root serves. The
-// keyed controls (create, interrupt, close, setModel, rename) are admitted through the gateway store first (#14995), so a
-// faulting store answers them with fixed text before any host is reached.
-const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, readonly string[]>>>> = {
-  ok: {},
-  fault: {
-    script: [
-      "threads.list",
-      "threads.resolve",
-      "threads.read",
-      "threads.locate",
-      "threads.send",
-      "threads.resume",
-      "threads.release",
-    ],
-    person: [
-      "threads.list",
-      "threads.resolve",
-      "threads.read",
-      "threads.locate",
-      "threads.send",
-      "threads.resume",
-      "threads.release",
-    ],
-  },
 }
 
 // Built, permitted calls that answer without touching a port, with every port faulting (observed; each with its reason).
@@ -806,19 +784,42 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "T1a",
     reason: NO_THREAD,
   },
-  "threads.list": { kinds: { script: ["not_implemented", "ok"], person: ["not_implemented", "ok"] }, scanned: true },
+  "threads.retract": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1a",
+    reason: NO_THREAD,
+  },
+  "threads.list": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
+  "threads.harnesses": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
+  "threads.devices": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
   "threads.locate": {
     kinds: { script: ["not_found"], person: ["not_found"], session: ["not_found"] },
     scanned: false,
     owner: "T1a",
     reason: NO_THREAD,
   },
+  "threads.messages": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1b",
+    reason: NO_THREAD,
+  },
   "threads.read": {
-    kinds: { script: ["not_found", "not_implemented"], person: ["not_found", "not_implemented"] },
+    // Every optional field holds a canary, `after` and `cursor` together: refused invalid_arguments (#14951).
+    kinds: { script: ["invalid_arguments", "not_found"], person: ["invalid_arguments", "not_found"] },
     scanned: false,
     owner: "T1a",
     reason: NO_THREAD,
   },
+  "threads.readAfterWait": {
+    kinds: { script: ["cursor_invalid", "not_found"], person: ["cursor_invalid", "not_found"] },
+    scanned: false,
+    owner: "T1b",
+    reason: NO_THREAD,
+  },
+  // The receipt of a delivery the scan never made: outcome_unavailable, read from the store before any view.
+  "threads.receipt": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
   "threads.release": {
     kinds: { script: ["not_found", "not_implemented"], person: ["not_found", "not_implemented"] },
     scanned: false,
@@ -863,10 +864,14 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
     script: [
       "threads.resolve",
       "threads.read",
+      "threads.readAfterWait",
+      "threads.receipt",
+      "threads.messages",
       "threads.locate",
       "threads.send",
       "threads.resume",
       "threads.interrupt",
+      "threads.retract",
       "threads.close",
       "threads.release",
       "threads.setModel",
@@ -879,10 +884,14 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
     person: [
       "threads.resolve",
       "threads.read",
+      "threads.readAfterWait",
+      "threads.receipt",
+      "threads.messages",
       "threads.locate",
       "threads.send",
       "threads.resume",
       "threads.interrupt",
+      "threads.retract",
       "threads.close",
       "threads.release",
       "threads.setModel",
@@ -1139,9 +1148,8 @@ describe("the non-disclosure scan over the whole root", () => {
           )
           expect(silent).toEqual([...(ANSWERED_WITHOUT_A_PORT[principal?.kind ?? "script"] ?? [])])
         }
-        expect([...new Set(echoed.map((entry): string => entry.key))]).toEqual([
-          ...(EXPECTED_B8_ECHO[fault ? "fault" : "ok"][principal?.kind ?? "script"] ?? []),
-        ])
+        // B8 (#14951): no call echoes an exception, for any principal, faulting or not.
+        expect([...new Set(echoed.map((entry): string => entry.key))]).toEqual([])
       })
 
   // Security review 6075906719 and the design lane's ask: the guarantee for the thread runtime file is the scan's, not one

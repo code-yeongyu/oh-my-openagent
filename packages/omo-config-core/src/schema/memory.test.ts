@@ -73,6 +73,7 @@ describe("OmoMemorySettingsSchema defaults", () => {
         max_bytes: 1024 * 1024 * 1024,
       },
       compile_warn_tokens: 50000,
+      integrate_after_history_replace: true,
       agents: {
         "backend-lead": {
           enabled: true,

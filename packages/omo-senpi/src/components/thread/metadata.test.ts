@@ -13,12 +13,15 @@ const THREAD_TOOL_NAMES = [
   "thread_read",
   "thread_send",
   "thread_interrupt",
+  "thread_retract",
   "thread_close",
   "thread_handoff",
   "thread_rename",
   "thread_set_model",
   "thread_set_reasoning",
   "thread_archive",
+  "harnesses",
+  "devices",
   "models",
 ] as const
 
@@ -48,7 +51,7 @@ function entryToolInfos(): ToolInfo[] {
 
 describe("thread tools and the real tool-search service", () => {
   test("eval-exposed entries are not in the catalog and a session query finds none of them", () => {
-    // given the eleven tools registered with their shipped metadata
+    // given the tools registered with their shipped metadata
     const active: string[] = []
     const service = new ToolSearchService({
       getAllTools: () => entryToolInfos(),
@@ -62,14 +65,15 @@ describe("thread tools and the real tool-search service", () => {
     const catalog = service.getCatalog().map((doc) => doc.name)
     const results = service.search("message another session that is already running").map((result) => result.name)
     // then no thread tool is indexed, none is found, and the search activated nothing
-    expect(catalog.filter((name) => name.startsWith("thread_"))).toEqual([])
-    expect(results.filter((name) => name.startsWith("thread_"))).toEqual([])
+    const family = new Set<string>(THREAD_TOOL_NAMES)
+    expect(catalog.filter((name) => family.has(name))).toEqual([])
+    expect(results.filter((name) => family.has(name))).toEqual([])
     expect(active).toEqual([])
   })
 })
 
 describe("thread family metadata shape", () => {
-  test("the family carries eleven entries with unique names", () => {
+  test("the family carries one entry per tool with unique names", () => {
     expect(THREAD_TOOL_METADATA.map((entry) => entry.name)).toEqual([...THREAD_TOOL_NAMES])
     const names = THREAD_TOOL_METADATA.map((entry) => entry.name)
     expect(new Set(names).size).toBe(names.length)
@@ -82,12 +86,15 @@ describe("thread family metadata shape", () => {
       "Read session",
       "Send message to session",
       "Interrupt session turn",
+      "Withdraw queued follow-up",
       "Close session",
       "Hand off session",
       "Rename session",
       "Switch session model",
       "Set session reasoning level",
       "Archive session",
+      "List harnesses",
+      "List devices",
       "List models",
     ])
   })

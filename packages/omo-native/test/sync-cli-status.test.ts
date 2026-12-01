@@ -10,7 +10,9 @@ import { Command } from "commander"
 import type { LiveDevice } from "../../account-core/src/devices"
 import { ApiRefusal } from "../../account-core/src/protocol"
 import { temporaryHome } from "../../account-core/src/test-support"
-import { configureSyncCommands } from "../sync-cli"
+import { keptBackReason } from "../../memory-core/src/sync/engine/kept-back-copy.ts"
+import { keptBackUncheckedReason } from "../sdk-sync-kept-back"
+import { configureSyncCommands, type SyncCommandDependencies } from "../sync-cli"
 import type { SyncContext } from "../sync-context"
 import { type EngineSyncRead, readEngineSyncStatus } from "../sync-engine-status"
 
@@ -85,7 +87,12 @@ async function context(
   }
 }
 
-async function status(args: string[], ctx: SyncContext, engine: EngineSyncRead) {
+async function status(
+  args: string[],
+  ctx: SyncContext,
+  engine: EngineSyncRead,
+  keptBack: SyncCommandDependencies["keptBack"] = async () => [],
+) {
   const out: string[] = []
   const err: string[] = []
   const program = new Command("omo").exitOverride()
@@ -99,6 +106,7 @@ async function status(args: string[], ctx: SyncContext, engine: EngineSyncRead) 
     env: {},
     terminalAvailable: () => false,
     engineStatus: async () => engine,
+    keptBack,
     members: async () => new Set(["p_svc", "p_b"]),
   })
   await program.parseAsync(["sync", "status", ...args], { from: "user" })
@@ -143,7 +151,39 @@ describe("omo sync status", () => {
       },
       pending: { ok: true, list: [{ id: "pend_1", expiresAt: "2026-11-20T02:00:00.000Z", answered: false }] },
       engine: RUNNING,
+      keptBack: { ok: true, list: [] },
     })
+  })
+
+  test("names every memory file kept back by its name with why, under its repository", async () => {
+    // given a repository holding a file a Windows device cannot hold and a symlink
+    const ctx = await context({ joined: true })
+    const files = [
+      { path: "CON.md", rule: "reserved-device-name" as const },
+      { path: "link.md", rule: "symlink" as const },
+    ]
+    // when status runs
+    const { out, exit } = await status([], ctx, RUNNING, async () => [
+      { repo: "/m/agents/a/repo", checked: true, files },
+    ])
+    // then each file is on its own line with the rule's sentence, never the rule code alone
+    expect(exit).toBe(0)
+    expect(out).toContain("  /m/agents/a/repo:")
+    for (const { path, rule } of files) expect(out).toContain(`    ${path}: ${keptBackReason(rule)}`)
+    expect(out.some((line) => line.includes("reserved-device-name"))).toBe(false)
+  })
+
+  test("a repository whose names are not checked yet is named as not checked, never counted as none", async () => {
+    // given one repository whose engine has not recorded a cycle
+    const ctx = await context({ joined: true })
+    // when status runs
+    const { out, exit } = await status([], ctx, RUNNING, async () => [
+      { repo: "/m/agents/a/repo", checked: false, why: "no_cycle_yet" },
+    ])
+    // then it is listed as not checked with why, and the status never says no file is kept back
+    expect(exit).toBe(0)
+    expect(out).toContain(`  /m/agents/a/repo: not checked (${keptBackUncheckedReason("no_cycle_yet")})`)
+    expect(out).not.toContain("Files not syncing: none")
   })
 
   test("a device that is not joined and switched off says so, and no engine is reported as such", async () => {

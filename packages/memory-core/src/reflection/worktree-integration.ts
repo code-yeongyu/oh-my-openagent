@@ -3,6 +3,7 @@ import { rm } from "../fs/resilient"
 import { resolve } from "node:path"
 import type { GitExec } from "../git"
 import { describeDirtyParent } from "../git/porcelain"
+import { validateCompletion } from "./completion-validation"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import type { ReflectionCleanupReceipt, ReflectionWorktree } from "./worktree"
 import {
@@ -15,9 +16,10 @@ import {
   type IndexLockRetry,
 } from "./worktree-integration-git"
 import { healStrandedMerge } from "./worktree-integration-heal"
-import { mergeValidatedTip } from "./worktree-integration-merge"
+import { BASE_REPLACED_REASON, mergeValidatedTip } from "./worktree-integration-merge"
 
 export type { IndexLockRetry } from "./worktree-integration-git"
+export { BASE_REPLACED_REASON } from "./worktree-integration-merge"
 
 export interface ValidatedReflectionTip {
   readonly tipSha: string
@@ -39,9 +41,12 @@ export type LegacyAutoRunReceiptProbe =
   | { readonly status: "not_integrated" }
 
 export interface ReflectionIntegrationResult {
-  readonly outcome: "merged" | "parent_dirty" | "merge_conflict" | "failed"
+  readonly outcome: "merged" | "no_changes" | "parent_dirty" | "merge_conflict" | "failed"
+  /** `base_replaced`: the parent's history no longer contains the run's base; never the run's own fault. */
+  readonly reason?: typeof BASE_REPLACED_REASON
   readonly integrationSha?: string
   readonly detail?: string
+  readonly conflictPaths?: readonly string[]
 }
 
 export type WriterLock = <T>(operation: () => Promise<T>) => Promise<T>
@@ -60,6 +65,8 @@ export interface IntegrateValidatedReflectionInput {
   readonly withWriterLock: WriterLock
   /** How long a held index.lock is waited out; tests inject the sleep. */
   readonly indexLockRetry?: IndexLockRetry
+  /** Re-apply the run on a replaced parent history (default on); off, such a run always ends `base_replaced`. */
+  readonly rebaseOnReplacedBase?: boolean
 }
 
 /** Legacy-only recovery for auto runs that predate durable validated-tip checkpoints. */
@@ -125,13 +132,41 @@ export async function integrateValidatedReflection(
       return { outcome: "parent_dirty", detail: describeDirtyParent(parentStatus) }
     }
 
-    return mergeValidatedTip(worktree, {
+    if (await isAncestor(worktree.exec, worktree.parent.dir, worktree.baseSha, "HEAD")) {
+      return mergeValidatedTip(worktree, {
+        runId: input.runId,
+        summary: input.summary,
+        tipSha: input.validated.tipSha,
+        retry,
+      })
+    }
+    // The replay and purge guard run only after a history replacement; bundles that map `#memory-rebase-replaced`
+    // (omo-senpi's omo.js) load them from a sidecar.
+    const rebased = await (
+      await import("#memory-rebase-replaced")
+    ).rebaseOntoReplacedBase(worktree, input.validated.tipSha, input.rebaseOnReplacedBase ?? true, validateCompletion)
+    if (rebased.status === "dropped") {
+      return { outcome: "no_changes", reason: BASE_REPLACED_REASON, detail: rebased.detail }
+    }
+    return mergeValidatedTip(rebased.worktree, {
       runId: input.runId,
       summary: input.summary,
-      tipSha: input.validated.tipSha,
+      tipSha: rebased.tipSha,
+      rebasedFrom: input.validated.tipSha,
       retry,
     })
   })
+}
+
+const CONFLICT_PATHS_SHOWN = 3
+
+/** Keep the existing text detail for consumers that don't use the typed paths. */
+function summarizeConflictPaths(paths: readonly string[]): string {
+  const shown = paths
+    .slice(0, CONFLICT_PATHS_SHOWN)
+    .map((path) => path.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, "�"))
+    .join(", ")
+  return paths.length > CONFLICT_PATHS_SHOWN ? `${shown} (+${paths.length - CONFLICT_PATHS_SHOWN} more)` : shown
 }
 
 export async function cleanupReflectionWorktree(worktree: ReflectionWorktree): Promise<ReflectionCleanupReceipt> {
@@ -160,23 +195,24 @@ async function findExactRunReceipt(
   const commits = await run(worktree.exec, worktree.parent.dir, ["rev-list", `${worktree.baseSha}..HEAD`])
   if (commits.code !== 0) return null
   for (const commit of commits.stdout.split(/\r?\n/).filter(Boolean)) {
-    if (!(await hasExactRunReceipt(worktree.exec, worktree.parent.dir, commit, runId))) continue
+    if (!(await trailerValues(worktree.exec, worktree.parent.dir, commit, "Omo-Run")).includes(runId)) continue
     if (
       validatedTipSha === undefined ||
-      (await isAncestor(worktree.exec, worktree.parent.dir, validatedTipSha, commit))
+      (await isAncestor(worktree.exec, worktree.parent.dir, validatedTipSha, commit)) ||
+      (await trailerValues(worktree.exec, worktree.parent.dir, commit, "Omo-Rebased-From")).includes(validatedTipSha)
     )
       return commit
   }
   return null
 }
 
-async function hasExactRunReceipt(exec: GitExec, cwd: string, commit: string, runId: string): Promise<boolean> {
-  const trailers = await run(exec, cwd, [
+async function trailerValues(exec: GitExec, cwd: string, commit: string, key: string): Promise<readonly string[]> {
+  const shown = await run(exec, cwd, [
     ...STABLE_LOG_OUTPUT,
     "show",
     "-s",
-    "--format=%(trailers:key=Omo-Run,valueonly)",
+    `--format=%(trailers:key=${key},valueonly)`,
     commit,
   ])
-  return trailers.code === 0 && trailers.stdout.split(/\r?\n/).some((value) => value === runId)
+  return shown.code === 0 ? shown.stdout.split(/\r?\n/) : []
 }

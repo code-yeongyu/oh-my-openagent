@@ -19,7 +19,7 @@ import { configNamespace } from "./config"
 import type { NamespaceServing } from "./members"
 import type { CustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
 import type { RuntimeFileLoaders } from "./runtime-file"
-import { answeredInTime, stoppedBy, waitSignal } from "./wait-signal"
+import { answeredInTime, waitSignal } from "./wait-signal"
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -187,7 +187,8 @@ export function shippedNamespaces(options: {
   return {
     members: {
       "account.whoami": account.whoami,
-      "account.devices": answeredInTime(account.devices),
+      // Its core waits on the account service and takes neither option (design lane ruling (A)).
+      "account.devices": answeredInTime(() => account.devices()),
       "account.signIn": accountSignIn(account, {
         access: options.access,
         principal: options.principal,

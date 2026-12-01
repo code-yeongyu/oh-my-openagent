@@ -653,29 +653,32 @@ describe("thread component settle never touches the gateway store", () => {
   })
 })
 
-const TOOLS = [
+const THREAD_TOOLS = [
   "thread_create",
   "thread_list",
   "thread_read",
   "thread_send",
   "thread_interrupt",
+  "thread_retract",
   "thread_close",
   "thread_handoff",
   "thread_rename",
   "thread_set_model",
   "thread_set_reasoning",
   "thread_archive",
+  "harnesses",
+  "devices",
   "models",
 ]
 
 describe("thread component production registration", () => {
-  test("registers all twelve tools when a test host is supplied", () => {
+  test("registers every thread tool when a test host is supplied", () => {
     const f = api()
     createThreadComponent({ host: host(), stateDirectory: "/tmp/thread-test-state" }).register(
       f.pi as never,
       context([]) as never,
     )
-    expect(f.tools.map((tool) => tool.name)).toEqual(TOOLS)
+    expect(f.tools.map((tool) => tool.name)).toEqual(THREAD_TOOLS)
   })
 
   // Placement contract (engine `ToolDefinition.runs`): thread tools run on the loop side of a split session.
@@ -745,12 +748,12 @@ console.log("SHUT DOWN")
     }
   }, 30_000)
 
-  test("registers all twelve tools when a test host is supplied and no host flag exists", () => {
+  test("registers every thread tool when a test host is supplied and no host flag exists", () => {
     const f = api()
     createThreadComponent({ host: host(), stateDirectory: "/tmp/thread-test-state" }).register(
       f.pi as never,
       context([]) as never,
     )
-    expect(f.tools).toHaveLength(TOOLS.length)
+    expect(f.tools).toHaveLength(THREAD_TOOLS.length)
   })
 })

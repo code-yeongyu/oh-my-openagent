@@ -16,6 +16,8 @@ export const THREAD_CALLS = {
   "threads.wait": threadCall<result.ThreadWaitResult>()(read.ThreadsWait),
   "threads.follow": streamCall<result.ThreadFollowEvent, result.ThreadFollowOutcome>()(read.ThreadsFollow),
   "threads.locate": threadCall<result.ThreadLocateResult>()(read.ThreadsLocate),
+  "threads.harnesses": threadCall<result.ThreadHarnessesResult>()(read.ThreadsHarnesses),
+  "threads.devices": threadCall<result.ThreadDevicesResult>()(read.ThreadsDevices),
   "threads.send": threadCall<result.ThreadSendAnswer>()(input.ThreadsSend),
   "threads.sendAndFollow": streamCall<result.ThreadFollowEvent, result.ThreadFollowOutcome>()(
     input.ThreadsSendAndFollow,
@@ -23,6 +25,7 @@ export const THREAD_CALLS = {
   "threads.create": threadCall<result.ThreadCreateResult>()(input.ThreadsCreate),
   "threads.resume": threadCall<result.ThreadResumeResult>()(input.ThreadsResume),
   "threads.interrupt": threadCall<result.ThreadInterruptResult>()(input.ThreadsInterrupt),
+  "threads.retract": threadCall<result.ThreadRetractResult>()(input.ThreadsRetract),
   "threads.close": threadCall<result.ThreadCloseResult>()(input.ThreadsClose),
   "threads.unload": threadCall<result.ThreadUnloadResult>()(input.ThreadsUnload),
   "threads.release": valueCall<result.ThreadReleaseResult>()(input.ThreadsRelease),

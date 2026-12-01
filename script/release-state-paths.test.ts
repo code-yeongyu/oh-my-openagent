@@ -11,7 +11,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { load } from "js-yaml"
-import { SDK_RUNTIME_FILES } from "../packages/omo-senpi/plugin/scripts/runtime-files.mjs"
+import { SDK_RUNTIME_CHUNK_FILE, SDK_RUNTIME_FILES } from "../packages/omo-senpi/plugin/scripts/runtime-files.mjs"
 import { wrapperPinRefusals } from "./release-state-paths.mjs"
 
 const checker = fileURLToPath(new URL("./release-state-paths.mjs", import.meta.url))
@@ -57,6 +57,16 @@ describe("#given the release stamp's path check", () => {
   test("#then every SDK runtime file of the runtime-files table is inside the stamp", () => {
     const outputs = SDK_RUNTIME_FILES.map((row) => `packages/omo-senpi/plugin/${row.output}`)
     expect(outputs.filter((path) => check(["package.json", path]).status !== 0)).toEqual([])
+  })
+
+  // #15857: a stamp renames every shared chunk (the name carries the build stamp), so both the old and the new names must
+  // pass; only the exact chunk form does, and the form is runtime-files.mjs SDK_RUNTIME_CHUNK_FILE's.
+  test("#then a shared chunk of the SDK runtime files is inside the stamp, and only in its exact form", () => {
+    const chunk = "chunk-abc123xy-l-FDoaehH2sk7VzD.js"
+    expect(SDK_RUNTIME_CHUNK_FILE.test(chunk)).toBe(true)
+    expect(check(["package.json", `packages/omo-senpi/plugin/runtime/omo-sdk/${chunk}`]).status).toBe(0)
+    for (const name of ["chunk-abc123xy.js", "chunk-abc123xy-short.js", "chunk-ABC-l-FDoaehH2sk7VzD.js"])
+      expect(check(["package.json", `packages/omo-senpi/plugin/runtime/omo-sdk/${name}`]).status).toBe(1)
   })
 
   test("#then a file beside the SDK runtime files that is no row of the table is outside the stamp", () => {

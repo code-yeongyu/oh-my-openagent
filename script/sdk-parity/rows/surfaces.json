@@ -100,6 +100,39 @@
       "modules": []
     },
     {
+      "id": "internal.telemetry-status",
+      "kind": "internal",
+      "sdk": "config.explain",
+      "today": "no",
+      "slices": [],
+      "input": {
+        "properties": {},
+        "required": []
+      },
+      "cli": [
+        {
+          "edition": "native",
+          "via": "launcher",
+          "route": [
+            "telemetry",
+            "status"
+          ],
+          "flags": {},
+          "positionals": {},
+          "values": []
+        }
+      ],
+      "tool": [],
+      "planned": {},
+      "omitted": {},
+      "projection": {},
+      "scenarios": {
+        "effect": [],
+        "refusal": []
+      },
+      "modules": []
+    },
+    {
       "id": "internal.remote-enable-after-login",
       "kind": "internal",
       "sdk": "deviceService.bootstrap",

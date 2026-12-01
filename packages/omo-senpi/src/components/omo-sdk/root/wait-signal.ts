@@ -21,21 +21,24 @@ export const waitSignal = (options: CallOptions, timers?: Timers): AbortSignal |
 }
 
 /**
- * A call whose core takes neither option, honoured on its answer (contract/cancellation.ts ROOT_RACED_CALLS, design lane
+ * A read whose core takes neither option, honoured on its answer (contract/cancellation.ts ROOT_RACED_CALLS, design lane
  * ruling (A)): the caller's signal or deadline answers cancelled or timeout at once, while the read, which changes
  * nothing, runs on until close() aborts it. Its late result and late rejection are both dropped here.
  */
-export function answeredInTime<T>(read: () => Promise<T>): (input?: unknown, options?: CallOptions) => Promise<T> {
-  return (_input, options = {}) => {
+export function answeredInTime<I, T>(
+  read: (input: I) => Promise<T>,
+): (input: I, options?: CallOptions) => Promise<T | OmoFailure> {
+  return (input, options = {}) => {
     const signal = waitSignal(options)
-    if (signal === undefined) return read()
-    const stopped = (): T => stoppedBy(signal) as T
-    if (signal.aborted) return Promise.resolve(stopped())
-    const reading = read()
+    if (signal === undefined) return read(input)
+    if (signal.aborted) return Promise.resolve(stoppedBy(signal))
+    const reading = read(input)
     reading.catch(() => undefined)
     return Promise.race([
       reading,
-      new Promise<T>((resolve) => signal.addEventListener("abort", () => resolve(stopped()), { once: true })),
+      new Promise<OmoFailure>((resolve) =>
+        signal.addEventListener("abort", () => resolve(stoppedBy(signal)), { once: true }),
+      ),
     ])
   }
 }

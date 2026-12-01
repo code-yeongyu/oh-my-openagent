@@ -805,6 +805,9 @@ describe("checkExtensionCurrent", () => {
     expect(main).toContain('import("#omo-memory-palace-runtime")')
     expect(main).toContain('import("#omo-memory-commands-runtime")')
     expect(main).toContain('import("#memory-completion-links")')
+    expect(main).toContain('import("#memory-rebase-replaced")')
+    // The replay and purge guard (#15918) ship in the memory-commands sidecar, not the entry.
+    expect(main).not.toContain("removed or changed in the replaced history")
     expect(main).toContain('import("#omo-device-account-runtime")')
     expect(main).toContain('import("#omo-session-history-runtime")')
     expect(main).toContain('import("#omo-recall-store-runtime")')
@@ -840,6 +843,7 @@ describe("checkExtensionCurrent", () => {
       "#omo-memory-palace-runtime": "./extensions/omo-memory-palace.js",
       "#omo-memory-commands-runtime": "./extensions/omo-memory-commands.js",
       "#memory-completion-links": "./extensions/omo-memory-commands.js",
+      "#memory-rebase-replaced": "./extensions/omo-memory-commands.js",
       "#omo-device-account-runtime": "./extensions/omo-device-account.js",
       "#omo-session-history-runtime": "./extensions/omo-session-history.js",
       "#omo-recall-store-runtime": "./extensions/omo-recall-store.js",
