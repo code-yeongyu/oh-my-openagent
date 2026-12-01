@@ -1,7 +1,8 @@
 import { op, s } from "../vendor/surface/index.ts";
 import { enc, limitField, reads, repoField, writes } from "./fields.ts";
 import type { GitHub } from "./http.ts";
-import { FAILED, runLogOps } from "./run-logs.ts";
+import { FAILED } from "./run-log-jobs.ts";
+import { runLogOps } from "./run-logs.ts";
 import { resolveWorkflow } from "./workflows.ts";
 import { arr, at, num, optNum, optStr, str } from "./read.ts";
 
@@ -97,7 +98,8 @@ export const actionOps = (gh: GitHub) => ({
         id === undefined
           ? `repos/${r.full}/actions/runs`
           : `repos/${r.full}/actions/workflows/${enc(id)}/runs`;
-      const raw = await gh.list(path, limit ?? 20, {
+      const max = limit ?? 20;
+      const raw = await gh.list(path, max + 1, {
         query: {
           branch,
           head_sha: sha,
@@ -109,7 +111,7 @@ export const actionOps = (gh: GitHub) => ({
         },
         key: "workflow_runs",
       });
-      return { repo: r.full, runs: raw.map(runSummary) };
+      return { repo: r.full, items: raw.slice(0, max).map(runSummary), truncated: raw.length > max };
     },
   }),
   view: op({
