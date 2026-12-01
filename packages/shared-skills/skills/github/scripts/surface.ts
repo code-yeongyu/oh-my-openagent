@@ -8,6 +8,7 @@ import { attestationOps } from "./src/attestations.ts";
 import { branchProtectionOps } from "./src/branch-protection.ts";
 import { cacheOps } from "./src/caches.ts";
 import { codespaceOps } from "./src/codespaces.ts";
+import { commentOps } from "./src/comments.ts";
 import { checkOps, commitOps } from "./src/commits.ts";
 import { discussionOps } from "./src/discussions.ts";
 import { defaultDeps } from "./src/env.ts";
@@ -31,6 +32,7 @@ import { repoAdminOps } from "./src/repo-admin.ts";
 import { repoContentOps } from "./src/repo-content.ts";
 import { repoExtraOps } from "./src/repo-extras.ts";
 import { releaseOps, repoOps } from "./src/repos.ts";
+import { branchOps, tagOps } from "./src/refs.ts";
 import { rulesetOps } from "./src/rulesets.ts";
 import { searchOps } from "./src/search.ts";
 import { commitSearchOp } from "./src/search-commits.ts";
@@ -69,6 +71,9 @@ const createSurface = (gh: GitHub, tokenInjected = false) =>
       check: checkOps(gh),
       workflow: workflowOps(gh),
       cache: cacheOps(gh),
+      branch: branchOps(gh),
+      tag: tagOps(gh),
+      comment: commentOps(gh),
       repo: {
         ...repoOps(gh),
         ...repoAdminOps(gh),

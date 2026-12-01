@@ -69,9 +69,9 @@ export const tokenSource = (
   env: () => Readonly<Record<string, string | undefined>> = () => process.env,
   gh: () => Promise<{ readonly out: string | undefined; readonly why: string }> = () =>
     spawnResult(["gh", "auth", "token", "--hostname", "github.com"]),
-): (() => Promise<string>) => {
+): (() => Promise<string>) & { readonly forget: () => void } => {
   let cached: Promise<string> | undefined;
-  return () => {
+  const read = () => {
     cached ??= (async () => {
       const fromEnv = env()["GH_TOKEN"] || env()["GITHUB_TOKEN"];
       if (fromEnv) return fromEnv;
@@ -88,6 +88,11 @@ export const tokenSource = (
     });
     return cached;
   };
+  return Object.assign(read, {
+    forget: () => {
+      cached = undefined;
+    },
+  });
 };
 
 const NAME = /^[\w.-]+$/;
@@ -122,7 +127,10 @@ export const defaultDeps = (): Deps => ({
   fetch: (url, init) => fetch(url, init),
   git: runGit,
   env: () => process.env,
-  token: tokenSource(),
+  ...(() => {
+    const token = tokenSource();
+    return { token, forgetToken: token.forget };
+  })(),
   originRepo: () =>
     spawnText(
       ["git", "remote", "get-url", "origin"],

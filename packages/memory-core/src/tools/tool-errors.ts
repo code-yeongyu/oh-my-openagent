@@ -6,6 +6,11 @@ export class MemoryToolError extends Error {
   }
 }
 
+/** A git hook refused this write's commit: the write was rolled back and the repository is clean again. */
+export class MemoryWriteRefusedError extends MemoryToolError {
+  readonly reason = "commit_hook_refused"
+}
+
 export class MemoryStaleReadError extends MemoryToolError {
   override readonly name = "MemoryStaleReadError"
 

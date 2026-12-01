@@ -83,7 +83,8 @@ export const createWire = (deps: Deps) => {
     target: URL,
     req: Request,
   ): Promise<Response> => {
-    const token = await deps.token();
+    let token = await deps.token();
+    let reauthed = false;
     const { type, body } = payload(req);
     let at = target;
     let redirects = 0;
@@ -125,6 +126,16 @@ export const createWire = (deps: Deps) => {
             ? "check connectivity and retry"
             : "a write may have landed before the connection failed; read the target back before sending it again",
         );
+      }
+      // A token rotated or refreshed while this process kept the old one: read it again once and resend.
+      if (res.status === 401 && !reauthed && deps.forgetToken !== undefined) {
+        deps.forgetToken();
+        const fresh = await deps.token().catch(() => token);
+        reauthed = true;
+        if (fresh !== token) {
+          token = fresh;
+          continue;
+        }
       }
       const limit = rateLimit(res, deps.now()) ?? (await secondaryLimit(res));
       if (limit) {
