@@ -1,6 +1,6 @@
 import { op, s, SurfaceError } from "../vendor/surface/index.ts";
 import { numberField, reads, repoField } from "./fields.ts";
-import type { GitHub } from "./http.ts";
+import type { GitHub, Repo } from "./http.ts";
 import { at, bool, names, nodes, num, optNum, optStr, str } from "./read.ts";
 
 const VIEW = `query($owner:String!,$name:String!,$number:Int!,$comments:Int!,$commits:Int!,$withCommits:Boolean!){repository(owner:$owner,name:$name){pullRequest(number:$number){
@@ -13,6 +13,28 @@ latestReviews(first:20){nodes{author{login} state submittedAt}} closingIssuesRef
 commits(last:1){nodes{commit{statusCheckRollup{state}}}}
 commitList:commits(last:$commits) @include(if:$withCommits){totalCount nodes{commit{oid messageHeadline committedDate author{name user{login}}}}}
 comments(last:$comments){totalCount nodes{databaseId author{login} body createdAt url}}}}}`;
+
+// GitHub answers pullRequest(number) for an issue number with null; say which kind the number is.
+const notAPull = async (gh: GitHub, r: Repo, number: number) => {
+  const kind = await gh
+    .graphql(
+      "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issueOrPullRequest(number:$number){__typename}}}",
+      { owner: r.owner, name: r.name, number },
+    )
+    .then((d) => at(d, "repository", "issueOrPullRequest", "__typename"))
+    .catch(() => undefined);
+  return kind === "Issue"
+    ? new SurfaceError(
+        "not_found",
+        `#${number} in ${r.full} is an issue, not a pull request`,
+        `read it with issue.view({ number: ${number} })`,
+      )
+    : new SurfaceError(
+        "not_found",
+        `no pull request #${number} in ${r.full}`,
+        "check the number",
+      );
+};
 
 export const pullViewOp = (gh: GitHub) =>
   op({
@@ -51,12 +73,7 @@ export const pullViewOp = (gh: GitHub) =>
         withCommits: (commits ?? 0) > 0,
       });
       const p = at(data, "repository", "pullRequest");
-      if (p === null || p === undefined)
-        throw new SurfaceError(
-          "not_found",
-          `no pull request #${number} in ${r.full}`,
-          "check the number",
-        );
+      if (p === null || p === undefined) throw await notAPull(gh, r, number);
       return {
         repo: r.full,
         id: str(p, "id"),
