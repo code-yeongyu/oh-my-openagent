@@ -7010,6 +7010,51 @@
       "refusal": "unsupported"
     },
     {
+      "id": "threads.release/caller-cancels",
+      "row": "threads.release",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "release_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "abort": {
+        "after_ms": 0
+      }
+    },
+    {
+      "id": "threads.release/deadline-passes",
+      "row": "threads.release",
+      "kind": "refusal",
+      "refusal": "timeout",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "result": "pending"
+        },
+        {
+          "port": "host",
+          "op": "release_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "wait": {
+        "deadline_ms": 1
+      }
+    },
+    {
       "id": "threads.adopt/on-other-device",
       "row": "threads.adopt",
       "kind": "refusal",
