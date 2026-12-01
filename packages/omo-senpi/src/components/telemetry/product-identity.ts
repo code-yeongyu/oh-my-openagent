@@ -261,4 +261,3 @@ function readSalt(path: string): Buffer | undefined {
     return undefined
   }
 }
-

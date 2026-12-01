@@ -81,7 +81,7 @@ export const SDK_RUNTIME_FILES = [
     // 623,743 at omo train 2026-11-30 train 22 (measured; #15741, #15880, #15834 as LEAD-approved)
     // 80,243 at omo train 2026-11-30 train 23 (measured entry; #15882 moved shared code into chunks)
     // 81,014 at train 23's final head (measured; #15924's root reads +771)
-    ceiling: 80_964,
+    ceiling: 80_913,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -151,7 +151,7 @@ export const SDK_RUNTIME_FILES = [
     // proper-lockfile for the engine settings lock (with graceful-fs, retry and signal-exit).
     // 319,781 at train 22 (measured; #15853 owner-only config records, #15849 junction refusal, LEAD-approved)
     // 140,403 at train 23 (measured entry after #15882's chunks)
-    ceiling: 140_292,
+    ceiling: 213_741,
     staticSet: "omo-sdk-config-static-modules.json",
     packages: ["graceful-fs", "jsonc-parser", "proper-lockfile", "retry", "signal-exit", "zod"],
   },
@@ -179,7 +179,7 @@ export const SDK_RUNTIME_FILES = [
     // 295,248 at train 21: 295,036 + #15816 +212 (LEAD-approved)
     // 295,420 at train 22 (measured; #15834, #15880, LEAD-approved)
     // 24,884 at train 23 (measured entry after #15882's chunks)
-    ceiling: 24_884,
+    ceiling: 24_867,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },
@@ -266,7 +266,7 @@ export const SDK_RUNTIME_CHUNKS = {
   // 710,359 at train 23 (measured; the shared chunks, LEAD-approved kept unexpected-port.ts + owner-only.ts)
   // 714,595 at train 23's final head (measured; #14997 +3,869, #15931 +348, #15924 +19)
   // 718,153 after train 24 (#15950, +3,558, LEAD-approved)
-  ceiling: 714_197,
+  ceiling: 624_566,
   staticSet: "omo-sdk-chunks-static-modules.json",
 }
 

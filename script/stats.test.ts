@@ -18,9 +18,12 @@ describe("download stats automation", () => {
 
     // then
     expect(table.split("\n")).toContain("| github_release | code-yeongyu/oh-my-openagent | 19 |")
-    expect(
-      stats.filter((stat) => stat.source === "npm").map((stat) => stat.packageName),
-    ).toEqual(["oh-my-opencode", "oh-my-openagent", "omo-ai", "lazycodex-ai"])
+    expect(stats.filter((stat) => stat.source === "npm").map((stat) => stat.packageName)).toEqual([
+      "oh-my-opencode",
+      "oh-my-openagent",
+      "omo-ai",
+      "lazycodex-ai",
+    ])
     expect(table).not.toMatch(/posthog|api_key/i)
   })
 
