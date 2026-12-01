@@ -1,4 +1,5 @@
 import { createAstGrepComponent } from "../components/ast-grep"
+import { createBackgroundStatusComponent } from "../components/background-status"
 import { createBrowserBridgeComponent } from "../components/browser-bridge"
 import { createDesktopToolkitComponent } from "../components/desktop-toolkit"
 import { createBuiltinMcpsComponent } from "../components/builtin-mcps"
@@ -74,6 +75,7 @@ export function createOmoSenpiComponents(taskComponent: OmoSenpiComponent): OmoS
     createDesktopToolkitComponent(),
     createClaudeCodeComponent(),
     createCommentCheckerComponent(),
+    createBackgroundStatusComponent(),
     taskComponent,
     createThreadComponent(),
     createMemoryComponent(),
