@@ -121,16 +121,16 @@ describe("operations", () => {
       html_url: "u",
       ...(pr ? { pull_request: {} } : {}),
     });
-    const { deps } = fakeDeps([
-      on("GET", /\/issues\?.*per_page=2(&|$)/, () =>
-        json([issue(1), issue(2, true)]),
+    const { deps, seen } = fakeDeps([
+      on("GET", /\/issues\?.*page=1(&|$)/, () =>
+        json([issue(1), ...Array.from({ length: 99 }, (_, k) => issue(100 + k, true))]),
       ),
-      on("GET", /\/issues\?.*per_page=4(&|$)/, () =>
-        json([issue(1), issue(2, true), issue(3), issue(4)]),
-      ),
+      on("GET", /\/issues\?.*page=2(&|$)/, () => json([issue(3), issue(4)])),
     ]);
-    const { items } = await createClient(deps).issue.list({ limit: 2 });
+    const { items, truncated } = await createClient(deps).issue.list({ limit: 2 });
     expect(items.map((i) => i.number)).toEqual([1, 3]);
+    expect(truncated).toBe(true);
+    expect(seen).toHaveLength(2);
     expect(items[0]?.labels).toEqual(["bug"]);
   });
 
