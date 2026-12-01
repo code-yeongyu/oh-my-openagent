@@ -93,7 +93,46 @@ export function parseJunit(xml) {
   return { commit, tests, failures: [...failures].sort(), files: [...files].sort() }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+const COUNT = /^\s*(\d+) (pass|skip|todo|fail|errors?|expect\(\) calls|snapshots?\b.*)$/
+const RAN = /^Ran (\d+) tests? across (\d+) files?\./
+
+/**
+ * Splits a GitHub job log into its steps (each starts at a "##[group]Run <command>" line) and reads every bun summary
+ * block in each: the " N pass/skip/todo/fail/error(s)" lines right before "Ran N tests across M files.". Returns
+ * [{ step, blocks: [{ ran, files, fail, errors }] }] in log order; the caller decides which blocks are bun's own.
+ */
+export function bunSummaries(log) {
+  const steps = []
+  let lines = []
+  for (const raw of log.split("\n")) {
+    const line = raw
+      .replace(/\r$/, "")
+      .replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/, "")
+      .replace(/\u001b\[[0-9;]*m/g, "")
+    if (line.startsWith("##[group]Run ")) {
+      steps.push({ step: line.slice("##[group]".length), blocks: [] })
+      lines = []
+      continue
+    }
+    const ran = RAN.exec(line)
+    if (ran && steps.length > 0) {
+      const counts = { fail: 0, errors: 0 }
+      for (let index = lines.length - 1; index >= 0; index--) {
+        const count = COUNT.exec(lines[index] ?? "")
+        if (!count) break
+        if (count[2] === "fail") counts.fail += Number(count[1])
+        if (count[2]?.startsWith("error")) counts.errors += Number(count[1])
+      }
+      steps.at(-1)?.blocks.push({ ran: Number(ran[1]), files: Number(ran[2]), ...counts })
+    }
+    lines.push(line)
+  }
+  return steps
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv[2] === "--summaries") {
+  process.stdout.write(`${JSON.stringify({ steps: bunSummaries(readFileSync(process.argv[3] ?? "", "utf8")) })}\n`)
+} else if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dir = process.argv[2]
   const names = readdirSync(dir).filter((name) => name.endsWith(".xml")).sort()
   try {

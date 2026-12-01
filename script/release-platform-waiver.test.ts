@@ -5,7 +5,13 @@ import { ciJobs, ciWorkflow, proofHelper } from "./fixtures/publish-ci-validatio
 
 const { ALLOWED_SKIPS, PLATFORM_WAIVERS, RELEASE_PROOF_CONTRACT, verifyPushValidation } = proofHelper
 // The standalone Node module publish extracts next to the proof, loaded the same way.
-const { parseJunit }: { parseJunit(xml: string): { commit: string; tests: number; failures: string[]; files: string[] } } = await import(
+const {
+  parseJunit,
+  bunSummaries,
+}: {
+  parseJunit(xml: string): { commit: string; tests: number; failures: string[]; files: string[] }
+  bunSummaries(log: string): Array<{ step: string; blocks: Array<{ ran: number; files: number; fail: number; errors: number }> }>
+} = await import(
   new URL("../.github/scripts/release-platform-junit.mjs", import.meta.url).href
 )
 
@@ -47,7 +53,15 @@ function fail(job: Job, failedStep: string): void {
   }
 }
 
-type Side = { reports: Report[] } | { problem: string }
+type Block = { ran: number; files: number; fail: number; errors: number }
+type Log = { steps: Array<{ step: string; blocks: Block[] }> }
+type Side = { reports: Report[]; log?: Log } | { problem: string }
+
+// The job log section of the waived step, as bunSummaries() reads it: GitHub heads it "Run <first line of the script>".
+const workflowJobs = (ciWorkflow() as { jobs: Record<string, { steps: Array<{ name?: string; run?: string }> }> }).jobs
+const STEP_HEADER = `Run ${(workflowJobs["test-windows-2"]?.steps.find((step) => step.name === STEP)?.run ?? "").split("\n")[0]?.trim()}`
+const block = (errors = 0): Block => ({ ran: 100, files: 2, fail: 1, errors })
+const log = (...blocks: Block[]): Log => ({ steps: [{ step: STEP_HEADER, blocks }] })
 
 function scenario(options: {
   pairs?: Array<{ job: string; test: string }>
@@ -57,6 +71,8 @@ function scenario(options: {
   baseCommit?: string
   releaseReports?: Report[]
   releaseSide?: Side
+  releaseLog?: Log
+  baseLog?: Log
   failStep?: string
   alsoFail?: string
   conclusion?: string
@@ -76,8 +92,9 @@ function scenario(options: {
   ]
   const evidence = {
     [JOB]: {
-      release: options.releaseSide ?? { reports: releaseReports },
+      release: options.releaseSide ?? { reports: releaseReports, log: options.releaseLog ?? log(block()) },
       base: {
+        log: options.baseLog ?? log(block()),
         reports: [
           report("shard-2-rpc-host.junit.xml", options.baseCommit ?? BASE, []),
           report("shard-2a.junit.xml", options.baseCommit ?? BASE, options.base ?? [T1, T2]),
@@ -104,6 +121,14 @@ describe("release push proof with a platform waiver", () => {
 
   test("accepts a failed Windows leg and its status job when every failure is waived and was red at the base", () => {
     expect(scenario({})).toEqual([])
+  })
+
+  test("a test file that moved from one report to another between the runs still counts as covered", () => {
+    const moved = [
+      report("shard-2-rpc-host.junit.xml", RELEASE, [], ["script/y.test.ts"]),
+      report("shard-2a.junit.xml", RELEASE, [T1, T2], ["script/x.test.ts"]),
+    ]
+    expect(scenario({ releaseReports: moved })).toEqual([])
   })
 
   test("without the waiver the same run is refused", () => {
@@ -147,9 +172,23 @@ describe("release push proof with a platform waiver", () => {
     ],
     [
       "a test file the base reported that has no suite now (it threw while loading)",
-      { releaseReports: [report("shard-2-rpc-host.junit.xml", RELEASE, []), report("shard-2a.junit.xml", RELEASE, [T1, T2], ["script/x.test.ts"])] },
-      "report shard-2a.junit.xml: file script/y.test.ts produced no JUnit suite",
+      { releaseReports: [report("shard-2-rpc-host.junit.xml", RELEASE, [], []), report("shard-2a.junit.xml", RELEASE, [T1, T2], ["script/x.test.ts"])] },
+      "file script/y.test.ts produced no JUnit suite",
     ],
+    [
+      "bun errors outside any test case in the release job's log (a file or describe that threw while loading)",
+      { releaseLog: log(block(1)) },
+      "bun reported 1 error(s) outside any test case in test-windows-2 (a)",
+    ],
+    ["bun errors in the base run's log", { baseLog: log(block(2)) }, "base run 123: bun reported 2 error(s)"],
+    [
+      "a clean summary a test printed before bun's own, which reports an error",
+      { releaseLog: log(block(0), block(1)) },
+      "bun reported 1 error(s)",
+    ],
+    ["no bun summary for a report (bun crashed before summarising)", { releaseLog: log() }, "no bun summary for report shard-2a.junit.xml"],
+    ["a summary in another step's log section", { releaseLog: { steps: [{ step: "Run npm test", blocks: [block()] }] } }, "no bun summary"],
+    ["an unreadable job log", { releaseSide: { problem: "cannot read the job log of job 9: HTTP 410" } }, "cannot read the job log of job 9: HTTP 410"],
     [
       "more than 30 pairs",
       { pairs: Array.from({ length: 31 }, (_, index) => ({ job: JOB, test: `t${index}` })) },
@@ -169,11 +208,16 @@ describe("release push proof with a platform waiver", () => {
       if (step.name === "Run root test shard 1 rest" || step.name === "Run root test shard 2 light") step.conclusion = "failure"
     const status = jobs.find((job) => job.name === "test (macos-latest, 1/2)") as Job
     fail(status, "Write job summary")
+    const header = (name: string) =>
+      `Run ${(workflowJobs["macos-combined-1"]?.steps.find((step) => step.name === name)?.run ?? "").split("\n")[0]?.trim()}`
+    const macLog: Log = {
+      steps: ["Run root test shard 1 rest", "Run root test shard 2 light"].map((name) => ({ step: header(name), blocks: [block()] })),
+    }
     const both = (commit: string) => [report("root-1a.xml", commit, []), report("root-1b.xml", commit, [T1]), report("root-2-rest.xml", commit, [T2])]
     const judge = (release: Report[]) =>
       verifyPushValidation(ciWorkflow(), pages, RELEASE_PROOF_CONTRACT, ALLOWED_SKIPS, {
         waiver: { releaseSha: RELEASE, baseSha: BASE, baseRun: "123", pairs: [T1, T2].map((test) => ({ job: "macos-combined-1", test })) },
-        evidence: { "macos-combined-1": { release: { reports: release }, base: { reports: both(BASE) } } },
+        evidence: { "macos-combined-1": { release: { reports: release, log: macLog }, base: { reports: both(BASE), log: macLog } } },
       })
     expect(judge(both(RELEASE)).filter((problem) => problem.includes("macos")), "both reports present").toEqual([])
     expect(judge(both(RELEASE).filter((entry) => entry.name !== "root-1b.xml"))).toContain(
@@ -226,5 +270,35 @@ describe("bun JUnit reports", () => {
 
   test("refuses text that is not a JUnit report", () => {
     expect(() => parseJunit("<html></html>")).toThrow("not a JUnit report")
+  })
+})
+
+describe("bun summaries in a GitHub job log", () => {
+  test("reads each step's blocks, counting errors, past timestamps, colour codes and the expect() line", () => {
+    const at = "2026-12-01T00:21:06.4151270Z "
+    const log = [
+      `${at}##[group]Run bun test`,
+      `${at}##[endgroup]`,
+      `${at}(pass) a test that prints a summary of its own`,
+      `${at} 9 pass`,
+      `${at}Ran 9 tests across 1 file.`,
+      `${at}\u001b[32m 1 pass\u001b[0m`,
+      `${at} 2 fail`,
+      `${at} 1 error`,
+      `${at} 1 expect() calls`,
+      `${at}Ran 3 tests across 2 files. [7.00ms]`,
+      `${at}##[group]Run npm test`,
+      `${at} 5 errors`,
+    ].join("\r\n")
+    expect(bunSummaries(log)).toEqual([
+      {
+        step: "Run bun test",
+        blocks: [
+          { ran: 9, files: 1, fail: 0, errors: 0 },
+          { ran: 3, files: 2, fail: 2, errors: 1 },
+        ],
+      },
+      { step: "Run npm test", blocks: [] },
+    ])
   })
 })

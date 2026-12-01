@@ -396,6 +396,7 @@ describe("#given an admitted platform_red_waiver #when the parent run records it
     const step = release.steps?.find((entry) => entry.name === "Generate changelog") as WorkflowStep & { env?: Record<string, string> }
     expect(step.env?.["PLATFORM_WAIVED"]).toBe("${{ needs.gate-reuse.outputs.platform_waived }}")
     expect(Object.keys(step.env ?? {})).not.toContain("WAIVER_RECORD")
+    expect(step.env?.["PLATFORM_WAIVER_ISSUE"]).toBe("${{ needs.gate-reuse.outputs.platform_red_waiver_issue }}")
     const dir = mkdtempSync(join(root, "notes-"))
     writeFileSync(join(dir, "bun"), '#!/bin/bash\n[ "$2" = script/print-release-notes.ts ] && echo "## 5.1.91 notes"\nexit 0\n')
     chmodSync(join(dir, "bun"), 0o755)

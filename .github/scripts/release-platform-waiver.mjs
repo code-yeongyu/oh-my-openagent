@@ -6,7 +6,9 @@
 // declared  materializeWorkflow(ci.yml): Map<job name, { id, needs, steps }>
 // jobs      Map<job name, Jobs API job> of the judged run attempt
 // waiver    { releaseSha, baseSha, baseRun, pairs: [{ job, test }] } from the admitted waiver comment
-// evidence  { <job>: { release: Side, base: Side } }, Side = { reports: [{ name, commit, tests, failures, files }] } | { problem }
+// evidence  { <job>: { release: Side, base: Side } }, Side = { reports: [{ name, commit, tests, failures, files }],
+//           log: { steps } } | { problem }; log is bunSummaries() of that job's GitHub log
+// workflow  parsed ci.yml of the judged run, for each step's "Run <first line>" log header
 
 export const MAX_WAIVED_PAIRS = 30
 
@@ -35,6 +37,29 @@ function sideProblems(job, side, label, sha, run, required) {
   return problems
 }
 
+// bun's summary for each report the failed steps wrote: in the step's own log section, the LAST block whose test count
+// equals the report's (a summary a test prints into its output cannot stand in for bun's own). A file or describe
+// callback that throws while loading prints " N error(s)" there and leaves no JUnit trace at all.
+function summaryProblems(job, side, label, run, headers, required, record) {
+  if (!Array.isArray(side.log?.steps)) return [`${label} run ${run} has no job log evidence for ${job}`]
+  const problems = []
+  for (const [step, reports] of required) {
+    const blocks = side.log.steps.filter((entry) => entry.step === headers.get(step)).flatMap((entry) => entry.blocks)
+    for (const name of reports) {
+      const report = side.reports.find((entry) => entry.name === name)
+      const block = blocks.filter((entry) => entry.ran === report?.tests).at(-1)
+      if (!block) {
+        problems.push(`${label} run ${run}: no bun summary for report ${name} of ${job} in its job log`)
+        continue
+      }
+      record.push(`${label} ${name}: Ran ${block.ran} tests across ${block.files} files, ${block.fail} fail, ${block.errors} error(s)`)
+      if (block.errors > 0)
+        problems.push(`${label} run ${run}: bun reported ${block.errors} error(s) outside any test case in ${job} (${name})`)
+    }
+  }
+  return problems
+}
+
 function failuresOf(side) {
   return new Set(side.reports.flatMap((report) => report.failures))
 }
@@ -43,9 +68,10 @@ function failuresOf(side) {
  * Returns { waived: Map<job, test[]>, aggregates: Set<job>, failable: Map<job, Set<step>>, problems: string[] }.
  * A job or aggregate absent from `waived` and `aggregates` is judged by the ordinary proof, so any problem here refuses.
  */
-export function judgePlatformWaiver({ table, declared, jobs, waiver, evidence }) {
+export function judgePlatformWaiver({ table, declared, jobs, waiver, evidence, workflow }) {
   const problems = []
   const waived = new Map()
+  const summaries = new Map()
   const aggregates = new Set()
   const failable = new Map()
   const tableJobs = table?.jobs ?? {}
@@ -86,13 +112,26 @@ export function judgePlatformWaiver({ table, declared, jobs, waiver, evidence })
     }
     const now = failuresOf(sides.release)
     const before = failuresOf(sides.base)
-    const jobProblems = []
+    const steps = workflow?.jobs?.[declared.get(name)?.id]?.steps ?? []
+    const headers = new Map(
+      failed.map((step) => {
+        const run = steps.find((entry) => entry.name === step)?.run ?? ""
+        return [step, `Run ${run.split("\n").find((line) => line.trim() !== "")?.trim() ?? ""}`]
+      }),
+    )
+    const byStep = failed.map((step) => [step, tableJobs[name].steps[step]])
+    const record = []
+    const jobProblems = [
+      ...summaryProblems(name, sides.release, "release CI", "under judgement", headers, byStep, record),
+      ...summaryProblems(name, sides.base, "base", waiver.baseRun, headers, byStep, record),
+    ]
     // A file that throws while loading leaves no suite and no failure, so a file the base reported must still have one.
-    for (const reportName of required) {
-      const releaseFiles = new Set(sides.release.reports.find((report) => report.name === reportName)?.files ?? [])
-      for (const file of sides.base.reports.find((report) => report.name === reportName)?.files ?? []) {
-        if (!releaseFiles.has(file)) jobProblems.push(`job ${name} report ${reportName}: file ${file} produced no JUnit suite`)
-      }
+    // Compared across the job's reports together: a timed shard may move a file from one report to another.
+    const filesOf = (side) =>
+      new Set(side.reports.filter((report) => required.includes(report.name)).flatMap((report) => report.files ?? []))
+    const releaseFiles = filesOf(sides.release)
+    for (const file of filesOf(sides.base)) {
+      if (!releaseFiles.has(file)) jobProblems.push(`job ${name}: file ${file} produced no JUnit suite`)
     }
     if (now.size === 0) jobProblems.push(`job ${name} failed but its JUnit reports record no failed test`)
     for (const test of now) {
@@ -107,6 +146,7 @@ export function judgePlatformWaiver({ table, declared, jobs, waiver, evidence })
       continue
     }
     waived.set(name, [...tests].sort())
+    summaries.set(name, record)
     failable.set(name, allowed)
   }
   for (const [name, steps] of Object.entries(tableAggregates)) {
@@ -132,5 +172,5 @@ export function judgePlatformWaiver({ table, declared, jobs, waiver, evidence })
     if (seen.has(key)) problems.push(`the waiver names ${job} :: ${test} twice`)
     seen.add(key)
   }
-  return { waived, aggregates, failable, problems }
+  return { waived, aggregates, failable, problems, summaries }
 }

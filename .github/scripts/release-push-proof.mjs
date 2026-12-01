@@ -275,8 +275,9 @@ export function verifyPushValidation(
   }
   let judged = { waived: new Map(), aggregates: new Set(), failable: new Map(), problems: [] }
   if (platformWaiver) {
-    judged = judgePlatformWaiver({ table, declared, jobs: byName, ...platformWaiver })
+    judged = judgePlatformWaiver({ table, declared, jobs: byName, workflow, ...platformWaiver })
     problems.push(...judged.problems)
+    platformWaiver.summaries = judged.summaries
   }
   for (const name of contractNames) {
     const job = byName.get(name)
@@ -309,17 +310,20 @@ async function main() {
   for await (const chunk of process.stdin) chunks.push(chunk)
   let problems
   let waived = []
+  let summaries = new Map()
   try {
     const { workflow, jobs, waiver, evidence } = JSON.parse(Buffer.concat(chunks).toString("utf8"))
     const platformWaiver = waiver ? { waiver, evidence } : null
     problems = verifyPushValidation(workflow, jobs, RELEASE_PROOF_CONTRACT, ALLOWED_SKIPS, platformWaiver)
     waived = waiver?.pairs ?? []
+    summaries = platformWaiver?.summaries ?? new Map()
   } catch (error) {
     problems = [`cannot read ci.yml and jobs: ${error instanceof Error ? error.message : String(error)}`]
   }
   if (problems.length === 0) {
     // The caller records these: each waived (job, test) pair goes to the tracker and the release notes.
     for (const { job, test } of waived) console.log(`WAIVED\t${job}\t${test}`)
+    for (const [job, lines] of summaries) for (const line of lines) console.log(`SUMMARY\t${job}\t${line}`)
     return 0
   }
   for (const problem of problems) console.error(`::error::${problem}`)
