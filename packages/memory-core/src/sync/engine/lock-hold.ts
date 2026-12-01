@@ -4,7 +4,7 @@
 // when it is still running after LOCK_HOLD_MAX_MS even while progressing (a livelock); a large apply that keeps
 // progressing is never cut short before that ceiling, and a cut one resumes from its journaled renders.
 //
-// On a stall the step is aborted: its git child is killed (SyncRepo.abortable), and every later store, repo, journal
+// On a stall the step is aborted: its git child is killed (hold-signal.ts), and every later store, repo, journal
 // or outbox call it makes throws. The lock is released only once the step has settled, so a call already in flight
 // (a file write, a git command) lands under the lock and never beside the next memory write. A step that settles
 // within RELEASE_GRACE_MS (longer than git's own kill grace) fails the cycle with SyncLockHoldTimeoutError and the
@@ -19,6 +19,7 @@
 
 import type { EngineDeps } from "./engine-deps"
 import type { SyncStage } from "./failure-cause"
+import { holdSignal } from "./hold-signal"
 import type { SyncJournal } from "./journal"
 
 /** A locked step that completes no store, repo or journal call for this long is stalled. */
@@ -99,7 +100,7 @@ function fencedDeps(deps: EngineDeps, signal: AbortSignal, progress: () => void)
   return {
     ...deps,
     store: fenced(deps.store, signal, progress),
-    repo: fenced(deps.repo.abortable?.(signal) ?? deps.repo, signal, progress),
+    repo: fenced(deps.repo, signal, progress),
     fault: (point) => {
       signal.throwIfAborted()
       progress()
@@ -156,7 +157,9 @@ function runBounded<T>(
   const progress = () => {
     lastProgress = clock.now()
   }
-  const run = work(fencedDeps(deps, fence.signal, progress), fenced(journal, fence.signal, progress))
+  const run = holdSignal.run(fence.signal, () =>
+    work(fencedDeps(deps, fence.signal, progress), fenced(journal, fence.signal, progress)),
+  )
   const ended = run.then(
     () => undefined,
     () => undefined,
