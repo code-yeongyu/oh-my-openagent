@@ -185,6 +185,10 @@ const refusedKeys = (...args: Parameters<typeof threadToolFailure>): ThreadDataE
   error: threadToolFailure(...args),
 })
 
+/** The keys a thread list / read request takes: one list for the SDK core and the facade, so neither drifts (#16103). */
+export const THREAD_LIST_KEYS = ["all_scope", "state", "children_of", "query", "limit"] as const
+export const THREAD_READ_KEYS = ["thread", "max_bytes", "cursor", "limit", "from_start", "all_scope"] as const
+
 /**
  * A script names only the keys an operation reads: a misspelt one (`allScope` for `all_scope`) is refused by name
  * instead of silently ignored (#14316).
