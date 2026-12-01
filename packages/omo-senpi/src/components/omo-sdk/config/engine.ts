@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs"
 import { createRequire } from "node:module"
-import { userInfo } from "node:os"
 import { dirname, join, normalize, resolve } from "node:path"
 
+import { accountRecordHomeDir } from "@oh-my-opencode/utils/account-record-home"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { resolveAgentHome } from "@oh-my-opencode/senpi-task/agent-home"
 import { parseJsoncSafe } from "@oh-my-opencode/utils"
@@ -64,13 +64,11 @@ export type EngineLocation = {
 
 function accountHomeDir(): string | undefined {
   try {
-    return normalize(userInfo().homedir)
+    return normalize(accountRecordHomeDir())
   } catch {
     return undefined
   }
 }
-
-const ACCOUNT_HOME_DIR = accountHomeDir()
 
 function isDirectory(files: ConfigFiles, path: string): boolean {
   try {
@@ -86,10 +84,11 @@ function isDirectory(files: ConfigFiles, path: string): boolean {
  */
 function findProjectSettingsDir(files: ConfigFiles, cwd: string, homeDir: string): string {
   const home = normalize(homeDir)
-  const stopAtAccountHome = ACCOUNT_HOME_DIR !== undefined && dirname(ACCOUNT_HOME_DIR) !== ACCOUNT_HOME_DIR
+  const accountHome = accountHomeDir()
+  const stopAtAccountHome = accountHome !== undefined && dirname(accountHome) !== accountHome
   let current = normalize(resolve(cwd))
   for (let depth = 0; depth <= MAX_PARENT_SEARCH_DEPTH; depth += 1) {
-    if (current === home || (stopAtAccountHome && current === ACCOUNT_HOME_DIR)) break
+    if (current === home || (stopAtAccountHome && current === accountHome)) break
     const candidate = join(current, ENGINE_CONFIG_DIR_NAME)
     if (isDirectory(files, candidate)) return candidate
     const parent = dirname(current)

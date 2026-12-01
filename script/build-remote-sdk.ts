@@ -66,7 +66,9 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // 875,735 at train 21: 873,687 measured (#15729 + #15816 +7,336 minified) + 2 KB margin (LEAD)
     // 876,373 with #15073, measured = ruled: dev 815131891a at 875,439 + 934 (the thread argument alias table and the
     // new list, set_model and create inputs the omo SDK root carries; bun 1.4.5)
-    ceiling: 876_373,
+    // 876,470 measured = ruled: dev a8d6920f71 at 876,373 + 97 (the engine settings walk reads the account home from the
+    // OS user record, not $HOME, so a scratch HOME never loads ~/.omo as a project layer; bun 1.4.5)
+    ceiling: 876_470,
     external: [
       "#omo-sdk-account-runtime",
       "#omo-sdk-config-runtime",
