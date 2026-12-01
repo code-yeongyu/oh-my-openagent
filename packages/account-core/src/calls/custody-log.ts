@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto"
 import { appendFile, chmod, mkdir } from "node:fs/promises"
 import { userInfo } from "node:os"
 import { dirname, join } from "node:path"
+import { type OwnerOnlyPass, windowsOwnerOnly } from "@oh-my-opencode/device-service-core/owner-only"
 import { accountHome } from "../account-home"
 import { CredentialStoreError, KeychainLockedError } from "../keystore"
 import { DEFAULT_WAIT, type LockWait, NO_WAIT, withCustodyLock } from "./custody-lock"
+import { custodyOwnerOnly } from "./custody-owner-only"
 import { recoverCustodyLog } from "./custody-recovery"
 import { type CallOutcome, ok } from "./outcome"
 import { processScope, processStart } from "./process-scope"
@@ -68,18 +70,36 @@ export function custodyLog(options: {
   readonly now?: () => number
   /** How long one record waits for the log's lock (custody-lock.ts); past it the record is unwritten and the call says so. */
   readonly wait?: LockWait
+  /** The verified owner-only pass for the log's directory (custody-owner-only.ts); by default Windows' own, none elsewhere. */
+  readonly ownerOnly?: {
+    readonly pass: OwnerOnlyPass
+    readonly account?: () => string
+    readonly warn?: (line: string) => void
+  }
 }): CustodyLog {
   const path = custodyLogPath(options.home)
+  const dir = dirname(path)
   const now = options.now ?? Date.now
   const wait = options.wait ?? DEFAULT_WAIT
+  const pass = options.ownerOnly?.pass ?? windowsOwnerOnly
+  const guard = pass === undefined ? undefined : custodyOwnerOnly({ ...options.ownerOnly, pass, now })
   const append = async (record: Omit<CustodyRecord, "id" | "at">): Promise<boolean> => {
     try {
-      await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+      await mkdir(dir, { recursive: true, mode: 0o700 })
       const line = `${JSON.stringify({ id: randomUUID(), at: new Date(now()).toISOString(), ...record })}\n`
       const written = await withCustodyLock(
         path,
         async () => {
-          await appendFile(path, line, { mode: 0o600 })
+          await guard?.ensure(dir, path)
+          try {
+            await appendFile(path, line, { mode: 0o600 })
+          } catch (error) {
+            // A failed append verifies the directory again before its one retry (#15784).
+            if (guard === undefined) throw error
+            await guard.forget(dir)
+            await guard.ensure(dir, path)
+            await appendFile(path, line, { mode: 0o600 })
+          }
           await chmod(path, 0o600)
           return true
         },
