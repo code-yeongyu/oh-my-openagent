@@ -82,9 +82,9 @@ describe("the model switch outcome and effect id ship only in the thread client 
 const CONTROL_PROBES = [
   // keyed-run.ts: the marker a call stopped before its side effect throws.
   "thread-call-not-started",
-  // located-bodies.ts unloadThread: the state its turn_active refusal names (close-ladder.ts renders the same template
-  // ids for the engine's own refusals, and the `omo remote` verbs carry it).
-  "a turn is running",
+  // located-bodies.ts unloadThread: the state its turn_active refusal names, as the bundle writes the field (close-ladder.ts
+  // renders the same template ids, and senpi-task's child handle says "a turn is running" in a busy reason of its own).
+  'state:"a turn is running"',
   // archive-ops.ts: the caller's own thread refused mid-turn.
   "archiving it mid-turn is refused",
 ]
