@@ -21,8 +21,15 @@ const CONTROL_CALLS = [
 // omo#15357: with only the refused host registered (no terminal, nothing serving the legacy socket), the refusal is still
 // the answer; the legacy socket's absence never stands in for it as host_unavailable.
 const BESIDE = [
-  ["beside one that answers", (body: (legacy: string | undefined) => Promise<void>) => withContractHost({}, (answering) => body(answering.socket))],
-  ["alone, with nothing serving the legacy socket", (body: (legacy: string | undefined) => Promise<void>) => body(undefined)],
+  [
+    "beside one that answers",
+    (body: (legacy: string | undefined) => Promise<void>) =>
+      withContractHost({}, (answering) => body(answering.socket)),
+  ],
+  [
+    "alone, with nothing serving the legacy socket",
+    (body: (legacy: string | undefined) => Promise<void>) => body(undefined),
+  ],
 ] as const
 
 describe.skipIf(process.platform === "win32")("a thread on an endpoint refused for its identity", () => {

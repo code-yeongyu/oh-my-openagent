@@ -44,7 +44,8 @@ export function fileHolderMemory(file: string, log?: (line: string) => void): Ho
       try {
         text = readFileSync(file, "utf8")
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") log?.(`thread holder memory unreadable: ${String(error)}`)
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+          log?.(`thread holder memory unreadable: ${String(error)}`)
         return []
       }
       try {
