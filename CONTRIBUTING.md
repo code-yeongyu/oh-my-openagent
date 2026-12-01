@@ -24,6 +24,7 @@ First off, thanks for taking the time to contribute! This document provides guid
 - [Security](#security)
 - [QA Discipline](#qa-discipline)
 - [Pull Request Process](#pull-request-process)
+  - [Contributor license agreement](#contributor-license-agreement)
   - [PR Checklist](#pr-checklist)
 - [Publishing](#publishing)
 - [Getting Help](#getting-help)
@@ -353,6 +354,12 @@ Any change to `packages/omo-opencode` (the OpenCode side) must be QA'd with the 
    - Reference issues if applicable ("Fix #123")
 6. **Push** to your fork and create a Pull Request
 7. **Describe** your changes clearly in the PR description
+
+### Contributor license agreement
+
+The `cla` check matches [CLA](CLA.md) signatures to linked GitHub commit authors. When the CLA Assistant posts its instructions, review the agreement and use the exact signing comment it provides from the GitHub account linked to your commits.
+
+If you posted the signing comment before the assistant's instructions arrived, comment `recheck` on the same pull request after those instructions appear. The assistant checks the existing signing comment. Look for the `cla` check to pass.
 
 ### PR Checklist
 
