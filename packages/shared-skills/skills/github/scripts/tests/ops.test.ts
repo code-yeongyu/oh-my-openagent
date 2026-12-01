@@ -92,18 +92,24 @@ describe("operations", () => {
 
   test("pr merge pins the head SHA and reports a moved head as conflict", async () => {
     const { deps, seen } = fakeDeps([
+      on("GET", /^\/repos\/acme\/widgets$/, () =>
+        json({ allow_merge_commit: true, allow_squash_merge: true }),
+      ),
       on("PUT", /\/pulls\/5\/merge$/, () =>
         json({ message: "Head branch was modified" }, 409),
       ),
     ]);
     const err = await createClient(deps)
-      .pr.merge({ number: 5, matchHeadSha: "abc123" })
+      .pr.merge({ number: 5, matchHeadSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
       .then(
         () => undefined,
         (e: unknown) => e,
       );
     expect(Reflect.get(Object(err), "kind")).toBe("conflict");
-    expect(seen[0]?.body).toEqual({ merge_method: "merge", sha: "abc123" });
+    expect(seen.find((r) => r.method === "PUT")?.body).toEqual({
+      merge_method: "merge",
+      sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    });
   });
 
   test("issue list drops pull requests and keeps paging until it has enough", async () => {
@@ -143,7 +149,16 @@ describe("operations", () => {
           name: "test",
           status: "completed",
           conclusion: "failure",
-          steps: [{ name: "bun test", conclusion: "failure" }],
+          started_at: "2026-11-25T01:02:00Z",
+          steps: [
+            {
+              number: 1,
+              name: "bun test",
+              status: "completed",
+              conclusion: "failure",
+              started_at: "2026-11-25T01:02:00Z",
+            },
+          ],
         },
       ],
     };
@@ -165,7 +180,9 @@ describe("operations", () => {
             )
           : undefined,
     ]);
-    const [log] = await createClient(deps).run.logs({
+    const {
+      items: [log],
+    } = await createClient(deps).run.logs({
       runId: 9,
       grep: "error",
     });
