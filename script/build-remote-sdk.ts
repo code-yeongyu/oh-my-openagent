@@ -41,8 +41,8 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // 390,008 with identifiers minified (dev 1c2d66af34, bun 1.4.4), measured: -200,246 B, the same inputs
     // 392,056 with #15819: dev's exact 390,008 (#15862, minified) + 2 KB margin so a version-string change doesn't trip it (LEAD)
     // 391,221 at train 21: 389,173 measured (#15714 -835 minified) + 2 KB margin (LEAD)
-    // 380,177 at train 23: 378,129 measured (stack + #15858's lazy table) + 2 KB
-    ceiling: 380_177,
+    // 384,215 at train 23: 382,167 measured (stack, #15858, #14997 +4,095) + 2 KB
+    ceiling: 384_215,
   } /* train 19: 586,705 + #15519 +940 + #14490 +2,210 + #15735 +54 + 78 B from #15794/#15725/dev (LEAD tolerance <100 B) */,
   // 1,256,607 at train 18 (#15762 f40497b4b6), measured: +8,261 B all train-brought, mostly #15762 enrollment grant and
   // device invite (enrollment-grant.ts +1,682, invite-sign-in.ts +1,324, codes.ts +1,041); #15737 adds 0 B to it.
