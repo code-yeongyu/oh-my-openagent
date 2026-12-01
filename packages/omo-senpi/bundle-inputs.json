@@ -185,7 +185,6 @@
     "packages/device-service-core/src/local-only.ts",
     "packages/device-service-core/src/minimum-in-effect.ts",
     "packages/device-service-core/src/not-sent-error.ts",
-    "packages/device-service-core/src/owner-only.ts",
     "packages/device-service-core/src/pin.ts",
     "packages/device-service-core/src/refused-before-sending.ts",
     "packages/device-service-core/src/registrant-watch.ts",
