@@ -31,8 +31,7 @@ const host = {
   stop: "[--socket <path>] [--drain] [--force]",
   "shard-path": "--kind <p|i> --owner <id> [--root <dir>]",
   gc: "[--agent-dir <dir>]",
-  session:
-    "<open|close|unload|model|prompt|steer|abort|read|state|accounts|logout|remove-account|list|wait> [options]",
+  session: "<open|close|unload|model|prompt|steer|abort|read|state|accounts|logout|remove-account|list|wait> [options]",
 }
 
 export const daemonSubcommands = new Set(Object.keys(daemon))
