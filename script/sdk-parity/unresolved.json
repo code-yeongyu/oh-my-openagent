@@ -482,24 +482,6 @@
       "issue": "new"
     },
     {
-      "id": "threads.aliases.clear",
-      "gap": "partial: remote module `aliases.*`",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
-      "id": "threads.aliases.resolve",
-      "gap": "partial: remote module `aliases.*`",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
-      "id": "threads.aliases.set",
-      "gap": "partial: remote module `aliases.*`",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
       "id": "threads.archive",
       "gap": "no SDK call",
       "slice": "T1b",

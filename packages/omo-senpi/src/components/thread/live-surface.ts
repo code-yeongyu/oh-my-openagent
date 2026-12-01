@@ -1140,7 +1140,15 @@ export function createLiveThreadSurface(
 export { createServiceAliasRegistry } from "./remote/alias-registry"
 export { remoteClient, remoteSessionsPort } from "../remote/index"
 export { createCliRemoteSurface } from "./remote/cli-remote-surface"
-export { claimCreatedAlias, listAcross, planCreate, renameAlias, withAlias } from "./remote/cross-device"
+export {
+  claimCreatedAlias,
+  clearAlias,
+  listAcross,
+  planCreate,
+  renameAlias,
+  resolveAlias,
+  withAlias,
+} from "./remote/cross-device"
 export { readReceipt } from "./remote/receipt"
 export { createRemoteMonitorSource, resolveMonitorTarget } from "./remote/monitor-source"
 export { outcomeFailure } from "./remote/outcome"

@@ -14,36 +14,6 @@ export type PendingCell = {
 }
 
 export const PENDING_CELLS: readonly PendingCell[] = [
-  {
-    call: "threads.aliases.set",
-    principal: "person",
-    served_by: "the same OS user (security design 3): remote module factories aliases.set (remote/aliases.ts:164)",
-    owner: "T1c",
-  },
-  {
-    call: "threads.aliases.set",
-    principal: "script",
-    served_by: "remote module factories aliases.set (remote/aliases.ts:164)",
-    owner: "T1c",
-  },
-  {
-    call: "threads.aliases.set",
-    principal: "session",
-    served_by: "thread_rename and thread_create with alias (thread/tools.ts:506, :404)",
-    owner: "T1c",
-  },
-  {
-    call: "threads.aliases.clear",
-    principal: "person",
-    served_by: "the same OS user (security design 3): remote module factories aliases.clear (remote/aliases.ts:189)",
-    owner: "T1c",
-  },
-  {
-    call: "threads.aliases.clear",
-    principal: "script",
-    served_by: "remote module factories aliases.clear (remote/aliases.ts:189)",
-    owner: "T1c",
-  },
   { call: "daemon.run", principal: "person", served_by: "omo daemon run (bin/lib/daemon.js:76)", owner: "C1a" },
   { call: "daemon.run", principal: "script", served_by: "omo daemon run --json (bin/lib/daemon.js:273)", owner: "C1a" },
   {

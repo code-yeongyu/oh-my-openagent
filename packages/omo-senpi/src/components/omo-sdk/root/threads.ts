@@ -207,6 +207,21 @@ export function threadsNamespace(options: {
     answer: { readonly kind: string },
     stop: AbortSignal | undefined,
   ) => (answer.kind === "stopped" ? stoppedBy(stop as AbortSignal) : onRoot(answer as R))
+  const aliasResolved = async (
+    input: RootCallInput<"threads.aliases.resolve">,
+    call: CallOptions,
+  ): Promise<result.ThreadAliasResolveResult | OmoFailure> => {
+    const stop = stopFor(call)
+    if (stop?.aborted) return stoppedBy(stop)
+    return answered(
+      await use(async (core) => {
+        const held = await core.aliases.resolve(input, stop)
+        if (held.kind === "stopped") return stoppedBy(stop as AbortSignal)
+        if (held.kind === "error") return threadFailure(held.error)
+        return { kind: "ok" as const, thread: held.thread, alias: input.alias, device: held.device }
+      }),
+    )
+  }
   /** devices.resolve over the core's device resolver (the remote client's roster); the row as the client lists it. */
   const resolvedDevice = async (
     device: string,
@@ -249,6 +264,8 @@ export function threadsNamespace(options: {
           const resolved = await resolvedDevice(input.device, session)
           return resolved.kind === "error" ? resolved : { kind: "ok", value: { id: resolved.value.id } }
         },
+        // Identifiers only (security design 4.6): the holder's thread id and device id.
+        "threads.aliases.resolve": async (input, options = {}) => await aliasResolved(input, options),
       },
       releaseLocated: async () => ({ success: false, error: "sender_not_allowed" }),
       handOver: async () => NO_SESSION_CONTROL,
@@ -449,6 +466,44 @@ export function threadsNamespace(options: {
           },
         }
       return released
+    },
+    "threads.aliases.resolve": async (input, options = {}) => await aliasResolved(input, options),
+    // thread_rename's alias branch, the one body that sets an alias (#15974): no name, so only the alias changes.
+    "threads.aliases.set": async (input, options = {}) => {
+      const stop = stopFor(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => {
+          const renamed = await core.rename(
+            { ...(input.thread === undefined ? {} : { thread: input.thread }), alias: input.alias },
+            stop,
+          )
+          if (renamed.kind === "stopped") return stoppedBy(stop as AbortSignal)
+          if (renamed.kind !== "ok") return onRoot(renamed) as OmoFailure
+          const { thread, alias_scope, alias_unavailable } = renamed as Extract<
+            result.ThreadRenameResult,
+            { readonly kind: "ok" }
+          >
+          return {
+            kind: "ok" as const,
+            thread,
+            alias: input.alias,
+            ...(alias_scope === undefined ? {} : { alias_scope, alias_unavailable }),
+          } as result.ThreadAliasSetResult
+        }),
+      )
+    },
+    "threads.aliases.clear": async (input, options = {}) => {
+      const stop = stopFor(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => {
+          const cleared = await core.aliases.clear(input, stop)
+          if (cleared.kind === "stopped") return stoppedBy(stop as AbortSignal)
+          if (cleared.kind === "error") return threadFailure(cleared.error)
+          return { kind: "ok" as const, thread: cleared.thread, alias: cleared.alias }
+        }),
+      )
     },
     "threads.adopt": async (input, options = {}) => {
       const stop = stopFor(options)

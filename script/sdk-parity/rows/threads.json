@@ -77,7 +77,7 @@
       "id": "threads.aliases.clear",
       "kind": "capability",
       "sdk": "threads.aliases.clear",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1c"
       ],
@@ -102,8 +102,18 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.aliases.clear/named",
+          "threads.aliases.clear/on-other-device"
+        ],
+        "refusal": [
+          "threads.aliases.clear/missing",
+          "threads.aliases.clear/caller-cancels",
+          "threads.aliases.clear/deadline-passes",
+          "threads.aliases.clear/alias-clear-refuses-connector",
+          "threads.aliases.clear/alias-clear-refuses-session",
+          "threads.aliases.clear/alias-clear-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -111,7 +121,7 @@
       "id": "threads.aliases.resolve",
       "kind": "capability",
       "sdk": "threads.aliases.resolve",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1c"
       ],
@@ -137,8 +147,16 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.aliases.resolve/held",
+          "threads.aliases.resolve/held-on-other-device"
+        ],
+        "refusal": [
+          "threads.aliases.resolve/free",
+          "threads.aliases.resolve/caller-cancels",
+          "threads.aliases.resolve/resolve-refuses-connector",
+          "threads.aliases.resolve/resolve-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -146,7 +164,7 @@
       "id": "threads.aliases.set",
       "kind": "capability",
       "sdk": "threads.aliases.set",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1c"
       ],
@@ -202,8 +220,18 @@
       "omitted": {},
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.aliases.set/named",
+          "threads.aliases.set/on-other-device"
+        ],
+        "refusal": [
+          "threads.aliases.set/self-from-script",
+          "threads.aliases.set/taken",
+          "threads.aliases.set/caller-cancels",
+          "threads.aliases.set/deadline-passes",
+          "threads.aliases.set/alias-set-refuses-connector",
+          "threads.aliases.set/alias-set-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -3596,7 +3624,7 @@
         "`threads.aliases.resolve({ alias })`, `.set({ thread?, alias })` with `thread` optional as for close, because the tool lets a session omit it, `.clear({ thread })`",
         "none",
         "`thread_rename { alias }`, `thread_create { alias }`",
-        "partial: remote module `aliases.*`",
+        "yes",
         "CLI planned (T3) through `omo thread rename --alias`. Tool omits a bare `resolve`: every tool input already takes an alias",
         "T1c"
       ]

@@ -47,6 +47,30 @@ export const THREAD_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.6",
+    capability: "`threads.aliases.set`",
+    slug: "alias-set",
+    rows: ["threads.aliases.set"],
+    cells: columns({
+      people: allow(),
+      session: allow("on any thread the session can address, as thread_rename and thread_create set an alias today"),
+      connector: refuse("sender_not_allowed", { note: "new, as for rename in 4.1" }),
+      service: refuse("sender_not_allowed", { note: "new" }),
+    }),
+  },
+  {
+    section: "4.6",
+    capability: "`threads.aliases.clear`",
+    slug: "alias-clear",
+    rows: ["threads.aliases.clear"],
+    cells: columns({
+      people: allow(),
+      session: refuse("sender_not_allowed", { note: "new: no session surface clears an alias today" }),
+      connector: refuse("sender_not_allowed", { note: "new" }),
+      service: refuse("sender_not_allowed", { note: "new" }),
+    }),
+  },
+  {
+    section: "4.6",
     capability: "`threads.release`, `threads.adopt`: taking a session away from its host",
     slug: "release",
     rows: ["threads.release", "threads.adopt"],

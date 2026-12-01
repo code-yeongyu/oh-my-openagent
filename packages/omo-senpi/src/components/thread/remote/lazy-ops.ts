@@ -18,7 +18,7 @@ import type { RemoteSessionRow, RemoteThreadSurface } from "./ports"
 
 type Runtime = Pick<
   typeof CrossDevice,
-  "claimCreatedAlias" | "listAcross" | "planCreate" | "renameAlias" | "withAlias"
+  "claimCreatedAlias" | "clearAlias" | "listAcross" | "planCreate" | "renameAlias" | "resolveAlias" | "withAlias"
 > &
   Pick<typeof RelayTransport, "createRelayTransport"> &
   Pick<typeof RelayControl, "createRelayControl"> &
@@ -43,6 +43,10 @@ export const planCreate = async (...args: Parameters<Runtime["planCreate"]>) =>
 export const renameAlias = async (...args: Parameters<Runtime["renameAlias"]>) =>
   await (await runtime()).renameAlias(...args)
 export const withAlias = async (...args: Parameters<Runtime["withAlias"]>) => await (await runtime()).withAlias(...args)
+export const resolveAlias = async (...args: Parameters<Runtime["resolveAlias"]>) =>
+  await (await runtime()).resolveAlias(...args)
+export const clearAlias = async (...args: Parameters<Runtime["clearAlias"]>) =>
+  await (await runtime()).clearAlias(...args)
 export const claimCreatedAlias = async (...args: Parameters<Runtime["claimCreatedAlias"]>) =>
   await (await runtime()).claimCreatedAlias(...args)
 export const reopenParkedRow = async (...args: Parameters<Runtime["reopenParkedRow"]>) =>

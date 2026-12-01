@@ -1,3 +1,4 @@
+import { createAliases } from "./aliases"
 import { createThreadCoreContext, type ThreadCoreOptions } from "./context"
 import { createControls } from "./controls"
 import { createLifecycle } from "./lifecycle"
@@ -27,6 +28,7 @@ export function createThreadCore(options: ThreadCoreOptions) {
     ...createResolution(context, reads),
     send: createSend(context),
     ...createControls(context),
+    ...createAliases(context),
     ...lifecycle,
     harnesses: async () => await omoHarnesses(context.host),
     devices: async () => await omoDevices(context.options.remote),
