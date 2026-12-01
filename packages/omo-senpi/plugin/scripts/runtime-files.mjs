@@ -80,8 +80,7 @@ export const SDK_RUNTIME_FILES = [
     // 623,485 at omo train 2026-11-30 train 21: 622,526 + #15729 +585 + #15189 +162 + #15816 +212 (LEAD-approved)
     // 623,743 at omo train 2026-11-30 train 22 (measured; #15741, #15880, #15834 as LEAD-approved)
     // 623,799 at #15919 standalone (measured; the qwen3.8-max chain entry, +56)
-    // 624,696 at train 24 (measured; #15950's single-pass owner-only export, LEAD-approved)
-    ceiling: 624_696,
+    ceiling: 623_799,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -149,8 +148,7 @@ export const SDK_RUNTIME_FILES = [
     // proper-lockfile for the engine settings lock (with graceful-fs, retry and signal-exit).
     // 319,781 at train 22 (measured; #15853 owner-only config records, #15849 junction refusal, LEAD-approved)
     // 319,823 at #15919 standalone (measured; +42)
-    // 320,722 at train 24 (measured; #15950, LEAD-approved)
-    ceiling: 320_722,
+    ceiling: 319_823,
     staticSet: "omo-sdk-config-static-modules.json",
     packages: ["graceful-fs", "jsonc-parser", "proper-lockfile", "retry", "signal-exit", "zod"],
   },
@@ -178,8 +176,7 @@ export const SDK_RUNTIME_FILES = [
     // 295,248 at train 21: 295,036 + #15816 +212 (LEAD-approved)
     // 295,420 at train 22 (measured; #15834, #15880, LEAD-approved)
     // 295,476 at #15919 standalone (measured; +56)
-    // 296,373 at train 24 (measured; #15950, LEAD-approved)
-    ceiling: 296_373,
+    ceiling: 295_476,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },
@@ -202,8 +199,7 @@ export const SDK_RUNTIME_FILES = [
     // 343,266 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +601
     // 343,478 at train 21: 343,266 + #15816 +212 (LEAD-approved)
     // 344,244 at train 22 (measured; #15872 +659, #15880 +59, LEAD-approved)
-    // 347,132 at train 24 (measured; #15950 custody log + invite key single pass, LEAD-approved)
-    ceiling: 347_132,
+    ceiling: 344_244,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },
@@ -238,8 +234,7 @@ export const SDK_RUNTIME_FILES = [
     // 454,060 at train 20: 450,115 (450,102 + 13 B train-19 thread inputs) + #15805 -26 + #15702 +3,223 + #15709 +748 (LEAD-approved; the credential lock and owed revokes live in this runtime)
     // 454,620 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +560
     // 454,766 at train 22 (measured; #15834, #15872, #15880, LEAD-approved)
-    // 456,312 at train 24 (measured; #15950, LEAD-approved)
-    ceiling: 456_312,
+    ceiling: 454_766,
     staticSet: "omo-sdk-sign-in-static-modules.json",
     packages: ["typebox", "zod"],
   },
