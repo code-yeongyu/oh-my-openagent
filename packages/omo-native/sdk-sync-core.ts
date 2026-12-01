@@ -34,7 +34,15 @@ import {
 } from "./sdk-sync-approve"
 import { runItInAnAdmittedTerminal } from "./admitted-terminals"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
-import { type AccountMembers, accountMembers, type RowSync, rowSync } from "./sync-status-membership"
+import { type KeptBackRule, keptBackReason } from "../memory-core/src/sync/engine/kept-back-copy.ts"
+import {
+  deviceKeptBack,
+  type KeptBackRepo,
+  type KeptBackUnchecked,
+  keptBackUncheckedReason,
+} from "./sdk-sync-kept-back"
+import { type AccountMembers, accountMembers } from "../memory-core/src/sync/account/device-membership.ts"
+import { type RowSync, rowSync } from "../memory-core/src/sync/account/device-row-sync.ts"
 
 // The sync namespace of the omo SDK root (first-party design 6.6, slice A2b): one body per call, which `omo sync`
 // renders. Every failure message is this core's, the sign-in's or the account service's own product text; a lower
@@ -58,6 +66,8 @@ export interface SyncCorePorts {
   /** This device's signed-in sync context; throws the sign-in's typed error when it cannot be built. */
   readonly context: () => Promise<SyncContext>
   readonly engineStatus: () => Promise<EngineSyncRead>
+  /** The memory repositories whose working tree holds files sync keeps back by their name (#15912). */
+  readonly keptBack: () => Promise<readonly KeptBackRepo[]>
   readonly ownership: OwnershipPort
   /** The root's working directory, against which a relative repo resolves. */
   readonly cwd: string
@@ -196,6 +206,20 @@ export interface SyncStatusReport {
     readonly list: ReadonlyArray<{ readonly id: string; readonly expiresAt: string; readonly answered: boolean }>
   }>
   readonly engine: EngineSyncRead
+  /**
+   * Files this device never syncs because of their name, per memory repository, each with its rule and that rule's
+   * sentence; a repository whose names are not checked yet is listed with why, never left out as if it were clean.
+   */
+  readonly keptBack: Section<{
+    readonly list: ReadonlyArray<
+      | {
+          readonly repo: string
+          readonly checked: true
+          readonly files: ReadonlyArray<{ readonly path: string; readonly rule: KeptBackRule; readonly reason: string }>
+        }
+      | { readonly repo: string; readonly checked: false; readonly why: KeptBackUnchecked; readonly reason: string }
+    >
+  }>
 }
 
 // A section's reason is product text: the account service's and the sign-in's own errors keep their message, and any
@@ -258,13 +282,31 @@ async function readPending(context: SyncContext): Promise<SyncStatusReport["pend
   }
 }
 
+async function readKeptBack(ports: Pick<SyncCorePorts, "keptBack">): Promise<SyncStatusReport["keptBack"]> {
+  try {
+    const list = (await ports.keptBack()).map((kept) =>
+      kept.checked
+        ? {
+            repo: kept.repo,
+            checked: true as const,
+            files: kept.files.map(({ path, rule }) => ({ path, rule, reason: keptBackReason(rule) })),
+          }
+        : { repo: kept.repo, checked: false as const, why: kept.why, reason: keptBackUncheckedReason(kept.why) },
+    )
+    return { ok: true, list }
+  } catch (error) {
+    return failed(error)
+  }
+}
+
 async function collectSyncStatus(context: SyncContext, ports: SyncCorePorts): Promise<SyncStatusReport> {
   const own = readDevice(context)
-  const [device, devices, pending, engineRead] = await Promise.all([
+  const [device, devices, pending, engineRead, keptBack] = await Promise.all([
     own,
     readDevices(context, own, ports.members ?? accountMembers),
     readPending(context),
     ports.engineStatus(),
+    readKeptBack(ports),
   ])
   return {
     account: context.account,
@@ -273,6 +315,7 @@ async function collectSyncStatus(context: SyncContext, ports: SyncCorePorts): Pr
     devices,
     pending,
     engine: engineRead,
+    keptBack,
   }
 }
 
@@ -785,11 +828,14 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
   }
 }
 
-export const deviceSyncCore = (root: CoreContext): SyncCore =>
-  createSyncCore({
+export const deviceSyncCore = (root: CoreContext): SyncCore => {
+  const memoryRoot = resolveMemoryRoot({ ...root.env }, root.cwd)
+  const ownership = deviceOwnership(memoryRoot)
+  return createSyncCore({
     context: () => signedInSyncContext({ env: { ...root.env }, cwd: root.cwd }),
     engineStatus: () => readEngineSyncStatus(root.env),
-    ownership: deviceOwnership(resolveMemoryRoot({ ...root.env }, root.cwd)),
+    keptBack: deviceKeptBack(memoryRoot, ownership.repoAt),
+    ownership,
     cwd: root.cwd,
     retiring: deviceRetiring(root.env, root.cwd),
     terminal: async () => classifyTerminal(await realTerminalPorts(root.env), TERMINAL_HOSTS),
@@ -797,3 +843,4 @@ export const deviceSyncCore = (root: CoreContext): SyncCore =>
     enabling: deviceEnable({ clock: systemClock }),
     approving: deviceApprove(systemClock),
   })
+}

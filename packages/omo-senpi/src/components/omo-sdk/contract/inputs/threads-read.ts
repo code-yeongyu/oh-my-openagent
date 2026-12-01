@@ -1,6 +1,6 @@
 import { Type } from "typebox"
 
-import { ThreadListParams, ThreadReadParams } from "../../../thread/contracts/params"
+import { DevicesParams, HarnessesParams, ThreadListParams, ThreadReadParams } from "../../../thread/contracts/params"
 import { DeadlineMs, PositiveInteger, SendAnchor, Thread } from "./thread-fields"
 
 // The reading calls of first-party design 6.1. thread_read is three branches (7.2), each its own call taking the part
@@ -28,7 +28,7 @@ export const ThreadsRead = Type.Object({
 })
 
 export const ThreadsReadAfterWait = Type.Object({
-  ...Type.Omit(ThreadReadParams, ["delivery_id", "wait_ms"]).properties,
+  ...Type.Omit(ThreadReadParams, ["delivery_id", "wait_ms", "after"]).properties,
   ...Type.Required(Type.Pick(ThreadReadParams, ["wait_ms"])).properties,
 })
 
@@ -46,7 +46,9 @@ export const ThreadsEntries = Type.Object({
   max_bytes: Type.Optional(PositiveInteger),
 })
 
-export const ThreadsMessages = Type.Object({ thread: Thread })
+// The read's own byte budget (design amendment 24): absent, 128 KiB; above the 1 MiB cap, the cap, and the answer says it
+// was clamped. Never refused for its size, so the schema has no maximum.
+export const ThreadsMessages = Type.Object({ thread: Thread, max_bytes: Type.Optional(PositiveInteger) })
 
 export const ThreadsGet = Type.Object({ thread: Thread })
 
@@ -60,3 +62,7 @@ export const ThreadsWait = Type.Object({
 export const ThreadsFollow = Type.Object({ thread: Thread, from: SendAnchor })
 
 export const ThreadsLocate = Type.Object({ thread: Thread, all_scope: AllScope })
+
+export const ThreadsHarnesses = HarnessesParams
+
+export const ThreadsDevices = DevicesParams

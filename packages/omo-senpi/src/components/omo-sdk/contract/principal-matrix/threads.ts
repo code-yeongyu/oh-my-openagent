@@ -5,6 +5,7 @@ const READS = ["threads.list", "threads.read", "threads.entries", "threads.get",
 const CONTROL = [
   "threads.resume",
   "threads.interrupt",
+  "threads.retract",
   "threads.close",
   "threads.setModel",
   "threads.setReasoning",
@@ -42,6 +43,32 @@ export const THREAD_LINES: readonly MatrixLine[] = [
       session: allow("the workspace is the default scope and not a boundary"),
       connector: refuse("sender_not_allowed", { change: "B5" }),
       service: refuse("sender_not_allowed", { note: "unreachable today" }),
+    }),
+  },
+  {
+    section: "4.6",
+    capability: "`threads.readAfterWait`: wait for the turn to end, then read",
+    slug: "read-after-wait",
+    rows: ["threads.readAfterWait"],
+    cells: columns({
+      people: allow("new: no command has it yet"),
+      session: allow("as the thread_read tool's wait branch today"),
+      connector: refuse("sender_not_allowed", { note: "new in revision 22" }),
+      service: refuse("sender_not_allowed", { note: "new in revision 22" }),
+    }),
+  },
+  {
+    section: "4.6",
+    capability: "`threads.messages`: the engine's own message list of a session on this device",
+    slug: "messages",
+    rows: ["threads.messages"],
+    cells: columns({
+      people: allow(),
+      session: refuse("sender_not_allowed", {
+        note: "new in revision 22: a session reads a thread through thread_read",
+      }),
+      connector: refuse("sender_not_allowed", { note: "new in revision 22" }),
+      service: refuse("sender_not_allowed", { note: "new in revision 22" }),
     }),
   },
   {
@@ -207,6 +234,21 @@ export const THREAD_LINES: readonly MatrixLine[] = [
       connector: refuse("sender_not_allowed", { change: "B5" }),
       service: refuse("sender_not_allowed", { note: "unreachable today" }),
     }),
+  },
+  {
+    section: "4.1",
+    capability: "List the agent harnesses this device can start a thread on (FAP `harnesses`)",
+    slug: "harnesses",
+    rows: ["threads.harnesses"],
+    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+  },
+  {
+    section: "4.1",
+    capability:
+      "List the account's devices a thread can be created on (FAP `devices`): each by name, its state and whether it is this machine; no device id, address or host name",
+    slug: "devices",
+    rows: ["threads.devices"],
+    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
   },
   {
     section: "4.1",

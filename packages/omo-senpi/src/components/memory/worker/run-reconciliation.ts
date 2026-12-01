@@ -18,6 +18,7 @@ import type { ReservationRunResult, ReservationStatePort } from "./run-finalizat
 import { backfillRunReceipt } from "./run-receipt-backfill"
 import { reconcileRunOrQuarantine } from "./run-reconciliation-ledger"
 import { reconcilePrelaunch } from "./run-reconciliation-prelaunch"
+import { setAsideStaleQueue } from "./run-reconciliation-stale-queue"
 import { parseReservationRunLedger, type ReservationRunLedger } from "./reservation-run-ledger"
 import { emitMemoryReceipt, type MemoryReceiptsPort, type ReceiptWarn } from "../receipts-port"
 import { sweepReflectionRunOrphans, type ReflectionSweepLogger } from "./run-reconciliation-sweep"
@@ -40,6 +41,7 @@ export interface ReflectionRunReconciliationOptions {
   readonly waitUntil?: (deadlineAt: number, signal?: AbortSignal) => Promise<void>
   readonly signalProcessGroup?: (pid: number, signal: NodeJS.Signals) => void
   readonly withWriterLock?: <T>(operation: () => Promise<T>) => Promise<T>
+  readonly integrateAfterHistoryReplace?: boolean
   readonly logger?: ReflectionSweepLogger
   /** Bind-time maintenance defers when another session is scheduling this identity. */
   readonly deferOnSchedulerContention?: boolean
@@ -66,6 +68,8 @@ export async function reconcileReflectionRuns(
   try {
     context.signal?.throwIfAborted()
     const results: ReflectionRunReconcileResult[] = []
+    await setAsideStaleQueue(context)
+    context.signal?.throwIfAborted()
     const prelaunch = await reconcilePrelaunch(context)
     context.signal?.throwIfAborted()
     if (prelaunch.result !== undefined) results.push(prelaunch.result)

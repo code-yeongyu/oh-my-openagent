@@ -59,6 +59,9 @@ async function main() {
     } else if (process.argv[2] === "remote") {
       const { runRemoteCommand } = await import("./lib/service-auth.generated.js")
       await runRemoteCommand(process.argv.slice(2))
+    } else if (process.argv[2] === "telemetry") {
+      const { runTelemetryCommand } = await import("./lib/telemetry-command.js")
+      process.exitCode = runTelemetryCommand(process.argv.slice(3))
     } else if (process.argv[2] === "setup") {
       // Setup reads other harnesses' credential files; its error text can quote them (#10983).
       try {

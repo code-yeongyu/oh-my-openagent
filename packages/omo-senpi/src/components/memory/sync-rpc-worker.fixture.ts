@@ -69,6 +69,7 @@ const coordinator = registerSyncRpcForTest(
     runtime: {
       enableSync,
       disableSync,
+      deviceSync: async () => ({ own: undefined, members: null }),
       approveDevice,
       joinAccount: (input) =>
         joinAccount({

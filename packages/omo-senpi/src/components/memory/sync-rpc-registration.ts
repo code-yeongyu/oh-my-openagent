@@ -2,11 +2,14 @@ import { boundedServiceFloor } from "@oh-my-opencode/memory-core/sync-account-po
 import { z } from "zod"
 import { syncRpcHandlerFailure, syncRpcUntrusted, type SyncRpcVerb } from "./sync-rpc-contract"
 import { createSyncRpcCoordinator } from "./sync-rpc-coordinator"
+import { withProvenSync } from "./sync-rpc-devices"
 import { syncErrorFields } from "./sync-rpc-operation"
+import { recoverFeature } from "./sync-rpc-recover"
 import type { SyncRpcContext, SyncRpcOptions } from "./sync-rpc-ports"
 
 const empty = z.object({}).strict()
 const enableRequest = z.object({ method: z.enum(["passkey", "phrase"]).optional() }).strict()
+const recoverRequest = z.object({ method: z.enum(["passkey", "phrase"]) }).strict()
 const acknowledgeRequest = z
   .object({
     notice: z.literal("phrase_void"),
@@ -68,6 +71,11 @@ export function createSyncRpcDispatcher(options: SyncRpcOptions) {
           const { method } = parsed.data
           return await coordinator.enable(context, method === undefined ? {} : { method })
         }
+        if (verb === "recover") {
+          const parsed = recoverRequest.safeParse(data)
+          if (!parsed.success) return { kind: "refused", reason: "Invalid recover request." }
+          return await coordinator.recover(context, parsed.data)
+        }
         if (verb === "acknowledge") {
           const parsed = acknowledgeRequest.safeParse(data)
           if (!parsed.success) return { kind: "refused", reason: "Invalid acknowledge request." }
@@ -76,9 +84,11 @@ export function createSyncRpcDispatcher(options: SyncRpcOptions) {
         }
         if (!empty.safeParse(data).success) return { kind: "refused", reason: "This request takes no parameters." }
         switch (verb) {
-          case "features":
+          case "features": {
             // Phrase genesis is listed only while the service accepts phrase keys for this account (#14432).
-            return { features: (await phraseGenesisOffered(coordinator, context, options)) ? FEATURES : WITHOUT_PHRASE }
+            const base = (await phraseGenesisOffered(coordinator, context, options)) ? FEATURES : WITHOUT_PHRASE
+            return { features: (await recoverFeature(options)) ? [...base, "recover"] : base }
+          }
           case "status":
             return await coordinator.status(context)
           case "disable":
@@ -93,9 +103,17 @@ export function createSyncRpcDispatcher(options: SyncRpcOptions) {
               })),
             }))
           case "devices":
-            return await coordinator.read(context, async (ports) => ({
-              devices: z.array(device).parse(await ports.devices()),
-            }))
+            return await coordinator.read(context, async (ports, account) => {
+              const rows = z.array(device).parse(await ports.devices())
+              const read = await options.runtime.deviceSync({
+                account: account.descriptor.accountId,
+                serviceDeviceId: account.descriptor.serviceDeviceId,
+                pinDir: options.pinDir,
+                keyring: ports.keyring,
+                chain: ports.chain,
+              })
+              return { devices: withProvenSync(rows, read) }
+            })
         }
       } catch (error) {
         options.warn?.(`memory sync ${verb} unavailable`, {

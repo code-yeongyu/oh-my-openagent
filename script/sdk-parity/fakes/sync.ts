@@ -175,6 +175,8 @@ export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
     },
     // The member read walks a chain from a real pin; parity scenarios carry neither, so every row's membership is unknown.
     members: async () => null,
+    // The kept-back read (#15928) reads the engine's kept-back copies; parity scenarios carry no engine, so none are kept back.
+    keptBack: async () => [],
     ownership: ownership(recorder, join(home, ".omo", "memory")),
     cwd: home,
     // Retiring sets the account's pin aside (memory-core device-retire.ts, with its own tests): the pin leaves its place,

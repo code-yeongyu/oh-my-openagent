@@ -2,6 +2,7 @@ import { Value } from "typebox/value"
 import type { Static, TObject } from "typebox"
 
 import { threadToolFailure } from "../errors"
+import { isPermissionPreset, PERMISSION_PRESETS } from "./permission-presets"
 import type { ThreadDataError } from "./results"
 
 export type ThreadParamParse<S extends TObject> = { readonly kind: "ok"; readonly value: Static<S> } | ThreadDataError
@@ -90,6 +91,8 @@ export function parseThreadParams<S extends TObject>(
       }
     }
   }
+  const preset = unsupportedPreset(schema, input)
+  if (preset !== undefined) return { kind: "error", error: preset }
   if (Value.Check(schema, input)) {
     return { kind: "ok", value: input as Static<S> }
   }
@@ -102,6 +105,22 @@ export function parseThreadParams<S extends TObject>(
       "Fix the flagged field and call the tool again with a valid payload.",
     ),
   }
+}
+
+/**
+ * An approval mode this host does not run (#15931, FAP host table): the schema keeps the explicit list of modes, and a
+ * name outside it is answered `unsupported` with the modes this host runs, not as a generic validation failure.
+ */
+function unsupportedPreset(schema: TObject, input: unknown): ReturnType<typeof threadToolFailure> | undefined {
+  if (!("permission_preset" in schema.properties) || typeof input !== "object" || input === null) return undefined
+  const asked = (input as Record<string, unknown>)["permission_preset"]
+  if (typeof asked !== "string" || isPermissionPreset(asked)) return undefined
+  return threadToolFailure(
+    "unsupported",
+    `permission_preset ${JSON.stringify(asked)} is not a mode this host runs.`,
+    "Pass one of the supported modes, or leave permission_preset unset.",
+    { reason: "preset_unsupported", requested: asked, supported: PERMISSION_PRESETS },
+  )
 }
 
 /**

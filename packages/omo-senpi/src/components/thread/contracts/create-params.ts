@@ -114,9 +114,15 @@ export const ThreadCreateParams = Type.Object({
       ],
       {
         description:
-          "Approval mode the new thread runs in: this session's own mode or one that allows less (full-access > workspace > accept-edits > read-only > ask; auto sits between full-access and ask only). A wider mode refuses the create with scope_denied. Default: this session's own mode. Only for a new thread.",
+          "Approval mode the new thread runs in: this session's own mode or one that allows less (full-access > workspace > accept-edits > read-only > ask; auto sits between full-access and ask only). A wider mode refuses the create with scope_denied. Default: full-access when this session's mode allows it, else the first of auto, accept-edits, read-only it allows, else this session's own mode. Only for a new thread.",
       },
     ),
+  ),
+  json_schema: Type.Optional(
+    Type.Record(Type.String(), Type.Unknown(), {
+      description:
+        "JSON Schema each turn's final answer must satisfy; tool.thread_read() shows turn.structured_output or turn.structured_error. New thread only, at most 32 KiB.",
+    }),
   ),
   prompt: Type.Optional(
     Type.String({

@@ -413,6 +413,11 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
           env: options.env,
           loadProvenanceWorkspaces,
           onProvenanceWarning,
+          // B8: an unexpected exception's text goes to this engine's local log only, never into a tool answer.
+          onUnexpected: (error: unknown) =>
+            ctx.logger.warn(
+              `thread: unexpected failure: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+            ),
           diskSessions: options.diskSessions,
           sessionsDirectory,
           ensureHost: options.ensureHost ?? ensureOperatorHost,
@@ -495,6 +500,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       })
       pi.on("agent_start", () => {
         run.turn++
+        registrant?.noteTurnStarted()
       })
       // #15221 row 25: a sub-session notice admitted into this session goes on to its openers, once per delivery id. An
       // engine without the event never emits it, and the notice then stops here.

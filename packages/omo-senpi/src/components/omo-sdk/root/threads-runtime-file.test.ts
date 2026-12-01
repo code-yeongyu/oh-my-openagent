@@ -48,6 +48,9 @@ function fullCore(overrides: Readonly<Record<string, unknown>> = {}): Record<str
       [
         "list",
         "read",
+        "readAfterWait",
+        "receipt",
+        "messages",
         "send",
         "locate",
         "resolveForSession",
@@ -58,9 +61,12 @@ function fullCore(overrides: Readonly<Record<string, unknown>> = {}): Record<str
         "create",
         "resume",
         "interrupt",
+        "retract",
         "close",
         "rename",
         "setModel",
+        "harnesses",
+        "devices",
         "release",
         "releaseRow",
         "handOver",
@@ -579,10 +585,14 @@ const MEMBER_INPUTS: Readonly<Record<string, unknown>> = {
   "threads.extensions.register": { name: "probe", moduleUrl: "file:///probe/extension.js" },
   "threads.extensions.call": { name: "probe", op: "ping", args: {} },
   "threads.read": { thread: "t" },
+  "threads.readAfterWait": { thread: "t", wait_ms: 1 },
+  "threads.receipt": { thread: "t", delivery_id: "d" },
+  "threads.messages": { thread: "t" },
   "threads.send": { thread: "t", message: "m" },
   "threads.locate": { thread: "t" },
   "threads.resume": { thread: "t" },
   "threads.interrupt": { thread: "t" },
+  "threads.retract": { thread: "t", turn_id: "1" },
   "threads.setModel": { thread: "t", model: "m" },
   "threads.release": { thread: "t" },
   "threads.resolve": { address: "t" },
@@ -598,8 +608,8 @@ describe("a thread core that cannot be built from a loaded file", () => {
   }
   const members = Object.keys(namespace(() => Promise.resolve(throwingRuntime)).members)
 
-  test("#given the namespace #then it serves the sixteen thread members this boundary covers", () => {
-    expect(members).toHaveLength(16)
+  test("#given the namespace #then it serves the twenty-two thread members this boundary covers", () => {
+    expect(members).toHaveLength(22)
   })
 
   for (const member of members)
@@ -867,7 +877,7 @@ describe("a core's refusal and the root's refusal are told apart for every membe
   const members = Object.keys(namespace(() => Promise.resolve(refusingRuntime([]))).members)
 
   test("#given the members the namespace serves #then the pair below covers every one of them", () => {
-    expect(members.length).toBe(16)
+    expect(members.length).toBe(22)
   })
 
   for (const member of members) {

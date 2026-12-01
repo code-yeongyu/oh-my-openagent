@@ -65,9 +65,12 @@ export class ReflectionParkFile {
     active: ReservedRun | undefined,
     runId: string,
     outcome: ReflectionOutcome,
-    failure: ReflectionFailureSignal | undefined,
+    completion: { readonly failure?: ReflectionFailureSignal; readonly parkNeutral?: boolean } | undefined,
   ): Promise<ReflectionParkTransition> {
     const before = await this.read()
+    const failure = completion?.failure
+    if (completion?.parkNeutral === true)
+      return { state: before, parked: isReflectionParked(before), justParked: false }
     if (outcome === "merged" || outcome === "no_changes") {
       const cleared = clearReflectionPark()
       if (isReflectionParked(before) || before.streak > 0) await this.write(cleared)
