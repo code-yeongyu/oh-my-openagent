@@ -75,19 +75,6 @@ type ControlName =
 // Each control's parameter schema: the tool's, and the SDK's unload, which no tool takes.
 const SCHEMAS = { ...threadToolParamSchemas, thread_unload: ThreadUnloadParams } as const
 
-// The controls whose rows declare the SDK's receipt_expires_at projection (rows/threads.json `projection`); retract's
-// row, built before the projection came back, declares none.
-const EXPIRY_PROJECTED: ReadonlySet<ControlName> = new Set([
-  "thread_create",
-  "thread_interrupt",
-  "thread_close",
-  "thread_rename",
-  "thread_set_model",
-  "thread_set_reasoning",
-  "thread_archive",
-  "thread_unload",
-])
-
 /**
  * The session controls of the agent tools (thread_create, thread_interrupt, thread_close, thread_rename,
  * thread_set_model): the same arguments, bodies and results, on this device or another of the account. The SDK acts as
@@ -98,7 +85,8 @@ export function createControls(context: ThreadCoreContext) {
   // One session control as its tool runs it: the tool's parameter schema, the core's one keyed path (#14995,
   // sdk-core/keyed.ts), then its body, a control's typed refusal as data. `stop` is the omo SDK root's signal and deadline
   // (contract/cancellation.ts): a stop before the control's write answers `stopped` (nothing changed), one after it
-  // `idempotency_uncertain`. A key the caller named answers with its receipt's expiry (the SDK's projection).
+  // `idempotency_uncertain`. Whether a key the caller named answers with its receipt's expiry is keyed.ts's per-operation
+  // projection.
   function control<I extends { readonly idempotency_key?: string }>(
     name: ControlName,
     request: I,
@@ -110,10 +98,13 @@ export function createControls(context: ThreadCoreContext) {
       const parsed = parseThreadParams(SCHEMAS[name], request)
       if (parsed.kind === "error") return parsed as ThreadToolResult
       const value = parsed.value as I
-      return await context.keyed(name, value, value.idempotency_key, (key, retrying) => body(value, key, retrying), {
-        ...(stop === undefined ? {} : { stop }),
-        expiry: EXPIRY_PROJECTED.has(name),
-      })
+      return await context.keyed(
+        name,
+        value,
+        value.idempotency_key,
+        (key, retrying) => body(value, key, retrying),
+        stop === undefined ? {} : { stop },
+      )
     })
   }
   async function located(address: string, allScope: boolean | undefined) {

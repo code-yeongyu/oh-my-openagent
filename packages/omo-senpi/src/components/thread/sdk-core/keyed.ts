@@ -19,13 +19,16 @@ export const STOPPED: StoppedAnswer = { kind: "stopped" }
  */
 export type ReceiptExpiry = { readonly receipt_expires_at?: string }
 
+// The operations whose registry rows declare that projection (rows/threads.json `projection`), so the SDK's answer and
+// its row agree. A control still in unresolved.json declares none until its row is cleared (its descriptor may not move
+// under the gap), and retract's row, built before the projection came back, declares none; reads never project it.
+const EXPIRY_PROJECTED: ReadonlySet<ReceiptOperation> = new Set(["thread_interrupt", "thread_set_model", "thread_unload"])
+
 export type KeyedOptions = {
   /** A read is admitted before it runs and owns its result once started; a control is admitted at its first write. */
   readonly read?: boolean
   /** The omo SDK root's signal and deadline (contract/cancellation.ts). */
   readonly stop?: AbortSignal
-  /** Answer a call that named its key with its receipt's expiry (`ReceiptExpiry`). */
-  readonly expiry?: boolean
 }
 
 /**
@@ -101,7 +104,7 @@ export function createKeyed(
     if (outcome.kind === "stopped_after_dispatch") return sentThenStopped(stop)
     if (outcome.kind === "failed") throw outcome.error
     // A key the caller named is the caller's contract for RECEIPT_HORIZON_MS: its answers carry when it expires.
-    return options.expiry === true && explicit && outcome.expires_at !== undefined
+    return EXPIRY_PROJECTED.has(operation) && explicit && outcome.expires_at !== undefined
       ? { ...outcome.result, receipt_expires_at: new Date(outcome.expires_at).toISOString() }
       : outcome.result
   }
