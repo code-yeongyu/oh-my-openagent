@@ -91,10 +91,19 @@ const UNANSWERED: ReadonlySet<string> = new Set([
   "request_timeout",
   "handshake_timeout",
   "attach_failed",
-  "host_not_answering",
   "peer_not_found",
   "engine_stale",
 ])
+
+/**
+ * #14938: a device attached to the relay whose host did not answer within the service's bound (`host_not_answering`; a
+ * detached device is `host_detached`), or did not route a session its engine still runs (`route_unlisted` with no
+ * sign it stopped, #15004), is alive and busy. It answers `overloaded` with these details, never `host_unavailable`,
+ * which stays the answer for a device that cannot be reached at all. Nothing was dispatched there.
+ */
+export const BUSY_DEVICE = { state: "busy", effect: "none", retry_after_ms: 30_000 } as const
+export const BUSY_DEVICE_NEXT_ACTION =
+  "Retry after details.retry_after_ms under the same idempotency_key, or give up on that device for now: nothing was sent, so a retry delivers once."
 
 /**
  * #15093: the reasons that say a record's answer was lost after it left this device (the device service's uncertain
@@ -207,6 +216,13 @@ export function outcomeFailure(
       `Device ${device} does not list its own engine, so nothing was opened (no_primary_endpoint).`,
       "On that device run `omo host ensure`; if it answers primary_without_product_plugin, run `omo host handoff` once that host's sessions are idle; if it refuses, save its output and `omo host status --json`, stop only the primary host (`omo host stop`; never `--force`, which ends its live sessions) and ensure again; with no `omo host` command (omob), restart that omo; if it still names no engine, update the device service on both devices. Then retry.",
       { device, reason: outcome.reason, remedy: "host_ensure_restart_or_update_device_service" },
+    )
+  if (outcome.reason === "host_not_answering")
+    return fail(
+      "overloaded",
+      `Device ${device} is attached to the relay, but its host did not answer in time (host_not_answering): it is busy, not gone. This call changed nothing there.`,
+      BUSY_DEVICE_NEXT_ACTION,
+      { device, reason, ...BUSY_DEVICE },
     )
   if (UNANSWERED.has(outcome.reason))
     return fail(
