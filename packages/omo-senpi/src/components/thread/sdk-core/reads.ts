@@ -50,9 +50,11 @@ export type CoreReadRequest = Scoped & {
   readonly cursor?: string
   /** The newest `limit` items of the read page, the slicing `omo thread read --limit` does. */
   readonly limit?: number
+  /** Read from the transcript's first message forward (#16086); excludes cursor and limit. */
+  readonly from_start?: boolean
   readonly idempotency_key?: string
 }
-export type CoreReadAfterWaitRequest = Omit<CoreReadRequest, "limit"> & { readonly wait_ms: number }
+export type CoreReadAfterWaitRequest = CoreReadRequest & { readonly wait_ms: number }
 export type CoreReceiptRequest = Scoped & { readonly thread: string; readonly delivery_id: string }
 export type CoreMessagesRequest = { readonly thread: string; readonly max_bytes?: number }
 export type CoreMessagesResult =
@@ -87,8 +89,17 @@ const LIST_KEYS = [
   "archived",
   "idempotency_key",
 ] as const
-const READ_KEYS = ["thread", "max_bytes", "cursor", "all_scope", "limit", "idempotency_key"] as const
-const READ_AFTER_WAIT_KEYS = ["thread", "wait_ms", "max_bytes", "cursor", "all_scope", "idempotency_key"] as const
+const READ_KEYS = ["thread", "max_bytes", "cursor", "all_scope", "limit", "from_start", "idempotency_key"] as const
+const READ_AFTER_WAIT_KEYS = [
+  "thread",
+  "wait_ms",
+  "max_bytes",
+  "cursor",
+  "all_scope",
+  "limit",
+  "from_start",
+  "idempotency_key",
+] as const
 const RECEIPT_KEYS = ["thread", "delivery_id", "all_scope"] as const
 const MESSAGES_KEYS = ["thread", "max_bytes"] as const
 const LOCATE_KEYS = ["thread", "all_scope"] as const
@@ -112,7 +123,9 @@ function filtered(result: ThreadToolResult, request: CoreListRequest): ThreadToo
   return { ...result, threads: result.threads.filter(keep) }
 }
 
-function newest(result: ThreadToolResult, limit: number | undefined): ThreadToolResult {
+// readThread already windows a page to `limit` (or to its ceiling, reporting `reduced`, #16086), so on that page this
+// keeps every item: it only cuts a page some other path returned unwindowed.
+export function newest(result: ThreadToolResult, limit: number | undefined): ThreadToolResult {
   if (limit === undefined || result.kind !== "ok" || !("items" in result)) return result
   return { ...result, items: result.items.slice(Math.max(0, result.items.length - limit)) } as ThreadToolResult
 }
@@ -155,6 +168,8 @@ export function createReads(context: ThreadCoreContext) {
           thread: request.thread,
           max_bytes: request.max_bytes,
           cursor: request.cursor,
+          ...(request.limit === undefined ? {} : { limit: request.limit }),
+          ...(request.from_start === undefined ? {} : { from_start: request.from_start }),
           all_scope: request.all_scope,
           ...(request.wait_ms === undefined ? {} : { wait_ms: request.wait_ms }),
         },

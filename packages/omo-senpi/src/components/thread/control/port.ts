@@ -85,6 +85,8 @@ export type SessionControl = {
   readonly readEntryPage?: (read: {
     readonly max_bytes?: number
     readonly cursor?: string
+    /** The newest messages a first read's window holds (`limit`), default 60. */
+    readonly window?: number
   }) => Promise<EntryPageRead | { readonly kind: "unsupported" }>
   /**
    * Waits, bounded, until the thread's turn is observed to end, on the leg's own status events (never a polling loop):

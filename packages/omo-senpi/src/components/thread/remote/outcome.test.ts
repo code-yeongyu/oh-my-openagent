@@ -47,13 +47,27 @@ describe("outcomeFailure classifies each lost-answer reason one way (#15093)", (
     })
   }
 
-  for (const reason of ["host_not_answering", "attach_failed", "peer_not_found"]) {
+  for (const reason of ["attach_failed", "peer_not_found"]) {
     test(`#given a command refused ${reason} before it reached the device #when it is explained #then host_unavailable with no effect`, () => {
       const failure = outcomeFailure({ kind: "refused", reason }, "b")
       expect(failure.error.code).toBe("host_unavailable")
       expect(failure.error.details).toEqual({ device: "b", reason, effect: "none" })
     })
   }
+
+  // #14938: the device service answers host_not_answering only for a device attached to the relay whose host did not
+  // answer within the service's bound (a detached device is host_detached). That device is alive and busy, not gone.
+  test("#given a command refused host_not_answering #when it is explained #then it is overloaded, a busy device with no effect and a retry delay, never host_unavailable", () => {
+    const failure = outcomeFailure({ kind: "refused", reason: "host_not_answering" }, "b")
+    expect(failure.error.code).toBe("overloaded")
+    expect(failure.error.details).toEqual({
+      device: "b",
+      reason: "host_not_answering",
+      state: "busy",
+      effect: "none",
+      retry_after_ms: 30_000,
+    })
+  })
 })
 
 // #14358: an engine_capability_missing refusal that names a cause that passes on its own (an attach the device does not

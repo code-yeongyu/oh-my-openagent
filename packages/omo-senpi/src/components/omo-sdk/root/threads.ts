@@ -128,7 +128,7 @@ const LIST = [
   "archived",
   "idempotency_key",
 ]
-const READ = ["thread", "max_bytes", "cursor", "all_scope", "limit", "idempotency_key"]
+const READ = ["thread", "max_bytes", "cursor", "all_scope", "limit", "from_start", "idempotency_key"]
 const SEND = ["thread", "message", "delivery", "expected_turn_id", "all_scope", "idempotency_key", "collapse_key"]
 /** The members only the compatibility facades reach: the thread facade's release, ledger and backlog controls. */
 export type FacadeControls = {

@@ -1,6 +1,12 @@
 import { toThreadAddressEntries } from "../address-book"
 import { workspaceDirectories, workspaceEntries } from "../addressing"
-import type { ThreadReadInput, ThreadState, ThreadToolResult, ThreadWaitOutcome } from "../contracts"
+import {
+  THREAD_TAIL_MAX_ITEMS,
+  type ThreadReadInput,
+  type ThreadState,
+  type ThreadToolResult,
+  type ThreadWaitOutcome,
+} from "../contracts"
 import { listDiskSessions } from "../disk-list"
 import { locateControl } from "../control/locate"
 import { createRelayControl, reopenParkedRow } from "../remote/lazy-ops"
@@ -129,16 +135,64 @@ export async function withBacklog(
 }
 
 /**
- * A first read takes the newest entries of the trailing window that fit the budget; a read that carries a cursor
- * pages from it (a first read's cursor names the older part of that window). Tail mode ignores the cursor, so following
- * next_cursor in tail mode returned the same slice again.
+ * A first read takes the newest entries of the trailing window (`limit`, default 60) that fit the budget; a read that
+ * carries a cursor pages from it (a first read's cursor names the older part of that window, and carries the window).
+ * `from_start` is a forward page from the first entry, whose cursor continues forward. Tail mode ignores the cursor, so
+ * following next_cursor in tail mode returned the same slice again.
  */
-function readWindow(value: ThreadReadInput): { mode: "tail" | "page"; max_bytes?: number; cursor?: string } {
-  return { mode: value.cursor === undefined ? "tail" : "page", max_bytes: value.max_bytes, cursor: value.cursor }
+function readWindow(value: ThreadReadInput): {
+  mode: "tail" | "page"
+  max_bytes?: number
+  cursor?: string
+  tail_items?: number
+} {
+  return {
+    mode: value.cursor === undefined && value.from_start !== true ? "tail" : "page",
+    max_bytes: value.max_bytes,
+    cursor: value.cursor,
+    ...(value.limit === undefined ? {} : { tail_items: Math.min(value.limit, THREAD_TAIL_MAX_ITEMS) }),
+  }
+}
+
+/** `limit` and `from_start` choose the first read's window; a cursor already names one, and they exclude each other. */
+function conflictingWindow(value: ThreadReadInput): ThreadToolResult | undefined {
+  const [field, other] =
+    value.from_start === true && value.cursor !== undefined
+      ? ["from_start", "cursor"]
+      : value.from_start === true && value.limit !== undefined
+        ? ["from_start", "limit"]
+        : value.limit !== undefined && value.cursor !== undefined
+          ? ["limit", "cursor"]
+          : []
+  if (field === undefined) return undefined
+  return failure(
+    "invalid_arguments",
+    `${field} cannot be combined with ${other}. Nothing was read.`,
+    other === "cursor"
+      ? `Pass ${field} on the first read only; follow next_cursor alone after it.`
+      : "Pass from_start to read from the first message, or limit to widen the newest window, not both.",
+    { field, conflicts_with: other },
+  )
+}
+
+/** A `limit` over the ceiling reads the ceiling, and the answer says so (#15146). */
+function withReduced(result: ThreadToolResult, value: ThreadReadInput): ThreadToolResult {
+  if (result.kind !== "ok" || value.limit === undefined || value.limit <= THREAD_TAIL_MAX_ITEMS) return result
+  return { ...result, reduced: { limit: { requested: value.limit, used: THREAD_TAIL_MAX_ITEMS } } }
 }
 
 /** `thread_read`: the live transcript through the thread's control, wherever it is held; else its JSONL when its endpoint here is dead. */
 export async function readThread(
+  options: ThreadToolSurfaceOptions,
+  current: ThreadHostView,
+  value: ThreadReadInput,
+  callerId: string,
+  signal?: AbortSignal,
+): Promise<ThreadToolResult> {
+  return conflictingWindow(value) ?? withReduced(await readLocated(options, current, value, callerId, signal), value)
+}
+
+async function readLocated(
   options: ThreadToolSurfaceOptions,
   current: ThreadHostView,
   value: ThreadReadInput,
@@ -209,15 +263,19 @@ async function presetInUse(control: SessionControl): Promise<string | undefined>
  * no longer pages is stale.
  */
 async function pagedReadResult(control: SessionControl, value: ThreadReadInput): Promise<ThreadToolResult | undefined> {
+  // A read from the first message pages forward over the whole transcript, which the holder's tail cannot answer.
+  if (value.from_start === true) return undefined
   const entryCursor = value.cursor !== undefined && isEntryCursor(value.cursor)
   if (value.cursor !== undefined && !entryCursor) {
     // A file cursor cannot name a live position. Never load the entire live log to discover that.
     const cursor = decodeTranscriptCursor(value.cursor)
     return cursor?.direction === "file_scan" || cursor?.direction === "file_tail" ? staleEntryCursor() : undefined
   }
+  const { tail_items: window } = readWindow(value)
   const page = await control.readEntryPage?.({
     ...(value.max_bytes === undefined ? {} : { max_bytes: value.max_bytes }),
     ...(value.cursor === undefined ? {} : { cursor: value.cursor }),
+    ...(window === undefined ? {} : { window }),
   })
   if (page === undefined || page.kind === "unsupported") {
     if (!entryCursor) return undefined

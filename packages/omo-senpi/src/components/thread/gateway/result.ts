@@ -106,7 +106,10 @@ export function resultFromRow(
     }
     const wait = admittedWait(row)
     const waiting: { readonly waiting_on?: DeliveryWait } = wait === undefined ? {} : { waiting_on: wait }
-    return { ...base, delivery: { kind: "queued", queue_position: Math.max(queuePosition, 1), ...waiting, ...promised } }
+    return {
+      ...base,
+      delivery: { kind: "queued", queue_position: Math.max(queuePosition, 1), ...waiting, ...promised },
+    }
   }
   if (row.state === "refused") {
     const mapped = REFUSAL_CODES[row.reason ?? ""] ?? {
@@ -143,6 +146,16 @@ export function resultFromRow(
       queue_position: Math.max(queuePosition, 1),
       ...(held === undefined ? {} : { waiting_on: held }),
       ...promised,
+      // Nothing will wake this session on its own: name the reopen that drains the queue (#15249).
+      ...(offline
+        ? {
+            next_action: {
+              resume: "reopen" as const,
+              tool: "thread_create" as const,
+              thread: row.target_durable_id,
+            },
+          }
+        : {}),
     },
   }
 }

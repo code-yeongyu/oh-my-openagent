@@ -15,11 +15,11 @@ const GOLDEN: Record<
     id: "relay.busy_host",
     slots: { device: "dev-b", thread: "dur-b" },
     want: {
-      code: "host_unavailable",
+      code: "overloaded",
       message:
-        "Device dev-b did not route dur-b just now (route_unlisted), and nothing shows it stopped there; nothing was sent.",
+        "Device dev-b did not route dur-b just now (route_unlisted), and nothing shows it stopped there: the device is busy, not gone. Nothing was sent.",
       next_action:
-        "Retry in a few seconds under the same idempotency_key: the device may be too busy to route its threads now.",
+        "Retry after details.retry_after_ms under the same idempotency_key, or give up on that device for now: nothing was sent, so a retry delivers once.",
     },
   },
   // Dev's wording since #14937 (4187d8e2dd): a lost answer to the state read is uncertain, and the call sent no record.
@@ -60,13 +60,14 @@ const GOLDEN: Record<
       next_action: "Address another thread.",
     },
   },
+  // #15276: a refused sender is pointed at the holder machine, never at another thread on the same device.
   wake_sender_not_admitted: {
-    id: "relay.wake_not_wakeable",
+    id: "relay.wake_sender_not_admitted",
     slots: { device: "dev-b", reason: "sender_not_admitted" },
     want: {
       code: "not_resumable",
       message: "Device dev-b cannot wake that session (sender_not_admitted).",
-      next_action: "Address another thread.",
+      next_action: "Send from the machine that holds the thread, or ask the owner of dev-b to admit this one.",
     },
   },
   wake_queue_full: {

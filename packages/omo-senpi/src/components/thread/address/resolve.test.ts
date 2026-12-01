@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { createRemoteThreadFixture } from "../thread-remote-fixture"
-import type { RemoteSessionRow } from "../remote/ports"
+import type { HolderMemory, RemoteSessionRow } from "../remote/ports"
 import type { ThreadAddressEntry } from "../addressing"
 import { resolveAddress, type AddressCandidate, type Resolution, type ResolveOptions } from "."
 import {
@@ -233,6 +233,66 @@ describe("#given a closed copy of an id here #when the bare id is resolved #then
 
   test("#given a thread only this device holds, not live #when resolved #then this device's copy answers", async () => {
     await expectHit(T.hereEnded, hit(T.hereEnded, "here", "id"))
+  })
+})
+
+// #15277: B held the id, then B's rows left the listing, and this process never listed it. The holder memory an earlier
+// process saved still names B, so the session file here never answers the bare id alone.
+describe("#given B held an id an earlier process listed #when B's rows leave the listing and the bare id is resolved in a new process #then the copy here never answers it alone", () => {
+  const savedMemory = (): HolderMemory => {
+    let saved: readonly RemoteSessionRow[] = []
+    return {
+      load: async () => saved,
+      save: (rows) => {
+        saved = rows
+      },
+    }
+  }
+  // The earlier process: B lists the id live and the listing round is remembered.
+  const earlierProcess = async (holders: HolderMemory) => {
+    await expectHit(T.stale, hit(T.stale, "device", "id", B.id), {}, { holders })
+    return holders
+  }
+  const holderUnlisted = (resolved: Awaited<ReturnType<typeof resolve>>) => {
+    expect(resolved).toMatchObject({
+      kind: "error",
+      code: "ambiguous_target",
+      details: { reason: "holder_unlisted", holder: B.id },
+    })
+    const candidates = (
+      resolved.kind === "error" ? (resolved.details?.["candidates"] ?? []) : []
+    ) as readonly AddressCandidate[]
+    expect(candidates.map((candidate) => candidate.device).sort()).toEqual([B.id, HERE.id].sort())
+  }
+
+  test("#given B offline and its rows dropped from the listing cache #when the bare id is resolved #then ambiguous_target holder_unlisted names B and this device", async () => {
+    const holders = await earlierProcess(savedMemory())
+    holderUnlisted(await resolve(T.stale, {}, { bOffline: true, staleGone: true, holders }))
+  })
+
+  test("#given B left the roster #when the bare id is resolved #then ambiguous_target holder_unlisted names B and this device", async () => {
+    const holders = await earlierProcess(savedMemory())
+    holderUnlisted(await resolve(T.stale, {}, { bRemoved: true, holders }))
+  })
+
+  test("#given B offline with its rows dropped #when thread_send names the bare id #then nothing is queued for the copy here", async () => {
+    const holders = await earlierProcess(savedMemory())
+    const two = createTwoDevices({ bOffline: true, staleGone: true, holders })
+    cleanups.push(two.cleanup)
+    expect(await two.run("thread_send", { thread: T.stale, message: "x" })).toMatchObject({
+      kind: "error",
+      error: { code: "ambiguous_target", details: { reason: "holder_unlisted" } },
+    })
+  })
+
+  test("#given the refusal #when the copy here is addressed with this device's id #then it answers", async () => {
+    const holders = await earlierProcess(savedMemory())
+    await expectHit(`${HERE.id}/${T.stale}`, hit(T.stale, "here", "id"), {}, { bOffline: true, staleGone: true, holders })
+  })
+
+  test("#given B online and listing in full without the id #when the bare id is resolved #then B no longer holds it and the copy here answers", async () => {
+    const holders = await earlierProcess(savedMemory())
+    await expectHit(T.stale, hit(T.stale, "here", "id"), {}, { staleGone: true, holders })
   })
 })
 

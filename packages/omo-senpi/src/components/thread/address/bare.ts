@@ -217,14 +217,24 @@ function fileHere(
   const elsewhere = book.entries.filter((entry) => entry.thread_id === thread)
   if (elsewhere.length === 0) {
     const silent = silentDevices(account, text)
-    return silent.length === 0
-      ? found(here, opts.all_scope)
-      : toolRefusal(
-          devicesSilent(
-            "listing_incomplete",
-            silent.map((id) => ({ id, name: deviceNameOf(account)(id) ?? id })),
-          ),
-        )
+    if (silent.length > 0)
+      return toolRefusal(
+        devicesSilent(
+          "listing_incomplete",
+          silent.map((id) => ({ id, name: deviceNameOf(account)(id) ?? id })),
+        ),
+      )
+    // #15277: the listing names no holder, but a device that did not list in full this round held the id before (its
+    // rows left the listing cache, or it left the roster). The copy here may be stale: name both, pick neither.
+    const gone = account.lastHolder(thread)
+    if (gone === undefined) return found(here, opts.all_scope)
+    const refusal = holdersRefusal(
+      thread,
+      [here.entry, listedEntry({ ...gone, source: "cache" })],
+      account,
+      `Session ${thread} is only a session file on this device, and device ${deviceNameOf(account)(gone.device) ?? gone.device} held it when it last listed it; that device is not listing in full now, so the copy here may be stale and none was picked.`,
+    )
+    return { ...refusal, details: { ...refusal.details, reason: "holder_unlisted", holder: gone.device } }
   }
   const live = elsewhere.filter((entry) => entry.status === "live")
   const holder = live.length === 1 ? ladder(ctx, live, text, opts) : undefined

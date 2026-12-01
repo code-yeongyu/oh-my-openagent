@@ -337,6 +337,7 @@ export type GatewayDeliveryDelivery =
       readonly reason?: "wake_unavailable"
       /** A follow-up's own turn id, promised at enqueue (#15871). */
       readonly turn_id?: string
+      readonly next_action?: { readonly resume: "reopen"; readonly tool: "thread_create"; readonly thread: string }
     }
 
 /**

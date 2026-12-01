@@ -35,20 +35,23 @@ import { StringDecoder } from "node:string_decoder"
 import {
   decodeTranscriptCursor,
   encodeTranscriptCursor,
-  THREAD_TAIL_MAX_ITEMS,
   type TranscriptCursor,
 } from "../../../../omo-native/bin/lib/thread-read-cursor.js"
-import { THREAD_READ_DEFAULT_BYTES, THREAD_READ_MAX_BYTES, type ThreadReadSource } from "./contracts"
+import {
+  THREAD_READ_DEFAULT_BYTES,
+  THREAD_READ_MAX_BYTES,
+  THREAD_TAIL_DEFAULT_ITEMS,
+  THREAD_TAIL_MAX_ITEMS,
+  type ThreadReadSource,
+} from "./contracts"
 import { threadToolFailure, type ThreadErrorCode, type ThreadToolFailure } from "./errors"
 import { fileRevision, parseLine, readFileWindow, readRange, readRecoveryPage } from "./reader-file-window"
 import { takeWithinBudget } from "./read-budget"
 
 export { decodeTranscriptCursor }
 
-/** Default number of trailing entries a tail read returns. */
-export const THREAD_TAIL_DEFAULT_ITEMS = 60
-/** Hard ceiling on a tail request; a larger `tail_items` is invalid_arguments. */
-export { THREAD_TAIL_MAX_ITEMS }
+/** The default tail window (60) and the hard ceiling on a tail request (200); a larger `tail_items` is invalid_arguments. */
+export { THREAD_TAIL_DEFAULT_ITEMS, THREAD_TAIL_MAX_ITEMS }
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 
