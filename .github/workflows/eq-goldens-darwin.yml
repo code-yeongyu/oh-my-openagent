@@ -4,35 +4,21 @@ name: EQ.omo darwin-arm64 goldens
 # host every pin bump can use. CI compares only the linux-x64 goldens (ci.yml senpi-eq), and the golden freshness
 # test (fused-equivalence-golden-freshness.test.mjs) refuses a pin more than 7 days from any platform's recorded
 # engine, so every senpi pin bump needs the darwin-arm64 set recorded again with the new engine. A pin bump changes
-# runtime-build.json, so this runs on that pull request (with the shared platform decision: ci:full-matrix plus a
-# 'Platform-reason:' body line) and on dispatch. The recorded files are an artifact; the PR author commits them.
+# runtime-build.json; its author dispatches this workflow on the pin-bump branch (a pull request runs Linux only,
+# #16077). The recorded files are an artifact; the PR author commits them.
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [dev]
-    paths:
-      - ".github/workflows/eq-goldens-darwin.yml"
-      - "packages/omo-senpi/scripts/qa/fused-equivalence-golden/runtime-build.json"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  platform:
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: ./.github/workflows/pr-platform-decision.yml
-
   record:
     name: record darwin-arm64 EQ.omo goldens
-    needs: platform
-    # macOS only when the shared platform decision allows it (pr-platform-decision.yml, #13859).
-    if: needs.platform.outputs.full_matrix == 'true'
     runs-on: macos-15
     timeout-minutes: 40
     steps:

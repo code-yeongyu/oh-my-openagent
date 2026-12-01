@@ -85,8 +85,8 @@ describe("#given the CLA signing path", () => {
   })
 })
 
-describe.each(["review-claims.yml", "package-labels.yml"])("#given %s, which no longer runs per PR event", (file) => {
-  test("#then it declares no workflow concurrency, so nothing cancels its sweep, gate or issue runs", () => {
+describe.each(["package-labels.yml"])("#given %s, which no longer runs per PR event", (file) => {
+  test("#then it declares no workflow concurrency, so nothing cancels its issue runs", () => {
     const parsed: unknown = load(readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8"))
     expect(isRecord(parsed) && parsed["concurrency"]).toBeFalsy()
   })

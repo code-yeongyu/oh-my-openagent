@@ -2,8 +2,8 @@ import { spawnSync, type SpawnSyncOptionsWithStringEncoding } from "node:child_p
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
-// A real git origin for publish-gate-reuse-ci-basis-waiver.test.ts: the gate-reuse waiver fetches,
-// checks ancestry and diffs real commits, so its delta rule is exercised against git, not a stub.
+// A real git origin for the gate-reuse tests: the release-source admission and stamp checks fetch, check
+// ancestry and diff real commits, so their rules are exercised against git, not a stub.
 
 function file(path: string, body: string): string {
   return `M 100644 inline ${path}\ndata ${Buffer.byteLength(body)}\n${body}\n`
@@ -33,7 +33,7 @@ const COMMITS = [
   [
     "A", "main", "O",
     file("script/release-state-paths.mjs", readFileSync(new URL("../release-state-paths.mjs", import.meta.url), "utf8")) +
-      ["release-push-proof.sh", "release-push-proof.mjs", "release-platform-waiver.mjs", "release-platform-junit.mjs", "release-proof-contract.json"]
+      ["release-push-proof.sh", "release-push-proof.mjs", "release-proof-contract.json"]
         .map((name) => file(`.github/scripts/${name}`, readFileSync(new URL(`../../.github/scripts/${name}`, import.meta.url), "utf8")))
         .join(""),
   ],
