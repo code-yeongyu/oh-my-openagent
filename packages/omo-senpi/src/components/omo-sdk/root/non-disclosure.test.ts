@@ -545,6 +545,11 @@ function isB8Echo(entry: Captured): boolean {
 
 // Each call runs twice: with every optional field, and with the required ones only, so an optional field this release
 // does not build (answered not_implemented before any port) cannot hide the core behind it.
+/** A call's refusal: its error, or a stream's terminal failure. */
+const refusalOf = (answer: unknown): { readonly details?: unknown } | undefined =>
+  (answer as { readonly error?: { readonly details?: unknown } }).error ??
+  (answer as { readonly failure?: { readonly details?: unknown } }).failure
+
 async function drive(key: RootCallKey, member: unknown, captured: Captured[]): Promise<void> {
   for (const optional of [true, false])
     await driveOnce(key, member, captured, {
@@ -822,6 +827,12 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "T1c",
     reason: NO_THREAD,
   },
+  "threads.follow": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
   "threads.handoff": {
     kinds: { script: ["not_found"], person: ["not_found"] },
     scanned: false,
@@ -887,6 +898,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.readAfterWait",
       "threads.receipt",
       "threads.messages",
+      "threads.follow",
       "threads.locate",
       "threads.send",
       "threads.resume",
@@ -914,6 +926,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.readAfterWait",
       "threads.receipt",
       "threads.messages",
+      "threads.follow",
       "threads.locate",
       "threads.send",
       "threads.resume",
@@ -1283,7 +1296,8 @@ describe("the non-disclosure scan over the whole root", () => {
           captured.some(
             (entry) =>
               entry.key === key &&
-              Bun.deepEquals((entry.answer as { readonly error?: { readonly details?: unknown } }).error?.details, {
+              // A stream answers its refusal as its terminal event's failure (design 4.4).
+              Bun.deepEquals(refusalOf(entry.answer)?.details, {
                 reason,
                 file: "threads",
               }),
@@ -1296,7 +1310,8 @@ describe("the non-disclosure scan over the whole root", () => {
           captured.some(
             (entry) =>
               entry.key === key &&
-              Bun.deepEquals((entry.answer as { readonly error?: { readonly details?: unknown } }).error?.details, {
+              // A stream answers its refusal as its terminal event's failure (design 4.4).
+              Bun.deepEquals(refusalOf(entry.answer)?.details, {
                 reason,
                 file: "config",
               }),

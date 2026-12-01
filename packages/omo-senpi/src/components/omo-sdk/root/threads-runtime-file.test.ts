@@ -53,6 +53,7 @@ function fullCore(overrides: Readonly<Record<string, unknown>> = {}): Record<str
         "messages",
         "send",
         "handoff",
+        "follow",
         "locate",
         "resolveForSession",
         "locateForSession",
@@ -102,10 +103,19 @@ function runtimeWith(list: () => unknown): ThreadsRuntime {
   }
 }
 
-const callMember = (served: ReturnType<typeof namespace>, member: string) =>
-  (served.members as Readonly<Record<string, (input?: unknown) => Promise<unknown>>>)[member] as (
-    input?: unknown,
-  ) => Promise<unknown>
+// A stream member (threads.follow) answers through its terminal event: its failure is the call's refusal.
+async function settled(answer: unknown): Promise<unknown> {
+  if (typeof answer !== "object" || answer === null || !(Symbol.asyncIterator in answer)) return await answer
+  let last: unknown
+  for await (const event of answer as AsyncIterable<unknown>) last = event
+  const failure = (last as { readonly failure?: unknown } | undefined)?.failure
+  return failure === undefined ? last : { kind: "error", error: failure }
+}
+
+const callMember =
+  (served: ReturnType<typeof namespace>, member: string) =>
+  (input?: unknown): Promise<unknown> =>
+    settled((served.members as Readonly<Record<string, (input?: unknown) => unknown>>)[member]?.(input))
 
 const list = (served: ReturnType<typeof namespace>) =>
   (served.members["threads.list"] as (input?: unknown) => Promise<unknown>)({})
@@ -596,6 +606,7 @@ const MEMBER_INPUTS: Readonly<Record<string, unknown>> = {
   "threads.messages": { thread: "t" },
   "threads.send": { thread: "t", message: "m" },
   "threads.handoff": { thread: "t", message: "m" },
+  "threads.follow": { thread: "t" },
   "threads.locate": { thread: "t" },
   "threads.resume": { thread: "t" },
   "threads.interrupt": { thread: "t" },
@@ -622,8 +633,8 @@ describe("a thread core that cannot be built from a loaded file", () => {
   }
   const members = Object.keys(namespace(() => Promise.resolve(throwingRuntime)).members)
 
-  test("#given the namespace #then it serves the thirty thread members this boundary covers", () => {
-    expect(members).toHaveLength(30)
+  test("#given the namespace #then it serves the thirty-one thread members this boundary covers", () => {
+    expect(members).toHaveLength(31)
   })
 
   for (const member of members)
@@ -895,7 +906,7 @@ describe("a core's refusal and the root's refusal are told apart for every membe
   const members = Object.keys(namespace(() => Promise.resolve(refusingRuntime([]))).members)
 
   test("#given the members the namespace serves #then the pair below covers every one of them", () => {
-    expect(members.length).toBe(30)
+    expect(members.length).toBe(31)
   })
 
   for (const member of members) {

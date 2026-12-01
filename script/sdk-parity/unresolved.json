@@ -537,8 +537,8 @@
     },
     {
       "id": "threads.follow",
-      "gap": "partial: remote module `sessions.follow`",
-      "slice": "T1c",
+      "gap": "partial: another device's follow is built (T1c); a session on this device answers local_only until it is followed through its own engine",
+      "slice": "T1d",
       "issue": "new"
     },
     {

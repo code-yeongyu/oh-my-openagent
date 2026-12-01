@@ -1,6 +1,7 @@
 import { createAliases } from "./aliases"
 import { createThreadCoreContext, type ThreadCoreOptions } from "./context"
 import { createControls } from "./controls"
+import { createFollow } from "./follow"
 import { createLifecycle } from "./lifecycle"
 import { createReads } from "./reads"
 import { createResolution } from "./resolution"
@@ -22,10 +23,12 @@ export function createThreadCore(options: ThreadCoreOptions) {
   const context = createThreadCoreContext(options)
   const reads = createReads(context)
   const lifecycle = createLifecycle(context, reads.locate)
+  const resolution = createResolution(context, reads)
   return {
     principal: context.principal,
     ...reads,
-    ...createResolution(context, reads),
+    ...resolution,
+    follow: createFollow(context, reads.resolveThread, resolution.resolveAccountRow),
     send: createSend(context),
     handoff: createHandoff(context),
     ...createControls(context),

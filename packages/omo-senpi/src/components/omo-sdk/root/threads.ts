@@ -2,12 +2,21 @@ import type { Timers } from "@oh-my-opencode/device-service-core/device-service"
 
 import type { GatewayStore } from "../../thread/gateway/store"
 import type { ProvenanceWorkspaces } from "../../thread/gateway/provenance-resolver"
-import type { DeviceRow } from "../../remote/types"
+import type { DeviceRow, FollowEvent, RemoteFailure, RemoteStream } from "../../remote/types"
 import type { RemoteThreadSurface } from "../../thread/remote/ports"
 import type { RootRemoteSource } from "../../thread/remote/root-remote"
 import type { ThreadCore } from "../../thread/sdk-core"
 import type { ThreadHost } from "../../thread/tools/ports"
-import type { CallOptions, Endpoint, OmoFailure, OmoPrincipal, RootCallInput, RootCallKey } from "../contract"
+import type {
+  CallOptions,
+  Endpoint,
+  OmoFailure,
+  OmoPrincipal,
+  OmoStream,
+  OmoStreamEvent,
+  RootCallInput,
+  RootCallKey,
+} from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type * as result from "../contract/results/threads"
 import type { UnexpectedPort } from "../unexpected-port"
@@ -160,6 +169,88 @@ const env = (options: {
   ...(options.endpoint?.socket === undefined ? {} : { SENPI_RPC_SOCKET: options.endpoint.socket }),
   ...(options.endpoint?.key_root === undefined ? {} : { SENPI_RPC_KEY_ROOT: options.endpoint.key_root }),
 })
+
+/** Why a thread has no account row to answer from: the resolver's refusal, no account, the listing's failure, or no row. */
+async function accountRowRefusal(
+  decided:
+    | { readonly kind: "error"; readonly error: Parameters<typeof threadFailure>[0] }
+    | { readonly kind: "no_account" }
+    | { readonly kind: "remote_error"; readonly failure: RemoteFailure }
+    | { readonly kind: "not_listed"; readonly thread: string }
+    | { readonly kind: "local_only"; readonly thread: string },
+): Promise<OmoFailure> {
+  if (decided.kind === "error") return threadFailure(decided.error)
+  if (decided.kind === "local_only")
+    return {
+      kind: "error",
+      error: {
+        code: "local_only",
+        message: `${decided.thread} is on this device, which the omo SDK does not follow or attach to yet.`,
+        next_action: "Address a session on another device, or read this one with threads.read.",
+        details: { thread: decided.thread },
+      },
+    }
+  if (decided.kind === "no_account") return NO_ACCOUNT
+  if (decided.kind === "remote_error") return (await import("./remote-failures")).remoteFailure(decided.failure)
+  return {
+    kind: "error",
+    error: {
+      code: "not_found",
+      message: `${decided.thread} is not in the account's listing of its device.`,
+      next_action: "Run omo thread list --all-scope.",
+      details: { thread: decided.thread },
+    },
+  }
+}
+
+const ATTACH_ENDED: OmoFailure["error"] = {
+  code: "host_unavailable",
+  message: "The session's stream ended before its turn did.",
+  next_action: OMO_CODE_REGISTRY.host_unavailable.next_action,
+}
+
+/**
+ * A remote follow as the root's stream (design 4.4): its events as they come, then one terminal event, its own end or its
+ * failure; `stop()` ends it with `cancelled`, the caller's signal and deadline_ms with cancelled or timeout. Stopping it,
+ * however it ends, stops the remote stream, which detaches the attach it opened.
+ */
+function followed(
+  open: (
+    stop: AbortSignal,
+  ) => Promise<OmoFailure | { readonly kind: "stream"; readonly stream: RemoteStream<FollowEvent> }>,
+  wait: AbortSignal | undefined,
+): OmoStream<result.ThreadFollowEvent, result.ThreadFollowOutcome> {
+  const stopped = new AbortController()
+  const stop = wait === undefined ? stopped.signal : AbortSignal.any([stopped.signal, wait])
+  let inner: RemoteStream<FollowEvent> | undefined
+  const ended = (): OmoStreamEvent<result.ThreadFollowEvent, result.ThreadFollowOutcome> =>
+    stopped.signal.aborted ? { kind: "end", cancelled: true } : { kind: "end", failure: stoppedBy(stop).error }
+  return {
+    stop: () => {
+      stopped.abort()
+      inner?.stop()
+    },
+    async *[Symbol.asyncIterator]() {
+      if (stop.aborted) return yield ended()
+      const opened = await open(stop)
+      if (opened.kind === "error") return yield { kind: "end", failure: opened.error }
+      inner = opened.stream
+      try {
+        for await (const event of opened.stream) {
+          if (event.kind === "end") return yield { kind: "end", outcome: event.outcome }
+          if (event.kind === "failed")
+            return yield stop.aborted
+              ? ended()
+              : { kind: "end", failure: (await import("./remote-failures")).remoteFailure(event.failure).error }
+          yield { kind: "event", event }
+        }
+        yield stop.aborted ? ended() : { kind: "end", failure: ATTACH_ENDED }
+      } finally {
+        opened.stream.stop()
+      }
+    },
+  }
+}
 
 /** The threads namespace over the thread core, created on the first call; dispose releases its store and sessions. */
 export function threadsNamespace(options: {
@@ -316,22 +407,18 @@ export function threadsNamespace(options: {
     "threads.resolve": async (input) => {
       const row = await use(async (core) => core.resolveAccountRow(input))
       if (!row.ran) return row.refusal
-      const decided = row.value
-      if (decided.kind === "error") return threadFailure(decided.error)
-      if (decided.kind === "no_account") return NO_ACCOUNT
-      if (decided.kind === "remote_error") return (await import("./remote-failures")).remoteFailure(decided.failure)
-      if (decided.kind === "not_listed")
-        return {
-          kind: "error",
-          error: {
-            code: "not_found",
-            message: `${decided.thread} is not in the account's listing of its device.`,
-            next_action: "Run omo thread list --all-scope.",
-            details: { thread: decided.thread },
-          },
-        }
-      return decided
+      return row.value.kind === "ok" ? row.value : await accountRowRefusal(row.value)
     },
+    // The remote module's follow on the thread the one resolution names (#15974), as the root's stream.
+    "threads.follow": (input, call = {}) =>
+      followed(
+        async (stop) => {
+          const opened = await use(async (core) => core.follow(input, stop))
+          if (!opened.ran) return opened.refusal
+          return opened.value.kind === "stream" ? opened.value : await accountRowRefusal(opened.value)
+        },
+        waitSignal(call, options.ports?.remoteTimers),
+      ),
     "threads.locate": async (input) =>
       answered(
         await use(async (core) => {
