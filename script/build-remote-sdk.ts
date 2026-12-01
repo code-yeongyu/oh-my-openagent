@@ -64,9 +64,9 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // 865,629 with identifiers minified (dev 1c2d66af34, bun 1.4.4), measured: -414,693 B, the same inputs
     // 868,399 with #15819: dev's 865,629 + #15819 +722 (the absolute-path git resolver, minified) + 2 KB margin (LEAD)
     // 875,735 at train 21: 873,687 measured (#15729 + #15816 +7,336 minified) + 2 KB margin (LEAD)
-    // 876,338 with #15073, measured = ruled: dev 815131891a at 875,439 + 899 (the thread argument alias table and the
+    // 876,373 with #15073, measured = ruled: dev 815131891a at 875,439 + 934 (the thread argument alias table and the
     // new list, set_model and create inputs the omo SDK root carries; bun 1.4.5)
-    ceiling: 876_338,
+    ceiling: 876_373,
     external: [
       "#omo-sdk-account-runtime",
       "#omo-sdk-config-runtime",
