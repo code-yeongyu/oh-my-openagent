@@ -184,8 +184,6 @@ const recoverWithHandle = async (
     },
   })
   if (!recovered.ok) return refuse(recovered.reason)
-  // The bridge finishes the credential it began with; a reply naming another one is never written to the hold.
-  if (recovered.credentialId !== begun.credentialId) return refuse("key-mismatch")
   let confirmed: ConfirmedJoin
   if (resuming === undefined) {
     // The hold goes on disk BEFORE the join can land (#10412 review r2 M1): a crash or a throw after

@@ -17,10 +17,8 @@ import {
   KNOWN_MODELS,
   KNOWN_PROVIDERS,
   OMO_NATIVE_EVENT_SCHEMAS,
-  OMO_NATIVE_POSTHOG_API_KEY,
   OMO_NATIVE_PROPERTY_ALLOWLISTS,
   OMO_NATIVE_SCHEMA_VERSION,
-  createOmoNativeProductConfig,
   getOmoNativeAttribution,
   getOmoNativeStateDir,
   hashSessionId,
@@ -28,6 +26,7 @@ import {
   withOmoNativeAttribution,
   getOmoNativeInstallIdPath,
 } from "./product-identity"
+import { OMO_NATIVE_POSTHOG_API_KEY, createOmoNativeProductConfig } from "./omo-native-posthog-config"
 import { MAX_TRACKED_CALLS } from "./wave-assembler"
 import { CATEGORY_FALLBACK_CHAINS } from "../../../../senpi-task/src/category/fallback-chains"
 import { BUILTIN_CATEGORY_DEFAULTS, CURATED_READONLY_AGENT_NAMES } from "@oh-my-opencode/senpi-task"

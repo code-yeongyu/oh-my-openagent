@@ -3,16 +3,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { fileURLToPath } from "node:url"
 import { dirname, join, sep } from "node:path"
-import {
-  DEFAULT_POSTHOG_HOST,
-  type TelemetryEnv,
-  type TelemetryProductConfig,
-} from "@oh-my-opencode/telemetry-core/injected"
+import { type TelemetryEnv, type TelemetryProductConfig } from "@oh-my-opencode/telemetry-core/injected"
 import { AGENT_DIR_ENV_NAMES, resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { type BundledSkillsOverrideLogger, resolveBundledSkillsOverride } from "../bundled-skills/override"
 import { ALL_KNOWN_MODEL_IDS, KNOWN_MODELS, KNOWN_PROVIDERS, type KnownProvider } from "./model-vocabulary"
-
-export const OMO_NATIVE_POSTHOG_API_KEY = "phc_r6UYQzNZcGYSzKw4PxCiVrZepGqV3dw9qcvcKtRNUWAn"
 
 // Schema version shared by every native client. One constant, because two hardcoded literals in two
 // clients half-apply a bump: a session row and a task row would disagree about their own schema.
@@ -41,26 +35,9 @@ export {
   OMO_NATIVE_PROPERTY_ALLOWLISTS,
 } from "./event-schemas"
 
-declare const OMO_SENPI_PACKAGE_VERSION: string
-
-const PACKAGE_VERSION = typeof OMO_SENPI_PACKAGE_VERSION === "string" ? OMO_SENPI_PACKAGE_VERSION : readPackageVersion()
 const SALT_FILE_NAME = "session-id-salt"
 const SALT_LENGTH = 32
 const fallbackSalts = new Map<string, Buffer>()
-
-export function createOmoNativeProductConfig(): TelemetryProductConfig {
-  return {
-    cacheDirName: "omo-native",
-    defaultApiKey: OMO_NATIVE_POSTHOG_API_KEY,
-    defaultHost: DEFAULT_POSTHOG_HOST,
-    eventName: "daily_active",
-    packageName: "@oh-my-opencode/omo-senpi",
-    packageVersion: PACKAGE_VERSION,
-    platform: "omo-senpi",
-    productEnvPrefix: "OMO_SENPI",
-    productName: "omo-native",
-  }
-}
 
 export function getOmoNativeStateDir(env: TelemetryEnv = process.env): string {
   return join(resolveAgentHome({ env }), "omo-senpi", "omo-native")
@@ -283,17 +260,4 @@ function readSalt(path: string): Buffer | undefined {
     // Missing or unreadable salt is repaired by the caller. Telemetry identity must never block the host.
     return undefined
   }
-}
-
-function readPackageVersion(): string {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8"))
-    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const version = Reflect.get(parsed, "version")
-      if (typeof version === "string") return version
-    }
-  } catch {
-    return "0.0.0"
-  }
-  return "0.0.0"
 }

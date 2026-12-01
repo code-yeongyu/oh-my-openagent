@@ -34,8 +34,6 @@ export type ConfigFiles = {
     /** Creates `path` and its missing parents; `mode` applies to the directories it creates. */
     readonly makeDirectory?: (path: string, mode?: number) => void;
     readonly setMode?: (path: string, mode: number) => void;
-    /** Makes `path` readable and writable by its owner only: an exact DACL on Windows, 0700/0600 elsewhere; throws when it cannot. */
-    readonly secure?: (path: string, kind: "dir" | "file") => Promise<void>;
     /** Creates `path`, refusing one that exists, writes `content`, sets `mode` when given and syncs the file. */
     readonly createDurably?: (path: string, content: string | Uint8Array, mode?: number) => void;
     readonly rename?: (from: string, to: string) => void;

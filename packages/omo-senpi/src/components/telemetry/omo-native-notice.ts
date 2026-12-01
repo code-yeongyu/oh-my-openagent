@@ -3,7 +3,8 @@ import type { TelemetryDiagnosticInput, TelemetryEnv } from "@oh-my-opencode/tel
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 import { automatedRunReason } from "./omo-native-session"
 import { recordOmoNativeConsent, readOmoNativeConsent } from "./omo-native-consent"
-import { createOmoNativeProductConfig, getOmoNativeStateDir } from "./product-identity"
+import { createOmoNativeProductConfig } from "./omo-native-posthog-config"
+import { getOmoNativeStateDir } from "./product-identity"
 import { isTelemetryClientEnabled } from "@oh-my-opencode/telemetry-core/injected"
 
 const SOURCE = "omo-native-notice"

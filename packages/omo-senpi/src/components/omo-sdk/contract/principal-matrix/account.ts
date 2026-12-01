@@ -201,28 +201,12 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.2",
-    capability: "`sync.enable`",
-    docRow: "`sync.enable`, `sync.recover`",
+    capability: "`sync.enable`, `sync.recover`",
     slug: "phrase",
-    rows: ["sync.enable"],
+    rows: ["sync.enable", "sync.recover"],
     cells: columns({
       people: allow(
         "only where the terminal check of 5.2 admits the terminal; otherwise refused before anything secret exists",
-      ),
-      session: refuse(),
-      connector: refuse(),
-      service: refuse(),
-    }),
-  },
-  {
-    section: "4.2",
-    capability: "`sync.recover` (typed phrase; terminal or the desktop app's own window)",
-    docRow: "`sync.enable`, `sync.recover`",
-    slug: "phrase-recover",
-    rows: ["sync.recover"],
-    cells: columns({
-      people: allow(
-        "only where the terminal check of 5.2 admits the terminal, or through the desktop app's own window (5.1): the engine verb omo.memory.sync.recover runs only when this engine's sync account is the desktop account from the private memory-sync channel claimed at launch, and desktop main shows the window only for a recovery the person started inside the app (a one-shot in-app intent); the engine never receives the phrase; otherwise refused before anything secret exists",
       ),
       session: refuse(),
       connector: refuse(),
