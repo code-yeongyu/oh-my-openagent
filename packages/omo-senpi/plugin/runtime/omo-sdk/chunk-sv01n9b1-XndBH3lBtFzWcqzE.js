@@ -1,0 +1,2 @@
+// omo:b35wdlOECFpZu0t1kAZct6noTvf_U-UKhpn2q8T3HfU:EFisdBpmUaQmk5uwJghHTYIWw_V93YaS0tGhbN3E55Q
+var e=e=>({kind:"ok",value:e}),r=(e,r,o,a)=>({kind:"error",error:{code:e,message:r,next_action:o,...void 0===a?{}:{details:a}}});export{e as H,r as h};

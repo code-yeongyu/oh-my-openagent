@@ -634,6 +634,7 @@
     "packages/memory-core/src/locks/os-file-lock.ts",
     "packages/memory-core/src/locks/process-identity.ts",
     "packages/memory-core/src/locks/process-start-time.ts",
+    "packages/memory-core/src/memfs/frontmatter-keys.ts",
     "packages/memory-core/src/memfs/hooks-commit-msg.ts",
     "packages/memory-core/src/memfs/hooks-scripts.ts",
     "packages/memory-core/src/memfs/lookalike-text.ts",
