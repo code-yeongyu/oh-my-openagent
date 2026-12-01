@@ -95,7 +95,9 @@ export interface SyncRpcRuntime {
    * no pin, a refused walk or an unreachable chain answers members null, never an error.
    */
   deviceSync(
-    input: Pick<SyncRpcCeremonyInput, "account" | "keyring" | "chain" | "pinDir"> & { readonly serviceDeviceId: string },
+    input: Pick<SyncRpcCeremonyInput, "account" | "keyring" | "chain" | "pinDir"> & {
+      readonly serviceDeviceId: string
+    },
   ): Promise<DeviceSyncRead>
   /** Turns sync off on this device only (#14093): the service's switch for it, then the local one. */
   disableSync(

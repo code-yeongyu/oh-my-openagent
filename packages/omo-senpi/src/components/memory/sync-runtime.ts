@@ -33,7 +33,9 @@ export {
 export { causeNote, failureRpcSync, freezeFailure } from "./sync-status-copy"
 
 /** The devices RPC's membership read (#15907), here because this sidecar already carries the account chain. */
-export async function readDeviceSync(input: MembershipInput & { readonly serviceDeviceId: string }): Promise<DeviceSyncRead> {
+export async function readDeviceSync(
+  input: MembershipInput & { readonly serviceDeviceId: string },
+): Promise<DeviceSyncRead> {
   const [own, members] = await Promise.all([
     ownSyncState(input.pinDir, input.account, input.serviceDeviceId),
     accountMembers(input),

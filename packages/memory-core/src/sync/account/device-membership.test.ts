@@ -13,6 +13,7 @@ import {
   type World,
 } from "../recovery/testing/world.test-support.ts"
 import { accountMembers, type MembershipInput, ownSyncState } from "./device-membership"
+import { rowSync } from "./device-row-sync"
 import { syncPinFiles } from "./device-switch.ts"
 import { createAccountHttp } from "./http"
 import { type ChainWireServer, startChainWireServer } from "./testing/chain-wire-server.test-support.ts"
@@ -76,4 +77,32 @@ test("#given this device's pin directory #when its own state is read #then no pi
 
   await syncPinFiles(pinDir).markOff(world.account, "dev_self")
   expect(await ownSyncState(pinDir, world.account, "dev_self")).toEqual({ joined: true, switch: "off" })
+})
+
+test("#given a chain that verifies from this device's pin #when a device it does not list is decided #then that device is not a member, never syncing and never unknown (#15907)", async () => {
+  const world = await createWorld("acct-row-not-listed")
+  const server = startChainWireServer(world.account, world.server.chain(world.account))
+  servers.push(server)
+  const stranger = await newDevice()
+
+  const members = await accountMembers(inputOf(world, server, world.owner, await pinned(world)))
+  const listedAsSyncing = { current: false, syncing: true }
+
+  expect(members).not.toBeNull()
+  expect(rowSync({ ...listedAsSyncing, syncPrincipal: stranger.principal.id }, undefined, members)).toBe("not_member")
+  expect(rowSync({ ...listedAsSyncing, syncPrincipal: world.owner.principal.id }, undefined, members)).toBe("syncing")
+})
+
+test("#given this device's pin names another account's genesis key #when the served chain is walked #then no member set is proven and every device listed as syncing is unknown (#15907)", async () => {
+  const served = await createWorld("acct-foreign-pin")
+  const foreign = await createWorld("acct-foreign-pin")
+  const server = startChainWireServer(served.account, served.server.chain(served.account))
+  servers.push(server)
+
+  const members = await accountMembers(inputOf(served, server, served.owner, await pinned(foreign)))
+
+  expect(members).toBeNull()
+  expect(rowSync({ current: false, syncing: true, syncPrincipal: served.owner.principal.id }, undefined, members)).toBe(
+    "unknown",
+  )
 })
