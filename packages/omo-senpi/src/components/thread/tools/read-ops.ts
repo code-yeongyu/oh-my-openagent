@@ -26,7 +26,7 @@ import type { ThreadHostSession, ThreadHostView, ThreadToolSurfaceOptions } from
  * is in the scanned session directories (the caller's workspace, every workspace with `all_scope`;
  * the newest files only) after its engine closed it. `inactive_dropped` counts the threads of the files that listing did not
  * read, each inactive or archived (with `inactive_truncated`), when the filter shows either: a running or idle thread is
- * listed from its endpoint, never dropped. `states` filters the rows; the default lists every state but archived.
+ * listed from its endpoint, never dropped. `states` filters the rows; the default lists every state but archived and retired.
  */
 export function listThreads(
   options: ThreadToolSurfaceOptions,

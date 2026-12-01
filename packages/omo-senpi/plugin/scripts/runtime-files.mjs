@@ -80,7 +80,7 @@ export const SDK_RUNTIME_FILES = [
     // 623,485 at omo train 2026-11-30 train 21: 622,526 + #15729 +585 + #15189 +162 + #15816 +212 (LEAD-approved)
     // 623,743 at omo train 2026-11-30 train 22 (measured; #15741, #15880, #15834 as LEAD-approved)
     // 623,799 at #15919 standalone (measured; the qwen3.8-max chain entry, +56)
-    ceiling: 623_799,
+    ceiling: 623_974,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -123,7 +123,7 @@ export const SDK_RUNTIME_FILES = [
     // 333,579 at train 20: 333,504 + #15805 +72 + 3 B (LEAD-approved)
     // 335,935 at train 21: 333,579 + #15189 +2,356 (kept list + thread/tools/backlog-ops.ts) (LEAD-approved)
     // 337,129 at train 22 (measured; #15880's sign_in_required relabel reaches the thread runtime, LEAD-approved)
-    ceiling: 337_129,
+    ceiling: 337_304,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },

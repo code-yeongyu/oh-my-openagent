@@ -14,7 +14,6 @@ import {
   thinkingLevel,
 } from "./fields"
 import { ThreadCreateParams } from "./create-params"
-import { THREAD_STATES } from "./state"
 
 export { ThreadCreateParams }
 
@@ -27,11 +26,20 @@ export const ThreadListParams = Type.Object({
   ),
   state: Type.Optional(
     Type.Array(
-      Type.Enum(THREAD_STATES),
+      Type.Union([
+        Type.Literal("opening"),
+        Type.Literal("running"),
+        Type.Literal("idle"),
+        Type.Literal("held"),
+        Type.Literal("unknown"),
+        Type.Literal("inactive"),
+        Type.Literal("archived"),
+        Type.Literal("retired"),
+      ]),
       {
         minItems: 1,
         description:
-          "Thread states to list: opening (not yet ready for controls), running, idle, inactive (no engine holds it), archived, or retired (closed for good by thread_close or a takeover); the default lists every state but archived and retired.",
+          "Thread states to list: opening, running, idle, inactive (no engine holds it), archived, retired (closed for good); default: all but archived and retired.",
       },
     ),
   ),
