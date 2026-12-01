@@ -16,7 +16,7 @@ import { resolve } from "../address"
 import { createThread } from "../control/create"
 import { handOverThreadOp, setThreadMetadataOp } from "../control/ledger-ops"
 import { locateControl } from "../control/locate"
-import { answered, interruptThread, modelSwitchEffectId, NOT_LIVE, setModelOn } from "../control/operations"
+import { answered, interruptThread, NOT_LIVE, setModelOn } from "../control/operations"
 import { RetractStopped, retractThread } from "../control/retract"
 import { closeLocated, holderPort } from "../remote/lazy-ops"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
@@ -241,9 +241,7 @@ export function createControls(context: ThreadCoreContext) {
           found.control,
           value.model,
           value.provider,
-          value.idempotency_key === undefined
-            ? {}
-            : { effectId: modelSwitchEffectId(principal, value.idempotency_key) },
+          value.idempotency_key === undefined ? {} : { effectKey: { principal, key: value.idempotency_key } },
         )
       }),
   }
