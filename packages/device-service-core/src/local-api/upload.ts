@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/upload.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@137cf5563d8c14c9dcb4c0133c08b5953cac492f packages/local-api/src/upload.ts
 import { fromBase64 } from "./bytes-encoding.ts";
 import { ProtoError } from "./spec-proto.ts";
 import {

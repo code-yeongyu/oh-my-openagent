@@ -12,7 +12,10 @@ type RowsVersion = 7 | 6 | 5 | 4 | 3 | 2 | undefined
 // remembers the version this service accepted for the next listing.
 const OLDER: Record<NonNullable<RowsVersion>, RowsVersion> = { 7: 6, 6: 5, 5: 4, 4: 3, 3: 2, 2: undefined }
 
-export function newestRowsListing(client: LocalApiClient) {
+// #15119: `unlisted` also asks each device how many sessions it keeps on disk and does not list (relay-daemon#1602). It
+// is gated by the caller on the service's version, never on a refusal: an older service refuses it as invalid_request,
+// the same refusal that steps the rows version down.
+export function newestRowsListing(client: LocalApiClient, unlisted = false) {
   let rows: RowsVersion = 7
   return async function list(
     filter?: SessionFilter,
@@ -20,7 +23,7 @@ export function newestRowsListing(client: LocalApiClient) {
   ): Promise<ListingResult> {
     for (;;) {
       try {
-        return await client.list(filter, onRevision, rows)
+        return await client.list(filter, onRevision, rows, unlisted ? true : undefined)
       } catch (error) {
         if (rows === undefined || !(error instanceof LocalApiError) || error.code !== "invalid_request") throw error
         rows = OLDER[rows]

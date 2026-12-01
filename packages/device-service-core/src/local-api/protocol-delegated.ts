@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/protocol-delegated.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@137cf5563d8c14c9dcb4c0133c08b5953cac492f packages/local-api/src/protocol-delegated.ts
 import type { EventOf, JsonObject } from "./protocol.ts";
 import type { SessionCandidate } from "./protocol-command.ts";
 import type { ChannelClosedReason } from "./vocabulary.ts";
@@ -47,7 +47,7 @@ export type SessionLocate = {
   readonly device: string;
   readonly engine_id: string;
   /**
-   * omo#13037 (A4): one probe, no wait for the device's next change, a 3 s bound; the answering side is told to skip its
+   * omo#13037 (A4), #1470: one probe, a 7 s bound from dispatch, no wait for the device's next change; the host skips its
    * settle wait. Sent only to a service that knows it (an older one refuses the unknown field).
    */
   readonly single?: true;

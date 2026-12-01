@@ -50,6 +50,7 @@ const answers = {
   "session.command": { command_id: COMMAND_ID },
   "session.command_part": { received: 0 },
   "session.read": { query_id: "q2" },
+  "session.read_stored": { entries: [], next_before: null },
   "enforcement.report": {},
   "owner.shutdown_for_upgrade": {},
   "session.endpoints": { endpoints: [KEY] },

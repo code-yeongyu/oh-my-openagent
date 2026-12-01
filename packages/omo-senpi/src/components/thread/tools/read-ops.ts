@@ -3,8 +3,8 @@ import { workspaceDirectories, workspaceEntries } from "../addressing"
 import type { ThreadReadInput, ThreadState, ThreadToolResult, ThreadWaitOutcome } from "../contracts"
 import { listDiskSessions } from "../disk-list"
 import { locateControl } from "../control/locate"
-import { createRelayControl, reopenParkedRow } from "../remote/lazy-ops"
-import { controlIdentity, controlRefusalOf, type SessionControl } from "../control/port"
+import { createRelayControl, readStoredThread, reopenParkedRow } from "../remote/lazy-ops"
+import { controlIdentity, controlRefusalOf, type ReadableControl } from "../control/port"
 import { isEntryCursor, staleEntryCursor } from "../paged-reader"
 import { decodeTranscriptCursor, readTranscript, type ThreadTranscriptEntry } from "../reader"
 import { retirementOf } from "../retired"
@@ -160,6 +160,10 @@ async function readLocated(
     const durableId = located.row.durable_id
     const retired = sessions === undefined || durableId === undefined ? undefined : retirementOf(sessions, durableId)
     if (retired !== undefined) return retiredFailure(located.thread_id, retired, located.row.device)
+    // #15119: a session the device keeps only on disk is read from its file there, read-only; omo#14799's reopen is the
+    // way only where the device service predates that read.
+    const stored = await readStoredThread(options.remote, located.row, (control) => readLive(control, value, signal))
+    if (stored !== undefined) return stored
     // omo#14799: a session another device parked is reopened there and read live, never answered not_resumable.
     const reopened = await reopenParkedRow(options.remote, located.row)
     if ("result" in reopened) return reopened.result
@@ -171,7 +175,7 @@ async function readLocated(
 
 /** `thread_read` of a live thread through its control: the optional wait, then one bounded slice. */
 async function readLive(
-  control: SessionControl,
+  control: ReadableControl,
   value: ThreadReadInput,
   signal?: AbortSignal,
 ): Promise<ThreadToolResult> {
@@ -198,7 +202,10 @@ async function readLive(
  * the holder answers `unsupported`, or the cursor came from the whole-transcript reader. An entry cursor on a leg that
  * no longer pages is stale.
  */
-async function pagedReadResult(control: SessionControl, value: ThreadReadInput): Promise<ThreadToolResult | undefined> {
+async function pagedReadResult(
+  control: ReadableControl,
+  value: ThreadReadInput,
+): Promise<ThreadToolResult | undefined> {
   // A read from the first message pages forward over the whole transcript, which the holder's tail cannot answer.
   if (value.from_start === true) return undefined
   const entryCursor = value.cursor !== undefined && isEntryCursor(value.cursor)

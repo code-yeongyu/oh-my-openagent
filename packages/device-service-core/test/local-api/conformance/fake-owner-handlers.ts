@@ -4,6 +4,7 @@ import type { DeviceRef, LocalRequest, Status } from "../../../src/local-api/pro
 import { assertNever } from "../../../src/local-api/validate-fields.ts"
 import { compareVersions } from "../../../src/release/version.ts"
 import { deliveryHandler } from "./fake-owner-deliveries.ts"
+import { readStored } from "./fake-owner-history.ts"
 import { sessionHandler } from "./fake-owner-sessions.ts"
 import { type Conn, eventOf, ok, type Outcome, type OwnerState, refuse } from "./fake-owner-state.ts"
 
@@ -121,6 +122,8 @@ export const dispatch = (state: OwnerState, conn: Conn, request: LocalRequest): 
     case "session.command_part":
     case "session.read":
       return sessionHandler(state, conn, request)
+    case "session.read_stored":
+      return readStored(state, request)
     case "session.endpoints": {
       const endpoints = state.world.endpoints?.[request.device]
       const primary = request.primary === true ? state.world.primary?.[request.device] : undefined

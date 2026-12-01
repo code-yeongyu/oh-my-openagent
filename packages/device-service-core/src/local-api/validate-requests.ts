@@ -1,6 +1,6 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/validate-requests.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@137cf5563d8c14c9dcb4c0133c08b5953cac492f packages/local-api/src/validate-requests.ts
 import { toHex } from "./bytes-encoding.ts";
-import { SESSION_PROJECT_MAX_CHARS, SESSION_READ_TAIL_MAX } from "./spec-proto.ts";
+import { SESSION_PROJECT_MAX_CHARS } from "./spec-proto.ts";
 import type {
   AttachFrom,
   AttachResume,
@@ -34,6 +34,7 @@ import { isStreamSessionKey } from "./session-ref.ts";
 import { attachId, deviceId, deviceRef } from "./validate-shapes.ts";
 import { PRESENTER_REQUEST_VALIDATORS } from "./validate-presenter.ts";
 import { DELIVERIES_REQUEST_VALIDATORS } from "./validate-deliveries.ts";
+import { READ_REQUEST_VALIDATORS } from "./validate-read.ts";
 import { SESSION_WAKE_VALIDATORS } from "./validate-session-wake.ts";
 import { updateCommittedOf } from "./validate-update.ts";
 import { FILTER_KEYS, SESSION_ROW_STATES } from "./vocabulary.ts";
@@ -105,19 +106,23 @@ const VALIDATORS: RequestValidators<RequestType> = {
   ...DELEGATED_REQUEST_VALIDATORS,
   ...PRESENTER_REQUEST_VALIDATORS,
   ...DELIVERIES_REQUEST_VALIDATORS,
+  ...READ_REQUEST_VALIDATORS,
   authenticate: (v, id) => {
     const m = requestFields(v, ["client_proof"]);
     return { id, type: "authenticate", client_proof: text(m["client_proof"], 64, "client_proof") };
   },
   "status.get": (v, id) => {
-    const { exe, sign_in_reason: reason } = requestFields(v, [], ["exe", "sign_in_reason"]);
+    const m = requestFields(v, [], ["exe", "sign_in_reason", "engines"]);
+    const { exe, sign_in_reason: reason, engines } = m;
     if (exe !== undefined && exe !== true) return fail("exe");
     if (reason !== undefined && reason !== true) return fail("sign_in_reason");
+    if (engines !== undefined && engines !== true) return fail("engines");
     return {
       id,
       type: "status.get",
       ...(exe === true ? { exe } : {}),
       ...(reason === true ? { sign_in_reason: reason } : {}),
+      ...(engines === true ? { engines } : {}),
     };
   },
   "status.subscribe": (v, id) => {
@@ -192,12 +197,13 @@ const VALIDATORS: RequestValidators<RequestType> = {
     return { id, type: "sessions.events.subscribe" };
   },
   "sessions.list": (v, id) => {
-    const { filter, rows } = requestFields(v, [], ["filter", "rows"]);
+    const { filter, rows, unlisted } = requestFields(v, [], ["filter", "rows", "unlisted"]);
     return {
       id,
       type: "sessions.list",
       ...(filter === undefined ? {} : { filter: filterOf(filter) }),
       ...(rows === undefined ? {} : { rows: LISTING_ROWS.find((r) => r === rows) ?? fail("rows") }),
+      ...(unlisted === undefined ? {} : { unlisted: unlisted === true ? true : fail("unlisted") }),
     };
   },
   // #1349: the session_id is the bare stream session key (decision 0008, what session.locate answers as `key`); a durable
@@ -222,18 +228,6 @@ const VALIDATORS: RequestValidators<RequestType> = {
     type: "session.detach",
     attach: localId(requestFields(v, ["attach"])["attach"], "attach"),
   }),
-  "session.read": (v, id) => {
-    const m = requestFields(v, ["attach"], ["before_entry_id", "tail"]);
-    const before = m["before_entry_id"];
-    const tail = m["tail"];
-    return {
-      id,
-      type: "session.read",
-      attach: localId(m["attach"], "attach"),
-      ...(before === undefined ? {} : { before_entry_id: entryId(before, "before_entry_id") }),
-      ...(tail === undefined ? {} : { tail: uint(tail, 1, SESSION_READ_TAIL_MAX, "tail") }),
-    };
-  },
   "enforcement.report": (v, id) => {
     const m = requestFields(v, ["generation", "data_home", "environments", "complete"]);
     return {

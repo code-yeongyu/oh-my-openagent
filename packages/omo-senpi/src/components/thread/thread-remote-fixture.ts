@@ -63,7 +63,7 @@ export const B_UNLOADED_MS = B_ROW.updated_ms + 60_000
 export const B_RETIRED_AT = new Date(B_ROW.updated_ms + 120_000).toISOString()
 
 type Sent = {
-  readonly via: "endpoint" | "session" | "read" | "watch" | "wake"
+  readonly via: "endpoint" | "session" | "read" | "read_stored" | "watch" | "wake"
   readonly device: string
   readonly session?: string
   readonly rpc?: JsonObject
@@ -323,10 +323,14 @@ export function createRemoteThreadFixture() {
       rows?: readonly RemoteSessionRow[]
       /** b's session entries, which its engine pages through `get_entries` (#14047); absent: an engine that pages nothing. */
       entries?: FakeEntryLog
+      /** #15119: b's session file as its device service reads it (`session.read_stored`); absent: a service without it. */
+      stored?: FakeEntryLog
       /** Devices the account listing names as not answering this round. */
       incomplete?: readonly string[]
       /** Each device's round state as the device service names it (`answered`, `timed_out`, `page_cap`, ...). */
       states?: Readonly<Record<string, string>>
+      /** #15119: per device, the sessions it keeps on disk that its listing does not carry. */
+      unlisted?: Readonly<Record<string, number>>
       /** Extra devices the account lists beyond this one and b. */
       devices?: readonly RemoteDevice[]
       /** Devices removed from the account: the listing still carries their cached rows, the roster no longer names them. */
@@ -1000,7 +1004,10 @@ export function createRemoteThreadFixture() {
           if (options.failSessionsList === true) throw new Error("account list failed")
           const rows = listed()
           const incomplete = options.incomplete ?? []
-          const states = options.states === undefined ? {} : { states: options.states }
+          const states = {
+            ...(options.states === undefined ? {} : { states: options.states }),
+            ...(options.unlisted === undefined ? {} : { unlisted: options.unlisted }),
+          }
           return filter?.device === undefined
             ? { rows, incomplete, ...states }
             : {
@@ -1128,6 +1135,23 @@ export function createRemoteThreadFixture() {
             }
           )
         },
+        ...(options.stored === undefined
+          ? {}
+          : {
+              readStored: async (device: string, session: string, page: { tail: number; before?: string }) => {
+                const log = options.stored
+                sent.push({ via: "read_stored", device, session })
+                if (log === undefined) return { kind: "refused" as const, reason: "unsupported" }
+                const answered = answerGetEntries(log, {
+                  tail: page.tail,
+                  ...(page.before === undefined ? {} : { before: page.before }),
+                })
+                if ("refused" in answered) return { kind: "refused" as const, reason: answered.refused }
+                const entries = (answered.data["entries"] ?? []) as JsonObject[]
+                const more = answered.data["hasMore"] === true
+                return { kind: "ok" as const, entries, next_before: more ? String(entries[0]?.["id"]) : null }
+              },
+            }),
         read: async (device, session) => {
           sent.push({ via: "read", device, session })
           const drained = recordsOut
