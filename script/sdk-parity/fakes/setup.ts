@@ -12,6 +12,7 @@ import type { TableScenario } from "../expectation"
 import { loadScenarioTable } from "../scenario-table"
 import { accountPorts } from "./account"
 import { deviceServicePort } from "./device-service"
+import { enginePort } from "./engine"
 import { hostPort } from "./host"
 import { configFilesPort, type FakeFsPort, type FakeProcessPort, fsPort, processPort } from "./process-fs"
 import { createRecorder, type Recorder } from "./recorder"
@@ -116,6 +117,7 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
       host: (options.wrapHost ?? ((host: ThreadHost) => host))(hostPort(recorder, { agentDir, cwd: home, elsewhere })),
       store: storePort(recorder, () => FIXED_NOW),
       remote: remote.remote,
+      engine: enginePort(recorder),
       now: () => FIXED_NOW,
       remoteTimers: deviceService.clock,
       fileSystem: configFilesPort(recorder, { home, agentDir }),

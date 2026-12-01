@@ -37,6 +37,7 @@ export const ROOT_CALL_ANSWERS: { readonly [K in RootCallKey]: (typeof ROOT_CALL
   "threads.aliases.set": "thread",
   "threads.aliases.clear": "thread",
   "threads.archive": "thread",
+  "threads.models": "thread",
   "threads.handoff": "thread",
   "threads.extensions.register": "value",
   "threads.extensions.call": "value",

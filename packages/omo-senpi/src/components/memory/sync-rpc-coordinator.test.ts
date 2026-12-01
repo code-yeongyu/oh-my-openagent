@@ -235,6 +235,10 @@ test("#given a malformed device timestamp #when devices is requested #then schem
 
 test("#given distinct service and sync IDs #when devices is requested #then original service fields are retained", async () => {
   const f = await setup()
+  f.runtime.deviceSync = async () => ({
+    own: { joined: true, switch: "on" },
+    members: new Set(["different-principal"]),
+  })
   const original = f.account.forOperation
   const device = {
     id: "service-device",
@@ -249,7 +253,7 @@ test("#given distinct service and sync IDs #when devices is requested #then orig
     syncPrincipal: "different-principal",
   }
   f.account.forOperation = async (authority) => ({ ...(await original(authority)), devices: async () => [device] })
-  expect(await f.call("devices", owner("a").context)).toEqual({ devices: [device] })
+  expect(await f.call("devices", owner("a").context)).toEqual({ devices: [{ ...device, sync: "syncing" }] })
 })
 
 test("#given an old bound ceremony #when the engine binding changes #then codes cannot survive into the replacement", async () => {

@@ -1,5 +1,5 @@
 import { selectEntryPage, type EntryPageRead } from "../paged-reader"
-import type { JsonObject, SessionProjector } from "../remote/ports"
+import type { JsonObject, RemoteThreadSurface } from "../remote/ports"
 import { readContextTail, type EntryPagesPort } from "../remote/transcript-tail"
 import type { ThreadSessionPort } from "../tools/ports"
 
@@ -43,14 +43,25 @@ function entryPagesOf(host: object, endpoint: string, getEntries: GetEntries): E
   return made
 }
 
+/**
+ * A page of `sessionId` on this device's endpoint. `port` and `remote` are read at each call, as the control that holds
+ * them does: no `get_entries` on the port, or no projector to load, answers `unsupported` (the read takes `get_messages`).
+ */
 export async function readLocalEntryPage(
-  port: { readonly host: object; readonly endpoint: string; readonly getEntries: GetEntries },
+  endpoint: {
+    readonly host: object
+    readonly endpoint: string
+    readonly port: Pick<ThreadSessionPort, "getEntries">
+    readonly remote: Pick<RemoteThreadSurface, "loadProjector"> | undefined
+  },
   sessionId: string,
-  project: SessionProjector,
   read: { readonly max_bytes?: number; readonly cursor?: string; readonly after?: string },
 ): Promise<EntryPageRead | { readonly kind: "unsupported" }> {
+  const { getEntries } = endpoint.port
+  const project = await endpoint.remote?.loadProjector?.().catch(() => undefined)
+  if (project === undefined || getEntries === undefined) return { kind: "unsupported" }
   const tail = await readContextTail(
-    entryPagesOf(port.host, port.endpoint, port.getEntries),
+    entryPagesOf(endpoint.host, endpoint.endpoint, getEntries),
     THIS_DEVICE,
     sessionId,
     project,

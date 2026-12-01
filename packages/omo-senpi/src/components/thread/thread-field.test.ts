@@ -73,7 +73,13 @@ function tools(sessions: ThreadHostSession[]) {
   return async (name: ThreadToolName, args: unknown): Promise<Record<string, unknown>> => {
     const tool = registered.find((candidate) => candidate.name === name)
     if (tool === undefined) throw new Error(`${name} is not registered`)
-    const ectx = { sessionManager: { getSessionId: () => "dur-other" } }
+    const ectx = {
+      sessionManager: { getSessionId: () => "dur-other" },
+      modelRegistry: {
+        getAvailable: () => [{ provider: "openai", id: "gpt-x", name: "GPT X" }],
+        refresh: async () => {},
+      },
+    }
     const output = await tool.execute(`call-${++call}`, args, undefined, undefined, ectx as never)
     const [content] = output.content as readonly { readonly type: string; readonly text: string }[]
     return JSON.parse(content?.text ?? "null") as Record<string, unknown>
@@ -151,6 +157,7 @@ describe("one field names a session (#14044 4a)", () => {
       devices: await run("devices", {}),
       thread_close: await run("thread_close", { thread }),
       thread_create: await run("thread_create", { name: "fresh" }),
+      models: await run("models", { harness: "omo" }),
     }
 
     // then: every verb is scanned here

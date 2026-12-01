@@ -352,6 +352,8 @@ export type ThreadReadResult =
       readonly device?: string
       /** Set when the read asked to wait (`wait_ms`): how the wait ended, read before the transcript. */
       readonly wait?: ThreadWaitOutcome
+      /** The newest turn's FAP structured result, on a thread created with `json_schema` once that turn ended (`tools/structured-turn.ts`). */
+      readonly turn?: ThreadStructuredTurn
       /** Follow-ups waiting for their own turn (#15871), oldest first, under the turn id each was promised. */
       readonly queued_turns?: readonly {
         readonly turn_id: string
@@ -362,6 +364,9 @@ export type ThreadReadResult =
       readonly queued_turns_error?: string
     }
   | ThreadDataError
+
+/** What a turn of a thread created with `json_schema` answered: the JSON value that satisfies it, or why none was read. */
+export type ThreadStructuredTurn = { readonly structured_output: unknown } | { readonly structured_error: string }
 
 /**
  * A `thread_read` wait (#13417). `settled`: a turn end was observed (`turn_id`), or the thread showed no run for the
@@ -554,6 +559,15 @@ export type ThreadHandOverResult =
     })
   | ThreadDataError
 
+/** FAP `models`: what a harness runs, each id a `provider/id` thread_create and thread_set_model take. */
+export type ModelsResult =
+  | {
+      readonly kind: "ok"
+      readonly harness: string
+      readonly models: readonly { readonly id: string; readonly label?: string }[]
+    }
+  | ThreadDataError
+
 export type ThreadSetMetadataResult =
   (ThreadLedgerSpread & { readonly kind: "ok"; readonly thread: string }) | ThreadDataError
 
@@ -574,6 +588,7 @@ export type ThreadToolResult =
   | ThreadSetModelResult
   | ThreadSetReasoningResult
   | ThreadArchiveResult
+  | ModelsResult
   | import("./harnesses").HarnessesResult
 
 /** What a thread tool answers: every result above, and FAP `devices`, kept apart because its `devices` field is not thread_list's. */

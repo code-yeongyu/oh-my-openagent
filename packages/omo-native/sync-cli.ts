@@ -25,7 +25,7 @@ import type { EngineSyncRead } from "../omo-senpi/src/components/omo-sdk/sync-ty
 import { canonicalAgentDir } from "./bin/lib/agent-dir.js"
 import { recover, recoverRefused } from "./sync-recover-cli"
 import { syncStatusLines } from "./sync-status-cli"
-import type { AccountMembers } from "./sync-status-membership"
+import type { AccountMembers } from "../memory-core/src/sync/account/device-membership.ts"
 import { listOwnership, setAsideOwnership, useOwnership } from "./sync-ownership-cli"
 import { resolveMemoryRoot } from "../memory-core/src/identity/layout.ts"
 import { classifyTerminal, type Refused } from "../omo-senpi/src/components/omo-sdk/terminal-check/check"

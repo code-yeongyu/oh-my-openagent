@@ -41,6 +41,7 @@ export interface ReflectionRunReconciliationOptions {
   readonly waitUntil?: (deadlineAt: number, signal?: AbortSignal) => Promise<void>
   readonly signalProcessGroup?: (pid: number, signal: NodeJS.Signals) => void
   readonly withWriterLock?: <T>(operation: () => Promise<T>) => Promise<T>
+  readonly integrateAfterHistoryReplace?: boolean
   readonly logger?: ReflectionSweepLogger
   /** Bind-time maintenance defers when another session is scheduling this identity. */
   readonly deferOnSchedulerContention?: boolean

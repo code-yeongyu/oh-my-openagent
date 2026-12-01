@@ -131,6 +131,7 @@ export function createIdentityRuntime(
       ? {}
       : { resolveParentCacheReusable: deps.resolveParentCacheReusable }),
     loadConfig: (options) => deps.loadConfig(options ?? {}),
+    integrateAfterHistoryReplace: settings.integrate_after_history_replace,
     cwd: deps.cwd(),
     sandbox: lazySandbox,
     getTranscriptState: async (conversationId) =>
@@ -195,6 +196,7 @@ export function createIdentityRuntime(
           identity: asMemoryIdentity(identity),
           reservation: store,
           launch,
+          integrateAfterHistoryReplace: settings.integrate_after_history_replace,
           deferOnSchedulerContention: true,
           waitPolicy: "none",
           ...(signal === undefined ? {} : { signal }),
@@ -212,6 +214,7 @@ export function createIdentityRuntime(
             identity: asMemoryIdentity(identity),
             reservation: store,
             launch,
+            integrateAfterHistoryReplace: settings.integrate_after_history_replace,
             deferOnSchedulerContention: true,
             ...(signal === undefined ? {} : { signal }),
           })

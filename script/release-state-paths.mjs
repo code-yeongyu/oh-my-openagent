@@ -43,7 +43,7 @@ const LINUX_VERIFIED_GENERATED_PATHS = [
   /^packages\/omo-senpi\/plugin\/extensions\/[^/]+\.m?js$/,
   /^packages\/omo-senpi\/plugin\/runtime\/(?:agent-toolkit-sdk|bunshin-ts|omo-sdk|thread-sdk)\/sdk\.js$/,
   /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/(?:threads|config|account|sign-in)\.js$/,
-  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/(?:enroll|custody)\.js$/,
+  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/(?:enroll|custody|engine)\.js$/,
   // The build stamp those files carry, written beside them for omo-ai/sdk's script root (#15737); build-extension --check.
   /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/stamp\.json$/,
   // The chunks those files share (#15857), named for the bundler's content hash and the build stamp. A release stamp

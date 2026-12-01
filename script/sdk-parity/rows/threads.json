@@ -627,6 +627,12 @@
               }
             ]
           },
+          "json_schema": {
+            "type": "object",
+            "patternProperties": {
+              "^.*$": {}
+            }
+          },
           "prompt": {
             "anyOf": [
               {
@@ -831,6 +837,7 @@
             "model",
             "reasoning",
             "permission_preset",
+            "json_schema",
             "prompt",
             "delivery",
             "idempotency_key",
@@ -1858,6 +1865,58 @@
           "threads.messages/messages-refuses-session",
           "threads.messages/messages-refuses-connector",
           "threads.messages/messages-refuses-service"
+        ]
+      },
+      "modules": []
+    },
+    {
+      "id": "threads.models",
+      "kind": "capability",
+      "sdk": "threads.models",
+      "today": "yes",
+      "slices": [
+        "T1b"
+      ],
+      "input": {
+        "properties": {
+          "harness": {
+            "type": "string"
+          },
+          "refresh": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "harness"
+        ]
+      },
+      "cli": [],
+      "tool": [
+        {
+          "name": "models",
+          "branch": "models",
+          "when": {
+            "present": [],
+            "absent": []
+          },
+          "reads": [
+            "harness",
+            "refresh"
+          ]
+        }
+      ],
+      "planned": {
+        "cli": "T3"
+      },
+      "omitted": {},
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "threads.models/listed"
+        ],
+        "refusal": [
+          "threads.models/unknown-harness",
+          "threads.models/engine-outdated"
         ]
       },
       "modules": []

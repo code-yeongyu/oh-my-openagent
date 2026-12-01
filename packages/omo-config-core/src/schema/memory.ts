@@ -412,6 +412,9 @@ export const OmoMemorySettingsSchema = z
       max_bytes: 2 * 1024 * 1024 * 1024,
     }),
     compile_warn_tokens: z.number().int().positive().default(30000),
+    // Re-apply a reflection or dream run on top of a parent history that was replaced under it (#15918); off,
+    // such a run always ends `base_replaced` and nothing is re-applied.
+    integrate_after_history_replace: z.boolean().default(true),
     agents: z.record(z.string(), OmoMemoryAgentOverridesSchema).default({}),
   })
   .strict()
@@ -436,6 +439,7 @@ export const OmoMemorySettingsLayerSchema = z
     projection: OmoMemoryProjectionLayerSchema.optional(),
     runtime: OmoMemoryRuntimeLayerSchema.optional(),
     compile_warn_tokens: z.number().int().positive().optional(),
+    integrate_after_history_replace: z.boolean().optional(),
     agents: z.record(z.string(), OmoMemoryAgentOverridesSchema).optional(),
   })
   .strict()
