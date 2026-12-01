@@ -159,12 +159,6 @@
     ],
     "removedBy": "#14943 A2b (sync verbs onto the SDK)"
   },
-  "packages/omo-native/sync-engine-status.ts": {
-    "uses": [
-      "node:net"
-    ],
-    "removedBy": "#14943 A2b (sync verbs onto the SDK)"
-  },
   "packages/omo-native/sync-recover-cli.ts": {
     "uses": [
       "node:net",

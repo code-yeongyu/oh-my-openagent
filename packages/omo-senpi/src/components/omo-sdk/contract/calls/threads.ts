@@ -37,6 +37,7 @@ export const THREAD_CALLS = {
   "threads.aliases.set": threadCall<result.ThreadAliasSetResult>()(input.ThreadsAliasesSet),
   "threads.aliases.clear": threadCall<result.ThreadAliasClearResult>()(input.ThreadsAliasesClear),
   "threads.archive": threadCall<result.ThreadArchiveResult>()(input.ThreadsArchive),
+  "threads.models": threadCall<result.ModelsResult>()(input.ThreadsModels),
   "threads.handoff": threadCall<result.ThreadHandoffResult>()(input.ThreadsHandoff),
   "threads.extensions.register": valueCall<{ readonly version: number }>()(input.ThreadsExtensionsRegister),
   "threads.extensions.call": valueCall<unknown>()(input.ThreadsExtensionsCall),

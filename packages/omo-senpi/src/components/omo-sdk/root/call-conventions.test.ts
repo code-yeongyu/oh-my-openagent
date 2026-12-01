@@ -158,6 +158,16 @@ const heldMessagesRead = (): Held => {
   heldRoots.push({ sdk, agentDir })
   return { sdk, ...held }
 }
+// threads.models reads the engine's models.list through the engine port (root/thread-models.ts), which takes no signal.
+const heldEngineRead = (): Held => {
+  const { read, ...held } = heldPort()
+  const sdk = testOmoSdk({
+    env,
+    cwd: tmpdir(),
+    ports: { engine: { models: { list: (async () => await read("models.list")) as never } } },
+  })
+  return { sdk, ...held }
+}
 const RACED: Readonly<
   Record<
     RacedCall,
@@ -193,6 +203,11 @@ const RACED: Readonly<
     call: (sdk, options) => sdk.threads.read({ thread: "t-1" }, options),
     late: [],
     held: heldMessagesRead,
+  },
+  "threads.models": {
+    call: (sdk, options) => sdk.threads.models({ harness: "omo" }, options),
+    late: { kind: "ok", value: { models: [] } },
+    held: heldEngineRead,
   },
 }
 const unhandled: unknown[] = []

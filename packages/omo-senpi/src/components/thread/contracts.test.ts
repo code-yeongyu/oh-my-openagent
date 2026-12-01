@@ -30,6 +30,7 @@ const VALID_SAMPLES: Record<keyof typeof threadToolParamSchemas, unknown> = {
   thread_archive: { thread: "019233a1-7c2e-7bbb", archived: false },
   harnesses: { account: true },
   devices: {},
+  models: { harness: "omo", refresh: true },
 }
 
 const NEGATED_USE = /do not use|don't use|never use/i
@@ -65,6 +66,7 @@ describe("thread tool param schemas", () => {
       "thread_archive",
       "harnesses",
       "devices",
+      "models",
     ])
 
     const verbs = Object.keys(threadToolParamSchemas).map((name) => name.replace(/^thread_/, ""))

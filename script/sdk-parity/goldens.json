@@ -361,7 +361,7 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_create({}). It takes: resume, all_scope, thread, device, alias, name, cwd, worktree, metadata, fork_from, skills, model, reasoning, permission_preset, prompt, delivery, idempotency_key.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_create({}). It takes: resume, all_scope, thread, device, alias, name, cwd, worktree, metadata, fork_from, skills, model, reasoning, permission_preset, json_schema, prompt, delivery, idempotency_key.",
         "details": {
           "field": "unknown_field",
           "accepted": [
@@ -379,6 +379,7 @@
             "model",
             "reasoning",
             "permission_preset",
+            "json_schema",
             "prompt",
             "delivery",
             "idempotency_key"

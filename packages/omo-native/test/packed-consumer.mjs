@@ -9,6 +9,7 @@ import { sameVersion } from "../bin/lib/same-version.js"
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 const packageDir = join(repoRoot, "packages/omo-native")
 const driverPath = join(packageDir, "test/fixtures/senpi-hooks-state-consumer.mjs")
+const engineRowPath = join(packageDir, "test/fixtures/engine-row-consumer.mjs")
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
@@ -98,6 +99,11 @@ async function main() {
     const expectedSenpiRoot = join(consumerDir, "node_modules/@code-yeongyu/senpi")
     if (driverResult.senpiRoot !== expectedSenpiRoot) throw new Error("Hooks driver did not load consumer-local Senpi")
 
+    const engineRowOutput = run(process.execPath, [engineRowPath], { cwd: consumerDir, env: cleanEnv }).trim()
+    const engineRow = JSON.parse(engineRowOutput.split("\n").at(-1) ?? "null")
+    if (engineRow?.ok !== true || !sameVersion(engineRow.senpiVersion, expectedSenpiVersion))
+      throw new Error(`The engine runtime row did not resolve the pinned Senpi: ${engineRowOutput}`)
+
     process.stdout.write(
       `${JSON.stringify({
         ok: true,
@@ -111,6 +117,7 @@ async function main() {
           installation: "consumer-local",
         },
         hooks: driverResult,
+        engineRow,
       })}\n`,
     )
   } finally {

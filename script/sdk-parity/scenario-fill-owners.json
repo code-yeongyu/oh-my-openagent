@@ -36,6 +36,7 @@
     "threads.aliases.resolve": "T1c",
     "threads.aliases.set": "T1c",
     "threads.aliases.clear": "T1c",
-    "threads.handoff": "T1c"
+    "threads.handoff": "T1c",
+    "threads.models": "E1c (threads.models, #15875)"
   }
 }

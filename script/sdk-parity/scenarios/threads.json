@@ -9,7 +9,8 @@
     "threads.resume.resume": "the alias marker thread_create's resume branch passes: threads.resume({ thread }) and threads.resume({ thread, resume: true }) are one call, so no scenario can differ in it",
     "threads.harnesses.account": "the omo harness reads no sign-in state without a turn, so its row is the same with or without account",
     "threads.handoff.match": "a script or a person matches its target exactly (security design 4.1, fuzzy target: a session's alone), so match: fuzzy resolves as exact on the root; scenario threads.handoff/fuzzy-target-refuses-script pins that a near name is not_found",
-    "threads.handoff.summary": "accepted and not forwarded, as thread_handoff does today (design amendment 24): no leg carries a summary until slice T1s"
+    "threads.handoff.summary": "accepted and not forwarded, as thread_handoff does today (design amendment 24): no leg carries a summary until slice T1s",
+    "threads.models.refresh": "the engine's models.list builds its model runtime afresh from models.json and the credential store on every call, so there is no cache for refresh to pass; the port call is the same with or without it"
   },
   "scenarios": [
     {
@@ -10780,6 +10781,120 @@
         }
       ],
       "target": "other_device"
+    },
+    {
+      "id": "threads.create/json-schema",
+      "row": "threads.create",
+      "kind": "effect",
+      "input": {
+        "json_schema": {
+          "type": "object"
+        }
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "open_session",
+          "args": {
+            "cwd": "caller",
+            "json_schema": {
+              "type": "object"
+            }
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.models/listed",
+      "row": "threads.models",
+      "kind": "effect",
+      "input": {
+        "harness": "omo"
+      },
+      "expect": [
+        {
+          "port": "engine",
+          "op": "models.list",
+          "args": {
+            "available": true
+          },
+          "result": {
+            "kind": "ok",
+            "value": {
+              "models": [
+                {
+                  "provider": "openai",
+                  "id": "gpt-x",
+                  "name": "GPT X"
+                },
+                {
+                  "provider": "openrouter",
+                  "id": "vendor/m-2",
+                  "name": "vendor/m-2"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "answer": {
+        "harness": "omo",
+        "models": [
+          {
+            "id": "openai/gpt-x",
+            "label": "GPT X"
+          },
+          {
+            "id": "openrouter/vendor/m-2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "threads.models/unknown-harness",
+      "row": "threads.models",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "input": {
+        "harness": "claude"
+      },
+      "expect": [
+        {
+          "port": "engine",
+          "op": "models.list",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.models/engine-outdated",
+      "row": "threads.models",
+      "kind": "refusal",
+      "refusal": "unsupported",
+      "input": {
+        "harness": "omo"
+      },
+      "expect": [
+        {
+          "port": "engine",
+          "op": "models.list",
+          "args": {
+            "available": true
+          },
+          "result": {
+            "kind": "error",
+            "error": {
+              "code": "engine_outdated",
+              "message": "old",
+              "details": {
+                "installed": "2026.11.30-3",
+                "required": "2026.12.1"
+              }
+            }
+          }
+        }
+      ]
     }
   ]
 }

@@ -15,6 +15,7 @@ import { rootStateDir, shippedNamespaces } from "./root/shipped"
 import { createOmoNativeProductConfig } from "../telemetry/product-identity"
 import type { RuntimeFileLoaders } from "./root/runtime-file"
 import { threadsServing } from "./thread-assembly"
+import { modelsServing } from "./root/thread-models"
 
 /**
  * What only the entry that ships the launcher library sets; never part of the public options (design 4.1). Each lazily
@@ -79,6 +80,7 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
       signedIn: access.signedIn,
       stateDir,
     }),
+    modelsServing(options.ports ?? {}, assembly.loadEngineRuntime),
   ])
 }
 

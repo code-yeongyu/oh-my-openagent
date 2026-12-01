@@ -53,6 +53,7 @@
         "test/sdk-sync-dod.test-support.ts",
         "test/sync-cli-recover.test-support.ts",
         "test/fixtures/compiled-setup/entry.ts",
+        "test/fixtures/engine-row-consumer.mjs",
         "test/fixtures/provisioned-handoff/entry.ts",
         "test/fixtures/senpi-hooks-state-child.mjs",
         "test/fixtures/senpi-hooks-state-consumer.mjs",

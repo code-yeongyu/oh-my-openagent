@@ -11,7 +11,7 @@ export type ThreadPermissionRequest = {
 type LocalityOptions = Pick<ThreadToolSurfaceOptions, "sessionsDirectory">
 
 /**
- * Tools that never change another device: `thread_list` and the gateway relay tools (report, outbox, ack, answer). A
+ * Tools that never change another device: `thread_list`, `models` (this device's model registry) and the gateway relay tools (report, outbox, ack, answer). A
  * listing may reach the account's other devices through the device service, but it changes nothing there, so it is
  * exempt from the ask on purpose. `thread_report` and `thread_answer` can post to an external chat the session is bound
  * to: that is the binding the session already has, not another device, so they are exempt too. `thread_read` is not
@@ -19,6 +19,7 @@ type LocalityOptions = Pick<ThreadToolSurfaceOptions, "sessionsDirectory">
  */
 const NEVER_CHANGES_ANOTHER_DEVICE: ReadonlySet<string> = new Set([
   "thread_list",
+  "models",
   "thread_report",
   "thread_outbox",
   "thread_outbox_ack",

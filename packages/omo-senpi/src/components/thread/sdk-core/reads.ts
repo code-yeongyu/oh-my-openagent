@@ -16,6 +16,7 @@ import { readReceipt } from "../remote/lazy-ops"
 import { addressBook } from "../tools/internals"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { withParentage, withReadParentage } from "../tools/parentage"
+import { withStructuredTurn } from "../tools/structured-turn"
 import { listThreads, readThread, withBacklog } from "../tools/read-ops"
 import type { ThreadCoreContext } from "./context"
 import type { LocatedThread } from "./located-types"
@@ -159,23 +160,30 @@ export function createReads(context: ThreadCoreContext) {
       )
     })
   // thread_read's bounded read (and, with wait_ms, its wait branch): the tool's own body over this core's view.
-  const readOnce = async (request: Omit<CoreReadRequest, "limit"> & { readonly wait_ms?: number }) =>
-    withReadParentage(
+  const readOnce = async (request: Omit<CoreReadRequest, "limit"> & { readonly wait_ms?: number }) => {
+    const current = await view()
+    return withReadParentage(
       surface.store,
-      await readThread(
+      withStructuredTurn(
         readOptions,
-        await view(),
-        {
-          thread: request.thread,
-          max_bytes: request.max_bytes,
-          cursor: request.cursor,
-          ...(request.after === undefined ? {} : { after: request.after }),
-          all_scope: request.all_scope,
-          ...(request.wait_ms === undefined ? {} : { wait_ms: request.wait_ms }),
-        },
-        UNKNOWN_CALLER,
+        current,
+        await readThread(
+          readOptions,
+          current,
+          {
+            thread: request.thread,
+            max_bytes: request.max_bytes,
+            cursor: request.cursor,
+            ...(request.after === undefined ? {} : { after: request.after }),
+            all_scope: request.all_scope,
+            ...(request.wait_ms === undefined ? {} : { wait_ms: request.wait_ms }),
+          },
+          UNKNOWN_CALLER,
+        ),
+        request.cursor,
       ),
     )
+  }
   const badCursor = (cursor: string | undefined) =>
     cursor !== undefined && !isReadCursor(cursor) ? invalidReadCursor() : undefined
   const read = (request: CoreReadRequest): Promise<ThreadToolResult> =>

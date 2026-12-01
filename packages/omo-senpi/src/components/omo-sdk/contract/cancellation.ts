@@ -19,6 +19,7 @@ export const ROOT_RACED_CALLS = [
   "threads.harnesses",
   "threads.devices",
   "threads.read",
+  "threads.models",
 ] as const
 
 const HONOURED = new Set<string>([
