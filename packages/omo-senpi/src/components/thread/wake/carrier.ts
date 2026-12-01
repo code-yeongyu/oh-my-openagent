@@ -490,6 +490,26 @@ export function createCarrier(options: CarrierOptions): Carrier {
    * something opens the session, so the delivery would wait for the next send (#15674). A claim a live runtime holds is
    * left alone.
    */
+  const letGoDeadClaims = async (durableId: string, sessionPath: string | null): Promise<void> => {
+    await store.reconcile({
+      now: store.now(),
+      target_durable_id: durableId,
+      self: null,
+      ledger: { pending: [], emitted: [] },
+      session_path: sessionPath,
+    })
+  }
+
+  /**
+   * A claim its runtime died holding past its TTL, for a session nothing opens (#14558): the same reconcile a wake runs
+   * before it opens settles it applied when the transcript holds it and refused `expired` otherwise, without opening the
+   * session. A session file that is gone or ambiguous has no one transcript to read, so its rows settle expired.
+   */
+  const settleExpiredClaims = async (durableId: string): Promise<void> => {
+    const target = resolveWakeTarget(options.sessionsDirectory, durableId)
+    await letGoDeadClaims(durableId, target.kind === "found" ? target.session_path : null)
+  }
+
   const openAllowance = async (
     durableId: string,
     target: {
@@ -499,13 +519,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
       readonly retired?: { readonly retired_at: number }
     },
   ): Promise<"open" | "switched_off" | "nothing_queued"> => {
-    await store.reconcile({
-      now: store.now(),
-      target_durable_id: durableId,
-      self: null,
-      ledger: { pending: [], emitted: [] },
-      session_path: target.session_path,
-    })
+    await letGoDeadClaims(durableId, target.session_path)
     const sameDevice = options.sameDevice?.(target.cwd) ?? false
     const remoteWake = options.remoteWake?.() ?? false
     let queued = false
@@ -529,7 +543,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
     await sweepNow()
   }
 
-  /** Whether the timer still has work to tend: a woken row or a carried session (A3.1.4). */
+  /** Whether the timer still has work to tend: a woken row, a carried session, or a claimed delivery (A3.1.4, #14558). */
   const sweepNow = async (): Promise<boolean> => {
     if (stopped) return false
     const now = store.now()
@@ -547,7 +561,10 @@ export function createCarrier(options: CarrierOptions): Carrier {
       if (row.lease_expires_at !== null && row.lease_expires_at <= now)
         await serial(row.durable_id, () => takeOver(row.durable_id)).catch(report)
     }
-    return rows.length > 0 || carried.size > 0
+    const claims = await store.openClaims()
+    for (const durableId of claims.expired_targets)
+      await serial(durableId, () => settleExpiredClaims(durableId)).catch(report)
+    return rows.length > 0 || carried.size > 0 || claims.open
   }
 
   let timerArmed = false
@@ -573,12 +590,12 @@ export function createCarrier(options: CarrierOptions): Carrier {
   }
 
   // A3.1.4: every carrier runs a sweep when it starts, so rows a dead process left requested and leases that ran
-  // out are taken over by the successor without a wake of its own. With an empty table there is no timer: the one
-  // read that decided that arms nothing (#13455's delta review).
-  void store.woken
-    .list()
-    .then((rows) => {
-      if (rows.length > 0)
+  // out are taken over by the successor without a wake of its own, and claims a dead runtime left are settled at their
+  // TTL (#14558). With no woken row and no claim there is no timer: the reads that decided that arm nothing (#13455's
+  // delta review).
+  void Promise.all([store.woken.list(), store.openClaims()])
+    .then(([rows, claims]) => {
+      if (rows.length > 0 || claims.open)
         void sweepNow()
           .then((hasWork) => {
             if (hasWork) arm()

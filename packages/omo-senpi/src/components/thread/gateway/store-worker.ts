@@ -984,6 +984,8 @@ async function dispatchOp(ctx: ops.StoreContext, op: string, args: unknown): Pro
       return ops.listDeliveries(ctx, args as Parameters<typeof ops.listDeliveries>[1])
     case "is_referenced":
       return ops.isReferenced(ctx, args as string)
+    case "open_claims":
+      return ops.openClaims(ctx, (args as { readonly now: number }).now)
     case "backlogs":
       return readTargetBacklogs(ctx, args as Parameters<typeof readTargetBacklogs>[1])
     case "backlog_transfer":

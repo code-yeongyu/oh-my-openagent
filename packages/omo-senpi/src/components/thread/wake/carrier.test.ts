@@ -927,6 +927,66 @@ describe("a row whose claimant is gone", () => {
     expect(sent(setupResult.fake, "open_session")).toEqual([])
   })
 
+  // #14558: nothing wakes the session, so only the carrier's own sweep can settle a claim its dead host left past the TTL.
+  test("#given a row a host that exited holds past its TTL, and nothing wakes the session #when the carrier sweeps #then the row is refused expired and nothing opens (#14558)", async () => {
+    const setupResult = await setup()
+    const id = await claimedBy(setupResult, await exitedClaimant())
+    const [claimed] = await setupResult.store.list({ target_durable_id: "s1" })
+    if (claimed === undefined) throw new Error("the row is gone")
+    setupResult.h.clock.now = claimed.expires_at + 1
+
+    await setupResult.carrier.sweep()
+    expect(
+      (await setupResult.store.list({ target_durable_id: "s1" })).map((row) => [
+        row.delivery_id,
+        row.state,
+        row.reason,
+      ]),
+    ).toEqual([[id, "refused", "expired"]])
+    expect(sent(setupResult.fake, "open_session")).toEqual([])
+  })
+
+  test("#given a row a running host holds past its TTL #when the carrier sweeps #then the claim stays its own (#14558)", async () => {
+    const setupResult = await setup()
+    const id = await claimedBy(setupResult, await claimantIdentity(process.pid))
+    const [claimed] = await setupResult.store.list({ target_durable_id: "s1" })
+    if (claimed === undefined) throw new Error("the row is gone")
+    setupResult.h.clock.now = claimed.expires_at + 1
+
+    await setupResult.carrier.sweep()
+    expect(
+      (await setupResult.store.list({ target_durable_id: "s1" })).map((row) => [row.delivery_id, row.state]),
+    ).toEqual([[id, "admitting"]])
+  })
+
+  test("#given a store whose only work is a claim a host that exited holds #when a carrier starts #then it arms its sweep timer, so the claim is settled without a wake (#14558)", async () => {
+    const setupResult = await setup()
+    await claimedBy(setupResult, await exitedClaimant())
+    expect(await setupResult.store.woken.list()).toEqual([])
+    let fired: () => void = () => undefined
+    const armed = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("waited 5s for the carrier to arm its sweep timer")), 5_000)
+      timer.unref?.()
+      fired = () => {
+        clearTimeout(timer)
+        resolve()
+      }
+    })
+    const successor = createCarrier({
+      store: setupResult.store,
+      sessionsDirectory: setupResult.sessions,
+      ensureHost: async () => undefined,
+      connect: () => connectCarrierHost({ socket: setupResult.fake.socketPath, keyRoot: () => setupResult.h.agentDir }),
+      sameDevice: () => true,
+      schedule: () => {
+        fired()
+        return () => undefined
+      },
+    })
+    carriers.push(successor)
+    await armed
+  })
+
   test("#given a same-device row claimed by a host that is still running #when the session is woken #then the claim stays its own and nothing opens", async () => {
     const setupResult = await setup()
     const id = await claimedBy(setupResult, await claimantIdentity(process.pid))
