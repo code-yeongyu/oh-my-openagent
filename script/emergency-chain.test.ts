@@ -30,11 +30,7 @@ function world(options: { readonly omoInputs?: readonly string[]; readonly pinne
       const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" })
       if (line.includes("/compare/")) return ok("ahead")
       if (line.includes("publish-npm.yml?ref=main"))
-        return ok(
-          Buffer.from(workflow(["version", "sha", "force_tests"])).toString(
-            "base64",
-          ),
-        )
+        return ok(Buffer.from(workflow(["version", "sha", "force_tests"])).toString("base64"))
       if (line.includes("publish.yml?ref=dev"))
         return ok(Buffer.from(workflow(options.omoInputs ?? ["bump", "source_sha"])).toString("base64"))
       if (line.startsWith("npm view")) return ok(JSON.stringify(npm[command[2] ?? ""] ?? []))
