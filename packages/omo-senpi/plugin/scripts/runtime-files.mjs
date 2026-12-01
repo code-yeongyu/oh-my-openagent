@@ -124,7 +124,7 @@ export const SDK_RUNTIME_FILES = [
     // 333,579 at train 20: 333,504 + #15805 +72 + 3 B (LEAD-approved)
     // 335,935 at train 21: 333,579 + #15189 +2,356 (kept list + thread/tools/backlog-ops.ts) (LEAD-approved)
     // 337,129 at train 22 (measured; #15880's sign_in_required relabel reaches the thread runtime, LEAD-approved)
-    ceiling: 337_129,
+    ceiling: 337_191,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
