@@ -116,7 +116,7 @@ export type AccountRead =
 // misses one round, or whose rows later leave the listing, is still tied to it (#14172, #15277). A name is never
 // remembered: names change. Bounded; the id listed longest ago leaves first. A port whose surface carries `lastHolders`
 // starts from the rows an earlier process saved, and saves again whenever an id moves to another device or session.
-export const LAST_LISTED_MAX = 4096
+const LAST_LISTED_MAX = 4096
 const lastListed = new WeakMap<object, Promise<Map<string, RemoteSessionRow>>>()
 
 const rowIds = (row: RemoteSessionRow): readonly string[] =>

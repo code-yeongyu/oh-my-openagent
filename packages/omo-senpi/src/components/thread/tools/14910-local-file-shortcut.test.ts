@@ -54,7 +54,8 @@ function staleCopyHere(state: string) {
   )
   const sessionsDirectory = () => join(surface.agentDir, "sessions")
   const approvedWithoutPrompt = (tool: string) =>
-    threadToolPermission(tool, { sessionsDirectory })({ thread: MOVED, message: "synthetic" })[0]?.autoApproveAsk === true
+    threadToolPermission(tool, { sessionsDirectory })({ thread: MOVED, message: "synthetic" })[0]?.autoApproveAsk ===
+    true
   const sentToB = () => account.sent.filter((entry) => entry.device === B).length
   return { surface, approvedWithoutPrompt, sentToB }
 }
@@ -81,7 +82,9 @@ describe("the local-file permission shortcut and where the call goes (#14910)", 
 
   test("#given B runs the session live #when thread_read names it on B #then the device-qualified address is not approved by the shortcut", () => {
     const here = staleCopyHere("idle")
-    const qualified = threadToolPermission("thread_read", { sessionsDirectory: () => join(here.surface.agentDir, "sessions") })({
+    const qualified = threadToolPermission("thread_read", {
+      sessionsDirectory: () => join(here.surface.agentDir, "sessions"),
+    })({
       thread: `${B}/${MOVED}`,
     })
     expect(qualified[0]?.autoApproveAsk).toBeUndefined()
