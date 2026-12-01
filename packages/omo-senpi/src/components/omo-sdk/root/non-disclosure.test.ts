@@ -458,14 +458,10 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
       grantNamePrefix: fault ? failing(CANARIES.providerKey) : async () => "agent-",
       clock: { now: () => 1_764_000_000_000, sleep: async () => undefined },
     },
-    // devices.list's clock: real deadlines, so a device service that never answers still settles.
-    remoteTimers: {
-      after: (ms: number, fn: () => void) => {
-        const timer = setTimeout(fn, ms)
-        return () => clearTimeout(timer)
-      },
-      now: () => Date.now(),
-    },
+    // The clock of every call's deadline_ms: a virtual clock the scan never moves, so each call is driven with the
+    // option and answers from its ports, never from a deadline racing wall time (a control that honours deadline_ms
+    // would otherwise answer timeout before its port answered, #14951).
+    remoteTimers: { after: () => () => undefined, now: () => 1_764_000_000_000 },
   })
 }
 
@@ -731,6 +727,12 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "A1c",
     reason: "the scan's fake account lists no device the sample reference names, so nothing is revoked",
   },
+  "threads.archive": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1b",
+    reason: NO_THREAD,
+  },
   "threads.close": {
     kinds: { script: ["caller_context_missing", "not_found"], person: ["caller_context_missing", "not_found"] },
     scanned: false,
@@ -832,6 +834,18 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "T1a",
     reason: NO_THREAD,
   },
+  "threads.setReasoning": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1b",
+    reason: NO_THREAD,
+  },
+  "threads.unload": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1b",
+    reason: NO_THREAD,
+  },
 }
 
 // Where a caller's own input comes back in the answer to that caller, as observed (reported to the design lane).
@@ -849,9 +863,12 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.interrupt",
       "threads.retract",
       "threads.close",
+      "threads.unload",
       "threads.release",
       "threads.setModel",
+      "threads.setReasoning",
       "threads.rename",
+      "threads.archive",
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
@@ -869,9 +886,12 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.interrupt",
       "threads.retract",
       "threads.close",
+      "threads.unload",
       "threads.release",
       "threads.setModel",
+      "threads.setReasoning",
       "threads.rename",
+      "threads.archive",
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
