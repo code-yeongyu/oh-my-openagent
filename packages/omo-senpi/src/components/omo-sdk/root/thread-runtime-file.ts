@@ -54,6 +54,9 @@ function checkRuntime(file: Readonly<Record<string, unknown>>): CheckedRuntime |
 export const CORE_CALLS = [
   "list",
   "read",
+  "readAfterWait",
+  "receipt",
+  "messages",
   "send",
   "locate",
   "resolveForSession",

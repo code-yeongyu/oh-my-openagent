@@ -924,9 +924,79 @@
           "port": "host",
           "op": "get_messages",
           "args": {
-            "thread": "t-1",
-            "all": true
+            "thread": "t-1"
           }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "thread": "t-1",
+        "truncated": false,
+        "max_bytes": 131072
+      }
+    },
+    {
+      "id": "threads.messages/budget",
+      "row": "threads.messages",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "max_bytes": 4096
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "answer": {
+        "thread": "t-1",
+        "max_bytes": 4096
+      },
+      "target": "this_device"
+    },
+    {
+      "id": "threads.messages/budget-over-cap-clamped",
+      "row": "threads.messages",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "max_bytes": 2097152
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "answer": {
+        "thread": "t-1",
+        "max_bytes": 1048576,
+        "clamped": true
+      },
+      "target": "this_device"
+    },
+    {
+      "id": "threads.messages/budget-not-positive",
+      "row": "threads.messages",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "invalid": true,
+      "input": {
+        "thread": "t-1",
+        "max_bytes": 0
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
         }
       ],
       "target": "this_device"
@@ -6510,8 +6580,7 @@
           "port": "remote",
           "op": "sessions.read",
           "args": {
-            "thread": "studio/t-2",
-            "all": true
+            "thread": "studio/t-2"
           }
         }
       ],

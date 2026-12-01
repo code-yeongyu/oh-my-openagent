@@ -144,6 +144,20 @@ const heldRosterRead = (): Held => {
   heldRoots.push({ sdk, agentDir })
   return { sdk, ...held }
 }
+// threads.messages: the engine's getMessages for a session this device's host lists is the held read.
+const heldMessagesRead = (): Held => {
+  const { read, ...held } = heldPort()
+  const agentDir = mkdtempSync(join(tmpdir(), "omo-sdk-raced-messages-"))
+  const session = { sessionId: "rpc-t-1", durableSessionId: "t-1", cwd: agentDir, name: "lane", status: "open" }
+  const host = {
+    socket: join(agentDir, "rpc.sock"),
+    listSessions: async () => [session],
+    getMessages: async (sessionId: string) => await read(`getMessages ${sessionId}`),
+  } as unknown as ThreadHost
+  const sdk = testOmoSdk({ env, cwd: agentDir, agentDir, ports: { host, store: createGatewayStore({ agentDir }) } })
+  heldRoots.push({ sdk, agentDir })
+  return { sdk, ...held }
+}
 const RACED: Readonly<
   Record<
     RacedCall,
@@ -158,6 +172,11 @@ const RACED: Readonly<
     call: (sdk, options) => sdk.account.devices({}, options),
     late: { devices: [] },
     held: heldAccountRead,
+  },
+  "threads.messages": {
+    call: (sdk, options) => sdk.threads.messages({ thread: "t-1" }, options),
+    late: [],
+    held: heldMessagesRead,
   },
   "threads.harnesses": {
     call: (sdk, options) => sdk.threads.harnesses({}, options),
@@ -181,11 +200,11 @@ test("#given the contract's raced-call list #then it holds account.devices and t
 })
 
 for (const key of ROOT_RACED_CALLS) {
-  const { call, late, held: heldRead } = RACED[key]
+  const { call, late, held } = RACED[key]
   describe(`${key} honours signal and deadline_ms on its answer`, () => {
     // An already-aborted signal answers cancelled without starting the read (security review 6083883051, L1).
     test("#given a signal aborted before the call #then the answer is cancelled and the read never starts", async () => {
-      const { sdk, uses } = heldRead()
+      const { sdk, uses } = held()
       const stop = new AbortController()
       stop.abort()
       expect(await call(sdk, { signal: stop.signal })).toMatchObject({ kind: "error", error: { code: "cancelled" } })
@@ -195,7 +214,7 @@ for (const key of ROOT_RACED_CALLS) {
     test("#given a read in flight #when the caller's signal aborts #then the answer is cancelled and a late answer of the read is dropped", async () => {
       process.on("unhandledRejection", onUnhandled)
       try {
-        const { sdk, inRead, settle } = heldRead()
+        const { sdk, inRead, settle } = held()
         const stop = new AbortController()
         const answer = call(sdk, { signal: stop.signal })
         await inRead
@@ -212,7 +231,7 @@ for (const key of ROOT_RACED_CALLS) {
     test("#given a read in flight #when the deadline passes and the read then fails #then the answer is timeout and the failure surfaces nowhere", async () => {
       process.on("unhandledRejection", onUnhandled)
       try {
-        const { sdk, inRead, settle } = heldRead()
+        const { sdk, inRead, settle } = held()
         const answer = call(sdk, { deadline_ms: 1 })
         await inRead
         expect(await answer).toMatchObject({ kind: "error", error: { code: "timeout" } })
@@ -225,7 +244,7 @@ for (const key of ROOT_RACED_CALLS) {
     })
 
     test("#given a read in flight #when the root is disposed and the port then answers #then the call answers what the port did and the next call is refused with no port use", async () => {
-      const { sdk, inRead, uses, settle } = heldRead()
+      const { sdk, inRead, uses, settle } = held()
       const answer = call(sdk)
       await inRead
 
