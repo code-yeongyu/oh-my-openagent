@@ -198,7 +198,7 @@ const LEGS = { here: localControl, other_device: relayControl } as const
 
 async function switchOn(leg: keyof typeof LEGS, holder: Holder, model: string, effectId?: string) {
   const result = await answered(() =>
-    setModelOn(LEGS[leg](holder), model, undefined, effectId === undefined ? undefined : { effectId }),
+    setModelOn(LEGS[leg](holder), model, undefined, undefined, effectId === undefined ? undefined : { effectId }),
   )
   return { result, holder: { ...holder.state }, calls: [...holder.calls] }
 }
