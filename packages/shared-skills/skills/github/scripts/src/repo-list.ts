@@ -120,6 +120,7 @@ export const listOp = (gh: GitHub) =>
       const want = limit ?? 30;
       const items: ReturnType<typeof listed>[] = [];
       let after: string | null = null;
+      let hasNextPage = false;
       do {
         const data = await gh.graphql(query, {
           ...base,
@@ -134,10 +135,11 @@ export const listOp = (gh: GitHub) =>
           );
         const conn = at(data, ...path);
         items.push(...nodes(conn).map(listed));
-        after = bool(conn, "pageInfo", "hasNextPage")
+        hasNextPage = bool(conn, "pageInfo", "hasNextPage");
+        after = hasNextPage
           ? optStr(conn, "pageInfo", "endCursor")
           : null;
       } while (after !== null && items.length < want);
-      return { owner: login, items: items.slice(0, want) };
+      return { owner: login, items: items.slice(0, want), truncated: hasNextPage || items.length > want };
     },
   });
