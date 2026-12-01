@@ -1,6 +1,5 @@
 // Exact current source inventory. Delete entries when #15976 removes their signatures.
 export const POSTHOG_SINK_ALLOWLIST = {
-  ".github/workflows/stats.yml": "#15976: Download statistics workflow passes POSTHOG_KEY to script/stats.ts",
   "packages/get-worker/scripts/install.ps1":
     "#15976: Disclosure of the current direct destination; not itself a sender",
   "packages/get-worker/scripts/install.sh": "#15976: Disclosure of the current direct destination; not itself a sender",
