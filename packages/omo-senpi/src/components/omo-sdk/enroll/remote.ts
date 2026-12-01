@@ -5,6 +5,8 @@ export type RemoteProgram =
   | { readonly kind: "install" }
   | { readonly kind: "account_show"; readonly origin: string }
   | { readonly kind: "sign_in_check"; readonly origin: string }
+  | { readonly kind: "sign_in_stdin"; readonly origin: string }
+  | { readonly kind: "service_status"; readonly origin: string }
   | { readonly kind: "work_dir" }
   | { readonly kind: "sign_in"; readonly origin: string; readonly dir: string }
   | { readonly kind: "sign_in_poll"; readonly dir: string }
@@ -29,6 +31,11 @@ const dirWord = (dir: string): string => {
   return shellWord(dir)
 }
 
+/** What service_status prints after the status: whether a background `omo remote enable` runs on the target. */
+const ENABLING = "omo-enroll:enabling"
+export const ENABLE_IDLE = "omo-enroll:enable-idle"
+const ENABLE_UNKNOWN = "omo-enroll:enable-unknown"
+
 /** The line the poll prints once the sign-in process has ended; the verb itself prints JSON objects only. */
 export const SIGN_IN_EXITED = "omo-enroll:exited"
 
@@ -47,6 +54,16 @@ export function remoteCommand(program: RemoteProgram): string {
       return `OMO_SERVICE_API_URL=${originWord(program.origin)} ${OMO} account show`
     case "sign_in_check":
       return `OMO_SERVICE_API_URL=${originWord(program.origin)} ${OMO} account sign-in --check`
+    case "sign_in_stdin":
+      // The invite route's steps: their options, the invite among them, arrive on the command's stdin, never in argv.
+      return `OMO_SERVICE_API_URL=${originWord(program.origin)} ${OMO} account sign-in --stdin 2>/dev/null`
+    case "service_status":
+      // The target's device service as `omo remote status --json` reads it, then whether a background
+      // `omo remote enable` is still running (the bracket keeps pgrep from matching its own command line).
+      return [
+        `OMO_SERVICE_API_URL=${originWord(program.origin)} ${OMO} remote status --json 2>/dev/null`,
+        `if ! command -v pgrep >/dev/null 2>&1; then echo ${ENABLE_UNKNOWN}; elif pgrep -f '[r]emote enable' >/dev/null 2>&1; then echo ${ENABLING}; else echo ${ENABLE_IDLE}; fi`,
+      ].join("; ")
     case "work_dir":
       return 'umask 077 && d=$(mktemp -d "${TMPDIR:-/tmp}/omo-enroll.XXXXXXXX") && : > "$d/events.jsonl" && echo "$d"'
     case "sign_in": {

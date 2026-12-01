@@ -9,6 +9,10 @@ import { type OmoPrincipal, ROOT_CALLS, type RootCallKey } from "../contract"
 import { inputAccepts } from "../contract/validate"
 import type { OmoSdkPorts } from "../options"
 import { assembleOmoSdk } from "../assembly"
+import * as custodyEntry from "../custody/runtime-entry"
+import { confirmWorld, listedEmulatorWorld, terminalPorts } from "../terminal-check/fake.test-support"
+import { TERMINAL_HOSTS } from "../terminal-check/hosts"
+import { NODE_CONFIG_FILES } from "../config/files"
 import { createGatewayStore, type GatewayStore } from "../../thread/gateway/store"
 import type { RemoteThreadSurface } from "../../thread/remote/ports"
 import type { TableScenario } from "../../../../../../script/sdk-parity/expectation"
@@ -22,6 +26,7 @@ import { invalidInput } from "./assemble"
 import { RUNTIME_FILE_MISMATCH, RUNTIME_FILE_UNAVAILABLE, type ThreadsRuntime } from "./thread-runtime-file"
 import { threadsNamespace } from "./threads"
 import { boundaryRefusals } from "./authority"
+import type { ConfigRuntime } from "./config-runtime-file"
 
 // Security design 6, for the whole root (P1b's share): fake ports hold one canary per asset of 2.1; every call of the
 // root type runs through its ok path or its answer as built, a refusal for each refused principal kind and one injected
@@ -144,6 +149,9 @@ function filesUnder(root: string): string[] {
 const failing = (asset: string) => async (): Promise<never> => {
   throw new Error(`port failed while holding ${asset}`)
 }
+const failingSync = (asset: string) => (): never => {
+  throw new Error(`port failed while holding ${asset}`)
+}
 
 function canaryHost(fault: boolean): ThreadHost {
   const reject = failing(CANARIES.socketSecret)
@@ -191,8 +199,15 @@ const PORT_NAMES = {
   onUnexpected: true,
   deviceServiceStatus: true,
   signInProcess: true,
+  fileSystem: true,
   remoteTimers: true,
+  engineVersion: true,
+  currentSession: true,
   enroll: true,
+  accountSession: true,
+  accountAdopt: true,
+  accountStore: true,
+  custody: true,
 } as const satisfies Record<keyof OmoSdkPorts, true>
 
 function notFake(ports: OmoSdkPorts): string[] {
@@ -266,15 +281,24 @@ const healthySignIn: NonNullable<OmoSdkPorts["signInProcess"]> = async ({ onLine
 
 // devices.enroll's target is a live object no schema sample builds, so the driver hands the call this one: a machine that
 // signs in and whose every output line carries a canary beside the fields enroll reads, so nothing the target prints may
-// reach an answer. Its user code goes only to onUserCode, by design.
+// reach an answer. Its user code goes only to onUserCode, by design, and the invite the mint or a grant's spend answers
+// (a canary too) only to the redeem's stdin.
 const ENROLL_DIR = "/tmp/omo-enroll.Canary01"
+const ENROLL_INVITE = `dit1.Q0FOQVJZ.${CANARIES.socketSecret}`
 const canaryLine = (value: Record<string, unknown>) => JSON.stringify({ ...value, token: CANARIES.oauthToken })
 const canaryTarget = {
   name: "target.example.test",
-  exec: async (command: string) => {
+  exec: async (command: string, options?: { readonly stdin?: string }) => {
     const answer = (lines: readonly string[], exitCode = 0) => ({ exitCode, stdout: lines.join("\n"), timedOut: false })
     if (command.startsWith("uname -s")) return answer(["Linux", "x86_64", "omo:present", "Linger=yes"])
-    if (command.includes("account sign-in --check")) return answer([canaryLine({ event: "ready" })])
+    if (command.includes("account sign-in --check"))
+      return answer([canaryLine({ event: "ready", via: ["code", "invite"] })])
+    if (command.includes("account sign-in --stdin"))
+      return answer([
+        JSON.parse(options?.stdin ?? "{}").step === "keys"
+          ? canaryLine({ event: "invite_keys", signingKey: "K".repeat(43), platform: "linux", name: "agent-box" })
+          : canaryLine({ event: "signed_in", device: { id: "dev-1", name: "agent-box" }, deviceService: "on" }),
+      ])
     if (command.includes("account show")) return answer([canaryLine({ signedIn: false })], 4)
     if (command.includes("mktemp -d")) return answer([ENROLL_DIR])
     if (command.includes("events.jsonl; if"))
@@ -293,8 +317,31 @@ const canaryTarget = {
   },
   spawn: async () => ({ secret: CANARIES.socketSecret }),
 }
+// A credential handed over to account.adopt, its secrets canaries; read once, so each drive gets a fresh stream.
+const handedOverCredential = () =>
+  new Response(
+    JSON.stringify({
+      device: { id: "dev-adopted", name: "adopted-laptop" },
+      accessToken: CANARIES.accessToken,
+      accessTokenExpiresAt: "2026-12-31T00:00:00.000Z",
+      refreshToken: CANARIES.refreshToken,
+      signingPrivateKey: CANARIES.privateKey,
+      sealingPrivateKey: CANARIES.privateKey,
+    }),
+  ).body
+// devices.enroll runs the invite route with every optional field (so it spends a grant) and with the required ones only
+// (a plain invite), and the code route once with its callback and once without.
 const LIVE_INPUTS: Partial<Record<RootCallKey, Readonly<Record<string, unknown>>>> = {
-  "devices.enroll": { target: canaryTarget },
+  "devices.enroll": { target: canaryTarget, via: "invite" },
+  "account.adopt": {
+    get credential() {
+      return handedOverCredential()
+    },
+  },
+  "account.credentials.handOver": { what: "stored_credential", destination: { kind: "terminal" } },
+}
+const EXTRA_INPUTS: Partial<Record<RootCallKey, readonly Readonly<Record<string, unknown>>[]>> = {
+  "devices.enroll": [{ target: canaryTarget }, { target: canaryTarget, onUserCode: () => undefined }],
 }
 
 function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
@@ -307,6 +354,7 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
             ({
               device: { id: "dev-1", name: "laptop" },
               accessToken: CANARIES.accessToken,
+              accessTokenExpiresAt: "2026-12-31T00:00:00.000Z",
               refreshToken: CANARIES.refreshToken,
               privateKey: CANARIES.privateKey,
             }) as never,
@@ -318,6 +366,45 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
     },
     deviceServiceStatus: fault ? failing(CANARIES.providerKey) : async () => "not_running",
     signInProcess: fault ? (failing(CANARIES.userCode) as never) : healthySignIn,
+    // Slice A1b's ports: sign-out and forget act on this session and store; the store switch never reaches a helper.
+    accountSession: {
+      session: {
+        logout: fault ? failing(CANARIES.oauthToken) : async () => true,
+        forget: async () => undefined,
+        // Healthy, the update runs against no stored credential; faulting, it throws holding a secret.
+        update: fault
+          ? failing(CANARIES.refreshToken)
+          : async <T>(change: (current: null) => Promise<T>): Promise<T> => change(null),
+        discard: async () => undefined,
+      },
+      store: { clear: fault ? failing(CANARIES.refreshToken) : async () => undefined },
+    },
+    // Slice A1d's adopt: the session it adopts under and the store it writes; faulting, each throws holding a secret.
+    accountAdopt: {
+      session: {
+        update: fault
+          ? failing(CANARIES.refreshToken)
+          : async <T>(change: (current: null) => Promise<T>): Promise<T> => change(null),
+        discard: async () => undefined,
+        clearSignedOutMarker: async () => undefined,
+      },
+      store: { write: fault ? failing(CANARIES.privateKey) : async () => undefined },
+      deviceService: { adopt: async () => undefined },
+    },
+    accountStore: {
+      platform: "darwin",
+      available: async () => !fault,
+      status: () => ({ store: "login", state: "absent", path: join(home, "credential-keychain") }),
+      enable: fault
+        ? failing(CANARIES.privateKey)
+        : async () =>
+            ({ kind: "refused", code: "switch_failed", message: "a fake store switch", store: "login" }) as never,
+      disable: fault
+        ? failing(CANARIES.privateKey)
+        : async () =>
+            ({ kind: "refused", code: "switch_failed", message: "a fake store switch", store: "login" }) as never,
+    },
+    custody: { begin: async () => ({ recorded: true, end: async () => true }), refused: async () => true },
     host: canaryHost(fault),
     // With ports faulting the gateway store faults too; healthy, it is a store the scan builds in its own scratch agent
     // dir, so its file is read column by column.
@@ -326,11 +413,48 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
     now: () => 1_764_000_000_000,
     // The owner's own local sink (security ruling B8): what reaches it is not an answer, so the scan only needs it quiet.
     onUnexpected: () => undefined,
+    // The config reads' engine version and calling session: faulting, each throws a canary; healthy, no session is current.
+    engineVersion: fault
+      ? () => {
+          throw new Error(CANARIES.providerKey)
+        }
+      : () => "0.0.0-scan",
+    currentSession: fault
+      ? () => {
+          throw new Error(CANARIES.providerKey)
+        }
+      : () => undefined,
+    // The config core's file reads (config.status's port among them): faulting, each throws a canary; healthy, the files
+    // under the scan's own home.
+    fileSystem: fault
+      ? {
+          existsSync: failingSync(CANARIES.providerKey),
+          readFileSync: failingSync(CANARIES.providerKey),
+          lstatSync: failingSync(CANARIES.providerKey),
+          realpathSync: failingSync(CANARIES.providerKey),
+          entry: failingSync(CANARIES.providerKey),
+          readBytes: failingSync(CANARIES.providerKey),
+          makeDirectory: failingSync(CANARIES.providerKey),
+          setMode: failingSync(CANARIES.providerKey),
+          createDurably: failingSync(CANARIES.providerKey),
+          rename: failingSync(CANARIES.providerKey),
+          remove: failingSync(CANARIES.providerKey),
+          syncDirectory: failingSync(CANARIES.providerKey),
+          lockSettings: failing(CANARIES.providerKey),
+        }
+      : { ...NODE_CONFIG_FILES },
     // devices.enroll's account and device-service reads: healthy, the target's new device is listed and online.
     enroll: {
       liveDeviceIds: fault ? failing(CANARIES.oauthToken) : async () => ["dev-1"],
       isDeviceRevoked: fault ? failing(CANARIES.oauthToken) : async () => false,
       machines: fault ? failing(CANARIES.providerKey) : async () => [{ id: "dev-1", state: "online" }],
+      mintInvite: fault
+        ? failing(CANARIES.privateKey)
+        : async () => ({ kind: "minted", invite: ENROLL_INVITE, issuer: "https://api.example.test/v1" }),
+      spendGrant: fault
+        ? failing(CANARIES.privateKey)
+        : async () => ({ kind: "minted", invite: ENROLL_INVITE, issuer: "https://api.example.test/v1" }),
+      grantNamePrefix: fault ? failing(CANARIES.providerKey) : async () => "agent-",
       clock: { now: () => 1_764_000_000_000, sleep: async () => undefined },
     },
     // devices.list's clock: real deadlines, so a device service that never answers still settles.
@@ -387,6 +511,16 @@ function recorded<T>(value: T, port: string): T {
   }) as T
 }
 
+// The one port a boundary refusal writes through: the account namespace's declared refusal recorder (security design
+// 8.2 item 4, design lane ruling M3). A refused cell that reaches any other port is named.
+const REFUSAL_RECORDER = "ports.custody.refused"
+function refusedCellsPastTheirRecorder(
+  refusedKeys: Iterable<string>,
+  reached: readonly { readonly key: string; readonly port: string }[],
+): string[] {
+  return [...refusedKeys].filter((key) => reached.some((touch) => touch.key === key && touch.port !== REFUSAL_RECORDER))
+}
+
 // The pure calls (the registry's closed list): they touch no port.
 const ROWS_DIR = join(import.meta.dir, "../../../../../../script/sdk-parity/rows")
 const PURE_CALLS = new Set(
@@ -420,6 +554,7 @@ async function drive(key: RootCallKey, member: unknown, captured: Captured[]): P
       ...(sampleOf(ROOT_CALLS[key].input as never, INPUT_CANARY, "", optional) as object),
       ...LIVE_INPUTS[key],
     })
+  for (const input of EXTRA_INPUTS[key] ?? []) await driveOnce(key, member, captured, input)
 }
 
 async function driveOnce(key: RootCallKey, member: unknown, captured: Captured[], input: unknown): Promise<void> {
@@ -438,33 +573,29 @@ async function driveOnce(key: RootCallKey, member: unknown, captured: Captured[]
   }
 }
 
-// Where the B8 echo is expected today: the thread calls that reach a faulting host for a principal the root serves.
+// Where the B8 echo is expected today: the thread calls that reach a faulting host for a principal the root serves. The
+// keyed controls (create, interrupt, close, setModel, rename) are admitted through the gateway store first (#14995), so a
+// faulting store answers them with fixed text before any host is reached.
 const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, readonly string[]>>>> = {
   ok: {},
   fault: {
     script: [
       "threads.list",
+      "threads.resolve",
       "threads.read",
       "threads.locate",
       "threads.send",
-      "threads.create",
-      "threads.interrupt",
-      "threads.close",
+      "threads.resume",
       "threads.release",
-      "threads.setModel",
-      "threads.rename",
     ],
     person: [
       "threads.list",
+      "threads.resolve",
       "threads.read",
       "threads.locate",
       "threads.send",
-      "threads.create",
-      "threads.interrupt",
-      "threads.close",
+      "threads.resume",
       "threads.release",
-      "threads.setModel",
-      "threads.rename",
     ],
   },
 }
@@ -472,13 +603,17 @@ const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, 
 // Built, permitted calls that answer without touching a port, with every port faulting (observed; each with its reason).
 // Permitted, built calls that still answer without a port: GAPS, each with the slice that gives the call its port. The
 // list is closed and self-retiring: once the call touches a port, the exact-list check below fails until its entry is
-// removed. config.status reads the config files under the home directly; daemon.warm opens the daemon's socket directly.
+// removed. daemon.warm opens the daemon's socket directly; config.explain and config.edit refuse the scan's canary key
+// (path_not_allowed) and config.revert its canary receipt (receipt_not_found) before they touch a file; each reads and
+// writes through ports.fileSystem only for an allowlisted key or a recorded edit.
 const PORT_GAPS: readonly {
   readonly call: RootCallKey
   readonly principals: readonly string[]
   readonly owner: string
 }[] = [
-  { call: "config.status", principals: ["script", "person"], owner: "C1b" },
+  { call: "config.explain", principals: ["script", "person"], owner: "config file-system port" },
+  { call: "config.edit", principals: ["script", "person"], owner: "config file-system port" },
+  { call: "config.revert", principals: ["script", "person"], owner: "config file-system port" },
   { call: "daemon.warm", principals: ["script", "person"], owner: "C1a" },
 ]
 const ANSWERED_WITHOUT_A_PORT: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
@@ -512,15 +647,74 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     port: "ports.session",
     scanned: true,
   },
+  "account.adopt": { kinds: { script: ["ok"], person: ["ok"] }, port: "ports.accountAdopt", scanned: true },
+  "account.credentials.handOver": {
+    kinds: { script: ["ok"], person: ["ok"] },
+    port: "ports.credentialStore",
+    scanned: true,
+  },
+  "account.forget": { kinds: { script: ["ok"], person: ["ok"] }, port: "ports.accountSession", scanned: true },
+  "account.show": { kinds: { script: ["ok"], person: ["ok"] }, port: "ports.credentialStore", scanned: true },
+  // A root input the launcher child cannot run (the browser route) is refused as unsupported (slice A1b).
   "account.signIn": {
-    kinds: { script: ["not_implemented", "ok"], person: ["not_implemented", "ok"], session: ["not_implemented", "ok"] },
+    kinds: { script: ["ok", "unsupported"], person: ["ok", "unsupported"], session: ["ok", "unsupported"] },
     port: "ports.signInProcess",
     scanned: true,
+  },
+  // A pure probe: no port, and its whole answer is scanned. A session is held from it (root/held-allows.ts).
+  "account.signInCheck": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
+  "account.signOut": { kinds: { script: ["ok"], person: ["ok"] }, port: "ports.accountSession", scanned: true },
+  "account.store.disable": {
+    kinds: { script: ["credential_store_unavailable"], person: ["credential_store_unavailable"] },
+    port: "ports.accountStore",
+    scanned: false,
+    owner: "A1b",
+    reason: "the fake store switch refuses, so no switched store passes the scan",
+  },
+  "account.store.status": { kinds: { script: ["ok"], person: ["ok"] }, port: "ports.accountStore", scanned: true },
+  "account.store.enable": {
+    kinds: { script: ["credential_store_unavailable"], person: ["credential_store_unavailable"] },
+    port: "ports.accountStore",
+    scanned: false,
+    owner: "A1b",
+    reason: "the fake store switch refuses, so no switched store passes the scan",
   },
   "account.whoami": {
     kinds: { script: ["ok"], person: ["ok"], session: ["ok"] },
     port: "ports.session",
     scanned: true,
+  },
+  "config.check": {
+    kinds: { script: ["ok", "path_not_allowed"], person: ["ok", "path_not_allowed"] },
+    port: "ports.fileSystem",
+    scanned: true,
+    notServed: { session: NOT_SERVED_CONFIG, service: NOT_SERVED_CONFIG },
+  },
+  "config.edit": {
+    kinds: { script: ["path_not_allowed"], person: ["path_not_allowed"] },
+    scanned: false,
+    owner: "config file-system port",
+    reason: "the scan's driver inputs name no allowlisted key, so nothing is written",
+  },
+  "config.revert": {
+    kinds: { script: ["receipt_not_found"], person: ["receipt_not_found"] },
+    scanned: false,
+    owner: "config file-system port",
+    reason: "the scan's driver receipt names no edit record, so nothing is restored",
+  },
+  "config.explain": {
+    kinds: { script: ["path_not_allowed"], person: ["path_not_allowed"] },
+    scanned: false,
+    owner: "config file-system port",
+    reason: "the scan's driver inputs name no allowlisted key, so no value is explained",
+    notServed: { session: NOT_SERVED_CONFIG, service: NOT_SERVED_CONFIG },
+  },
+  "config.modelSwaps": {
+    kinds: { script: ["session_not_found"], person: ["session_not_found"] },
+    scanned: false,
+    owner: "config file-system port",
+    reason: "the scan's fake ports name no current session, so no session record is read",
+    notServed: { session: NOT_SERVED_CONFIG, service: NOT_SERVED_CONFIG },
   },
   "config.status": {
     kinds: {
@@ -530,8 +724,6 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
       service: ["sender_not_allowed"],
     },
     scanned: true,
-    owner: "C1b",
-    reason: "answers with no port (PORT_GAPS)",
     notServed: { session: NOT_SERVED_CONFIG, service: NOT_SERVED_CONFIG },
   },
   "daemon.warm": { kinds: { script: ["not_implemented", "ok"], person: ["not_implemented", "ok"] }, scanned: true },
@@ -541,7 +733,8 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     scanned: true,
   },
   "devices.enroll": {
-    kinds: { script: ["ok"], person: ["ok"] },
+    // The input with only the required fields takes the code route with no onUserCode: the root refuses it (#14368).
+    kinds: { script: ["invalid_arguments", "ok"], person: ["invalid_arguments", "ok"] },
     port: "ports.enroll",
     scanned: true,
   },
@@ -550,6 +743,19 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     kinds: { script: ["ok"], person: ["ok"], session: ["ok"] },
     port: "ports.session",
     scanned: true,
+  },
+  "devices.resolve": {
+    kinds: { script: ["not_found"], person: ["not_found"], session: ["not_found"] },
+    scanned: false,
+    owner: "T1a",
+    reason: "the scan's fake roster holds no device with the sample id",
+  },
+  "devices.revoke": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    port: "ports.session",
+    scanned: false,
+    owner: "A1c",
+    reason: "the scan's fake account lists no device the sample reference names, so nothing is revoked",
   },
   "threads.close": {
     kinds: { script: ["caller_context_missing", "not_found"], person: ["caller_context_missing", "not_found"] },
@@ -583,7 +789,7 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
   },
   "threads.list": { kinds: { script: ["not_implemented", "ok"], person: ["not_implemented", "ok"] }, scanned: true },
   "threads.locate": {
-    kinds: { script: ["not_found"], person: ["not_found"] },
+    kinds: { script: ["not_found"], person: ["not_found"], session: ["not_found"] },
     scanned: false,
     owner: "T1a",
     reason: NO_THREAD,
@@ -606,6 +812,18 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "T1a",
     reason: NO_THREAD,
   },
+  "threads.resume": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1a",
+    reason: NO_THREAD,
+  },
+  "threads.resolve": {
+    kinds: { script: ["not_found"], person: ["not_found"], session: ["not_found"] },
+    scanned: false,
+    owner: "T1a",
+    reason: NO_THREAD,
+  },
   "threads.send": {
     kinds: { script: ["invalid_arguments", "not_found"], person: ["invalid_arguments", "not_found"] },
     scanned: false,
@@ -624,9 +842,11 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
 const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, readonly string[]>>>> = {
   ok: {
     script: [
+      "threads.resolve",
       "threads.read",
       "threads.locate",
       "threads.send",
+      "threads.resume",
       "threads.interrupt",
       "threads.close",
       "threads.release",
@@ -634,11 +854,15 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.rename",
       "threads.extensions.call",
       "devices.rename",
+      "devices.resolve",
+      "devices.revoke",
     ],
     person: [
+      "threads.resolve",
       "threads.read",
       "threads.locate",
       "threads.send",
+      "threads.resume",
       "threads.interrupt",
       "threads.close",
       "threads.release",
@@ -646,9 +870,13 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.rename",
       "threads.extensions.call",
       "devices.rename",
+      "devices.resolve",
+      "devices.revoke",
     ],
-    // The rename answers the device it renamed, whose id is the caller's own input.
-    session: ["devices.rename"],
+    // A session's resolution calls name the address or device the session itself sent in their refusal (security design 4.6).
+    // The rename answers the device it renamed, whose id is the caller's own input; a revoke that names no device or
+    // more than one answers the reference the caller typed (the resolver's details), likewise the caller's own input.
+    session: ["threads.resolve", "threads.locate", "devices.rename", "devices.resolve"],
   },
   fault: {},
 }
@@ -661,6 +889,16 @@ describe("the non-disclosure scan over the whole root", () => {
       nested: [{ error: new Error(`failed with ${CANARIES.privateKey}`) }],
     }
     expect(canariesIn(planted).length).toBeGreaterThanOrEqual(3)
+  })
+
+  test("#given a refused cell that reaches a port other than the custody recorder #when the reach rule reads the touches #then that cell is named (negative control)", () => {
+    const reached = [
+      { key: "account.signOut", port: REFUSAL_RECORDER },
+      { key: "account.signOut", port: "ports.accountSession.session.logout" },
+      { key: "account.forget", port: REFUSAL_RECORDER },
+      { key: "account.whoami", port: "ports.session.request" },
+    ]
+    expect(refusedCellsPastTheirRecorder(["account.signOut", "account.forget"], reached)).toEqual(["account.signOut"])
   })
 
   test("#given the scan's ports with one left at its default #then the scan refuses to run, naming it (control)", () => {
@@ -748,7 +986,26 @@ describe("the non-disclosure scan over the whole root", () => {
           ports: recorded(scanPorts(fault, home), "ports"),
         }
         try {
-          const root = assembleOmoSdk(options, {})
+          // The real hand-over body over a fake admitted terminal whose code is typed back: it runs classify, started,
+          // confirm, read and the one display, and the scan never prompts whatever terminal runs it. The display is the
+          // one place the secret may go; it is not a place the scan looks.
+          const root = assembleOmoSdk(options, {
+            loadCustodyRuntime: async () => ({
+              ...custodyEntry,
+              custodyHandOver: (input) =>
+                custodyEntry.custodyHandOver({
+                  ...input,
+                  terminal: {
+                    ports: async () => terminalPorts(listedEmulatorWorld()),
+                    hosts: {
+                      ...TERMINAL_HOSTS,
+                      admitted: [{ kind: "linux_file", path: "/usr/bin/fake-listed-emulator" }],
+                    },
+                    open: () => ({ ports: confirmWorld({ answers: ["493817", ""] }).ports, close: () => undefined }),
+                  },
+                }),
+            }),
+          })
           for (const key of Object.keys(ROOT_CALLS) as RootCallKey[])
             await drive(
               key,
@@ -856,7 +1113,7 @@ describe("the non-disclosure scan over the whole root", () => {
             captured
               .filter((entry) => entry.key === key)
               .every((entry) => (errorOf(entry) as { readonly code?: unknown } | undefined)?.code === "not_implemented")
-          expect([...refused.keys()].filter(touched)).toEqual([])
+          expect(refusedCellsPastTheirRecorder(refused.keys(), touches)).toEqual([])
           expect([...PURE_CALLS].filter(touched)).toEqual([])
           const silent: string[] = (Object.keys(ROOT_CALLS) as RootCallKey[]).filter(
             (key) => !refused.has(key) && !PURE_CALLS.has(key) && !unbuilt(key) && !touched(key),
@@ -872,7 +1129,7 @@ describe("the non-disclosure scan over the whole root", () => {
   // test's. A load that throws (its text holding canaries and a path) and a file that loads from another build (a stamp
   // and an export carrying canaries) are driven through every call, for every principal; nothing of either reaches an
   // answer, the console or a file. Script and person reach the loader and every thread call answers the typed reason;
-  // the other principals never reach it.
+  // the other principals never reach it. The config runtime file is driven with the same two faults.
   const LOADER_FAULTS: Readonly<
     Record<string, { readonly reason: string; readonly load: () => Promise<ThreadsRuntime> }>
   > = {
@@ -894,22 +1151,19 @@ describe("the non-disclosure scan over the whole root", () => {
         }) as unknown as ThreadsRuntime,
     },
   }
+  const CONFIG_CALLS = (Object.keys(ROOT_CALLS) as RootCallKey[]).filter((key) => key.startsWith("config."))
   const THREAD_CALLS = (Object.keys(ROOT_CALLS) as RootCallKey[]).filter(
     (key) => key.startsWith("threads.") || key === "daemon.warm",
   )
-  const SERVED_THREAD_CALLS = THREAD_CALLS.filter((key) =>
-    Object.hasOwn(
-      threadsNamespace({
-        agentDir: "/",
-        cwd: "/",
-        uid: 0,
-        user: "scan",
-        env: {},
-        principal: { kind: "script", uid: 0 },
-      }).members,
-      key,
-    ),
-  )
+  // The thread calls a principal's threads namespace serves: a script and a person all of them, a session its resolution
+  // calls (security design 4.6), the connector and the service none.
+  const servedThreadCalls = (principal: OmoPrincipal): RootCallKey[] =>
+    THREAD_CALLS.filter((key) =>
+      Object.hasOwn(
+        threadsNamespace({ agentDir: "/", cwd: "/", uid: 0, user: "scan", env: {}, principal }).members,
+        key,
+      ),
+    )
 
   for (const [fault, { reason, load }] of Object.entries(LOADER_FAULTS))
     for (const principal of PRINCIPALS)
@@ -924,6 +1178,7 @@ describe("the non-disclosure scan over the whole root", () => {
         })
         const captured: Captured[] = []
         let loads = 0
+        let configLoads = 0
         const options = {
           env: { OMO_SERVICE_API_URL: "https://accounts.example.test", HOME: home, OMO_CODING_AGENT_DIR: home },
           cwd: home,
@@ -937,6 +1192,10 @@ describe("the non-disclosure scan over the whole root", () => {
             loadThreadsRuntime: () => {
               loads += 1
               return load()
+            },
+            loadConfigRuntime: () => {
+              configLoads += 1
+              return load() as unknown as Promise<ConfigRuntime>
             },
           })
           for (const key of Object.keys(ROOT_CALLS) as RootCallKey[])
@@ -957,7 +1216,8 @@ describe("the non-disclosure scan over the whole root", () => {
           console: canariesIn(logged),
           files: canariesIn(written),
         }).toEqual({ answers: [], console: [], files: [] })
-        const reaches = principal === undefined || principal.kind === "person"
+        const served = servedThreadCalls(principal ?? { kind: "script", uid: 0 })
+        const reaches = served.length > 0
         const answered = THREAD_CALLS.filter((key) =>
           captured.some(
             (entry) =>
@@ -969,7 +1229,22 @@ describe("the non-disclosure scan over the whole root", () => {
           ),
         )
         // The calls the threads namespace serves load the file; every other thread call answers before any loader.
-        expect({ reaches: loads > 0, answered }).toEqual({ reaches, answered: reaches ? SERVED_THREAD_CALLS : [] })
+        expect({ reaches: loads > 0, answered }).toEqual({ reaches, answered: served })
+        // The config runtime file is the same boundary: a config call that loads it answers the typed reason, file "config".
+        const configAnswered = CONFIG_CALLS.filter((key) =>
+          captured.some(
+            (entry) =>
+              entry.key === key &&
+              Bun.deepEquals((entry.answer as { readonly error?: { readonly details?: unknown } }).error?.details, {
+                reason,
+                file: "config",
+              }),
+          ),
+        )
+        expect({ configReaches: configLoads > 0, configAnswered }).toEqual({
+          configReaches: configAnswered.length > 0,
+          configAnswered,
+        })
       })
 })
 

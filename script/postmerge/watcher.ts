@@ -4,7 +4,9 @@
 // transition, so a crash or restart between any two steps resumes from the last saved state without losing a head.
 import {
   assignBoxes,
+  coalesce,
   enqueueLanded,
+  pin,
   markReported,
   partsDone,
   recordPart,
@@ -89,7 +91,8 @@ export function createWatcher(ports: WatcherPorts, config: WatcherConfig) {
     const { head, landed } = await ports.heads.landedSince(before.lastSeen)
     const requested = await ports.heads.takeRequests()
     if (head === before.lastSeen && requested.length === 0) return
-    await commit(enqueueLanded(before, head, [...landed, ...requested], ports.clock.now()))
+    const queued = enqueueLanded(pin(before, requested), head, [...landed, ...requested], ports.clock.now())
+    await commit(coalesce(queued, head))
     await ports.heads.ackRequests()
     ports.log(`dev at ${head}; queued ${landed.length} landed and ${requested.length} requested head(s)`)
   }

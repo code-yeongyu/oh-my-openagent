@@ -1,10 +1,10 @@
 import { join } from "node:path"
 
-import type { ThreadAddressEntry } from "../addressing"
 import { createGatewayStore, type GatewayStore } from "../gateway/store"
 import type { ProvenanceWorkspaces } from "../gateway/provenance-resolver"
 import { createLazyLiveThreadSurface } from "../lazy-live-surface"
 import type { RemoteThreadSurface } from "../remote/ports"
+import { createRootRemoteSurface, type RootRemoteSource } from "../remote/root-remote"
 import { createGatewayServices } from "../tools/gateway-services"
 import { hostView } from "../tools/internals"
 import { UNKNOWN_CALLER, type ThreadHost, type ThreadToolSurfaceOptions } from "../tools/ports"
@@ -39,12 +39,20 @@ export type ThreadCoreOptions = {
    * shipped entry (`extension/thread-sdk.ts`) passes the account surface when its caller passes none (#14616).
    */
   readonly remote?: RemoteThreadSurface
+  /** The SDK root's account and device service (#15689): with no `remote`, the core builds its surface from it. */
+  readonly remoteSource?: RootRemoteSource
 }
 
 /** What every operation of the core shares: the engine host, the gateway store, the tool surface and the pipeline. */
 export type ThreadCoreContext = ReturnType<typeof createThreadCoreContext>
 
-export function createThreadCoreContext(options: ThreadCoreOptions) {
+export function createThreadCoreContext(given: ThreadCoreOptions) {
+  const built =
+    given.remote === undefined && given.remoteSource !== undefined
+      ? createRootRemoteSurface(given.remoteSource, { kind: "cli", uid: String(given.uid) })
+      : undefined
+  // Every operation reads the surface from `options.remote`, and dispose closes it there, the root's own included.
+  const options: ThreadCoreOptions = built === undefined ? given : { ...given, remote: built }
   const principal = `cli:${options.uid}`
   const env = { ...(options.env ?? process.env), OMO_CODING_AGENT_DIR: options.agentDir }
   const engineStatusAll = options.engineStatusAll
@@ -98,13 +106,5 @@ export function createThreadCoreContext(options: ThreadCoreOptions) {
     ...surface,
     ...(options.remote === undefined ? {} : { remote: options.remote }),
   }
-  // The shared resolver's context, as far as it is fixed for this SDK instance (the local book each call builds
-  // is spread in per call). `self` never resolves for the CLI (UNKNOWN_CALLER), exactly as before.
-  const resolveContext = (local: readonly ThreadAddressEntry[]) => ({
-    remote: options.remote,
-    callerWorkspaceRoot: surface.callerWorkspaceRoot(),
-    local,
-    callerId: UNKNOWN_CALLER,
-  })
-  return { options, principal, env, host, store, surface, view, pipeline, controls, resolveContext }
+  return { options, principal, env, host, store, surface, view, pipeline, controls }
 }

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
+import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import { assembleOmoSdk } from "../assembly"
 import { PRINCIPAL_KINDS, PRINCIPAL_MATRIX, ROOT_CALLS, type OmoPrincipal, type RootCallKey } from "../contract"
@@ -128,6 +130,81 @@ describe("default deny at the root's boundary", () => {
   })
 })
 
+// The config-write line (#15449, SDK owner and LEAD ruling): config.edit and config.revert are no wider than
+// config.status. A person or a script edits and reverts; a session, a connector and a service are refused at the boundary
+// and no file is written.
+describe("config.edit and config.revert at the root's boundary", () => {
+  const EDIT = { file: "omo_user", edits: [{ path: "categories.quick.model", value: "openai/gpt-5.5" }] }
+  const RECEIPT = {
+    id: "0".repeat(32),
+    file: "omo_user",
+    before_sha256: "0".repeat(64),
+    after_sha256: "1".repeat(64),
+    changed_paths: ["categories.quick.model"],
+    findings: [],
+    created: true,
+  }
+  const withRoot = async (
+    kind: (typeof PRINCIPAL_KINDS)[number],
+    run: (call: (key: RootCallKey, input: unknown) => Promise<unknown>, home: string) => Promise<void>,
+  ) => {
+    const home = mkdtempSync(join(tmpdir(), "omo-sdk-config-write-"))
+    const agentDir = join(home, ".omo", "agent")
+    const root = assembleOmoSdk(
+      {
+        env: { HOME: home, OMO_CODING_AGENT_DIR: agentDir, OMO_SERVICE_API_URL: "https://accounts.example.test" },
+        cwd: home,
+        agentDir,
+        principal: PRINCIPALS[kind],
+        ports: { desktopLaunch: () => false, engineVersion: () => "0.0.0-test" },
+      },
+      {},
+    )
+    const call = (key: RootCallKey, input: unknown) =>
+      (
+        key.split(".").reduce<unknown>((node, part) => Reflect.get(Object(node), part), root) as (
+          input: unknown,
+        ) => Promise<unknown>
+      )(input)
+    try {
+      await run(call, home)
+    } finally {
+      await root.dispose()
+      rmSync(home, { recursive: true, force: true })
+    }
+  }
+
+  for (const kind of ["session", "connector", "service"] as const)
+    test(`#given a ${kind} root #when config.edit and config.revert are called #then both answer sender_not_allowed and no file is written`, async () => {
+      await withRoot(kind, async (call, home) => {
+        for (const [key, input] of [
+          ["config.edit", EDIT],
+          ["config.revert", { receipt: RECEIPT }],
+        ] as const)
+          expect(await call(key, input)).toMatchObject({
+            kind: "error",
+            error: { code: "sender_not_allowed", details: { principal: kind } },
+          })
+        expect(existsSync(join(home, ".omo", "omo.jsonc"))).toBe(false)
+        expect(existsSync(join(home, ".omo", "agent", "omo-sdk"))).toBe(false)
+      })
+    })
+
+  for (const kind of ["person", "script"] as const)
+    test(`#given a ${kind} root #when config.edit writes and config.revert takes its receipt #then both are served and the file is gone again`, async () => {
+      await withRoot(kind, async (call, home) => {
+        const edited = (await call("config.edit", EDIT)) as { kind: string; value: { receipt: unknown } }
+        expect(edited.kind).toBe("ok")
+        expect(existsSync(join(home, ".omo", "omo.jsonc"))).toBe(true)
+        expect(await call("config.revert", { receipt: edited.value.receipt })).toMatchObject({
+          kind: "ok",
+          value: { reverted: true },
+        })
+        expect(existsSync(join(home, ".omo", "omo.jsonc"))).toBe(false)
+      })
+    })
+})
+
 // One case per held pair through a built root (design lane ruling on held cells' text): the call answers its entry's own
 // code, message, next_action and reason, generated from the entry, before any core or port.
 describe("a held pair answers its own refusal through the root", () => {
@@ -158,13 +235,20 @@ describe("a held pair answers its own refusal through the root", () => {
     })
 })
 
-// The held pairs, enumerated (LEAD rulings: the session's account reads and config.status for a session and a service): a
+// The held pairs, enumerated (LEAD rulings: the session's account reads, and config.status with the config reads that take
+// its cells (#15298), for a session and a service): a
 // removed entry would let its pair fall to its line's conditional allow, so the list itself is pinned (review 6084226979, L1).
 // The structural check (no allow whose condition is unmet) is the first commit of omo#15015.
-test("#given the held list #then it holds exactly the four ruled pairs", () => {
+test("#given the held list #then it holds exactly the ten ruled pairs", () => {
   expect(HELD_ALLOWS.map((entry) => `${entry.call} ${entry.principal}`).toSorted()).toEqual([
     "account.show session",
     "account.signInCheck session",
+    "config.check service",
+    "config.check session",
+    "config.explain service",
+    "config.explain session",
+    "config.modelSwaps service",
+    "config.modelSwaps session",
     "config.status service",
     "config.status session",
   ])

@@ -50,7 +50,13 @@ function fullCore(overrides: Readonly<Record<string, unknown>> = {}): Record<str
         "read",
         "send",
         "locate",
+        "resolveForSession",
+        "locateForSession",
+        "resolveDeviceForSession",
+        "resolveAccountRow",
+        "resolveDevice",
         "create",
+        "resume",
         "interrupt",
         "close",
         "rename",
@@ -59,6 +65,7 @@ function fullCore(overrides: Readonly<Record<string, unknown>> = {}): Record<str
         "releaseRow",
         "handOver",
         "setMetadata",
+        "backlog",
         "warm",
         "dispose",
       ].map((name) => [name, answer]),
@@ -574,9 +581,12 @@ const MEMBER_INPUTS: Readonly<Record<string, unknown>> = {
   "threads.read": { thread: "t" },
   "threads.send": { thread: "t", message: "m" },
   "threads.locate": { thread: "t" },
+  "threads.resume": { thread: "t" },
   "threads.interrupt": { thread: "t" },
   "threads.setModel": { thread: "t", model: "m" },
   "threads.release": { thread: "t" },
+  "threads.resolve": { address: "t" },
+  "devices.resolve": { device: "d" },
 }
 
 describe("a thread core that cannot be built from a loaded file", () => {
@@ -588,8 +598,8 @@ describe("a thread core that cannot be built from a loaded file", () => {
   }
   const members = Object.keys(namespace(() => Promise.resolve(throwingRuntime)).members)
 
-  test("#given the namespace #then it serves the thirteen thread members this boundary covers", () => {
-    expect(members).toHaveLength(13)
+  test("#given the namespace #then it serves the sixteen thread members this boundary covers", () => {
+    expect(members).toHaveLength(16)
   })
 
   for (const member of members)
@@ -816,6 +826,8 @@ describe("an operation of a built core that throws keeps P1b's boundaries", () =
 describe("a core's refusal and the root's refusal are told apart for every member", () => {
   const THREAD_REFUSAL = { kind: "error", error: { code: "not_found", message: "no such row", next_action: "list it" } }
   const STORE_REFUSAL = { kind: "error", code: "extension_unknown_name", message: "no such extension" }
+  // devices.resolve's core answers as the remote client answers: its flat failure (remote/types.ts).
+  const REMOTE_REFUSAL = { kind: "error", code: "not_found", message: "no such device", next_action: "list them" }
   const refusingRuntime = (calls: string[]): ThreadsRuntime => ({
     ...runtimeWith(() => THREAD_REFUSAL),
     createThreadCore: (() => {
@@ -825,6 +837,7 @@ describe("a core's refusal and the root's refusal are told apart for every membe
       }
       return fullCore({
         ...Object.fromEntries(CORE_CALLS.map((name) => [name, refuse(name, THREAD_REFUSAL)])),
+        resolveDevice: refuse("resolveDevice", REMOTE_REFUSAL),
         extensions: {
           register: refuse("extensions.register", STORE_REFUSAL),
           call: refuse("extensions.call", STORE_REFUSAL),
@@ -837,6 +850,8 @@ describe("a core's refusal and the root's refusal are told apart for every membe
   // store-extension members map the store's code, and the warm reports whatever the core's warm answered.
   const coreRefusalAnswer = (member: string): unknown => {
     if (member === "daemon.warm") return { kind: "ok", value: THREAD_REFUSAL }
+    if (member === "devices.resolve")
+      return { kind: "error", error: { code: "not_found", message: "no such device", next_action: "list them" } }
     if (member.startsWith("threads.extensions."))
       return {
         kind: "error",
@@ -852,7 +867,7 @@ describe("a core's refusal and the root's refusal are told apart for every membe
   const members = Object.keys(namespace(() => Promise.resolve(refusingRuntime([]))).members)
 
   test("#given the members the namespace serves #then the pair below covers every one of them", () => {
-    expect(members.length).toBe(13)
+    expect(members.length).toBe(16)
   })
 
   for (const member of members) {
