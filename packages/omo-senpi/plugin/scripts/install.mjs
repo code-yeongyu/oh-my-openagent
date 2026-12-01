@@ -235,7 +235,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/sdk.js",
     specifier: "#omo-sdk",
     lazy: false,
-    ceiling: 81014,
+    ceiling: 80964,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"]
   },
@@ -255,7 +255,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/config.js",
     specifier: "#omo-sdk-config-runtime",
     lazy: true,
-    ceiling: 140403,
+    ceiling: 140292,
     staticSet: "omo-sdk-config-static-modules.json",
     packages: ["graceful-fs", "jsonc-parser", "proper-lockfile", "retry", "signal-exit", "zod"]
   },
@@ -275,7 +275,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/account.js",
     specifier: "#omo-sdk-account-runtime",
     lazy: true,
-    ceiling: 9622,
+    ceiling: 9577,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"]
   },
@@ -295,7 +295,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/sign-in.js",
     specifier: "#omo-sdk-sign-in-runtime",
     lazy: true,
-    ceiling: 27292,
+    ceiling: 27294,
     staticSet: "omo-sdk-sign-in-static-modules.json",
     packages: ["typebox", "zod"]
   }
