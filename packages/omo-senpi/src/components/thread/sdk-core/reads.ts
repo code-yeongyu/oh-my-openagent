@@ -45,7 +45,7 @@ export function createReads(context: ThreadCoreContext) {
           surface.store,
           await listAcross(
             options.remote,
-            await withBacklog(surface.store, listThreads(surface, await view(), request.all_scope, request.state)),
+            await withBacklog(surface.store, await listThreads(surface, await view(), request.all_scope, request.state)),
             request.all_scope === true,
             request.state,
           ),

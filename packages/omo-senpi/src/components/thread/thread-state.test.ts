@@ -156,9 +156,9 @@ const table = (result: ThreadToolResult) =>
   )
 
 describe("thread state on this device's rows", () => {
-  test("#given every kind of host row and dead-endpoint session files #when listed with every state #then state, the deprecated status and the model follow the derivation table", () => {
+  test("#given every kind of host row and dead-endpoint session files #when listed with every state #then state, the deprecated status and the model follow the derivation table", async () => {
     const directory = scratch()
-    const result = listThreads(surfaceOptions(directory), localView(directory), true, [
+    const result = await listThreads(surfaceOptions(directory), localView(directory), true, [
       "running",
       "idle",
       "inactive",
@@ -201,16 +201,16 @@ describe("thread state on this device's rows", () => {
     }
     const options = { ...surfaceOptions(directory), sessionsDirectory: () => sessionsDirectory }
     const view: ThreadHostView = { sessions: [running], hosts: [], disk: [] }
-    expect(listThreads(options, view, true)).toMatchObject({ inactive_truncated: true, inactive_dropped: 2 })
-    expect(rows(listThreads(options, view, true)).map((row) => row.thread)).toContain(ids[0])
-    expect(listThreads(options, view, true, ["running", "idle"])).not.toHaveProperty("inactive_dropped")
+    expect(await listThreads(options, view, true)).toMatchObject({ inactive_truncated: true, inactive_dropped: 2 })
+    expect(rows(await listThreads(options, view, true)).map((row) => row.thread)).toContain(ids[0])
+    expect(await listThreads(options, view, true, ["running", "idle"])).not.toHaveProperty("inactive_dropped")
     // An unread file may be archived: a listing of archived threads is as partial as one of inactive threads.
-    expect(listThreads(options, view, true, ["archived"])).toMatchObject({
+    expect(await listThreads(options, view, true, ["archived"])).toMatchObject({
       inactive_truncated: true,
       inactive_dropped: 2,
     })
     // With an account, the count is this device's own: its device row carries it.
-    const across = await listAcross(remoteFixture.account({}).remote, listThreads(options, view, true), true)
+    const across = await listAcross(remoteFixture.account({}).remote, await listThreads(options, view, true), true)
     const devices = across.kind === "ok" && "devices" in across ? (across.devices ?? []) : []
     expect(devices.find((device) => device.this_device)).toMatchObject({ device: "here", dropped: 2 })
     expect(devices.filter((device) => !device.this_device).every((device) => device.dropped === undefined)).toBe(true)
@@ -250,29 +250,29 @@ describe("thread state on this device's rows", () => {
     const gone = { socket: dead, endpoint_kind: "tui" as const, alive: false, reason: "dead" as const, error: "dead" }
     const options = surfaceOptions(directory)
 
-    const partial = listThreads(options, view([timedOut, gone]), true)
+    const partial = await listThreads(options, view([timedOut, gone]), true)
     expect(partial).toMatchObject({ listing: "incomplete", unanswered_endpoints: 1 })
     const across = await listAcross(remoteFixture.account({}).remote, partial, true)
     const devices = across.kind === "ok" && "devices" in across ? (across.devices ?? []) : []
     expect(devices.find((device) => device.this_device)?.listing).toBe("incomplete")
 
-    const complete = listThreads(options, view([gone]), true)
+    const complete = await listThreads(options, view([gone]), true)
     expect(complete).not.toHaveProperty("listing")
     expect(complete).not.toHaveProperty("unanswered_endpoints")
   })
 
-  test("#given the same rows #when listed by default #then archived threads are hidden; state archived shows only them", () => {
+  test("#given the same rows #when listed by default #then archived threads are hidden; state archived shows only them", async () => {
     const directory = scratch()
     const options = surfaceOptions(directory)
-    const listed = rows(listThreads(options, localView(directory), true)).map((row) => row.thread)
+    const listed = rows(await listThreads(options, localView(directory), true)).map((row) => row.thread)
     expect(listed.sort()).toEqual(["d-plain", "d-unarchived", "l-closed", "l-idle", "l-older-engine", "l-running"])
-    const archived = rows(listThreads(options, localView(directory), true, ["archived"])).map((row) => row.thread)
+    const archived = rows(await listThreads(options, localView(directory), true, ["archived"])).map((row) => row.thread)
     expect(archived.sort()).toEqual(["d-archived", "l-archived"])
   })
 
-  test("#given live and degraded rows #when listed #then no row carries alive or the raw archived field, and only a held thread carries activity", () => {
+  test("#given live and degraded rows #when listed #then no row carries alive or the raw archived field, and only a held thread carries activity", async () => {
     const directory = scratch()
-    const result = listThreads(surfaceOptions(directory), localView(directory), true, [
+    const result = await listThreads(surfaceOptions(directory), localView(directory), true, [
       "running",
       "idle",
       "inactive",
@@ -285,7 +285,7 @@ describe("thread state on this device's rows", () => {
     }
   })
 
-  test("#given an engine reporting senpi#6688's activity detail #when listed #then each held row carries it, state folds it, and error_code rides only with errored", () => {
+  test("#given an engine reporting senpi#6688's activity detail #when listed #then each held row carries it, state folds it, and error_code rides only with errored", async () => {
     const cases = [
       { id: "a-running", activity: "running", turn_id: "4", state: "running" },
       { id: "a-queued", activity: "queued", turn_id: "5", state: "running" },
@@ -313,7 +313,7 @@ describe("thread state on this device's rows", () => {
       }
     })
     const directory = scratch()
-    const result = listThreads(surfaceOptions(directory), { sessions, hosts: [], disk: [] }, true, ["running", "idle"])
+    const result = await listThreads(surfaceOptions(directory), { sessions, hosts: [], disk: [] }, true, ["running", "idle"])
     const seen: Record<string, unknown> = {}
     for (const row of rows(result)) {
       const detail = row as { state: string; activity?: string; error_code?: string; turn_id?: string }
@@ -327,7 +327,7 @@ describe("thread state on this device's rows", () => {
     expect(seen).toEqual(expected)
   })
 
-  test("#given an engine publishing senpi#7025's retry wait on list_sessions #when listed #then a running thread sleeping in a backoff carries waiting_on retry with its kind, until and attempts, and no other row carries one (#14278)", () => {
+  test("#given an engine publishing senpi#7025's retry wait on list_sessions #when listed #then a running thread sleeping in a backoff carries waiting_on retry with its kind, until and attempts, and no other row carries one (#14278)", async () => {
     const until = "2026-11-19T05:00:45.000Z"
     const wait = (kind: string) => ({ kind, attempt: 2, maxAttempts: 5, delayMs: 45_000, until, error: "429 too many" })
     const row = (id: string, fields: Record<string, unknown>): ThreadHostSession =>
@@ -341,7 +341,7 @@ describe("thread state on this device's rows", () => {
       row("unknown-kind", { activity: "running", waiting: wait("quota") }),
       row("closed", { status: "closed", activity: "running", waiting: wait("rate_limit") }),
     ]
-    const result = listThreads(surfaceOptions(scratch()), { sessions, hosts: [], disk: [] }, true, [
+    const result = await listThreads(surfaceOptions(scratch()), { sessions, hosts: [], disk: [] }, true, [
       "running",
       "idle",
       "inactive",

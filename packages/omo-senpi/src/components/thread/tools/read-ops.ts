@@ -1,4 +1,4 @@
-import { toThreadAddressEntries } from "../address-book"
+import { findDiskSessions, toThreadAddressEntries, type DiskSession } from "../address-book"
 import { workspaceDirectories, workspaceEntries } from "../addressing"
 import type { ThreadReadInput, ThreadState, ThreadToolResult, ThreadWaitOutcome } from "../contracts"
 import { listDiskSessions } from "../disk-list"
@@ -28,19 +28,22 @@ import type { ThreadHostSession, ThreadHostView, ThreadToolSurfaceOptions } from
  * read, each inactive or archived (with `inactive_truncated`), when the filter shows either: a running or idle thread is
  * listed from its endpoint, never dropped. `states` filters the rows; the default lists every state but archived.
  */
-export function listThreads(
+export async function listThreads(
   options: ThreadToolSurfaceOptions,
   current: ThreadHostView,
   allScope: boolean | undefined,
   states?: readonly ThreadState[],
-): ThreadToolResult {
+): Promise<ThreadToolResult> {
   const root = options.callerWorkspaceRoot()
   const sessionsDirectory = options.sessionsDirectory?.()
   const scanned =
     sessionsDirectory === undefined
       ? { sessions: [], unread: [] }
       : listDiskSessions(sessionsDirectory, { all_scope: allScope, workspaceRoots: workspaceDirectories(root) })
-  const book = addressBook(options, current, scanned.sessions)
+  const book = addressBook(options, current, [
+    ...scanned.sessions,
+    ...(sessionsDirectory === undefined ? [] : await publishedClaims(options, current, sessionsDirectory)),
+  ])
   const scoped = workspaceEntries(toThreadAddressEntries(book), root)
   const inScope = (threadId: string) => allScope === true || scoped.some((entry) => entry.thread_id === threadId)
   const visible = current.sessions.filter((session) => inScope(session.durableSessionId ?? session.sessionId))
@@ -94,6 +97,32 @@ export function listThreads(
     ...(dropped > 0 ? { inactive_truncated: true as const, inactive_dropped: dropped } : {}),
     ...(unanswered > 0 ? { listing: "incomplete" as const, unanswered_endpoints: unanswered } : {}),
   }
+}
+
+/**
+ * The session files of the threads the gateway published on an endpoint that did not answer this listing (#16025). A send
+ * finds a thread's holder through that same record (`sendView`), and an endpoint that names no claim file for a thread (a
+ * terminal never does) left the listing reading it as an unclaimed, inactive thread while the send refused it for its
+ * silent holder. Each file is claimed for that holder as its own claim file would be, so both read the thread `unknown`.
+ */
+async function publishedClaims(
+  options: ThreadToolSurfaceOptions,
+  current: ThreadHostView,
+  sessionsDirectory: string,
+): Promise<readonly DiskSession[]> {
+  const silent = current.hosts
+    .filter((host) => (host.error !== undefined || host.alive === false) && host.reason !== "dead")
+    .map((host) => host.socket)
+  if (silent.length === 0) return []
+  const claimed = new Set(current.disk.flatMap((session) => (session.source_host === null ? [] : [session.durable_id])))
+  return (await options.store.sessionsPublishedOn(silent))
+    .filter((published) => !claimed.has(published.durable_id))
+    .flatMap((published) =>
+      findDiskSessions(sessionsDirectory, published.durable_id, { id_only: true }).map((session) => ({
+        ...session,
+        source_host: published.socket,
+      })),
+    )
 }
 
 /** Names each listed thread's undelivered messages from this device's gateway store (#14428): how many, where, since when. */
