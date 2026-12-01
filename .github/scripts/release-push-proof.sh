@@ -59,6 +59,16 @@ platform_side_with_log() {
   mv "${side}.next" "$side"
 }
 
+# Adds to the side in file $1 the steps of job $3 that ran (not skipped), in order, from that run's Jobs API pages ($2):
+# the judge finds each step's own log section by them.
+platform_side_with_steps() {
+  local side="$1" pages="$2" job="$3"
+  jq -c --slurpfile pages "$pages" --arg job "$job" \
+    'if .problem then . else . + {ranSteps: ([$pages[0][].jobs[] | select(.name == $job)] | first | [(.steps // [])[] | select(.conclusion != "skipped") | .name])} end' \
+    "$side" > "${side}.next"
+  mv "${side}.next" "$side"
+}
+
 # Prints the evidence object the proof judges a platform waiver with: for every job the waiver names, its JUnit
 # reports on the judged run attempt ($2, $3) and on the waiver's base run.
 # $5: the judged attempt's Jobs API pages, as a file.
@@ -82,6 +92,8 @@ platform_waiver_evidence() {
     platform_job_log "$repo" "$base_id" > "${dir}/base-log.json"
     platform_side_with_log "${dir}/release.json" "${dir}/release-log.json"
     platform_side_with_log "${dir}/base.json" "${dir}/base-log.json"
+    platform_side_with_steps "${dir}/release.json" "$jobs_file" "$job"
+    platform_side_with_steps "${dir}/base.json" "${dir}/base-jobs.json" "$job"
     jq -c --arg job "$job" --slurpfile r "${dir}/release.json" --slurpfile b "${dir}/base.json" \
       '.[$job] = {release: $r[0], base: $b[0]}' "${dir}/evidence.json" > "${dir}/next.json"
     mv "${dir}/next.json" "${dir}/evidence.json"
