@@ -32,6 +32,9 @@ export const QUERY_ONLY_ALLOWLIST = {}
 // Their authored inputs remain scanned; do not edit the generated output for this source guard.
 export const GENERATED_FILES = [
   /^packages\/omo-senpi\/plugin\/extensions\/[^/]+\.js$/,
+  // The SDK runtime files and their shared chunks (#15857 split build) are bundles too: a chunk only regroups source whose
+  // sinks are listed above by their source path, and its name carries the build stamp, so it is never a stable entry.
+  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/[^/]+\.js$/,
   /^packages\/omo-codex\/scripts\/install-dist\/install-local\.mjs$/,
   /^packages\/omo-native\/bin\/lib\/omo-sdk\.generated\.js$/,
 ]

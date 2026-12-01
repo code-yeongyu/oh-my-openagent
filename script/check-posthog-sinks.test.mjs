@@ -76,6 +76,7 @@ test("scan scope excludes tests, vendored trees, and generated copies but includ
 test("each generated-copy exclusion matches its bundle and nothing beside it", () => {
   const generated = [
     "packages/omo-senpi/plugin/extensions/omo-telemetry-posthog.js",
+    "packages/omo-senpi/plugin/runtime/omo-sdk/chunk-9ates973-LZnUmX8yNpm7-LPp.js",
     "packages/omo-codex/scripts/install-dist/install-local.mjs",
     "packages/omo-native/bin/lib/omo-sdk.generated.js",
   ]
@@ -86,6 +87,7 @@ test("each generated-copy exclusion matches its bundle and nothing beside it", (
   }
   for (const file of [
     "packages/omo-senpi/plugin/extensions/nested/sink.js",
+    "packages/omo-senpi/plugin/runtime/omo-sdk/nested/sink.js",
     "packages/omo-senpi/plugin/scripts/build-extension-core.mjs",
     "packages/omo-codex/scripts/install-dist/install-remote.mjs",
     "packages/omo-native/bin/lib/setup-summary.js",
