@@ -25,6 +25,7 @@ import {
   type ThreadSetModelInput,
   type ThreadSetReasoningInput,
   type ThreadArchiveInput,
+  type ModelsInput,
   type ThreadToolName,
   type ThreadToolResult,
 } from "./contracts"
@@ -46,6 +47,7 @@ import { createScopeRefusal } from "./control/create-scope"
 import { narrowListing } from "./tools/list-narrowing"
 import { withParentage, withReadParentage } from "./tools/parentage"
 import { archiveThread } from "./tools/archive-ops"
+import { listModels } from "./tools/models-op"
 import { rowState, threadModel } from "./tools/thread-state"
 import { threadToolPermission } from "./tools/local-permission"
 import { withThreadRenderers } from "./tools/render"
@@ -680,12 +682,33 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         signal,
       ),
   }
+  // `models` reads only the session's model registry: no thread, host view or receipt is involved.
+  const models: AnyTool = {
+    ...metadata("models"),
+    parameters: threadToolParamSchemas.models,
+    execute: async (_id: string, args: ModelsInput, signal, _onUpdate, ectx) => {
+      if (isCancelled(signal)) return output(CANCELLED_BEFORE_START)
+      const parsed = parseThreadParams(threadToolParamSchemas.models, args, { tool: "models" })
+      if (parsed.kind === "error") return output(parsed)
+      try {
+        return output(await listModels(parsed.value, ectx))
+      } catch {
+        return output(
+          failure(
+            "internal_error",
+            "Reading the model list failed.",
+            "Retry without refresh, or pass a provider/id the device runs.",
+          ),
+        )
+      }
+    },
+  }
   const dispose = () => {
     pipeline.dispose()
     receipts.dispose()
   }
   return {
-    tools: [create, list, read, send, interrupt, close, handoff, rename, setModel, setReasoning, archive].map((tool) =>
+    tools: [create, list, read, send, interrupt, close, handoff, rename, setModel, setReasoning, archive, models].map((tool) =>
       withThreadRenderers({
         ...tool,
         permissionParser: tool.permissionParser ?? threadToolPermission(tool.name, options),
@@ -809,7 +832,7 @@ function renderSend(
 }
 
 /**
- * Registers the eleven tools, and with `pi.on` the store extensions' session tools at each `session_start`
+ * Registers the twelve tools, and with `pi.on` the store extensions' session tools at each `session_start`
  * (`tools/extension-tools.ts`); `dispose` (shutdown) drops the receipt-recovery keys.
  */
 export function registerThreadTools(

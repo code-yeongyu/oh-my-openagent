@@ -665,6 +665,7 @@ const ELEVEN = [
   "thread_set_model",
   "thread_set_reasoning",
   "thread_archive",
+  "models",
 ]
 
 describe("thread component production registration", () => {

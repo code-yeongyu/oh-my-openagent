@@ -116,6 +116,13 @@ export const THREAD_TOOL_METADATA: readonly ThreadToolEntry[] = [
       "Archives or unarchives a session so the session list hides or shows it again, for when the user is finished with a session but wants to keep it",
     exposure: THREAD_TOOL_EXPOSURE,
   },
+  {
+    name: "models",
+    label: "List models",
+    description:
+      "Lists the models this device can run a session on, as the provider/id tool.thread_create() and tool.thread_set_model() take in an eval cell, for when the user asks which models are available",
+    exposure: THREAD_TOOL_EXPOSURE,
+  },
 ]
 
 /**

@@ -19,6 +19,7 @@ const THREAD_TOOL_NAMES = [
   "thread_set_model",
   "thread_set_reasoning",
   "thread_archive",
+  "models",
 ] as const
 
 const sampleParameters: ToolInfo["parameters"] = {
@@ -87,6 +88,7 @@ describe("thread family metadata shape", () => {
       "Switch session model",
       "Set session reasoning level",
       "Archive session",
+      "List models",
     ])
   })
 

@@ -153,6 +153,7 @@ describe("thread tool registration", () => {
       "thread_set_model",
       "thread_set_reasoning",
       "thread_archive",
+      "models",
     ])
     for (const tool of tools) {
       expect(tool.exposure, String(tool.name)).toBe("eval")

@@ -204,7 +204,7 @@ The matrix above is by principal. This table is by the callers that exist today,
 | A person at a terminal | The native CLI, both verb families | person | Every verb, flag and exit code |
 | A script or cron job | `omo thread`, `createThreadSdk` | script | The facade's signature and results; `cli:<uid>` on this device and the person leg across devices |
 | A chat connector | `createThreadSdk().send`, store extensions | script today; a connector root only where it opts in | Its delivery path and its extension's operations |
-| An agent session | The eleven thread tools, `ext_*` tools, the omo SDK in an eval cell, a shell | session for the tools; script for an SDK it builds in an eval cell | The tools' contracts; the shipped SDK calls it can make today; its shell |
+| An agent session | The twelve thread tools, `ext_*` tools, the omo SDK in an eval cell, a shell | session for the tools; script for an SDK it builds in an eval cell | The tools' contracts; the shipped SDK calls it can make today; its shell |
 | The desktop app | Its own adapters over the engine, `omo account` verbs for hand-over | person, through the CLI it runs | `token`, `export`, `adopt`, `retire-sync` as it calls them today |
 | The device service | Its bootstrap entry | service | `service.bootstrap` |
 | The omo-harness skill | `createThreadSdk`, `createOmoSdk().devices.list`, a CLI call for the rest | script | As a script |
