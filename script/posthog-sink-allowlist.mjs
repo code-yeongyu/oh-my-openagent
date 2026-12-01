@@ -22,7 +22,6 @@ export const POSTHOG_SINK_ALLOWLIST = {
   "packages/telemetry-core/src/record-daily-active.ts": "#15976: Shared transport constructor",
   "packages/telemetry-core/src/types.ts": "#15976: PostHog SDK type import",
   "script/qa/omo-native-telemetry-drive.mjs": "#15976: Local QA batch sender",
-  "script/stats.ts": "#15976: Download statistics /capture/ sender, NOT a query",
 }
 
 // No authored read-only PostHog query callers exist today. Future query tooling needs a path review.
