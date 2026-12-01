@@ -9,6 +9,7 @@ import { cellNumber, cellText, type ReadDb, type SqlRow, withReadDb } from "../s
 import { flatParallel } from "../transcript.ts"
 import { type Scanner, type Session, session } from "../types.ts"
 import { fileUriPath, sourceRoots } from "./common.ts"
+import { readAgyDb } from "./agy-db.ts"
 
 const SUMMARIES_SQL =
   "select conversation_id, step_count, last_modified_time, workspace_uris, agent_name, parent_conversation_id from conversation_summaries"
@@ -40,14 +41,18 @@ async function scanRoot(root: string): Promise<readonly Session[]> {
     seen.add(id)
     sessions.push(await catalogSession(root, dbPath, row, catalog.parents.get(id)))
   }
-  const brainOnly = recent(glob(join(root, "brain"), "*", "dirs")).filter((dir) => !seen.has(basename(dir)))
-  for (const dir of brainOnly) {
-    const transcript = await readTranscript(root, basename(dir))
+  const uncatalogued = new Set([
+    ...recent(glob(join(root, "brain"), "*", "dirs")).map((dir) => basename(dir)),
+    ...recent(glob(join(root, "conversations"), "*.db")).map((path) => basename(path, ".db")),
+  ])
+  for (const id of uncatalogued) {
+    if (seen.has(id)) continue
+    const transcript = await readTranscript(root, id)
     if (transcript.path === undefined) continue
     const mtime = await fileTime(transcript.path)
     sessions.push(
       agySession({
-        id: basename(dir),
+        id,
         transcript,
         fallbackPath: transcript.path,
         cwd: null,
@@ -78,11 +83,22 @@ function readCatalog(db: ReadDb): { readonly rows: readonly SqlRow[]; readonly p
 }
 
 async function readTranscript(root: string, id: string): Promise<Transcript> {
+  if (id === "." || id === ".." || /[\\/]/.test(id)) return { path: undefined, prompts: [], created: null }
   const logs = join(root, "brain", id, ".system_generated", "logs")
   const path = [join(logs, "transcript_full.jsonl"), join(logs, "transcript.jsonl")].find((candidate) =>
     existsSync(candidate),
   )
-  if (path === undefined) return { path, prompts: [], created: null }
+  if (path === undefined) {
+    const dbPath = join(root, "conversations", `${id}.db`)
+    if (!existsSync(dbPath)) return { path, prompts: [], created: null }
+    const decoded = readAgyDb(dbPath)
+    const rows = "kind" in decoded ? [] : decoded
+    return {
+      path: dbPath,
+      prompts: rows.filter((row) => row["type"] === "USER_INPUT").map((row) => asText(row["content"]) ?? ""),
+      created: asText(rows[0]?.["created_at"]) || null,
+    }
+  }
   const prompts: string[] = []
   let created: string | null = null
   for await (const row of iterJsonl(path)) {

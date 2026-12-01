@@ -48,7 +48,7 @@ Every SDK call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code,
 | `sources.list()` | nothing | source ids and aliases |
 | `sessions.list` / `sessions.search` with `source` | the newest 2,000 transcripts of each selected source, parsed whole | finding sessions |
 | the same without `source` | every store on the machine | only when you do not know the product |
-| `transcript.read({ path })` | that one file, at most `maxBytes` (default 32 KiB, max 1 MiB) from its head or tail | reading what happened |
+| `transcript.read({ path })` | JSONL: at most `maxBytes` (default 32 KiB, max 1 MiB) from its head or tail; agy DB fallback: the whole DB, returning a slice of its JSONL projection | reading what happened |
 | `transcript.read({ session })` | the scan of the selected sources to find the id, then the slice | when you only have an id |
 | `sessions.get` | the scan, plus every event of the matched transcripts | the delegation tree, or a full raw event list when a slice is not enough |
 
