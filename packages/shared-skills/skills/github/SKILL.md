@@ -47,9 +47,6 @@ const pr = await client.pr.view({ repo: "owner/name", number: 123 })
 | `gh run rerun / cancel / delete / download` | `run.rerun` `run.cancel` `run.delete` `run.download` | cancel only runs you started; `download` unpacks artifacts into `dir` |
 | `gh workflow run / list / view / enable / disable` | `run.dispatch` `workflow.list` `workflow.view` `workflow.enable` `workflow.disable` | |
 | `gh cache list / delete` | `cache.list` `cache.delete` | |
-| `gh api .../branches`, `.../git/refs`, `.../tags` | `branch.list/view/create/delete`, `tag.list/view/create/delete` | `list` takes `prefix`; `create` takes `from` (SHA, branch or tag); `delete` needs `confirm` equal to the name |
-| `gh api .../compare/{base}...{head}` | `repo.compare` | `status`, `ahead`, `behind`, `mergeBase`, `commits`, `files` |
-| `gh api .../issues/{n}/comments`, `.../issues/comments/{id}` | `issue.comments`, `comment.view`, `comment.delete` | `issue.comments` lists every comment with ids (`since`, `truncated`); edit by id with `issue.comment({ editId })` |
 
 ## Repositories and everything else
 
@@ -75,6 +72,9 @@ const pr = await client.pr.view({ repo: "owner/name", number: 123 })
 | `gh search issues / prs / code / repos / commits` | `search.issues` `search.code` `search.repos` `search.commits` | `search.issues` takes `type: "pr"` or `"issue"` |
 | `gh status`, `gh org list`, `gh auth status` | `status` `org.list` `auth.status` | `auth.status` shows the login, the token's scopes and where the token came from, never the token |
 | `gh api`, `gh api graphql`, `gh api rate_limit` | `api.rest` `api.graphql` `api.rate` | only when no typed operation fits; `api.rest` takes `paginate` and `key` for wrapped lists |
+| `gh api .../branches`, `.../git/refs`, `.../tags` | `branch.list/view/create/delete`, `tag.list/view/create/delete` | `list` takes `prefix`; `create` takes `from` (SHA, branch or tag); `delete` needs `confirm` equal to the name |
+| `gh api .../compare/{base}...{head}` | `repo.compare` | `status`, `ahead`, `behind`, `mergeBase`, `commits`, `files` |
+| `gh api .../issues/{n}/comments`, `.../issues/comments/{id}` | `issue.comments`, `comment.view`, `comment.delete` | `issue.comments` lists every comment with ids (`since`, `truncated`); edit by id with `issue.comment({ editId })` |
 
 **No operation, by design:** `gh auth login/logout/refresh/switch/setup-git/token`, `alias`, `completion`, `config`, `extension`, `repo set-default`, `skill`, `copilot`, `agent-task`, the interactive `codespace ssh/cp/code/jupyter/ports/logs/rebuild`, and the Sigstore checks (`attestation verify`, `release verify`, `release verify-asset`). Those run on the gh CLI itself.
 
