@@ -30,7 +30,7 @@ export function childEnv(parent: Readonly<Record<string, string | undefined>>): 
  * The fleet heavy-run wrapper's per-job test-worker budget. Each group is one `bun test` process (one worker),
  * so the budget is the number of groups that may run at once. Unset or not a positive integer means no cap.
  */
-export const WORKER_BUDGET_ENV_VAR = "HEAVY_RUN_WORKERS"
+const WORKER_BUDGET_ENV_VAR = "HEAVY_RUN_WORKERS"
 
 export function workerBudget(env: Readonly<Record<string, string | undefined>>): number | undefined {
   const value = env[WORKER_BUDGET_ENV_VAR]?.trim() ?? ""
