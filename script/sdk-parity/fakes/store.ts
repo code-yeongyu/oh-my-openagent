@@ -6,7 +6,7 @@ import type { Recorder } from "./recorder"
 
 // The gateway store port over one recorder. Only the members the P1b cores reach are faked: the extension channel
 // (store.register_extension {name, migrations: <count>, wakeDir?, sessionCallable?}, store.extension_call {name, op,
-// args}), the receipt book, the delivery rows a retract reads and refuses (store.list_deliveries, store.delivery_view,
+// args}, store.session_ops, store.session_call {name, op, args, caller}), the receipt book, the delivery rows a retract reads and refuses (store.list_deliveries, store.delivery_view,
 // store.refuse_queued, over the `deliveries` of the store's given state) and the lifetime members. Any other member throws, naming itself, so a core that starts using one shows up as a
 // failed run instead of a silent pass. A stated `{ code }` is the store's refusal with that code.
 
@@ -195,6 +195,21 @@ export function storePort(recorder: Recorder, now: () => number): GatewayStore {
     },
     extensionCall: async (name, op, args) => {
       const { result } = recorder.record("store", "extension_call", { name, op, args: args as never })
+      return answer(result, null)
+    },
+    // The session channel (T1e #14953): the declarations are the given store's `extensions` (a fixture extension's
+    // DeclaredSessionOp rows), and a call records the caller the store would stamp.
+    sessionCallableOps: async () => {
+      recorder.record("store", "session_ops", {})
+      return (recorder.given("store")["extensions"] ?? []) as never
+    },
+    extensionSessionAwait: async (name, op, args, caller) => {
+      const { result } = recorder.record("store", "session_call", {
+        name,
+        op,
+        args: args as never,
+        caller: caller.callerDurableId,
+      })
       return answer(result, null)
     },
     dispose: async () => undefined,

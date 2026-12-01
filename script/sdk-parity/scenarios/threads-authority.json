@@ -81,6 +81,10 @@
       "row": "threads.extensions.sessionOps",
       "kind": "effect",
       "input": {},
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
       "expect": [
         {
           "port": "store",
@@ -97,10 +101,35 @@
         "op": "x-op",
         "args": {}
       },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
       "expect": [
         {
           "port": "store",
           "op": "session_call"
+        }
+      ],
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "extensions": [
+              {
+                "extension": "x-name",
+                "op": "x-op",
+                "toolName": "x_op",
+                "registeredName": "ext_x-name_x_op",
+                "description": "x",
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {}
+                }
+              }
+            ]
+          }
         }
       ]
     },
@@ -113,12 +142,37 @@
         "op": "x-op",
         "args": {}
       },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
       "expect": [
         {
           "port": "store",
           "op": "session_call",
           "args": {
             "name": "x-name"
+          }
+        }
+      ],
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "extensions": [
+              {
+                "extension": "x-name",
+                "op": "x-op",
+                "toolName": "x_op",
+                "registeredName": "ext_x-name_x_op",
+                "description": "x",
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {}
+                }
+              }
+            ]
           }
         }
       ]
@@ -132,12 +186,37 @@
         "op": "x-op",
         "args": {}
       },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
       "expect": [
         {
           "port": "store",
           "op": "session_call",
           "args": {
             "op": "x-op"
+          }
+        }
+      ],
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "extensions": [
+              {
+                "extension": "x-name",
+                "op": "x-op",
+                "toolName": "x_op",
+                "registeredName": "ext_x-name_x_op",
+                "description": "x",
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {}
+                }
+              }
+            ]
           }
         }
       ]

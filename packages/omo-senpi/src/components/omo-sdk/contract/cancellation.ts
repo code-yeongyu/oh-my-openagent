@@ -18,6 +18,7 @@ export const ROOT_RACED_CALLS = [
   "threads.messages",
   "threads.harnesses",
   "threads.devices",
+  "threads.extensions.sessionOps",
   "threads.read",
   "threads.models",
 ] as const
@@ -47,6 +48,9 @@ const HONOURED = new Set<string>([
   "threads.aliases.resolve",
   "threads.aliases.set",
   "threads.aliases.clear",
+  // A stop before the op is sent answers cancelled or timeout; one during its declared await ends the wait with the store's
+  // own await_unresolved (the op committed), T1e #14953.
+  "threads.extensions.sessionCall",
   "devices.enroll",
   "devices.rename",
   "devices.resolve",

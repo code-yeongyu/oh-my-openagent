@@ -298,10 +298,26 @@ export function inventoryProblems(
   return problems
 }
 
+// A root built for a principal that a boundary line (no input, no root option) of the scenario's row allows: what it
+// shows, an effect or a refusal from behind the boundary, is the call's own (T1e #14953: a session's extension operations).
+function allowedPrincipal(scenario: TableScenario, lines: readonly MatrixLine[]): boolean {
+  if (!isPrincipal(scenario.principal)) return false
+  const kind = PRINCIPAL_KINDS.find((candidate) => candidate === scenario.principal?.kind)
+  if (kind === undefined) return false
+  return lines.some(
+    (line) =>
+      line.input === undefined &&
+      line.root === undefined &&
+      line.rows.includes(scenario.row) &&
+      line.cells[kind].outcome === "allow",
+  )
+}
+
 export function refusalScenarioProblems(
   refusals: readonly Refusal[],
   changes: readonly BehaviourChange[],
   files: readonly ScenarioTableFile[],
+  lines: readonly MatrixLine[],
 ): string[] {
   const problems: string[] = []
   const byId = new Map(files.flatMap((file) => file.scenarios).map((scenario) => [scenario.id, scenario]))
@@ -327,8 +343,15 @@ export function refusalScenarioProblems(
       problems.push(`${at}: a refusal is answered before any side effect; every expectation counts 0 calls`)
   }
   for (const scenario of files.flatMap((file) => file.scenarios))
-    if (scenario.principal !== undefined && scenario.change === undefined && !expected.has(scenario.id))
-      problems.push(`scenario ${scenario.id}: builds its root for a principal, but no cell of the matrix refuses it`)
+    if (
+      scenario.principal !== undefined &&
+      scenario.change === undefined &&
+      !expected.has(scenario.id) &&
+      !allowedPrincipal(scenario, lines)
+    )
+      problems.push(
+        `scenario ${scenario.id}: builds its root for a principal, but no cell of the matrix refuses or allows it`,
+      )
   return problems
 }
 

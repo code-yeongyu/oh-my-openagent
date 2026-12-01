@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { untilStopped } from "../../thread/control/resume"
-import { createGatewayStore } from "../../thread/gateway/store"
+import { createGatewayStore, type GatewayStore } from "../../thread/gateway/store"
 import type { RemoteThreadSurface } from "../../thread/remote/ports"
 import type { ThreadHost } from "../../thread/tools/ports"
 
@@ -158,6 +158,25 @@ const heldMessagesRead = (): Held => {
   heldRoots.push({ sdk, agentDir })
   return { sdk, ...held }
 }
+// threads.extensions.sessionOps reads the store's declared session ops (store.sessionCallableOps), which take no signal;
+// only a session root reaches the read (S0 4.1).
+const heldSessionOpsRead = (): Held => {
+  const { read, ...held } = heldPort()
+  const agentDir = mkdtempSync(join(tmpdir(), "omo-sdk-raced-session-ops-"))
+  const store = {
+    sessionCallableOps: async () => await read("session_callable_ops"),
+    dispose: async () => undefined,
+  } as unknown as GatewayStore
+  const sdk = testOmoSdk({
+    env,
+    cwd: agentDir,
+    agentDir,
+    principal: { kind: "session", session_id: "01-session" },
+    ports: { store },
+  })
+  heldRoots.push({ sdk, agentDir })
+  return { sdk, ...held }
+}
 // threads.models reads the engine's models.list through the engine port (root/thread-models.ts), which takes no signal.
 const heldEngineRead = (): Held => {
   const { read, ...held } = heldPort()
@@ -197,6 +216,11 @@ const RACED: Readonly<
     call: (sdk, options) => sdk.threads.devices({}, options),
     late: [],
     held: heldRosterRead,
+  },
+  "threads.extensions.sessionOps": {
+    call: (sdk, options) => sdk.threads.extensions.sessionOps({}, options),
+    late: [],
+    held: heldSessionOpsRead,
   },
   // threads.read on an engine without get_entries reads the same held getMessages.
   "threads.read": {

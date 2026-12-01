@@ -518,18 +518,6 @@
       "issue": "new"
     },
     {
-      "id": "threads.extensions.sessionCall",
-      "gap": "no SDK call",
-      "slice": "T1e",
-      "issue": "new"
-    },
-    {
-      "id": "threads.extensions.sessionOps",
-      "gap": "no SDK call",
-      "slice": "T1e",
-      "issue": "new"
-    },
-    {
       "id": "threads.get",
       "gap": "partial: remote module `sessions.get`",
       "slice": "T1b",

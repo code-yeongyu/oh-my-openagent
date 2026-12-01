@@ -31,7 +31,13 @@ export type Attached = {
 export type SessionOps = {
   readonly extensions: readonly {
     readonly name: string
-    readonly ops: readonly { readonly op: string; readonly parameters: Readonly<Record<string, unknown>> }[]
+    /** `tool`: the session's tool for the op, `ext_<extension>_<toolName>`; `parameters`: the schema sessionCall validates. */
+    readonly ops: readonly {
+      readonly op: string
+      readonly tool: string
+      readonly description: string
+      readonly parameters: Readonly<Record<string, unknown>>
+    }[]
   }[]
 }
 

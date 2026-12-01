@@ -1259,7 +1259,7 @@
       "id": "threads.extensions.sessionCall",
       "kind": "capability",
       "sdk": "threads.extensions.sessionCall",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "T1e",
         "S0"
@@ -1291,8 +1291,19 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.extensions.sessionCall/stamps-session"
+        ],
+        "refusal": [
+          "threads.extensions.sessionCall/unknown-op",
+          "threads.extensions.sessionCall/schema-violation",
+          "threads.extensions.sessionCall/forged-caller",
+          "threads.extensions.sessionCall/caller-cancels",
+          "threads.extensions.sessionCall/session-op-refuses-person",
+          "threads.extensions.sessionCall/session-op-refuses-script",
+          "threads.extensions.sessionCall/session-op-refuses-connector",
+          "threads.extensions.sessionCall/session-op-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -1300,7 +1311,7 @@
       "id": "threads.extensions.sessionOps",
       "kind": "capability",
       "sdk": "threads.extensions.sessionOps",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "T1e",
         "S0"
@@ -1318,8 +1329,16 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.extensions.sessionOps/lists-declared",
+          "threads.extensions.sessionOps/none-declared"
+        ],
+        "refusal": [
+          "threads.extensions.sessionOps/session-op-refuses-person",
+          "threads.extensions.sessionOps/session-op-refuses-script",
+          "threads.extensions.sessionOps/session-op-refuses-connector",
+          "threads.extensions.sessionOps/session-op-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -3842,7 +3861,7 @@
         "`threads.extensions.sessionOps()` listing the declared session operations with their input schemas; `.sessionCall({ name, op, args })`, which runs the operation as the root's session principal, the caller the engine resolved, and then its declared await. Refused for every other principal",
         "none",
         "`ext_<extension>_<tool>`, one per declared operation, registered at session start",
-        "**no**: the session channel is reachable only from the session's own extension tools today (`T/gateway/store-extensions.ts:107-139`)",
+        "yes for a root built for the session principal (`T/gateway/store-extension-facade.ts:146-170`); the extension tools reach the store directly until T2",
         "CLI omitted: a session operation has no caller outside a session",
         "T1e, after S0"
       ]
