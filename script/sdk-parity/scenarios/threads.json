@@ -6628,6 +6628,35 @@
             "caller": "session-1"
           }
         }
+      ],
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "extensions": [
+              {
+                "extension": "chat",
+                "op": "post",
+                "toolName": "post",
+                "registeredName": "ext_chat_post",
+                "description": "Post a message to the chat.",
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
       ]
     },
     {
@@ -6647,9 +6676,40 @@
       "expect": [
         {
           "port": "store",
+          "op": "session_ops"
+        },
+        {
+          "port": "store",
           "op": "session_call",
-          "result": {
-            "code": "extension_unknown_op"
+          "count": 0
+        }
+      ],
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "extensions": [
+              {
+                "extension": "chat",
+                "op": "post",
+                "toolName": "post",
+                "registeredName": "ext_chat_post",
+                "description": "Post a message to the chat.",
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            ]
           }
         }
       ]
@@ -6679,6 +6739,35 @@
           },
           "result": {
             "code": "invalid_arguments"
+          }
+        }
+      ],
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "extensions": [
+              {
+                "extension": "chat",
+                "op": "post",
+                "toolName": "post",
+                "registeredName": "ext_chat_post",
+                "description": "Post a message to the chat.",
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            ]
           }
         }
       ]
@@ -6711,6 +6800,35 @@
             "code": "invalid_arguments"
           }
         }
+      ],
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "extensions": [
+              {
+                "extension": "chat",
+                "op": "post",
+                "toolName": "post",
+                "registeredName": "ext_chat_post",
+                "description": "Post a message to the chat.",
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
       ]
     },
     {
@@ -6738,7 +6856,36 @@
       ],
       "abort": {
         "after_ms": 0
-      }
+      },
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "extensions": [
+              {
+                "extension": "chat",
+                "op": "post",
+                "toolName": "post",
+                "registeredName": "ext_chat_post",
+                "description": "Post a message to the chat.",
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
     },
     {
       "id": "threads.send/steer-without-turn",
