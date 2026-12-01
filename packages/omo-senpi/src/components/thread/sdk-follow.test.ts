@@ -65,6 +65,7 @@ function world(events: readonly FollowEvent[], then: "end" | "hold" = "end") {
     }
   }
   const remote = { ...a.remote, client: { ...a.remote.client, sessions: { ...a.remote.client.sessions, follow } } }
+  const sends = () => a.sent.filter((entry) => (entry as { rpc?: { type?: unknown } }).rpc?.type === "prompt").length
   const time = virtualClock()
   const root = assembleOmoSdk(
     {
@@ -76,7 +77,7 @@ function world(events: readonly FollowEvent[], then: "end" | "hold" = "end") {
     },
     {},
   )
-  return { root, follows, time }
+  return { root, follows, time, sends, store: s.store }
 }
 
 async function drain(stream: AsyncIterable<unknown>): Promise<unknown[]> {
@@ -136,6 +137,42 @@ describe("threads.follow on the root (#15974)", () => {
       { kind: "end", failure: { code: "cancelled" } },
     ])
     expect(follows).toEqual([])
+  })
+
+  test("#given sendAndFollow to another device #then its receipt comes first, then the turn's events and its end, and one prompt was sent", async () => {
+    const { root, follows, sends } = world([{ kind: "text", delta: "done" }])
+    const events = await drain(root.threads.sendAndFollow({ thread: "dur-on-b", message: "status?" }))
+    expect(events[0]).toMatchObject({ kind: "event", event: { kind: "receipt", receipt: { thread: "b/rk-on-b" } } })
+    expect(events.slice(1)).toEqual([
+      { kind: "event", event: { kind: "text", delta: "done" } },
+      { kind: "end", outcome: { reason: "settled", text: "done" } },
+    ])
+    expect(sends()).toBe(1)
+    expect(follows).toHaveLength(1)
+  })
+
+  test("#given sendAndFollow to a session on this device #then it ends local_only and nothing is sent", async () => {
+    const { root, follows, store } = world([])
+    expect(await drain(root.threads.sendAndFollow({ thread: "dur-local", message: "status?" }))).toMatchObject([
+      { kind: "end", failure: { code: "local_only" } },
+    ])
+    expect(await store.list({ target_durable_id: "dur-local" })).toEqual([])
+    expect(follows).toEqual([])
+  })
+
+  test("#given sendAndFollow whose send is refused #then the refusal ends the stream and the follow is stopped", async () => {
+    const { root, follows, sends } = world([], "hold")
+    expect(
+      await drain(
+        root.threads.sendAndFollow({
+          thread: "dur-on-b",
+          message: "x",
+          author: { platform_user_id: "u", display: "U" },
+        }),
+      ),
+    ).toMatchObject([{ kind: "end", failure: { code: "invalid_arguments" } }])
+    expect(sends()).toBe(0)
+    expect(follows[0]?.stopped).toBe(true)
   })
 
   test("#given a session on this device #then it ends local_only and no follow is opened", async () => {

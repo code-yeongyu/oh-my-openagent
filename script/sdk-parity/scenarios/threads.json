@@ -2068,6 +2068,11 @@
           "port": "remote",
           "op": "sessions.send",
           "count": 0
+        },
+        {
+          "port": "remote",
+          "op": "sessions.follow",
+          "count": 0
         }
       ],
       "target": "this_device"
@@ -6890,21 +6895,25 @@
       "expect": [
         {
           "port": "remote",
-          "op": "sessions.send",
+          "op": "sessions.follow",
           "args": {
-            "thread": "studio/t-2",
-            "mode": "auto"
+            "thread": "studio/t-2"
           }
         },
         {
           "port": "remote",
-          "op": "sessions.follow",
+          "op": "sessions.send",
           "args": {
-            "thread": "studio/t-2",
-            "from": "receipt"
+            "thread": "studio/t-2"
           }
         }
       ],
+      "answer": {
+        "kind": "ok",
+        "value": {
+          "reason": "settled"
+        }
+      },
       "target": "other_device"
     },
     {
@@ -7636,34 +7645,24 @@
       "id": "threads.sendAndFollow/on-this-device-today",
       "row": "threads.sendAndFollow",
       "kind": "refusal",
-      "target": "this_device",
+      "refusal": "local_only",
       "input": {
         "thread": "t-1",
         "message": "status?"
       },
       "expect": [
         {
-          "port": "remote",
-          "op": "sessions.send",
-          "args": {
-            "thread": "t-1"
-          },
-          "result": {
-            "code": "local_only"
-          }
-        },
-        {
-          "port": "host",
-          "op": "subscribe",
+          "port": "store",
+          "op": "insert_delivery",
           "count": 0
         },
         {
-          "port": "host",
-          "op": "prompt",
+          "port": "remote",
+          "op": "sessions.follow",
           "count": 0
         }
       ],
-      "refusal": "local_only",
+      "target": "this_device",
       "retires_with": "T1d"
     },
     {
@@ -8296,6 +8295,27 @@
           "count": 0
         }
       ]
+    },
+    {
+      "id": "threads.sendAndFollow/caller-cancels",
+      "row": "threads.sendAndFollow",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": {
+        "thread": "studio/t-2",
+        "message": "status?"
+      },
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.send",
+          "count": 0
+        }
+      ],
+      "target": "other_device",
+      "abort": {
+        "after_ms": 0
+      }
     },
     {
       "id": "threads.send/session-live",
