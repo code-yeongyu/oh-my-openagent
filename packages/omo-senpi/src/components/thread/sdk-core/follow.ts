@@ -41,6 +41,6 @@ export function createFollow(
       ...(stop === undefined ? {} : { signal: stop }),
       ...(from === undefined ? {} : { from }),
     })
-    return { kind: "stream", thread: row.thread, stream } as const
+    return { kind: "stream", thread: row.thread, session, stream } as const
   }
 }

@@ -603,8 +603,8 @@
     },
     {
       "id": "threads.sendAndFollow",
-      "gap": "partial: remote module `sessions.send` then `follow` with the promised receipt (`R/follow.ts`)",
-      "slice": "T1c",
+      "gap": "partial: built for a session on another device (T1c), over threads.send (T1b) and threads.follow; a session on this device answers local_only until it is followed through its own engine",
+      "slice": "T1d",
       "issue": "new"
     },
     {

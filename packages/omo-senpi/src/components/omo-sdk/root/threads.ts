@@ -2,7 +2,7 @@ import type { Timers } from "@oh-my-opencode/device-service-core/device-service"
 
 import type { GatewayStore } from "../../thread/gateway/store"
 import type { ProvenanceWorkspaces } from "../../thread/gateway/provenance-resolver"
-import type { DeviceRow, FollowEvent, RemoteFailure, RemoteStream } from "../../remote/types"
+import type { DeviceRow, FollowEvent, RemoteFailure, RemoteStream, SendReceipt, SessionRow } from "../../remote/types"
 import type { RemoteThreadSurface } from "../../thread/remote/ports"
 import type { RootRemoteSource } from "../../thread/remote/root-remote"
 import type { ThreadCore } from "../../thread/sdk-core"
@@ -209,6 +209,35 @@ const ATTACH_ENDED: OmoFailure["error"] = {
   next_action: OMO_CODE_REGISTRY.host_unavailable.next_action,
 }
 
+/** A send's answer as the remote module's receipt (R/types.ts SendReceipt), the first event of threads.sendAndFollow. */
+function receiptOf(session: SessionRow, sent: Extract<result.ThreadSendAnswer, { readonly kind: "ok" }>): SendReceipt {
+  const delivery = sent.delivery as {
+    readonly kind: string
+    readonly turn_id?: string
+    readonly queue_position?: number
+  }
+  const base = {
+    thread: session.thread,
+    device: session.device,
+    ...(sent.delivery_id === undefined ? {} : { delivery_id: sent.delivery_id }),
+    ...(delivery.turn_id === undefined ? {} : { turn_id: delivery.turn_id }),
+  }
+  if (delivery.kind === "started" || delivery.kind === "steered") return { ...base, lane: delivery.kind }
+  if (delivery.kind === "queued") return { ...base, lane: "queued", queue_position: delivery.queue_position ?? 0 }
+  return { ...base, lane: "queued_offline", queue_position: delivery.queue_position ?? 0, wake: "none" }
+}
+
+/** The receipt first, then the follow's own events; stopping it stops the follow. */
+function withReceipt(receipt: SendReceipt, stream: RemoteStream<FollowEvent>): RemoteStream<FollowEvent> {
+  return {
+    stop: () => stream.stop(),
+    async *[Symbol.asyncIterator]() {
+      yield { kind: "receipt", receipt }
+      yield* stream
+    },
+  }
+}
+
 /**
  * A remote follow as the root's stream (design 4.4): its events as they come, then one terminal event, its own end or its
  * failure; `stop()` ends it with `cancelled`, the caller's signal and deadline_ms with cancelled or timeout. Stopping it,
@@ -408,6 +437,34 @@ export function threadsNamespace(options: {
       const row = await use(async (core) => core.resolveAccountRow(input))
       if (!row.ran) return row.refusal
       return row.value.kind === "ok" ? row.value : await accountRowRefusal(row.value)
+    },
+    // threads.send, then the follow of the turn it starts (#15974): the follow opens first, so a turn that ends at once is
+    // still the follow's; a session on this device is refused before anything is sent, as its follow would be.
+    "threads.sendAndFollow": (input, call = {}) => {
+      const { deadline_ms, ...send } = input
+      return followed(
+        async (stop) => {
+          const opened = await use(async (core) => core.follow({ thread: send.thread }, stop))
+          if (!opened.ran) return opened.refusal
+          if (opened.value.kind !== "stream") return await accountRowRefusal(opened.value)
+          const { stream, session } = opened.value
+          const sent = await (
+            members["threads.send"] as (input: typeof send) => Promise<result.ThreadSendAnswer | OmoFailure>
+          )(send)
+          if (sent.kind !== "ok") {
+            stream.stop()
+            return sent as OmoFailure
+          }
+          return { kind: "stream", stream: withReceipt(receiptOf(session, sent), stream) }
+        },
+        waitSignal(
+          {
+            ...(call.signal === undefined ? {} : { signal: call.signal }),
+            ...(deadline_ms === undefined ? {} : { deadline_ms }),
+          },
+          options.ports?.remoteTimers,
+        ),
+      )
     },
     // The remote module's follow on the thread the one resolution names (#15974), as the root's stream.
     "threads.follow": (input, call = {}) =>
