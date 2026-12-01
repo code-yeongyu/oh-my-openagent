@@ -86,7 +86,7 @@ export const pullReadOps = (gh: GitHub) => ({
   }),
   checks: op({
     description:
-      "Checks on a PR's head commit: each check run and commit status with bucket pass|fail|pending|skipping|cancel, required flag and Actions run id, plus counts. Replaces `gh pr checks`.",
+      "Checks on a PR's head commit: each check run and commit status with bucket pass|fail|pending|skipping|cancel, required flag and Actions run id, plus counts. Replaces `gh pr checks`; on the CLI, like gh, the exit status is 1 when a returned check failed or was cancelled, 8 when one is pending, else 0.",
     input: s.object({
       repo: repoField,
       number: numberField,
@@ -108,6 +108,12 @@ export const pullReadOps = (gh: GitHub) => ({
       );
       return { repo: r.full, number, ...all, checks };
     },
+    exitStatus: ({ checks }) =>
+      checks.some((c) => c.bucket === "fail" || c.bucket === "cancel")
+        ? 1
+        : checks.some((c) => c.bucket === "pending")
+          ? 8
+          : 0,
   }),
   diff: op({
     description:

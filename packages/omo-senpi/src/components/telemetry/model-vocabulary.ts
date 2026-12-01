@@ -17,8 +17,8 @@
 // `docs/reference/senpi-telemetry.md`; changing it means changing that disclosure too.
 
 export const KNOWN_MODELS = Object.freeze({
-  "alibaba-token-plan": Object.freeze(["qwen3.6-flash", "qwen3.8-max-preview"]),
-  "alibaba-token-plan-cn": Object.freeze(["qwen3.8-max-preview"]),
+  "alibaba-token-plan": Object.freeze(["qwen3.6-flash", "qwen3.8-max", "qwen3.8-max-preview"]),
+  "alibaba-token-plan-cn": Object.freeze(["qwen3.8-max", "qwen3.8-max-preview"]),
   anthropic: Object.freeze([
     "claude-fable-5",
     "claude-fable-5-1",
@@ -206,8 +206,8 @@ export const KNOWN_MODELS = Object.freeze({
     "minimax-m3",
     "qwen3.7-plus",
   ]),
-  "qwen-token-plan": Object.freeze(["qwen3.6-flash", "qwen3.8-max-preview"]),
-  "qwen-token-plan-cn": Object.freeze(["qwen3.8-max-preview"]),
+  "qwen-token-plan": Object.freeze(["qwen3.6-flash", "qwen3.8-max", "qwen3.8-max-preview"]),
+  "qwen-token-plan-cn": Object.freeze(["qwen3.8-max", "qwen3.8-max-preview"]),
   vercel: Object.freeze([
     "claude-fable-5",
     "claude-fable-5-1",

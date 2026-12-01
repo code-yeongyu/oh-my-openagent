@@ -78,7 +78,9 @@ export const SDK_RUNTIME_FILES = [
     // 621,889 at omo train 2026-11-30 train 20, measured: 609,323 + A1 stack +8,443 (A1b +6,112, A1c +1,360, (C) +177, A1d +794) + #15805 -16 + #15702 +3,391 + #15709 +748 (LEAD-approved)
     // 622,526 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +637 (LEAD-approved)
     // 623,485 at omo train 2026-11-30 train 21: 622,526 + #15729 +585 + #15189 +162 + #15816 +212 (LEAD-approved)
-    ceiling: 623_485,
+    // 623,743 at omo train 2026-11-30 train 22 (measured; #15741, #15880, #15834 as LEAD-approved)
+    // 623,799 at #15919 standalone (measured; the qwen3.8-max chain entry, +56)
+    ceiling: 623_799,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -120,7 +122,8 @@ export const SDK_RUNTIME_FILES = [
     // 333,504 at omo train 2026-11-30 train 19, measured = ruled exactly: 332,121 + #15735 +1,173 + #14490 +1,308 + #15786 -89 + #15519 -1,009 (each LEAD-ruled)
     // 333,579 at train 20: 333,504 + #15805 +72 + 3 B (LEAD-approved)
     // 335,935 at train 21: 333,579 + #15189 +2,356 (kept list + thread/tools/backlog-ops.ts) (LEAD-approved)
-    ceiling: 335_935,
+    // 337,129 at train 22 (measured; #15880's sign_in_required relabel reaches the thread runtime, LEAD-approved)
+    ceiling: 337_129,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
@@ -143,7 +146,9 @@ export const SDK_RUNTIME_FILES = [
     // 24.22.0: +45,431 B, the edit and revert code (config/edit*.ts, revert.ts), the production file-system port's writes
     // (config/files.ts, which leaves the root), omo-config-core's writer and jsonc-parser's edit and format, and
     // proper-lockfile for the engine settings lock (with graceful-fs, retry and signal-exit).
-    ceiling: 311_044,
+    // 319,781 at train 22 (measured; #15853 owner-only config records, #15849 junction refusal, LEAD-approved)
+    // 319,823 at #15919 standalone (measured; +42)
+    ceiling: 319_823,
     staticSet: "omo-sdk-config-static-modules.json",
     packages: ["graceful-fs", "jsonc-parser", "proper-lockfile", "retry", "signal-exit", "zod"],
   },
@@ -169,7 +174,9 @@ export const SDK_RUNTIME_FILES = [
     // 294,437 at train 20, measured = ruled: 294,236 + #14996 -105 + #15560 +30 + #15702 +180 + #15709 +96 (LEAD-approved)
     // 295,036 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +599 (LEAD-approved)
     // 295,248 at train 21: 295,036 + #15816 +212 (LEAD-approved)
-    ceiling: 295_248,
+    // 295,420 at train 22 (measured; #15834, #15880, LEAD-approved)
+    // 295,476 at #15919 standalone (measured; +56)
+    ceiling: 295_476,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },
@@ -191,7 +198,8 @@ export const SDK_RUNTIME_FILES = [
     // 342,665 at train 20: A1b 335,753 + A1c +328 + (C) +54 + A1d +4,237 + #15449 +1,363 (code registry) + #15702 +182 + #15709 +748 (LEAD-approved per-step build)
     // 343,266 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +601
     // 343,478 at train 21: 343,266 + #15816 +212 (LEAD-approved)
-    ceiling: 343_478,
+    // 344,244 at train 22 (measured; #15872 +659, #15880 +59, LEAD-approved)
+    ceiling: 344_244,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },
@@ -225,7 +233,8 @@ export const SDK_RUNTIME_FILES = [
     // that introduces a file sets its pin.
     // 454,060 at train 20: 450,115 (450,102 + 13 B train-19 thread inputs) + #15805 -26 + #15702 +3,223 + #15709 +748 (LEAD-approved; the credential lock and owed revokes live in this runtime)
     // 454,620 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +560
-    ceiling: 454_620,
+    // 454,766 at train 22 (measured; #15834, #15872, #15880, LEAD-approved)
+    ceiling: 454_766,
     staticSet: "omo-sdk-sign-in-static-modules.json",
     packages: ["typebox", "zod"],
   },

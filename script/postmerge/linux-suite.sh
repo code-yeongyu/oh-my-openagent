@@ -33,9 +33,16 @@ umask 022
 scratch="$(mktemp -d "${POSTMERGE_SCRATCH_ROOT:-/tmp}/pm.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 export CI=1 RUNNER_TEMP="$scratch/r" HOME="$scratch/h" TMPDIR="$scratch/t"
+# A whole run must not inherit an agent's environment: with OSC7577_TOKEN set (agent-launched shells export it), the
+# first test that imports the compiled entry re-execs the image in the same pid and replaces the test runner, so every
+# later file fails to load (#15884, fixed at the source by #15910). The OMO_*/SENPI_*/PI_* variables are cleared too, so
+# no agent setting reaches the suite; a box has none of them, and a host run should still use `env -i` + a scratch HOME.
+unset OSC7577_TOKEN
+while IFS= read -r name; do unset "$name"; done < <(compgen -e | grep -E '^(OMO|SENPI|PI)_')
 rm -rf "$out/logs"
 mkdir -p "$RUNNER_TEMP" "$HOME" "$TMPDIR" "$out/logs"
 : > "$out/steps"
+: > "$out/counts"
 failed=0
 repo="$(pwd -P)"
 group=0
@@ -52,9 +59,40 @@ run_step() {
   start=$SECONDS
   ("$@") > "$log" 2>&1
   rc=$?
+  if ! truncated "$label" "$log" && [ "$rc" -eq 0 ]; then rc=97; fi
   printf '%s rc=%d secs=%d%s\n' "$label" "$rc" "$((SECONDS - start))" "${soft:+ soft}" >> "$out/steps"
   if [ "$rc" -ne 0 ] && [ -z "$soft" ]; then failed=$((failed + 1)); fi
   return "$rc"
+}
+# A bun test run that stops loading files part-way can still exit 0 (an omo whole run stopped at ~4,800 of ~50,800
+# tests after a test file failed to load). A test step therefore fails when its log shows a file that failed to load,
+# or when the tests it ran, summed over its bun test runs, fall below the floor named for its label. Each floor is about
+# 90% of the count a full run of that step reached on an InstaBox box at 09252700b3 (10,447 / 22,749 / 4,311 / 14,033);
+# <out-dir>/counts records every step's count, so a floor can follow the suite as it grows.
+# A function, not an associative array: the runner also runs under macOS's bash 3.2 in its own test.
+test_floor() {
+  case "$1" in
+    "omo-opencode tests") echo 9400 ;;
+    "root quarantine + remainder") echo 20400 ;;
+    "memory-core tests") echo 3800 ;;
+    "senpi compatibility tests") echo 12600 ;;
+    *) echo 0 ;;
+  esac
+}
+truncated() {
+  local label="$1" log="$2" ran
+  ran="$(grep -aoE '^Ran [0-9]+ tests? across' "$log" | awk '{ n += $2 } END { print n + 0 }')"
+  printf '%s tests=%d\n' "$label" "$ran" >> "$out/counts"
+  if grep -aqE 'Cannot use [A-Za-z.]+ outside of the test runner' "$log"; then
+    echo "a test file failed to load, so the run stopped early" >> "$log"
+    return 1
+  fi
+  local floor
+  floor="$(test_floor "$label")"
+  if [ "$ran" -lt "$floor" ]; then
+    echo "ran $ran tests, below the floor of $floor for this step: the run was cut short" >> "$log"
+    return 1
+  fi
 }
 step() { run_step "" "$@"; }
 soft_step() { run_step soft "$@"; }

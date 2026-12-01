@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: October 28, 2026
+Last updated: November 30, 2026
 
 This notice explains what the oh-my-openagent project ("OmO") collects from your computer through telemetry and through feedback reports you choose to send, why, who receives it, and what you can do about it. It covers the OmO Native CLI (`omo-senpi`), OmO Desktop, the OpenCode plugin (`oh-my-opencode`), and the Codex adapter (`omo-codex`, published as `lazycodex-ai`). It does not cover GitHub or npm, which host the repository and packages under their own privacy policies, or the model providers you configure yourself, which receive your prompts directly from your computer under their own terms.
 
@@ -94,10 +94,15 @@ We do not sell the data, use it for advertising, build person profiles, or make 
 
 You are not required to provide any of this data, by law or by contract. Turning telemetry off changes nothing about how OmO works. Turning it off is how you object to this processing (GDPR Article 21) and refuse the overseas transfer in section 5 (PIPA Article 28-8); you do not need to give a reason.
 
-Any one of the environment variables below turns everything off in every product, including crash reports. The other switches apply to the product named:
+**OmO Native and OmO Desktop ask first.**
 
-- **OmO Desktop:** choose **Turn telemetry off** when the telemetry notice first appears. Desktop sends nothing before you have answered that notice.
-- **OmO Native (CLI and Desktop runtime), configuration file** `~/.omo/omo.jsonc`:
+- **OmO Native (the CLI)** asks once, the first time you start it in an interactive terminal session: the question names both destinations in section 5 and the switches below, and links this policy. Your answer is recorded on your computer in `~/.omo/agent/omo-senpi/omo-native/consent-answer`, applies to every OmO Native run on that computer, and the question is not asked again. Until **yes** is recorded, OmO Native sends nothing. Runs that cannot show the question never ask it and never record an answer, so before you have answered in a terminal they send nothing either: headless and print runs (`-p`, `--mode json`), RPC sessions (`--mode rpc`, which is how other programs and task children run OmO) and hosted engines. CI and test runs send nothing whatever the answer. To change your answer, use a switch below, or delete the `consent-answer` file to be asked again at the next interactive start.
+- **OmO Desktop** asks in its own telemetry notice when it first starts, and sends nothing before you have answered it. The Desktop notice and the CLI question are separate decisions: answering one does not answer the other. To change the Desktop answer later, use the telemetry setting in Desktop's General settings or a switch below.
+
+Answering yes is not the only control. Any one of the environment variables below turns everything off in every product, including crash reports, for every OmO process that inherits it (an app started from the operating system's launcher may not inherit your shell profile). The other switches apply to the product named:
+
+- **OmO Desktop:** choose **Turn telemetry off** in the telemetry notice.
+- **OmO Native (CLI and Desktop runtime) and the Codex adapter, configuration file** `~/.omo/omo.jsonc`:
 
   ```jsonc
   {
@@ -123,9 +128,9 @@ Any one of the environment variables below turns everything off in every product
   export OTEL_SDK_DISABLED=true
   ```
 
-- **Codex adapter only:** `OMO_CODEX_DISABLE_POSTHOG=1` or `OMO_CODEX_SEND_ANONYMOUS_TELEMETRY=0`.
+- **Codex adapter only, environment variable:** `OMO_CODEX_DISABLE_POSTHOG=1` or `OMO_CODEX_SEND_ANONYMOUS_TELEMETRY=0`.
 
-OmO Native turns telemetry off automatically in CI and test runs; the OpenCode plugin and the Codex adapter do not, and mark such events with `ci: true`. When telemetry is off, no telemetry request is made and events already queued are dropped. Opting out applies from that moment; to delete what was sent earlier, see section 8.
+OmO Native sends nothing in CI and test runs; the OpenCode plugin and the Codex adapter do not ask a question, send their once-a-day activity event unless a switch above is set, and mark events from CI with `ci: true`. When telemetry is off, no telemetry request is made and events already queued are dropped. Opting out applies from that moment; to delete what was sent earlier, see section 8.
 
 ## 5. Who receives the data: our processor, and the transfer abroad
 

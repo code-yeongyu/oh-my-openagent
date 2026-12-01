@@ -48,8 +48,13 @@
         // plugin lists it as an exports-unchecked entry and its exports would go unchecked without this row
         "test/doctor-golden.test-support.ts",
         "test/keychain-helper.test-support.ts",
+        // the SDK root and member devices the memory-sync definition-of-done SDK cases drive (#10178): a test-support module, so
+        // knip's test plugin lists it as an exports-unchecked entry and its exports would go unchecked without this row
+        "test/sdk-sync-dod.test-support.ts",
         "test/sync-cli-recover.test-support.ts",
         "test/fixtures/compiled-setup/entry.ts",
+        // the host process host-exit-record.test.ts spawns by path (omo#15673)
+        "test/fixtures/host-exit-fixture.ts",
         "test/fixtures/provisioned-handoff/entry.ts",
         "test/fixtures/senpi-hooks-state-child.mjs",
         "test/fixtures/senpi-hooks-state-consumer.mjs",
@@ -164,8 +169,6 @@
     // pre-existing at origin dev 4686e425b5: unused export(s) resolveDaemonTaskSettings
     // resolveGlobalMemorySettings: read by omo doctor --fix through the staged plugin/runtime/task-config bundle (#12479)
     "packages/omo-native/task-config-entry.ts": ["resolveDaemonTaskSettings", "resolveGlobalMemorySettings"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) SOURCE_ROOT
-    "packages/omo-native/test/bun-bin-shim.fixture.ts": ["SOURCE_ROOT"],
     // pre-existing at origin dev 4686e425b5: unused export(s) identityRealpath, existsOnly
     "packages/omo-native/test/bun-bin-shim.test-support.ts": ["identityRealpath", "existsOnly"]
   }
