@@ -37,25 +37,24 @@ function sideProblems(job, side, label, sha, run, required) {
   return problems
 }
 
-// bun's summary for each report the failed steps wrote: in the step's own log section, the LAST block whose test count
-// equals the report's (a summary a test prints into its output cannot stand in for bun's own). A file or describe
-// callback that throws while loading prints " N error(s)" there and leaves no JUnit trace at all.
-function summaryProblems(job, side, label, run, headers, required, record) {
+// bun's summaries in each failed step's own log section. A file or describe callback that throws while loading prints
+// " N error(s)" there and leaves no JUnit trace at all, so every block in the section counts: a summary a test prints
+// can only add a refusal, never hide one. Fewer blocks than the step's reports means bun stopped before summarising.
+// sections: Map<step, index among the log's sections with that step's header>, from the steps that ran in order.
+function summaryProblems(job, side, label, run, headers, sections, required, record) {
   if (!Array.isArray(side.log?.steps)) return [`${label} run ${run} has no job log evidence for ${job}`]
   const problems = []
   for (const [step, reports] of required) {
-    const blocks = side.log.steps.filter((entry) => entry.step === headers.get(step)).flatMap((entry) => entry.blocks)
-    for (const name of reports) {
-      const report = side.reports.find((entry) => entry.name === name)
-      const block = blocks.filter((entry) => entry.ran === report?.tests).at(-1)
-      if (!block) {
-        problems.push(`${label} run ${run}: no bun summary for report ${name} of ${job} in its job log`)
-        continue
-      }
-      record.push(`${label} ${name}: Ran ${block.ran} tests across ${block.files} files, ${block.fail} fail, ${block.errors} error(s)`)
-      if (block.errors > 0)
-        problems.push(`${label} run ${run}: bun reported ${block.errors} error(s) outside any test case in ${job} (${name})`)
+    const section = side.log.steps.filter((entry) => entry.step === headers.get(step))[sections.get(step) ?? -1]
+    const blocks = section?.blocks ?? []
+    if (blocks.length < reports.length) {
+      problems.push(`${label} run ${run}: ${blocks.length} bun summaries for ${reports.length} reports in step ${step} of ${job}`)
+      continue
     }
+    const errors = blocks.reduce((sum, block) => sum + block.errors, 0)
+    for (const block of blocks)
+      record.push(`${label} ${step}: Ran ${block.ran} tests across ${block.files} files, ${block.fail} fail, ${block.errors} error(s)`)
+    if (errors > 0) problems.push(`${label} run ${run}: bun reported ${errors} error(s) outside any test case in ${job} (${step})`)
   }
   return problems
 }
@@ -112,18 +111,23 @@ export function judgePlatformWaiver({ table, declared, jobs, waiver, evidence, w
     }
     const now = failuresOf(sides.release)
     const before = failuresOf(sides.base)
+    // GitHub heads each step's log section "Run <first line of its script>"; two steps may share it (the macOS shards),
+    // so a step's section is the n-th with its header, counting the steps that ran before it in that job.
     const steps = workflow?.jobs?.[declared.get(name)?.id]?.steps ?? []
-    const headers = new Map(
-      failed.map((step) => {
-        const run = steps.find((entry) => entry.name === step)?.run ?? ""
-        return [step, `Run ${run.split("\n").find((line) => line.trim() !== "")?.trim() ?? ""}`]
-      }),
+    const header = (step) => {
+      const run = steps.find((entry) => entry.name === step)?.run ?? ""
+      return `Run ${run.split("\n").find((line) => line.trim() !== "")?.trim() ?? ""}`
+    }
+    const headers = new Map(failed.map((step) => [step, header(step)]))
+    const ran = (Array.isArray(job.steps) ? job.steps : []).filter((step) => step?.conclusion !== "skipped").map((step) => step.name)
+    const sections = new Map(
+      failed.map((step) => [step, ran.slice(0, ran.indexOf(step)).filter((other) => header(other) === headers.get(step)).length]),
     )
     const byStep = failed.map((step) => [step, tableJobs[name].steps[step]])
     const record = []
     const jobProblems = [
-      ...summaryProblems(name, sides.release, "release CI", "under judgement", headers, byStep, record),
-      ...summaryProblems(name, sides.base, "base", waiver.baseRun, headers, byStep, record),
+      ...summaryProblems(name, sides.release, "release CI", "under judgement", headers, sections, byStep, record),
+      ...summaryProblems(name, sides.base, "base", waiver.baseRun, headers, sections, byStep, record),
     ]
     // A file that throws while loading leaves no suite and no failure, so a file the base reported must still have one.
     // Compared across the job's reports together: a timed shard may move a file from one report to another.
