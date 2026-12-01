@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "98a94e7cd052bb01fc27bef760a5a517c530e80e3f16bb1067ee08709bb534d2",
+  "workflowSha256": "be6b04c019cd9ad320b5df365927db569f8d8f1eb246c2196844ef43ffa4a2ff",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -615,6 +615,10 @@
       "steps": [
         "Run root test shard 2a with Windows telemetry"
       ]
+    },
+    {
+      "job": "lazycodex-published-smoke",
+      "reason": "Smokes the already-published lazycodex-ai on dev pushes only; a dispatched release-ci run has nothing published to smoke."
     }
   ]
 }

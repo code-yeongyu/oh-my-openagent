@@ -31,11 +31,17 @@ import {
   type Operation,
 } from "./sync-rpc-operation"
 
+/** Where an unavailable read is reported: a standalone read, or the status poll's phrase-verify read (#13617). */
+type ReadPath = "read" | "phrase_verify"
+type UnavailablePath = "status" | ReadPath
+
 export function createSyncRpcCoordinator(options: SyncRpcOptions) {
   // The desktop polls status and the pending/devices reads, so a cause is logged once when it starts, not on every poll.
-  const lastUnavailable = new Map<"status" | "read", SyncUnavailableCode>()
+  // Each path keeps its own slot: the status poll's phrase-verify read (#13617) is not a generic read, and a device
+  // read that succeeds must not re-arm a verify warning whose cause has not changed.
+  const lastUnavailable = new Map<UnavailablePath, SyncUnavailableCode>()
   const reportUnavailable = (
-    path: "status" | "read",
+    path: UnavailablePath,
     code: SyncUnavailableCode,
     fields: Record<string, unknown> = {},
   ): SyncRpcProblem => {
@@ -256,13 +262,16 @@ export function createSyncRpcCoordinator(options: SyncRpcOptions) {
         // against the verified chain so the notice can show over RPC.
         const verify = options.runtime.verifiedPhraseNoticeStatus
         if (notice.phraseUnresolved === true && verify !== undefined) {
-          const verified = await this.read(owner, (ports, current) =>
-            verify({
-              pinDir: options.pinDir,
-              account: current.descriptor.accountId,
-              principalId: current.descriptor.syncPrincipalId,
-              chain: ports.chain,
-            }),
+          const verified = await this.read(
+            owner,
+            (ports, current) =>
+              verify({
+                pinDir: options.pinDir,
+                account: current.descriptor.accountId,
+                principalId: current.descriptor.syncPrincipalId,
+                chain: ports.chain,
+              }),
+            "phrase_verify",
           )
           if (!("kind" in verified)) notice = verified
           check(owner)
@@ -338,6 +347,7 @@ export function createSyncRpcCoordinator(options: SyncRpcOptions) {
     async read<T>(
       owner: SyncRpcContext,
       use: (ports: SyncRpcOperation, account: SyncRpcAccount, auth: SyncRpcAuthority) => Promise<T>,
+      path: ReadPath = "read",
     ): Promise<T | SyncRpcProblem> {
       const record = newRecord(owner, "read")
       const task = (async () => {
@@ -351,16 +361,16 @@ export function createSyncRpcCoordinator(options: SyncRpcOptions) {
           auth.admit(() => undefined)
           const result = await use(ports, record.account, auth)
           auth.admit(() => undefined)
-          if (!(await record.account.isCurrent())) return reportUnavailable("read", "account_not_current")
+          if (!(await record.account.isCurrent())) return reportUnavailable(path, "account_not_current")
           auth.admit(() => undefined)
-          lastUnavailable.delete("read")
+          lastUnavailable.delete(path)
           return result
         } catch (error) {
           const problem = serviceProblem(error)
           // A refusal means the service answered, so an earlier unavailable cause has ended and its recurrence logs again.
-          if (problem.kind === "refused") lastUnavailable.delete("read")
+          if (problem.kind === "refused") lastUnavailable.delete(path)
           return problem.kind === "unavailable" && problem.code !== undefined
-            ? reportUnavailable("read", problem.code, syncErrorFields(error))
+            ? reportUnavailable(path, problem.code, syncErrorFields(error))
             : problem
         } finally {
           try {

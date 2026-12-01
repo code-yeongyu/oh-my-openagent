@@ -5,8 +5,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { observedLaunch, RAW_HOST_LAUNCH_ENV, takeRawHostLaunch } from "../bin/lib/host-launch.js"
 import { capturedStdoutHandoffFor } from "../bin/lib/private-fd-table.js"
-import { formatDoctorLines, formatEndpointLines } from "../bin/lib/daemon-status.js"
+import { endpointFindings, formatEndpointLines } from "../bin/lib/daemon-status.js"
 import { buildSenpiArgs } from "../compile-args"
+import { launchOperatorHost } from "../operator-host-launch"
 
 test("npm daemon run, host ensure, host handoff and host session open give the engine the product launch spec", () => {
   // The launcher names its spec by its own real path, so the expectation does too: macOS tmpdir is /var -> /private/var,
@@ -130,6 +131,26 @@ test("an older or unresponsive host leaves ensure successful and explicitly unob
     expect(JSON.parse(answer.stdout)).toMatchObject({ action: "reuse", pid: 7, productPlugin: "unknown" })
   }
 })
+
+// #15771: a script reads a refused compiled `omo host handoff --json` by its exit code, so the engine's 3 must survive.
+test("a compiled operator handoff the engine refuses answers the engine's exit code and line unchanged", async () => {
+  const refusal = `${JSON.stringify({ action: "refuse", reason: "older_engine", socket: "/agent/rpc/rpc.sock", upgradeable: false })}\n`
+  const propagated: number[] = []
+  const observed: string[] = []
+  const answer = await launchOperatorHost(["host", "handoff", "--json"], "/runtime", {
+    env: {},
+    pid: 1,
+    run: async () => ({ status: 3, stdout: refusal }),
+    propagate: (child: { status: number }) => propagated.push(child.status),
+    observe: async (socket: string) => {
+      observed.push(socket)
+      return undefined
+    },
+  })
+  expect(answer).toEqual({ exitCode: 3, stdout: refusal })
+  expect(propagated).toEqual([3])
+  expect(observed).toEqual([])
+})
 test("status and doctor distinguish the live primary's reported extensions from an unobserved profile", () => {
   for (const [extensions, expected] of [
     // Native separators, as a live primary reports them on every platform (#15312: a POSIX literal missed on win32).
@@ -139,6 +160,6 @@ test("status and doctor distinguish the live primary's reported extensions from 
   ] as const) {
     const endpoints = [{ reachable: true, socket: "/agent/rpc/rpc.sock", launchProfile: { core: { extensions } } }]
     expect(formatEndpointLines(endpoints)[0]).toContain(`product plugin: ${expected}`)
-    expect(formatDoctorLines(endpoints)[0]).toContain(`product plugin: ${expected}`)
+    expect(endpointFindings(endpoints)[0]?.message).toContain(`product plugin: ${expected}`)
   }
 })

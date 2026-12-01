@@ -38,6 +38,8 @@ interface TrackedWorkflow {
   readonly latestCancelled?: boolean
   // A cancelled job carries the check-run annotation naming its own exceeded time (#14873).
   readonly newerTimeout?: boolean | "later-page"
+  // latestRun is the scheduled pinned run on dev-platforms/<sha> (#15542), not a dev push run.
+  readonly latestPinned?: boolean
 }
 
 type NewerOutcome =
@@ -110,16 +112,51 @@ function runClose(
       workflow_runs: [
         ...(each.newer === undefined
           ? []
-          : [{ id: newerRun, head_sha: "e5e5e5e5e5e5e5e5", html_url: `https://run/${newerRun}` }]),
-        { id: each.latestRun, head_sha: each.latestSha, html_url: `https://run/${each.latestRun}` },
+          : [
+              {
+                id: newerRun,
+                head_sha: "e5e5e5e5e5e5e5e5",
+                html_url: `https://run/${newerRun}`,
+                created_at: "2026-11-21T10:00:00Z",
+              },
+            ]),
+        {
+          id: each.latestRun,
+          head_sha: each.latestSha,
+          html_url: `https://run/${each.latestRun}`,
+          created_at: "2026-11-21T09:00:00Z",
+        },
       ],
     }
+    const latestIsPinned = (run: { readonly id: number }) => each.latestPinned === true && run.id === each.latestRun
+    answer(
+      `repos/${REPO}/actions/workflows/${each.workflowId}/runs?event=workflow_dispatch&status=completed&per_page=20`,
+      {
+        workflow_runs: [
+          ...completedRuns.workflow_runs
+            .filter(latestIsPinned)
+            .map((run) => ({ ...run, head_branch: `dev-platforms/${run.head_sha}` })),
+          {
+            id: 5,
+            head_sha: each.latestSha,
+            html_url: "https://run/5",
+            created_at: "2026-11-21T11:00:00Z",
+            head_branch: "release-ci/x-1-1",
+          },
+        ],
+      },
+    )
     // The run listing the closer reads, and the newest-run-only listing it read before #14856 (kept so the old script
     // fails these cases for the intended reason).
     for (const perPage of [20, 1])
       answer(
         `repos/${REPO}/actions/workflows/${each.workflowId}/runs?branch=dev&event=push&status=completed&per_page=${perPage}`,
-        { workflow_runs: runList === "empty" ? [] : completedRuns.workflow_runs.slice(0, perPage) },
+        {
+          workflow_runs:
+            runList === "empty"
+              ? []
+              : completedRuns.workflow_runs.filter((run) => !latestIsPinned(run)).slice(0, perPage),
+        },
       )
     if (each.newer !== undefined)
       answer(`repos/${REPO}/actions/runs/${newerRun}/jobs?filter=latest&per_page=100`, {
@@ -267,6 +304,11 @@ describe("#given the newest completed dev push run did not conclude the tracked 
 
   posixBashTest("#when it lacks the job and the run before passed it #then the issue is closed on that run", () => {
     expect(closed(runClose("newest-absent", [17], [ci({ newer: "absent" })]))).toBe(true)
+  })
+
+  // #15542: a dev push runs no CI macOS/Windows legs, so only the scheduled pinned run can prove the job green again.
+  posixBashTest("#when only the pinned dev run before a legless dev push passed it #then the issue is closed", () => {
+    expect(closed(runClose("pinned-green", [17], [ci({ newer: "absent", latestPinned: true })]))).toBe(true)
   })
 
   posixBashTest("#when it was cancelled and the run before failed the job #then the issue stays open", () => {

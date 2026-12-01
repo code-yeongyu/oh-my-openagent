@@ -19,6 +19,7 @@
         "script/build.ts",
         "script/bun-panic-retry.ts",
         "script/bundle-guards.ts",
+        "script/cancel-closed-pr-runs.mjs",
         "script/capture-shipped-thread-refusals.ts",
         "script/changelog-section.ts",
         "script/check-cargo-pinned-deps.mjs",
@@ -31,7 +32,10 @@
         "script/desktop-engine-ci-proof.ts",
         "script/desktop-engine-release.ts",
         "script/dev-pinned-platforms.mjs",
+        "script/emergency.ts",
         "script/engine-trust-helper-smoke.ts",
+        // Compiled by path by script/compiled-engine-identity.test.ts.
+        "script/fixtures/compiled-engine-identity/entry.ts",
         "script/generate-changelog.ts",
         "script/install-codex-dev.ts",
         "script/installer/channel-maintenance.ts",
@@ -43,6 +47,7 @@
         // rule modules are its static imports and stay reachable (and flaggable) through this entry (#14208)
         "script/oxlint/testing.ts",
         "script/patch-node-require-shim.ts",
+        "script/platform-red-bisect.mjs",
         // the dev post-merge watcher, run by a systemd user unit on a fleet host (#15542)
         "script/postmerge/main.ts",
         "script/preflight-trust.mjs",
@@ -85,6 +90,8 @@
         "script/release-state-paths.mjs",
         "script/release-version.mjs",
         "script/remove-stale-self-package-tests.ts",
+        // the SDK parity gate's scenario drivers: conformance-run.ts imports every module of runs/ by path
+        "script/sdk-parity/runs/*.ts",
         "script/senpi-worker-compile.ts",
         "script/stamp-release-changelog.ts",
         "script/stats.ts",
@@ -104,6 +111,8 @@
         "script/beta-follows-latest.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/build-help-schemas.ts",
+        // type declarations for script/cancel-closed-pr-runs.mjs, which a workflow runs by path and only a test imports
+        "script/cancel-closed-pr-runs.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/changelog-backfill-verify.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -131,6 +140,9 @@
         "script/npm-pack-paths.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/npm-payload-required-paths.d.mts",
+        // type declarations for script/platform-red-bisect*.mjs, which dev-pinned-platforms.yml runs by path and only a test imports
+        "script/platform-red-bisect-plan.d.mts",
+        "script/platform-red-bisect.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/preflight-trust.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -209,6 +221,8 @@
         "script/qa/web-terminal-redaction.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/qa/xterm-live-terminal.d.mts",
+        // type declarations for script/release-emergency.mjs, which publish.yml runs by path and only tests and script/emergency-release.ts import
+        "script/release-emergency.d.mts",
         // type declarations for script/release-state-paths.mjs, which publish.yml runs by path and only a test imports
         "script/release-state-paths.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -262,8 +276,6 @@
     "script/desktop-engine-ci-proof.ts": ["proveStagedDesktopEngine"],
     // pre-existing at origin dev 4686e425b5: unused export(s) citedPaths
     "script/docs-paths-exist.test.mjs": ["citedPaths"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) readSenpiPackageJson
-    "script/engine-build-defines.ts": ["readSenpiPackageJson"],
     // pre-existing at origin dev 4686e425b5: unused export(s) ENGINE_OPTIONAL_SIDECAR_PACKAGES
     "script/engine-sidecar-sources.ts": ["ENGINE_OPTIONAL_SIDECAR_PACKAGES"],
     // pre-existing at origin dev 4686e425b5: unused export(s) KEEP_BETAS
@@ -322,6 +334,10 @@
     "script/retired-agent-names.test.ts": ["GOVERNED_SURFACES"],
     // pre-existing at origin dev 4686e425b5: unused export(s) ROOT_TEST_SERIAL_QUARANTINE
     "script/root-test-serial-quarantine.ts": ["ROOT_TEST_SERIAL_QUARANTINE"],
+    // scenario-driver entries: conformance-run.ts loadScenarioRuns reads each runs/ module's runs export by path
+    "script/sdk-parity/runs/config-reads.ts": ["runs"],
+    "script/sdk-parity/runs/config-writes.ts": ["runs"],
+    "script/sdk-parity/runs/diagnostics.ts": ["runs"],
     // pre-existing at origin dev 4686e425b5: unused export(s) runStats
     "script/stats.ts": ["runStats"],
     // added on dev after the last merge (origin dev 2b5831715e): unused export(s) keyAssignments

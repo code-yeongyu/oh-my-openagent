@@ -1,11 +1,11 @@
 import type { Static, TSchema } from "typebox"
 
+import type { CallOptions } from "./call-options"
 import type { CallSpec, StreamResult } from "./call-spec"
 import type { ROOT_CALLS } from "./calls"
 import type { OmoStream, OmoThreadAnswer, OmoValue } from "./failure"
 
-/** What a call that can wait takes (design 4.4); a call whose input already names `deadline_ms` takes the signal only. */
-export type CallOptions = { readonly signal?: AbortSignal; readonly deadline_ms?: number }
+export type { CallOptions }
 type OptionsFor<Input> = "deadline_ms" extends keyof Input ? Omit<CallOptions, "deadline_ms"> : CallOptions
 
 // The root's type (first-party design 4.1, 4.2), computed from ROOT_CALLS: each dotted key is one member, its input the

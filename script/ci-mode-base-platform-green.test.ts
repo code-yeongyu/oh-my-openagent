@@ -44,7 +44,7 @@ type Case = {
   readonly fork?: boolean
   readonly runHeadSha?: "pin" | "other"
   readonly silentChecker?: boolean
-  readonly releaseCiRun?: "none" | "success" | "human"
+  readonly releaseCiRun?: "none" | "success" | "human" | "pinned-dev"
 }
 
 function runClassify(name: string, input: Case): { readonly fullMatrix: string; readonly log: string } {
@@ -129,7 +129,7 @@ function runClassify(name: string, input: Case): { readonly fullMatrix: string; 
     created_at: "2026-11-22T01:00:00Z",
     conclusion: "success",
     head_sha: pin,
-    head_branch: `release-ci/${pin}-46118333194-1`,
+    head_branch: releaseCiRun === "pinned-dev" ? `dev-platforms/${pin}` : `release-ci/${pin}-46118333194-1`,
     event: "workflow_dispatch",
     status: "completed",
     triggering_actor: { login: releaseCiRun === "human" ? "someone" : "github-actions[bot]" },
@@ -216,6 +216,15 @@ posixBashTest(
     const result = runClassify("release-ci-green", { pinRun: "failure", releaseCiRun: "success" })
     expect(result.fullMatrix).toBe("false")
     expect(result.log).toContain("proof run 46118401486 (release CI run)")
+  },
+)
+
+posixBashTest(
+  "#given the pin's dev push run has no platform legs but its scheduled pinned dev run is green #then it stays on Linux and names that run",
+  () => {
+    const result = runClassify("pinned-dev-green", { pinRun: "failure", releaseCiRun: "pinned-dev" })
+    expect(result.fullMatrix).toBe("false")
+    expect(result.log).toContain("proof run 46118401486 (pinned dev CI run)")
   },
 )
 

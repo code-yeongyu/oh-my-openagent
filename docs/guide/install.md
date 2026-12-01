@@ -42,7 +42,7 @@ If the terminal says `omo: command not found` (or `omo is not recognized` on Win
 
 ## Fix your PATH
 
-When `~/.local/bin` is not on your `PATH`, the installer adds it for you:
+The installer puts `~/.local/bin` on your `PATH` for you:
 
 | Shell | File the installer edits |
 | :--- | :--- |
@@ -53,7 +53,7 @@ When `~/.local/bin` is not on your `PATH`, the installer adds it for you:
 | any other shell | `~/.profile` |
 | Windows | your User `PATH` environment variable |
 
-On macOS, Linux and WSL the edit is a block between `# >>> omo installer >>>` and `# <<< omo installer <<<`, so running the installer again never adds a second copy. A terminal that was already open does not re-read that file. Open a new one, or add the directory to the current session:
+On macOS, Linux and WSL the edit is a block between `# >>> omo installer >>>` and `# <<< omo installer <<<`, so running the installer again never adds a second copy. Every run moves that block to the end of the file, so it comes after any later line that puts another `omo` (for example `~/.bun/bin`) on `PATH`. If a new shell would still run a different `omo`, the installer prints its path; re-run with `--remove-other-installs` to remove an npm or bun `omo-ai` install it has verified. A terminal that was already open does not re-read that file. Open a new one, or add the directory to the current session:
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
@@ -142,7 +142,7 @@ The binary is self-contained. On first run it unpacks its runtime into `~/.omo/b
 The same OmO is published to npm as `omo-ai`:
 
 ```bash
-bun add -g omo-ai
+bun add -g --trust omo-ai
 # or
 npm i -g omo-ai
 ```

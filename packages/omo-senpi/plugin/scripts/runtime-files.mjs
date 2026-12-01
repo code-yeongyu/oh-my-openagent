@@ -60,9 +60,29 @@ export const SDK_RUNTIME_FILES = [
     // in runtime/omo-sdk/enroll.js; no new package.
     // 639,532 at omo train 2026-11-29 train 14, measured at the train head: #15529 (shared home resolver) -145 B;
     // #14937, #15649, #15656 and #15652 add 0 B to the root.
-    ceiling: 639_532,
+    // 642,053 with T1a (#14990) on train 14 77e686892a (639,532), measured: +2,521 B, the same as on #14937's 4187d8e2dd,
+    // LEAD-accepted: T1a's root boundary for threads.resolve and devices.resolve (top 3 per input: root/threads.ts +2,695,
+    // root/remote-failures.ts +871 new, contract/principal-matrix/threads.ts +804); the resolution logic ships in threads.js.
+    // 644,750 at omo train 2026-11-29 train 15, measured at the train head (each LEAD-ruled per input): #15601 +318 (custody
+    // inputs/results +154, codes/code-sources/result +164), #15643 +157 (custody results +139, inputs +18), #14990 +2,521
+    // (root/threads.ts +2,695, root/remote-failures.ts +871 new, principal-matrix/threads.ts +804), #15664 +501 (refusals
+    // +223, allowlist +278), #15669 +1,721; #15661 and #15678 add 0 B.
+    // 644,904 with the device service client's endpoints() and unregisterEndpoints() (#15666): 644,750 -> 644,904, +154 B,
+    // measured: the two members of connectDeviceService's object, which the root inlines through device-service-core.
+    // 647,413 at omo train 2026-11-30 train 17 (train 15 re-landed + #15731 #15166 #15660 #15666 #15698), measured at the train head: train-15 644,750 + #15166 139 + #15666 154 + #15698 2,370 (each LEAD-ruled per input)
+    // 604,061 at omo train 2026-11-30 train 18a, measured: train 17 647,413 + #15298 -47,762 + #14984 +176 + #15631 +3,719 + #15280 +607 + the account exit surfaces (each LEAD-ruled); 79 B under the ruled sum
+    // 606,600 at omo train 2026-11-30 train 18b: 604,061 + #15737 +57 (shared-assembly callback) +133 (build-stamp path ace66c8625) + #15762 grant client +2,205 + #15691 +201 (each LEAD-ruled); measured
+    // 609,323 with #15449 on train 18b (8a819db78a), measured with bun 1.4.4 and node 24.22.0: +2,723 B, #15449's config
+    // namespace shell (config.edit and config.revert call-table entries, input checks, refusal codes, the config-write
+    // matrix line and call answers); edit and revert run in the config runtime row, so their code adds nothing here.
+    // 621,889 at omo train 2026-11-30 train 20, measured: 609,323 + A1 stack +8,443 (A1b +6,112, A1c +1,360, (C) +177, A1d +794) + #15805 -16 + #15702 +3,391 + #15709 +748 (LEAD-approved)
+    // 622,526 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +637 (LEAD-approved)
+    // 623,485 at omo train 2026-11-30 train 21: 622,526 + #15729 +585 + #15189 +162 + #15816 +212 (LEAD-approved)
+    // 623,743 at omo train 2026-11-30 train 22 (measured; #15741, #15880, #15834 as LEAD-approved)
+    // 623,799 at #15919 standalone (measured; the qwen3.8-max chain entry, +56)
+    ceiling: 623_799,
     staticSet: "omo-sdk-static-modules.json",
-    packages: ["jsonc-parser", "typebox", "zod"],
+    packages: ["typebox", "zod"],
   },
   {
     name: "threads",
@@ -90,9 +110,47 @@ export const SDK_RUNTIME_FILES = [
     // 288,705 at omo train 2026-11-29 train 14, measured at the train head: +5,364 B #14937 (thread host reachability;
     // top 3: thread/sdk-send.ts +7,201 new, thread/tools/reply-target.ts +889 new, thread/tools/reply-permission.ts +700
     // new, offset by sdk-core/send.ts -750; no newly bundled package; LEAD-accepted) and +65 B #15529 (ruled).
-    ceiling: 288_705,
+    // 304,263 with T1a (#14990) on train 14 77e686892a (288,705), measured: +15,558 B, the same as on 4187d8e2dd,
+    // LEAD-accepted, reached only through threads.* and devices.resolve (top 3 per input, all new: thread/remote/refusal-texts.ts
+    // +7,921, thread/address/contract.ts +2,993, thread/address/refusal-texts.ts +2,361).
+    // 316,699 at train 17: train-15 304,263 + #15166 12,217 + #15660 175 + #15698 44 (each LEAD-ruled)
+    // 320,959 at train 18a: train 17 316,699 + #15280 +4,023 + #15717 +241 (LEAD-ruled; 4 B minifier difference)
+    // 327,291 with #15715 on dev b8b7f0d202 (320,959), measured: +6,332 B, the one receipt protocol the SDK controls now
+    // admit through, behind the lazy boundary (per input, pre-minify: thread/control/receipts.ts +5,618 new,
+    // thread/tools/thread-row.ts +2,129, thread/gateway/hash-args.ts +498 new, sdk-core/controls.ts +389); LEAD-ruled.
+    // 332,121 at train 18b: dev's 327,291 (with #15715) + #15691 +4,830 (LEAD-ruled); measured, exact
+    // 333,504 at omo train 2026-11-30 train 19, measured = ruled exactly: 332,121 + #15735 +1,173 + #14490 +1,308 + #15786 -89 + #15519 -1,009 (each LEAD-ruled)
+    // 333,579 at train 20: 333,504 + #15805 +72 + 3 B (LEAD-approved)
+    // 335,935 at train 21: 333,579 + #15189 +2,356 (kept list + thread/tools/backlog-ops.ts) (LEAD-approved)
+    // 337,129 at train 22 (measured; #15880's sign_in_required relabel reaches the thread runtime, LEAD-approved)
+    ceiling: 337_129,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
+  },
+  {
+    name: "config",
+    entry: "src/components/omo-sdk/config/runtime-entry.ts",
+    output: "runtime/omo-sdk/config.js",
+    specifier: "#omo-sdk-config-runtime",
+    lazy: true,
+    // 265,333 at its first build (#15298 on #15610 31080e9837), measured with bun 1.4.4 and node 24.22.0: the config core
+    // (config.status, explain, check and modelSwaps) with the omo-config-core loader and schema, model-core's routing and
+    // catalog reads, senpi-task's category and agent model chains, jsonc-parser and zod.
+    // 265,478 on dev 3b4d876693 (bun 1.4.4, node 24.22.0): +145 B over the first build, from dev's newer versions of the
+    // row's own modules (omo-config-core loader and schema); the kept-module list is unchanged.
+    // 265,591 at the merge of dev 41cf99f0b7 (train 15; bun 1.4.4, node 24.22.0): +113 B dev-brought through the row's
+    // shared modules (omo-config-core, senpi-task model chains); the config core itself is unchanged.
+    // 265,571 at train 18a: #15298's measured config row
+    // 265,613 at train 18b: 265,571 + 42 B from the merged stack (LEAD-ruled at train 17)
+    // 311,044 with #15449's config.edit and config.revert on train 18b (8a819db78a), measured with bun 1.4.4 and node
+    // 24.22.0: +45,431 B, the edit and revert code (config/edit*.ts, revert.ts), the production file-system port's writes
+    // (config/files.ts, which leaves the root), omo-config-core's writer and jsonc-parser's edit and format, and
+    // proper-lockfile for the engine settings lock (with graceful-fs, retry and signal-exit).
+    // 319,781 at train 22 (measured; #15853 owner-only config records, #15849 junction refusal, LEAD-approved)
+    // 319,823 at #15919 standalone (measured; +42)
+    ceiling: 319_823,
+    staticSet: "omo-sdk-config-static-modules.json",
+    packages: ["graceful-fs", "jsonc-parser", "proper-lockfile", "retry", "signal-exit", "zod"],
   },
   {
     name: "enroll",
@@ -108,9 +166,77 @@ export const SDK_RUNTIME_FILES = [
     // 276,565 at omo train 2026-11-29 train 14, measured at the train head: +60 B net = +95 B #15529 (its shared home
     // resolver, utils/src/home-directory.ts +182 new, device-service-core/src/state-dir.ts -25, pre-minify; ruled) and
     // -35 B from the train commit that moves enroll/default-ports.ts off os.homedir onto userHomeDir().
-    ceiling: 276_565,
+    // 276,719 with the device service client's endpoints() and unregisterEndpoints() (#15666): 276,565 -> 276,719, +154 B,
+    // measured: the same two members, which the enroll body inlines through device-service-core.
+    // 276,768 at train 17: train-15 276,565 + #15666 154 + #15166 49 (each LEAD-ruled)
+    // 290,697 at train 18a: train 17 276,768 + #15631 +13,578 (LEAD-ruled) + 351 B from #15631's later commits (to the LEAD)
+    // 294,236 at train 18b: 290,697 + #15762 +3,539 (LEAD-ruled)
+    // 294,437 at train 20, measured = ruled: 294,236 + #14996 -105 + #15560 +30 + #15702 +180 + #15709 +96 (LEAD-approved)
+    // 295,036 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +599 (LEAD-approved)
+    // 295,248 at train 21: 295,036 + #15816 +212 (LEAD-approved)
+    // 295,420 at train 22 (measured; #15834, #15880, LEAD-approved)
+    // 295,476 at #15919 standalone (measured; +56)
+    ceiling: 295_476,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
+  },
+  {
+    name: "account",
+    entry: "src/components/omo-sdk/account/runtime-entry.ts",
+    output: "runtime/omo-sdk/account.js",
+    specifier: "#omo-sdk-account-runtime",
+    lazy: true,
+    // 345,502 at its introduction (design amendment 36, slice A1b #14996), measured on t17 589691637f: the account calls'
+    // bodies over the account core (account-members.ts), whoami's body, the custody log (lock, recovery, process scope,
+    // recovery clock), B4's behaviour-change table and the keychain store switch; the car that introduces a file sets its
+    // pin. Its only node package is zod; the rest is the account core and the account view it shares with the root.
+    // 345,754 on t17 f67b70b8af: +252 B base-brought, all contract/codes.ts (the code registry t17 grew, 12,134 -> 12,386).
+    // 345,718 with A1b's account show reading home through the shared resolver (account-core calls/show.ts, -36 B).
+    // 346,670 on #15737's car 2e12b7c8be: +952 B, all #15762-brought (contract/codes.ts +1,041); A1b net -112.
+    // 335,753 with the review fixes on 7ec85ea539 (-10,917 B): the file no longer carries a default loader that imported
+    // itself, so its modules are no longer wrapped for lazy init; account.show gains background-setup.ts (+1,570).
+    // 342,665 at train 20: A1b 335,753 + A1c +328 + (C) +54 + A1d +4,237 + #15449 +1,363 (code registry) + #15702 +182 + #15709 +748 (LEAD-approved per-step build)
+    // 343,266 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +601
+    // 343,478 at train 21: 343,266 + #15816 +212 (LEAD-approved)
+    // 344,244 at train 22 (measured; #15872 +659, #15880 +59, LEAD-approved)
+    ceiling: 344_244,
+    staticSet: "omo-sdk-account-static-modules.json",
+    packages: ["zod"],
+  },
+  {
+    name: "custody",
+    entry: "src/components/omo-sdk/custody/runtime-entry.ts",
+    output: "runtime/omo-sdk/custody.js",
+    specifier: "#omo-sdk-custody-runtime",
+    lazy: true,
+    // 51,459 at its introduction (A1d #15551, on A1b 216197bb03): account.credentials.handOver's body with the terminal
+    // check it runs (security design 5.2), loaded only after the root's boundary admits the principal. Largest inputs:
+    // memory-core's BIP-39 wordlist 13,397 (through the shared terminal reader), codes.ts 12,350, the terminal check.
+    // 52,500 on A1c's train-19 car edd31e0097: +1,041 B, all in codes.ts (#15762's grant codes, 12,350 -> 13,391); LEAD-ruled.
+    // 52,592 with the review fixes on #15803 18514c75cf: +86 account-core calls/hand-over.ts (the ok record after delivery),
+    // +54 codes.ts (#15803's codes), -18 custody/hand-over.ts (the terminal opened after admission); LEAD-ruled.
+    // 53,955 at train 20: 52,592 + #15449's code registry +1,363 (LEAD-approved)
+    // 54,548 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +593
+    ceiling: 54_548,
+    staticSet: "omo-sdk-custody-static-modules.json",
+    packages: [],
+  },
+  {
+    name: "signIn",
+    entry: "src/components/omo-sdk/account/sign-in-runtime-entry.ts",
+    output: "runtime/omo-sdk/sign-in.js",
+    specifier: "#omo-sdk-sign-in-runtime",
+    lazy: true,
+    // 450,102 at its introduction (ruling C, stacked on A1c edd31e0097), measured with bun 1.4.4 and node 24.22.0: the
+    // launcher's in-process sign-in (omo-native account-cli.ts signInInLauncher) with the account core's sign-in, device
+    // flow and loopback, the device-service handoff and the remote setup after sign-in, moved out of omo-ai/sdk; the car
+    // that introduces a file sets its pin.
+    // 454,060 at train 20: 450,115 (450,102 + 13 B train-19 thread inputs) + #15805 -26 + #15702 +3,223 + #15709 +748 (LEAD-approved; the credential lock and owed revokes live in this runtime)
+    // 454,620 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +560
+    // 454,766 at train 22 (measured; #15834, #15872, #15880, LEAD-approved)
+    ceiling: 454_766,
+    staticSet: "omo-sdk-sign-in-static-modules.json",
+    packages: ["typebox", "zod"],
   },
 ]
 

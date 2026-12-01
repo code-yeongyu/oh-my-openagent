@@ -9,7 +9,7 @@ import { type FakeOwner, startFakeOwner } from "../../device-service-core/test/l
 import { defaultWorld } from "../../device-service-core/test/local-api/conformance/world.ts"
 import type { RemoteClient } from "../../omo-senpi/src/components/remote/index"
 import type { FakeClock } from "../../omo-senpi/src/components/remote/testing/fake-service"
-import type { Credentials } from "../../omo-opencode/src/cli/service-auth/protocol"
+import type { Credentials } from "../../account-core/src/protocol"
 import { createLocalSessions } from "../../omo-senpi/src/components/remote/local-sessions"
 import type { ThreadHost } from "../../omo-senpi/src/components/thread/tools/ports"
 import type { BootstrapSetup, DeviceLink } from "../remote-bootstrap"

@@ -4,6 +4,7 @@ import { SOCKET_FILE } from "./local-api/access.ts"
 import { connectLocalApi, type ConnectOptions, type LocalApiClient } from "./local-api/client.ts"
 import { ENDPOINT_FILE } from "./local-api/transport.ts"
 import { connectLocalBackground } from "./background-transport.ts"
+import { DEVICE_IDENTITY_FILE, processAlive } from "./background-setup.ts"
 import { markNotSent, NotSentError, olderThanWakeMinimum } from "./not-sent-error.ts"
 import type { ListingResult, ListingRevision } from "./local-api/client-assembly.ts"
 import type {
@@ -138,6 +139,13 @@ export type { AttachEnd, CommandResult, RemoteAttach, RemoteAttachEvent } from "
 export { UnsettledCommandError } from "./unsettled-command.ts"
 
 export { DEVICE_SERVICE_STATE_DIR_ENV, deviceServiceStateDir } from "./state-dir.ts"
+export {
+  type BackgroundSetup,
+  clearBackgroundSetup,
+  readBackgroundSetup,
+  recordBackgroundSetup,
+  type SetupFailureCode,
+} from "./background-setup.ts"
 // The clock seam, here too so a local-only caller takes it without the package barrel (which reaches the release fetch).
 export { realTimers, type Timers } from "./timers.ts"
 
@@ -161,15 +169,6 @@ const readRecord = (path: string): Record<string, unknown> | undefined => {
   }
 }
 
-const processAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM"
-  }
-}
-
 /**
  * Why a state dir has no service endpoint (#14172), read from the files the service keeps there (relayd docs
  * device-service.md, "State directory"):
@@ -180,7 +179,7 @@ const processAlive = (pid: number): boolean => {
  *   does not bring it back.
  */
 export function deviceServiceAbsence(stateDir: string, nowMs: number): "not_installed" | "restarting" | "not_running" {
-  if (!existsSync(join(stateDir, "device-identity.json"))) return "not_installed"
+  if (!existsSync(join(stateDir, DEVICE_IDENTITY_FILE))) return "not_installed"
   const update = readRecord(join(stateDir, "update", "update.json"))
   if (
     update !== undefined &&
@@ -221,6 +220,10 @@ export type DeviceService = {
   /** Hands the signed-in device and its keys (base64 PKCS#8 DER) to the service; never logged or echoed. */
   readonly adopt: (credential: DeviceCredential) => Promise<DeviceRef>
   readonly registerEndpoints: (agentDir: string) => Promise<void>
+  /** omo#15665: withdraws one registered agent dir; the directory itself is never touched. */
+  readonly unregisterEndpoints: (agentDir: string) => Promise<void>
+  /** omo#15665: the registered agent dirs (`endpoints.list`, 0.1.35+); an older service answers `unknown_type`. */
+  readonly endpoints: () => Promise<readonly string[]>
   /** The service forgets the device and reports signed_out; it keeps running. */
   readonly forget: () => Promise<void>
   readonly thisDevice: () => Promise<DeviceRef | null>
@@ -294,6 +297,8 @@ export type DeviceService = {
  * session.locate round trip toward a host that names it (decision 0018 amendment 2026-11-06, relay daemon #698).
  */
 export type EndpointCommandOptions = {
+  /** Starts the write after endpoint discovery. A caller can admit or cancel it without a lookup-to-send race. */
+  readonly dispatch?: <T>(write: () => Promise<T>) => Promise<T>
   readonly locate?: boolean
   /** The endpoint key an earlier command's result named: sent to as is, so no `session.endpoints` lookup runs. */
   readonly endpoint?: string
@@ -334,6 +339,12 @@ export const WAKE_MARK_MIN_SERVICE_VERSION: string | null = "0.1.31"
  * (omo-relay-daemon #393 part B and #692).
  */
 export const LOCATE_SINGLE_MIN_SERVICE_VERSION: string | null = "0.1.13"
+
+/**
+ * omo#15863: the first device service that names why it asks for sign-in (`detail.sign_in_reason`, omo-relay-daemon #1031)
+ * when a status.get asks for it. Older services refuse the unknown field, so below it status.get keeps today's bytes.
+ */
+export const SIGN_IN_REASON_MIN_SERVICE_VERSION = "0.1.31"
 
 const serviceAtLeast = (serviceVersion: string, minimum: string | null): boolean =>
   minimum !== null && compareVersions(serviceVersion, minimum) >= 0
@@ -389,7 +400,13 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
     takesSingleLocate,
     capabilities: client.welcome.capabilities,
     initialStatus: client.welcome.state,
-    status: () => client.request("status.get", {}),
+    status: () =>
+      client.request(
+        "status.get",
+        serviceAtLeast(client.welcome.service_version, SIGN_IN_REASON_MIN_SERVICE_VERSION)
+          ? { sign_in_reason: true }
+          : {},
+      ),
     watchStatus: async (listener) => {
       const stop = client.onEvent((event) => {
         if (event.kind === "status.changed") listener(event.status)
@@ -422,6 +439,10 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
     registerEndpoints: async (agentDir) => {
       await client.request("endpoints.register", { agent_dir: agentDir })
     },
+    unregisterEndpoints: async (agentDir) => {
+      await client.request("endpoints.unregister", { agent_dir: agentDir })
+    },
+    endpoints: async () => (await client.request("endpoints.list", {})).agent_dirs,
     forget: async () => {
       await client.request("device.forget", {})
     },
@@ -483,10 +504,9 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
       const waitMs = options?.waitMs === undefined ? undefined : options.waitMs - (timers.now() - started)
       if (waitMs !== undefined && waitMs <= 0)
         throw new NotSentError("request_timeout", "the wait ran out during the endpoint lookup; nothing was sent")
-      return {
-        ...(await sendToEndpoint(client, device, endpoint, rpc, options?.locate === true, timers, waitMs)),
-        endpoint,
-      }
+      const target = endpoint
+      const write = () => sendToEndpoint(client, device, target, rpc, options?.locate === true, timers, waitMs)
+      return { ...(await (options?.dispatch === undefined ? write() : options.dispatch(write))), endpoint }
     },
     sessionCommand: (device, key, rpc, options) =>
       followDelegatedCommand(

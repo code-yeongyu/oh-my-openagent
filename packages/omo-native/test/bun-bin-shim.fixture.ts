@@ -32,7 +32,7 @@ export const POSIX_ONLY = process.platform === "win32" || !NODE
 
 // The system dirs a node-less PATH keeps (`sh` lives there). A host that ships node in them cannot
 // stage a machine without node, so that case skips instead of passing on the wrong runtime.
-const NODELESS_SYSTEM_DIRS = "/bin"
+export const NODELESS_SYSTEM_DIRS = "/bin"
 export const NODELESS_UNAVAILABLE =
   process.platform === "win32" ||
   !process.versions.bun ||
@@ -67,11 +67,16 @@ export function fixtureEnv(fixture: Fixture, env: Record<string, string> = {}): 
   return { ...inherited, ...env }
 }
 
-export function createFixture(label = ""): Fixture {
+/** `bun-global` is the tree `bun add -g` leaves; `npm-global` is `npm i -g --prefix <root>/npm`'s. */
+export function createFixture(label = "", layout: "bun-global" | "npm-global" = "bun-global"): Fixture {
   const root = realpathSync(mkdtempSync(join(tmpdir(), `omo-bin-shim-${label}-`)))
   roots.push(root)
   const bunInstall = join(root, "buninstall")
-  const packageRoot = join(bunInstall, "install", "global", "node_modules", "omo-ai")
+  const npmPrefix = join(root, "npm")
+  const packageRoot =
+    layout === "bun-global"
+      ? join(bunInstall, "install", "global", "node_modules", "omo-ai")
+      : join(npmPrefix, "lib", "node_modules", "omo-ai")
   mkdirSync(join(packageRoot, "bin"), { recursive: true })
   cpSync(join(SOURCE_ROOT, "bin"), join(packageRoot, "bin"), { recursive: true })
   writeFileSync(
@@ -116,14 +121,19 @@ process.exit(Number(process.env.FAKE_EXIT ?? 0))
     `#!/bin/sh\nif [ "$1" = "--version" ]; then echo 1.4.2; exit 0; fi\nprintf fake-bun-ran > '${markerFile.replaceAll("'", "'\\''")}'\nexit 42\n`,
     { mode: 0o755 },
   )
-  symlinkSync(stockLinkTarget(), join(bunInstall, "bin", "omo"))
+  const binPath = layout === "bun-global" ? join(bunInstall, "bin", "omo") : join(npmPrefix, "bin", "omo")
+  mkdirSync(dirname(binPath), { recursive: true })
+  symlinkSync(
+    layout === "bun-global" ? stockLinkTarget() : join("..", "lib", "node_modules", "omo-ai", "bin", "omo.js"),
+    binPath,
+  )
   mkdirSync(join(root, "home"), { recursive: true })
   return {
     root,
     bunInstall,
     packageRoot,
     launcher: join(packageRoot, "bin", "omo.js"),
-    binPath: join(bunInstall, "bin", "omo"),
+    binPath,
     bunBinary,
     captureFile,
     markerFile,

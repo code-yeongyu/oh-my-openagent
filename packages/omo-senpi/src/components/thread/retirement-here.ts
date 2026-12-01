@@ -2,7 +2,8 @@ import { closeSync, fstatSync, openSync, readSync } from "node:fs"
 import { findDiskSessions } from "./address-book"
 import { SESSION_CLOSED_ENTRY } from "./gateway/graceful-close-returns"
 import { retirementOf } from "./retired"
-import type { Retirement } from "./retired-failure"
+import { retiredFailure, type Retirement } from "./retired-failure"
+import type { ThreadHostView } from "./tools/ports"
 import { parseSessionLines, SESSION_FACTS_WINDOW_BYTES } from "./session-facts"
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -67,4 +68,26 @@ export function retirementHere(sessionsDirectory: string, durableId: string): Re
   const [only] = found
   if (only === undefined || found.length > 1) return retirementOf(sessionsDirectory, durableId)
   return retirementOf(sessionsDirectory, durableId, closedAtOf(only.session_path))
+}
+
+/**
+ * The refusal of a send to a retired thread this device holds (#15211), for every sender of this device: the
+ * thread_send tool and the core's send behind `omo thread send` and the SDK (omo#15651). A thread the send's view lists
+ * live counts its mark alone (an explicit reopen runs it again); any other counts its holder's transcript too. The
+ * refusal names the thread as the caller addressed it.
+ */
+export function retiredSendRefusal(
+  sessionsDirectory: string,
+  view: ThreadHostView,
+  thread: string,
+  address: string,
+): ReturnType<typeof retiredFailure> | undefined {
+  const live = view.sessions.some((session) => (session.durableSessionId ?? session.sessionId) === thread)
+  const retired = live ? retirementOf(sessionsDirectory, thread) : retirementHere(sessionsDirectory, thread)
+  if (retired === undefined) return undefined
+  const refusal = retiredFailure(thread, retired)
+  if (address === thread) return refusal
+  // The SDK root's leaf names the id alone; a send addressed by name is told that name first, then the id.
+  const message = `Thread ${address} (${thread}) ${refusal.error.message.slice(`Thread ${thread} `.length)}`
+  return { ...refusal, error: { ...refusal.error, message } }
 }

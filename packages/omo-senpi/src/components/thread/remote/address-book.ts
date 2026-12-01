@@ -83,5 +83,13 @@ export async function deviceListing(remote: RemoteThreadSurface, device: string)
  */
 const REMOTE_NOT_SET_UP: ReadonlySet<string> = new Set(["not_configured", "disabled", "signed_out", "sign_in_required"])
 /** No state at all = no device service is installed on this device: the relay is not set up either. */
-export const remoteNotSetUp = (state: unknown): boolean =>
+const remoteNotSetUp = (state: unknown): boolean =>
   state === undefined || (typeof state === "string" && REMOTE_NOT_SET_UP.has(state))
+
+// The remoteReady causes that can mean "not set up" (#15689); a plan without the relay never does.
+const UNREACHED: ReadonlySet<string> = new Set(["host_unavailable", "device_service_unavailable", "signed_out"])
+/** Whether a remoteReady refusal only says no relay is set up here, so a local address miss stays a local miss. */
+export const relayNotSetUp = (failure: {
+  readonly code: string
+  readonly details?: Readonly<Record<string, unknown>> | undefined
+}): boolean => UNREACHED.has(failure.code) && remoteNotSetUp(failure.details?.["state"])

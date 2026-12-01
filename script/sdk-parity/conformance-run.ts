@@ -3,6 +3,7 @@ import { join } from "node:path"
 
 import { PORT_EFFECTS } from "../../packages/omo-senpi/src/components/omo-sdk/contract/ports"
 import { liveInput } from "./bytes-fixtures"
+import { loadScenarioTable } from "./scenario-table"
 import type { ConformanceContext, EffectEvidence } from "./conformance"
 import type { ObservedCall, TableScenario } from "./expectation"
 import { normalizer } from "./normalize"
@@ -56,8 +57,14 @@ export async function loadScenarioRuns(dir: string = RUNS_DIR): Promise<Scenario
 
 // P0 has no run and no port list of its own: slice P1a's PORT_EFFECTS replaces this, and until then any observed call is
 // on an unclassified port and fails (conformance.ts), so an empty table can never pass a run silently.
-/** Slice P1a's classification of every port operation (an effect or a read), which the gate and the base probe judge by. */
-export const PORT_CONTEXT: ConformanceContext = { effects: PORT_EFFECTS }
+/**
+ * Slice P1a's classification of every port operation (an effect or a read), which the gate and the base probe judge by,
+ * and the table's inert inputs (a signal, for one), which no pair of scenarios can vary.
+ */
+export const PORT_CONTEXT: ConformanceContext = {
+  effects: PORT_EFFECTS,
+  inert: new Set(loadScenarioTable().flatMap((file) => Object.keys(file.inert))),
+}
 
 function forwarding(target: unknown, path: readonly string[], invoked: string[]): unknown {
   return new Proxy(() => undefined, {
@@ -122,6 +129,7 @@ async function invoke(
   call: Call,
   signal: AbortSignal,
   live: ScenarioSetup["live"],
+  wait: TableScenario["wait"],
 ): Promise<{
   readonly code?: string
   readonly codeSource?: "root" | "value"
@@ -132,7 +140,7 @@ async function invoke(
     const settled = await settle(
       Reflect.apply(member as (input: unknown, options: unknown) => unknown, undefined, [
         liveInput(call.input, live),
-        { signal },
+        { signal, ...wait },
       ]),
     )
     if ("broken" in settled) return { threw: settled.broken }
@@ -173,7 +181,7 @@ export async function runEffectScenarios(
 
 // The scenario's other fixture forms (calls run before it, a scripted callback): part of where it starts, so two records
 // that differ in them never pair as proof of an input's effect.
-const SETUP_FIELDS = ["before", "callbacks"] as const
+const SETUP_FIELDS = ["before", "callbacks", "wait"] as const
 const fixtureSetup = (scenario: TableScenario): { readonly setup?: Readonly<Record<string, unknown>> } => {
   const setup = Object.fromEntries(
     SETUP_FIELDS.flatMap((field) => {
@@ -220,7 +228,7 @@ async function runOnce(
   for (const [index, step] of sequence.entries()) {
     const seen = calls().length
     const before = invoked.length
-    const result = await invoke(memberOf(), step, controller.signal, live)
+    const result = await invoke(memberOf(), step, controller.signal, live, scenario.wait)
     records.push({
       scenario: index === 0 ? scenario.id : `${scenario.id}#step${index + 1}`,
       row: scenario.row,
