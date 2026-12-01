@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite"
+import { randomUUID } from "node:crypto"
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -89,6 +90,43 @@ async function queued(store: GatewayStore, thread: string) {
     .filter((row) => row.state === "queued")
     .sort((left, right) => left.seq - right.seq)
     .map((row) => ({ id: row.delivery_id, sender: row.sender, body: row.body }))
+}
+
+// Copies a seat's one real queued row `count` times in ONE transaction: what queue() would take ~150 real sends to
+// build, which on Windows ran past the test's limit and left the seeding loop writing into a disposed store (#15187).
+function copyQueued(agentDir: string, thread: string, count: number): void {
+  const db = new Database(gatewayDatabasePath(agentDir))
+  try {
+    db.exec("PRAGMA busy_timeout = 5000")
+    const template = db
+      .query("SELECT * FROM deliveries WHERE target_durable_id = ? AND state = 'queued' ORDER BY seq LIMIT 1")
+      .get(thread) as Record<string, string | number | null> | null
+    if (template === null) throw new Error(`no queued row on ${thread} to copy`)
+    const { top } = db.query("SELECT MAX(seq) AS top FROM deliveries WHERE target_durable_id = ?").get(thread) as {
+      top: number
+    }
+    const columns = Object.keys(template)
+    const insert = db.prepare(
+      `INSERT INTO deliveries (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+    )
+    db.transaction(() => {
+      for (let index = 1; index <= count; index++) {
+        const body = `${thread}-copy-${index}`
+        const row: Record<string, string | number | null> = {
+          ...template,
+          delivery_id: randomUUID(),
+          seq: top + index,
+          body,
+          bytes: Buffer.byteLength(body),
+        }
+        insert.run(...columns.map((column) => row[column] ?? null))
+      }
+      // The store allocates a target's next seq from session_meta, so the copies move it past themselves.
+      db.query("UPDATE session_meta SET next_seq = ? WHERE durable_id = ?").run(top + count + 1, thread)
+    })()
+  } finally {
+    db.close()
+  }
 }
 
 function receiptRows(agentDir: string, operation: string) {
@@ -198,34 +236,26 @@ describe("thread SDK backlog: cancel or move the pending deliveries of an unload
   })
 
   test(`#given a seat holding more than ${TARGET_MAX_MESSAGES} queued deliveries #when a script moves them #then queue_full is answered and nothing changes`, async () => {
-    // A move applies no destination cap, so moving many small backlogs onto one seat is how it comes to hold more than
-    // the cap (one sender's sends to one target stop at the pair-loop guard long before it).
-    const perSide = 7
-    const sides = Array.from(
-      { length: Math.ceil((TARGET_MAX_MESSAGES + 1) / perSide) },
-      (_, index) => `dur-side-${index}`,
+    // A move applies no destination cap, so a seat can come to hold more than the cap. dur-full is brought to exactly the
+    // cap from one real send (the rest copied in one transaction), then one real backlog is moved onto it and accepted.
+    const { agentDir, sdk, store } = seats({ "dur-full": "full", "dur-next": "next", "dur-side": "side" })
+    await queue(sdk, "dur-full", ["full-0"])
+    copyQueued(agentDir, "dur-full", TARGET_MAX_MESSAGES - 1)
+    expect((await queued(store, "dur-full")).length).toBe(TARGET_MAX_MESSAGES)
+    await queue(
+      sdk,
+      "dur-side",
+      Array.from({ length: 7 }, (_, index) => `side-${index}`),
     )
-    const { sdk, store } = seats({
-      "dur-full": "full",
-      "dur-next": "next",
-      ...Object.fromEntries(sides.map((side) => [side, side])),
-    })
-    for (const side of sides) {
-      await queue(
-        sdk,
-        side,
-        Array.from({ length: perSide }, (_, index) => `${side}-${index}`),
-      )
-      expect(
-        await sdk.backlog({
-          thread: side,
-          caller: "operator",
-          action: "move",
-          destination: "dur-full",
-          idempotency_key: `fill-${side}`,
-        }),
-      ).toMatchObject({ kind: "ok" })
-    }
+    expect(
+      await sdk.backlog({
+        thread: "dur-side",
+        caller: "operator",
+        action: "move",
+        destination: "dur-full",
+        idempotency_key: "fill-side",
+      }),
+    ).toMatchObject({ kind: "ok" })
     const before = await queued(store, "dur-full")
     expect(before.length).toBeGreaterThan(TARGET_MAX_MESSAGES)
 

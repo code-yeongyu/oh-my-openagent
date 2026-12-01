@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:246466efd3a802d8fdc0da2dbd45b99340b9bc9654e70991a44576a234f03ac2:ad5baa2b50a6a97f7dfe5ce2095caca4c27acbfee687c21e38d728cfbc857507
+// omo-codex-install:6b505879f21c400ac04bc0c3029cf5e46f808748a8b5e041856f3b751cfed519:ad5baa2b50a6a97f7dfe5ce2095caca4c27acbfee687c21e38d728cfbc857507
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
