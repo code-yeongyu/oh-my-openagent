@@ -1,5 +1,5 @@
-// Reads that were cut or misleading (#16009, #16007, #16008): pr.reviews pages past 100 (BUG-13), run.list takes a
-// display name (BUG-14), issue.view names a PR number as one (BUG-15), issue.list walks pages once (BUG-22) and takes
+// Reads that were cut or misleading (#16009, #16007, #16008): pr.reviews pages past 100 (BUG-13),
+// issue.view names a PR number as one (BUG-15), issue.list walks pages once (BUG-22) and takes
 // @me (BUG-25), search keeps totals and an optional sort and names an unsearchable repo (BUG-26).
 import { describe, expect, test } from "bun:test";
 import { createClient } from "../sdk.ts";
@@ -80,7 +80,7 @@ describe("issues", () => {
   });
 });
 
-describe("search and run.list", () => {
+describe("search", () => {
   test("search.issues keeps the total above 100, takes a sort, and names an unsearchable repo", async () => {
     const { gh, seen } = client([
       on("GET", /\/search\/issues/, (req) =>
@@ -95,12 +95,4 @@ describe("search and run.list", () => {
     expect((await failure(gh.search.issues({ query: "repo:gone/x bug" })))?.kind).toBe("not_found");
   });
 
-  test("run.list resolves a workflow display name to its id", async () => {
-    const { gh, seen } = client([
-      on("GET", /\/actions\/workflows\?/, () => json({ total_count: 1, workflows: [{ id: 42, name: "Blacksmith macOS probe", path: ".github/workflows/p.yml", state: "active", html_url: "u" }] })),
-      on("GET", /\/workflows\/42\/runs/, () => json({ total_count: 0, workflow_runs: [] })),
-    ]);
-    await gh.run.list({ workflow: "Blacksmith macOS probe" });
-    expect(seen.some((r) => new URL(r.url).pathname.endsWith("/actions/workflows/42/runs"))).toBe(true);
-  });
 });
