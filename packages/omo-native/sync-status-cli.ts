@@ -1,5 +1,6 @@
 import type { SyncStatusReport } from "./sdk-sync-core"
 import type { EngineSyncRead } from "./sync-engine-status"
+import type { RowSync } from "./sync-status-membership"
 
 // `omo sync status` (#14435) renders sync.status's report (sdk-sync-core.ts) as lines; --json prints the report itself.
 
@@ -14,6 +15,13 @@ function engineLine(engine: EngineSyncRead): string {
   }
 }
 
+const MEMBERSHIP: Readonly<Record<RowSync, string>> = {
+  syncing: "syncing",
+  off: "not syncing",
+  not_member: "not a sync member (never joined, or left)",
+  unknown: "sync unknown",
+}
+
 export function syncStatusLines(report: SyncStatusReport): string[] {
   const lines = [
     `Account: ${report.account}`,
@@ -24,7 +32,7 @@ export function syncStatusLines(report: SyncStatusReport): string[] {
   if (report.devices.ok) {
     lines.push("Devices:")
     for (const device of report.devices.list) {
-      const membership = device.syncing === undefined ? "sync unknown" : device.syncing ? "syncing" : "not syncing"
+      const membership = MEMBERSHIP[device.sync]
       const seen = device.lastSeenAt === undefined ? "" : `, last seen ${device.lastSeenAt}`
       lines.push(`  ${device.current ? "* " : "  "}${device.name} (${device.id}): ${membership}${seen}`)
     }

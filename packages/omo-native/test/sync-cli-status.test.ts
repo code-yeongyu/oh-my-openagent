@@ -26,8 +26,22 @@ const unused = (): never => {
 }
 
 const DEVICES: LiveDevice[] = [
-  { id: "dev_svc", name: "laptop", syncing: true, lastSeenAt: "2026-11-20T01:00:00.000Z", current: true },
-  { id: "dev_b", name: "desk", syncing: false, lastSeenAt: "2026-11-19T01:00:00.000Z", current: false },
+  {
+    id: "dev_svc",
+    name: "laptop",
+    syncing: true,
+    syncPrincipal: "p_svc",
+    lastSeenAt: "2026-11-20T01:00:00.000Z",
+    current: true,
+  },
+  {
+    id: "dev_b",
+    name: "desk",
+    syncing: false,
+    syncPrincipal: "p_b",
+    lastSeenAt: "2026-11-19T01:00:00.000Z",
+    current: false,
+  },
   { id: "dev_old", name: "old", current: false },
 ]
 
@@ -93,6 +107,7 @@ async function status(
     terminalAvailable: () => false,
     engineStatus: async () => engine,
     keptBack,
+    members: async () => new Set(["p_svc", "p_b"]),
   })
   await program.parseAsync(["sync", "status", ...args], { from: "user" })
   return { out, err, exit: process.exitCode }
@@ -115,9 +130,23 @@ describe("omo sync status", () => {
       devices: {
         ok: true,
         list: [
-          { id: "dev_svc", name: "laptop", syncing: true, lastSeenAt: "2026-11-20T01:00:00.000Z", current: true },
-          { id: "dev_b", name: "desk", syncing: false, lastSeenAt: "2026-11-19T01:00:00.000Z", current: false },
-          { id: "dev_old", name: "old", current: false },
+          {
+            id: "dev_svc",
+            name: "laptop",
+            sync: "syncing",
+            syncing: true,
+            lastSeenAt: "2026-11-20T01:00:00.000Z",
+            current: true,
+          },
+          {
+            id: "dev_b",
+            name: "desk",
+            sync: "off",
+            syncing: false,
+            lastSeenAt: "2026-11-19T01:00:00.000Z",
+            current: false,
+          },
+          { id: "dev_old", name: "old", sync: "unknown", current: false },
         ],
       },
       pending: { ok: true, list: [{ id: "pend_1", expiresAt: "2026-11-20T02:00:00.000Z", answered: false }] },

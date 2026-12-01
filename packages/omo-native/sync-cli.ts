@@ -23,6 +23,7 @@ import {
 import { readEngineSyncStatus, type EngineSyncRead } from "./sync-engine-status"
 import { recover, recoverRefused } from "./sync-recover-cli"
 import { syncStatusLines } from "./sync-status-cli"
+import type { AccountMembers } from "./sync-status-membership"
 import { listOwnership, setAsideOwnership, useOwnership } from "./sync-ownership-cli"
 import { resolveMemoryRoot } from "../memory-core/src/identity/layout.ts"
 import { classifyTerminal, type Refused } from "../omo-senpi/src/components/omo-sdk/terminal-check/check"
@@ -72,6 +73,8 @@ export interface SyncCommandDependencies {
   readonly ownership?: OwnershipPort
   /** The memory files kept back by their name for `omo sync status` (#15912); this device's memory root by default. */
   readonly keptBack?: SyncCorePorts["keptBack"]
+  /** The account's members for `omo sync status` (#15647); the chain walk from this device's pin by default. */
+  readonly members?: AccountMembers
 }
 
 const CANCELLED = "Turning on memory sync was cancelled. Nothing was saved."
@@ -214,6 +217,7 @@ const syncPorts = (dependencies: SyncCommandDependencies): SyncCorePorts => {
       dependencies.platform ?? process.platform,
     ),
     recovery: deviceRecovery(dependencies.terminal ?? openControllingTerminal),
+    ...(dependencies.members === undefined ? {} : { members: dependencies.members }),
     enabling: deviceEnable({
       clock: dependencies.clock,
       open: dependencies.terminal ?? openControllingTerminal,

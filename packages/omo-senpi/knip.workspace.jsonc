@@ -52,6 +52,8 @@
         "src/components/memory/index-selection.fixture.ts",
         "src/components/thread/caller-stall-host.fixture.ts",
         "src/components/memory/kibitzer/tools/test-support.ts",
+        // the recover RPC harness (#15212): a test-support module, so knip's test plugin would leave its exports unchecked
+        "src/components/memory/sync-rpc-recover.test-support.ts",
         "src/components/memory/palace/runtime.ts",
         "src/components/memory/recall-store-runtime.ts",
         "src/components/memory/sync-rpc-runtime.ts",
@@ -710,8 +712,6 @@
     "packages/omo-senpi/src/components/memory/sandbox-platform.ts": ["classifyBwrapSmoke", "probeBwrapUsability"],
     // pre-existing at origin dev 4686e425b5: unused export(s) IDENTITY
     "packages/omo-senpi/src/components/memory/skills-usage.test-support.ts": ["IDENTITY"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) MEMORY_STATUS_MAX_WIDTH
-    "packages/omo-senpi/src/components/memory/status.ts": ["MEMORY_STATUS_MAX_WIDTH"],
     // pre-existing at origin dev 4686e425b5: unused export(s) noAccountSession
     "packages/omo-senpi/src/components/memory/sync-runner.ts": ["noAccountSession"],
     // pre-existing at origin dev 4686e425b5: unused export(s) parseNumstat

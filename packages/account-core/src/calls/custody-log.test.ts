@@ -1,11 +1,22 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
-import { dirname } from "node:path"
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import type { OwnerOnlyEntry } from "@oh-my-opencode/device-service-core/owner-only"
+import { OWNER_ONLY_MARKER, OWNER_ONLY_MARKER_MAX_AGE_MS } from "./custody-owner-only"
+import { dirname, join } from "node:path"
 
 import { KeychainLockedError } from "../keystore"
 import { temporaryHome } from "../test-support"
 import { type CustodyRecord, audited, custodyLog, custodyLogPath } from "./custody-log"
 import { ok, refusedWith } from "./outcome"
+import { currentUserSid } from "../../../device-service-core/src/local-api/dacl"
+import { verifyExactDacl } from "../../../device-service-core/src/release/windows-dacl"
+
+// The owner-only guarantee on this platform (#15784): an exact protected DACL for this user on Windows, where mode bits
+// restrict nothing, and mode 0600 elsewhere.
+const ownerOnly = async (path: string): Promise<boolean> =>
+  process.platform === "win32"
+    ? verifyExactDacl(path, await currentUserSid(), "file")
+    : (statSync(path).mode & 0o777) === 0o600
 
 // Security design 8.2 with the security owner's rulings on review 6065026586 (slice A1b): a fixed field set per phase,
 // never a caller's argument; each operation closes its own record; an operation whose starter is gone is closed as
@@ -59,7 +70,7 @@ describe("the custody log", () => {
     expect(started).toMatchObject({ phase: "started", capability: "account.forget", principal, pid: process.pid })
     expect(terminal).toMatchObject({ phase: "terminal", outcome: "ok", operation_id: started?.operation_id })
     expect([keysOf(started), keysOf(terminal)]).toEqual([STARTED, TERMINAL])
-    expect(statSync(custodyLogPath(home)).mode & 0o777).toBe(0o600)
+    expect(await ownerOnly(custodyLogPath(home))).toBe(true)
   })
 
   test("#given a refusal, a cancellation and two failures #then each terminal record carries a code from a closed set and a failure is rethrown", async () => {
@@ -174,5 +185,116 @@ describe("the custody log", () => {
       ok({ forgotten: true, secret: "custody-canary-value" }),
     )
     expect(readFileSync(custodyLogPath(home), "utf8")).not.toContain("custody-canary-value")
+  })
+})
+
+// #15784: the verified owner-only pass (one PowerShell process on Windows) runs once per account home, not per process.
+// Each custodyLog here is a separate process's view: what carries over between them is the marker on disk.
+describe("the custody log's owner-only pass", () => {
+  const ACCOUNT = "HOST\\person"
+  const counted = () => {
+    const passes: string[][] = []
+    let fail = false
+    const pass = async (entries: readonly OwnerOnlyEntry[]) => {
+      passes.push(entries.map((entry) => entry.kind))
+      if (fail) throw new Error("canary-pass-failed")
+      return { sid: "S-1-5-21-1-2-3-1001", account: ACCOUNT }
+    }
+    return { passes, pass, failing: () => (fail = true) }
+  }
+  const markerOf = (home: string) => join(custodyLogPath(home), "..", OWNER_ONLY_MARKER)
+  const write = (
+    home: string,
+    options: {
+      pass: ReturnType<typeof counted>["pass"]
+      account?: string
+      now?: () => number
+      warn?: (line: string) => void
+    },
+  ) =>
+    custodyLog({
+      home,
+      principal,
+      ...(options.now === undefined ? {} : { now: options.now }),
+      ownerOnly: {
+        pass: options.pass,
+        account: () => options.account ?? ACCOUNT,
+        ...(options.warn ? { warn: options.warn } : {}),
+      },
+    }).refused("account.signOut", "sender_not_allowed")
+
+  test("#given a new account home #when two processes write records #then the pass runs once, before the log exists, and the second process starts none", async () => {
+    const home = await temporaryHome()
+    const { passes, pass } = counted()
+    await write(home, { pass })
+    await write(home, { pass })
+    expect(passes).toEqual([["dir"]])
+    expect(existsSync(markerOf(home))).toBe(true)
+  })
+
+  test("#given a log an older build left #when the first record is written #then the pass secures the directory and that log, once", async () => {
+    const home = await temporaryHome()
+    mkdirSync(join(custodyLogPath(home), ".."), { recursive: true })
+    writeFileSync(custodyLogPath(home), "", { mode: 0o644 })
+    const { passes, pass } = counted()
+    await write(home, { pass })
+    await write(home, { pass })
+    expect(passes).toEqual([["dir", "file"]])
+  })
+
+  test("#given a marker for another account, for a directory recreated since, or older than 7 days #when a record is written #then the pass runs again", async () => {
+    const home = await temporaryHome()
+    const { passes, pass } = counted()
+    await write(home, { pass })
+    await write(home, { pass, account: "HOST\\someone-else" })
+    const marker = markerOf(home)
+    writeFileSync(marker, readFileSync(marker, "utf8").replace(/"dir":"[^"]*"/, '"dir":"0:0:0"'))
+    await write(home, { pass })
+    await write(home, { pass, now: () => Date.now() + OWNER_ONLY_MARKER_MAX_AGE_MS + 60_000 })
+    expect(passes.length).toBe(4)
+  })
+
+  test("#given a marker or a directory that is a link to a valid one #when a record is written #then it counts as no marker and the pass runs again", async () => {
+    const home = await temporaryHome()
+    const { passes, pass } = counted()
+    await write(home, { pass })
+    const marker = markerOf(home)
+    const elsewhere = join(home, "elsewhere-marker")
+    writeFileSync(elsewhere, readFileSync(marker, "utf8"))
+    rmSync(marker)
+    symlinkSync(elsewhere, marker)
+    await write(home, { pass })
+    expect(passes.length).toBe(2)
+
+    const dir = join(custodyLogPath(home), "..")
+    const real = `${dir}-real`
+    renameSync(dir, real)
+    symlinkSync(real, dir, process.platform === "win32" ? "junction" : "dir")
+    await write(home, { pass })
+    expect(passes.length).toBe(3)
+  })
+
+  test("#given a pass that fails #when two records are written #then both are written, no marker is left and one warning names the directory", async () => {
+    const home = await temporaryHome()
+    const { passes, pass, failing } = counted()
+    failing()
+    const warnings: string[] = []
+    await write(home, { pass, warn: (line) => warnings.push(line) })
+    await write(home, { pass, warn: (line) => warnings.push(line) })
+    expect(records(home).length).toBe(2)
+    expect(existsSync(markerOf(home))).toBe(false)
+    expect(passes.length).toBe(2)
+    expect(warnings).toEqual([expect.stringContaining(join(custodyLogPath(home), ".."))])
+    expect(warnings.join("")).not.toContain("canary-pass-failed")
+  })
+
+  test("#given a current marker #when an append fails #then the marker is dropped and the directory verified again before the retry", async () => {
+    const home = await temporaryHome()
+    const { passes, pass } = counted()
+    await write(home, { pass })
+    rmSync(custodyLogPath(home))
+    mkdirSync(custodyLogPath(home))
+    expect(await write(home, { pass })).toBe(false)
+    expect(passes.length).toBe(2)
   })
 })

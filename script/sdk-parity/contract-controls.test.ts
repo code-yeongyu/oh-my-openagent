@@ -236,6 +236,42 @@ describe("negative controls added by the first review", () => {
   })
 })
 
+// #14951: an input that only bounds what is answered (a byte budget) is covered by two scenarios that differ in it alone
+// and state different answers, as conformance.ts judges a pair; an answer stated on one side only covers nothing.
+describe("an input covered by its stated answer", () => {
+  const withAnswers = (plain?: Record<string, unknown>, provider?: Record<string, unknown>) => {
+    const scenario = (id: string, input: Record<string, unknown>, answer?: Record<string, unknown>): TableScenario => ({
+      id: `threads.setModel/${id}`,
+      row: "threads.setModel",
+      kind: "effect",
+      input,
+      expect: [{ port: "host", op: "set_model" }],
+      ...(answer === undefined ? {} : { answer }),
+    })
+    return scenarios.map((file) =>
+      file.domain !== "threads"
+        ? file
+        : {
+            ...file,
+            scenarios: [
+              ...file.scenarios.filter((entry) => entry.row !== "threads.setModel"),
+              scenario("plain", { thread: "a", model: "m" }, plain),
+              scenario("provider", { thread: "a", model: "m", provider: "p" }, provider),
+            ],
+          },
+    )
+  }
+  const missing = "row threads.setModel: input provider has no scenario pair that differs in provider alone"
+
+  test("#given a pair with the same expectations and different stated answers #then the field is covered", () => {
+    expect(scenarioProblems(rows, contract, withAnswers({ model: "m" }, { model: "p/m" }))).not.toContain(missing)
+  })
+
+  test("#given a pair whose answer is stated on one side only #then the field is not covered", () => {
+    expect(scenarioProblems(rows, contract, withAnswers(undefined, { model: "p/m" }))).toContain(missing)
+  })
+})
+
 // Review 6061577043 M2: an input changes behaviour only when a scenario that differs from another in that input alone
 // expects something else.
 describe("negative controls added by the second review", () => {

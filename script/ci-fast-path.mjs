@@ -149,6 +149,7 @@ export function classifyCiMode({
   basePlatformGreen = false,
   ref = "",
   platforms = "all",
+  draft = false,
 }) {
   if (!ciPlatforms.has(platforms))
     throw new Error(`platforms must be one of ${[...ciPlatforms].join(", ")}, received ${platforms}`)
@@ -165,10 +166,14 @@ export function classifyCiMode({
   const webOnly = diffAvailable && changedPaths.length > 0 && changedPaths.every(isWebPath)
   const runtimeTouching = !diffAvailable || changedPaths.some(isRuntimePath)
   const labelled = classificationEvent === "pull_request" && labels.includes(fullMatrixLabel)
+  // A draft pull request cannot merge, so its label waits for ready_for_review instead of holding the account's few hosted
+  // macOS/Windows slots on every draft push; the label stays and the ready event runs the full matrix.
+  const labelDeferredForDraft = labelled && eventName === "pull_request" && draft
   // A diff that cannot be fully listed may hide a platform path, so the label is honored (fails toward the full matrix).
   const labelHonoredOverFileCap = labelled && changedFiles > apiFileListCap
   const labelHonored =
     labelled &&
+    !labelDeferredForDraft &&
     (!diffAvailable ||
       labelHonoredOverFileCap ||
       changedPaths.some(isPlatformSensitivePath) ||
@@ -207,7 +212,8 @@ export function classifyCiMode({
     linuxHeavy: runHeavy && linuxLegs && eventName !== "pull_request",
     fullMatrix,
     runtimeTouching,
-    labelRefused: labelled && !fullMatrix,
+    labelRefused: labelled && !fullMatrix && !labelDeferredForDraft,
+    labelDeferredForDraft,
     labelHonoredOverFileCap,
   }
 }
@@ -240,6 +246,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     basePlatformGreen: parseBoolean(args.get("base-platform-green") ?? "false"),
     ref: args.get("ref") ?? "",
     platforms: args.get("platforms") || "all",
+    draft: parseBoolean(args.get("draft") || "false"),
   })
   process.stdout.write(`${JSON.stringify(mode)}\n`)
 }
