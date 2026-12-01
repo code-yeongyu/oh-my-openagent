@@ -20,6 +20,7 @@ import {
 } from "./memory.test-support"
 import type { SyncRunner } from "./sync-runner"
 import { rmSyncEfaultTolerant } from "./teardown.test-support"
+import { SessionManager } from "../../senpi-test-runtime"
 
 const roots: string[] = []
 const started: Array<{ readonly pi: MemoryFakeExtensionAPI; readonly ctx: ReturnType<typeof componentContext> }> = []
@@ -313,6 +314,44 @@ describe("X8c memory binding at session_start (characterization)", () => {
     expect(h.pi.entries).toEqual([])
     expect(h.syncCalls).toEqual([])
     expect(supervisorDelta(before)).toBe(0)
+  })
+
+  // #15434: a bind that fails closed retries on every before_agent_start; reading the whole history there re-parsed
+  // the full transcript each turn of a shared host.
+  test("#given a real session whose recorded binding conflicts #when before_agent_start retries the bind every turn #then the conflict holds and the whole history is never read", async () => {
+    // given
+    const h = harness({ agent: "explicit-agent" })
+    const sessionCwd = h.workspace()
+    const manager = SessionManager.inMemory(sessionCwd)
+    const recorded = boundEntry("different-identity", "/elsewhere/repo")
+    manager.appendCustomEntry(MEMORY_BINDING_CUSTOM_TYPE, recorded.data)
+    let wholeHistoryReads = 0
+    const getEntries = manager.getEntries.bind(manager)
+    const entries = manager.entries.bind(manager)
+    manager.getEntries = (...args) => {
+      wholeHistoryReads++
+      return getEntries(...args)
+    }
+    manager.entries = (...args) => {
+      wholeHistoryReads++
+      return entries(...args)
+    }
+    const notifications: Array<{ message: string; level: string }> = []
+    const event = {
+      sessionManager: manager,
+      ui: { notify: (message: string, level: string) => notifications.push({ message, level }) },
+      cwd: sessionCwd,
+    }
+
+    // when
+    await h.pi.dispatch("session_start", {}, event)
+    wholeHistoryReads = 0
+    for (let turn = 0; turn < 10; turn++) await h.pi.dispatch("before_agent_start", {}, event)
+
+    // then
+    expect(notifications).toEqual([{ message: expect.stringContaining("memory identity conflict"), level: "error" }])
+    expect(h.pi.entries).toEqual([])
+    expect(wholeHistoryReads).toBe(0)
   })
 
   test("#given a bound session #when before_agent_start fires #then it is not bound again", async () => {
