@@ -8,12 +8,6 @@
       "retires_with": "T1a"
     },
     {
-      "id": "threads.release/move",
-      "differs": "move is not acted on, so the call answers not_implemented (omo-sdk/root/threads.ts:121).",
-      "owner": "T1c",
-      "retires_with": "T1c"
-    },
-    {
       "id": "threads.rename/idempotent-repeat",
       "differs": "The idempotency key goes to the alias registry only, so no store.idempotency_get is made and the rename runs again (sdk-core/controls.ts:102).",
       "owner": "T1b",

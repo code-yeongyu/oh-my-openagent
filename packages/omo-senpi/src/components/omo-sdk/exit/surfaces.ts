@@ -59,7 +59,6 @@ const THREAD: SurfaceExits = {
       "invites_unavailable",
       "issuer_mismatch",
       "key_known",
-      "local_only",
       "loop_detected",
       "machine_exists",
       "message_too_large",
@@ -174,7 +173,6 @@ const REMOTE: SurfaceExits = {
       "invites_unavailable",
       "issuer_mismatch",
       "key_known",
-      "local_only",
       "loop_detected",
       "machine_exists",
       "message_too_large",
@@ -269,8 +267,47 @@ const TELEMETRY: SurfaceExits = {
   rules: [{ code: "invalid_arguments", exit: 2 }],
 }
 
+/**
+ * `omo daemon adopt` (omo-native bin/lib/daemon-adopt.js over DAEMON_EXIT): a usage error or an ambiguous thread exits 2,
+ * a thread no host holds 3, a hand-over the host could not write 5, and every other refusal 4.
+ */
+const DAEMON_ADOPT_RULES = [
+  { code: "invalid_arguments", exit: 2 },
+  { code: "ambiguous_target", exit: 2 },
+  { code: "not_found", exit: 3 },
+  { code: "host_unavailable", exit: 3 },
+  { code: "internal_error", exit: 5 },
+] as const
+const DAEMON_ADOPT: SurfaceExits = {
+  ok: 0,
+  refused: {
+    exit: 4,
+    codes: Object.keys(OMO_CODE_REGISTRY).filter((code) => !DAEMON_ADOPT_RULES.some((rule) => rule.code === code)),
+  },
+  rules: [...DAEMON_ADOPT_RULES],
+}
+
+/**
+ * `omo remote attach` (omo-native remote-cli.ts): a signed-out account or no device service exits 3 before the attach is
+ * asked; every refusal of the attach itself exits 1 (REMOTE_EXIT.failed), not exitCodeOf's codes.
+ */
+const REMOTE_ATTACH_RULES = [
+  { code: "signed_out", exit: 3 },
+  { code: "device_service_unavailable", exit: 3 },
+] as const
+const REMOTE_ATTACH: SurfaceExits = {
+  ok: 0,
+  refused: {
+    exit: 1,
+    codes: Object.keys(OMO_CODE_REGISTRY).filter((code) => !REMOTE_ATTACH_RULES.some((rule) => rule.code === code)),
+  },
+  rules: [...REMOTE_ATTACH_RULES],
+}
+
 export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   doctor: DOCTOR,
+  "remote attach": REMOTE_ATTACH,
+  "daemon adopt": DAEMON_ADOPT,
   "host session read": HOST_SESSION,
   "host session abort": HOST_SESSION,
   "host session model": HOST_SESSION,

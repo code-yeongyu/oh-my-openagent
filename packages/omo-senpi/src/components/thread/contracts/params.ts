@@ -71,6 +71,14 @@ export const ThreadReadParams = Type.Object({
         "Omit for the newest messages; pass next_cursor for another page. After message_too_large on a file tail, pass error.details.next_cursor to scan from the beginning, at most 1 MiB per call. Recovery skips records larger than the scan window or max_bytes; follow next_cursor even on empty pages. A changed transcript returns cursor_stale.",
     }),
   ),
+  after: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 256,
+      description:
+        "An item id from an earlier read: return only the items newer than it, oldest first (a truncated answer continues with after set to its last id). Item ids are stable across reads; seq is not. Not with cursor.",
+    }),
+  ),
   max_bytes: Type.Optional(
     Type.Integer({
       minimum: 1,
@@ -276,32 +284,20 @@ const ThreadArchiveParams = Type.Object({
   idempotency_key: IdempotencyKey,
 })
 
-/**
- * The SDK's `threads.unload` (design 6.2): no agent tool takes it, because an agent ends a peer through the close ladder
- * (`thread_close`), so it stays out of `threadToolParamSchemas`.
- */
-export const ThreadUnloadParams = Type.Object({
-  thread: ThreadAddress,
-  interrupt: Type.Optional(Type.Boolean({ description: "Stop the running turn first." })),
-  force: Type.Optional(
-    Type.Boolean({ description: "Unload past other clients holding the session and its published extension work." }),
+const ModelsParams = Type.Object({
+  harness: Type.String({
+    description: 'The harness whose models to list: "omo", the one harness this device runs threads on.',
+  }),
+  refresh: Type.Optional(
+    Type.Boolean({ description: "true reloads the device's model registry before listing, past what it has loaded." }),
   ),
-  clear_queue: Type.Optional(
-    Type.Boolean({ description: "Drop the queued input instead of keeping it for the reopen." }),
-  ),
-  children: Type.Optional(
-    Type.Union([Type.Literal("refuse"), Type.Literal("detach")], {
-      description: "refuse (the engine's default) refuses while child tasks work; detach leaves them running.",
-    }),
-  ),
-  all_scope: AllScope,
-  idempotency_key: IdempotencyKey,
 })
 
 // Each schema's static type, written out in ./param-types (pinned there to these schemas).
 export type {
   DevicesInput,
   HarnessesInput,
+  ModelsInput,
   ThreadArchiveInput,
   ThreadCloseInput,
   ThreadCreateInput,
@@ -333,4 +329,5 @@ export const threadToolParamSchemas = {
   thread_archive: ThreadArchiveParams,
   harnesses: HarnessesParams,
   devices: DevicesParams,
+  models: ModelsParams,
 } as const

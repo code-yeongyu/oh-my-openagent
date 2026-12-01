@@ -30,6 +30,7 @@ const VALID_SAMPLES: Record<keyof typeof threadToolParamSchemas, unknown> = {
   thread_archive: { thread: "019233a1-7c2e-7bbb", archived: false },
   harnesses: { account: true },
   devices: {},
+  models: { harness: "omo", refresh: true },
 }
 
 const NEGATED_USE = /do not use|don't use|never use/i
@@ -65,6 +66,7 @@ describe("thread tool param schemas", () => {
       "thread_archive",
       "harnesses",
       "devices",
+      "models",
     ])
 
     const verbs = Object.keys(threadToolParamSchemas).map((name) => name.replace(/^thread_/, ""))
@@ -267,11 +269,11 @@ describe("the census's wrong calls are refused with the corrected call (#15073)"
     if (outcome.kind !== "error") throw new Error("accepted")
     expect(outcome.error.message).toBe('This tool takes no field "timeout" Nothing was done.')
     expect(outcome.error.next_action).toBe(
-      'Call the tool again without "timeout"; it takes: thread, delivery_id, cursor, max_bytes, wait_ms, all_scope, idempotency_key.',
+      'Call the tool again without "timeout"; it takes: thread, delivery_id, cursor, after, max_bytes, wait_ms, all_scope, idempotency_key.',
     )
     expect(outcome.error.details).toEqual({
       field: "timeout",
-      accepted: ["thread", "delivery_id", "cursor", "max_bytes", "wait_ms", "all_scope", "idempotency_key"],
+      accepted: ["thread", "delivery_id", "cursor", "after", "max_bytes", "wait_ms", "all_scope", "idempotency_key"],
     })
   })
 })

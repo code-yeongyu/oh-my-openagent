@@ -12,6 +12,7 @@ import type { TableScenario } from "../expectation"
 import { loadScenarioTable } from "../scenario-table"
 import { accountPorts } from "./account"
 import { deviceServicePort } from "./device-service"
+import { enginePort } from "./engine"
 import { hostPort } from "./host"
 import { configFilesPort, type FakeFsPort, type FakeProcessPort, fsPort, processPort } from "./process-fs"
 import { createRecorder, type Recorder } from "./recorder"
@@ -84,12 +85,12 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
   const home = join(scenarioRoot, "home")
   const elsewhere = join(scenarioRoot, "elsewhere")
   const agentDir = join(home, ".omo", "agent")
-  const remote = remotePort(recorder)
   const usesDeviceService =
     scenario.row === "devices.list" ||
     scenario.row === "devices.enroll" ||
     (scenario.given ?? []).some((entry) => entry.port === "deviceService")
   const deviceService = deviceServicePort(recorder, usesDeviceService)
+  const remote = remotePort(recorder, deviceService.clock)
   const fakes: ScenarioFakes = {
     recorder,
     home,
@@ -118,6 +119,7 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
       ),
       store: storePort(recorder, () => FIXED_NOW),
       remote: remote.remote,
+      engine: enginePort(recorder),
       now: () => FIXED_NOW,
       remoteTimers: deviceService.clock,
       fileSystem: configFilesPort(recorder, { home, agentDir }),

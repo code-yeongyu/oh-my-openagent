@@ -47,6 +47,44 @@ export const THREAD_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.6",
+    capability: "`threads.aliases.set`",
+    slug: "alias-set",
+    rows: ["threads.aliases.set"],
+    cells: columns({
+      people: allow(),
+      session: allow("on any thread the session can address, as thread_rename and thread_create set an alias today"),
+      connector: refuse("sender_not_allowed", { note: "new, as for rename in 4.1" }),
+      service: refuse("sender_not_allowed", { note: "new" }),
+    }),
+  },
+  {
+    section: "4.6",
+    capability: "`threads.aliases.clear`",
+    slug: "alias-clear",
+    rows: ["threads.aliases.clear"],
+    cells: columns({
+      people: allow(),
+      session: refuse("sender_not_allowed", { note: "new: no session surface clears an alias today" }),
+      connector: refuse("sender_not_allowed", { note: "new" }),
+      service: refuse("sender_not_allowed", { note: "new" }),
+    }),
+  },
+  {
+    section: "4.6",
+    capability: "`threads.release`, `threads.adopt`: taking a session away from its host",
+    slug: "release",
+    rows: ["threads.release", "threads.adopt"],
+    cells: columns({
+      people: allow(),
+      session: refuse("sender_not_allowed", {
+        note: "new: it ends another session's host process, and no tool exists",
+      }),
+      connector: refuse("sender_not_allowed", { note: "new" }),
+      service: refuse("sender_not_allowed", { note: "new" }),
+    }),
+  },
+  {
+    section: "4.6",
     capability: "`threads.readAfterWait`: wait for the turn to end, then read",
     slug: "read-after-wait",
     rows: ["threads.readAfterWait"],
@@ -142,7 +180,9 @@ export const THREAD_LINES: readonly MatrixLine[] = [
     cells: columns({
       people: refuse("not_found", { note: "exact matching only" }),
       session: allow("for handoff only"),
-      connector: refuse("not_found", { note: "exact matching only" }),
+      connector: refuse("sender_not_allowed", {
+        note: "exact matching only; the control line refuses a connector's every handoff at the boundary first (B5), so no input reaches the resolver",
+      }),
       service: NA,
     }),
   },

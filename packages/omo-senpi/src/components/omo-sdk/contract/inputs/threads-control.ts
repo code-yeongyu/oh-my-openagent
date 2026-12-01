@@ -11,8 +11,8 @@ import {
   ThreadSetModelParams,
   ThreadSetReasoningParams,
   threadToolParamSchemas,
-  ThreadUnloadParams,
 } from "../../../thread/contracts/params"
+import { ThreadUnloadParams } from "../../../thread/contracts/unload-params"
 import { AliasName, Attachments, DeadlineMs, Thread } from "./thread-fields"
 import { Author, LaunchSpec, SessionCallable } from "./threads-authority"
 
@@ -90,6 +90,8 @@ export const ThreadsAliasesSet = Type.Object({
 export const ThreadsAliasesClear = Type.Object({ thread: Type.String({ minLength: 1 }) })
 
 export const ThreadsArchive = threadToolParamSchemas.thread_archive
+
+export const ThreadsModels = threadToolParamSchemas.models
 
 export const ThreadsHandoff = ThreadHandoffParams
 

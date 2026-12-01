@@ -317,7 +317,17 @@ export function createRelaySessionHost(
       if (resolved.kind === "error") return resolved
       // The host is for the device with this id: a name or id prefix that matched another device names no device here.
       if (resolved.device !== device) return refused(refusal("control.relay_no_device", { device }, { device }))
-      const { name, initialSkills, refuseApprovals, openedBy, metadata, permissionPreset, worktree, ...asked } = request
+      const {
+        name,
+        initialSkills,
+        refuseApprovals,
+        openedBy,
+        metadata,
+        jsonSchema,
+        permissionPreset,
+        worktree,
+        ...asked
+      } = request
       const made =
         worktree === undefined ? undefined : await prepareRemoteWorktree(remote, device, asked.cwd ?? "", worktree)
       if (made?.kind === "error") return made
@@ -326,7 +336,7 @@ export function createRelaySessionHost(
         type: "open_session",
         retain_on_disconnect: true,
         ...open,
-        ...openContext(initialSkills, openedBy, metadata, refuseApprovals),
+        ...openContext(initialSkills, openedBy, metadata, refuseApprovals, jsonSchema),
         ...(permissionPreset === undefined ? {} : { permissionPreset }),
       }
       const reopens = request.sessionPath !== undefined

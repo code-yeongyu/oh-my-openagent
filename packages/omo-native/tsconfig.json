@@ -3,6 +3,9 @@
     "target": "ESNext",
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "paths": {
+      "#omo-thread-client-runtime": ["../omo-senpi/src/components/thread/live-surface.ts"]
+    },
     "allowImportingTsExtensions": true,
     "strict": true,
     "allowJs": true,

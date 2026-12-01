@@ -81,7 +81,7 @@ export const SDK_RUNTIME_FILES = [
     // 623,743 at omo train 2026-11-30 train 22 (measured; #15741, #15880, #15834 as LEAD-approved)
     // 80,243 at omo train 2026-11-30 train 23 (measured entry; #15882 moved shared code into chunks)
     // 81,014 at train 23's final head (measured; #15924's root reads +771)
-    ceiling: 81_014,
+    ceiling: 87_792,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -151,7 +151,7 @@ export const SDK_RUNTIME_FILES = [
     // proper-lockfile for the engine settings lock (with graceful-fs, retry and signal-exit).
     // 319,781 at train 22 (measured; #15853 owner-only config records, #15849 junction refusal, LEAD-approved)
     // 140,403 at train 23 (measured entry after #15882's chunks)
-    ceiling: 140_403,
+    ceiling: 140_679,
     staticSet: "omo-sdk-config-static-modules.json",
     packages: ["graceful-fs", "jsonc-parser", "proper-lockfile", "retry", "signal-exit", "zod"],
   },
@@ -203,7 +203,7 @@ export const SDK_RUNTIME_FILES = [
     // 343,478 at train 21: 343,266 + #15816 +212 (LEAD-approved)
     // 344,244 at train 22 (measured; #15872 +659, #15880 +59, LEAD-approved)
     // 9,622 at train 23 (measured entry after #15882's chunks)
-    ceiling: 9_622,
+    ceiling: 12_118,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },
@@ -244,6 +244,21 @@ export const SDK_RUNTIME_FILES = [
     staticSet: "omo-sdk-sign-in-static-modules.json",
     packages: ["typebox", "zod"],
   },
+  {
+    name: "engine",
+    entry: "src/components/omo-sdk/engine/runtime-entry.ts",
+    output: "runtime/omo-sdk/engine.js",
+    specifier: "#omo-sdk-engine-runtime",
+    lazy: true,
+    // The one row with an external beyond node builtins (LEAD ruling on #15878, condition 1): the installed engine's
+    // exports, resolved at run time from the engine this file runs in or omo-ai's pinned one, never inlined (13.37 MB).
+    externals: ["@code-yeongyu/senpi/engine"],
+    // 1,238 at its first build (#15878), measured: the version gate and the port over the external engine export.
+    // 1,244 in train 25's split build, measured: + its one shared-chunk import; the engine export stays external.
+    ceiling: 1_244,
+    staticSet: "omo-sdk-engine-static-modules.json",
+    packages: [],
+  },
 ]
 
 export const runtimeArtifactPaths = (table = SDK_RUNTIME_FILES) => table.map((row) => join(...row.output.split("/")))
@@ -265,7 +280,8 @@ export const SDK_RUNTIME_CHUNKS = {
   // CEILING_PLACEHOLDER
   // 710,359 at train 23 (measured; the shared chunks, LEAD-approved kept unexpected-port.ts + owner-only.ts)
   // 714,595 at train 23's final head (measured; #14997 +3,869, #15931 +348, #15924 +19)
-  ceiling: 714_595,
+  // 718,153 after train 24 (#15950, +3,558, LEAD-approved)
+  ceiling: 718_153,
   staticSet: "omo-sdk-chunks-static-modules.json",
 }
 

@@ -83,6 +83,9 @@
   "preExistingExports": {
     // the sign-in runtime file ((C) #15803): omo-ai's import map reaches it, so its stamp and entry read as unused here
     "packages/omo-senpi/plugin/runtime/omo-sdk/sign-in.js": ["RUNTIME_STAMP", "signInInLauncher"],
+    // the engine runtime file (#15878): the SDK root loads it through the #omo-sdk-engine-runtime import map, so its stamp
+    // and port read as unused here
+    "packages/omo-senpi/plugin/runtime/omo-sdk/engine.js": ["RUNTIME_STAMP", "defaultEnginePort"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DAEMON_LAUNCH_SPEC_FILENAME, daemonLaunchSpecDocument, renderDaemonLaunchSpec, resolveDaemonLaunchSpecOutput, buildDaemonLaunchSpec, checkDaemonLaunchSpecCurrent
     "packages/omo-senpi/plugin/scripts/build-daemon-launch-spec.mjs": ["DAEMON_LAUNCH_SPEC_FILENAME", "daemonLaunchSpecDocument", "renderDaemonLaunchSpec", "resolveDaemonLaunchSpecOutput", "buildDaemonLaunchSpec", "checkDaemonLaunchSpecCurrent"],
     // pre-existing at origin dev 4686e425b5: unused export(s) GATEWAY_STORE_WORKER_NAME, THREAD_SDK_RELATIVE_PATH

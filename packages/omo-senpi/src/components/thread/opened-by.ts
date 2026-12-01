@@ -1,6 +1,7 @@
 import type { SenpiExtensionAPI } from "../../extension/types"
 import type { ExtensionFacade } from "./gateway/store-extension-facade"
 import { INITIAL_SKILLS_CONTEXT_KEY } from "./initial-skills"
+import { JSON_SCHEMA_CONTEXT_KEY } from "./structured-output-entries"
 
 /**
  * The hosting device's half of the creation record (#15221 row 25). thread_create puts its opener on the
@@ -23,14 +24,15 @@ export type OpenedBy = { readonly thread: string; readonly device: string }
 const REFUSE_APPROVALS_CONTEXT = { approvals: "refuse" } as const
 
 /**
- * The `open_session` context a create sends on either leg: its initial skills, opener, metadata and the refuse-approvals
- * label, each when present.
+ * The `open_session` context a create sends on either leg: its initial skills, opener, metadata, the refuse-approvals
+ * label and the `json_schema` its turns answer (`structured-output.ts`), each when present.
  */
 export function openContext(
   initialSkills: readonly string[] | undefined,
   openedBy: OpenedBy | undefined,
   metadata?: unknown,
   refuseApprovals?: boolean,
+  jsonSchema?: Readonly<Record<string, unknown>>,
 ): { readonly context: Record<string, string> } | Record<string, never> {
   const context: Record<string, string> = {}
   if (refuseApprovals === true) Object.assign(context, REFUSE_APPROVALS_CONTEXT)
@@ -39,6 +41,7 @@ export function openContext(
   if (openedBy !== undefined)
     context[OPENED_BY_CONTEXT_KEY] = JSON.stringify({ thread: openedBy.thread, device: openedBy.device })
   if (metadata !== undefined) context[METADATA_CONTEXT_KEY] = JSON.stringify(metadata)
+  if (jsonSchema !== undefined) context[JSON_SCHEMA_CONTEXT_KEY] = JSON.stringify(jsonSchema)
   return Object.keys(context).length === 0 ? {} : { context }
 }
 

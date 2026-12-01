@@ -5,7 +5,7 @@
       "id": "threads.adopt",
       "kind": "capability",
       "sdk": "threads.adopt",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1c"
       ],
@@ -51,8 +51,23 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.adopt/plan",
+          "threads.adopt/interrupt",
+          "threads.adopt/force",
+          "threads.adopt/replays-queued-input"
+        ],
+        "refusal": [
+          "threads.adopt/missing",
+          "threads.adopt/running",
+          "threads.adopt/not-running",
+          "threads.adopt/caller-cancels",
+          "threads.adopt/deadline-passes",
+          "threads.adopt/on-other-device",
+          "threads.adopt/release-refuses-connector",
+          "threads.adopt/release-refuses-session",
+          "threads.adopt/release-refuses-service"
+        ]
       },
       "modules": [],
       "addressScope": "this_device",
@@ -62,7 +77,7 @@
       "id": "threads.aliases.clear",
       "kind": "capability",
       "sdk": "threads.aliases.clear",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1c"
       ],
@@ -87,8 +102,18 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.aliases.clear/named",
+          "threads.aliases.clear/on-other-device"
+        ],
+        "refusal": [
+          "threads.aliases.clear/missing",
+          "threads.aliases.clear/caller-cancels",
+          "threads.aliases.clear/deadline-passes",
+          "threads.aliases.clear/alias-clear-refuses-connector",
+          "threads.aliases.clear/alias-clear-refuses-session",
+          "threads.aliases.clear/alias-clear-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -96,7 +121,7 @@
       "id": "threads.aliases.resolve",
       "kind": "capability",
       "sdk": "threads.aliases.resolve",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1c"
       ],
@@ -122,8 +147,16 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.aliases.resolve/held",
+          "threads.aliases.resolve/held-on-other-device"
+        ],
+        "refusal": [
+          "threads.aliases.resolve/free",
+          "threads.aliases.resolve/caller-cancels",
+          "threads.aliases.resolve/resolve-refuses-connector",
+          "threads.aliases.resolve/resolve-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -131,7 +164,7 @@
       "id": "threads.aliases.set",
       "kind": "capability",
       "sdk": "threads.aliases.set",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1c"
       ],
@@ -187,8 +220,18 @@
       "omitted": {},
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.aliases.set/named",
+          "threads.aliases.set/on-other-device"
+        ],
+        "refusal": [
+          "threads.aliases.set/self-from-script",
+          "threads.aliases.set/taken",
+          "threads.aliases.set/caller-cancels",
+          "threads.aliases.set/deadline-passes",
+          "threads.aliases.set/alias-set-refuses-connector",
+          "threads.aliases.set/alias-set-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -332,10 +375,11 @@
       "id": "threads.attach",
       "kind": "capability",
       "sdk": "threads.attach",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1c",
-        "S0"
+        "S0",
+        "T1d"
       ],
       "input": {
         "properties": {
@@ -369,8 +413,17 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.attach/authority-base",
+          "threads.attach/authority-this-device",
+          "threads.attach/authority-other-device",
+          "threads.attach/authority-thread"
+        ],
+        "refusal": [
+          "threads.attach/attach-refuses-connector",
+          "threads.attach/attach-refuses-session",
+          "threads.attach/attach-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -627,6 +680,12 @@
               }
             ]
           },
+          "json_schema": {
+            "type": "object",
+            "patternProperties": {
+              "^.*$": {}
+            }
+          },
           "prompt": {
             "anyOf": [
               {
@@ -831,6 +890,7 @@
             "model",
             "reasoning",
             "permission_preset",
+            "json_schema",
             "prompt",
             "delivery",
             "idempotency_key",
@@ -1286,9 +1346,10 @@
       "id": "threads.follow",
       "kind": "capability",
       "sdk": "threads.follow",
-      "today": "partial",
+      "today": "yes",
       "slices": [
-        "T1c"
+        "T1c",
+        "T1d"
       ],
       "input": {
         "properties": {
@@ -1332,8 +1393,20 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.follow/from-now",
+          "threads.follow/anchored",
+          "threads.follow/on-other-device",
+          "threads.follow/on-this-device"
+        ],
+        "refusal": [
+          "threads.follow/read-refuses-connector",
+          "threads.follow/read-refuses-service",
+          "threads.follow/missing",
+          "threads.follow/old-device",
+          "threads.follow/caller-cancels",
+          "threads.follow/deadline-passes"
+        ]
       },
       "modules": []
     },
@@ -1387,7 +1460,7 @@
       "id": "threads.handoff",
       "kind": "capability",
       "sdk": "threads.handoff",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "T1c"
       ],
@@ -1475,8 +1548,32 @@
       "omitted": {},
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.handoff/exact",
+          "threads.handoff/delivery-auto",
+          "threads.handoff/follow-up",
+          "threads.handoff/steer",
+          "threads.handoff/all-scope",
+          "threads.handoff/idempotent-repeat",
+          "threads.handoff/session-ended",
+          "threads.handoff/on-other-device",
+          "threads.handoff/session-live"
+        ],
+        "refusal": [
+          "threads.handoff/steer-without-turn",
+          "threads.handoff/outside-workspace",
+          "threads.handoff/missing",
+          "threads.handoff/device-offline",
+          "threads.handoff/caller-cancels",
+          "threads.handoff/deadline-passes",
+          "threads.handoff/match-exact",
+          "threads.handoff/match-fuzzy",
+          "threads.handoff/fuzzy-target-refuses-person",
+          "threads.handoff/fuzzy-target-refuses-script",
+          "threads.handoff/fuzzy-target-refuses-connector",
+          "threads.handoff/control-refuses-connector",
+          "threads.handoff/control-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -1900,10 +1997,62 @@
       "modules": []
     },
     {
+      "id": "threads.models",
+      "kind": "capability",
+      "sdk": "threads.models",
+      "today": "yes",
+      "slices": [
+        "T1b"
+      ],
+      "input": {
+        "properties": {
+          "harness": {
+            "type": "string"
+          },
+          "refresh": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "harness"
+        ]
+      },
+      "cli": [],
+      "tool": [
+        {
+          "name": "models",
+          "branch": "models",
+          "when": {
+            "present": [],
+            "absent": []
+          },
+          "reads": [
+            "harness",
+            "refresh"
+          ]
+        }
+      ],
+      "planned": {
+        "cli": "T3"
+      },
+      "omitted": {},
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "threads.models/listed"
+        ],
+        "refusal": [
+          "threads.models/unknown-harness",
+          "threads.models/engine-outdated"
+        ]
+      },
+      "modules": []
+    },
+    {
       "id": "threads.read",
       "kind": "capability",
       "sdk": "threads.read",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1b"
       ],
@@ -1914,6 +2063,11 @@
           },
           "cursor": {
             "type": "string"
+          },
+          "after": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
           },
           "max_bytes": {
             "type": "integer",
@@ -1970,6 +2124,7 @@
           "reads": [
             "thread",
             "cursor",
+            "after",
             "max_bytes",
             "all_scope",
             "idempotency_key"
@@ -1980,8 +2135,33 @@
       "omitted": {},
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.read/newest",
+          "threads.read/older-page",
+          "threads.read/budget",
+          "threads.read/all-scope",
+          "threads.read/idempotent-repeat",
+          "threads.read/limit",
+          "threads.read/other-workspace-all-scope",
+          "threads.read/newest-paged",
+          "threads.read/after",
+          "threads.read/on-other-device"
+        ],
+        "refusal": [
+          "threads.read/missing",
+          "threads.read/stale-cursor",
+          "threads.read/bad-cursor",
+          "threads.read/other-workspace",
+          "threads.read/budget-not-positive",
+          "threads.read/other-workspace-by-id",
+          "threads.read/after-unknown-item",
+          "threads.read/after-with-cursor",
+          "threads.read/after-engine-unpaged",
+          "threads.read/read-refuses-connector",
+          "threads.read/read-refuses-service",
+          "threads.read/self-address-refuses-person",
+          "threads.read/self-address-refuses-script"
+        ]
       },
       "modules": []
     },
@@ -2175,8 +2355,22 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.release/plain",
+          "threads.release/interrupt",
+          "threads.release/force",
+          "threads.release/move"
+        ],
+        "refusal": [
+          "threads.release/missing",
+          "threads.release/no-endpoint",
+          "threads.release/on-other-device",
+          "threads.release/caller-cancels",
+          "threads.release/deadline-passes",
+          "threads.release/release-refuses-connector",
+          "threads.release/release-refuses-session",
+          "threads.release/release-refuses-service"
+        ]
       },
       "modules": [],
       "addressScope": "this_device",
@@ -3252,10 +3446,10 @@
         "threads.read"
       ],
       "cells": [
-        "`threads.read({ thread, cursor?, max_bytes?, all_scope?, idempotency_key?, limit? })`: the bounded transcript projection",
+        "`threads.read({ thread, cursor?, after?, max_bytes?, all_scope?, idempotency_key?, limit? })`: the bounded transcript projection",
         "`omo thread read <t> [--all-scope] [--limit] [--max-bytes] [--cursor]`",
         "`thread_read` (plain branch)",
-        "partial: no `idempotency_key`; `--limit` is sliced in the CLI (`N/bin/lib/thread.js:92-95`)",
+        "yes",
         "None",
         "T1b"
       ]
@@ -3360,9 +3554,9 @@
         "`threads.follow({ thread, from? })`: status changes, turn ends and the turn's stream",
         "none by itself",
         "none",
-        "partial: remote module `sessions.follow`",
+        "yes",
         "Tool omitted: a tool result is one bounded payload and nothing streams into a model call. CLI planned (T3): `omo thread follow`",
-        "T1c"
+        "T1c, T1d"
       ]
     },
     {
@@ -3509,7 +3703,7 @@
         "`threads.release({ thread, interrupt?, force?, move?: { id, target } })`, answering the engine's release reply (session path, attachments, what was dropped)",
         "part of `omo daemon adopt`",
         "none",
-        "yes on the facade (`release(located, request)`, `T/sdk.ts:153-156, 508-517`)",
+        "yes",
         "Tool omitted: it takes a session away from its host. CLI: reached through adopt",
         "T1c"
       ]
@@ -3524,7 +3718,7 @@
         "`threads.adopt({ thread, interrupt?, force? })`: one operation that releases and answers the launch plan: session path, working directory, and the queued prompts to replay in order",
         "`omo daemon adopt <s> [--interrupt] [--force] [--json]`",
         "none",
-        "partial: `locate` and `release`; the launch plan is built in the CLI (`N/bin/lib/daemon-adopt.js:118-155`)",
+        "yes",
         "Tool omitted: it ends in replacing a terminal process. That replacement stays in the CLI; the plan is SDK data",
         "T1c"
       ]
@@ -3586,7 +3780,7 @@
         "`threads.aliases.resolve({ alias })`, `.set({ thread?, alias })` with `thread` optional as for close, because the tool lets a session omit it, `.clear({ thread })`",
         "none",
         "`thread_rename { alias }`, `thread_create { alias }`",
-        "partial: remote module `aliases.*`",
+        "yes",
         "CLI planned (T3) through `omo thread rename --alias`. Tool omits a bare `resolve`: every tool input already takes an alias",
         "T1c"
       ]
@@ -3616,7 +3810,7 @@
         "`threads.handoff({ thread, match?, message, delivery?, expected_turn_id?, summary?, idempotency_key?, all_scope? })`",
         "none",
         "`thread_handoff`",
-        "**no**",
+        "yes",
         "CLI planned (T3): `omo thread handoff`, exact unless `--match fuzzy`",
         "T1c"
       ]
@@ -3631,9 +3825,9 @@
         "`threads.attach({ thread })` answering `{ snapshot, events, read, pending, answer, command, serveEndpoint, detach }`; the served endpoint closes when the attach ends, including when the connection drops",
         "`omo remote attach <s>` (TUI); `omo remote answer` arrives with #14890",
         "none",
-        "partial: remote module `attach`",
+        "yes",
         "Tool omitted: answering another session's approval dialog is an authority decision, and no ruling gives a session that authority over a peer",
-        "T1c, after S0"
+        "T1c, T1d, after S0"
       ]
     },
     {

@@ -6,6 +6,7 @@ import { join } from "node:path"
 
 import { sampleOf } from "../../../../test-support/omo-sdk-sample-input"
 import { type OmoPrincipal, ROOT_CALLS, type RootCallKey } from "../contract"
+import { ROOT_RACED_CALLS } from "../contract/cancellation"
 import { inputAccepts } from "../contract/validate"
 import type { OmoSdkPorts } from "../options"
 import { assembleOmoSdk } from "../assembly"
@@ -209,6 +210,7 @@ const PORT_NAMES = {
   accountAdopt: true,
   accountStore: true,
   custody: true,
+  engine: true,
 } as const satisfies Record<keyof OmoSdkPorts, true>
 
 function notFake(ports: OmoSdkPorts): string[] {
@@ -340,6 +342,8 @@ const LIVE_INPUTS: Partial<Record<RootCallKey, Readonly<Record<string, unknown>>
     },
   },
   "account.credentials.handOver": { what: "stored_credential", destination: { kind: "terminal" } },
+  // The one harness it lists, so the listing reaches the engine port instead of the unknown-harness refusal.
+  "threads.models": { harness: "omo" },
 }
 const EXTRA_INPUTS: Partial<Record<RootCallKey, readonly Readonly<Record<string, unknown>>[]>> = {
   "devices.enroll": [{ target: canaryTarget }, { target: canaryTarget, onUserCode: () => undefined }],
@@ -458,10 +462,26 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
       grantNamePrefix: fault ? failing(CANARIES.providerKey) : async () => "agent-",
       clock: { now: () => 1_764_000_000_000, sleep: async () => undefined },
     },
-    // The clock of every call's deadline_ms: a virtual clock the scan never moves, so each call is driven with the
-    // option and answers from its ports, never from a deadline racing wall time (a control that honours deadline_ms
-    // would otherwise answer timeout before its port answered, #14951).
-    remoteTimers: { after: () => () => undefined, now: () => 1_764_000_000_000 },
+    // threads.models's engine: faulting, the listing throws a canary; healthy, it lists one model.
+    engine: {
+      models: {
+        list: fault
+          ? failing(CANARIES.providerKey)
+          : async () => ({
+              kind: "ok" as const,
+              value: { models: [{ provider: "openai", id: "gpt-x", name: "GPT X" }] },
+            }),
+      },
+    },
+    // Real deadlines, so a device service that never answers still settles (devices.list). Each call's deadline_ms is long
+    // enough that a control honouring it answers from its ports first, never from the deadline (#14951).
+    remoteTimers: {
+      after: (ms: number, fn: () => void) => {
+        const timer = setTimeout(fn, ms)
+        return () => clearTimeout(timer)
+      },
+      now: () => Date.now(),
+    },
   })
 }
 
@@ -545,6 +565,11 @@ function isB8Echo(entry: Captured): boolean {
 
 // Each call runs twice: with every optional field, and with the required ones only, so an optional field this release
 // does not build (answered not_implemented before any port) cannot hide the core behind it.
+/** A call's refusal: its error, or a stream's terminal failure. */
+const refusalOf = (answer: unknown): { readonly details?: unknown } | undefined =>
+  (answer as { readonly error?: { readonly details?: unknown } }).error ??
+  (answer as { readonly failure?: { readonly details?: unknown } }).failure
+
 async function drive(key: RootCallKey, member: unknown, captured: Captured[]): Promise<void> {
   for (const optional of [true, false])
     await driveOnce(key, member, captured, {
@@ -557,7 +582,10 @@ async function drive(key: RootCallKey, member: unknown, captured: Captured[]): P
 async function driveOnce(key: RootCallKey, member: unknown, captured: Captured[], input: unknown): Promise<void> {
   running = key
   try {
-    const answer = (member as (input: unknown, options: unknown) => unknown)(input, { deadline_ms: 5 })
+    // A call the root races (ROOT_RACED_CALLS) answers timeout once 5 ms of wall time pass, whatever it would answer, so
+    // it is driven without the deadline: its kind is then its answer's, not the machine's speed.
+    const raced = (ROOT_RACED_CALLS as readonly string[]).includes(key)
+    const answer = (member as (input: unknown, options: unknown) => unknown)(input, raced ? {} : { deadline_ms: 1_000 })
     if (typeof answer === "object" && answer !== null && Symbol.asyncIterator in answer) {
       for await (const event of answer as AsyncIterable<unknown>) captured.push({ key, answer: event })
       return
@@ -709,6 +737,11 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     scanned: true,
   },
   "devices.list": { kinds: { script: ["ok"], person: ["ok"], session: ["ok"] }, port: "deviceService", scanned: true },
+  "threads.models": {
+    kinds: { script: ["ok"], person: ["ok"], session: ["ok"], service: ["ok"] },
+    port: "ports.engine",
+    scanned: true,
+  },
   "devices.rename": {
     kinds: { script: ["ok"], person: ["ok"], session: ["ok"] },
     port: "ports.session",
@@ -793,7 +826,8 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     reason: NO_THREAD,
   },
   "threads.read": {
-    kinds: { script: ["cursor_invalid", "not_found"], person: ["cursor_invalid", "not_found"] },
+    // Every optional field holds a canary, `after` and `cursor` together: refused invalid_arguments (#14951).
+    kinds: { script: ["invalid_arguments", "not_found"], person: ["invalid_arguments", "not_found"] },
     scanned: false,
     owner: "T1a",
     reason: NO_THREAD,
@@ -807,9 +841,57 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
   // The receipt of a delivery the scan never made: outcome_unavailable, read from the store before any view.
   "threads.receipt": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
   "threads.release": {
-    kinds: { script: ["not_found", "not_implemented"], person: ["not_found", "not_implemented"] },
+    kinds: { script: ["not_found"], person: ["not_found"] },
     scanned: false,
     owner: "T1a",
+    reason: NO_THREAD,
+  },
+  "threads.aliases.resolve": {
+    kinds: { script: ["not_found"], person: ["not_found"], session: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.aliases.set": {
+    kinds: { script: ["caller_context_missing", "not_found"], person: ["caller_context_missing", "not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.aliases.clear": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.follow": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.sendAndFollow": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.attach": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.handoff": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.adopt": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
     reason: NO_THREAD,
   },
   "threads.rename": {
@@ -865,22 +947,29 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.readAfterWait",
       "threads.receipt",
       "threads.messages",
+      "threads.follow",
       "threads.locate",
       "threads.send",
+      "threads.sendAndFollow",
       "threads.resume",
       "threads.interrupt",
       "threads.retract",
       "threads.close",
       "threads.unload",
       "threads.release",
+      "threads.adopt",
       "threads.setModel",
       "threads.setReasoning",
       "threads.rename",
+      "threads.aliases.set",
+      "threads.aliases.clear",
       "threads.archive",
+      "threads.handoff",
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
       "devices.revoke",
+      "threads.attach",
     ],
     person: [
       "threads.resolve",
@@ -888,22 +977,29 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.readAfterWait",
       "threads.receipt",
       "threads.messages",
+      "threads.follow",
       "threads.locate",
       "threads.send",
+      "threads.sendAndFollow",
       "threads.resume",
       "threads.interrupt",
       "threads.retract",
       "threads.close",
       "threads.unload",
       "threads.release",
+      "threads.adopt",
       "threads.setModel",
       "threads.setReasoning",
       "threads.rename",
+      "threads.aliases.set",
+      "threads.aliases.clear",
       "threads.archive",
+      "threads.handoff",
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
       "devices.revoke",
+      "threads.attach",
     ],
     // A session's resolution calls name the address or device the session itself sent in their refusal (security design 4.6).
     // The rename answers the device it renamed, whose id is the caller's own input; a revoke that names no device or
@@ -981,6 +1077,67 @@ describe("the non-disclosure scan over the whole root", () => {
     )
     expect(settled).toMatchObject({ kind: "refused", code: "internal_error" })
     expect(canariesIn(settled)).toEqual([])
+  })
+
+  // #14931: the scan's fake host holds no thread, so its drive never reaches the own-device leg; this case does. The session
+  // sits behind an endpoint whose path is the dial-secret canary, and the engine's attach of it fails holding it.
+  test("#given a session on this device whose engine attach fails holding its dial secret #when follow, sendAndFollow and attach reach it #then no canary reaches the caller", async () => {
+    const home = mkdtempSync(join(tmpdir(), "non-disclosure-own-device-"))
+    directories.push(home)
+    const session = {
+      sessionId: "rpc-local",
+      durableSessionId: "dur-local",
+      cwd: home,
+      status: "open" as const,
+      socket: `/tmp/${CANARIES.socketSecret}.sock`,
+      endpoint_kind: "rpc_host" as const,
+    }
+    const endpoint = {
+      socket: session.socket,
+      list_sessions: { sessions: [session] },
+      endpoint_kind: "rpc_host" as const,
+      alive: true as const,
+    }
+    let attaches = 0
+    const host: ThreadHost = {
+      ...canaryHost(true),
+      listSessions: async () => [session],
+      listView: async () => ({ sessions: [session], hosts: [endpoint], disk: [] }),
+      attachSession: async () => {
+        attaches += 1
+        return await failing(CANARIES.socketSecret)()
+      },
+    }
+    const store = createGatewayStore({ agentDir: home })
+    const unexpected: unknown[] = []
+    const root = assembleOmoSdk(
+      {
+        agentDir: home,
+        cwd: home,
+        uid: 501,
+        user: "scan",
+        ports: { host, store, onUnexpected: (error) => unexpected.push(error) },
+      },
+      {},
+    )
+    const captured: unknown[] = []
+    try {
+      for await (const event of root.threads.follow({ thread: "dur-local" })) captured.push(event)
+      for await (const event of root.threads.sendAndFollow({ thread: "dur-local", message: "status?" }))
+        captured.push(event)
+      captured.push(await root.threads.attach({ thread: "dur-local" }))
+    } finally {
+      await root.dispose()
+    }
+    // The engine was reached once per call, and each ended in a failure that names nothing it held.
+    expect(attaches).toBe(3)
+    expect(captured.filter((answer) => refusalOf(answer) !== undefined).length).toBeGreaterThanOrEqual(3)
+    expect(canariesIn(captured)).toEqual([])
+    // What the engine held reached the one place its text may go (B8), once per attach.
+    expect(unexpected.filter((error) => canariesIn(error).length > 0)).toHaveLength(3)
+    expect(
+      filesUnder(home).flatMap((path) => (isStoreFile(path) ? [] : canariesIn(readFileSync(path, "utf8")))),
+    ).toEqual([])
   })
 
   test("#given every call of the root #when the driver builds its inputs #then both pass the call's schema, so the scan is never refused for its input", () => {
@@ -1260,7 +1417,8 @@ describe("the non-disclosure scan over the whole root", () => {
           captured.some(
             (entry) =>
               entry.key === key &&
-              Bun.deepEquals((entry.answer as { readonly error?: { readonly details?: unknown } }).error?.details, {
+              // A stream answers its refusal as its terminal event's failure (design 4.4).
+              Bun.deepEquals(refusalOf(entry.answer)?.details, {
                 reason,
                 file: "threads",
               }),
@@ -1273,7 +1431,8 @@ describe("the non-disclosure scan over the whole root", () => {
           captured.some(
             (entry) =>
               entry.key === key &&
-              Bun.deepEquals((entry.answer as { readonly error?: { readonly details?: unknown } }).error?.details, {
+              // A stream answers its refusal as its terminal event's failure (design 4.4).
+              Bun.deepEquals(refusalOf(entry.answer)?.details, {
                 reason,
                 file: "config",
               }),

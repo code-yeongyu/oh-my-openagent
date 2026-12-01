@@ -16,6 +16,7 @@ import { readReceipt } from "../remote/lazy-ops"
 import { addressBook } from "../tools/internals"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { withParentage, withReadParentage } from "../tools/parentage"
+import { withStructuredTurn } from "../tools/structured-turn"
 import { listThreads, readThread, withBacklog } from "../tools/read-ops"
 import type { ThreadCoreContext } from "./context"
 import type { LocatedThread } from "./located-types"
@@ -48,11 +49,13 @@ export type CoreReadRequest = Scoped & {
   readonly thread: string
   readonly max_bytes?: number
   readonly cursor?: string
-  /** The newest `limit` items of the read page, the slicing `omo thread read --limit` does. */
+  /** An item id: only the items newer than it, oldest first (thread_read's `after`). */
+  readonly after?: string
+  /** The newest `limit` items of the read page, the slicing `omo thread read --limit` does; with `after`, the oldest. */
   readonly limit?: number
   readonly idempotency_key?: string
 }
-export type CoreReadAfterWaitRequest = Omit<CoreReadRequest, "limit"> & { readonly wait_ms: number }
+export type CoreReadAfterWaitRequest = Omit<CoreReadRequest, "limit" | "after"> & { readonly wait_ms: number }
 export type CoreReceiptRequest = Scoped & { readonly thread: string; readonly delivery_id: string }
 export type CoreMessagesRequest = { readonly thread: string; readonly max_bytes?: number }
 export type CoreMessagesResult =
@@ -87,7 +90,7 @@ const LIST_KEYS = [
   "archived",
   "idempotency_key",
 ] as const
-const READ_KEYS = ["thread", "max_bytes", "cursor", "all_scope", "limit", "idempotency_key"] as const
+const READ_KEYS = ["thread", "max_bytes", "cursor", "after", "all_scope", "limit", "idempotency_key"] as const
 const READ_AFTER_WAIT_KEYS = ["thread", "wait_ms", "max_bytes", "cursor", "all_scope", "idempotency_key"] as const
 const RECEIPT_KEYS = ["thread", "delivery_id", "all_scope"] as const
 const MESSAGES_KEYS = ["thread", "max_bytes"] as const
@@ -112,9 +115,16 @@ function filtered(result: ThreadToolResult, request: CoreListRequest): ThreadToo
   return { ...result, threads: result.threads.filter(keep) }
 }
 
-function newest(result: ThreadToolResult, limit: number | undefined): ThreadToolResult {
+/**
+ * The newest `limit` items of a read page; the page's cursor and budget are the read's own. A read `after` an item keeps
+ * the OLDEST `limit` items instead and says it was truncated, so continuing after its last id skips nothing.
+ */
+function newest(result: ThreadToolResult, limit: number | undefined, after: string | undefined): ThreadToolResult {
   if (limit === undefined || result.kind !== "ok" || !("items" in result)) return result
-  return { ...result, items: result.items.slice(Math.max(0, result.items.length - limit)) } as ThreadToolResult
+  if (after === undefined)
+    return { ...result, items: result.items.slice(Math.max(0, result.items.length - limit)) } as ThreadToolResult
+  if (result.items.length <= limit) return result
+  return { ...result, items: result.items.slice(0, limit), truncated: true } as ThreadToolResult
 }
 
 export function createReads(context: ThreadCoreContext) {
@@ -150,33 +160,43 @@ export function createReads(context: ThreadCoreContext) {
       )
     })
   // thread_read's bounded read (and, with wait_ms, its wait branch): the tool's own body over this core's view.
-  const readOnce = async (request: CoreReadRequest & { readonly wait_ms?: number }) =>
-    withReadParentage(
+  const readOnce = async (request: Omit<CoreReadRequest, "limit"> & { readonly wait_ms?: number }) => {
+    const current = await view()
+    return withReadParentage(
       surface.store,
-      await readThread(
+      withStructuredTurn(
         readOptions,
-        await view(),
-        {
-          thread: request.thread,
-          max_bytes: request.max_bytes,
-          cursor: request.cursor,
-          all_scope: request.all_scope,
-          ...(request.wait_ms === undefined ? {} : { wait_ms: request.wait_ms }),
-        },
-        UNKNOWN_CALLER,
+        current,
+        await readThread(
+          readOptions,
+          current,
+          {
+            thread: request.thread,
+            max_bytes: request.max_bytes,
+            cursor: request.cursor,
+            ...(request.after === undefined ? {} : { after: request.after }),
+            all_scope: request.all_scope,
+            ...(request.wait_ms === undefined ? {} : { wait_ms: request.wait_ms }),
+          },
+          UNKNOWN_CALLER,
+        ),
+        request.cursor,
       ),
     )
+  }
   const badCursor = (cursor: string | undefined) =>
     cursor !== undefined && !isReadCursor(cursor) ? invalidReadCursor() : undefined
   const read = (request: CoreReadRequest): Promise<ThreadToolResult> =>
     context.guard(async () => {
-      const refused = unknownKeys(request, READ_KEYS) ?? badCursor(request.cursor)
+      // With after, a cursor is refused for being there at all (read_after_with_cursor), never for its shape.
+      const refused =
+        unknownKeys(request, READ_KEYS) ?? badCursor(request.after === undefined ? request.cursor : undefined)
       if (refused !== undefined) return refused
       return await context.keyed(
         "thread_read",
         request,
         request.idempotency_key,
-        async () => newest(await readOnce(request), request.limit),
+        async () => newest(await readOnce(request), request.limit, request.after),
         { read: true },
       )
     })

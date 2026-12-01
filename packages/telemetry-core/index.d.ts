@@ -251,6 +251,8 @@ export declare class TelemetryDeliveryError extends Error {
   readonly status: number | undefined;
   constructor(status: number | undefined, cause?: unknown);
 }
+/** A permanent `TelemetryDeliveryError` from any bundle's copy of the class (checked by name and flag). */
+export declare function isPermanentDeliveryError(error: unknown): boolean;
 /** One-at-a-time immediate sender; resolves on a 2xx answer, otherwise rejects with `TelemetryDeliveryError`. */
 export declare function createImmediateSender(
   apiKey: string,

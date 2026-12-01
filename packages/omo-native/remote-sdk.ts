@@ -13,6 +13,19 @@ export {
   /** @public */ REMOTE_CODES,
 } from "../omo-senpi/src/components/remote/index.ts"
 
+// This device's operator endpoint leg (#14931), as `omo remote` gives its person client: the thread client sidecar the
+// package ships (`plugin/extensions/omo-thread-client.js`, left external by script/build-remote-sdk.ts), loaded only when
+// a member reaches a session on this device.
+const thisDevice = () => import("#omo-thread-client-runtime")
+
 /** @public */
 export const openRemote: OpenRemote = (options = {}) =>
-  remoteClientForPerson({ version: packageJson.version, ...options })
+  remoteClientForPerson({
+    version: packageJson.version,
+    ...options,
+    localSessions: async () => {
+      const runtime = await thisDevice()
+      return runtime.createLocalSessions(async (connect) => runtime.createLiveThreadSurface(undefined, { connect }))
+    },
+    localAttach: async (target) => await (await thisDevice()).createLocalAttach()(target),
+  })

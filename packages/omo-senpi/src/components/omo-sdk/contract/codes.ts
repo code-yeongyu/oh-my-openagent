@@ -189,11 +189,6 @@ export const OMO_CODE_REGISTRY = {
     namespaces: ["config"],
     next_action: "pass a model id, a list of model ids, a reasoning token, or a value of the engine setting's type",
   },
-  local_only: {
-    namespaces: ["threads"],
-    next_action: "Call it on the device that holds the thread.",
-    retires_with: "T1d",
-  },
   loop_detected: {
     namespaces: ["threads"],
     next_action: "Stop the exchange; the same delivery is circling between threads.",
@@ -510,6 +505,10 @@ export const HELD_CODES: Readonly<Record<string, HeldCode>> = {
     note: "no producer in the source today (declared in THREAD_ERROR_CODES only); answering a dialog is attach's, held for P1a-s",
   },
   orphaned: { because: "no-producer", note: "no producer in the source today (declared in THREAD_ERROR_CODES only)" },
+  local_only: {
+    because: "no-producer",
+    note: "no root call produces it since T1d (#14931): a session on this device is followed and attached through its engine; only the remote client's open on a device with no device service answers it",
+  },
   no_active_turn: {
     because: "no-producer",
     note: "no producer in the source today (declared in THREAD_ERROR_CODES only); an idle interrupt answers ok with interrupted false",

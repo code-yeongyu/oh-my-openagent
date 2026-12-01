@@ -38,6 +38,11 @@ export function createLazyLiveThreadSurface(
         const port = await target()
         return await port.getMessages(sessionId)
       },
+      getEntries: async (sessionId, page) => {
+        const { getEntries } = await target()
+        if (getEntries === undefined) throw new Error("unsupported:get_entries")
+        return await getEntries(sessionId, page)
+      },
       getState: async (sessionId) => {
         const port = await target()
         return await port.getState(sessionId)
@@ -109,6 +114,7 @@ export function createLazyLiveThreadSurface(
     openSession: preparesMutation(async (params) => (await load()).openSession(params)),
     listView: async (request) => (await load()).listView(request),
     listTarget: async (durableId, endpoint) => (await load()).listTarget(durableId, endpoint),
+    attachSession: async (target) => (await load()).attachSession(target),
     endpoint: (socket) => sessionPort(socket),
     gateway: {
       wake: async (endpoint, deliveryIds) => (await load()).gateway.wake(endpoint, deliveryIds),

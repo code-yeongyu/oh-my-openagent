@@ -20,11 +20,6 @@ export declare const HELD_ANSWERS: {
         readonly rows: readonly ["threads.setModel", "threads.interrupt", "threads.close"];
         readonly slice: "T1b (threads.setModel: T1b-m)";
     };
-    readonly "handoff-exact-ambiguity": {
-        readonly keeps: "a fuzzy hand-off ranks past an exact ambiguous_target, answering not_found";
-        readonly rows: readonly ["threads.handoff"];
-        readonly slice: "T1c";
-    };
     readonly "remote-resolve-self": {
         readonly keeps: "the remote client's sessions.resolve reads self as an address";
         readonly rows: readonly [];

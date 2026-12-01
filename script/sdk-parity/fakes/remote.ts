@@ -4,6 +4,15 @@ import type {
 } from "../../../packages/omo-senpi/src/components/thread/remote/ports"
 import { createRemoteThreadFixture } from "../../../packages/omo-senpi/src/components/thread/thread-remote-fixture"
 import { CATALOG, engineState, LEVELS } from "./host"
+import { nextActionFor, type RemoteCode, remoteFailure } from "../../../packages/omo-senpi/src/components/remote/codes"
+import { scriptedAttach } from "../../../packages/omo-senpi/src/components/remote/testing/scripted-attach"
+import { thisDeviceSession } from "../../../packages/omo-senpi/src/components/remote/this-device"
+import type {
+  FollowEvent,
+  FollowOpts,
+  RemoteStream,
+  ThreadHandle,
+} from "../../../packages/omo-senpi/src/components/remote/types"
 import type { Recorder } from "./recorder"
 
 // The thread core's cross-device port (RemoteThreadSurface) over the remote fixture's account, every member it reaches
@@ -39,7 +48,10 @@ const RPC_OPS: Readonly<Record<string, string>> = {
 
 type Fn = (...args: never[]) => unknown
 
-export function remotePort(recorder: Recorder): {
+export function remotePort(
+  recorder: Recorder,
+  clock: { readonly advance: (ms: number) => void } = { advance: () => undefined },
+): {
   readonly remote: RemoteThreadSurface
   readonly dispose: () => Promise<void>
 } {
@@ -76,12 +88,23 @@ export function remotePort(recorder: Recorder): {
     : []
   // This device's own service (#15689): `signed_out` is a device not signed in, `unreachable` a service that cannot answer.
   const service = given["service"]
+  // `aliases: {<alias>: <thread>}` holds those aliases in the account's registry: `studio/<id>` held on b, any other
+  // thread on this device.
+  const held = (given["aliases"] ?? {}) as Readonly<Record<string, string>>
+  const heldAliases = new Map(
+    Object.entries(held).map(([alias, thread]) =>
+      thread.startsWith(`${STUDIO.label}/`)
+        ? [alias, { session_id: thread.slice(STUDIO.label.length + 1), device: STUDIO.id }]
+        : [alias, { session_id: thread, device: "here" }],
+    ),
+  )
   const fixture = createRemoteThreadFixture()
   const { remote } = fixture.account({
     rows: [row, ...hereRows],
     online,
     live: [STUDIO_THREAD],
     devices,
+    aliases: heldAliases,
     ...(given["devicesFail"] === true ? { devicesFail: true } : {}),
     // `listingFails: true`: the account listing (sessions.list) fails, as a device service that cannot read it does.
     ...(given["listingFails"] === true ? { failSessionsList: true } : {}),
@@ -211,12 +234,73 @@ export function remotePort(recorder: Recorder): {
     { list: () => ["devices.list", {}], resolve: (idOrName: string) => ["devices.resolve", { device: idOrName }] },
     (code: string) => ({ kind: "error", error: { code, message: `fake remote client: ${code}` } }),
   )
+  // sessions.follow (remote/follow.ts) as a stream: recorded as remote.sessions.follow {thread, from?: the receipt's
+  // delivery id}, then the remote given's `follow` events and a settled end. A stated `"pending"` is a follow that does not
+  // end: the virtual clock moves past any deadline and it holds until the call's signal ends it, as follow answers then.
+  const followEvents = Array.isArray(given["follow"]) ? (given["follow"] as readonly FollowEvent[]) : []
+  const followed = (thread: ThreadHandle, opts?: FollowOpts): RemoteStream<FollowEvent> => {
+    const slash = thread.indexOf("/")
+    const from = Reflect.get(Object(opts?.from), "delivery_id")
+    const { result } = recorder.record("remote", "sessions.follow", {
+      thread: address(thread.slice(0, slash), thread.slice(slash + 1)),
+      ...(typeof from === "string" ? { from } : {}),
+    })
+    const signal = opts?.signal
+    const cancelled: FollowEvent = {
+      kind: "failed",
+      failure: remoteFailure("cancelled", "The follow was cancelled.", nextActionFor("cancelled")),
+    }
+    return {
+      stop: () => undefined,
+      async *[Symbol.asyncIterator]() {
+        if (signal?.aborted === true) return yield cancelled
+        if (result === "pending") {
+          await new Promise((resolve) => {
+            signal?.addEventListener("abort", resolve, { once: true })
+            clock.advance(60_000)
+          })
+          return yield cancelled
+        }
+        const code = refusalOf(result)
+        if (code !== undefined)
+          return yield {
+            kind: "failed",
+            failure: remoteFailure(
+              code as RemoteCode,
+              `fake remote follow: ${code}`,
+              nextActionFor(code as RemoteCode),
+            ),
+          }
+        yield* followEvents
+        yield { kind: "end", outcome: { reason: "settled" } }
+      },
+    }
+  }
+  // attach (remote/attach.ts): recorded as remote.sessions.attach {thread}; its handle is the remote module's own
+  // attachment over a scripted engine, so the root reads a real snapshot and its detach ends the attach.
+  const attached = async (thread: ThreadHandle) => {
+    const slash = thread.indexOf("/")
+    const device = thread.slice(0, slash)
+    const session = thread.slice(slash + 1)
+    recorder.record("remote", "sessions.attach", { thread: address(device, session) })
+    const engine = scriptedAttach({ device, session })
+    return await thisDeviceSession({
+      sender: { kind: "cli", uid: "0" },
+      thread,
+      attach: async () => engine.attach,
+    }).attach()
+  }
   return {
     remote: {
       ...remote,
       sessions,
       ...(aliases === undefined ? {} : { aliases }),
-      client: { ...remote.client, sessions: clientSessions, devices: clientDevices },
+      client: {
+        ...remote.client,
+        sessions: { ...clientSessions, follow: followed },
+        devices: clientDevices,
+        attach: attached,
+      },
     },
     dispose: fixture.cleanup,
   }

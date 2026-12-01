@@ -25,6 +25,14 @@ export function handleSyncVerbs(
     rpc.handle(`omo.memory.sync.${verb}`, (data, context) => dispatch(verb, data, context))
 }
 
+/**
+ * The engine's sync status as an observing read (#14456, senpi#7107): `omo sync status` asks it with
+ * `read_extension_state`, which attaches to no session and passes no request context. Its answer is the allow-list in
+ * sync-state-read.ts. The status is one per engine process (desktop-sync/hostSelection.ts), so it is registered
+ * device-scoped.
+ */
+export const SYNC_STATE_READ = "omo.memory.sync.state"
+
 export const syncRpcUntrusted = () =>
   ({ kind: "unavailable", reason: "A live trusted connection is required." }) as const
 export const syncRpcHandlerFailure = () =>
@@ -229,6 +237,12 @@ export interface SyncDevice {
   readonly lastSeenAt: string
   readonly approximateLocation?: string
   readonly current: boolean
+  /**
+   * Proven against this device's verified chain (#15907): a member with its switch on, its switch off, not a member
+   * (never joined, left, or no sync key), or unknown (no pin, a failed walk, an older service).
+   */
+  readonly sync: "syncing" | "off" | "not_member" | "unknown"
+  /** True only for `sync: "syncing"`, never for a device whose membership is not proven. */
   readonly syncing: boolean
   readonly revokedAt: string | null
   readonly syncPrincipal: string | null

@@ -19,6 +19,8 @@ export const ROOT_RACED_CALLS = [
   "threads.harnesses",
   "threads.devices",
   "threads.extensions.sessionOps",
+  "threads.read",
+  "threads.models",
 ] as const
 
 const HONOURED = new Set<string>([
@@ -39,6 +41,10 @@ const HONOURED = new Set<string>([
   "threads.setReasoning",
   "threads.rename",
   "threads.archive",
+  "threads.release",
+  "threads.adopt",
+  "threads.handoff",
+  "threads.attach",
   "threads.aliases.resolve",
   "threads.aliases.set",
   "threads.aliases.clear",

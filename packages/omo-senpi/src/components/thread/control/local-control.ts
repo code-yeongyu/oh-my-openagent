@@ -1,4 +1,5 @@
 import { callMutation } from "../../call-budget/call-deadline"
+import { readLocalEntryPage } from "../remote/lazy-ops"
 import { threadLink } from "../thread-link"
 import { routingId, sessionPort, summary } from "../tools/internals"
 import { threadRow } from "../tools/thread-row"
@@ -78,6 +79,17 @@ export function createLocalControl(
       }
     },
     getMessages: () => port.getMessages(routing),
+    // The same entry pages and projector as a thread on another device (#14047), so a message has one id on both legs.
+    ...(port.getEntries === undefined || options.remote?.loadProjector === undefined
+      ? {}
+      : {
+          readEntryPage: async (read: Parameters<NonNullable<SessionControl["readEntryPage"]>>[0]) =>
+            await readLocalEntryPage(
+              { host: options.host, endpoint: session.socket ?? "", port, remote: options.remote },
+              routing,
+              read,
+            ),
+        }),
     waitSettled: async (timeoutMs, signal) => {
       const { watchSession } = port
       if (watchSession === undefined)

@@ -482,39 +482,9 @@
       "issue": "new"
     },
     {
-      "id": "threads.adopt",
-      "gap": "partial: `locate` and `release`; the launch plan is built in the CLI (`N/bin/lib/daemon-adopt.js:118-155`)",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
-      "id": "threads.aliases.clear",
-      "gap": "partial: remote module `aliases.*`",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
-      "id": "threads.aliases.resolve",
-      "gap": "partial: remote module `aliases.*`",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
-      "id": "threads.aliases.set",
-      "gap": "partial: remote module `aliases.*`",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
       "id": "threads.archive",
       "gap": "no SDK call",
       "slice": "T1b",
-      "issue": "new"
-    },
-    {
-      "id": "threads.attach",
-      "gap": "partial: remote module `attach`",
-      "slice": "T1c",
       "issue": "new"
     },
     {
@@ -548,21 +518,9 @@
       "issue": "new"
     },
     {
-      "id": "threads.follow",
-      "gap": "partial: remote module `sessions.follow`",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
       "id": "threads.get",
       "gap": "partial: remote module `sessions.get`",
       "slice": "T1b",
-      "issue": "new"
-    },
-    {
-      "id": "threads.handoff",
-      "gap": "no SDK call",
-      "slice": "T1c",
       "issue": "new"
     },
     {
@@ -578,12 +536,6 @@
       "issue": "#14951"
     },
     {
-      "id": "threads.read",
-      "gap": "partial: no `idempotency_key`; `--limit` is sliced in the CLI (`N/bin/lib/thread.js:92-95`)",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
       "id": "threads.readAfterWait",
       "gap": "no SDK call",
       "slice": "T1b",
@@ -593,12 +545,6 @@
       "id": "threads.receipt",
       "gap": "no SDK call",
       "slice": "T1b",
-      "issue": "new"
-    },
-    {
-      "id": "threads.release",
-      "gap": "no conformance scenario of its inputs yet",
-      "slice": "T1c",
       "issue": "new"
     },
     {
@@ -627,8 +573,8 @@
     },
     {
       "id": "threads.sendAndFollow",
-      "gap": "partial: remote module `sessions.send` then `follow` with the promised receipt (`R/follow.ts`)",
-      "slice": "T1c",
+      "gap": "partial: built on both devices over threads.send and threads.follow (T1c, T1d), the follow anchored on the send's promised receipt; it carries threads.send's open cells: summary and attachments, and the send-leg principal cells of security design 4.1 (a person's send on this device, connector and service on either device), and its table scenarios still name the remote module's path",
+      "slice": "T1a",
       "issue": "new"
     },
     {

@@ -1,10 +1,12 @@
 import type {
+  ModelsResult,
   ThreadArchiveResult,
   ThreadCloseResult,
   ThreadCreateResult,
   ThreadHandoffResult,
   ThreadInterruptResult,
   ThreadListResult,
+  ThreadLocalAliasNote,
   ThreadReadResult,
   ThreadReceiptResult,
   ThreadRenameResult,
@@ -29,6 +31,7 @@ import type { FollowEvent, FollowOutcome, JsonObject, ReadPage, SessionDetail, S
 type Ok<Body> = { readonly kind: "ok"; readonly thread: string } & Body
 
 export type {
+  ModelsResult,
   ThreadArchiveResult,
   ThreadCloseResult,
   ThreadCreateResult,
@@ -116,6 +119,10 @@ export type ThreadAdoptResult = Ok<{
 
 export type ThreadAliasResolveResult = Ok<{ readonly alias: string; readonly device?: string }>
 
-export type ThreadAliasSetResult = Ok<{ readonly alias: string }>
+/**
+ * thread_rename's alias branch: with no account to hold the alias, it changed nothing account-wide and named the thread by
+ * it on its device instead (`alias_scope: "local"`, #13104), as the tool answers today.
+ */
+export type ThreadAliasSetResult = Ok<{ readonly alias: string } & ThreadLocalAliasNote>
 
 export type ThreadAliasClearResult = Ok<{ readonly alias: string | null }>

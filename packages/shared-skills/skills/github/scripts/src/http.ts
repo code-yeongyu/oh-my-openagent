@@ -2,7 +2,8 @@
 import { SurfaceError } from "../vendor/surface/index.ts";
 import { parseRepo } from "./env.ts";
 import { gitAuthEnv, gitChildEnv } from "./git-auth.ts";
-import { at, isObj, optStr } from "./read.ts";
+import { createGraphql } from "./graphql.ts";
+import { at } from "./read.ts";
 import { createTransfer } from "./transfer.ts";
 import type { Deps, GitHub } from "./types.ts";
 import { createWire } from "./wire.ts";
@@ -29,13 +30,11 @@ const nextLink = (link: string | null): string | undefined =>
 
 export const createGitHub = (deps: Deps): GitHub => {
   const wire = createWire(deps);
-  const { url, send, fail, decode, redact } = wire;
+  const { url, exchange, decode, redact } = wire;
 
   const rest: GitHub["rest"] = async (method, path, req = {}) => {
     const target = url(path, req.query);
-    const res = await send(method, target, req);
-    if (!res.ok) return fail(method, target, res);
-    return decode(res);
+    return exchange(method, target, req, decode);
   };
 
   const list: GitHub["list"] = async (path, limit, req = {}) => {
@@ -45,9 +44,10 @@ export const createGitHub = (deps: Deps): GitHub => {
       per_page: Math.min(100, Math.max(1, limit)),
     });
     while (target && out.length < limit) {
-      const res = await send("GET", target, req);
-      if (!res.ok) return fail("GET", target, res);
-      const body = await decode(res);
+      const { body, link } = await exchange("GET", target, req, async (res) => ({
+        body: await decode(res),
+        link: res.headers.get("link"),
+      }));
       const page = req.key === undefined ? body : at(body, req.key);
       if (!Array.isArray(page))
         throw new SurfaceError(
@@ -56,7 +56,7 @@ export const createGitHub = (deps: Deps): GitHub => {
           "inspect it with `api rest`",
         );
       out.push(...page);
-      const next = nextLink(res.headers.get("link"));
+      const next = nextLink(link);
       target =
         next === undefined || page.length === 0 ? undefined : new URL(next);
     }
@@ -65,48 +65,15 @@ export const createGitHub = (deps: Deps): GitHub => {
 
   const text: GitHub["text"] = async (path, accept) => {
     const target = url(path, undefined);
-    const res = await send("GET", target, { accept });
-    if (!res.ok) return fail("GET", target, res);
-    return res.text();
+    return exchange("GET", target, { accept }, (res) => res.text());
   };
 
   const headers: GitHub["headers"] = async (path) => {
     const target = url(path, undefined);
-    const res = await send("GET", target, {});
-    if (!res.ok) return fail("GET", target, res);
-    return res.headers;
+    return exchange("GET", target, {}, async (res) => res.headers);
   };
 
-  const graphql: GitHub["graphql"] = async (query, variables) => {
-    const body = await rest("POST", "graphql", { body: { query, variables } });
-    const errors = at(body, "errors");
-    if (Array.isArray(errors) && errors.length > 0) {
-      const first = errors[0];
-      const type = optStr(first, "type") ?? "";
-      const message = errors.map((e) => optStr(e, "message") ?? "").join("; ");
-      const kind =
-        type === "NOT_FOUND"
-          ? "not_found"
-          : type === "FORBIDDEN"
-            ? "forbidden"
-            : "graphql";
-      throw new SurfaceError(
-        kind,
-        await redact(message),
-        kind === "not_found"
-          ? "check owner/name and number"
-          : "fix the query or its variables",
-      );
-    }
-    const data = at(body, "data");
-    if (!isObj(data))
-      throw new SurfaceError(
-        "invalid_response",
-        "GraphQL response had no data",
-        "inspect it with `api graphql`",
-      );
-    return data;
-  };
+  const { graphql, graphqlPartial } = createGraphql(deps, wire);
 
   const repo: GitHub["repo"] = async (given) => {
     const source = given ?? (await deps.originRepo());
@@ -149,6 +116,7 @@ export const createGitHub = (deps: Deps): GitHub => {
     text,
     headers,
     graphql,
+    graphqlPartial,
     repo,
     git,
     redact,

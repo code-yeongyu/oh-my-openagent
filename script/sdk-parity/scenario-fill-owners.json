@@ -31,6 +31,16 @@
     "threads.unload": "T1b",
     "threads.setModel": "T1b",
     "threads.extensions.sessionOps": "T1e",
-    "threads.extensions.sessionCall": "T1e"
+    "threads.extensions.sessionCall": "T1e",
+    "threads.read": "T1b",
+    "threads.release": "T1c",
+    "threads.adopt": "T1c",
+    "threads.aliases.resolve": "T1c",
+    "threads.aliases.set": "T1c",
+    "threads.aliases.clear": "T1c",
+    "threads.handoff": "T1c",
+    "threads.models": "E1c (threads.models, #15875)",
+    "threads.follow": "T1d",
+    "threads.attach": "T1d"
   }
 }

@@ -10,6 +10,8 @@ import {
   type RpcObject,
   type RpcRequest,
 } from "@oh-my-opencode/senpi-task/rpc-socket-client"
+import { createLocalAttach } from "../remote/admin"
+import { LocalApiError } from "../remote"
 import { resolveThreadSocket } from "./live-surface-paths"
 import { holderVersion } from "./tools/thread-state"
 import { engineEvidence } from "./tools/row-liveness"
@@ -45,6 +47,17 @@ import { REFUSAL_TEXTS } from "./refusal-texts-table"
 // evaluated, and every other bundle installs them from this export (refusal-texts.ts loadRefusalTexts).
 installRefusalTexts(REFUSAL_TEXTS)
 export { REFUSAL_TEXTS }
+// A thread_read's slice ships here too (#14951): tools/read-ops.ts hands each read to these.
+export { liveReadResult, readArgumentsRefusal, readLiveSlice, readSessionFile } from "./tools/read-slices"
+// The receipt book and its record ship here too (#15955): control/receipt-book.ts makes each surface's book from this.
+export { createReceipts } from "./control/receipts"
+// So does thread_set_model's body (#14997 on the same car): control/operations.ts setModelOn hands each call to this one.
+export { setModelOn } from "./control/set-model"
+// So do the keyed path every thread call runs and the control bodies that locate their thread first (#14951 B5):
+// control/receipt-book.ts runKeyed and control/operations.ts hand each call to these.
+export { runKeyed } from "./control/keyed-run"
+export { setThreadReasoning, unloadThread } from "./control/located-bodies"
+export { archiveThread } from "./tools/archive-ops"
 
 export type RpcFrame = {
   readonly success?: boolean
@@ -371,7 +384,7 @@ type EndpointListing = {
 }
 
 export type LiveThreadSurface = ThreadHost &
-  Required<Pick<ThreadHost, "endpoint" | "listView" | "listTarget" | "watchSession">> & {
+  Required<Pick<ThreadHost, "endpoint" | "listView" | "listTarget" | "watchSession" | "attachSession">> & {
     readonly gateway: GatewayEndpointPort
   }
 
@@ -934,6 +947,7 @@ export function createLiveThreadSurface(
   ): ThreadSessionPort & Required<Pick<ThreadSessionPort, "watchSession">> => ({
     getMessages: async (sessionId) =>
       (await send<{ messages: ThreadTranscriptEntry[] }>("get_messages", { sessionId })).messages,
+    getEntries: (sessionId, page) => send<Record<string, unknown>>("get_entries", { ...page, sessionId }),
     getState: (sessionId, durableId) => send("get_state", { sessionId }, durableId),
     resumeGuarded: async (routing, durable, stop) => {
       const path = socket ?? legacy
@@ -1050,6 +1064,16 @@ export function createLiveThreadSurface(
 
   return {
     socket: legacy,
+    // A terminal endpoint takes no attach_session; a host endpoint is attached as the remote module's local attach does.
+    attachSession: async (target) => {
+      const at = target.socket ?? legacy
+      if (kindOf(at) === "tui") throw new LocalApiError("unsupported", "a terminal endpoint takes no attach_session")
+      return await createLocalAttach({
+        socket: at,
+        keyRoot,
+        connect,
+      })({ device: target.device, session: target.sessionId, durableId: target.durableId })
+    },
     listTarget: async (durableId, endpoint) => {
       kinds.set(resolve(endpoint.socket), endpoint.kind)
       // The owner is listed exactly as thread_list lists it (the same per-kind budget and failure
@@ -1112,7 +1136,7 @@ export function createLiveThreadSurface(
       // goes straight to `closing` and every later call answers `session_closing`.
       // `initialSkills` rides on the open_session context (`initial-skills.ts`), never as a wire field; `cwd`,
       // `sessionPath`, `forkFrom` and `permissionPreset` (the mode the session starts in, #12884) are wire fields.
-      const { initialSkills, refuseApprovals, openedBy, metadata, name, ...openParams } = params
+      const { initialSkills, refuseApprovals, openedBy, metadata, jsonSchema, name, ...openParams } = params
       const result = dataRecord(
         await callFrame(
           legacy,
@@ -1120,7 +1144,7 @@ export function createLiveThreadSurface(
           {
             ...openParams,
             retain_on_disconnect: true,
-            ...openContext(initialSkills, openedBy, metadata, refuseApprovals),
+            ...openContext(initialSkills, openedBy, metadata, refuseApprovals, jsonSchema),
           },
           undefined,
           undefined,
@@ -1139,17 +1163,30 @@ export function createLiveThreadSurface(
 
 export { createServiceAliasRegistry } from "./remote/alias-registry"
 export { remoteClient, remoteSessionsPort } from "../remote/index"
+// This device's operator endpoint legs: the SDK root's follow and attach of a session here, and those of the person
+// client `omo-ai/remote` opens (#14931).
+export { createLocalAttach, createLocalSessions, thisDeviceSession } from "../remote/admin"
 export { createCliRemoteSurface } from "./remote/cli-remote-surface"
-export { claimCreatedAlias, listAcross, planCreate, renameAlias, withAlias } from "./remote/cross-device"
+export {
+  claimCreatedAlias,
+  clearAlias,
+  listAcross,
+  planCreate,
+  renameAlias,
+  resolveAlias,
+  withAlias,
+} from "./remote/cross-device"
 export { readReceipt } from "./remote/receipt"
 export { createRemoteMonitorSource, resolveMonitorTarget } from "./remote/monitor-source"
 export { outcomeFailure } from "./remote/outcome"
 export { createRelayTransport } from "./remote/relay-transport"
 export { createRelayControl } from "./control/relay-control"
+export { readLocalEntryPage } from "./control/local-entry-pages"
 export { resumeAddress } from "./control/resume"
 export { reopenParkedRow } from "./remote/reopen-parked"
 export { holderPort } from "./remote/holder-retire"
 export { closeLocated } from "./control/close-located"
+export { adoptLocated } from "./control/adopt"
 export { omoDevices } from "./tools/devices"
 export { resolve, resolveAddress } from "./address"
 // thread_create's folder and worktree code (#13450): the local open and the worktree request another device sends.

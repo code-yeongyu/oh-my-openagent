@@ -9,7 +9,10 @@ import type * as Receipt from "./receipt"
 import type * as ReopenParked from "./reopen-parked"
 import type * as HolderRetire from "./holder-retire"
 import type * as CloseLocated from "../control/close-located"
+import type * as Adopt from "../control/adopt"
 import type * as Devices from "../tools/devices"
+import type * as LocalEntryPages from "../control/local-entry-pages"
+import type * as ReadSlices from "../tools/read-slices"
 import type { SessionControl } from "../control/port"
 import type { DeliveryTransport } from "../gateway/transport"
 import type { HolderPort } from "../control/close-located"
@@ -17,7 +20,7 @@ import type { RemoteSessionRow, RemoteThreadSurface } from "./ports"
 
 type Runtime = Pick<
   typeof CrossDevice,
-  "claimCreatedAlias" | "listAcross" | "planCreate" | "renameAlias" | "withAlias"
+  "claimCreatedAlias" | "clearAlias" | "listAcross" | "planCreate" | "renameAlias" | "resolveAlias" | "withAlias"
 > &
   Pick<typeof RelayTransport, "createRelayTransport"> &
   Pick<typeof RelayControl, "createRelayControl"> &
@@ -25,7 +28,10 @@ type Runtime = Pick<
   Pick<typeof ReopenParked, "reopenParkedRow"> &
   Pick<typeof HolderRetire, "holderPort"> &
   Pick<typeof CloseLocated, "closeLocated"> &
+  Pick<typeof Adopt, "adoptLocated"> &
   Pick<typeof Devices, "omoDevices"> &
+  Pick<typeof LocalEntryPages, "readLocalEntryPage"> &
+  Pick<typeof ReadSlices, "liveReadResult" | "readArgumentsRefusal" | "readLiveSlice" | "readSessionFile"> &
   Pick<typeof MonitorSource, "createRemoteMonitorSource" | "resolveMonitorTarget">
 
 // The cross-device half ships in the thread client sidecar (`#omo-thread-client-runtime`), which every thread
@@ -41,6 +47,10 @@ export const planCreate = async (...args: Parameters<Runtime["planCreate"]>) =>
 export const renameAlias = async (...args: Parameters<Runtime["renameAlias"]>) =>
   await (await runtime()).renameAlias(...args)
 export const withAlias = async (...args: Parameters<Runtime["withAlias"]>) => await (await runtime()).withAlias(...args)
+export const resolveAlias = async (...args: Parameters<Runtime["resolveAlias"]>) =>
+  await (await runtime()).resolveAlias(...args)
+export const clearAlias = async (...args: Parameters<Runtime["clearAlias"]>) =>
+  await (await runtime()).clearAlias(...args)
 export const claimCreatedAlias = async (...args: Parameters<Runtime["claimCreatedAlias"]>) =>
   await (await runtime()).claimCreatedAlias(...args)
 export const reopenParkedRow = async (...args: Parameters<Runtime["reopenParkedRow"]>) =>
@@ -53,9 +63,24 @@ export const holderPort = (remote: RemoteThreadSurface): HolderPort => ({
 /** thread_close's one body (`control/close-located.ts`) loads with the sidecar too: a close is rare and `omo.js` stays small. */
 export const closeLocated = async (...args: Parameters<Runtime["closeLocated"]>) =>
   await (await runtime()).closeLocated(...args)
+/** threads.adopt's plan (`control/adopt.ts`, #15974) loads with the sidecar too: only an adopt runs it. */
+export const adoptLocated = async (...args: Parameters<Runtime["adoptLocated"]>) =>
+  await (await runtime()).adoptLocated(...args)
 /** FAP `devices` (`tools/devices.ts`) loads with the sidecar too: it reads the relay, which the sidecar holds. */
 export const omoDevices = async (...args: Parameters<Runtime["omoDevices"]>) =>
   await (await runtime()).omoDevices(...args)
+/** A thread_read page of this device's engine, through the tail reader the other-device leg uses (#14951). */
+export const readLocalEntryPage = async (...args: Parameters<Runtime["readLocalEntryPage"]>) =>
+  await (await runtime()).readLocalEntryPage(...args)
+/** thread_read's slice (`tools/read-slices.ts`: the reader, item ids, `after`) loads with the sidecar too (#14951). */
+export const readArgumentsRefusal = async (...args: Parameters<Runtime["readArgumentsRefusal"]>) =>
+  (await runtime()).readArgumentsRefusal(...args)
+export const readLiveSlice = async (...args: Parameters<Runtime["readLiveSlice"]>) =>
+  await (await runtime()).readLiveSlice(...args)
+export const liveReadResult = async (...args: Parameters<Runtime["liveReadResult"]>) =>
+  (await runtime()).liveReadResult(...args)
+export const readSessionFile = async (...args: Parameters<Runtime["readSessionFile"]>) =>
+  (await runtime()).readSessionFile(...args)
 export const resolveMonitorTarget = async (...args: Parameters<Runtime["resolveMonitorTarget"]>) =>
   await (await runtime()).resolveMonitorTarget(...args)
 

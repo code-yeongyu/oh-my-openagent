@@ -2,14 +2,36 @@ import type { Timers } from "@oh-my-opencode/device-service-core/device-service"
 
 import type { GatewayStore } from "../../thread/gateway/store"
 import type { ProvenanceWorkspaces } from "../../thread/gateway/provenance-resolver"
-import type { DeviceRow } from "../../remote/types"
+import type {
+  AttachHandle,
+  DeviceRow,
+  EngineRecord,
+  FollowEvent,
+  RemoteFailure,
+  RemoteStream,
+  SendReceipt,
+  SessionRow,
+  UiResponse,
+} from "../../remote/types"
 import type { RemoteThreadSurface } from "../../thread/remote/ports"
 import type { RootRemoteSource } from "../../thread/remote/root-remote"
 import type { ThreadCore } from "../../thread/sdk-core"
 import type { ThreadHost } from "../../thread/tools/ports"
-import type { CallOptions, Endpoint, OmoFailure, OmoPrincipal, RootCallInput, RootCallKey } from "../contract"
+import type {
+  CallOptions,
+  Endpoint,
+  OmoFailure,
+  OmoPrincipal,
+  OmoStream,
+  OmoStreamEvent,
+  RootCallInput,
+  RootCallKey,
+} from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type * as result from "../contract/results/threads"
+import type { Attached } from "../contract/results/authority"
+import type { OmoValue } from "../contract/failure"
+import type { Outcome as RemoteOutcome } from "../../remote/client"
 import type { UnexpectedPort } from "../unexpected-port"
 import type { DeclaredSessionOp, StoreExtensionRefusal } from "../../thread/gateway/store-extensions"
 import type { SessionOps } from "../contract/results/authority"
@@ -162,7 +184,7 @@ const LIST = [
   "archived",
   "idempotency_key",
 ]
-const READ = ["thread", "max_bytes", "cursor", "all_scope", "limit", "idempotency_key"]
+const READ = ["thread", "max_bytes", "cursor", "after", "all_scope", "limit", "idempotency_key"]
 const SEND = ["thread", "message", "delivery", "expected_turn_id", "all_scope", "idempotency_key", "collapse_key"]
 /** The members only the compatibility facades reach: the thread facade's release, ledger and backlog controls. */
 export type FacadeControls = {
@@ -190,6 +212,139 @@ const env = (options: {
   ...(options.endpoint?.socket === undefined ? {} : { SENPI_RPC_SOCKET: options.endpoint.socket }),
   ...(options.endpoint?.key_root === undefined ? {} : { SENPI_RPC_KEY_ROOT: options.endpoint.key_root }),
 })
+
+/** Why a thread has no account row to answer from: the resolver's refusal, no account, the listing's failure, or no row. */
+async function accountRowRefusal(
+  decided:
+    | { readonly kind: "error"; readonly error: Parameters<typeof threadFailure>[0] }
+    | { readonly kind: "no_account" }
+    | { readonly kind: "remote_error"; readonly failure: RemoteFailure }
+    | { readonly kind: "not_listed"; readonly thread: string },
+): Promise<OmoFailure> {
+  if (decided.kind === "error") return threadFailure(decided.error)
+  if (decided.kind === "no_account") return NO_ACCOUNT
+  if (decided.kind === "remote_error") return (await import("./remote-failures")).remoteFailure(decided.failure)
+  return {
+    kind: "error",
+    error: {
+      code: "not_found",
+      message: `${decided.thread} is not in the account's listing of its device.`,
+      next_action: "Run omo thread list --all-scope.",
+      details: { thread: decided.thread },
+    },
+  }
+}
+
+const ATTACH_ENDED: OmoFailure["error"] = {
+  code: "host_unavailable",
+  message: "The session's stream ended before its turn did.",
+  next_action: OMO_CODE_REGISTRY.host_unavailable.next_action,
+}
+
+/** A remote module answer as the root's value, its failure in the root's shape (design 4.4). */
+async function valueOf<T>(answer: Promise<RemoteOutcome<T>>): Promise<OmoValue<T>> {
+  const settled = await answer
+  return settled.kind === "ok"
+    ? { kind: "ok", value: settled.value }
+    : (await import("./remote-failures")).remoteFailure(settled)
+}
+
+/** The remote module's attach handle as the root's Attached; detach ends it and closes the endpoint it served. */
+function attachedOf(handle: AttachHandle): Attached {
+  return {
+    snapshot: handle.snapshot,
+    events: handle.events,
+    read: (page = {}) => valueOf(handle.read(page)),
+    pending: async () => ({
+      kind: "ok",
+      value: handle.pending().map((request) => ({ id: request.request_id, kind: request.kind })),
+    }),
+    answer: (id, answer) => valueOf(handle.answer(id, answer as UiResponse)),
+    command: (record) => valueOf(handle.command(record as EngineRecord)),
+    serveEndpoint: async () => {
+      const served = await valueOf(handle.serveEndpoint())
+      return served.kind === "ok"
+        ? { kind: "ok", value: { socket: served.value.socketPath, session: served.value.sessionRef } }
+        : served
+    },
+    detach: () => handle.detach(),
+  }
+}
+
+/** A send's answer as the remote module's receipt (R/types.ts SendReceipt), the first event of threads.sendAndFollow. */
+function receiptOf(
+  target: { readonly thread: SendReceipt["thread"]; readonly device: SendReceipt["device"] },
+  sent: Extract<result.ThreadSendAnswer, { readonly kind: "ok" }>,
+): SendReceipt {
+  const delivery = sent.delivery as {
+    readonly kind: string
+    readonly turn_id?: string
+    readonly queue_position?: number
+  }
+  const base = {
+    thread: target.thread,
+    device: target.device,
+    ...(sent.delivery_id === undefined ? {} : { delivery_id: sent.delivery_id }),
+    ...(delivery.turn_id === undefined ? {} : { turn_id: delivery.turn_id }),
+  }
+  if (delivery.kind === "started" || delivery.kind === "steered") return { ...base, lane: delivery.kind }
+  if (delivery.kind === "queued") return { ...base, lane: "queued", queue_position: delivery.queue_position ?? 0 }
+  return { ...base, lane: "queued_offline", queue_position: delivery.queue_position ?? 0, wake: "none" }
+}
+
+/** The receipt first, then the follow's own events; stopping it stops the follow. */
+function withReceipt(receipt: SendReceipt, stream: RemoteStream<FollowEvent>): RemoteStream<FollowEvent> {
+  return {
+    stop: () => stream.stop(),
+    async *[Symbol.asyncIterator]() {
+      yield { kind: "receipt", receipt }
+      yield* stream
+    },
+  }
+}
+
+/**
+ * A remote follow as the root's stream (design 4.4): its events as they come, then one terminal event, its own end or its
+ * failure; `stop()` ends it with `cancelled`, the caller's signal and deadline_ms with cancelled or timeout. Stopping it,
+ * however it ends, stops the remote stream, which detaches the attach it opened.
+ */
+function followed(
+  open: (
+    stop: AbortSignal,
+  ) => Promise<OmoFailure | { readonly kind: "stream"; readonly stream: RemoteStream<FollowEvent> }>,
+  wait: AbortSignal | undefined,
+): OmoStream<result.ThreadFollowEvent, result.ThreadFollowOutcome> {
+  const stopped = new AbortController()
+  const stop = wait === undefined ? stopped.signal : AbortSignal.any([stopped.signal, wait])
+  let inner: RemoteStream<FollowEvent> | undefined
+  const ended = (): OmoStreamEvent<result.ThreadFollowEvent, result.ThreadFollowOutcome> =>
+    stopped.signal.aborted ? { kind: "end", cancelled: true } : { kind: "end", failure: stoppedBy(stop).error }
+  return {
+    stop: () => {
+      stopped.abort()
+      inner?.stop()
+    },
+    async *[Symbol.asyncIterator]() {
+      if (stop.aborted) return yield ended()
+      const opened = await open(stop)
+      if (opened.kind === "error") return yield { kind: "end", failure: opened.error }
+      inner = opened.stream
+      try {
+        for await (const event of opened.stream) {
+          if (event.kind === "end") return yield { kind: "end", outcome: event.outcome }
+          if (event.kind === "failed")
+            return yield stop.aborted
+              ? ended()
+              : { kind: "end", failure: (await import("./remote-failures")).remoteFailure(event.failure).error }
+          yield { kind: "event", event }
+        }
+        yield stop.aborted ? ended() : { kind: "end", failure: ATTACH_ENDED }
+      } finally {
+        opened.stream.stop()
+      }
+    },
+  }
+}
 
 /** The threads namespace over the thread core, created on the first call; dispose releases its store and sessions. */
 export function threadsNamespace(options: {
@@ -237,6 +392,21 @@ export function threadsNamespace(options: {
     answer: { readonly kind: string },
     stop: AbortSignal | undefined,
   ) => (answer.kind === "stopped" ? stoppedBy(stop as AbortSignal) : onRoot(answer as R))
+  const aliasResolved = async (
+    input: RootCallInput<"threads.aliases.resolve">,
+    call: CallOptions,
+  ): Promise<result.ThreadAliasResolveResult | OmoFailure> => {
+    const stop = stopFor(call)
+    if (stop?.aborted) return stoppedBy(stop)
+    return answered(
+      await use(async (core) => {
+        const held = await core.aliases.resolve(input, stop)
+        if (held.kind === "stopped") return stoppedBy(stop as AbortSignal)
+        if (held.kind === "error") return threadFailure(held.error)
+        return { kind: "ok" as const, thread: held.thread, alias: input.alias, device: held.device }
+      }),
+    )
+  }
   /** devices.resolve over the core's device resolver (the remote client's roster); the row as the client lists it. */
   const resolvedDevice = async (
     device: string,
@@ -309,6 +479,8 @@ export function threadsNamespace(options: {
             }),
           )
         },
+        // Identifiers only (security design 4.6): the holder's thread id and device id.
+        "threads.aliases.resolve": async (input, options = {}) => await aliasResolved(input, options),
       },
       releaseLocated: async () => ({ success: false, error: "sender_not_allowed" }),
       handOver: async () => NO_SESSION_CONTROL,
@@ -330,9 +502,12 @@ export function threadsNamespace(options: {
     "threads.list": async (input = {}) =>
       (await unbuilt("threads.list", input, LIST)) ??
       answered(await use(async (core) => onRoot((await core.list(input)) as result.ThreadListResult))),
-    "threads.read": async (input) =>
-      (await unbuilt("threads.read", input, READ)) ??
-      answered(await use(async (core) => onRoot((await core.read(input)) as result.ThreadReadResult))),
+    // A read whose core takes neither option, so the root honours signal and deadline_ms on its answer.
+    "threads.read": answeredInTime(
+      async (input: RootCallInput<"threads.read">) =>
+        (await unbuilt("threads.read", input, READ)) ??
+        answered(await use(async (core) => onRoot((await core.read(input)) as result.ThreadReadResult))),
+    ),
     // thread_read's wait and receipt branches, each the core's one body the tool runs (omo#14943 D2).
     "threads.readAfterWait": async (input) =>
       answered(
@@ -359,22 +534,68 @@ export function threadsNamespace(options: {
     "threads.resolve": async (input) => {
       const row = await use(async (core) => core.resolveAccountRow(input))
       if (!row.ran) return row.refusal
-      const decided = row.value
-      if (decided.kind === "error") return threadFailure(decided.error)
-      if (decided.kind === "no_account") return NO_ACCOUNT
-      if (decided.kind === "remote_error") return (await import("./remote-failures")).remoteFailure(decided.failure)
-      if (decided.kind === "not_listed")
-        return {
-          kind: "error",
-          error: {
-            code: "not_found",
-            message: `${decided.thread} is not in the account's listing of its device.`,
-            next_action: "Run omo thread list --all-scope.",
-            details: { thread: decided.thread },
-          },
-        }
-      return decided
+      return row.value.kind === "ok" ? row.value : await accountRowRefusal(row.value)
     },
+    // The remote module's attach on the thread the one resolution names (#15974); the boundary refuses it to anyone but a
+    // person or a script (security design 4.1), so no session answers another session's dialog through it.
+    "threads.attach": async (input, call = {}) => {
+      const stop = stopFor(call)
+      if (stop?.aborted) return stoppedBy(stop)
+      const opened = await use(async (core) => core.attach(input, stop))
+      if (!opened.ran) return opened.refusal
+      const found = opened.value
+      if (found.kind !== "attached") return await accountRowRefusal(found)
+      if (found.attached.kind === "error")
+        return stop?.aborted === true
+          ? stoppedBy(stop)
+          : (await import("./remote-failures")).remoteFailure(found.attached)
+      return { kind: "ok", thread: found.thread, attach: attachedOf(found.attached.value) }
+    },
+    // threads.send, then the follow of the turn it starts (#15974): the follow opens first with the send's receipt promised,
+    // so it holds what arrives until the receipt is known and ends on that send's own turn, even one that ends at once,
+    // on this device as on another (#14931).
+    "threads.sendAndFollow": (input, call = {}) => {
+      const { deadline_ms, ...send } = input
+      return followed(
+        async (stop) => {
+          const promised = Promise.withResolvers<SendReceipt>()
+          // A follow that ended before reading it, or a send that failed, leaves the promise unread: never unhandled.
+          promised.promise.catch(() => undefined)
+          const opened = await use(async (core) => core.follow({ thread: send.thread }, stop, promised.promise))
+          if (!opened.ran) return opened.refusal
+          if (opened.value.kind !== "stream") return await accountRowRefusal(opened.value)
+          const { stream, target } = opened.value
+          const sent = await (
+            members["threads.send"] as (input: typeof send) => Promise<result.ThreadSendAnswer | OmoFailure>
+          )(send)
+          if (sent.kind !== "ok") {
+            stream.stop()
+            promised.reject(new Error("the send was refused"))
+            return sent as OmoFailure
+          }
+          const receipt = receiptOf(target, sent)
+          promised.resolve(receipt)
+          return { kind: "stream", stream: withReceipt(receipt, stream) }
+        },
+        waitSignal(
+          {
+            ...(call.signal === undefined ? {} : { signal: call.signal }),
+            ...(deadline_ms === undefined ? {} : { deadline_ms }),
+          },
+          options.ports?.remoteTimers,
+        ),
+      )
+    },
+    // The remote module's follow on the thread the one resolution names (#15974), as the root's stream.
+    "threads.follow": (input, call = {}) =>
+      followed(
+        async (stop) => {
+          const opened = await use(async (core) => core.follow(input, stop))
+          if (!opened.ran) return opened.refusal
+          return opened.value.kind === "stream" ? opened.value : await accountRowRefusal(opened.value)
+        },
+        waitSignal(call, options.ports?.remoteTimers),
+      ),
     "threads.locate": async (input) =>
       answered(
         await use(async (core) => {
@@ -484,10 +705,15 @@ export function threadsNamespace(options: {
         await use(async (core) => stoppedOr<result.ThreadArchiveResult>(await core.archive(input, stop), stop)),
       )
     },
-    "threads.release": async (input) => {
-      const refused = await unbuilt("threads.release", input, ["thread", "interrupt", "force"])
+    "threads.release": async (input, options = {}) => {
+      const refused = await unbuilt("threads.release", input, ["thread", "interrupt", "force", "move"])
       if (refused !== undefined) return refused
-      const outcome = await use(async (core) => onRoot(await core.release(input)))
+      const stop = stopFor(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      const outcome = await use(async (core) => {
+        const answer = await core.release(input, stop)
+        return answer.kind === "stopped" ? stoppedBy(stop as AbortSignal) : onRoot(answer)
+      })
       if (!outcome.ran) return outcome.refusal
       const released = outcome.value
       if (released.kind === "error") return released
@@ -504,6 +730,58 @@ export function threadsNamespace(options: {
           },
         }
       return released
+    },
+    "threads.handoff": async (input, options = {}) => {
+      const stop = stopFor(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => stoppedOr<result.ThreadHandoffResult>(await core.handoff(input, stop), stop)),
+      )
+    },
+    "threads.aliases.resolve": async (input, options = {}) => await aliasResolved(input, options),
+    // thread_rename's alias branch, the one body that sets an alias (#15974): no name, so only the alias changes.
+    "threads.aliases.set": async (input, options = {}) => {
+      const stop = stopFor(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => {
+          const renamed = await core.rename(
+            { ...(input.thread === undefined ? {} : { thread: input.thread }), alias: input.alias },
+            stop,
+          )
+          if (renamed.kind === "stopped") return stoppedBy(stop as AbortSignal)
+          if (renamed.kind !== "ok") return onRoot(renamed) as OmoFailure
+          const { thread, alias_scope, alias_unavailable } = renamed as Extract<
+            result.ThreadRenameResult,
+            { readonly kind: "ok" }
+          >
+          return {
+            kind: "ok" as const,
+            thread,
+            alias: input.alias,
+            ...(alias_scope === undefined ? {} : { alias_scope, alias_unavailable }),
+          } as result.ThreadAliasSetResult
+        }),
+      )
+    },
+    "threads.aliases.clear": async (input, options = {}) => {
+      const stop = stopFor(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => {
+          const cleared = await core.aliases.clear(input, stop)
+          if (cleared.kind === "stopped") return stoppedBy(stop as AbortSignal)
+          if (cleared.kind === "error") return threadFailure(cleared.error)
+          return { kind: "ok" as const, thread: cleared.thread, alias: cleared.alias }
+        }),
+      )
+    },
+    "threads.adopt": async (input, options = {}) => {
+      const stop = stopFor(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => stoppedOr<result.ThreadAdoptResult>(await core.adopt(input, stop), stop)),
+      )
     },
     "threads.extensions.register": async (input) => {
       if (options.checkModuleUrl !== false && !isAbsoluteFileUrl(input.moduleUrl))

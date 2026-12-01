@@ -82,6 +82,7 @@ export async function setup(overrides: Partial<SyncRpcOptions> = {}) {
       return (await confirmation) ? { kind: "approved", seq: 2 } : { kind: "declined" }
     },
     disableSync: async () => ({ kind: "off" }),
+    deviceSync: async () => ({ own: undefined, members: null }),
   }
   const http = {
     baseUrl: "https://unused.invalid",

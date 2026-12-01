@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto"
 
 import type { ThreadToolResult } from "../contracts"
-import { runKeyed } from "../control/keyed-run"
 import { answered } from "../control/operations"
-import { createReceipts, type ReceiptOperation, type Retrying } from "../control/receipts"
+import { createReceipts, type Retrying, runKeyed } from "../control/receipt-book"
+import type { ReceiptOperation } from "../control/receipts"
 import type { GatewayStore } from "../gateway/store"
 import { failure } from "../tools/internals"
 import type { UnexpectedPort } from "../../omo-sdk/unexpected-port"
@@ -112,5 +112,36 @@ export function createKeyed(
       ? { ...outcome.result, receipt_expires_at: new Date(outcome.expires_at).toISOString() }
       : outcome.result
   }
-  return keyed
+  /**
+   * A core call that takes no idempotency_key and holds no receipt, under the same call scope and stop as `keyed`
+   * (threads.release, #15974): a stop before its write left answers `stopped`, one after it idempotency_uncertain.
+   */
+  async function stoppable<T extends { readonly kind: string }>(
+    stop: AbortSignal | undefined,
+    body: () => Promise<T>,
+  ): Promise<T | Extract<ThreadToolResult, { readonly kind: "error" }> | StoppedAnswer> {
+    if (stop === undefined) return await body()
+    if (stop.aborted) return STOPPED
+    const outcome = await runKeyed(
+      {
+        receipts,
+        // Read only by a receipted run; this one is not.
+        scope: { principal, operation: "thread_unload", idempotency_key: `call:${randomUUID()}` },
+        value: undefined,
+        receipted: false,
+        read: false,
+        signal: stop,
+      },
+      async (step) => {
+        step.started()
+        return (await body()) as unknown as ThreadToolResult
+      },
+    )
+    if (outcome.kind === "not_started") return STOPPED
+    if (outcome.kind === "stopped_after_dispatch")
+      return sentThenStopped(stop) as Extract<ThreadToolResult, { readonly kind: "error" }>
+    if (outcome.kind === "failed") throw outcome.error
+    return outcome.result as unknown as T
+  }
+  return Object.assign(keyed, { stoppable })
 }
