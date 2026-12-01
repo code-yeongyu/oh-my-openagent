@@ -1,7 +1,8 @@
 import { unlessAborted, withCallDeadline } from "../../call-budget/call-deadline"
 import type { ThreadToolAnswer, ThreadToolResult } from "../contracts"
 import { controlRefusalOf } from "./port"
-import { CANCELLED_BEFORE_START, type Receipts, type ReceiptScope, type Retrying } from "./receipts"
+import { CANCELLED_BEFORE_START } from "./receipt-book"
+import type { Receipts, ReceiptScope, Retrying } from "./receipts"
 
 /** #13426: thrown inside a call that was cancelled before its side effect started. */
 const NOT_STARTED = Symbol("thread-call-not-started")
