@@ -1,6 +1,7 @@
 // The engine's public shapes: what its status shows, a failure as shown, and what one cycle reports.
 
 import type { SyncFailure } from "./failure"
+import type { KeptBackFile } from "./kept-back-copy"
 import type { FreezeReason, RefusalCode } from "./ports"
 
 export type EngineStatus =
@@ -19,6 +20,17 @@ export type EngineStatus =
    * successful sync, as in `synced`; null only before any cycle completed.
    */
   | { readonly kind: "held"; readonly at: number | null; readonly held: HeldShown }
+  /**
+   * Files whose name can never be an item, kept on this device while everything else syncs (#15912), since the cycle
+   * that first kept any back; `at` as in `held`. Any held items ride along.
+   */
+  | {
+      readonly kind: "kept_back"
+      readonly files: readonly KeptBackFile[]
+      readonly since: number
+      readonly at: number | null
+      readonly held?: HeldShown
+    }
 
 /** Held items as a UI shows them: the oversized-item failure naming them, when the hold began, how many cycles it lasted. */
 export interface HeldShown {

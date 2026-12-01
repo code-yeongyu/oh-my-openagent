@@ -2,7 +2,12 @@
 // footer reads, so the desktop shows what the TUI shows. Omitted while this device does not sync the
 // repository (sync off, signed out, or another process holds the engine), and when the read fails.
 
-import type { RefusalCode, SyncFailureCause, SyncFailureKind } from "@oh-my-opencode/memory-core/sync-engine"
+import type {
+  KeptBackRule,
+  RefusalCode,
+  SyncFailureCause,
+  SyncFailureKind,
+} from "@oh-my-opencode/memory-core/sync-engine"
 
 import type { SyncConfigVariable } from "./sync-config-error"
 import type { SyncStatusReader } from "./sync-status-surface"
@@ -65,6 +70,17 @@ export interface MemoryRpcSync {
     readonly sinceISO: string
     readonly attempts: number
   }
+  /**
+   * Files whose name can never be synced, kept on this device (#15912). The state is `failing` with an "unknown"
+   * failure naming them, so a desktop that does not know this field never shows them as synced; each file carries its
+   * repo-relative path, its rule as a closed code and that rule as one sentence. Shown to this device's user only.
+   */
+  readonly keptBack?: {
+    readonly files: readonly { readonly path: string; readonly rule: KeptBackRule; readonly reason: string }[]
+    readonly reason: string
+    readonly action: string
+    readonly sinceISO: string
+  }
 }
 
 export async function readMemoryRpcSync(
@@ -92,6 +108,7 @@ export async function readMemoryRpcSync(
       }
     // These exist only while the engine runs, so their mapping ships with it (sync-status-copy.ts).
     case "held":
+    case "kept_back":
     case "failing":
     case "frozen":
       return (await import("#omo-memory-sync-runtime")).failureRpcSync(status)

@@ -3,7 +3,8 @@ import { existsSync } from "node:fs"
 import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { installHooks, migrateMemoryHooks, resolveHooksDir } from "./hooks"
+import { resolveHooksDir } from "../git/git-dir"
+import { installHooks, migrateMemoryHooks } from "./hooks"
 import { createRepo, removeTempDirs, run, tempDir } from "./hooks.test-support"
 
 const CHECKER = { execPath: "/opt/omo it's/bun", script: "/opt/omo/memory-run-supervisor.mjs" }

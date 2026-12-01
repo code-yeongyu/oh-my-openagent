@@ -59,6 +59,7 @@ test(
       refused: 0,
       rejectedItems: 0,
       held: null,
+      keptBack: null,
       owed: [],
       cycle,
       paused: null,

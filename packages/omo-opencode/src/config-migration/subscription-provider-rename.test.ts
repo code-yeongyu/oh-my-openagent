@@ -46,9 +46,7 @@ describe("subscription provider rename migration", () => {
 
   it("#given a rewrite #when diagnostics are read #then each names the path, the old id and the new id", () => {
     const { diagnostics } = transformSubscriptionProviderRename({ default_model: "openai-codex/gpt-6-astra" })
-    expect(diagnostics).toEqual([
-      "$.default_model: openai-codex renamed to chatgpt-subscription",
-    ])
+    expect(diagnostics).toEqual(["$.default_model: openai-codex renamed to chatgpt-subscription"])
   })
 
   it("#given values and keys named like Object prototype members #when migrated #then nothing is renamed", () => {

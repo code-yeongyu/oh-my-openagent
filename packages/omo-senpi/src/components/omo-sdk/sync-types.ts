@@ -26,7 +26,47 @@ export type SyncStatusReport = {
     readonly list: readonly { readonly id: string; readonly expiresAt: string; readonly answered: boolean }[]
   }>
   readonly engine: EngineSyncRead
+  /**
+   * Memory files this device never syncs because of their name (#15912), per memory repository: each file's
+   * repo-relative path, its rule as a closed code and that rule as one sentence. A repository whose names are not
+   * checked yet (no engine cycle recorded, a record from a build that does not check names, or an unreadable record)
+   * is listed with `checked: false` and why, so an empty list is the only answer that means nothing is kept back.
+   */
+  readonly keptBack: Section<{
+    readonly list: readonly (
+      | {
+          readonly repo: string
+          readonly checked: true
+          readonly files: readonly { readonly path: string; readonly rule: SyncKeptBackRule; readonly reason: string }[]
+        }
+      | {
+          readonly repo: string
+          readonly checked: false
+          readonly why: "no_cycle_yet" | "not_recorded" | "unreadable"
+          readonly reason: string
+        }
+    )[]
+  }>
 }
+
+/** Why a memory file is kept back (memory-core's KeptBackRule; `omo sync status` type-checks the two against each other). */
+export type SyncKeptBackRule =
+  | "empty"
+  | "too-long"
+  | "backslash"
+  | "forbidden-code-point"
+  | "not-nfc"
+  | "absolute"
+  | "drive-prefix"
+  | "bad-segment"
+  | "repository-metadata"
+  | "segment-too-long"
+  | "reserved-character"
+  | "trailing-dot-or-space"
+  | "reserved-device-name"
+  | "git-executable"
+  | "symlink"
+  | "ambiguous-normalization"
 
 /** This machine's engine: none listening, running with its sync details (or why none), or not checkable. */
 export type EngineSyncRead =
