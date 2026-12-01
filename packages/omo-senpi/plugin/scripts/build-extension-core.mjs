@@ -735,7 +735,11 @@ async function buildSplitRuntimeFiles(outputs, buildDefines, table, stamp) {
     // A row's own externals (the engine row's @code-yeongyu/senpi/engine) stay imports in the one split build too, or
     // they would be inlined into a chunk every file may share.
     const externals = [
-      ...new Set([...OMO_SDK_EXTERNALS, ...table.map((row) => row.specifier), ...table.flatMap((row) => row.externals ?? [])]),
+      ...new Set([
+        ...OMO_SDK_EXTERNALS,
+        ...table.map((row) => row.specifier),
+        ...table.flatMap((row) => row.externals ?? []),
+      ]),
     ]
     const metafile = join(work, "meta.json")
     runBuildCommand(resolveBunExecutable(), [
