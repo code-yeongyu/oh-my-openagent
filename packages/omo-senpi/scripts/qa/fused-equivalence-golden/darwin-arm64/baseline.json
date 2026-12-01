@@ -1,12 +1,12 @@
 {
  "repo": {
-  "head": "a1c27c74a4aa79eed7715b8286461b9bf01dfc4f",
+  "head": "0f0ff12dbbb73b20eb50b92225434611dd22293d",
   "harness": "5ab795e3392325c961596d7944a1740f4d0a9e20"
  },
  "platform": "darwin-arm64",
  "runtimes": {
   "harness": "node@24.22.3",
-  "child": "bun@1.4.4 @code-yeongyu/senpi@2026.12.1-4 (pinned)"
+  "child": "bun@1.4.4 @code-yeongyu/senpi@2026.11.30-3 (pinned)"
  },
  "hashes": {
   "driver": "sha256:d48a7725f68c6b44801261ed07b610071409503b1c3bde597ae846b9664cefef",
