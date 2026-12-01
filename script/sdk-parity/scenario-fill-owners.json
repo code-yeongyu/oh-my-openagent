@@ -28,6 +28,9 @@
     "threads.harnesses": "FAP harnesses",
     "threads.devices": "FAP devices",
     "threads.retract": "T1b",
+    "threads.interrupt": "T1b",
+    "threads.unload": "T1b",
+    "threads.setModel": "T1b",
     "threads.models": "E1c (threads.models, #15875)"
   }
 }

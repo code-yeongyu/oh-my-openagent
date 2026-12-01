@@ -3,6 +3,7 @@ import type { Static } from "typebox"
 
 import type * as Inputs from "./param-types"
 import type { threadToolParamSchemas } from "./params"
+import type { ThreadUnloadParams } from "./unload-params"
 import type { PermissionPreset } from "./permission-presets"
 
 // Exact two-way type equality: optional, readonly and literal differences all make it false, unlike mutual
@@ -28,7 +29,8 @@ const pins: [
   Exact<Inputs.DevicesInput, Static<Schemas["devices"]>>,
   Exact<Inputs.ModelsInput, Static<Schemas["models"]>>,
   Exact<Inputs.ThreadToolName, keyof Schemas>,
-] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]
+  Exact<Inputs.ThreadUnloadInput, Static<typeof ThreadUnloadParams>>,
+] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]
 
 /** thread_create's preset is exactly senpi's modes as PERMISSION_PRESETS lists them; a mapped union read as never (#15765). */
 const presetPin: Exact<NonNullable<Static<Schemas["thread_create"]>["permission_preset"]>, PermissionPreset> = true

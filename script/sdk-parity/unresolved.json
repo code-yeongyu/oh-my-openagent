@@ -578,12 +578,6 @@
       "issue": "new"
     },
     {
-      "id": "threads.interrupt",
-      "gap": "partial: the key is accepted and not honoured outside the tool's receipt",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
       "id": "threads.list",
       "gap": "partial: no `workspace`, `device`, `project`, `name`, `archived` in the thread SDK (remote module has them, `R/types.ts:68, 233-239`)",
       "slice": "T1b",
@@ -644,19 +638,7 @@
       "issue": "new"
     },
     {
-      "id": "threads.setModel",
-      "gap": "partial: `setModel` answers applied, after the next compaction, partial, not_applied or uncertain and honours its key (#14939); its core ignores `signal` and `deadline_ms`",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
       "id": "threads.setReasoning",
-      "gap": "no SDK call",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
-      "id": "threads.unload",
       "gap": "no SDK call",
       "slice": "T1b",
       "issue": "new"

@@ -138,20 +138,25 @@ export function createReads(context: ThreadCoreContext) {
       const scoped = workspace === undefined ? surface : { ...surface, callerWorkspaceRoot: () => workspace }
       // archived: true asks for the rows the default states leave out; the filter then keeps only those.
       const states = request.archived === true && request.state === undefined ? ARCHIVED_ONLY : request.state
-      return await context.keyed("thread_list", request, request.idempotency_key, async () =>
-        filtered(
-          await withParentage(
-            surface.store,
-            await listAcross(
-              options.remote,
-              await withBacklog(surface.store, listThreads(scoped, await view(), request.all_scope, states)),
-              request.all_scope === true,
-              states,
+      return await context.keyed(
+        "thread_list",
+        request,
+        request.idempotency_key,
+        async () =>
+          filtered(
+            await withParentage(
+              surface.store,
+              await listAcross(
+                options.remote,
+                await withBacklog(surface.store, listThreads(scoped, await view(), request.all_scope, states)),
+                request.all_scope === true,
+                states,
+              ),
+              request.children_of,
             ),
-            request.children_of,
+            request,
           ),
-          request,
-        ),
+        { read: true },
       )
     })
   // thread_read's bounded read (and, with wait_ms, its wait branch): the tool's own body over this core's view.
@@ -187,15 +192,21 @@ export function createReads(context: ThreadCoreContext) {
       const refused =
         unknownKeys(request, READ_KEYS) ?? badCursor(request.after === undefined ? request.cursor : undefined)
       if (refused !== undefined) return refused
-      return await context.keyed("thread_read", request, request.idempotency_key, async () =>
-        newest(await readOnce(request), request.limit, request.after),
+      return await context.keyed(
+        "thread_read",
+        request,
+        request.idempotency_key,
+        async () => newest(await readOnce(request), request.limit, request.after),
+        { read: true },
       )
     })
   const readAfterWait = (request: CoreReadAfterWaitRequest): Promise<ThreadToolResult> =>
     context.guard(async () => {
       const refused = unknownKeys(request, READ_AFTER_WAIT_KEYS) ?? badCursor(request.cursor)
       if (refused !== undefined) return refused
-      return await context.keyed("thread_read", request, request.idempotency_key, () => readOnce(request))
+      return await context.keyed("thread_read", request, request.idempotency_key, () => readOnce(request), {
+        read: true,
+      })
     })
   // thread_read's receipt branch for this script: the outcome of its own delivery to that exact thread, read before any
   // view (no conversation read, nothing sent, nothing woken). Its deliveries here are keyed by `cli:<uid>`; those to

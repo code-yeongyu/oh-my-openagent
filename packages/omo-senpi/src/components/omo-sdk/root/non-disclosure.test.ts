@@ -473,7 +473,8 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
             }),
       },
     },
-    // devices.list's clock: real deadlines, so a device service that never answers still settles.
+    // Real deadlines, so a device service that never answers still settles (devices.list). Each call's deadline_ms is long
+    // enough that a control honouring it answers from its ports first, never from the deadline (#14951).
     remoteTimers: {
       after: (ms: number, fn: () => void) => {
         const timer = setTimeout(fn, ms)
@@ -579,7 +580,7 @@ async function driveOnce(key: RootCallKey, member: unknown, captured: Captured[]
     // A call the root races (ROOT_RACED_CALLS) answers timeout once 5 ms of wall time pass, whatever it would answer, so
     // it is driven without the deadline: its kind is then its answer's, not the machine's speed.
     const raced = (ROOT_RACED_CALLS as readonly string[]).includes(key)
-    const answer = (member as (input: unknown, options: unknown) => unknown)(input, raced ? {} : { deadline_ms: 5 })
+    const answer = (member as (input: unknown, options: unknown) => unknown)(input, raced ? {} : { deadline_ms: 1_000 })
     if (typeof answer === "object" && answer !== null && Symbol.asyncIterator in answer) {
       for await (const event of answer as AsyncIterable<unknown>) captured.push({ key, answer: event })
       return
@@ -754,6 +755,12 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "A1c",
     reason: "the scan's fake account lists no device the sample reference names, so nothing is revoked",
   },
+  "threads.archive": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1b",
+    reason: NO_THREAD,
+  },
   "threads.close": {
     kinds: { script: ["caller_context_missing", "not_found"], person: ["caller_context_missing", "not_found"] },
     scanned: false,
@@ -856,6 +863,18 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "T1a",
     reason: NO_THREAD,
   },
+  "threads.setReasoning": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1b",
+    reason: NO_THREAD,
+  },
+  "threads.unload": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1b",
+    reason: NO_THREAD,
+  },
 }
 
 // Where a caller's own input comes back in the answer to that caller, as observed (reported to the design lane).
@@ -873,9 +892,12 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.interrupt",
       "threads.retract",
       "threads.close",
+      "threads.unload",
       "threads.release",
       "threads.setModel",
+      "threads.setReasoning",
       "threads.rename",
+      "threads.archive",
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
@@ -893,9 +915,12 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.interrupt",
       "threads.retract",
       "threads.close",
+      "threads.unload",
       "threads.release",
       "threads.setModel",
+      "threads.setReasoning",
       "threads.rename",
+      "threads.archive",
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",

@@ -6,6 +6,8 @@ import { failure, failureResult } from "../tools/internals"
 import type { ThreadCloseOptions } from "../tools/ports"
 import { controlIdentity, controlRefusalOf, type SessionControl } from "./port"
 import type { SetModelOptions } from "./set-model"
+import type { setThreadReasoning as reasoningBody, unloadThread as unloadBody } from "./located-bodies"
+import type { archiveThread as archiveBody } from "../tools/archive-ops"
 import { unacted } from "./unacted"
 
 /** A control's answer for a thread no engine holds live, on this device or another: nothing acted, so a key retries it. */
@@ -143,6 +145,17 @@ export async function setModelOn(
   const client = loadedThreadClient() ?? (await loadThreadClient())
   return await client.setModelOn(control, model, provider, options)
 }
+
+/**
+ * thread_set_reasoning's, thread_archive's and threads.unload's bodies (control/located-bodies.ts, tools/archive-ops.ts):
+ * they run only inside a thread call, so they ship in the thread client sidecar, which every call's entry loads (#14951).
+ */
+export const setThreadReasoning: typeof reasoningBody = async (...args) =>
+  (loadedThreadClient() ?? (await loadThreadClient())).setThreadReasoning(...args)
+export const unloadThread: typeof unloadBody = async (...args) =>
+  (loadedThreadClient() ?? (await loadThreadClient())).unloadThread(...args)
+export const archiveThread: typeof archiveBody = async (...args) =>
+  (loadedThreadClient() ?? (await loadThreadClient())).archiveThread(...args)
 
 export async function setThinkingLevelOn(
   control: SessionControl,

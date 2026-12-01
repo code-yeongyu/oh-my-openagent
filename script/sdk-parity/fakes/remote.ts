@@ -24,6 +24,7 @@ const RPC_OPS: Readonly<Record<string, string>> = {
   interrupt: "sessions.interrupt",
   get_state: "sessions.get",
   get_protocol_info: "sessions.get",
+  get_available_models: "sessions.get",
   get_messages: "sessions.read",
   get_entries: "sessions.read",
   open_session: "sessions.open",
@@ -153,6 +154,7 @@ export function remotePort(recorder: Recorder): {
         {
           thread: address(device, session),
           ...(Reflect.get(rpc, "name") === undefined ? {} : { name: Reflect.get(rpc, "name") }),
+          // A model switch names the model as provider/id, the form a caller passes it in.
           ...(Reflect.get(rpc, "type") === "set_model"
             ? { model: `${String(Reflect.get(rpc, "provider"))}/${String(Reflect.get(rpc, "modelId"))}` }
             : {}),

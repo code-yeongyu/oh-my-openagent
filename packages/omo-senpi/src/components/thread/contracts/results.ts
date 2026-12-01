@@ -530,6 +530,22 @@ export type ThreadSetModelResult =
     }
   | ThreadDataError
 
+/**
+ * The SDK's `threads.unload` (no agent tool takes it): the session left its host and stays resumable from its file;
+ * `unloaded` is false when nothing held it live. What the unload dropped is named: the deliveries the engine handed back
+ * unwritten and the user messages taken out of its queue (senpi `unload_session` `dropped`).
+ */
+export type ThreadUnloadResult =
+  | {
+      readonly kind: "ok"
+      readonly thread: string
+      readonly unloaded: boolean
+      readonly dropped_deliveries: readonly string[]
+      readonly dropped_user_messages: readonly string[]
+      readonly device?: string
+    }
+  | ThreadDataError
+
 /** The thread as `thread_list` would list it now, with the state its archived flag gives it. */
 export type ThreadArchiveResult =
   ({ readonly kind: "ok"; readonly archived: boolean } & ThreadResultSummary) | ThreadDataError
@@ -583,6 +599,7 @@ export type ThreadToolResult =
   | ThreadInterruptResult
   | ThreadRetractResult
   | ThreadCloseResult
+  | ThreadUnloadResult
   | ThreadHandoffResult
   | ThreadRenameResult
   | ThreadSetModelResult

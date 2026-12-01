@@ -6,7 +6,6 @@ import {
   retainOpenOutcome,
   unlessAborted,
   waitWithinCallBudget,
-  withCallDeadline,
 } from "../call-budget/call-deadline"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { threadToolFailure } from "./errors"
@@ -49,7 +48,6 @@ import { listThreads, readThread, withBacklog } from "./tools/read-ops"
 import { withQueuedTurns } from "./tools/queued-turns"
 import { withParentage, withReadParentage } from "./tools/parentage"
 import { withStructuredTurn } from "./tools/structured-turn"
-import { archiveThread } from "./tools/archive-ops"
 import { omoHarnesses } from "./tools/harnesses"
 import { listModels } from "./tools/models-op"
 import { rowState, threadModel } from "./tools/thread-state"
@@ -62,14 +60,14 @@ import { locateControl } from "./control/locate"
 import { notLiveAnswer } from "./control/not-live"
 import { createThread } from "./control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "./control/prompt-start"
-import { interruptThread, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
+import { archiveThread, interruptThread, NOT_LIVE, setModelOn, setThreadReasoning } from "./control/operations"
 import { retractThread } from "./control/retract"
 import { renameThread } from "./control/rename"
 import { isHostTimeout } from "./tools/session-error"
 import { loadRefusalTexts, refusalTextsLoaded } from "./refusal-texts"
 import { thrown, type ThrownWording } from "./sdk-core/failures"
 import { controlIdentity, controlRefusalOf } from "./control/port"
-import { CANCELLED_BEFORE_START, createReceipts, type Retrying } from "./control/receipt-book"
+import { CANCELLED_BEFORE_START, createReceipts, type Retrying, runKeyed } from "./control/receipt-book"
 import { registerExtensionTools, resolveCallerDurableId, type ExtensionToolHost } from "./tools/extension-tools"
 import { originateSubsessionNotice, type SubsessionNoticeDeps } from "./subsession-notice"
 import { createMonitorTargetResolver, installMonitorTargetResolution } from "./tools/monitor-target"
@@ -102,9 +100,6 @@ const isCancelled = (signal: AbortSignal | undefined): boolean => signal?.aborte
 /** The tools that only read: their receipt is admitted up front and they own their result once started. */
 const readsOnly = (name: ThreadToolName): boolean =>
   name === "thread_read" || name === "thread_list" || name === "harnesses" || name === "devices"
-
-/** #13426: thrown inside a call that was cancelled before its side effect started. */
-const NOT_STARTED = Symbol("thread-tool-not-started")
 
 /** #13426: the caller cancelled the call while it ran; what it already sent may have reached the thread. */
 const CANCELLED_WHILE_RUNNING = failure(
@@ -189,6 +184,25 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
   }
   // Every receipted call is admitted, replayed and settled by the thread core's one receipt protocol (#14995).
   const receipts = createReceipts(store, now, options.onUnexpected)
+  const failed = (error: unknown, key: string): ToolOutput => {
+    // #15636: a host that did not answer is a host refusal, never an internal error. A create's receipt already keeps
+    // what the open may have done (settled above), so a same-key retry finds that thread instead of opening another.
+    if (isHostTimeout(error)) {
+      return output(
+        failure(
+          "host_unavailable",
+          "The thread host on this device took the connection but did not answer within the call's time.",
+          key.startsWith("call:")
+            ? "Retry when the shared Senpi host answers again; check it with thread_list (tool.thread_list() in an eval cell) first."
+            : `Retry with the same idempotency_key (${key}) when the shared Senpi host answers again.`,
+          { reason: "request_timeout" },
+        ),
+      )
+    }
+    // The one thrown-failure mapping (B8): a typed refusal keeps its fields; an unexpected exception answers fixed text
+    // and its value goes to this engine's local log only.
+    return output(thrown(error, options.onUnexpected, TOOL_WORDING))
+  }
   async function execute<T extends ThreadToolName>(
     name: T,
     callId: string,
@@ -240,122 +254,33 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
     // A send owns its idempotency: the gateway engine's receipt is written in the delivery's own
     // transaction and answers a lost ACK with `idempotency_uncertain` + the row state.
     const receipted = !(name === "thread_send" || name === "thread_handoff")
-    // An earlier run under this key failed after it may have acted: only thread_create may run again, and it decides (#14060).
-    let retrying: Retrying
-    let admitted = false
-    let dispatched = false
-    let pending: Promise<ToolOutput | undefined> | undefined
-    // The lookup only reads; the admission itself reserves an uncertain create for this retry (#14623 H1).
-    const begin = async (inspect: boolean): Promise<ToolOutput | undefined> => {
-      const admission = await receipts.admit(scope, value, { inspect, cancelled: () => isCancelled(signal) })
-      if (admission.kind === "answer") return output(admission.result)
-      if (admission.retrying !== undefined) retrying = admission.retrying
-      if (!inspect) admitted = true
-      return undefined
-    }
-    const admit = () => (pending ??= begin(false))
-    const ready = async () => {
-      if (dispatched) return
-      if (isCancelled(signal)) throw NOT_STARTED
-      if (receipted && !admitted && (await admit()) !== undefined) throw NOT_STARTED
-    }
-    const failed = async (error: unknown): Promise<ToolOutput> => {
-      if (admitted) await receipts.fail(scope, error)
-      // #15636: a host that did not answer is a host refusal, never an internal error. A create's receipt already keeps
-      // what the open may have done (settled above), so a same-key retry finds that thread instead of opening another.
-      if (isHostTimeout(error)) {
-        return output(
-          failure(
-            "host_unavailable",
-            "The thread host on this device took the connection but did not answer within the call's time.",
-            scope.idempotency_key.startsWith("call:")
-              ? "Retry when the shared Senpi host answers again; check it with thread_list (tool.thread_list() in an eval cell) first."
-              : `Retry with the same idempotency_key (${scope.idempotency_key}) when the shared Senpi host answers again.`,
-            { reason: "request_timeout" },
-          ),
-        )
-      }
-      // The one thrown-failure mapping (B8): a typed refusal keeps its fields; an unexpected exception answers fixed text
-      // and its value goes to this engine's local log only.
-      return output(thrown(error, options.onUnexpected, TOOL_WORDING))
-    }
-    // #13426: cancelled before anything mutating left this device. Nothing ran, so the receipt is dropped and the same
-    // key runs again; a release the store cannot record leaves the key recoverable instead of uncertain.
-    const notStarted = async (): Promise<ToolOutput> => {
-      if (pending !== undefined) await pending
-      if (admitted) await receipts.abandon(scope, retrying)
-      return output(CANCELLED_BEFORE_START)
-    }
-    // #13426: the caller may cancel while the receipt is admitted (an await after the first check); nothing has run yet.
-    if (isCancelled(signal)) return await notStarted()
-    let result: ThreadToolAnswer
-    try {
-      // Replay or recover an existing key before doing any work. For a fresh mutation the
-      // authoritative, transactional admission waits until its port has finished preparing.
-      if (receipted) {
-        if (readsOnly(name)) {
-          const prior = await admit()
-          if (isCancelled(signal)) return await notStarted()
-          if (prior !== undefined) return prior
-        } else {
-          const lookup = begin(true)
-          const prior = signal === undefined ? { value: await lookup } : await unlessAborted(lookup, signal)
-          if (prior === undefined || isCancelled(signal)) return await notStarted()
-          if (prior.value !== undefined) return prior.value
-        }
-      }
-      // A send takes nothing live as the offline case: its view never raises host_unavailable.
-      // A reply whose sender is on another device resolves there alone (A4.3.1), so it takes no local listing.
-      const sendTo = name === "thread_send" && "thread" in value && typeof value.thread === "string" ? value.thread : ""
-      // omo#14130: the call's one budget (call-deadline.ts) starts before its view, so the view's reads count against it.
-      const work = withCallDeadline(
-        Date.now() + TOOL_CALL_BUDGET_MS,
-        async () => {
-          const current =
-            sendTo !== ""
-              ? await viewForSend(options, sendTo, () => view({ offline: true }))
-              : await view(receipted ? undefined : { offline: true })
-          // Reads own their result once started; mutators claim dispatch at the first write instead.
-          if (signal?.aborted === true) throw NOT_STARTED
-          if (readsOnly(name)) dispatched = true
-          return await sideEffect(current, value, scope.idempotency_key, callerId, retrying)
-        },
-        signal,
-        () => {
-          if (!dispatched && isCancelled(signal)) throw NOT_STARTED
-          dispatched = true
-        },
-        ready,
-      )
-      if (signal === undefined) result = await work
-      else {
-        const settled = await unlessAborted(work, signal)
-        if (settled === undefined) {
-          if (!dispatched) return await notStarted()
-          if (receipted) receipts.settleLate(scope, work, retrying)
-          return output(CANCELLED_WHILE_RUNNING)
-        }
-        result = settled.value
-      }
-    } catch (error) {
-      if (!dispatched && isCancelled(signal)) return await notStarted()
-      // A transport may translate an admission refusal into its own failure. The receipt wins.
-      const prior = pending === undefined ? undefined : await pending
-      if (prior !== undefined) return prior
-      if (error === NOT_STARTED) return await notStarted()
-      // A control's typed refusal is the call's answer, recorded like one: a retry under the same key replays it.
-      const refusal = controlRefusalOf(error)
-      if (refusal === undefined) return await failed(error)
-      result = { kind: "error", error: refusal }
-    }
-    if (receipted && !admitted) {
-      if (isCancelled(signal)) return await notStarted()
-      const prior = await admit()
-      if (prior !== undefined) return prior
-      if (isCancelled(signal)) return await notStarted()
-    }
-    if (receipted) await receipts.settle(scope, result, retrying)
-    return output(result)
+    // A send takes nothing live as the offline case: its view never raises host_unavailable.
+    // A reply whose sender is on another device resolves there alone (A4.3.1), so it takes no local listing.
+    const sendTo = name === "thread_send" && "thread" in value && typeof value.thread === "string" ? value.thread : ""
+    // omo#14130: the call's one budget (call-deadline.ts) starts before its view, so the view's reads count against it.
+    const outcome = await runKeyed(
+      {
+        receipts,
+        scope,
+        value,
+        receipted,
+        read: readsOnly(name),
+        ...(signal === undefined ? {} : { signal }),
+        budgetMs: TOOL_CALL_BUDGET_MS,
+      },
+      async (step) => {
+        const current =
+          sendTo !== ""
+            ? await viewForSend(options, sendTo, () => view({ offline: true }))
+            : await view(receipted ? undefined : { offline: true })
+        step.started()
+        return await sideEffect(current, value, scope.idempotency_key, callerId, step.retrying)
+      },
+    )
+    if (outcome.kind === "not_started") return output(CANCELLED_BEFORE_START)
+    if (outcome.kind === "stopped_after_dispatch") return output(CANCELLED_WHILE_RUNNING)
+    if (outcome.kind === "failed") return failed(outcome.error, scope.idempotency_key)
+    return output(outcome.result)
   }
 
   /**
@@ -666,12 +591,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         id,
         args,
         ectx,
-        async (current, value, _operationId, callerId) => {
-          const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
-          if (located.kind === "error") return located.result
-          if (located.kind === "not_live") return NOT_LIVE
-          return await setThinkingLevelOn(located.control, value.level, value.scope)
-        },
+        async (current, value, _operationId, callerId) => setThreadReasoning(options, current, value, callerId),
         signal,
       ),
   }

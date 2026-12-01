@@ -1,3 +1,5 @@
+import type { Timers } from "@oh-my-opencode/device-service-core/device-service"
+
 import type { GatewayStore } from "../../thread/gateway/store"
 import type { ProvenanceWorkspaces } from "../../thread/gateway/provenance-resolver"
 import type { DeviceRow } from "../../remote/types"
@@ -5,7 +7,7 @@ import type { RemoteThreadSurface } from "../../thread/remote/ports"
 import type { RootRemoteSource } from "../../thread/remote/root-remote"
 import type { ThreadCore } from "../../thread/sdk-core"
 import type { ThreadHost } from "../../thread/tools/ports"
-import type { Endpoint, OmoFailure, OmoPrincipal, RootCallInput, RootCallKey } from "../contract"
+import type { CallOptions, Endpoint, OmoFailure, OmoPrincipal, RootCallInput, RootCallKey } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type * as result from "../contract/results/threads"
 import type { UnexpectedPort } from "../unexpected-port"
@@ -32,6 +34,8 @@ export type ThreadPorts = {
   readonly store?: GatewayStore
   readonly remote?: RemoteThreadSurface
   readonly now?: () => number
+  /** The clock a call's deadline_ms runs on (a test's virtual clock); absent, wall time. The root's port of that name. */
+  readonly remoteTimers?: Timers
   /**
    * Where an unexpected exception goes (security ruling B8): its message and stack reach this port only, never an answer,
    * a stream event or a log line the caller sees. Absent, nothing is written (the CLI's standard error is an output too).
@@ -195,6 +199,14 @@ export function threadsNamespace(options: {
       await options.ports?.store?.dispose()
     },
   })
+  // A control or a resume with the call's signal and deadline (contract/cancellation.ts): the core honours them. A stop
+  // before the call's write changed nothing and answers cancelled or timeout; one after it is the core's own answer
+  // (idempotency_uncertain), never that it stopped.
+  const stopFor = (call: CallOptions) => waitSignal(call, options.ports?.remoteTimers)
+  const stoppedOr = <R extends { readonly kind: string }>(
+    answer: { readonly kind: string },
+    stop: AbortSignal | undefined,
+  ) => (answer.kind === "stopped" ? stoppedBy(stop as AbortSignal) : onRoot(answer as R))
   /** devices.resolve over the core's device resolver (the remote client's roster); the row as the client lists it. */
   const resolvedDevice = async (
     device: string,
@@ -350,38 +362,71 @@ export function threadsNamespace(options: {
     // The core honours the signal and deadline (contract/cancellation.ts): a stop before the resume was written changed
     // nothing and answers cancelled or timeout; one after it is the core's idempotency_uncertain.
     "threads.resume": async (input, options = {}) => {
-      const stop = waitSignal(options)
+      const stop = stopFor(options)
       if (stop?.aborted) return stoppedBy(stop)
       return answered(
-        await use(async (core) => {
-          const answer = await core.resume(input, stop)
-          return answer.kind === "stopped"
-            ? stoppedBy(stop as AbortSignal)
-            : onRoot(answer as result.ThreadResumeResult)
-        }),
+        await use(async (core) => stoppedOr<result.ThreadResumeResult>(await core.resume(input, stop), stop)),
       )
     },
-    "threads.interrupt": async (input) =>
-      answered(await use(async (core) => onRoot((await core.interrupt(input)) as result.ThreadInterruptResult))),
+    "threads.interrupt": async (input, options = {}) => {
+      const stop = stopFor(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => stoppedOr<result.ThreadInterruptResult>(await core.interrupt(input, stop), stop)),
+      )
+    },
     // As for resume: a stop before the refusal was written changed nothing and answers cancelled or timeout.
     "threads.retract": async (input, options = {}) => {
-      const stop = waitSignal(options)
+      const stop = stopFor(options)
       if (stop?.aborted) return stoppedBy(stop)
       return answered(
-        await use(async (core) => {
-          const answer = await core.retract(input, stop)
-          return answer.kind === "stopped"
-            ? stoppedBy(stop as AbortSignal)
-            : onRoot(answer as result.ThreadRetractResult)
-        }),
+        await use(async (core) => stoppedOr<result.ThreadRetractResult>(await core.retract(input, stop), stop)),
       )
     },
-    "threads.close": async (input = {}) =>
-      answered(await use(async (core) => onRoot((await core.close(input)) as result.ThreadCloseResult))),
-    "threads.rename": async (input = {}) =>
-      answered(await use(async (core) => onRoot((await core.rename(input)) as result.ThreadRenameResult))),
-    "threads.setModel": async (input) =>
-      answered(await use(async (core) => onRoot((await core.setModel(input)) as result.ThreadSetModelResult))),
+    "threads.close": async (input = {}, options = {}) => {
+      const stop = stopFor(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => stoppedOr<result.ThreadCloseResult>(await core.close(input, stop), stop)),
+      )
+    },
+    "threads.unload": async (input, options = {}) => {
+      const stop = stopFor(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => stoppedOr<result.ThreadUnloadResult>(await core.unload(input, stop), stop)),
+      )
+    },
+    "threads.rename": async (input = {}, options = {}) => {
+      const stop = stopFor(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => stoppedOr<result.ThreadRenameResult>(await core.rename(input, stop), stop)),
+      )
+    },
+    "threads.setModel": async (input, options = {}) => {
+      const stop = stopFor(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => stoppedOr<result.ThreadSetModelResult>(await core.setModel(input, stop), stop)),
+      )
+    },
+    "threads.setReasoning": async (input, options = {}) => {
+      const stop = stopFor(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) =>
+          stoppedOr<result.ThreadSetReasoningResult>(await core.setReasoning(input, stop), stop),
+        ),
+      )
+    },
+    "threads.archive": async (input, options = {}) => {
+      const stop = stopFor(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => stoppedOr<result.ThreadArchiveResult>(await core.archive(input, stop), stop)),
+      )
+    },
     "threads.release": async (input) => {
       const refused = await unbuilt("threads.release", input, ["thread", "interrupt", "force"])
       if (refused !== undefined) return refused

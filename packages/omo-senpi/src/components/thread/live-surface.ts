@@ -37,7 +37,7 @@ import type { JsonObject } from "./remote/ports"
 import { retireRefusalOf } from "./remote/holder-retire"
 import { acceptedControls, LEGACY_TUI_COMMANDS, tuiCommandsFrom } from "./endpoint-controls"
 import { fencedCommand } from "./attachment-fence"
-import { closeLadder, SESSION_GONE } from "./control/close-ladder"
+import { closeLadder, type LadderSend, SESSION_GONE, unloadOver } from "./control/close-ladder"
 import { installRefusalTexts } from "./refusal-texts"
 import { REFUSAL_TEXTS } from "./refusal-texts-table"
 
@@ -51,6 +51,11 @@ export { liveReadResult, readArgumentsRefusal, readLiveSlice, readSessionFile } 
 export { createReceipts } from "./control/receipts"
 // So does thread_set_model's body (#14997 on the same car): control/operations.ts setModelOn hands each call to this one.
 export { setModelOn } from "./control/set-model"
+// So do the keyed path every thread call runs and the control bodies that locate their thread first (#14951 B5):
+// control/receipt-book.ts runKeyed and control/operations.ts hand each call to these.
+export { runKeyed } from "./control/keyed-run"
+export { setThreadReasoning, unloadThread } from "./control/located-bodies"
+export { archiveThread } from "./tools/archive-ops"
 
 export type RpcFrame = {
   readonly success?: boolean
@@ -897,6 +902,43 @@ export function createLiveThreadSurface(
     }
   }
 
+  // Every record of a close or an unload is sent attached (`durableId`), the `get_state` probe included although the host
+  // exempts that read from its gate: the probe's attach itself answers whether the engine still holds the session.
+  const ladderSend =
+    (
+      socket: string | undefined,
+      send: <T>(type: string, data?: Record<string, unknown>, durableSessionId?: string) => Promise<T>,
+      durableId: string | undefined,
+    ): LadderSend =>
+    async ({ type, ...data }, record) => {
+      try {
+        return {
+          kind: "ok",
+          data:
+            // A graceful close is answered when the drain ends (omo#14313): its request outlives the drain it names,
+            // whatever this endpoint's own bound is (a terminal's is 1.5 s).
+            record?.waitMs !== undefined
+              ? await callOn<Record<string, unknown>>(
+                  socket ?? legacy,
+                  String(type),
+                  data,
+                  record.waitMs + LADDER_ANSWER_MARGIN_MS,
+                  durableId,
+                )
+              : type === "get_state"
+                ? await callOn<Record<string, unknown>>(socket ?? legacy, "get_state", data, undefined, durableId, true)
+                : // The host's own capabilities, read the way every connection opens (an observing read, no fence).
+                  type === "get_protocol_info"
+                  ? await callOn<Record<string, unknown>>(socket ?? legacy, "get_protocol_info", { observe: true })
+                  : await send<Record<string, unknown>>(String(type), data, durableId),
+        }
+      } catch (error) {
+        const reason = error instanceof Error ? error.message.slice(0, Math.max(0, error.message.indexOf(":"))) : ""
+        if (SESSION_GONE.has(reason)) return { kind: "gone", reason }
+        throw error
+      }
+    }
+
   const sessionMethods = (
     socket: string | undefined,
     send: <T>(type: string, data?: Record<string, unknown>, durableSessionId?: string) => Promise<T>,
@@ -948,48 +990,11 @@ export function createLiveThreadSurface(
       releaseReply(
         await callFrame(socket ?? legacy, "release_session", { sessionId, ...release }, undefined, durableId),
       ),
-    // Every rung of the ladder is sent attached (`durableId`), the `get_state` probe included although the host exempts
-    // that read from its gate: the probe's attach itself answers whether the engine still holds the session.
     closeSession: preparesMutation((sessionId, durableId, options) =>
-      closeLadder(
-        sessionId,
-        async ({ type, ...data }, record) => {
-          try {
-            return {
-              kind: "ok",
-              data:
-                // A graceful close is answered when the drain ends (omo#14313): its request outlives the drain it names,
-                // whatever this endpoint's own bound is (a terminal's is 1.5 s).
-                record?.waitMs !== undefined
-                  ? await callOn<Record<string, unknown>>(
-                      socket ?? legacy,
-                      String(type),
-                      data,
-                      record.waitMs + LADDER_ANSWER_MARGIN_MS,
-                      durableId,
-                    )
-                  : type === "get_state"
-                    ? await callOn<Record<string, unknown>>(
-                        socket ?? legacy,
-                        "get_state",
-                        data,
-                        undefined,
-                        durableId,
-                        true,
-                      )
-                    : // The host's own capabilities, read the way every connection opens (an observing read, no fence).
-                      type === "get_protocol_info"
-                      ? await callOn<Record<string, unknown>>(socket ?? legacy, "get_protocol_info", { observe: true })
-                      : await send<Record<string, unknown>>(String(type), data, durableId),
-            }
-          } catch (error) {
-            const reason = error instanceof Error ? error.message.slice(0, Math.max(0, error.message.indexOf(":"))) : ""
-            if (SESSION_GONE.has(reason)) return { kind: "gone", reason }
-            throw error
-          }
-        },
-        options,
-      ),
+      closeLadder(sessionId, ladderSend(socket, send, durableId), options),
+    ),
+    unloadSession: preparesMutation((sessionId, durableId, options) =>
+      unloadOver(sessionId, durableId ?? sessionId, ladderSend(socket, send, durableId), options),
     ),
   })
 

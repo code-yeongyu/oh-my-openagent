@@ -56,7 +56,9 @@ const ROWS = [
   "threads.resume",
   "threads.retract",
   "threads.resolve",
+  "threads.interrupt",
   "threads.setModel",
+  "threads.unload",
   "config.status",
   "account.devices",
   "account.signInCheck",
@@ -108,8 +110,7 @@ async function judged(changed: TableScenario): Promise<string[]> {
 describe("P1b scenario drivers over the real omo SDK root", () => {
   test("#given the three runs modules #then every table scenario of the eleven rows has exactly one run", () => {
     expect(RUNS.map((run) => run.scenario.id).toSorted()).toEqual(scenarios.map((s) => s.id).toSorted())
-    // 244 on train 23, plus the 24 threads.read scenarios this row's evidence runs (#14951), plus the four threads.models scenarios (#15878).
-    expect(RUNS).toHaveLength(272)
+    expect(RUNS).toHaveLength(309)
   })
 
   test("#given the differences record #then it is sorted, complete per entry, and names only rows still unresolved", () => {

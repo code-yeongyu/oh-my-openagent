@@ -129,13 +129,13 @@ describe("negative controls of the P1a checks", () => {
 
   test("#given a row naming a scenario id the table lacks #then the scenario check names it", () => {
     const patched = rows.map((row) =>
-      row.id === "threads.setModel"
-        ? { ...row, scenarios: { effect: ["threads.setModel/missing"], refusal: [] } }
+      row.id === "threads.archive"
+        ? { ...row, scenarios: { effect: ["threads.archive/not-in-any-table"], refusal: [] } }
         : row,
     )
     const problems = scenarioProblems(patched, contract, scenarios).join("\n")
-    expect(problems).toContain("scenario threads.setModel/missing is not in the scenario table")
-    expect(problems).toContain("row threads.setModel: scenarios stays empty in P1a")
+    expect(problems).toContain("scenario threads.archive/not-in-any-table is not in the scenario table")
+    expect(problems).toContain("row threads.archive: scenarios stays empty in P1a")
   })
 
   test("#given a field the table passes a callback #when its row leaves it untyped #then the check names it, and not when it is typed", () => {
@@ -151,12 +151,12 @@ describe("negative controls of the P1a checks", () => {
 
   test("#given the owner-slice map #then a filled row it maps passes, a mapped row left empty fails, and a mapped id that is no row fails", () => {
     const filled = rows.map((row) =>
-      row.id === "threads.setModel" ? { ...row, scenarios: { effect: ["threads.setModel/by-id"], refusal: [] } } : row,
+      row.id === "threads.archive" ? { ...row, scenarios: { effect: ["threads.archive/archive"], refusal: [] } } : row,
     )
-    const mapped = scenarioProblems(filled, contract, scenarios, { "threads.setModel": "T1b-m" }).join("\n")
-    expect(mapped).not.toContain("row threads.setModel: scenarios stays empty")
-    expect(scenarioProblems(rows, contract, scenarios, { "threads.setModel": "T1b-m" })).toContain(
-      "row threads.setModel: scenario-fill-owners.json maps it to slice T1b-m, which has not filled its scenarios",
+    const mapped = scenarioProblems(filled, contract, scenarios, { "threads.archive": "T1b-m" }).join("\n")
+    expect(mapped).not.toContain("row threads.archive: scenarios stays empty")
+    expect(scenarioProblems(rows, contract, scenarios, { "threads.archive": "T1b-m" })).toContain(
+      "row threads.archive: scenario-fill-owners.json maps it to slice T1b-m, which has not filled its scenarios",
     )
     expect(scenarioProblems(rows, contract, scenarios, { "threads.nothing": "P1b" })).toContain(
       "scenario-fill-owners.json names threads.nothing, which is not a P1a row",

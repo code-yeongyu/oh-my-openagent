@@ -49,6 +49,11 @@ export function createLocalControl(
 
       return await callMutation(port.closeSession, routing, threadId, closeOptions)
     },
+    unload: async (unloadOptions) => {
+      if (port.unloadSession === undefined)
+        throw refuseWith(refusal("control.unload_unsupported", { thread: threadId }, { command: "unload_session" }))
+      return await callMutation(port.unloadSession, routing, threadId, unloadOptions)
+    },
     setName: (name) => {
       return callMutation(port.setSessionName, routing, name, threadId)
     },

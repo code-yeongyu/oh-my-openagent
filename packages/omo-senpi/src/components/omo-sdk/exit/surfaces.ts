@@ -272,6 +272,9 @@ const TELEMETRY: SurfaceExits = {
 export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   doctor: DOCTOR,
   "host session read": HOST_SESSION,
+  "host session abort": HOST_SESSION,
+  "host session model": HOST_SESSION,
+  "host session unload": HOST_SESSION,
   "thread list": THREAD,
   "thread read": THREAD,
   "thread send": THREAD,

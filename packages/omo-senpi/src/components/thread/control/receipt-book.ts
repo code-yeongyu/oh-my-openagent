@@ -4,6 +4,7 @@ import { reportUnexpected, type UnexpectedPort } from "../../omo-sdk/unexpected-
 import { loadedThreadClient, loadThreadClient } from "../refusal-texts"
 import { failure } from "../tools/internals"
 import type { Admission, createReceipts as createBook, Receipts } from "./receipts"
+import type { runKeyed as runKeyedBody } from "./keyed-run"
 
 export type { Receipts, Retrying } from "./receipts"
 
@@ -26,6 +27,18 @@ const CLIENT_UNAVAILABLE: Admission = {
     THREAD_CLIENT_UNAVAILABLE_TEXT.message,
     THREAD_CLIENT_UNAVAILABLE_TEXT.next_action,
   ) as ThreadToolResult,
+}
+
+/**
+ * The one keyed path of a thread call (control/keyed-run.ts, #14951): it runs only inside a call, so it ships in the
+ * sidecar with the book it drives. Every call's entry has loaded the sidecar, so the call is handed over in the same tick
+ * and the signal checks it makes before its first await run exactly as before.
+ */
+export const runKeyed: typeof runKeyedBody = (run, work) => {
+  const client = loadedThreadClient()
+  return client === undefined
+    ? loadThreadClient().then((loaded) => loaded.runKeyed(run, work))
+    : client.runKeyed(run, work)
 }
 
 export function createReceipts(

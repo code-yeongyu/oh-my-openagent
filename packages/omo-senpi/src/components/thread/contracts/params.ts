@@ -311,6 +311,7 @@ export type {
   ThreadSetModelInput,
   ThreadSetReasoningInput,
   ThreadToolName,
+  ThreadUnloadInput,
 } from "./param-types"
 
 export const threadToolParamSchemas = {

@@ -14,5 +14,7 @@ export const runs = scenarioRuns([
   "threads.resume",
   "threads.retract",
   "threads.resolve",
+  "threads.interrupt",
   "threads.setModel",
+  "threads.unload",
 ])

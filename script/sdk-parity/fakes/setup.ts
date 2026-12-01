@@ -114,7 +114,9 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
     ...(scenario.root as Partial<OmoSdkOptions> | undefined),
     ports: {
       ...accountPorts(recorder, { desktopLaunch: options.desktopLaunch === true, clock: deviceService.clock }),
-      host: (options.wrapHost ?? ((host: ThreadHost) => host))(hostPort(recorder, { agentDir, cwd: home, elsewhere })),
+      host: (options.wrapHost ?? ((host: ThreadHost) => host))(
+        hostPort(recorder, { agentDir, cwd: home, elsewhere }, deviceService.clock),
+      ),
       store: storePort(recorder, () => FIXED_NOW),
       remote: remote.remote,
       engine: enginePort(recorder),
