@@ -4,6 +4,9 @@ export const THREAD_MESSAGE_MAX_BYTES = 32768
 export const THREAD_SUMMARY_MAX_LENGTH = 200
 export const THREAD_READ_DEFAULT_BYTES = 131072
 export const THREAD_READ_MAX_BYTES = 1048576
+/** The newest messages a read without a cursor takes as its window (#15146). */
+export const THREAD_TAIL_DEFAULT_ITEMS = 60
+export { THREAD_TAIL_MAX_ITEMS } from "../../../../../omo-native/bin/lib/thread-read-cursor.js"
 
 export const ThreadAddress = Type.String({
   description:

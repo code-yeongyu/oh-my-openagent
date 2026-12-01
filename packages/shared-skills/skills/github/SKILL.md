@@ -29,20 +29,20 @@ const pr = await client.pr.view({ repo: "owner/name", number: 123 })
 
 | gh habit | Operation | What to know |
 |---|---|---|
-| `gh pr view` | `pr.view` | `state`, `draft`, `merged`, `mergeable`, `mergeState`, `reviewDecision`, `headSha`, `checks` (rollup), `closes`; `comments: N` adds the latest N; `body: false` trims |
+| `gh pr view` | `pr.view` | `state`, `draft`, `merged`, `mergeCommit`, `mergedBy`, `autoMerge`, `mergeable`, `mergeState`, `reviewDecision`, `headSha`, `baseSha`, `checks` (rollup), `closes`; `comments: N` / `commits: N` add the latest N; `body: false` trims |
 | `gh pr checks` | `pr.checks` | each check has `bucket` (pass, fail, pending, skipping, cancel), `required`, `runId`; plus `counts`; `only: ["fail"]` filters |
 | `gh pr checks --watch` | `pr.wait` | returns `verdict` pass, fail, timeout, no_checks or head_moved |
-| `gh pr list`, `gh pr status` | `pr.list`, `pr.status` | `state: "merged"`, `author`, `label` and `search` go through search; those items have no head/base |
+| `gh pr list`, `gh pr status` | `pr.list`, `pr.status` | items carry `headSha`, `baseSha`, `state: "merged"`, `mergedAt`, `mergeCommit`; `truncated` says the limit cut the list; `author`, `label`, `search` and merged-only also return `total` |
 | `gh pr diff` | `pr.files`, `pr.diff` | read `files` first; `diff` is capped by `maxBytes` |
 | `gh pr create / edit / comment / ready / close / reopen` | `pr.create` `pr.edit` `pr.comment` `pr.ready` `pr.close` | `comment.editId` replaces a comment; `ready.undo` turns it back into a draft; reopen is `edit({ state: "open" })` |
 | `gh pr review / update-branch / revert / lock / unlock` | `pr.review` `pr.updateBranch` `pr.revert` `pr.lock` `pr.unlock` | `review.comments` puts comments on lines of the diff; `updateBranch.expectedHeadSha` refuses a moved head with kind `conflict` |
 | review feedback (gh has no command) | `pr.reviews` `pr.replyToThread` `pr.resolveThread` `pr.dismissReview` | `reviews` returns review bodies and line threads with `resolved` and `outdated`; `unresolvedOnly: true` is the list still to handle; reply first, then resolve |
 | `gh pr checkout` | `pr.checkout` | runs git in the `dir` you pass |
-| `gh pr merge` | `pr.merge` | rule 3; default `method: "merge"`; `auto: true` enables auto-merge |
+| `gh pr merge`, `--admin` | `pr.merge` | rule 3, with the full 40-character SHA; without `method`, the first the repository allows; it calls the merge endpoint directly, so the token's bypass rights apply as with `--admin`; `auto: true` enables auto-merge (or merges now if it already can); a failed branch delete after the merge is `branchDeleteError`, never a throw |
 | `gh issue view / list / status / create / edit / comment / close / reopen` | `issue.view` `issue.list` `issue.status` `issue.create` `issue.edit` `issue.comment` `issue.close` | `list` excludes PRs and sorts by update; `close` takes `reason` and a `comment`; reopen is `edit({ state: "open" })` |
 | `gh issue pin / unpin / lock / unlock / transfer / develop / delete` | `issue.pin` `issue.unpin` `issue.lock` `issue.unlock` `issue.transfer` `issue.develop` `issue.delete` | `develop` lists or creates a linked branch; `delete` cannot be undone |
 | `gh run list / view` | `run.list` `run.view` | filter by `workflow`, `branch`, `sha`, `status`; `view` names the failed steps |
-| `gh run view --log-failed` | `run.logs` | failed jobs only; the raw tail is runner cleanup, so pass `grep: "##\\[error\\]"` to get the cause |
+| `gh run view --log-failed`, `--log`, `--job`, `--attempt` | `run.logs`, `run.job` | returns `{ items }`, one per job: failed jobs by default, `allJobs`, `jobId` (any job), `attempt`, `step` (number from `run.job`, or part of a name); `tail` (150), `head`, `full`, `maxBytes`; `output: <dir>` writes `<jobId>.log` files; an unavailable log is that job's `error`, and no matching job gives a `note`; the raw tail is runner cleanup, so pass `grep: "##\\[error\\]"` for the cause |
 | `gh run watch` | `run.wait` | returns the conclusion with failed jobs and steps |
 | `gh run rerun / cancel / delete / download` | `run.rerun` `run.cancel` `run.delete` `run.download` | cancel only runs you started; `download` unpacks artifacts into `dir` |
 | `gh workflow run / list / view / enable / disable` | `run.dispatch` `workflow.list` `workflow.view` `workflow.enable` `workflow.disable` | |
@@ -98,3 +98,26 @@ Every failure is a `SurfaceError` with a `kind` and a `hint`. Branch on `kind`, 
 - A token kept elsewhere (a vault, a secret manager): `createClient({ token: () => Promise.resolve(value) })` from `sdk.ts` uses that provider instead, with no gh and no token variable needed, and `auth.status` reports it as `injected`. The transport calls the provider on every request, so memoize it rather than reading the vault each time.
 - Shell: `bun <skill-root>/scripts/cli.ts pr checks --repo o/n --number 123`, with `--help` at any level. `--pick a,b.c` prints only those fields (each item of a list), like `gh --jq`; any text field reads from a file or stdin with `--<field>-file <path|->` (`--body-file notes.md`), like `gh --body-file`.
 - MCP: `cli.ts mcp` (stdio); `--read-only` drops every writer. `--http` serves loopback only and needs `--token-env NAME`: every request must carry that bearer token.
+
+## Rare areas: through `api.rest`
+
+These have no typed operation because agents almost never need them; call `api.rest` with the route (and `paginate: true` for lists). On the CLI, `--pick` cuts the answer like `gh --jq`.
+
+| Area | Route |
+|---|---|
+| Rule suites and ruleset history | `repos/{o}/{r}/rulesets/rule-suites`, `repos/{o}/{r}/rulesets/{id}/history` |
+| Custom properties | `repos/{o}/{r}/properties/values`, `orgs/{org}/properties/schema` |
+| Traffic and insights | `repos/{o}/{r}/traffic/views`, `.../traffic/clones`, `.../traffic/popular/paths` |
+| Pages | `repos/{o}/{r}/pages`, `repos/{o}/{r}/pages/builds/latest` |
+| Packages | `orgs/{org}/packages?package_type=container`, `.../packages/{type}/{name}/versions` |
+| Actions runners, runner groups, permissions, OIDC | `repos/{o}/{r}/actions/runners`, `orgs/{org}/actions/runner-groups`, `repos/{o}/{r}/actions/permissions`, `repos/{o}/{r}/actions/oidc/customization/sub` |
+| Interaction limits | `repos/{o}/{r}/interaction-limits` |
+| Gist comments, forks, stars | `gists/{id}/comments`, `gists/{id}/forks`, `PUT gists/{id}/star` |
+| Project views, status updates, iteration fields | `api.graphql` on `ProjectV2` (`views`, `statusUpdates`, `ProjectV2IterationField`) |
+| Code quality findings, Copilot assignment and spaces | `api.graphql` / `api.rest` per the GitHub docs; preview APIs change often |
+| Audit log and billing | `orgs/{org}/audit-log`, `orgs/{org}/settings/billing/usage` (org owner token) |
+| SSH certificate authorities, migrations and imports | `orgs/{org}/ssh-certificate-authorities`, `orgs/{org}/migrations` |
+
+Not supported: GitHub Enterprise Server (the API and git host are github.com), Sigstore verification and opening a browser (use the gh CLI, or return the URL from `repo.url`), LFS and wikis (git operations, outside the API).
+
+Every request sends `X-GitHub-Api-Version: 2022-11-28`, supported until 2028-03-10. Moving to `2026-03-10` is a planned migration, not a header bump: it removes `merge_commit_sha` from pull request responses (read by `pr.list`), the singular `assignee`, and changes `run.dispatch` and attestation responses.
