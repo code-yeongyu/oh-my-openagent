@@ -7,9 +7,14 @@
 // among assigned jobs, so parallel jobs contribute minutes to runner time without extending the job span.
 
 function seconds(value, job, field) {
-  const result = typeof value === "string" ? Date.parse(value) : NaN
-  if (!Number.isFinite(result)) throw new Error(`job ${job} has invalid ${field}`)
-  return result / 1000
+  const match = typeof value === "string" && /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,3}))?Z$/.exec(value)
+  if (!match) throw new Error(`job ${job} has invalid ${field}`)
+  const timestamp = `${match[1]}.${(match[2] ?? "").padEnd(3, "0")}Z`
+  const date = new Date(timestamp)
+  if (!Number.isFinite(date.getTime()) || date.toISOString() !== timestamp) {
+    throw new Error(`job ${job} has invalid ${field}`)
+  }
+  return date.getTime() / 1000
 }
 
 export function summarizeRunnerUsage(pages) {
@@ -25,7 +30,9 @@ export function summarizeRunnerUsage(pages) {
   const identity = jobs[0]
   if (
     !Number.isSafeInteger(identity?.run_id) ||
-    !Number.isSafeInteger(identity?.run_attempt) ||
+    identity.run_id < 1 ||
+    !Number.isSafeInteger(identity.run_attempt) ||
+    identity.run_attempt < 1 ||
     typeof identity?.head_sha !== "string" ||
     identity.head_sha.length === 0
   ) {

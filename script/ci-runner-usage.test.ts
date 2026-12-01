@@ -49,9 +49,23 @@ describe("completed Actions attempt usage", () => {
       unassignedJobs: 2,
       conclusions: { failure: 1, timed_out: 1, skipped: 1, cancelled: 1 },
     })
-    expect(result.runnerJobs.map(({ name, labels }) => [name, labels])).toEqual([
-      ["Linux tests", ["instabox"]],
-      ["Windows tests", ["windows-latest"]],
+    expect(result.runnerJobs).toEqual([
+      {
+        id: 102,
+        name: "Linux tests",
+        labels: ["instabox"],
+        conclusion: "timed_out",
+        runnerSeconds: 330,
+        preStartSeconds: 30,
+      },
+      {
+        id: 101,
+        name: "Windows tests",
+        labels: ["windows-latest"],
+        conclusion: "failure",
+        runnerSeconds: 300,
+        preStartSeconds: 60,
+      },
     ])
   })
 
@@ -80,6 +94,19 @@ describe("completed Actions attempt usage", () => {
       "job 101 is not complete",
     )
   })
+
+  test.each([{ run_id: 0 }, { run_attempt: -1 }])("refuses invalid run identities %o", (overrides) => {
+    expect(() => summarizeRunnerUsage(pages([{ ...baseline, ...overrides }]))).toThrow("do not identify a run attempt")
+  })
+
+  test.each(["2026-11-31T11:06:00Z", "November 30, 2026 11:06:00 UTC"])(
+    "refuses invalid API timestamps %s",
+    (completed_at) => {
+      expect(() => summarizeRunnerUsage(pages([{ ...baseline, completed_at }]))).toThrow(
+        "job 101 has invalid completed_at",
+      )
+    },
+  )
 
   test("refuses assigned jobs whose clock order is impossible", () => {
     const job = { ...baseline, started_at: "2026-11-30T11:10:00Z" }
