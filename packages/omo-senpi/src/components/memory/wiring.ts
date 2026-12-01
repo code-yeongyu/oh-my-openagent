@@ -122,10 +122,11 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
     onLaunch: reflectionLive.onReflectionLaunched,
     onLiveCompletion: reflectionLive.onLiveReflectionCompleted,
   })
-  const { resolveContext, journalWiringFor, factsWiringFor, runtimeFor } = runtimeWiring
+  const { resolveContext, views, journalWiringFor, factsWiringFor, runtimeFor } = runtimeWiring
 
+  // The save nudge asks for a write, so only a session that may write is counted and nudged.
   const nudgeWiring = createMemoryNudgeWiring({
-    resolveContext,
+    resolveContext: views.writable,
     resolveSettings: (identity) => {
       const settings = resolveMemorySettings(options.loadConfig({ cwd: options.cwd() }).config.memory)
       const override = settings.agents[identity]?.nudge
@@ -152,7 +153,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
   const corpusCache = (options.createCorpusCache ?? createSharedRecallCorpusCache)(options.logger)
 
   const projectScope = createProjectMemoryScope({
-    resolveContext,
+    resolveContext: views.readable,
     switches: () => resolveMemorySettings(options.loadConfig({ cwd: options.cwd() }).config.memory).project_scope,
     fallbackCwd: options.cwd,
     env: options.env,
@@ -161,7 +162,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
   })
 
   const recallWiring = createMemoryRecallWiring({
-    resolveContext,
+    resolveContext: views.readable,
     resolveSettings: () => resolveMemorySettings(options.loadConfig({ cwd: options.cwd() }).config.memory),
     env: options.env,
     corpusCache,
@@ -201,12 +202,12 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
     ...(options.logger === undefined ? {} : { logger: options.logger }),
     steps: {
       flushJournal: async (sessionId, signal) => {
-        const identity = resolveContext(sessionId)
+        const identity = views.writable(sessionId)
         if (identity === undefined) return
         await journalWiringFor(identity).journalFor(sessionId).flush(signal)
       },
       enqueueFinalDelta: async (sessionId, signal) => {
-        const identity = resolveContext(sessionId)
+        const identity = views.writable(sessionId)
         if (identity === undefined || signal.aborted) return
         await factsWiringFor(identity).enqueueSettled(sessionId, signal)
       },
@@ -222,7 +223,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
   const pressureDreamAdmission = createPressureDreamAdmission({
     request: (sessionId) => dreamTriggerWiring.requestPressureDream(sessionId),
     reached: async (sessionId) => {
-      const identity = resolveContext(sessionId)
+      const identity = views.writable(sessionId)
       if (identity === undefined) return false
       const settings = resolveMemorySettings(options.loadConfig({ cwd: options.cwd() }).config.memory)
       return systemPressureReached(identity, settings.compile_warn_tokens, pressureEstimates)
@@ -250,15 +251,15 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
       userActivity.register(pi)
       projectScope.register(pi)
       const applyFacts = createConfiguredFactsApplier(options, (sessionId) =>
-        resolveContext(sessionId ?? activeSession.current ?? ""),
+        views.writable(sessionId ?? activeSession.current ?? ""),
       )
-      reflectionLive.registerRpc(pi, resolveContext, applyFacts)
+      reflectionLive.registerRpc(pi, views.readable, applyFacts)
       publishSessionFactsApplier(applyFacts)
       const kibitzer = createKibitzerComposition({
         env: options.env,
         cwd: options.cwd,
         loadConfig: options.loadConfig,
-        resolveContext: (sessionId) => (userActivity.hasInput(sessionId) ? resolveContext(sessionId) : undefined),
+        resolveContext: (sessionId) => (userActivity.hasInput(sessionId) ? views.readable(sessionId) : undefined),
         recall: recallWiring,
         corpusCache,
         projectScope,
@@ -283,6 +284,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
         dreamTriggerWiring,
         completionApi: createReflectionCompletionApi,
         resolveContext,
+        views,
         journalWiringFor,
         factsWiringFor,
         runtimeFor,
@@ -302,7 +304,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
         onReflectionLaunch: reflectionLive.onReflectionLaunched,
         onJournalSettled: reflectionLive.syncJournal,
         onSettled: async (sessionId, eventCtx, observer) => {
-          const identity = resolveContext(sessionId)
+          const identity = views.writable(sessionId)
           if (identity !== undefined) {
             observer?.phase("onSettled.reflection.staleHolder")
             await recoverStaleHolderAfterTurn(sessionId, identity, eventCtx, observer?.signal)
@@ -335,9 +337,11 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
     },
 
     async afterBind(pi, sessionId, identity, eventCtx): Promise<void> {
+      const readable = views.readable(sessionId) === identity
+      const writable = views.writable(sessionId) === identity
       // Off the prompt path: a NEW session's first prompt shares this compile of HEAD, or reads what it persisted.
       // A resumed session is pinned to its recorded revision, which may not be HEAD; it gets no prebuild.
-      if (branchEntryCount(eventCtx) === 0)
+      if (readable && branchEntryCount(eventCtx) === 0)
         void promptPrebuild.current?.(identity).catch((error: unknown) => {
           options.logger?.warn("omo-senpi memory block prebuild failed; the first prompt compiles it", {
             error: error instanceof Error ? error.message : String(error),
@@ -348,10 +352,11 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
       lastEventCtx.current = eventCtx
       reflectionLive.attach(sessionId)
       maintenance.schedule(identity)
-      if (branchEntryCount(eventCtx) > 0) {
-        await journalWiringFor(identity).reconcileSession(eventCtx)
+      if (writable) {
+        if (branchEntryCount(eventCtx) > 0) await journalWiringFor(identity).reconcileSession(eventCtx)
+        factsWiringFor(identity).reconcileExtractor(sessionId)
       }
-      factsWiringFor(identity).reconcileExtractor(sessionId)
+      if (!readable) return
       await reflectionLive.bind(pi, sessionId, identity, eventCtx, () => {
         pressureDreamAdmission.requestIfAdmitted(sessionId, userActivity.has(sessionId))
       })

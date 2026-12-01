@@ -11,6 +11,7 @@ import type { MemoryFactsApplier } from "./facts-apply-rpc"
 import { createMemoryRpcBridge, type MemoryRpcBridge } from "./memory-rpc-bridge"
 import { resolveAgentReflectionSettings } from "./reflection-settings"
 import { isStaleExtensionContextError } from "./stale-extension-context"
+import { memoryContextViews } from "./session-grants"
 import { MEMORY_STATUS_KEY, refreshMemoryStatus } from "./status"
 import { createActiveReflectionRuns } from "./status-active-runs"
 import { createMemoryFooterStatusLive } from "./status-live-wiring"
@@ -92,8 +93,10 @@ export function createMemoryReflectionLiveWiring(
     const tracked: Promise<unknown> = refresh.catch(() => {}).finally(() => statusRefreshes.delete(tracked))
     statusRefreshes.add(tracked)
   }
+  // The footer shows what memory holds, so it follows the session's read grant.
+  const readableContext = memoryContextViews(options.sessions).readable
   const footerLive = createMemoryFooterStatusLive({
-    resolveContext: (sessionId) => options.sessions.get(sessionId)?.context,
+    resolveContext: readableContext,
     isActive: (identity) => activeRuns.isActive(identity),
     ...(options.footerTimers === undefined ? {} : { timers: options.footerTimers }),
     ...(options.syncStatus === undefined ? {} : { syncStatus: options.syncStatus }),

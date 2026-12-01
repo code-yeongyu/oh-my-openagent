@@ -47,6 +47,7 @@ import { createProjectionPins, PROJECTION_PIN_ENTRY_TYPE } from "./projection-pi
 import { projectionLimits } from "./projection-limits"
 import { resolveMemoryModelRegistry } from "./model-registry-resolver"
 import { resolveMemorySessionModel } from "./session-model-resolver"
+import type { MemoryContextViews } from "./session-grants"
 
 export function registerMemoryStatic(input: {
   readonly pi: SenpiExtensionAPI
@@ -62,6 +63,8 @@ export function registerMemoryStatic(input: {
   readonly dreamTriggerWiring: DreamTriggerWiring
   readonly completionApi: (pi: SenpiExtensionAPI) => ReflectionCompletionApi | undefined
   readonly resolveContext: (sessionId: string) => MemoryIdentityContext | undefined
+  /** The bound context seen through the session's grants (session-grants.ts). */
+  readonly views: MemoryContextViews
   readonly journalWiringFor: (identity: MemoryIdentityContext) => MemoryJournalWiring
   readonly factsWiringFor: (identity: MemoryIdentityContext) => MemoryFactsWiring
   readonly runtimeFor: (identity: MemoryIdentityContext) => MemoryIdentityRuntime
@@ -94,6 +97,7 @@ export function registerMemoryStatic(input: {
     dreamTriggerWiring,
     completionApi,
     resolveContext,
+    views,
     journalWiringFor,
     factsWiringFor,
     runtimeFor,
@@ -124,13 +128,13 @@ export function registerMemoryStatic(input: {
   )
   const entryApi = hasMemoryCapabilities(pi) ? pi : undefined
   const noticeInputs = createMemoryNoticeInputs({
-    resolveContext,
+    resolveContext: views.readable,
     loadSettings: () => loadCommandSettings().settings,
     ...(entryApi === undefined ? {} : { appendEntry: (customType, data) => entryApi.appendEntry(customType, data) }),
     onWarn: (message, detail) => options.logger?.warn(message, detail),
   })
   const promptHandler = createPromptHandler({
-    resolveContext,
+    resolveContext: views.readable,
     cache: promptCache,
     pins: projectionPins,
     ...(entryApi === undefined
@@ -153,7 +157,12 @@ export function registerMemoryStatic(input: {
   pi.on(
     "before_agent_start",
     (payload, eventCtx) => {
-      if (!isPreview(payload)) lastEventCtx.current = eventCtx
+      if (!isPreview(payload)) {
+        lastEventCtx.current = eventCtx
+        // The host-wide filesystem policy and the command surfaces follow the session whose run is starting,
+        // so a restricted session is never governed by a previously active session's grants.
+        activeSession.current = sessionIdFrom(eventCtx) ?? activeSession.current
+      }
       return promptHandler(payload, eventCtx)
     },
     { previewSafe: true },
@@ -171,7 +180,7 @@ export function registerMemoryStatic(input: {
     if (eventCtx !== undefined) lastEventCtx.current = eventCtx
   })
   registerJournalSettleDelivery(pi, {
-    resolveContext,
+    resolveContext: views.writable,
     lastEventCtx,
     activeSession,
     ...(onJournalSettled === undefined ? {} : { deliver: onJournalSettled }),
@@ -182,7 +191,7 @@ export function registerMemoryStatic(input: {
       lastEventCtx.current = eventCtx
       const sessionId = sessionIdFrom(eventCtx)
       if (sessionId === undefined) return undefined
-      const identity = resolveContext(sessionId)
+      const identity = views.writable(sessionId)
       if (identity === undefined) return undefined
       activeSession.current = sessionId
       if (branchEntryCount(eventCtx) === 0) {
@@ -214,7 +223,10 @@ export function registerMemoryStatic(input: {
   registerMemoryWriteListener(pi, options, onMemoryWrite)
   registerMemoryToolSurface(
     pi,
-    () => (activeSession.current === undefined ? undefined : resolveContext(activeSession.current)),
+    (toolCtx?: unknown) => {
+      const sessionId = sessionIdFrom(toolCtx) ?? activeSession.current
+      return sessionId === undefined ? undefined : views.writable(sessionId)
+    },
     {
       onCommit: (commit) => {
         const context = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)
@@ -232,22 +244,22 @@ export function registerMemoryStatic(input: {
   )
   const policy = registerMemoryFilesystemPolicy(
     pi,
-    () => (activeSession.current === undefined ? undefined : resolveContext(activeSession.current)),
+    () => (activeSession.current === undefined ? undefined : views.readable(activeSession.current)),
     resolveMemoryRoot(options.env, options.cwd()),
   )
   registerMemoryGuard(pi, ctx, {
     hostPrunesWalks: policy.status === "registered" && policy.entryPruning,
     getContext: (eventContext) => {
       const sessionId = sessionIdFrom(eventContext)
-      return sessionId === undefined ? undefined : resolveContext(sessionId)
+      return sessionId === undefined ? undefined : views.readable(sessionId)
     },
     resolveCwd: options.cwd,
   })
-  registerMemorySkillsScope(pi, { resolveContext })
+  registerMemorySkillsScope(pi, { resolveContext: views.readable })
   const skillsUsageTrackers = registerSkillsUsage(pi, {
     resolveContext: (eventContext) => {
       const sessionId = sessionIdFrom(eventContext)
-      return sessionId === undefined ? undefined : resolveContext(sessionId)
+      return sessionId === undefined ? undefined : views.writable(sessionId)
     },
     resolveCwd: options.cwd,
     ...(options.logger === undefined ? {} : { logger: options.logger }),
@@ -256,7 +268,7 @@ export function registerMemoryStatic(input: {
   const memoryUsageTrackers = registerMemoryUsage(pi, {
     resolveContext: (eventContext) => {
       const sessionId = sessionIdFrom(eventContext)
-      return sessionId === undefined ? undefined : resolveContext(sessionId)
+      return sessionId === undefined ? undefined : views.writable(sessionId)
     },
     resolveCwd: options.cwd,
     ...(options.logger === undefined ? {} : { logger: options.logger }),
@@ -264,13 +276,13 @@ export function registerMemoryStatic(input: {
   memoryUsageTrackersRef.current = memoryUsageTrackers
   registerPalaceCommand(
     pi,
-    () => (activeSession.current === undefined ? undefined : resolveContext(activeSession.current)),
+    () => (activeSession.current === undefined ? undefined : views.readable(activeSession.current)),
     resolvePalacePeople,
   )
   registerMemoryCommands(pi, {
-    contextForSession: (sessionId) => asCommandIdentity(resolveContext(sessionId)),
+    contextForSession: (sessionId) => asCommandIdentity(views.full(sessionId)),
     resolveIdentity: () =>
-      activeSession.current === undefined ? undefined : asCommandIdentity(resolveContext(activeSession.current)),
+      activeSession.current === undefined ? undefined : asCommandIdentity(views.full(activeSession.current)),
     loadSettings: loadCommandSettings,
     bustPromptCache: () => {
       promptCache.clear()
@@ -294,7 +306,7 @@ export function registerMemoryStatic(input: {
     reflectionSink: {
       request: async (request) => {
         if (activeSession.current === undefined) throw new Error("no bound memory session")
-        const identity = resolveContext(activeSession.current)
+        const identity = views.writable(activeSession.current)
         if (identity === undefined) throw new Error("no bound memory session")
         const runtime = runtimeFor(identity)
         const result = await runtime.store.evaluate(activeSession.current, {
@@ -328,7 +340,7 @@ export function registerMemoryStatic(input: {
     factsSink: {
       // An explicit unpark is a user action, not boot reconciliation.
       reconcile: async () => {
-        const identity = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)
+        const identity = activeSession.current === undefined ? undefined : views.writable(activeSession.current)
         if (identity !== undefined) factsWiringFor(identity).launchExtractor()
       },
     },
@@ -339,7 +351,7 @@ export function registerMemoryStatic(input: {
     onLaunch: () => {},
     // A compaction rewrites the transcript the pending nudges were judged against, so they die with it.
     onCompactionAccepted: (conversationId) =>
-      input.kibitzer.onCompactionAccepted(conversationId, resolveContext(conversationId)),
+      input.kibitzer.onCompactionAccepted(conversationId, views.readable(conversationId)),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   })
   triggerWiring.register(pi)

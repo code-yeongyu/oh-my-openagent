@@ -118,6 +118,8 @@ export type MemoryToolDefinition<TParams extends TSchema> = Omit<
     toolCallId: string,
     params: Static<TParams>,
     signal?: AbortSignal,
+    onUpdate?: unknown,
+    toolCtx?: unknown,
   ) => Promise<MemoryToolExecutionResult>
 }
 
@@ -141,7 +143,8 @@ export interface MemoryToolsOptions {
   readonly writeNotice?: MemoryToolWriteNoticeOptions
 }
 
-export type MemoryContextResolver = () => MemoryIdentityContext | undefined
+/** Resolves the calling session's context from the tool's execute ctx; undefined refuses the call. */
+export type MemoryContextResolver = (toolCtx?: unknown) => MemoryIdentityContext | undefined
 
 export function createMemoryTools(
   resolveContext: MemoryContextResolver,
@@ -188,8 +191,8 @@ function createMemoryTool(
     parameters: MemoryToolParams,
     executionMode: "sequential",
     renderShell: "self",
-    execute: async (_toolCallId, params, signal) => {
-      const context = resolveContext()
+    execute: async (_toolCallId, params, signal, _onUpdate, toolCtx: unknown) => {
+      const context = resolveContext(toolCtx)
       if (context === undefined) return errorResult(`${MEMORY_TOOL_NAME}: ${UNBOUND_IDENTITY_MESSAGE}`)
       let stage: MemoryCallStage = "prepare"
       const runWrite = async (call: MemoryCallState): Promise<MemoryToolExecutionResult> => {

@@ -24,6 +24,7 @@ import type { MemoryExtensionAPI } from "./capabilities"
 import { createMemoryIdentityContext, type MemoryIdentityContext } from "./context"
 import { adoptSessionIdentity } from "./identity-adoption"
 import { revokeProjectMemoryReads } from "./project-memory-grants"
+import { memoryAccessFrom, type MemoryAccess } from "./session-grants"
 import { memoryModuleSupervisor } from "./supervisor"
 import type { SyncRunner } from "./sync-runner"
 import { isOneShotSurface, resolveIdentityRunPaths, type IdentityRunPaths } from "./transient-identity"
@@ -47,6 +48,8 @@ export type SessionSurface = {
 export type SessionState = {
   readonly enabled: boolean
   readonly ui?: SessionUi
+  /** What the engine granted this session at its latest bind; neither read nor write leaves it unbound. */
+  access?: MemoryAccess
   context?: MemoryIdentityContext
   /** Where this session's identity storage lives; finalized (transient root reclaimed) at shutdown. */
   run?: IdentityRunPaths
@@ -96,6 +99,9 @@ export function createSessionBinder(deps: SessionBinderDeps): SessionBinder {
     }
     sessions.set(surface.id, state)
     if (!state.enabled) return
+    const access = memoryAccessFrom(eventCtx)
+    state.access = access
+    if (!access.read && !access.write) return
 
     // The identity belongs to the SESSION's workspace, not to whatever directory the host
     // process happens to sit in: one shared host serves sessions from many workspaces (#8556).
@@ -160,8 +166,9 @@ export function createSessionBinder(deps: SessionBinderDeps): SessionBinder {
         projectDir: sessionCwd,
       })
     }
-    // Disposable bookkeeping: a session closed without a conversation leaves no file (senpi#3263).
-    pi.appendEntry(MEMORY_BINDING_CUSTOM_TYPE, binding, { startupBookkeeping: true })
+    // Disposable bookkeeping: a session closed without a conversation leaves no file (senpi#3263). Only a session
+    // that may write records it: the binding is what lets later reflection and rebinds find this conversation.
+    if (access.write) pi.appendEntry(MEMORY_BINDING_CUSTOM_TYPE, binding, { startupBookkeeping: true })
     // Bind-time reconcile floats past the bind by design, but its rejection must not
     // float: an unhandled rejection is attributed to whatever code is running when it lands.
     const context = state.context

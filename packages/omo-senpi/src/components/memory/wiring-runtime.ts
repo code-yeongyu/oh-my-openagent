@@ -15,6 +15,7 @@ import {
 } from "./identity-runtime"
 import { createMemoryJournalWiring, type MemoryJournalWiring } from "./journal-wiring"
 import { resolveMemorySessionModel } from "./session-model-resolver"
+import { memoryContextViews, type MemoryContextViews } from "./session-grants"
 import {
   NO_LAUNCH_FACTS,
   currentLaunchScope,
@@ -31,6 +32,8 @@ import type { ReflectionLiveSession, ReflectionSessionModel } from "./worker"
 
 export interface MemoryRuntimeWiring {
   resolveContext(sessionId: string): MemoryIdentityContext | undefined
+  /** The same context seen through the session's grants. */
+  readonly views: MemoryContextViews
   resolveModelRegistry(): ReturnType<MemoryIdentityRuntimeDeps["resolveModelRegistry"]>
   journalWiringFor(identity: MemoryIdentityContext): MemoryJournalWiring
   factsWiringFor(identity: MemoryIdentityContext): MemoryFactsWiring
@@ -61,6 +64,7 @@ export function createMemoryRuntimeWiring(
 
   const resolveContext = (sessionId: string): MemoryIdentityContext | undefined =>
     options.sessions.get(sessionId)?.context
+  const views = memoryContextViews(options.sessions)
 
   // Launch facts are bound to the run (launch-facts.ts): a trigger launch reads only its own
   // immutable snapshot, any other launch reads the current ctx only when it belongs to the run.
@@ -228,7 +232,7 @@ export function createMemoryRuntimeWiring(
   function triggerSessionFor(eventCtx: unknown): ReflectionTriggerSession | undefined {
     const sessionId = sessionIdFrom(eventCtx)
     if (sessionId === undefined) return undefined
-    const identity = resolveContext(sessionId)
+    const identity = views.writable(sessionId)
     if (identity === undefined) return undefined
     const runtime = runtimeFor(identity)
     const settings = resolveMemorySettings(options.loadConfig({ cwd: options.cwd() }).config.memory)
@@ -262,7 +266,7 @@ export function createMemoryRuntimeWiring(
   }
 
   function dreamSessionById(sessionId: string): DreamTriggerSession | undefined {
-    const identity = resolveContext(sessionId)
+    const identity = views.writable(sessionId)
     if (identity === undefined) return undefined
     const runtime = runtimeFor(identity)
     return {
@@ -283,6 +287,7 @@ export function createMemoryRuntimeWiring(
 
   return {
     resolveContext,
+    views,
     resolveModelRegistry,
     journalWiringFor,
     factsWiringFor,
