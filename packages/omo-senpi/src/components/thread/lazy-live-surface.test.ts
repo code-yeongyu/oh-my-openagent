@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test"
 import { createLazyLiveThreadSurface } from "./lazy-live-surface"
 import { createLiveThreadSurface } from "./live-surface"
+import { createLocalSessionHost } from "./control/local-session-host"
 
 describe("lazy live thread client", () => {
   it("keeps registration synchronous and shares one client across concurrent operations", async () => {
@@ -46,6 +47,22 @@ describe("lazy live thread client", () => {
     const view = await host.listView({ offline: true })
     expect(view.sessions).toEqual([])
     expect(loads).toBe(2)
+  })
+  it("#given an engine that advertises open_session_fork #when thread_create asks whether this device forks #then the lazy client answers with the engine's capabilities", async () => {
+    const host = createLazyLiveThreadSurface(undefined, {
+      env: { OMO_RPC_SOCKET_PATH: "/tmp/thread-lazy.sock" },
+      exists: () => false,
+      registry: async () => [],
+      statusAll: async () => [],
+      loadRuntime: async () => ({
+        createLiveThreadSurface: (pi, options) => ({
+          ...createLiveThreadSurface(pi, options),
+          capabilities: async () => ["open_session_fork"],
+        }),
+      }),
+    })
+
+    expect(await createLocalSessionHost(host, []).forks()).toBe(true)
   })
   it("#given the runtime cannot load #when a thread operation runs #then it fails as host_unavailable for the registered socket, which the thread tools classify", async () => {
     const host = createLazyLiveThreadSurface(undefined, {
