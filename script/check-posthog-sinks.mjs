@@ -41,8 +41,20 @@ export function isSource(path) {
 // can carry a project key or ingest host but no client code.
 export function isConfig(path) {
   return (
-    /\.(?:json|jsonc|ya?ml|toml|sh|ps1)$/.test(path) ||
-    /(?:^|\/)(?:\.env(?:\.[\w.-]+)?|\.dev\.vars(?:\.[\w.-]+)?|Dockerfile[\w.-]*)$/.test(path)
+    /\.(?:json|jsonc|ya?ml|toml|tf|tfvars|ini|properties|sh|bash|zsh|ps1|cmd|bat)$/.test(path) ||
+    /(?:^|\/)(?:\.env(?:\.[\w.-]+)?|\.dev\.vars(?:\.[\w.-]+)?|(?:[\w.-]+\.)?(?:Dockerfile|Containerfile)[\w.-]*)$/.test(
+      path,
+    )
+  )
+}
+
+// Config may name any PostHog host: us., eu., app. and *.i. all accept captures.
+function configHasKeyOrHost(path, source) {
+  if (/\bphc_[a-zA-Z0-9_]+/.test(source) || /posthog\.com\b/i.test(source)) return true
+  if (!/\.jsonc?$/.test(path)) return hasKeyConfigName(source)
+  // In JSON a name is config only as an object key or a NAME=value (knip ignore lists name constants as values).
+  return [...source.matchAll(/"([^"\n]{1,200})"\s*:|(?<![\w-])([\w-]+)\s*=/g)].some(([, key, assigned]) =>
+    hasKeyConfigName(key ?? assigned ?? ""),
   )
 }
 
@@ -54,12 +66,13 @@ function hasKeyOrHost(source) {
 // DEFAULT_POSTHOG_API_KEY, posthogHost, ...). Only the collector holds one. Read-only query
 // credentials (POSTHOG_PERSONAL_API_KEY, POSTHOG_API_HOST) are not capture config.
 export function hasKeyConfigName(source) {
-  return /(?:^|[^A-Za-z0-9])posthog[_-]?(?:project[_-]?)?(?:(?:api[_-]?)?key|host)(?![A-Za-z0-9])/i.test(source)
+  return /(?:^|[^A-Za-z0-9])posthog[_-]?(?:(?:project|ingest|capture)[_-]?)?(?:(?:(?:api|write)[_-]?)?(?:key|token)|host(?:name)?|url)(?![A-Za-z0-9])/i.test(
+    source,
+  )
 }
 
 export function hasSink(source, path = "") {
-  // JSON carries values (knip ignore lists name constants), so names are checked in env-style config only.
-  if (isConfig(path)) return hasKeyOrHost(source) || (!/\.jsonc?$/.test(path) && hasKeyConfigName(source))
+  if (isConfig(path)) return configHasKeyOrHost(path, source)
   return (
     hasKeyConfigName(source) ||
     /\b(?:from|import|require(?:\.resolve)?)\s*(?:\(\s*)?["'](?:posthog(?:-[\w-]+)?|@posthog\/[\w/-]+)(?:\/[^"']*)?["']/.test(

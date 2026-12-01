@@ -39,6 +39,20 @@ test("key/host config fails in code, env templates and workflows; query credenti
   assert.equal(hasSink("const key = process.env.POSTHOG_PERSONAL_API_KEY", path), false)
   assert.equal(hasSink('{"ignore": ["DEFAULT_POSTHOG_HOST"]}', "knip.workspace.jsonc"), false)
   assert.equal(hasSink('{"key": "phc_fixture"}', "config.json"), true)
+  for (const [file, source] of [
+    ["packages/x/app.json", '{"env": {"POSTHOG_HOST": "https://eu.example.com"}}'],
+    ["package.json", '{"scripts": {"dev": "POSTHOG_KEY=x bun run dev"}}'],
+    [".env.example", "INGEST=https://app.posthog.com"],
+    ["wrangler.toml", 'DSN = "https://us.posthog.com"'],
+    [".github/workflows/x.yml", "env:\n  POSTHOG_TOKEN: x"],
+    ["infra/main.tf", 'POSTHOG_INGEST_HOST = "x"'],
+    ["docker/app.Dockerfile", "ENV posthogHostname=x"],
+    ["Containerfile", "ENV POSTHOG_HOST=x"],
+    ["packages/x/scripts/install.bat", "set POSTHOG_KEY=x"],
+  ]) {
+    assert.equal(isSource(file), true, file)
+    assert.equal(hasSink(source, file), true, `${file}: ${source}`)
+  }
 })
 
 test("new clients, endpoints, project keys, and shared constructors fail without an exemption", () => {
