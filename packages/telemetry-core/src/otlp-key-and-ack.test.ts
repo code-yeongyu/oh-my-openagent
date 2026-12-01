@@ -10,7 +10,7 @@ import {
   recordingFetch,
   spoolNames,
 } from "./otlp-test-support"
-import { isPermanentDeliveryError } from "./telemetry-delivery-error"
+import { TelemetryDeliveryError } from "./telemetry-delivery-error"
 
 const roots: (() => void)[] = []
 afterEach(() => {
@@ -94,7 +94,7 @@ describe("the acknowledged capture", () => {
       )
 
     // then
-    expect(isPermanentDeliveryError(outcome)).toBe(true)
+    expect(TelemetryDeliveryError.isPermanent(outcome)).toBe(true)
     await transport.shutdown()
   }, 30_000)
 
@@ -115,7 +115,7 @@ describe("the acknowledged capture", () => {
 
     // then: a retryable rejection, and the record is still spooled
     expect(outcome).toBeInstanceOf(Error)
-    expect(isPermanentDeliveryError(outcome)).toBe(false)
+    expect(TelemetryDeliveryError.isPermanent(outcome)).toBe(false)
     expect(spoolNames(dir).length).toBeGreaterThan(0)
 
     // when the collector recovers
