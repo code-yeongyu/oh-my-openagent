@@ -229,6 +229,12 @@ export interface SyncDevice {
   readonly lastSeenAt: string
   readonly approximateLocation?: string
   readonly current: boolean
+  /**
+   * Proven against this device's verified chain (#15907): a member with its switch on, its switch off, not a member
+   * (never joined, left, or no sync key), or unknown (no pin, a failed walk, an older service).
+   */
+  readonly sync: "syncing" | "off" | "not_member" | "unknown"
+  /** True only for `sync: "syncing"`, never for a device whose membership is not proven. */
   readonly syncing: boolean
   readonly revokedAt: string | null
   readonly syncPrincipal: string | null
