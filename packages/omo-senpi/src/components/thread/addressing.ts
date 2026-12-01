@@ -27,10 +27,7 @@
  *      send never targets its own caller, whose UUIDv7 id shares the first 8 hex
  *      characters with every thread created within about a minute of it).
  *
- * Workspace scope: two paths share one workspace when they sit inside the
- * same git work tree (canonical `git rev-parse --show-toplevel` equality;
- * linked work trees of one repository count as separate workspaces), and
- * when neither side is in git, when their realpath'd directories are equal.
+ * Workspace scope: workspace-root.ts (same git work tree, else the same realpath'd directory).
  * `all_scope: true` widens visibility to every entry the daemon knows.
  */
 
@@ -41,13 +38,12 @@ import {
   SESSION_ID_SHAPE,
   THREAD_ID_SHAPE as DURABLE_ID_SHAPE,
 } from "@oh-my-opencode/thread-address-core"
-import { execFileSync } from "node:child_process"
 import type { RemoteSessionRow } from "./remote/ports"
-import { realpathSync } from "node:fs"
 import { basename } from "node:path"
 
 import type { ThreadStatus, ThreadSummary } from "./contracts"
 import { threadToolFailure, type ThreadErrorCode } from "./errors"
+import { canonicalPath, gitWorktreeRoot, sameWorkspace } from "./workspace-root"
 
 // A thread as the addressing layer sees it: the shared summary plus the
 // optional last-message preview the discovery layer may already have loaded.
@@ -244,52 +240,6 @@ function toCandidates(matches: readonly ThreadAddressEntry[]): readonly ThreadCa
     .map(toCandidate)
 }
 
-function canonicalPath(path: string): string {
-  try {
-    return realpathSync(path)
-  } catch {
-    return path
-  }
-}
-
-function gitWorktreeRoot(dir: string): string | null {
-  try {
-    const output = execFileSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 5000,
-      // git.exe is console-subsystem: without this each root lookup flashes a console window that
-      // Windows foregrounds, stealing the user's focus (#8501).
-      windowsHide: true,
-    })
-    const trimmed = output.trim()
-    return trimmed.length === 0 ? null : trimmed
-  } catch {
-    return null
-  }
-}
-
-// One memoized root lookup per resolution call: a 500-entry scope check
-// triggers at most one git invocation per distinct cwd.
-function makeRootResolver(): (dir: string) => string | null {
-  const cache = new Map<string, string | null>()
-  return (dir: string) => {
-    if (cache.has(dir)) return cache.get(dir) ?? null
-    const root = gitWorktreeRoot(dir)
-    cache.set(dir, root)
-    return root
-  }
-}
-
-function sameWorkspace(entryCwd: string, callerRoot: string, rootOf: (dir: string) => string | null): boolean {
-  const entryRoot = rootOf(entryCwd)
-  const callerRootTop = rootOf(callerRoot)
-  if (entryRoot !== null && callerRootTop !== null) {
-    return canonicalPath(entryRoot) === canonicalPath(callerRootTop)
-  }
-  return canonicalPath(entryCwd) === canonicalPath(callerRoot)
-}
-
 /**
  * Every path the caller's workspace can be spelled as: the root, its git top level (a session in any
  * directory under it shares the workspace), and the realpath of each. A session directory named
@@ -314,8 +264,7 @@ export function workspaceEntries(
 ): ThreadAddressEntry[] {
   const callerRoot = typeof callerWorkspaceRoot === "string" ? callerWorkspaceRoot.trim() : ""
   if (callerRoot.length === 0) return []
-  const rootResolver = makeRootResolver()
-  return entries.filter((entry) => sameWorkspace(entry.cwd, callerRoot, rootResolver))
+  return entries.filter((entry) => sameWorkspace(entry.cwd, callerRoot))
 }
 
 function scopedIdHit(
@@ -323,7 +272,6 @@ function scopedIdHit(
   opts: ThreadResolveOptions,
   callerRoot: string,
   hasCallerRoot: boolean,
-  rootResolver: (dir: string) => string | null,
 ): ThreadResolveResult {
   // A thread on another device belongs to the account, not to a workspace of this device (decision 0027).
   if (opts.all_scope === true || entry.transport !== undefined) return { kind: "ok", entry, resolution: "id" }
@@ -334,7 +282,7 @@ function scopedIdHit(
       "Set all_scope to address every workspace, or call thread_list (tool.thread_list() in an eval cell) from a session that knows its workspace.",
     )
   }
-  if (sameWorkspace(entry.cwd, callerRoot, rootResolver)) return { kind: "ok", entry, resolution: "id" }
+  if (sameWorkspace(entry.cwd, callerRoot)) return { kind: "ok", entry, resolution: "id" }
   return addressError(
     "scope_denied",
     `Thread ${entry.thread_id} exists outside this workspace.`,
@@ -384,15 +332,12 @@ export function resolveTarget(
 
   const callerRoot = typeof opts.callerWorkspaceRoot === "string" ? opts.callerWorkspaceRoot.trim() : ""
   const hasCallerRoot = callerRoot.length > 0
-  const rootResolver = makeRootResolver()
 
   // The steps are thread-address-core's ladder (matchThread), shared with the remote client's sessions.resolve; this
   // function adds this device's workspace scope and words the outcome.
   // A thread on another device belongs to the account, not to a workspace of this device: it stays visible (decision 0027).
   const inScope = (entry: ThreadAddressEntry): boolean =>
-    opts.all_scope === true ||
-    entry.transport !== undefined ||
-    (hasCallerRoot && sameWorkspace(entry.cwd, callerRoot, rootResolver))
+    opts.all_scope === true || entry.transport !== undefined || (hasCallerRoot && sameWorkspace(entry.cwd, callerRoot))
   const hit = matchThread(entries, target, { view: ladderView, named: inScope, idPrefix: opts.id_prefix ?? true })
 
   // Step 1: the exact durable id wins immediately, across every entry; this device's book is listed first, so the ladder
@@ -400,13 +345,13 @@ export function resolveTarget(
   // only a session file (#15246).
   if (hit.kind !== "none" && hit.step === "id") {
     const first = hit.kind === "one" ? hit.entry : hit.entries[0]
-    if (first !== undefined) return scopedIdHit(first, opts, callerRoot, hasCallerRoot, rootResolver)
+    if (first !== undefined) return scopedIdHit(first, opts, callerRoot, hasCallerRoot)
   }
 
   // Step 1b: a sessionId (`rpc-N`, a short engine session id, another device's listing key) is an alias of the
   // durable thread_id. One live match resolves to that id; two are ambiguous and name the durable ids.
   if (hit.kind === "one" && hit.step === "session_id") {
-    const scoped = scopedIdHit(hit.entry, opts, callerRoot, hasCallerRoot, rootResolver)
+    const scoped = scopedIdHit(hit.entry, opts, callerRoot, hasCallerRoot)
     if (scoped.kind === "error" && scoped.code === "scope_denied") {
       return addressError(
         "scope_denied",
@@ -451,7 +396,7 @@ export function resolveTarget(
 
   // Step 3: a durable-id prefix, over every entry the id step sees, one entry per thread.
   if (hit.kind === "one" && hit.step === "id_prefix") {
-    const scoped = scopedIdHit(hit.entry, opts, callerRoot, hasCallerRoot, rootResolver)
+    const scoped = scopedIdHit(hit.entry, opts, callerRoot, hasCallerRoot)
     return scoped.kind === "ok" ? { ...scoped, resolution: "id_prefix" } : scoped
   }
   if (hit.kind === "many" && hit.step === "id_prefix") {
@@ -470,7 +415,7 @@ export function resolveTarget(
     const outOfScope = entries.filter(
       (entry) =>
         entry.transport === undefined &&
-        !sameWorkspace(entry.cwd, callerRoot, rootResolver) &&
+        !sameWorkspace(entry.cwd, callerRoot) &&
         normalizeThreadName(entry.name) === guard.normalized,
     )
     if (outOfScope.length > 0)
