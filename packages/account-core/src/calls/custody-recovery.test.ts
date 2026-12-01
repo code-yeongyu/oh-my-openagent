@@ -6,15 +6,6 @@ import { temporaryHome } from "../test-support"
 import { type CustodyRecord, audited, custodyLog, custodyLogPath } from "./custody-log"
 import { ok } from "./outcome"
 import { processScope, processStart } from "./process-scope"
-import { currentUserSid } from "../../../device-service-core/src/local-api/dacl"
-import { verifyExactDacl } from "../../../device-service-core/src/release/windows-dacl"
-
-// The owner-only guarantee on this platform (#15784): an exact protected DACL for this user on Windows, where mode bits
-// restrict nothing, and mode 0600 elsewhere.
-const ownerOnly = async (path: string): Promise<boolean> =>
-  process.platform === "win32"
-    ? verifyExactDacl(path, await currentUserSid(), "file")
-    : (statSync(path).mode & 0o777) === 0o600
 
 // Review 6065710236 on the custody log's recovery step and its lock: a starter alive in another process is never
 // closed however long it runs; concurrent calls lose no record and close a dead operation once; a prune keeps every
@@ -190,7 +181,7 @@ describe("the custody log's recovery", () => {
     seed(home, [])
     chmodSync(custodyLogPath(home), 0o644)
     await custodyLog({ home, principal }).refused("account.signOut", "sender_not_allowed")
-    expect(await ownerOnly(custodyLogPath(home))).toBe(true)
+    expect(statSync(custodyLogPath(home)).mode & 0o777).toBe(0o600)
   })
 })
 

@@ -105,6 +105,7 @@ async function judged(changed: TableScenario): Promise<string[]> {
 describe("P1b scenario drivers over the real omo SDK root", () => {
   test("#given the three runs modules #then every table scenario of the ten rows has exactly one run", () => {
     expect(RUNS.map((run) => run.scenario.id).toSorted()).toEqual(scenarios.map((s) => s.id).toSorted())
+    // 208 on the train-23 base, plus the 24 threads.read scenarios this row's evidence runs (#14951).
     expect(RUNS).toHaveLength(232)
   })
 
