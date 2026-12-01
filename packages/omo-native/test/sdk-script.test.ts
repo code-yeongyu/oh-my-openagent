@@ -219,10 +219,6 @@ const personOnlyAnswer = (runtime: string, platform: NodeJS.Platform = process.p
   terminalRefusal(identityReadable(runtime, platform) ? "no_controlling_terminal" : "platform_unsupported")
 const whoamiAnswer = (runtime: string, platform: NodeJS.Platform = process.platform) =>
   runtime === "node" && platform !== "linux" ? keychainUnavailable : signedOut
-// The hand-over opens the credential store before its terminal check on macOS, so under node there it answers the
-// keychain refusal; elsewhere the terminal check answers first.
-const handOverAnswer = (runtime: string, platform: NodeJS.Platform = process.platform) =>
-  runtime === "node" && platform === "darwin" ? keychainUnavailable : personOnlyAnswer(runtime, platform)
 
 const RUNTIMES = [
   ["node", "node"],
@@ -241,7 +237,7 @@ describe("omo-ai/sdk from the packed tarball", () => {
       expect(answers["recover"]).toMatchObject(personOnlyAnswer(runtime))
       expect(answers["config"]).toMatchObject({ kind: "ok" })
       expect(answers["whoami"]).toMatchObject(whoamiAnswer(runtime))
-      expect(answers["handOver"]).toMatchObject(handOverAnswer(runtime))
+      expect(answers["handOver"]).toMatchObject(personOnlyAnswer(runtime))
     },
   )
 
@@ -268,7 +264,7 @@ describe("omo-ai/sdk from the packed tarball", () => {
       const answers = await runScript(runtime, "planted")
       expect(answers["config"]).toMatchObject({ kind: "ok" })
       expect(answers["whoami"]).toMatchObject(whoamiAnswer(runtime))
-      expect(answers["handOver"]).toMatchObject(handOverAnswer(runtime))
+      expect(answers["handOver"]).toMatchObject(personOnlyAnswer(runtime))
       expect(existsSync(join(dir, "planted", "planted-loaded"))).toBe(false)
     },
   )
@@ -318,8 +314,9 @@ describe("omo-ai/sdk from the packed tarball", () => {
 
   // Node on macOS, on every leg: the platform a node script reports is macOS (the preload sets process.platform before
   // the package loads), so the macOS branches run under a runtime with neither bun:ffi nor Bun.secrets, as they do for a
-  // node script on a Mac. Each call answers typed: the person-only calls refuse at the terminal check, the sign-in read
-  // and the hand-over (which opens the store first) answer the keychain as unavailable, and nothing throws.
+  // node script on a Mac. Each call answers typed: the person-only calls and the hand-over refuse at the terminal check (the
+  // hand-over opens the store only after the terminal is admitted, security design 5.2), the sign-in read answers the
+  // keychain as unavailable, and nothing throws.
   test("#given a node script on macOS #when it calls sync, config, account and the hand-over #then each answers typed, the terminal check refusing as platform_unsupported", async () => {
     writeFileSync(
       join(dir, "current", "as-macos.mjs"),
@@ -334,7 +331,7 @@ describe("omo-ai/sdk from the packed tarball", () => {
       recover: personOnlyAnswer("node", "darwin"),
       config: { kind: "ok" },
       whoami: whoamiAnswer("node", "darwin"),
-      handOver: handOverAnswer("node", "darwin"),
+      handOver: personOnlyAnswer("node", "darwin"),
     })
   })
 })
