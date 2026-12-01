@@ -3537,7 +3537,7 @@
         "none",
         "yes",
         "Tool omitted: a tool result is one bounded payload and nothing streams into a model call. CLI planned (T3): `omo thread follow`",
-        "T1c"
+        "T1c, T1d"
       ]
     },
     {
@@ -3808,7 +3808,7 @@
         "none",
         "yes",
         "Tool omitted: answering another session's approval dialog is an authority decision, and no ruling gives a session that authority over a peer",
-        "T1c, after S0"
+        "T1c, T1d, after S0"
       ]
     },
     {
