@@ -28,6 +28,8 @@ export type GitPort = {
 
 export type GitHubPort = {
   readonly completedPushRuns: () => readonly CiRun[]
+  /** True when a successful job of the run ran on macOS and one on Windows. */
+  readonly matrixRan: (run: CiRun) => boolean
   readonly branchExists: (branch: string) => boolean
   /** PRs of any state whose head is `branch`. */
   readonly pullRequestsFrom: (branch: string) => readonly { readonly number: number; readonly url: string }[]
@@ -69,6 +71,7 @@ export function runAutoRevert(input: {
     redHead: redRun.headSha,
     runs: github.completedPushRuns(),
     history: git.firstParentHistory(redRun.headSha, HISTORY_LIMIT),
+    matrixRan: github.matrixRan,
   })
   if (verdict.kind === "none") return { action: "skipped", reason: verdict.reason }
   const culprit = verdict.commit
@@ -187,9 +190,19 @@ function realGitHub(repo: string, base: string): GitHubPort {
           "-f",
           "per_page=100",
           "--jq",
-          "[.workflow_runs[] | {headSha: .head_sha, conclusion: .conclusion}]",
+          "[.workflow_runs[] | {id: .id, headSha: .head_sha, conclusion: .conclusion}]",
         ]),
       ),
+    matrixRan: (run) => {
+      const labels = sh("gh", [
+        "api",
+        "--paginate",
+        `repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+        "--jq",
+        '.jobs[] | select(.conclusion == "success") | .labels[]',
+      ]).split("\n")
+      return labels.some((label) => label.startsWith("macos")) && labels.some((label) => label.startsWith("windows"))
+    },
     branchExists: (branch) => succeeds("gh", ["api", `repos/${repo}/git/ref/heads/${branch}`]),
     pullRequestsFrom: (branch) =>
       JSON.parse(sh("gh", ["pr", "list", "--repo", repo, "--head", branch, "--state", "all", "--json", "number,url"])),

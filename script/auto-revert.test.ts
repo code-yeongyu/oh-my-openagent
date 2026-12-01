@@ -17,7 +17,14 @@ const merge = (
   message: `Merge pull request #${pr} from ${branch}\n\n${prTitle}`,
 })
 const direct = (name: string): Commit => ({ sha: sha(name), parents: [sha(`${name}p`)], message: `chore: ${name}` })
-const run = (name: string, conclusion: string): CiRun => ({ headSha: sha(name), conclusion })
+let runIds = 0
+const run = (name: string, conclusion: string, matrix = true): CiRun => ({
+  id: matrix ? ++runIds : -++runIds,
+  headSha: sha(name),
+  conclusion,
+})
+// A run with a negative id stands for one whose macOS/Windows legs did not run.
+const matrixRan = (candidate: CiRun) => candidate.id > 0
 
 describe("#given a red push run on dev", () => {
   test("#when exactly one merge landed since the last green head #then that merge is the culprit", () => {
@@ -26,6 +33,7 @@ describe("#given a red push run on dev", () => {
       redHead: sha("a1"),
       runs: [run("a1", "failure"), run("a2", "success")],
       history,
+      matrixRan,
     })
     expect(verdict).toMatchObject({
       kind: "culprit",
@@ -43,6 +51,7 @@ describe("#given a red push run on dev", () => {
       // b2 and b3 never got a run of their own (GitHub keeps only the newest pending push run).
       runs: [run("b1", "failure"), run("b4", "success")],
       history,
+      matrixRan,
     })
     expect(verdict).toMatchObject({ kind: "culprit", commit: { sha: sha("b1") } })
     if (verdict.kind !== "culprit") throw new Error("expected a culprit")
@@ -57,6 +66,7 @@ describe("#given a red push run on dev", () => {
       redHead: sha("c1"),
       runs: [run("c1", "failure"), run("c2", "failure"), run("c3", "failure"), run("c4", "success")],
       history,
+      matrixRan,
     })
     expect(verdict).toMatchObject({ kind: "culprit", commit: { sha: sha("c3") }, firstRed: sha("c3") })
     if (verdict.kind === "culprit") expect(verdict.candidates).toHaveLength(1)
@@ -68,13 +78,33 @@ describe("#given a red push run on dev", () => {
       redHead: sha("d1"),
       runs: [run("d1", "failure"), run("d2", "cancelled"), run("d3", "success")],
       history,
+      matrixRan,
     })
     expect(verdict).toMatchObject({ kind: "culprit", commit: { sha: sha("d1") } })
     if (verdict.kind === "culprit")
       expect(verdict.candidates.map((commit) => commit.sha)).toEqual([sha("d1"), sha("d2")])
   })
 
+  test("#when the newer green runs skipped macOS/Windows #then the range reaches back to the last full-matrix green", () => {
+    const history = [merge("k1", 91), merge("k2", 92), merge("k3", 93)]
+    const verdict = selectCulprit({
+      redHead: sha("k1"),
+      runs: [run("k1", "failure"), run("k2", "success", false), run("k3", "success")],
+      history,
+      matrixRan,
+    })
+    expect(verdict).toMatchObject({ kind: "culprit", commit: { sha: sha("k1") }, lastGreen: sha("k3") })
+    if (verdict.kind === "culprit")
+      expect(verdict.candidates.map((commit) => commit.sha)).toEqual([sha("k1"), sha("k2")])
+  })
+
   test.each([
+    {
+      name: "every earlier green run skipped macOS/Windows (the first full-matrix push after the switch)",
+      runs: [run("e1", "failure"), run("e2", "success", false)],
+      history: [merge("e1", 51), merge("e2", 52)],
+      reason: "no green full-matrix push run",
+    },
     {
       name: "a rerun of the red head went green",
       runs: [run("e1", "failure"), run("e1", "success"), run("e2", "success")],
@@ -85,7 +115,7 @@ describe("#given a red push run on dev", () => {
       name: "no green head in the window",
       runs: [run("e1", "failure"), run("e2", "failure")],
       history: [merge("e1", 51), merge("e2", 52)],
-      reason: "no green push run",
+      reason: "no green full-matrix push run",
     },
     {
       name: "only direct pushes in the range",
@@ -100,7 +130,7 @@ describe("#given a red push run on dev", () => {
       reason: "does not start at the red head",
     },
   ])("#when $name #then no culprit is chosen", ({ runs, history, reason }) => {
-    const verdict = selectCulprit({ redHead: sha("e1"), runs, history })
+    const verdict = selectCulprit({ redHead: sha("e1"), runs, history, matrixRan })
     expect(verdict.kind).toBe("none")
     expect(verdict.reason).toContain(reason)
   })
@@ -154,6 +184,7 @@ function fakes(options: {
   }
   const github: GitHubPort = {
     completedPushRuns: () => options.runs,
+    matrixRan,
     branchExists: () => options.existingBranch ?? false,
     pullRequestsFrom: (branch) =>
       options.existingPr ? [{ number: 900, url: `https://example.test/pull/900#${branch}` }] : [],

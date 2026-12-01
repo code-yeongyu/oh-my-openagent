@@ -3,6 +3,7 @@
 // tested with fixtures and no network.
 
 export type CiRun = {
+  readonly id: number
   readonly headSha: string
   readonly conclusion: string
 }
@@ -26,21 +27,12 @@ export type CulpritVerdict =
     }
   | { readonly kind: "none"; readonly reason: string }
 
-type HeadState = "green" | "red" | "unknown"
-
 const prMergeSubject = /^Merge pull request #(\d+) from (\S+)/
 
-// One head can have several runs (a rerun, a re-dispatch): any green run means the head is green, so a flaky red
-// that a rerun cleared never reverts anything. Cancelled and skipped runs prove nothing either way.
-function headStates(runs: readonly CiRun[]): Map<string, HeadState> {
-  const states = new Map<string, HeadState>()
-  for (const run of runs) {
-    const previous = states.get(run.headSha)
-    if (run.conclusion === "success") states.set(run.headSha, "green")
-    else if (run.conclusion === "failure" && previous !== "green") states.set(run.headSha, "red")
-    else if (previous === undefined) states.set(run.headSha, "unknown")
-  }
-  return states
+function runsByHead(runs: readonly CiRun[]): Map<string, CiRun[]> {
+  const byHead = new Map<string, CiRun[]>()
+  for (const run of runs) byHead.set(run.headSha, [...(byHead.get(run.headSha) ?? []), run])
+  return byHead
 }
 
 const short = (sha: string) => sha.slice(0, 10)
@@ -49,30 +41,42 @@ const short = (sha: string) => sha.slice(0, 10)
  * The culprit of the red run at `history[0]`: the first red head after the last green head on dev's first-parent
  * chain bounds a range of merges. One merge in that range is the culprit; with several, the newest one is picked and
  * the reason says so. `history` is newest first and starts at the red run's head.
+ *
+ * A head is green only when a run of it succeeded AND ran its macOS and Windows legs (`matrixRan`, asked lazily, newest
+ * first): a run that skipped them (a web-only change, a generated release merge, or any run from before every dev push
+ * ran the full matrix) proves nothing about the platform a red run failed on, so it never bounds the range.
  */
 export function selectCulprit(input: {
   readonly redHead: string
   readonly runs: readonly CiRun[]
   readonly history: readonly Commit[]
+  readonly matrixRan: (run: CiRun) => boolean
 }): CulpritVerdict {
-  const { redHead, runs, history } = input
+  const { redHead, runs, history, matrixRan } = input
   if (history[0]?.sha !== redHead) {
     return { kind: "none", reason: `the history does not start at the red head ${short(redHead)}` }
   }
-  const states = headStates(runs)
-  if (states.get(redHead) === "green") {
+  const byHead = runsByHead(runs)
+  const runsOf = (sha: string) => byHead.get(sha) ?? []
+  // One head can have several runs (a rerun, a re-dispatch): any green run means the head is green, so a flaky red
+  // that a rerun cleared never reverts anything. Cancelled and skipped runs prove nothing either way.
+  if (runsOf(redHead).some((run) => run.conclusion === "success")) {
     return { kind: "none", reason: `another run of ${short(redHead)} is green, so the red run was not reproducible` }
   }
-  const lastGreenIndex = history.findIndex((commit) => states.get(commit.sha) === "green")
+  const isRed = (sha: string) =>
+    runsOf(sha).some((run) => run.conclusion === "failure") && !runsOf(sha).some((run) => run.conclusion === "success")
+  const lastGreenIndex = history.findIndex((commit) =>
+    runsOf(commit.sha).some((run) => run.conclusion === "success" && matrixRan(run)),
+  )
   if (lastGreenIndex === -1) {
     return {
       kind: "none",
-      reason: `no green push run in the last ${history.length} first-parent commits, so the red range has no start`,
+      reason: `no green full-matrix push run in the last ${history.length} first-parent commits, so the red range has no start`,
     }
   }
   let firstRedIndex = -1
   for (let index = lastGreenIndex - 1; index >= 0; index -= 1) {
-    if (states.get(history[index]?.sha ?? "") === "red") {
+    if (isRed(history[index]?.sha ?? "")) {
       firstRedIndex = index
       break
     }
