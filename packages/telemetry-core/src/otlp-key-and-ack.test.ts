@@ -60,7 +60,7 @@ describe("an ingest key provider", () => {
     expect(calls.flatMap((call) => seqsOf(call.body))).toEqual([0, 1, 2])
     expect(spoolNames(dir)).toEqual([])
     await transport.shutdown()
-  }, 30_000)
+  })
 })
 
 describe("the acknowledged capture", () => {
@@ -77,7 +77,7 @@ describe("the acknowledged capture", () => {
     expect(calls.flatMap((call) => seqsOf(call.body))).toEqual([7])
     expect(spoolNames(dir)).toEqual([])
     await transport.shutdown()
-  }, 30_000)
+  })
 
   test("#given the collector refuses the request (400) #when captureImmediate runs #then it rejects as permanent", async () => {
     // given
@@ -96,7 +96,7 @@ describe("the acknowledged capture", () => {
     // then
     expect(TelemetryDeliveryError.isPermanent(outcome)).toBe(true)
     await transport.shutdown()
-  }, 30_000)
+  })
 
   test("#given the collector stays unavailable #when captureImmediate runs #then it rejects as retryable and a later flush still delivers the record", async () => {
     // given: every attempt answers 503 until the collector recovers
@@ -127,5 +127,5 @@ describe("the acknowledged capture", () => {
     expect(calls.slice(before).flatMap((call) => seqsOf(call.body))).toEqual([3])
     expect(spoolNames(dir)).toEqual([])
     await transport.shutdown()
-  }, 30_000)
+  })
 })

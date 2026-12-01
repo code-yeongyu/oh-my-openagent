@@ -1661,9 +1661,6 @@
   "packages/omo-senpi/src/components/task/task-inprocess-ancestry.test.ts": {
     "omo-testing/no-flake-masking": 3
   },
-  "packages/omo-senpi/src/components/telemetry/ingest-key.test.ts": {
-    "omo-testing/no-flake-masking": 1
-  },
   "packages/omo-senpi/src/components/telemetry/omo-native-disabled-load.test.ts": {
     "omo-testing/no-flake-masking": 4
   },
