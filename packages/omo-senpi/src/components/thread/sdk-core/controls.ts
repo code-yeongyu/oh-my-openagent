@@ -20,7 +20,7 @@ import { resolve } from "../address"
 import { createThread } from "../control/create"
 import { handOverThreadOp, setThreadMetadataOp } from "../control/ledger-ops"
 import { locateControl } from "../control/locate"
-import { answered, interruptThread, NOT_LIVE, setModelOn } from "../control/operations"
+import { answered, interruptThread, modelSwitchEffectId, NOT_LIVE, setModelOn } from "../control/operations"
 import { setThreadReasoning, unloadThread } from "../control/located-bodies"
 import { retractThread } from "../control/retract"
 import { closeLocated, holderPort } from "../remote/lazy-ops"
@@ -264,7 +264,15 @@ export function createControls(context: ThreadCoreContext) {
         const found = await located(value.thread, value.all_scope)
         if (found.kind === "error") return found.result
         if (found.kind === "not_live") return NOT_LIVE
-        return await setModelOn(found.control, value.model, value.provider)
+        // #14939: the key is the switch's effect id, so a repeat under it is answered from the holder's effect ledger.
+        return await setModelOn(
+          found.control,
+          value.model,
+          value.provider,
+          value.idempotency_key === undefined
+            ? {}
+            : { effectId: modelSwitchEffectId(principal, value.idempotency_key) },
+        )
       }),
     // The thread tools' own bodies (omo#14943 D2): thread_set_reasoning's and thread_archive's, and the SDK's unload.
     setReasoning: (request: ThreadSetReasoningInput, stop?: AbortSignal) =>

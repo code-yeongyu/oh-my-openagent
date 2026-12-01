@@ -200,7 +200,7 @@ test("#given the contract's raced-call list #then it holds account.devices and t
 })
 
 for (const key of ROOT_RACED_CALLS) {
-  const { call, late, held: heldRead } = RACED[key]
+  const { call, late, held } = RACED[key]
   describe(`${key} honours signal and deadline_ms on its answer`, () => {
     // An already-aborted signal answers cancelled without starting the read (security review 6083883051, L1).
     test("#given a signal aborted before the call #then the answer is cancelled and the read never starts", async () => {

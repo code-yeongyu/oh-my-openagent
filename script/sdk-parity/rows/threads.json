@@ -2880,18 +2880,39 @@
           "threads.setModel/provider-disambiguates",
           "threads.setModel/fragment",
           "threads.setModel/on-other-device",
-          "threads.setModel/session-live"
+          "threads.setModel/session-live",
+          "threads.setModel/applied-here",
+          "threads.setModel/after-compaction-here",
+          "threads.setModel/applied-here-suffix",
+          "threads.setModel/after-compaction-here-suffix",
+          "threads.setModel/applied-other-device",
+          "threads.setModel/after-compaction-other-device",
+          "threads.setModel/applied-other-device-suffix",
+          "threads.setModel/after-compaction-other-device-suffix"
         ],
         "refusal": [
           "threads.setModel/control-refuses-connector",
           "threads.setModel/control-refuses-service",
-          "threads.setModel/outside-workspace",
+          "threads.setModel/out-of-scope",
           "threads.setModel/unknown",
           "threads.setModel/several",
           "threads.setModel/session-ended",
           "threads.setModel/device-offline",
           "threads.setModel/caller-cancels",
-          "threads.setModel/deadline-passes"
+          "threads.setModel/deadline-passes",
+          "threads.setModel/not-applied",
+          "threads.setModel/not-applied-not-compared-here",
+          "threads.setModel/uncertain-here",
+          "threads.setModel/not-applied-unchanged-here-suffix",
+          "threads.setModel/uncertain-here-suffix",
+          "threads.setModel/partial-here-suffix",
+          "threads.setModel/not-applied-changed-elsewhere-here-suffix",
+          "threads.setModel/not-applied-not-compared-other-device",
+          "threads.setModel/uncertain-other-device",
+          "threads.setModel/not-applied-unchanged-other-device-suffix",
+          "threads.setModel/uncertain-other-device-suffix",
+          "threads.setModel/partial-other-device-suffix",
+          "threads.setModel/not-applied-changed-elsewhere-other-device-suffix"
         ]
       },
       "modules": []

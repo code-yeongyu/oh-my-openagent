@@ -19,6 +19,28 @@ const HOST_SOCKET = "/tmp/i-0123456789abcdef.sock"
 const HOST_THREADS = ["t-1", "t-3"] as const
 const ELSEWHERE_THREADS: readonly string[] = ["t-3"]
 
+// #14939: the catalog every thread on this host reads (a read the table has no operation for, so it is not recorded), and
+// the levels its models take. A model in the table is a `provider/id` string; the engine answers `{ provider, id }`.
+export const CATALOG = [
+  { provider: "openai", id: "m-0" },
+  { provider: "anthropic", id: "m-1" },
+  { provider: "google", id: "m-2" },
+] as const
+export const LEVELS = ["off", "low", "high"] as const
+const engineModel = (model: unknown): unknown => {
+  if (typeof model !== "string") return model
+  const slash = model.indexOf("/")
+  return { provider: model.slice(0, slash), id: model.slice(slash + 1) }
+}
+/** A `get_state` answer from the table's shape: models as `provider/id`, a held switch as `pendingModelSwitch`. */
+export const engineState = (state: Readonly<Record<string, unknown>>): Record<string, unknown> => ({
+  ...state,
+  ...(state["model"] === undefined ? {} : { model: engineModel(state["model"]) }),
+  ...(state["pendingModelSwitch"] === undefined
+    ? {}
+    : { pendingModelSwitch: engineModel(state["pendingModelSwitch"]) }),
+})
+
 const unused = (method: string) => async (): Promise<never> => {
   throw new Error(`fake host: ${method} is not faked; a scenario that reaches it needs this fake extended`)
 }
@@ -69,6 +91,8 @@ export function hostPort(
       )
   }
   const durableOf = (routing: string, durable?: string): string => durable ?? routing.replace(/^rpc-/, "")
+  let current: { provider: string; id: string } = { ...CATALOG[0] }
+  const effects = new Set<string>()
   const listView: NonNullable<ThreadHost["listView"]> = async (request = {}) => {
     const { result } = recorder.record("host", "list_sessions", { ...request })
     await answered(result, () => undefined)
@@ -102,7 +126,16 @@ export function hostPort(
     },
     getState: async (sessionId, durable) => {
       const { result } = recorder.record("host", "get_state", { thread: durableOf(sessionId, durable) })
-      return { isStreaming: Reflect.get(Object(result), "turn") === "running" }
+      // A stated failure is a read that got no answer (a lost reply): the socket client throws it the same way.
+      const failed = Reflect.get(Object(result), "code")
+      if (typeof failed === "string") throw new Error(`${failed}: the reply to get_state was lost`)
+      // `turn: "running"` states a turn in flight; the rest of a stated answer is the engine's state.
+      const { turn, ...state } = (result ?? given["state"] ?? {}) as Readonly<Record<string, unknown>>
+      const isStreaming = turn === "running"
+      // With no state stated, an engine that applies every switch at once: the model last set is in effect.
+      if (Object.keys(state).length === 0)
+        return { isStreaming, model: current, thinkingLevel: "off", pendingModelSwitch: null }
+      return { isStreaming, ...engineState(state) }
     },
     capabilities: async () => {
       const { result } = recorder.record("host", "get_protocol_info", {})
@@ -137,28 +170,37 @@ export function hostPort(
       const { result } = recorder.record("host", "rename_session", { thread: durableOf(sessionId, durable), name })
       await answered(result, () => undefined)
     },
-    // The session's catalog is the host given's `models` (provider/id), anthropic/m-1 when the scenario states none; a
-    // switch is host.set_model {thread, model: provider/id}.
-    setModel: async (sessionId, provider, modelId, durable) => {
+    // The session's catalog is the host given's `models` (provider/id) when the scenario states them, else CATALOG.
+    setModel: async (sessionId, provider, modelId, durable, effectId) => {
+      // The engine's effect ledger (senpi runSetModel): a repeated effect id is answered as a replay of the first switch
+      // and switches nothing; another id is another switch.
+      const replay = effectId !== undefined && effects.has(effectId)
       const { result } = recorder.record("host", "set_model", {
         thread: durableOf(sessionId, durable),
         model: `${provider}/${modelId}`,
+        ...(effectId === undefined ? {} : { effect: effectId }),
+        ...(replay ? { replay: true } : {}),
       })
-      return await answered(result, () => ({ provider, id: modelId }))
+      if (replay) return { provider, id: modelId }
+      await answered(result, () => undefined)
+      if (effectId !== undefined) effects.add(effectId)
+      current = { provider, id: modelId }
+      return { provider, id: modelId }
     },
-    getAvailableModels: async () =>
-      ((given["models"] as readonly string[] | undefined) ?? ["anthropic/m-1"]).map((model) => {
-        const [provider = "", id = ""] = model.split("/")
-        return { provider, id }
-      }),
-    // The engine refuses a level its model cannot run with the `thinking_level_unsupported:` reply local-control.ts maps.
+    getAvailableModels: async () => {
+      const models = given["models"] as readonly string[] | undefined
+      if (models === undefined) return CATALOG.map((model) => ({ ...model }))
+      return models.map((model) => engineModel(model) as { provider: string; id: string })
+    },
     setThinkingLevel: async (sessionId, level, _scope, durable) => {
       const { result } = recorder.record("host", "set_thinking_level", { thread: durableOf(sessionId, durable), level })
-      if (Reflect.get(Object(result), "code") === "invalid_level")
+      const code = Reflect.get(Object(result), "code")
+      // The live surface's rethrow of the engine's refusal (live-surface.ts), so the control types it.
+      if (code === "thinking_level_unsupported" || code === "invalid_level")
         throw new Error(`thinking_level_unsupported:Thinking level ${level} is not supported by the active model.`)
       await answered(result, () => undefined)
     },
-    getAvailableThinkingLevels: async () => ["off", "minimal", "low", "medium", "high", "xhigh"],
+    getAvailableThinkingLevels: async () => [...LEVELS],
     gateway: {
       wake: unused("gateway.wake"),
       releaseSession: async (endpoint, request) => {
