@@ -7,6 +7,17 @@ import type { Deps, Method, Request } from "./types.ts";
 const MAX_RATE_WAIT_MS = 60_000;
 const RETRIES = 3;
 const MAX_REDIRECTS = 3;
+// A stalled connection must not outlive a wait's deadline: every request gets one, an upload a longer one.
+const REQUEST_TIMEOUT_MS = 60_000;
+const UPLOAD_TIMEOUT_MS = 600_000;
+const SECONDARY_WAIT_MS = 60_000;
+const backoff = (attempt: number) => 1000 * 2 ** attempt;
+const messageOf = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
+/** Reads and GraphQL queries can be sent again safely; a write that failed mid-flight may have landed. */
+const retryable = (method: Method, req: Request) =>
+  method === "GET" || req.idempotent === true;
 export const UPLOAD_ORIGIN = "https://uploads.github.com";
 
 export type Wire = ReturnType<typeof createWire>;
@@ -55,6 +66,18 @@ export const createWire = (deps: Deps) => {
     };
   };
 
+  // GitHub answers a secondary limit with 403 and often without retry-after: only the message says so.
+  const secondaryLimit = async (res: Response) => {
+    if (res.status !== 403 && res.status !== 429) return undefined;
+    const text = await res
+      .clone()
+      .text()
+      .catch(() => "");
+    return /secondary rate limit|abuse detection/i.test(text)
+      ? { waitMs: SECONDARY_WAIT_MS, when: `in ${SECONDARY_WAIT_MS / 1000} s` }
+      : undefined;
+  };
+
   const send = async (
     method: Method,
     target: URL,
@@ -73,10 +96,14 @@ export const createWire = (deps: Deps) => {
           `refusing to send the token to ${at.origin}`,
           "a page link or redirect pointed outside the GitHub API; inspect the response with `api rest`",
         );
-      const res = await deps
-        .fetch(at.href, {
+      let res: Response;
+      try {
+        res = await deps.fetch(at.href, {
           method,
           redirect: "manual",
+          signal: AbortSignal.timeout(
+            req.raw === undefined ? REQUEST_TIMEOUT_MS : UPLOAD_TIMEOUT_MS,
+          ),
           headers: {
             authorization: `Bearer ${token}`,
             accept: req.accept ?? "application/vnd.github+json",
@@ -85,17 +112,21 @@ export const createWire = (deps: Deps) => {
             ...type,
           },
           ...body,
-        })
-        .catch(async (error: unknown) => {
-          throw new SurfaceError(
-            "network",
-            await redact(
-              error instanceof Error ? error.message : String(error),
-            ),
-            "check connectivity and retry",
-          );
         });
-      const limit = rateLimit(res, deps.now());
+      } catch (error) {
+        if (retryable(method, req) && attempt < RETRIES) {
+          await deps.sleep(backoff(attempt));
+          continue;
+        }
+        throw new SurfaceError(
+          "network",
+          await redact(`${method} ${target.pathname}: ${messageOf(error)}`),
+          retryable(method, req)
+            ? "check connectivity and retry"
+            : "a write may have landed before the connection failed; read the target back before sending it again",
+        );
+      }
+      const limit = rateLimit(res, deps.now()) ?? (await secondaryLimit(res));
       if (limit) {
         if (limit.waitMs <= MAX_RATE_WAIT_MS && attempt < RETRIES) {
           await deps.sleep(Math.max(limit.waitMs, 1000));
@@ -123,8 +154,8 @@ export const createWire = (deps: Deps) => {
         redirects++;
         continue;
       }
-      if (res.status >= 500 && method === "GET" && attempt < RETRIES) {
-        await deps.sleep(1000 * 2 ** attempt);
+      if (res.status >= 500 && retryable(method, req) && attempt < RETRIES) {
+        await deps.sleep(backoff(attempt));
         continue;
       }
       return res;
@@ -145,6 +176,40 @@ export const createWire = (deps: Deps) => {
     );
   };
 
+  /**
+   * Send, then read the body with `consume`. A body that breaks off mid-read is retried like a failed
+   * request when the call is safe to repeat, and reported as kind network otherwise.
+   */
+  const exchange = async <T>(
+    method: Method,
+    target: URL,
+    req: Request,
+    consume: (res: Response) => Promise<T>,
+  ): Promise<T> => {
+    for (let attempt = 0; ; attempt++) {
+      const res = await send(method, target, req);
+      if (!res.ok) return fail(method, target, res);
+      try {
+        return await consume(res);
+      } catch (error) {
+        if (error instanceof SurfaceError) throw error;
+        if (retryable(method, req) && attempt < RETRIES) {
+          await deps.sleep(backoff(attempt));
+          continue;
+        }
+        throw new SurfaceError(
+          "network",
+          await redact(
+            `reading the answer to ${method} ${target.pathname} failed: ${messageOf(error)}`,
+          ),
+          retryable(method, req)
+            ? "check connectivity and retry"
+            : "a write may have landed; read the target back before sending it again",
+        );
+      }
+    }
+  };
+
   const decode = async (res: Response): Promise<unknown> => {
     const text = await res.text();
     if (text === "") return {};
@@ -155,5 +220,5 @@ export const createWire = (deps: Deps) => {
     }
   };
 
-  return { redact, url, send, fail, decode };
+  return { redact, url, send, fail, decode, exchange };
 };
