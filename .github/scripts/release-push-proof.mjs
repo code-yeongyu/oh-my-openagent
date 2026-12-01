@@ -208,6 +208,14 @@ function stepProblems(job, expected, actions, skippable) {
   return problems
 }
 
+function describeFailedJob(job, expectedSteps) {
+  const steps = Array.isArray(job.steps) ? job.steps : []
+  const failed = steps.find(
+    (step) => step?.status === "completed" && step.conclusion === "failure" && expectedSteps.includes(step.name),
+  )
+  return failed ? `job ${job.name} failed at ${JSON.stringify(failed.name)}` : `job ${job.name} is completed/failure`
+}
+
 /**
  * Judges one run attempt: `workflow` is parsed ci.yml at the run's exact SHA, `pages` the slurped Jobs API pages.
  * Returns problems; an empty list proves every contracted job and step ran and passed.
@@ -247,13 +255,30 @@ export function verifyPushValidation(workflow, pages, contract = RELEASE_PROOF_C
   if (jobs.length !== pages[0].total_count) {
     return [`the Jobs API listed ${jobs.length} of ${pages[0].total_count} jobs`]
   }
+  // GitHub can report a skipped or cancelled matrix before it expands the individual jobs.
+  const matrixNames = new Set(
+    Object.entries(workflow.jobs)
+      .filter(([, job]) => job.strategy?.matrix !== undefined)
+      .map(([id, job]) => job.name ?? id),
+  )
+  const unexpandedProblems = []
+  const failedJobs = []
   const byName = new Map()
   for (const job of jobs) {
     const name = job?.name
     if (byName.has(name)) problems.push(`the run reports job ${name} twice`)
     byName.set(name, job)
-    if (!Object.hasOwn(contract, name))
-      problems.push(`the run reports unknown job ${name} (${job?.status}/${job?.conclusion})`)
+    if (!Object.hasOwn(contract, name)) {
+      const problem = `the run reports unknown job ${name} (${job?.status}/${job?.conclusion})`
+      const unexpanded =
+        matrixNames.has(name) &&
+        job.status === "completed" &&
+        (job.conclusion === "skipped" || job.conclusion === "cancelled") &&
+        Array.isArray(job.steps) &&
+        job.steps.length === 0
+      if (unexpanded) unexpandedProblems.push(problem)
+      else problems.push(problem)
+    }
   }
   for (const name of contractNames) {
     const job = byName.get(name)
@@ -267,11 +292,21 @@ export function verifyPushValidation(workflow, pages, contract = RELEASE_PROOF_C
       continue
     }
     if (job.status !== "completed" || job.conclusion !== "success") {
-      problems.push(`job ${name} is ${job.status}/${job.conclusion}`)
+      if (job.status === "completed" && job.conclusion === "failure") failedJobs.push(job)
+      else problems.push(`job ${name} is ${job.status}/${job.conclusion}`)
       continue
     }
     const skippable = new Set(allowance.flatMap((entry) => entry.steps ?? []))
     problems.push(...stepProblems(job, contract[name], declared.get(name).actions, skippable))
+  }
+  if (failedJobs.length === 0) return [...unexpandedProblems, ...problems]
+
+  // The Jobs API returns UTC timestamps. Put jobs with no recorded time after dated failures.
+  const completion = (job) => typeof job.completed_at === "string" ? job.completed_at : "~"
+  failedJobs.sort((left, right) => completion(left).localeCompare(completion(right)))
+  problems.unshift(...failedJobs.map((job) => describeFailedJob(job, contract[job.name])))
+  if (unexpandedProblems.length > 0) {
+    problems.push(`Unexpanded matrix jobs skipped or cancelled in this failed run (${unexpandedProblems.length})`)
   }
   return problems
 }
