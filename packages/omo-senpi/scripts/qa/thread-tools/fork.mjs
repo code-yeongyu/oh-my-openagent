@@ -32,17 +32,19 @@ const textOf = (message) =>
     : Array.isArray(message?.content)
       ? message.content.map((part) => part?.text ?? "").join("")
       : ""
-const FORK = evalCall(
-  "QA: fork the seeded thread",
-  `const list = JSON.parse((await tool.thread_list({ all_scope: true })).text); const src = list.threads.find((t) => (t.title ?? "").includes("QA-FORK-SEED")); let caps = null; try { caps = JSON.parse((await tool.harnesses({})).text) } catch {} const made = src === undefined ? { error: { code: "no_source" } } : JSON.parse((await tool.thread_create({ fork_from: src.thread })).text); const read = typeof made.thread === "string" ? JSON.parse((await tool.thread_read({ thread: made.thread })).text) : null; print(JSON.stringify({ src: src?.thread ?? null, made: made.thread ?? made.error?.code ?? null, reason: made.error?.details?.reason ?? null, harnesses_fork: caps?.harnesses?.[0]?.capabilities?.fork ?? null, carries: JSON.stringify(read ?? {}).includes("QA-FORK-SEED-7085") }))`,
-)
+let sourceId
+const fork = () =>
+  evalCall(
+    "QA: fork the seeded thread",
+    `const src = { thread: ${JSON.stringify(sourceId)} }; let caps = null; try { caps = JSON.parse((await tool.harnesses({})).text) } catch {} const made = src === undefined ? { error: { code: "no_source" } } : JSON.parse((await tool.thread_create({ fork_from: src.thread })).text); const read = typeof made.thread === "string" ? JSON.parse((await tool.thread_read({ thread: made.thread })).text) : null; print(JSON.stringify({ src: src?.thread ?? null, made: made.thread ?? made.error?.code ?? null, reason: made.error?.details?.reason ?? null, harnesses_fork: caps?.harnesses?.[0]?.capabilities?.fork ?? null, carries: JSON.stringify(read ?? {}).includes("QA-FORK-SEED-7085") }))`,
+  )
 let fake
 const choose = () => {
   const messages = fake?.requests.at(-1)?.messages ?? []
   const last = messages.at(-1)
   const lastUser = textOf([...messages].reverse().find((message) => message.role === "user"))
   if (last?.role !== "user") return { text: "done" }
-  if (lastUser.includes("Fork the seeded thread")) return { toolCalls: [FORK] }
+  if (lastUser.includes("Fork the seeded thread")) return { toolCalls: [fork()] }
   return { text: "SEED_ACK" }
 }
 fake = await startFakeModelServer(
@@ -68,6 +70,8 @@ const host = await startRealHost(scratch, {
 const client = await HostClient.connect(host.socket, "fork")
 const source = await client.openSession({ cwd: scratch.cwd })
 await client.promptAndSettle(source.routingId, SEED)
+sourceId = (await client.listSessions()).find((session) => session.sessionId === source.routingId)?.durableSessionId
+report.log(`source_durable_id=${sourceId}`)
 const caller = await client.openSession({ cwd: scratch.cwd })
 await client.promptAndSettle(caller.routingId, "Fork the seeded thread.", { streamingBehavior: "followUp" })
 
