@@ -548,18 +548,6 @@
       "issue": "new"
     },
     {
-      "id": "threads.extensions.sessionCall",
-      "gap": "no SDK call",
-      "slice": "T1e",
-      "issue": "new"
-    },
-    {
-      "id": "threads.extensions.sessionOps",
-      "gap": "no SDK call",
-      "slice": "T1e",
-      "issue": "new"
-    },
-    {
       "id": "threads.follow",
       "gap": "partial: remote module `sessions.follow`",
       "slice": "T1c",

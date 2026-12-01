@@ -76,6 +76,10 @@
       "row": "threads.extensions.sessionOps",
       "kind": "effect",
       "input": {},
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
       "expect": [
         {
           "port": "store",
@@ -92,6 +96,10 @@
         "op": "x-op",
         "args": {}
       },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
       "expect": [
         {
           "port": "store",
@@ -107,6 +115,10 @@
         "name": "x-name",
         "op": "x-op",
         "args": {}
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
       },
       "expect": [
         {
@@ -126,6 +138,10 @@
         "name": "x-name",
         "op": "x-op",
         "args": {}
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
       },
       "expect": [
         {

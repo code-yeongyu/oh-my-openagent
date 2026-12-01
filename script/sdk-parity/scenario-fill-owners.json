@@ -29,6 +29,8 @@
     "threads.retract": "T1b",
     "threads.interrupt": "T1b",
     "threads.unload": "T1b",
-    "threads.setModel": "T1b"
+    "threads.setModel": "T1b",
+    "threads.extensions.sessionOps": "T1e",
+    "threads.extensions.sessionCall": "T1e"
   }
 }

@@ -5858,6 +5858,277 @@
       ]
     },
     {
+      "id": "threads.extensions.sessionOps/lists-declared",
+      "row": "threads.extensions.sessionOps",
+      "kind": "effect",
+      "input": {},
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "extensions": [
+              {
+                "extension": "chat",
+                "op": "post",
+                "toolName": "post",
+                "registeredName": "ext_chat_post",
+                "description": "Post a message to the chat.",
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              },
+              {
+                "extension": "chat",
+                "op": "deliveryStatus",
+                "toolName": "status",
+                "registeredName": "ext_chat_status",
+                "description": "Read a posted message's delivery status.",
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "delivery_id"
+                  ],
+                  "properties": {
+                    "delivery_id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "store",
+          "op": "session_ops"
+        }
+      ],
+      "answer": {
+        "value": {
+          "extensions": [
+            {
+              "name": "chat",
+              "ops": [
+                {
+                  "op": "post",
+                  "tool": "ext_chat_post",
+                  "description": "Post a message to the chat.",
+                  "parameters": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "text"
+                    ],
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                },
+                {
+                  "op": "deliveryStatus",
+                  "tool": "ext_chat_status",
+                  "description": "Read a posted message's delivery status.",
+                  "parameters": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "delivery_id"
+                    ],
+                    "properties": {
+                      "delivery_id": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "threads.extensions.sessionOps/none-declared",
+      "row": "threads.extensions.sessionOps",
+      "kind": "effect",
+      "input": {},
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "session_ops"
+        }
+      ],
+      "answer": {
+        "value": {
+          "extensions": []
+        }
+      }
+    },
+    {
+      "id": "threads.extensions.sessionCall/stamps-session",
+      "row": "threads.extensions.sessionCall",
+      "kind": "effect",
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "input": {
+        "name": "chat",
+        "op": "post",
+        "args": {
+          "text": "hi"
+        }
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "session_call",
+          "args": {
+            "name": "chat",
+            "op": "post",
+            "args": {
+              "text": "hi"
+            },
+            "caller": "session-1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.extensions.sessionCall/unknown-op",
+      "row": "threads.extensions.sessionCall",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "input": {
+        "name": "chat",
+        "op": "nope",
+        "args": {}
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "session_call",
+          "result": {
+            "code": "extension_unknown_op"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.extensions.sessionCall/schema-violation",
+      "row": "threads.extensions.sessionCall",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "input": {
+        "name": "chat",
+        "op": "post",
+        "args": {
+          "text": ""
+        }
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "session_call",
+          "args": {
+            "caller": "session-1"
+          },
+          "result": {
+            "code": "invalid_arguments"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.extensions.sessionCall/forged-caller",
+      "row": "threads.extensions.sessionCall",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "input": {
+        "name": "chat",
+        "op": "post",
+        "args": {
+          "text": "hi",
+          "caller_session_durable_id": "session-2"
+        }
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "session_call",
+          "args": {
+            "caller": "session-1"
+          },
+          "result": {
+            "code": "invalid_arguments"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.extensions.sessionCall/caller-cancels",
+      "row": "threads.extensions.sessionCall",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "input": {
+        "name": "chat",
+        "op": "post",
+        "args": {
+          "text": "hi"
+        }
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "session_call",
+          "count": 0
+        }
+      ],
+      "abort": {
+        "after_ms": 0
+      }
+    },
+    {
       "id": "threads.send/steer-without-turn",
       "row": "threads.send",
       "kind": "refusal",

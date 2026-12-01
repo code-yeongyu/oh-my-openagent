@@ -134,7 +134,7 @@ describe("principals of slice P1a-s (#14949)", () => {
       expect(awaitingPairProblems(AWAITING_OWNER_ROWS, document, ids, lined)).toEqual([])
       const inventory = inventoryProblems(PRINCIPAL_MATRIX, REFUSALS, document, ids, CALL_ALIASES, AWAITING_OWNER_ROWS)
       expect(withoutAwaited(inventory, AWAITING_REVISION)).toEqual([])
-      expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, files)).toEqual([])
+      expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, files, PRINCIPAL_MATRIX)).toEqual([])
     },
   )
 
