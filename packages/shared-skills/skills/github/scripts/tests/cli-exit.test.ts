@@ -46,7 +46,17 @@ const exitOf = async (argv: readonly string[], conclusion: string | null) => {
   const { deps } = fakeDeps([
     on("POST", /\/graphql/, () => rollup(conclusion)),
     on("GET", /\/actions\/runs\/9$/, () =>
-      json({ id: 9, status: "completed", conclusion, run_attempt: 1 }),
+      json({
+        id: 9,
+        name: "CI",
+        status: "completed",
+        conclusion,
+        run_attempt: 1,
+        event: "push",
+        head_sha: "s",
+        created_at: "t",
+        html_url: "u",
+      }),
     ),
     on("GET", /\/runs\/9\/jobs/, () => json({ jobs: [] })),
   ]);
