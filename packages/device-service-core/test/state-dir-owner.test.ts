@@ -25,9 +25,13 @@ const image = (name: string | undefined) => () => name
 describe("relayd's own process holds the state dir (omo#15963)", () => {
   test("a live pid running the device service holds it, matched by image name on Windows", () => {
     const exe = "C:\\Users\\q\\AppData\\Local\\OmO\\device-service\\bin\\0.1.51\\omo-device-service.exe"
-    expect(deviceServiceOwnerRuns(stateDir({ ...OWNER, exe }), "win32", image("OMO-DEVICE-SERVICE.EXE"), alive)).toBe(true)
+    expect(deviceServiceOwnerRuns(stateDir({ ...OWNER, exe }), "win32", image("OMO-DEVICE-SERVICE.EXE"), alive)).toBe(
+      true,
+    )
     expect(deviceServiceOwnerRuns(stateDir(OWNER), "win32", image("omo-device-service.exe"), alive)).toBe(true)
-    expect(deviceServiceOwnerRuns(stateDir(OWNER), "linux", image("/home/q/.omo/ds/bin/0.1.51/omo-device-service"), alive)).toBe(true)
+    expect(
+      deviceServiceOwnerRuns(stateDir(OWNER), "linux", image("/home/q/.omo/ds/bin/0.1.51/omo-device-service"), alive),
+    ).toBe(true)
   })
 
   test("a live pid the system reused for another program does not", () => {
@@ -35,9 +39,13 @@ describe("relayd's own process holds the state dir (omo#15963)", () => {
   })
 
   test("an exited process, an unreadable image, a removed program or no record does not", () => {
-    expect(deviceServiceOwnerRuns(stateDir({ ...OWNER, pid: 7 }), "win32", image("omo-device-service.exe"), alive)).toBe(false)
+    expect(
+      deviceServiceOwnerRuns(stateDir({ ...OWNER, pid: 7 }), "win32", image("omo-device-service.exe"), alive),
+    ).toBe(false)
     expect(deviceServiceOwnerRuns(stateDir(OWNER), "win32", image(undefined), alive)).toBe(false)
-    expect(deviceServiceOwnerRuns(stateDir(OWNER), "linux", image("/x/omo-device-service (deleted)"), alive)).toBe(false)
+    expect(deviceServiceOwnerRuns(stateDir(OWNER), "linux", image("/x/omo-device-service (deleted)"), alive)).toBe(
+      false,
+    )
     expect(deviceServiceOwnerRuns(stateDir(), "win32", image("omo-device-service.exe"), alive)).toBe(false)
   })
 })
