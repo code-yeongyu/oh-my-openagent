@@ -1,18 +1,13 @@
 import { op, s } from "../vendor/surface/index.ts";
 import { enc, limitField, reads, repoField, writes } from "./fields.ts";
 import type { GitHub } from "./http.ts";
+import { FAILED, runLogOps } from "./run-logs.ts";
 import { arr, at, num, optNum, optStr, str } from "./read.ts";
 
 const runIdField = s.integer({
   description:
     "Workflow run id (databaseId; the number in .../actions/runs/<id>).",
 });
-export const FAILED = new Set([
-  "failure",
-  "timed_out",
-  "startup_failure",
-  "cancelled",
-]);
 
 export const runSummary = (w: unknown) => ({
   id: num(w, "id"),
@@ -104,6 +99,7 @@ export const actionOps = (gh: GitHub) => ({
       return { repo: r.full, ...run, jobs: await runJobs(gh, r.full, runId) };
     },
   }),
+  ...runLogOps(gh),
   dispatch: op({
     description:
       "Trigger a workflow_dispatch workflow on a ref with inputs. Replaces `gh workflow run`.",

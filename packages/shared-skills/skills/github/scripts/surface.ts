@@ -4,7 +4,6 @@ import { defineSurface } from "./vendor/surface/index.ts";
 import { authOps, orgOps, statusOp } from "./src/account.ts";
 import { actionOps } from "./src/actions.ts";
 import { actionWriteOps } from "./src/actions-write.ts";
-import { runLogOps } from "./src/run-logs.ts";
 import { attestationOps } from "./src/attestations.ts";
 import { branchProtectionOps } from "./src/branch-protection.ts";
 import { cacheOps } from "./src/caches.ts";
@@ -64,12 +63,7 @@ const createSurface = (gh: GitHub, tokenInjected = false) =>
         ...issueWriteOps(gh),
         ...issueExtraOps(gh),
       },
-      run: {
-        ...actionOps(gh),
-        ...runLogOps(gh),
-        ...actionWriteOps(gh),
-        wait: waitOps(gh).run,
-      },
+      run: { ...actionOps(gh), ...actionWriteOps(gh), wait: waitOps(gh).run },
       workflow: workflowOps(gh),
       cache: cacheOps(gh),
       repo: {

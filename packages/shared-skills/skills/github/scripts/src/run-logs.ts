@@ -3,10 +3,15 @@
 import { join } from "node:path";
 import { op, s, SurfaceError } from "../vendor/surface/index.ts";
 import { reads, repoField } from "./fields.ts";
-import { FAILED } from "./actions.ts";
 import type { GitHub } from "./http.ts";
 import { arr, at, num, optNum, optStr, str } from "./read.ts";
 
+export const FAILED = new Set([
+  "failure",
+  "timed_out",
+  "startup_failure",
+  "cancelled",
+]);
 const STAMP = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) /;
 const DEFAULT_MAX_BYTES = 1_000_000;
 
@@ -46,7 +51,10 @@ const toJob = (j: unknown): Job => ({
 /** A job skipped by a condition, or cancelled before any step started, has no log to read; any other job is tried. */
 const ran = (j: Job) =>
   j.conclusion !== "skipped" &&
-  !(j.conclusion === "cancelled" && !j.steps.some((st) => st.conclusion !== "skipped" && st.startedAt !== null));
+  !(
+    j.conclusion === "cancelled" &&
+    !j.steps.some((st) => st.conclusion !== "skipped" && st.startedAt !== null)
+  );
 
 const pattern = (grep: string | undefined) => {
   if (grep === undefined) return undefined;
@@ -57,15 +65,22 @@ const pattern = (grep: string | undefined) => {
     throw new SurfaceError(
       "usage",
       `grep is not a valid JavaScript regular expression: ${error instanceof Error ? error.message : String(error)}`,
-      "matching is already case-insensitive; escape [ ] ( ) and use JavaScript syntax, e.g. \"##\\\\[error\\\\]\"",
+      'matching is already case-insensitive; escape [ ] ( ) and use JavaScript syntax, e.g. "##\\\\[error\\\\]"',
     );
   }
 };
 
 const pickStep = (job: Job, step: string | number) => {
-  const byNumber = typeof step === "number" ? step : /^\d+$/.test(step) ? Number(step) : undefined;
+  const byNumber =
+    typeof step === "number"
+      ? step
+      : /^\d+$/.test(step)
+        ? Number(step)
+        : undefined;
   const found = job.steps.find((st) =>
-    byNumber !== undefined ? st.number === byNumber : st.name.toLowerCase().includes(String(step).toLowerCase()),
+    byNumber !== undefined
+      ? st.number === byNumber
+      : st.name.toLowerCase().includes(String(step).toLowerCase()),
   );
   if (found === undefined)
     throw new SurfaceError(
@@ -80,7 +95,10 @@ const inStep = (stamp: string | undefined, st: Step) => {
   if (stamp === undefined || st.startedAt === null) return false;
   const t = Math.floor(Date.parse(stamp) / 1000);
   const from = Math.floor(Date.parse(st.startedAt) / 1000);
-  const to = st.completedAt === null ? Number.POSITIVE_INFINITY : Math.floor(Date.parse(st.completedAt) / 1000);
+  const to =
+    st.completedAt === null
+      ? Number.POSITIVE_INFINITY
+      : Math.floor(Date.parse(st.completedAt) / 1000);
   return t >= from && t <= to;
 };
 
@@ -90,36 +108,58 @@ const inStep = (stamp: string | undefined, st: Step) => {
  * within its start and end, which can share a boundary second with a neighbour.
  */
 const stepLines = (stamped: readonly string[], job: Job, st: Step) => {
-  const marker = (s: Step) => stamped.findIndex((l) => l.replace(STAMP, "") === `##[group]${s.name}`);
+  const marker = (s: Step) =>
+    stamped.findIndex((l) => l.replace(STAMP, "") === `##[group]${s.name}`);
   const start = marker(st);
-  if (start === -1) return stamped.filter((l) => inStep(STAMP.exec(l)?.[1], st));
+  if (start === -1)
+    return stamped.filter((l) => inStep(STAMP.exec(l)?.[1], st));
   const later = job.steps
     .filter((s) => s.number > st.number)
     .map(marker)
     .filter((i) => i > start);
-  const end = st.completedAt === null ? Number.POSITIVE_INFINITY : Math.floor(Date.parse(st.completedAt) / 1000);
-  return stamped.slice(start, later.length === 0 ? undefined : Math.min(...later)).filter((l) => {
-    const stamp = STAMP.exec(l)?.[1];
-    return stamp === undefined || Math.floor(Date.parse(stamp) / 1000) <= end;
-  });
+  const end =
+    st.completedAt === null
+      ? Number.POSITIVE_INFINITY
+      : Math.floor(Date.parse(st.completedAt) / 1000);
+  return stamped
+    .slice(start, later.length === 0 ? undefined : Math.min(...later))
+    .filter((l) => {
+      const stamp = STAMP.exec(l)?.[1];
+      return stamp === undefined || Math.floor(Date.parse(stamp) / 1000) <= end;
+    });
 };
 
 const selectJobs = async (
   gh: GitHub,
   full: string,
-  input: { readonly runId?: number; readonly jobId?: number; readonly attempt?: number },
+  input: {
+    readonly runId?: number;
+    readonly jobId?: number;
+    readonly attempt?: number;
+  },
 ): Promise<Job[]> => {
-  if (input.jobId !== undefined) return [toJob(await gh.rest("GET", `repos/${full}/actions/jobs/${input.jobId}`))];
+  if (input.jobId !== undefined)
+    return [
+      toJob(await gh.rest("GET", `repos/${full}/actions/jobs/${input.jobId}`)),
+    ];
   if (input.runId === undefined)
-    throw new SurfaceError("usage", "pass runId or jobId", "find run ids with `run list` or `pr checks`");
+    throw new SurfaceError(
+      "usage",
+      "pass runId or jobId",
+      "find run ids with `run list` or `pr checks`",
+    );
   const path =
     input.attempt === undefined
       ? `repos/${full}/actions/runs/${input.runId}/jobs`
       : `repos/${full}/actions/runs/${input.runId}/attempts/${input.attempt}/jobs`;
-  return (await gh.list(path, 300, { query: { filter: "latest" }, key: "jobs" })).map(toJob);
+  return (
+    await gh.list(path, 300, { query: { filter: "latest" }, key: "jobs" })
+  ).map(toJob);
 };
 
-const runIdField = s.integer({ description: "Workflow run id (the number in .../actions/runs/<id>)." });
+const runIdField = s.integer({
+  description: "Workflow run id (the number in .../actions/runs/<id>).",
+});
 
 export const runLogOps = (gh: GitHub) => ({
   logs: op({
@@ -128,18 +168,33 @@ export const runLogOps = (gh: GitHub) => ({
     input: s.object({
       repo: repoField,
       runId: s.optional(runIdField),
-      jobId: s.optional(s.integer({ description: "One job id; overrides runId." })),
-      attempt: s.optional(s.integer({ description: "Run attempt (default the latest)." })),
-      allJobs: s.optional(s.boolean({ description: "Every job that ran, not only failed ones." })),
+      jobId: s.optional(
+        s.integer({ description: "One job id; overrides runId." }),
+      ),
+      attempt: s.optional(
+        s.integer({ description: "Run attempt (default the latest)." }),
+      ),
+      allJobs: s.optional(
+        s.boolean({ description: "Every job that ran, not only failed ones." }),
+      ),
       step: s.optional(
         s.json<number | string>({
           anyOf: [{ type: "integer" }, { type: "string" }],
-          description: "Only this step: its number (see run.job), or part of its name.",
+          description:
+            "Only this step: its number (see run.job), or part of its name.",
         }),
       ),
-      tail: s.optional(s.integer({ description: "Last N lines per job (default 150)." })),
-      head: s.optional(s.integer({ description: "First N lines per job instead of the tail." })),
-      full: s.optional(s.boolean({ description: "Every line (up to maxBytes)." })),
+      tail: s.optional(
+        s.integer({ description: "Last N lines per job (default 150)." }),
+      ),
+      head: s.optional(
+        s.integer({
+          description: "First N lines per job instead of the tail.",
+        }),
+      ),
+      full: s.optional(
+        s.boolean({ description: "Every line (up to maxBytes)." }),
+      ),
       grep: s.optional(
         s.string({
           description:
@@ -147,10 +202,15 @@ export const runLogOps = (gh: GitHub) => ({
         }),
       ),
       maxBytes: s.optional(
-        s.integer({ description: `Cap per job on the returned or written text (default ${DEFAULT_MAX_BYTES}).` }),
+        s.integer({
+          description: `Cap per job on the returned or written text (default ${DEFAULT_MAX_BYTES}).`,
+        }),
       ),
       output: s.optional(
-        s.string({ description: "Directory to write <jobId>.log files into; lines are then not returned." }),
+        s.string({
+          description:
+            "Directory to write <jobId>.log files into; lines are then not returned.",
+        }),
       ),
     }),
     annotations: reads,
@@ -159,12 +219,20 @@ export const runLogOps = (gh: GitHub) => ({
       const match = pattern(input.grep);
       const all = await selectJobs(gh, r.full, input);
       const jobs =
-        input.jobId !== undefined ? all : all.filter((j) => ran(j) && (input.allJobs === true || FAILED.has(j.conclusion ?? "")));
+        input.jobId !== undefined
+          ? all
+          : all.filter(
+              (j) =>
+                ran(j) &&
+                (input.allJobs === true || FAILED.has(j.conclusion ?? "")),
+            );
       if (jobs.length === 0) {
         const run =
           input.runId === undefined
             ? undefined
-            : await gh.rest("GET", `repos/${r.full}/actions/runs/${input.runId}`).catch(() => undefined);
+            : await gh
+                .rest("GET", `repos/${r.full}/actions/runs/${input.runId}`)
+                .catch(() => undefined);
         return {
           repo: r.full,
           items: [],
@@ -179,23 +247,47 @@ export const runLogOps = (gh: GitHub) => ({
         jobs.map(async (j) => {
           const base = { jobId: j.id, name: j.name, conclusion: j.conclusion };
           try {
-            const step = input.step === undefined ? undefined : pickStep(j, input.step);
-            const stamped = (await gh.logs(`repos/${r.full}/actions/jobs/${j.id}/logs`)).trimEnd().split(/\r?\n/);
-            const scoped = step === undefined ? stamped : stepLines(stamped, j, step);
+            const step =
+              input.step === undefined ? undefined : pickStep(j, input.step);
+            const stamped = (
+              await gh.logs(`repos/${r.full}/actions/jobs/${j.id}/logs`)
+            )
+              .trimEnd()
+              .split(/\r?\n/);
+            const scoped =
+              step === undefined ? stamped : stepLines(stamped, j, step);
             const lines = scoped.map((l) => l.replace(STAMP, ""));
-            const kept = match === undefined ? lines : lines.filter((l) => match.test(l));
+            const kept =
+              match === undefined ? lines : lines.filter((l) => match.test(l));
             const chosen =
-              input.full === true ? kept : input.head !== undefined ? kept.slice(0, input.head) : kept.slice(-(input.tail ?? 150));
+              input.full === true
+                ? kept
+                : input.head !== undefined
+                  ? kept.slice(0, input.head)
+                  : kept.slice(-(input.tail ?? 150));
             const text = chosen.join("\n");
             const bytes = Buffer.byteLength(text);
-            const clipped = bytes > cap ? Buffer.from(text).subarray(0, cap).toString() : text;
-            const shape = { ...base, ...(step === undefined ? {} : { step: step.name }), totalLines: lines.length, truncated: bytes > cap };
-            if (input.output === undefined) return { ...shape, lines: clipped === "" ? [] : clipped.split("\n") };
+            const clipped =
+              bytes > cap
+                ? Buffer.from(text).subarray(0, cap).toString()
+                : text;
+            const shape = {
+              ...base,
+              ...(step === undefined ? {} : { step: step.name }),
+              totalLines: lines.length,
+              truncated: bytes > cap,
+            };
+            if (input.output === undefined)
+              return {
+                ...shape,
+                lines: clipped === "" ? [] : clipped.split("\n"),
+              };
             const file = join(input.output, `${j.id}.log`);
             await Bun.write(file, clipped);
             return { ...shape, file, bytes: Buffer.byteLength(clipped) };
           } catch (error) {
-            if (error instanceof SurfaceError && error.kind === "usage") throw error;
+            if (error instanceof SurfaceError && error.kind === "usage")
+              throw error;
             return {
               ...base,
               error: {
@@ -212,7 +304,10 @@ export const runLogOps = (gh: GitHub) => ({
   job: op({
     description:
       "One job: status, conclusion, runner, attempt and each step with its number, conclusion and times (the step numbers run.logs takes). Replaces `gh run view --job` and `gh api .../actions/jobs/{id}`.",
-    input: s.object({ repo: repoField, jobId: s.integer({ description: "Job id." }) }),
+    input: s.object({
+      repo: repoField,
+      jobId: s.integer({ description: "Job id." }),
+    }),
     annotations: reads,
     run: async ({ repo, jobId }) => {
       const r = await gh.repo(repo);
@@ -224,7 +319,9 @@ export const runLogOps = (gh: GitHub) => ({
         attempt: optNum(raw, "run_attempt") ?? 1,
         completedAt: optStr(raw, "completed_at"),
         runner: optStr(raw, "runner_name"),
-        labels: arr(at(raw, "labels") ?? [], "labels").filter((l): l is string => typeof l === "string"),
+        labels: arr(at(raw, "labels") ?? [], "labels").filter(
+          (l): l is string => typeof l === "string",
+        ),
         url: optStr(raw, "html_url"),
       };
     },
