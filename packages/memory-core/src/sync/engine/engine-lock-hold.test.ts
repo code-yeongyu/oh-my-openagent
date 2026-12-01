@@ -70,12 +70,14 @@ interface Rig {
   readonly lockPath: string
   readonly warnings: string[]
   readonly calls: { capture: number }
+  /** The directories, for a fresh engine over the same device (a restart). */
+  readonly base: string
 }
 
 /** One device over the real memory-write lock file, with its store's capture or apply held as `stall` says. */
-async function rig(server: FakeSyncServer, name: string, stall: Stall): Promise<Rig> {
-  const base = await mkdtemp(join(tmpdir(), `omo-sync-hold-${name}-`))
-  dirs.push(base)
+async function rig(server: FakeSyncServer, name: string, stall: Stall, restartOf?: Rig): Promise<Rig> {
+  const base = restartOf?.base ?? (await mkdtemp(join(tmpdir(), `omo-sync-hold-${name}-`)))
+  if (restartOf === undefined) dirs.push(base)
   const root = join(base, "memory")
   const state = join(base, "device")
   const locks = join(base, "locks")
@@ -102,7 +104,7 @@ async function rig(server: FakeSyncServer, name: string, stall: Stall): Promise<
   }
   const warnings: string[] = []
   const engine = new SyncEngine({
-    repo: await gitRepo(root),
+    repo: await gitRepo(root, restartOf !== undefined),
     store,
     transport: server.transport(`device:${name}`),
     verifier: new FakeVerifier(ACCOUNT),
@@ -119,7 +121,7 @@ async function rig(server: FakeSyncServer, name: string, stall: Stall): Promise<
     },
   })
   engines.push(engine)
-  return { engine, clock, root, lockPath, warnings, calls }
+  return { engine, clock, root, lockPath, warnings, calls, base }
 }
 
 /** A memory tool's write takes the lock at once: it throws LockContentionError while anything else holds it. */
@@ -157,6 +159,14 @@ async function pump(device: Rig, cycle: Promise<CycleReport>): Promise<unknown> 
   return outcome
 }
 
+/** What a process exit leaves: the lock record naming a pid the kernel no longer knows. */
+async function holderDies(lockPath: string): Promise<void> {
+  const child = Bun.spawn([process.execPath, "-e", ""], { stdout: "ignore", stderr: "ignore" })
+  expect(await child.exited).toBe(0)
+  const record: unknown = JSON.parse(await readFile(lockPath, "utf8"))
+  await writeFile(lockPath, JSON.stringify({ ...(record as object), pid: child.pid }))
+}
+
 async function receiving(server: FakeSyncServer, count: number, stall: Stall): Promise<Rig> {
   const origin = await makeDevice(server, "origin")
   devices.push(origin)
@@ -165,7 +175,7 @@ async function receiving(server: FakeSyncServer, count: number, stall: Stall): P
   return rig(server, "receiver", stall)
 }
 
-test("#given a capture that never finishes under the memory-write lock #when it makes no progress past the idle bound #then the lock is held through the release grace, then given back, the stall is shown, and the engine retries once the step ends", async () => {
+test("#given a capture that never finishes under the memory-write lock #when it makes no progress past the idle bound #then the lock stays held past the release grace, the stall is shown, no cycle runs, and the lock goes back only when the step ends", async () => {
   const server = new FakeSyncServer()
   const capture = gate()
   const device = await rig(server, "stuck", { capture })
@@ -186,18 +196,20 @@ test("#given a capture that never finishes under the memory-write lock #when it 
     LOCK_IDLE_MS,
     true,
   ])
-  await memoryWriteTakesLock(device.lockPath)
+  expect(await failure(memoryWriteTakesLock(device.lockPath))).toBeInstanceOf(LockContentionError)
   expect(await device.engine.status()).toMatchObject({
     kind: "failing",
     failure: {
       kind: "apply_stalled",
       stage: "capture",
       heldSince,
+      unsettled: true,
       cause: { code: "memory_write_lock_hold_timeout" },
     },
   })
   expect(await stalledCycle(device.engine.runCycle())).toBe(error)
-  await memoryWriteTakesLock(device.lockPath)
+  device.clock.advance(LOCK_HOLD_MAX_MS)
+  expect(await failure(memoryWriteTakesLock(device.lockPath))).toBeInstanceOf(LockContentionError)
   expect(device.warnings).toHaveLength(1)
 
   const retried = device.engine.nextCycle()
@@ -233,7 +245,7 @@ test("#given a store call in flight when the capture stalls #when it finishes wi
   await memoryWriteTakesLock(device.lockPath)
 })
 
-test("#given an apply of a received batch that never finishes #when the bounds pass #then the timeout names the apply stage and the waiting items, and the lock is free", async () => {
+test("#given an apply of a received batch that never finishes #when the bounds pass #then the timeout names the apply stage and the waiting items, and the lock goes back once the apply ends", async () => {
   const server = new FakeSyncServer()
   const apply = gate()
   const device = await receiving(server, 1, { apply })
@@ -245,11 +257,14 @@ test("#given an apply of a received batch that never finishes #when the bounds p
   const error = await stalledCycle(cycle)
 
   expect({ stage: error.stage, items: error.items }).toEqual({ stage: "apply", items: 1 })
-  await memoryWriteTakesLock(device.lockPath)
   expect(await device.engine.status()).toMatchObject({
     kind: "failing",
-    failure: { kind: "apply_stalled", stage: "apply" },
+    failure: { kind: "apply_stalled", stage: "apply", unsettled: true },
   })
+  const retried = device.engine.nextCycle()
+  apply.release.resolve()
+  expect(await retried).toMatchObject({ applied: 1 })
+  await memoryWriteTakesLock(device.lockPath)
 })
 
 test("#given an apply that takes a minute per item #when seven items take longer than five minutes in all #then it keeps progressing under the idle bound and the cycle completes", async () => {
@@ -273,5 +288,24 @@ test("#given an apply that keeps progressing #when it is still running at the ho
   expect(error).toBeInstanceOf(SyncLockHoldTimeoutError)
   expect(error).toMatchObject({ stage: "apply", bound: "ceiling", heldMs: LOCK_HOLD_MAX_MS })
   expect(await pump(device, device.engine.nextCycle())).toMatchObject({ applied: 1 })
+  await memoryWriteTakesLock(device.lockPath)
+})
+
+test("#given a stopped step that never settles #when the process holding it exits and OmO restarts #then the next writer reclaims the lock and a fresh engine syncs", async () => {
+  const server = new FakeSyncServer()
+  const capture = gate()
+  const device = await rig(server, "restarted", { capture })
+  await writeFile(join(device.root, "note.md"), "written before the stall\n")
+  const cycle = device.engine.runCycle()
+  await capture.entered.promise
+  device.clock.advance(LOCK_IDLE_MS)
+  device.clock.advance(RELEASE_GRACE_MS)
+  expect((await stalledCycle(cycle)).unsettled).toBe(true)
+  expect(await failure(memoryWriteTakesLock(device.lockPath))).toBeInstanceOf(LockContentionError)
+
+  await holderDies(device.lockPath)
+  const restarted = await rig(server, "restarted", {}, device)
+
+  expect(await restarted.engine.runCycle()).toMatchObject({ pushed: true })
   await memoryWriteTakesLock(device.lockPath)
 })

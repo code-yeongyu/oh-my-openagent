@@ -27,6 +27,8 @@ export type SyncFailure =
       readonly stage: SyncStage
       /** When the stalled step took the lock. */
       readonly heldSince: number
+      /** The stopped step had not ended, so sync still holds the memory-write lock: memory writes wait for a restart. */
+      readonly unsettled: boolean
       readonly reason: string
       readonly action: string
       readonly cause: SyncFailureCause
@@ -196,9 +198,18 @@ function describeStall(error: SyncLockHoldTimeoutError, stage: SyncStage): SyncF
     kind: "apply_stalled",
     stage: error.stage,
     heldSince: error.since,
-    reason: `Memory sync stalled: its ${error.stage} step held the memory-write lock for ${minutesText(error.heldMs)} ${error.bound === "idle" ? "without making progress" : "without finishing"}, so sync stopped it and gave the lock back. Memory writes on this device work; nothing syncs until that step ends.`,
-    action:
-      "Sync retries on its own once the stalled step ends. If this stays, restart OmO; with OMO_DEBUG=1 the memory log names the step.",
+    unsettled: error.unsettled,
+    ...(error.unsettled
+      ? {
+          reason: `Memory sync stalled: its ${error.stage} step held the memory-write lock for ${minutesText(error.heldMs)} ${error.bound === "idle" ? "without making progress" : "without finishing"} and did not stop when asked, so sync keeps the lock to protect your memory. Memory writes on this device wait until OmO restarts.`,
+          action:
+            "Restart OmO on this device to release the memory-write lock; with OMO_DEBUG=1 the memory log names the step.",
+        }
+      : {
+          reason: `Memory sync stalled: its ${error.stage} step held the memory-write lock for ${minutesText(error.heldMs)} ${error.bound === "idle" ? "without making progress" : "without finishing"}, so sync stopped it and gave the lock back. Memory writes on this device work; nothing syncs until that step ends.`,
+          action:
+            "Sync retries on its own once the stalled step ends. If this stays, restart OmO; with OMO_DEBUG=1 the memory log names the step.",
+        }),
     cause: causeOf(error, stage),
   }
 }

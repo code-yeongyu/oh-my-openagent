@@ -292,23 +292,21 @@ export class SyncEngine {
 
   /** Runs `work` under the memory-write lock for at most the hold bound, over fenced deps and journal (lock-hold.ts). */
   private underLock<T>(work: (deps: EngineDeps, journal: SyncJournal) => Promise<T>): Promise<T> {
-    return this.deps.lock.withLock(() =>
-      holdBounded(
-        {
-          deps: this.deps,
-          journal: this.journal,
-          stage: () => this.stage,
-          abandoned: (error, settled) => {
-            this.stalled = error
-            void settled.then(() => {
-              this.stalled = null
-              this.deps.log?.(`sync: the stalled ${error.stage} step ended; sync retries`)
-              this.request()
-            })
-          },
+    return holdBounded(
+      {
+        deps: this.deps,
+        journal: this.journal,
+        stage: () => this.stage,
+        abandoned: (error, released) => {
+          this.stalled = error
+          void released.then(() => {
+            this.stalled = null
+            this.deps.log?.(`sync: the stalled ${error.stage} step ended; sync retries`)
+            this.request()
+          })
         },
-        work,
-      ),
+      },
+      work,
     )
   }
 

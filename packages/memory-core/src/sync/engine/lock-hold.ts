@@ -5,12 +5,13 @@
 // progressing is never cut short before that ceiling, and a cut one resumes from its journaled renders.
 //
 // On a stall the step is aborted: its git child is killed (SyncRepo.abortable), and every later store, repo, journal
-// or outbox call it makes throws. The lock stays held until the step settles, so a call already in flight (a file
-// write, a git command) lands under the lock and never beside the next memory write. Only when the step has not
-// settled RELEASE_GRACE_MS after the stall (longer than git's own kill grace) is the lock given back anyway: what is
-// left then is either an await that will never resolve (nothing to land) or a file-system call the kernel never
-// returned, and keeping the lock for that is exactly the defect. The cycle then fails with SyncLockHoldTimeoutError and
-// the writer lock releases on it like any other failure. The engine starts no cycle until the step settles.
+// or outbox call it makes throws. The lock is released only once the step has settled, so a call already in flight
+// (a file write, a git command) lands under the lock and never beside the next memory write. A step that settles
+// within RELEASE_GRACE_MS (longer than git's own kill grace) fails the cycle with SyncLockHoldTimeoutError and the
+// lock goes back. One that has not settled by then is never released under it (a late write could still land): the
+// cycle fails with the error marked `unsettled`, the status says so, and the lock stays held until the step settles
+// or the process exits (its record then names a dead pid, which the next writer reclaims). The engine starts no cycle
+// until the step settles.
 //
 // Not fenced: plain fs calls the step makes between fenced calls (each follows a fenced call that refuses after the
 // abort), the sealer and verifier (pure, no IO), and the transport (never called under the lock). A process that dies
@@ -54,12 +55,13 @@ export class SyncLockHoldTimeoutError extends Error {
 }
 
 interface Hold {
+  /** Its `lock` is the memory-write lock the work runs under. */
   readonly deps: EngineDeps
   readonly journal: SyncJournal
   /** The step the work is in, read when it stalls. */
   readonly stage: () => SyncStage
-  /** Called once on a stall, before the lock goes back; `settled` resolves when the aborted work ends. */
-  readonly abandoned: (error: SyncLockHoldTimeoutError, settled: Promise<void>) => void
+  /** Called once on a stall; `released` resolves once the aborted work ended and the lock was given back. */
+  readonly abandoned: (error: SyncLockHoldTimeoutError, released: Promise<void>) => void
 }
 
 /** Class instances reached through a fenced object are fenced too; data (plain objects, arrays, bytes) passes as is. */
@@ -120,10 +122,32 @@ async function waitingItems(journal: SyncJournal): Promise<number | null> {
 }
 
 /**
- * Runs `work` (already under the writer lock) over fenced deps and journal until it settles or stalls; on a stall the
- * returned promise rejects with SyncLockHoldTimeoutError once the aborted work settled or RELEASE_GRACE_MS passed.
+ * Runs `work` under the memory-write lock over fenced deps and journal until it settles or stalls. On a stall the
+ * returned promise rejects with SyncLockHoldTimeoutError once the aborted work settled (the lock is then released) or
+ * RELEASE_GRACE_MS passed (the lock then stays held until the work settles).
  */
 export function holdBounded<T>(hold: Hold, work: (deps: EngineDeps, journal: SyncJournal) => Promise<T>): Promise<T> {
+  const unsettledStall = Promise.withResolvers<never>()
+  const locked = hold.deps.lock.withLock(() =>
+    runBounded(hold, work, (error) => {
+      hold.abandoned(
+        error,
+        locked.then(
+          () => undefined,
+          () => undefined,
+        ),
+      )
+      if (error.unsettled) unsettledStall.reject(error)
+    }),
+  )
+  return Promise.race([locked, unsettledStall.promise])
+}
+
+function runBounded<T>(
+  hold: Hold,
+  work: (deps: EngineDeps, journal: SyncJournal) => Promise<T>,
+  stalled: (error: SyncLockHoldTimeoutError) => void,
+): Promise<T> {
   const { deps, journal } = hold
   const { clock } = deps
   const since = clock.now()
@@ -165,8 +189,9 @@ export function holdBounded<T>(hold: Hold, work: (deps: EngineDeps, journal: Syn
       ).then(async (unsettled) => {
         const counted = await within(items, ITEMS_READ_MS, null)
         const error = new SyncLockHoldTimeoutError(stage, since, heldMs, bound, counted, unsettled)
-        hold.abandoned(error, ended)
-        reject(error)
+        stalled(error)
+        // Rejecting releases the lock, so it waits for the work to end, however long that takes.
+        void ended.then(() => reject(error))
       })
     }
     const watchIdle = (): void => {
