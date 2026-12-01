@@ -605,7 +605,13 @@ describe("runTestFast", () => {
         ran.push(group.name)
         return 0
       }
-      const exit = await runTestFast(spawnGroup, capturingLogger([]), () => {}, async () => 0, budget)
+      const exit = await runTestFast(
+        spawnGroup,
+        capturingLogger([]),
+        () => {},
+        async () => 0,
+        budget,
+      )
       return { exit, peak, ran: ran.sort() }
     }
 

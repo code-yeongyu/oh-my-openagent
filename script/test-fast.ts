@@ -245,7 +245,11 @@ export async function runTestFast(
  * Runs every group with at most `width` in flight, starting them in list order. Once a spawn rejects, no further
  * group starts, so the caller's shutdown sees every group that will ever run.
  */
-async function runAtMost(width: number, groups: readonly TestFastGroup[], spawnGroup: SpawnTestGroup): Promise<number[]> {
+async function runAtMost(
+  width: number,
+  groups: readonly TestFastGroup[],
+  spawnGroup: SpawnTestGroup,
+): Promise<number[]> {
   const exits: number[] = []
   const pending = groups.entries()
   let failed = false
