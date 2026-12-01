@@ -882,7 +882,13 @@ export function createLiveThreadSurface(
       if (!found.some((endpoint) => endpoint.socket === socket)) lastListed.delete(socket)
     // Nothing answered: the same failure a single-endpoint client has always raised, legacy first -
     // unless the caller takes nothing live as the offline case (a send), which reads the disk instead.
-    if (request.offline !== true && listed.every((endpoint) => endpoint.failure !== undefined)) throw listed[0]?.failure
+    // A host refused for its identity is there and holds its threads, so the view keeps its rows and their refusal
+    // instead of the legacy socket's absence (omo#15357: a shard-only agent dir under a key root without its record).
+    if (
+      request.offline !== true &&
+      listed.every((endpoint) => endpoint.failure !== undefined && endpoint.host.reason !== "identity_unproven")
+    )
+      throw listed[0]?.failure
     return {
       sessions: listed.flatMap((endpoint) => endpoint.sessions),
       hosts: listed.map((endpoint) => endpoint.host),
