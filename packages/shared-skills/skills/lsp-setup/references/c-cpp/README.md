@@ -7,7 +7,7 @@
 ## Install
 
 - **macOS:** `brew install llvm` (clangd ships in the LLVM keg; add its `bin` to PATH)
-- **Linux:** `apt install clangd` (Debian/Ubuntu); use your distro package elsewhere
+- **Linux:** `apt install clangd` (Debian/Ubuntu) or `sudo zypper install clang` (openSUSE); use your distro package elsewhere
 - **Windows:** install LLVM from `https://releases.llvm.org` or `winget install LLVM.LLVM`
 
 See `https://clangd.llvm.org/installation` for other platforms.
