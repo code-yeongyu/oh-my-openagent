@@ -48,11 +48,13 @@ export const deploymentOps = (gh: GitHub) => ({
     annotations: reads,
     run: async ({ repo, id, limit }) => {
       const r = await gh.repo(repo);
-      const raw = await gh.list(`repos/${r.full}/deployments/${id}/statuses`, limit ?? 30);
+      const max = limit ?? 30;
+      const raw = await gh.list(`repos/${r.full}/deployments/${id}/statuses`, max + 1);
       return {
         repo: r.full,
         id,
-        items: raw.map((x) => ({
+        truncated: raw.length > max,
+        items: raw.slice(0, max).map((x) => ({
           state: str(x, "state"),
           description: optStr(x, "description"),
           environmentUrl: optStr(x, "environment_url"),
@@ -69,10 +71,12 @@ export const deploymentOps = (gh: GitHub) => ({
     annotations: reads,
     run: async ({ repo }) => {
       const r = await gh.repo(repo);
-      const res = await gh.rest("GET", `repos/${r.full}/environments`, { query: { per_page: 100 } });
+      const max = 100;
+      const raw = await gh.list(`repos/${r.full}/environments`, max + 1, { key: "environments" });
       return {
         repo: r.full,
-        items: arr(at(res, "environments") ?? [], "environments").map((e) => ({
+        truncated: raw.length > max,
+        items: raw.slice(0, max).map((e) => ({
           name: str(e, "name"),
           url: optStr(e, "html_url"),
           rules: arr(at(e, "protection_rules") ?? [], "protection_rules").map((p) => ({
@@ -98,6 +102,7 @@ export const deploymentOps = (gh: GitHub) => ({
       return {
         repo: r.full,
         runId,
+        truncated: false,
         items: (Array.isArray(res) ? res : []).map((p) => ({
           environmentId: num(p, "environment", "id"),
           environment: str(p, "environment", "name"),

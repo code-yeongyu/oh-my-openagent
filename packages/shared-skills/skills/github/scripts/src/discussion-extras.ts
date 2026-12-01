@@ -16,11 +16,12 @@ export const discussionExtraOps = (gh: GitHub) => ({
     run: async ({ repo }) => {
       const r = await gh.repo(repo);
       const data = await gh.graphql(
-        "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){discussionCategories(first:100){nodes{name slug emoji isAnswerable description}}}}",
+        "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){discussionCategories(first:100){pageInfo{hasNextPage} nodes{name slug emoji isAnswerable description}}}}",
         { owner: r.owner, name: r.name },
       );
       return {
         repo: r.full,
+        truncated: bool(data, "repository", "discussionCategories", "pageInfo", "hasNextPage"),
         items: nodes(data, "repository", "discussionCategories").map((c) => ({
           name: str(c, "name"),
           slug: str(c, "slug"),

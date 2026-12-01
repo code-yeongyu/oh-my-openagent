@@ -14,7 +14,9 @@ export const subIssueOps = (gh: GitHub) => ({
     annotations: reads,
     run: async ({ repo, number, limit }) => {
       const r = await gh.repo(repo);
-      return { repo: r.full, number, items: (await gh.list(`repos/${r.full}/issues/${number}/sub_issues`, limit ?? 100)).map(brief) };
+      const max = limit ?? 100;
+      const raw = await gh.list(`repos/${r.full}/issues/${number}/sub_issues`, max + 1);
+      return { repo: r.full, number, items: raw.slice(0, max).map(brief), truncated: raw.length > max };
     },
   }),
   parent: op({
@@ -62,7 +64,9 @@ export const milestoneOps = (gh: GitHub) => ({
     annotations: reads,
     run: async ({ repo, state }) => {
       const r = await gh.repo(repo);
-      return { repo: r.full, items: (await gh.list(`repos/${r.full}/milestones`, 300, { query: { state: state ?? "open" } })).map(milestone) };
+      const max = 300;
+      const raw = await gh.list(`repos/${r.full}/milestones`, max + 1, { query: { state: state ?? "open" } });
+      return { repo: r.full, items: raw.slice(0, max).map(milestone), truncated: raw.length > max };
     },
   }),
   create: op({

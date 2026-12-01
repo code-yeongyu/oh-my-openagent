@@ -39,10 +39,11 @@ describe("ruleset reads", () => {
     const out = await rulesetOps(gh).list.invoke({});
     expect(query(seen[0]?.url)).toEqual({
       includes_parents: "true",
-      per_page: "30",
+      per_page: "31",
     });
     expect(out).toEqual({
       repo: "acme/widgets",
+      truncated: false,
       items: [
         {
           id: 11760031,
@@ -64,10 +65,11 @@ describe("ruleset reads", () => {
     expect(await ops.list.invoke({ org: "acme", limit: 5 })).toEqual({
       org: "acme",
       items: [],
+      truncated: false,
     });
     await ops.list.invoke({ parents: false });
     expect(new URL(seen[0]?.url ?? "").pathname).toBe("/orgs/acme/rulesets");
-    expect(query(seen[0]?.url)).toEqual({ per_page: "5" });
+    expect(query(seen[0]?.url)).toEqual({ per_page: "6" });
     expect(query(seen[1]?.url)).toMatchObject({ includes_parents: "false" });
   });
 
@@ -109,6 +111,7 @@ describe("ruleset reads", () => {
     expect(out).toEqual({
       repo: "acme/widgets",
       branch: "dev",
+      truncated: false,
       items: [
         {
           type: "required_status_checks",
