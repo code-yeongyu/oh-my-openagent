@@ -34,7 +34,7 @@ const textOf = (message) =>
       : ""
 const FORK = evalCall(
   "QA: fork the seeded thread",
-  `const list = JSON.parse((await tool.thread_list({ all_scope: true })).text); const src = list.threads.find((t) => (t.title ?? "").includes("QA-FORK-SEED")); const caps = typeof tool.harnesses === "function" ? JSON.parse((await tool.harnesses({})).text) : null; const made = src === undefined ? { error: { code: "no_source" } } : JSON.parse((await tool.thread_create({ fork_from: src.thread })).text); const read = typeof made.thread === "string" ? JSON.parse((await tool.thread_read({ thread: made.thread })).text) : null; print(JSON.stringify({ src: src?.thread ?? null, made: made.thread ?? made.error?.code ?? null, reason: made.error?.details?.reason ?? null, harnesses_fork: caps?.harnesses?.[0]?.capabilities?.fork ?? null, carries: JSON.stringify(read ?? {}).includes("QA-FORK-SEED-7085") }))`,
+  `const list = JSON.parse((await tool.thread_list({ all_scope: true })).text); const src = list.threads.find((t) => (t.title ?? "").includes("QA-FORK-SEED")); let caps = null; try { caps = JSON.parse((await tool.harnesses({})).text) } catch {} const made = src === undefined ? { error: { code: "no_source" } } : JSON.parse((await tool.thread_create({ fork_from: src.thread })).text); const read = typeof made.thread === "string" ? JSON.parse((await tool.thread_read({ thread: made.thread })).text) : null; print(JSON.stringify({ src: src?.thread ?? null, made: made.thread ?? made.error?.code ?? null, reason: made.error?.details?.reason ?? null, harnesses_fork: caps?.harnesses?.[0]?.capabilities?.fork ?? null, carries: JSON.stringify(read ?? {}).includes("QA-FORK-SEED-7085") }))`,
 )
 let fake
 const choose = () => {
@@ -71,6 +71,10 @@ await client.promptAndSettle(source.routingId, SEED)
 const caller = await client.openSession({ cwd: scratch.cwd })
 await client.promptAndSettle(caller.routingId, "Fork the seeded thread.", { streamingBehavior: "followUp" })
 
+for (const message of await client.messages(caller.routingId)) {
+  if (message.role === "toolResult" || message.role === "tool" || message.role === "assistant")
+    report.log(`caller_${message.role}=${JSON.stringify(message.content ?? null).slice(0, 500)}`)
+}
 const cell = (await client.messages(caller.routingId))
   .filter((message) => message.role === "toolResult" || message.role === "tool")
   .map((message) => textOf(message))
