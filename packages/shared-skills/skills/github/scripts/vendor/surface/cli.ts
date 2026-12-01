@@ -6,6 +6,7 @@ import { kebab, parseFlags } from "./flags.ts";
 import { command, mcpHelp, opHelp, overview } from "./help.ts";
 import { serveHttp } from "./http.ts";
 import { mcpHandler, type McpOptions } from "./mcp.ts";
+import { pick } from "./pick.ts";
 import { serveStdio } from "./stdio.ts";
 import {
   describeError,
@@ -179,7 +180,14 @@ export const runCli = async <O extends Ops>(
         const result = await next.invoke(parsed.input);
         if (result !== undefined)
           await say.out(
-            JSON.stringify(await redactValue(redact, result), null, 2),
+            JSON.stringify(
+              await redactValue(
+                redact,
+                parsed.pick === undefined ? result : pick(result, parsed.pick),
+              ),
+              null,
+              2,
+            ),
           );
         return next.exitStatus?.(result) ?? 0;
       }

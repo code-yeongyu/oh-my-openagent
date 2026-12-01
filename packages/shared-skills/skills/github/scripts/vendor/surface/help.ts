@@ -76,6 +76,8 @@ export const opHelp = (
     "",
     ...(flags.length === 0 ? ["takes no input"] : ["flags:", ...flags]),
     "  --json <object>, --input <file|->    the whole input as JSON; flags override its fields",
+    "  --<text flag>-file <file|->          a text field read from a file or stdin (e.g. --body-file notes.md)",
+    "  --pick <a,b.c>                       print only these dotted fields (each item of a list)",
     "",
     `mcp tool: ${toolName(path)}${hints.length === 0 ? "" : ` (${hints.join(", ")})`}`,
   ].join("\n");
