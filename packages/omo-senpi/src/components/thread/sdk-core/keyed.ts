@@ -1,11 +1,9 @@
 import { randomUUID } from "node:crypto"
 
 import type { ThreadToolResult } from "../contracts"
-import { runKeyed } from "../control/keyed-run"
 import { answered } from "../control/operations"
-import { createReceipts, type Retrying } from "../control/receipt-book"
+import { createReceipts, type Retrying, runKeyed } from "../control/receipt-book"
 import type { ReceiptOperation } from "../control/receipts"
-import { RetractStopped } from "../control/retract"
 import type { GatewayStore } from "../gateway/store"
 import { failure } from "../tools/internals"
 import type { UnexpectedPort } from "../../omo-sdk/unexpected-port"

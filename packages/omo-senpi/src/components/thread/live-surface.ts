@@ -51,6 +51,11 @@ export { liveReadResult, readArgumentsRefusal, readLiveSlice, readSessionFile } 
 export { createReceipts } from "./control/receipts"
 // So does thread_set_model's body (#14997 on the same car): control/operations.ts setModelOn hands each call to this one.
 export { setModelOn } from "./control/set-model"
+// So do the keyed path every thread call runs and the control bodies that locate their thread first (#14951 B5):
+// control/receipt-book.ts runKeyed and control/operations.ts hand each call to these.
+export { runKeyed } from "./control/keyed-run"
+export { setThreadReasoning, unloadThread } from "./control/located-bodies"
+export { archiveThread } from "./tools/archive-ops"
 
 export type RpcFrame = {
   readonly success?: boolean

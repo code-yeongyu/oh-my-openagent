@@ -11,8 +11,8 @@ import {
   ThreadSetModelParams,
   ThreadSetReasoningParams,
   threadToolParamSchemas,
-  ThreadUnloadParams,
 } from "../../../thread/contracts/params"
+import { ThreadUnloadParams } from "../../../thread/contracts/unload-params"
 import { AliasName, Attachments, DeadlineMs, Thread } from "./thread-fields"
 import { Author, LaunchSpec, SessionCallable } from "./threads-authority"
 

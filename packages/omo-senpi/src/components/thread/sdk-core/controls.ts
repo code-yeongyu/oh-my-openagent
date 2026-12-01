@@ -13,23 +13,29 @@ import {
   type ThreadArchiveInput,
   type ThreadToolResult,
   type ThreadUnloadInput,
-  ThreadUnloadParams,
   unknownKeys,
 } from "../contracts"
+import { ThreadUnloadParams } from "../contracts/unload-params"
 import { resolve } from "../address"
 import { createThread } from "../control/create"
 import { handOverThreadOp, setThreadMetadataOp } from "../control/ledger-ops"
 import { locateControl } from "../control/locate"
-import { answered, interruptThread, NOT_LIVE, setModelOn } from "../control/operations"
-import { setThreadReasoning, unloadThread } from "../control/located-bodies"
-import { RetractStopped, retractThread } from "../control/retract"
+import {
+  answered,
+  archiveThread,
+  interruptThread,
+  NOT_LIVE,
+  setModelOn,
+  setThreadReasoning,
+  unloadThread,
+} from "../control/operations"
+import { retractThread } from "../control/retract"
 import { closeLocated, holderPort } from "../remote/lazy-ops"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
 import type { Retrying } from "../control/receipts"
 import { renameThread } from "../control/rename"
 import { resumeAddress, ResumeStopped } from "../control/resume"
 import { threadToolFailure } from "../errors"
-import { archiveThread } from "../tools/archive-ops"
 import { locate, sendToTarget } from "../sdk-send"
 import { BACKLOG_KEYS, transferBacklog, type BacklogRequest } from "../tools/backlog-ops"
 import { hostView } from "../tools/internals"

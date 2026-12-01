@@ -2,6 +2,9 @@ import { THREAD_CLIENT_UNAVAILABLE, type ThreadErrorCode, threadToolFailure, typ
 import type { RefusalTexts } from "./refusal-texts-table"
 import type { createReceipts } from "./control/receipts"
 import type { setModelOn } from "./control/set-model"
+import type { runKeyed } from "./control/keyed-run"
+import type { setThreadReasoning, unloadThread } from "./control/located-bodies"
+import type { archiveThread } from "./tools/archive-ops"
 
 // The one producer of a keyed refusal's sentence (#14951, design lane ruling): each refusal is TEMPLATE DATA with named
 // slots, so the same table renders the first answer, a receipt records the template id and slots the producer attached
@@ -32,12 +35,17 @@ export type GuidanceId = { [K in TextKey]: RefusalTexts[K] extends GuidanceText 
 // config runtime (#15737): each package maps the alias to the file it ships, and no bundle or module graph inlines or walks
 // the sidecar through this module. The receipt book and its record ship in the same sidecar (#15955): the receipt book a
 // call admits through (control/receipt-book.ts) is made by the sidecar's createReceipts once this load has run, and
-// thread_set_model's body runs there too (control/operations.ts setModelOn, #14997).
+// thread_set_model's body runs there too (control/operations.ts setModelOn, #14997), as do the keyed path every call runs
+// (control/receipt-book.ts runKeyed) and the control bodies that locate their thread first (control/operations.ts, #14951).
 const SIDECAR = "#omo-thread-client-runtime"
 type ThreadClientRuntime = {
   readonly REFUSAL_TEXTS: RefusalTexts
   readonly createReceipts: typeof createReceipts
   readonly setModelOn: typeof setModelOn
+  readonly runKeyed: typeof runKeyed
+  readonly setThreadReasoning: typeof setThreadReasoning
+  readonly unloadThread: typeof unloadThread
+  readonly archiveThread: typeof archiveThread
 }
 const importSidecar: (specifier: string) => Promise<ThreadClientRuntime> = (specifier) => import(specifier)
 let installed: RefusalTexts | undefined
