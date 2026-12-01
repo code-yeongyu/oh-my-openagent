@@ -132,9 +132,16 @@ describe("builtin category chains run at a thinking level the model accepts (#93
     {
       machine: ["alibaba-token-plan"],
       category: "unspecified-low",
-      model: "alibaba-token-plan/qwen3.8-max-preview",
+      model: "alibaba-token-plan/qwen3.8-max",
       effort: "high",
       why: "the level it already ran at",
+    },
+    {
+      machine: ["qwen-token-plan"],
+      category: "unspecified-low",
+      model: "qwen-token-plan/qwen3.8-max",
+      effort: "xhigh",
+      why: "the highest level that lane accepts, which has no high",
     },
     {
       machine: ["zai"],

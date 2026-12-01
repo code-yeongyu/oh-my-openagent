@@ -78,6 +78,30 @@
           "replace": {
             "type": "boolean"
           },
+          "via": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "code"
+              },
+              {
+                "type": "string",
+                "const": "invite"
+              }
+            ]
+          },
+          "grant": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "session": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,128}$"
+          },
+          "provider": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          },
           "onUserCode": {
             "x-callback": {
               "args": [
@@ -112,7 +136,6 @@
           }
         },
         "required": [
-          "onUserCode",
           "target"
         ]
       },
@@ -129,7 +152,12 @@
           "devices.enroll/enrolls-signed-out-machine",
           "devices.enroll/names-the-new-device",
           "devices.enroll/replaces-the-machine-device",
-          "devices.enroll/already-enrolled"
+          "devices.enroll/already-enrolled",
+          "devices.enroll/enrolls-by-invite",
+          "devices.enroll/via-code",
+          "devices.enroll/enrolls-under-a-grant",
+          "devices.enroll/grant-admitted-in-agent-session",
+          "devices.enroll/grant-without-provider"
         ],
         "refusal": [
           "devices.enroll/machine-exists",
@@ -156,7 +184,36 @@
           "devices.enroll/not-a-machine",
           "devices.enroll/enroll-refuses-connector",
           "devices.enroll/enroll-refuses-session",
-          "devices.enroll/enroll-refuses-service"
+          "devices.enroll/enroll-refuses-service",
+          "devices.enroll/enroll-invite-refuses-connector",
+          "devices.enroll/enroll-invite-refuses-session",
+          "devices.enroll/enroll-invite-refuses-service",
+          "devices.enroll/no-code-callback",
+          "devices.enroll/invites-unavailable",
+          "devices.enroll/invites-off",
+          "devices.enroll/email-unverified",
+          "devices.enroll/invite-rate-limited",
+          "devices.enroll/key-known",
+          "devices.enroll/not-a-machine-device",
+          "devices.enroll/access-not-open",
+          "devices.enroll/mint-clock-skew",
+          "devices.enroll/invite-refused",
+          "devices.enroll/target-omo-outdated",
+          "devices.enroll/issuer-mismatch",
+          "devices.enroll/invite-refused-in-agent-session",
+          "devices.enroll/caller-relay-plan-required",
+          "devices.enroll/target-device-service-install-failed",
+          "devices.enroll/grant-unknown",
+          "devices.enroll/grant-revoked",
+          "devices.enroll/grant-expired",
+          "devices.enroll/grant-exhausted",
+          "devices.enroll/grant-name-prefix",
+          "devices.enroll/grant-provider",
+          "devices.enroll/enroll-grant-refuses-connector",
+          "devices.enroll/enroll-grant-refuses-session",
+          "devices.enroll/enroll-grant-refuses-service",
+          "devices.enroll/grant-without-session",
+          "devices.enroll/grant-session-not-the-callers"
         ]
       },
       "modules": []
@@ -177,7 +234,7 @@
           },
           "name": {
             "type": "string",
-            "minLength": 1
+            "pattern": "^\\s*(?:\\S|\\S[\\s\\S]{0,126}\\S)\\s*$"
           }
         },
         "required": [
@@ -195,8 +252,21 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "devices.rename/renames-and-reads-back"
+        ],
+        "refusal": [
+          "devices.rename/caller-cancels",
+          "devices.rename/deadline-passes",
+          "devices.rename/missing-name",
+          "devices.rename/name-over-128",
+          "devices.rename/rename-refuses-connector",
+          "devices.rename/rename-refuses-service",
+          "devices.rename/revoked-before-read-back",
+          "devices.rename/signed-out",
+          "devices.rename/unknown-device",
+          "devices.rename/whitespace-only-name"
+        ]
       },
       "modules": []
     },
@@ -204,7 +274,7 @@
       "id": "devices.resolve",
       "kind": "capability",
       "sdk": "devices.resolve",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1a"
       ],
@@ -228,8 +298,22 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "devices.resolve/by-id",
+          "devices.resolve/by-name",
+          "devices.resolve/here",
+          "devices.resolve/name-case-folded",
+          "devices.resolve/unique-prefix"
+        ],
+        "refusal": [
+          "devices.resolve/unknown-device",
+          "devices.resolve/name-shared",
+          "devices.resolve/prefix-shared",
+          "devices.resolve/service-not-installed",
+          "devices.resolve/empty-device",
+          "devices.resolve/resolve-refuses-connector",
+          "devices.resolve/resolve-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -237,7 +321,7 @@
       "id": "devices.revoke",
       "kind": "capability",
       "sdk": "devices.revoke",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "A1c"
       ],
@@ -280,8 +364,20 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "devices.revoke/revokes-another-device"
+        ],
+        "refusal": [
+          "devices.revoke/unknown-device",
+          "devices.revoke/prefix-shared",
+          "devices.revoke/this-device",
+          "devices.revoke/confirm-name-mismatch",
+          "devices.revoke/signed-out",
+          "devices.revoke/refused-in-agent-session",
+          "devices.revoke/revoke-refuses-connector",
+          "devices.revoke/revoke-refuses-session",
+          "devices.revoke/revoke-refuses-service"
+        ]
       },
       "modules": []
     }
@@ -312,7 +408,7 @@
         "`devices.resolve({ device })`",
         "implicit in every `<device>/...`",
         "none",
-        "partial: remote module",
+        "yes",
         "Tool and CLI omitted: resolution is part of each verb",
         "T1a"
       ]
@@ -342,7 +438,7 @@
         "`devices.revoke({ device, confirm_name })`: by id, name or unique prefix; an ambiguity revokes nothing; never this device",
         "`omo account devices revoke <id>`",
         "none",
-        "**no** (#14364 keeps it as its last step)",
+        "yes",
         "Tool omitted: it destroys a sign-in and is the person's decision",
         "A1c"
       ]

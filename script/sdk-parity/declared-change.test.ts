@@ -473,3 +473,37 @@ describe("a change to how outcomes are produced or normalized", () => {
     expect(verifyReview(renderReport(report), "", "").decision).toBe("accepted")
   })
 })
+
+describe("the declared form: tool_added, a thread tool added on a new row (LEAD ruling, omo#15883)", () => {
+  // A resolved row stands in for the row this pull request adds: absent from the merge base's rows, cleared in the body.
+  const TOOL = { name: "thread_added", parameters: { properties: {}, required: [] } }
+  const T1: Scenario = { id: "t1", capability: RESOLVED, surface: "tool", tool: TOOL.name, args: { unknown_field: 1 } }
+  const MISSING: Outcome = { threw: "Tool not found: thread_added" }
+  const added = (before: Outcome, base: Partial<GateInput["base"]> = {}, scenario: Scenario = T1): GateInput =>
+    input({
+      scenarios: [scenario],
+      base: { ...input().base, rows: rows.filter((row) => row.id !== RESOLVED), outcomes: { t1: before }, ...base },
+      head: { ...input().head, tools: [TOOL], outcomes: { t1: refused(ERROR) } },
+      body: `SDK-Parity-Row-Cleared: ${RESOLVED}\nSDK-Parity-Changed: t1 tool_added\n`,
+    })
+
+  test("#given a tool the merge base lacks, a throw there and a refusal at the head #then the declaration exempts it", () => {
+    expect(failuresOf(added(MISSING))).toEqual([])
+  })
+
+  test.each([
+    ["the merge base has the tool", added(MISSING, { tools: [TOOL] }), /merge base already has the tool/],
+    [
+      "the merge base answered",
+      added(refused({ ...ERROR, code: "unsupported" })),
+      /did not throw for the missing tool/,
+    ],
+    [
+      "the capability is a row on the merge base",
+      added(MISSING, { rows }, { ...T1, capability: "threads.archive" }),
+      /is a row on the merge base/,
+    ],
+  ] as const)("#given %s #then tool_added refuses it", (_name, gate, expected) => {
+    expect(failuresOf(gate).join("\n")).toMatch(expected)
+  })
+})

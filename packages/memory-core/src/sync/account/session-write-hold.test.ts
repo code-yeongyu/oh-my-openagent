@@ -47,6 +47,7 @@ test("#given a device whose recovery joined read-only #when its account session 
     baseUrl: server.url,
     token: () => token,
     account: world.account,
+    serviceDeviceId: "service-device",
     keyring: device.keyring,
     pinDir,
     spaceId: new Uint8Array(16).fill(5),

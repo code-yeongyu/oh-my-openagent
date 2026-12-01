@@ -34,6 +34,8 @@ export type Request = {
   >;
   readonly body?: unknown;
   readonly accept?: string;
+  /** Safe to send again after a failure (a read sent as POST, like a GraphQL query). GET always is. */
+  readonly idempotent?: boolean;
   readonly raw?: {
     readonly bytes: Uint8Array;
     readonly contentType: string;
@@ -67,6 +69,11 @@ export type GitHub = {
   /** Run git in `cwd` and return stdout; `clone` and `fetch` authenticate to github.com with this SDK's token; no git child inherits GH_TOKEN or GITHUB_TOKEN. A non-zero exit fails as kind `git`. */
   readonly git: (args: readonly string[], cwd: string) => Promise<string>;
   readonly graphql: (query: string, variables: Json) => Promise<Json>;
+  /** The whole GraphQL answer: `data` (possibly partial) and every error with its path, nothing thrown for field errors. */
+  readonly graphqlPartial: (
+    query: string,
+    variables: Json,
+  ) => Promise<{ readonly data: Json | null; readonly errors: readonly unknown[] }>;
   readonly repo: (given: string | undefined) => Promise<Repo>;
   /** The text with the token removed. */
   readonly redact: (text: string) => Promise<string>;

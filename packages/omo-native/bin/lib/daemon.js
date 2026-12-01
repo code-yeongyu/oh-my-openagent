@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { observedLaunch, withProductLaunchSpec } from "./host-launch.js"
+import { withPinnedColdStart } from "./pinned-session-host.js"
 import {
   parseEngineLine,
   parseStoreArgs,
@@ -18,7 +19,7 @@ import { readDaemonConfig } from "./daemon-config.js"
 import { daemonSubcommands as SUBCOMMANDS, daemonUsage as USAGE, hostHelp } from "./host-help.js"
 
 export { DAEMON_EXIT } from "./daemon-args.js"
-export { daemonReportLines } from "./daemon-doctor-report.js"
+export { daemonFindings } from "./daemon-doctor-report.js"
 
 /**
  * `omo daemon` - the operator's view of every engine host in one agent dir: the operator daemon on
@@ -257,9 +258,13 @@ export function runDaemonCommand(args, options) {
     if (outcome !== undefined) return outcome
   }
   const engineArgs = buildArgs(subcommand, args, { pluginRoot, policy: resolvePolicy(args, config) })
-  const commandEnv = hostCommandEnvironment(env, agentDir, config)
+  let commandEnv = hostCommandEnvironment(env, agentDir, config)
   // omo#13594: the session host unit's run. Only the host this ensure starts is pinned; task hosts drop the variable.
-  if (subcommand === "run" && args.includes("--pinned")) commandEnv.SENPI_RPC_HOST_COLD_START = "persistent"
+  // omo#15401: a plain run on a machine with that unit installed starts the same pinned host.
+  if (subcommand === "run")
+    commandEnv = args.includes("--pinned")
+      ? { ...commandEnv, SENPI_RPC_HOST_COLD_START: "persistent" }
+      : withPinnedColdStart(commandEnv, agentDir, platform)
   const result = engine.run(engineArgs, { env: commandEnv })
   const finish = (answer) => {
     const parsed = parseEngineLine(answer.stdout ?? "")

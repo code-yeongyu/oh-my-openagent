@@ -8,6 +8,7 @@ import { attestationOps } from "./src/attestations.ts";
 import { branchProtectionOps } from "./src/branch-protection.ts";
 import { cacheOps } from "./src/caches.ts";
 import { codespaceOps } from "./src/codespaces.ts";
+import { checkOps, commitOps } from "./src/commits.ts";
 import { discussionOps } from "./src/discussions.ts";
 import { defaultDeps } from "./src/env.ts";
 import { gistOps } from "./src/gists.ts";
@@ -43,7 +44,7 @@ const createSurface = (gh: GitHub, tokenInjected = false) =>
     name: "github",
     version: "0.2.0",
     description:
-      "Typed GitHub: pull requests, issues, Actions runs, workflows and caches, repositories and their settings, branch rules, releases, labels, secrets, variables, gists, projects, discussions, codespaces, search, raw REST and GraphQL.",
+      "Typed GitHub: pull requests, issues, commits, check runs and statuses, Actions runs, workflows and caches, repositories and their settings, branch rules, releases, labels, secrets, variables, gists, projects, discussions, codespaces, search, raw REST and GraphQL.",
     redact: gh.redact,
     instructions:
       "Use these tools instead of shelling out to the gh CLI. `repo` is owner/name and defaults to the git origin of the working directory. " +
@@ -64,6 +65,8 @@ const createSurface = (gh: GitHub, tokenInjected = false) =>
         ...issueExtraOps(gh),
       },
       run: { ...actionOps(gh), ...actionWriteOps(gh), wait: waitOps(gh).run },
+      commit: commitOps(gh),
+      check: checkOps(gh),
       workflow: workflowOps(gh),
       cache: cacheOps(gh),
       repo: {

@@ -38,6 +38,9 @@ export type RefusalReason =
   | "target_retired"
   /** A newer delivery from the same sender under the same collapse key replaced it before the target took it (#14428). */
   | "superseded"
+  /** Dropped or re-queued on another session by the SDK's backlog call before the target took it (#15187). */
+  | "cancelled"
+  | "moved"
 
 export type ProcessIdentity = {
   readonly pid: number
@@ -191,6 +194,16 @@ export type GatewaySender =
   /** The person at a terminal sending their own input to a session on another device (`omo remote send`): a prompt, never a delivery with an envelope. */
   | { readonly kind: "person"; readonly uid: number | string; readonly user: string }
 
+/** Every gateway sender kind is first party (a person, a script or a session); a connector or a service names its own. */
+export const senderClass = (sender: GatewaySender): "first_party" => {
+  switch (sender.kind) {
+    case "session":
+    case "cli":
+    case "person":
+      return "first_party"
+  }
+}
+
 export type EnqueueRequest = {
   readonly provenance: Provenance
   readonly now: number
@@ -246,7 +259,8 @@ export type AdmissionLedger = {
 export type ReconcileRequest = {
   readonly now: number
   readonly target_durable_id: string
-  readonly self: ProcessIdentity
+  /** The runtime reconciling its own claims; null for a caller that runs none for the target (it holds no claim). */
+  readonly self: ProcessIdentity | null
   readonly ledger: AdmissionLedger
   readonly session_path: string | null
 }
@@ -313,8 +327,13 @@ export type GatewayDeliveryDelivery =
  * lifts it). `device` is the account device it waits on; absent when this install has no device identity (#13014).
  */
 export type DeliveryWait =
-  | { readonly kind: "approval" | "hold" | "wake" | "host_identity_unproven"; readonly device?: string }
-  | ({ readonly kind: "engine_turn_cap"; readonly device?: string } & EngineTurnCap)
+  | {
+      readonly kind: "approval" | "hold" | "wake" | "host_identity_unproven"
+      readonly device?: string
+      /** On a `hold`: how the message can move, the guarded resume of an interrupted run (contract row 30). */
+      readonly next_action?: string
+    }
+  | ({ readonly kind: "engine_turn_cap"; readonly device?: string; readonly next_action?: string } & EngineTurnCap)
 
 export type GatewayDeliverySuccess = {
   readonly kind: "ok"

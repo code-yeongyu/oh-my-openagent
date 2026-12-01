@@ -1,9 +1,14 @@
 import { Type } from "typebox"
 
 import { IdempotencyKey, THREAD_MESSAGE_MAX_BYTES, ThreadDeliveryMode, thinkingLevel } from "./fields"
-import { PERMISSION_PRESETS } from "./permission-presets"
 
 export const ThreadCreateParams = Type.Object({
+  resume: Type.Optional(
+    Type.Literal(true, { description: "Resume an existing interrupted run. Never releases a person's Stop." }),
+  ),
+  all_scope: Type.Optional(
+    Type.Boolean({ description: "For resume only: resolve an existing target across workspaces." }),
+  ),
   thread: Type.Optional(
     Type.String({
       minLength: 1,
@@ -96,8 +101,17 @@ export const ThreadCreateParams = Type.Object({
     ),
   ),
   permission_preset: Type.Optional(
+    // Spelled out, not mapped from PERMISSION_PRESETS: a mapped array loses the literal types, so the field's static
+    // type read as never (#15765). ./param-types.pins.test.ts holds this union equal to PermissionPreset.
     Type.Union(
-      PERMISSION_PRESETS.map((preset) => Type.Literal(preset)),
+      [
+        Type.Literal("full-access"),
+        Type.Literal("workspace"),
+        Type.Literal("accept-edits"),
+        Type.Literal("auto"),
+        Type.Literal("read-only"),
+        Type.Literal("ask"),
+      ],
       {
         description:
           "Approval mode the new thread runs in: this session's own mode or one that allows less (full-access > workspace > accept-edits > read-only > ask; auto sits between full-access and ask only). A wider mode refuses the create with scope_denied. Default: this session's own mode. Only for a new thread.",

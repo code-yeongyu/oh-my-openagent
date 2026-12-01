@@ -5,6 +5,7 @@ import { limitField, numberField, reads, repoField, writes } from "./fields.ts";
 import type { GitHub } from "./http.ts";
 import { checkoutOp } from "./pr-checkout.ts";
 import { pullNodeId } from "./pulls-read.ts";
+import { requireFullSha } from "./merge.ts";
 import { at, bool, nodes, num, optStr, str } from "./read.ts";
 import { byNumber, statusSearch } from "./status-search.ts";
 
@@ -50,6 +51,7 @@ export const pullExtraOps = (gh: GitHub) => ({
     }),
     annotations: writes,
     run: async ({ repo, number, rebase, expectedHeadSha }) => {
+      requireFullSha("expectedHeadSha", expectedHeadSha);
       const r = await gh.repo(repo);
       const pr = await pullNodeId(gh, r.full, number);
       const method = rebase === true ? "REBASE" : "MERGE";

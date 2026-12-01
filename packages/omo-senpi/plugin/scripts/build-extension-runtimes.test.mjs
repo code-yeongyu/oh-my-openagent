@@ -307,6 +307,68 @@ describe("the provisioned SDK root runtime's cold import (P1b decision)", () => 
   })
 })
 
+// Design amendment 36 (A1b #14996): the account calls' bodies are the account runtime file, so the root gains no account
+// body and no new keychain code; no runtime file ships a test helper (a test-support module or a test file).
+describe("the SDK's account runtime file and what every runtime file ships (A1b, amendment 36)", () => {
+  test("#given every runtime file's build #then none ships a test-support module or a test file", async () => {
+    const inputs = (await sharedOutputs()).sdkRuntimeInputs
+    const testModule = (path) => /(^|\/)test-support\/|\.test-support\.[cm]?[jt]sx?$|\.test\.[cm]?[jt]sx?$/.test(path)
+    expect(Object.fromEntries(Object.entries(inputs).map(([row, paths]) => [row, paths.filter(testModule)]))).toEqual(
+      Object.fromEntries(Object.keys(inputs).map((row) => [row, []])),
+    )
+  })
+
+  // The root's credential store (keystore -> darwin-backend) carried these 19 keychain-helper modules before A1b (t17
+  // 589691637f); A1b adds only test-preload.ts, the guard that refuses the real keychain under a test run, beside them.
+  // Any other keychain-helper module in the root is new keychain code there and fails (architecture contract, A1b review).
+  const ROOT_KEYCHAIN_HELPER = [
+    "access.ts",
+    "approval-cache.ts",
+    "client.ts",
+    "creator-handoff.ts",
+    "darwin-backend.ts",
+    "darwin-read.ts",
+    "darwin-store.ts",
+    "dedicated-store.ts",
+    "location.ts",
+    "migration.ts",
+    "owner-marker.ts",
+    "pin.ts",
+    "process-state.ts",
+    "prompt-lock.ts",
+    "recovery.ts",
+    "runtime-capabilities.ts",
+    "secrets-gate.ts",
+    "signature.ts",
+    "store-binding.ts",
+    "test-preload.ts",
+  ]
+
+  test("#given the root's build #then its keychain-helper modules are exactly the credential store's and the guard beside them", async () => {
+    const { root } = (await sharedOutputs()).sdkRuntimeInputs
+    const helper = root
+      .filter((path) => path.includes("account-core/src/keychain-helper/"))
+      .map((path) => path.split("account-core/src/keychain-helper/")[1])
+      .toSorted()
+    expect(helper).toEqual(ROOT_KEYCHAIN_HELPER)
+  })
+
+  // The root's CLI session already reaches memory-core (t17), so memfs is judged in enroll alone, which A1b once grew with it.
+  test("#given the root's and enroll's builds #then neither carries an account call's body or the custody log, enroll no memfs; the account file carries the bodies", async () => {
+    const { root, enroll, account } = (await sharedOutputs()).sdkRuntimeInputs
+    const body = (path) =>
+      /account-core\/src\/calls\/(custody-|forget|show|sign-in|sign-out|store)|omo-sdk\/root\/account-members/.test(
+        path,
+      )
+    const memfs = (path) => path.includes("memory-core/src/memfs/")
+    expect({ root: root.filter(body), enroll: enroll.filter((path) => body(path) || memfs(path)) }).toEqual({
+      root: [],
+      enroll: [],
+    })
+    expect(account.some((path) => path.includes("omo-sdk/root/account-members"))).toBe(true)
+  })
+})
+
 describe("the SDK root's thread runtime file (P1c, #15031)", () => {
   test("#given the root's build #then no module of the thread core is among its inputs, and its logger-port helper is", async () => {
     const { root } = (await sharedOutputs()).sdkRuntimeInputs
@@ -596,7 +658,9 @@ describe("thread SDK runtime", () => {
     const refused = Object.entries(answers).filter(([, outcome]) => outcome.code === "internal_error")
     expect(refused.filter(([, outcome]) => outcome.message !== threadClientRefusal)).toEqual([])
     // Every member that reaches a host; the store-only members (extensions, warmDaemon) and release answer their own way.
+    // backlog (#15187) reads the session listing through the host before it touches the store.
     expect(refused.map(([key]) => key).sort()).toEqual([
+      "backlog",
       "close",
       "create",
       "interrupt",
@@ -604,6 +668,7 @@ describe("thread SDK runtime", () => {
       "locate",
       "read",
       "rename",
+      "resume",
       "send",
       "set_model",
     ])
@@ -679,16 +744,18 @@ describe("thread SDK runtime", () => {
 
 describe("omo SDK runtime", () => {
   test("#given the built omo SDK #when plain node imports it #then it exports createOmoSdk and answers typed reads with no engine", async () => {
-    // given: a signed-out store port and a state dir no device service listens on
+    // given: a home and a state dir no device service listens on; no call here reads a credential store
     const outputs = await sharedOutputs()
     expect(outputs.sdkRuntimeInputs.root.some((input) => input.endsWith("src/extension/omo-sdk.ts"))).toBe(true)
     const home = await mkdtemp(join(tmpdir(), "omo-sdk-built-"))
     perTestRoots.push(home)
+    // The config reads load their runtime file through the plugin manifest's import map, so the root runs in its layout.
+    const plugin = await pluginLayout(outputs)
     const probe = [
-      `const sdk = await import(${JSON.stringify(pathToFileURL(sdkFile(outputs, "root")).href)})`,
-      `const omo = sdk.createOmoSdk({ env: { HOME: ${JSON.stringify(home)}, OMO_DEVICE_SERVICE_STATE_DIR: ${JSON.stringify(join(home, "state"))} }, cwd: ${JSON.stringify(home)}, home: ${JSON.stringify(home)}, ports: { desktopLaunch: () => false, credentialStore: { read: async () => null } } })`,
-      "const [devices, status, config] = [await omo.devices.list(), await omo.deviceService.status(), await omo.config.status()]",
-      "console.log(JSON.stringify({ exports: Object.keys(sdk).sort(), devices: devices.kind === 'error' ? devices.error.code : devices.kind, status: status.kind === 'ok' ? status.value.state : status.error.code, config: config.kind }))",
+      `const sdk = await import(${JSON.stringify(pathToFileURL(join(plugin, "runtime", "omo-sdk", "sdk.js")).href)})`,
+      `const omo = sdk.createOmoSdk({ env: { HOME: ${JSON.stringify(home)}, OMO_DEVICE_SERVICE_STATE_DIR: ${JSON.stringify(join(home, "state"))} }, cwd: ${JSON.stringify(home)}, home: ${JSON.stringify(home)} })`,
+      "const [status, config] = [await omo.deviceService.status(), await omo.config.status()]",
+      "console.log(JSON.stringify({ exports: Object.keys(sdk).sort(), status: status.kind === 'ok' ? status.value.state : status.error.code, config: config.kind }))",
     ].join("\n")
 
     // when
@@ -707,7 +774,6 @@ describe("omo SDK runtime", () => {
     expect({ exitCode, stderr: unexpectedStderr(stderr) }).toEqual({ exitCode: 0, stderr: "" })
     expect(JSON.parse(stdout.trim())).toEqual({
       exports: ["SDK_VERSION", "createOmoSdk", "sshTarget"],
-      devices: "signed_out",
       status: "not_running",
       config: "ok",
     })
@@ -760,8 +826,7 @@ describe("omo SDK runtime", () => {
     perTestRoots.push(plugin)
     await mkdir(join(plugin, "runtime", "omo-sdk"), { recursive: true })
     await cp(fileURLToPath(new URL("../package.json", import.meta.url)), join(plugin, "package.json"))
-    await cp(sdkFile(outputs, "root"), join(plugin, "runtime", "omo-sdk", "sdk.js"))
-    await cp(sdkFile(outputs, "threads"), join(plugin, "runtime", "omo-sdk", "threads.js"))
+    for (const row of SDK_RUNTIME_FILES) await cp(sdkFile(outputs, row.name), join(plugin, ...row.output.split("/")))
     await cp(dirname(outputs.threadClientOutputPath), join(plugin, "extensions"), { recursive: true })
     const agentDir = join(plugin, "agent")
     // A thread no host serves, known from its session file: a send to it is stored queued_offline, through the client.
@@ -877,8 +942,11 @@ describe("omo SDK runtime", () => {
     perTestRoots.push(parent)
     const plugin = join(parent, "plugin")
     await mkdir(join(plugin, "runtime", "omo-sdk"), { recursive: true })
-    await cp(sdkFile(outputs, "root"), join(plugin, "runtime", "omo-sdk", "sdk.js"))
-    await cp(threadsFile, join(plugin, "runtime", "omo-sdk", "threads.js"))
+    for (const row of SDK_RUNTIME_FILES)
+      await cp(
+        row.name === "threads" ? threadsFile : sdkFile(outputs, row.name),
+        join(plugin, ...row.output.split("/")),
+      )
     await cp(fileURLToPath(new URL("../package.json", import.meta.url)), join(plugin, "package.json"))
     // The thread core loads the thread client from the shipped extensions (P1b size ruling).
     await cp(dirname(outputs.threadClientOutputPath), join(plugin, "extensions"), { recursive: true })
@@ -900,7 +968,7 @@ describe("omo SDK runtime", () => {
     const probe = [
       `import { rename, writeFile, copyFile } from "node:fs/promises"`,
       `const { createOmoSdk } = await import(${JSON.stringify(pathToFileURL(join(plugin, "runtime", "omo-sdk", "sdk.js")).href)})`,
-      `const root = createOmoSdk({ env: { HOME: ${JSON.stringify(plugin)} }, cwd: ${JSON.stringify(plugin)}, home: ${JSON.stringify(plugin)}, agentDir: ${JSON.stringify(join(plugin, "agent"))}, ports: { desktopLaunch: () => false, credentialStore: { read: async () => null } } })`,
+      `const root = createOmoSdk({ env: { HOME: ${JSON.stringify(plugin)} }, cwd: ${JSON.stringify(plugin)}, home: ${JSON.stringify(plugin)}, agentDir: ${JSON.stringify(join(plugin, "agent"))} })`,
       `const threads = ${JSON.stringify(threads)}`,
       "const answers = []",
       // A non-thread call, run where a step puts it (with the thread file absent, in the retry test: review 6076881626).
