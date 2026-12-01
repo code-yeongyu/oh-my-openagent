@@ -245,6 +245,12 @@ export type ThreadToolSurfaceOptions = {
    * whether or not this process ever saw it alive.
    */
   readonly sessionsDirectory?: () => string
+  /**
+   * #14910: set by the thread tool surface, whose permission shortcut approves a call for this device when a session file
+   * with its exact id is here (`tools/local-permission.ts`). Such an id then resolves only here (`file_here: "local"`),
+   * never to another device's holder. The SDK, which has no permission shortcut, leaves it unset.
+   */
+  readonly sessionFileApprovesHere?: true
   /** omo#14376: a failed ensure answers why, so a call that then finds no host says the host could not be started. */
   readonly ensureHost?: HostEnsure
   /** A same-device send to a session that is not running becomes a wake (#13037 5.3); absent, it is queued offline. */
