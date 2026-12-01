@@ -1,7 +1,7 @@
 import { LocalApiError, type RemoteAttach } from "@oh-my-opencode/device-service-core/device-service"
 import { outcomeOf } from "../thread/remote/outcome"
 import { type ClientCore, ok, type Outcome, type RemoteClient } from "./client"
-import { engineCode, nextActionFor, readFailureFromError, remoteFailure } from "./codes"
+import { engineCode, failureFromError, nextActionFor, readFailureFromError, remoteFailure } from "./codes"
 import { DEADLINES, withinDeadline } from "./deadlines"
 import { attachAddressed } from "./port/device-service"
 import { idShaped } from "@oh-my-opencode/thread-address-core"
@@ -14,6 +14,7 @@ import type {
   Opts,
   PendingRequest,
   R,
+  RemoteFailure,
   RemoteStream,
   SnapshotBody,
   ThreadHandle,
@@ -243,6 +244,9 @@ export type Attachment = {
   readonly onSnapshot: (listener: (snapshot: SnapshotBody) => void) => () => void
 }
 
+/** What an attachment is built over, whichever leg opened it: the client's clock and its endpoint server, if any. */
+export type AttachCore = Pick<ClientCore, "timers"> & { readonly deps: Pick<ClientCore["deps"], "serveAttach"> }
+
 // The events an attach keeps for a reader that has not read them (one that only commands and reads, or a forgotten
 // handle, never reads): past this the oldest go, and the reader learns it missed records and re-reads them with read().
 const EVENTS_KEPT = 1024
@@ -255,7 +259,7 @@ const answerRecord = (requestId: string, response: UiResponse): JsonObject => ({
   ...("values" in response ? { values: [...response.values] } : response),
 })
 
-function createAttachment(core: ClientCore, attached: RemoteAttach, thread: ThreadHandle): Attachment {
+function createAttachment(core: AttachCore, attached: RemoteAttach, thread: ThreadHandle): Attachment {
   const dialogs = new MirroredDialogs()
   const snapshotListeners = new Set<(snapshot: SnapshotBody) => void>()
   const endpoints: (() => Promise<void>)[] = []
@@ -447,18 +451,13 @@ export async function openAttachment(core: ClientCore, thread: ThreadHandle, opt
       )
     session = keyed.value.target.session
   }
-  let opened: RemoteAttach | undefined
-  let abandoned = false
-  const outcome = await core.member(
-    stage(DEADLINES.attachOpen),
-    DEADLINES.attachOpen,
-    false,
-    async (svc): Promise<Outcome<Attachment>> => {
-      // A session on this device: the device service cannot attach a device to itself, so its engine's operator endpoint
-      // serves it (RemoteClientDeps.localAttach), found by the durable id the listing names it by.
-      const self = await svc.thisDevice()
-      let attached: RemoteAttach
-      if (self !== null && self.id === device) {
+  return await attachedWithin(core, handleOf(device, target.session), (attach) =>
+    core.member(stage(DEADLINES.attachOpen), DEADLINES.attachOpen, false, (svc) =>
+      attach(async () => {
+        // A session on this device: the device service cannot attach a device to itself, so its engine's operator
+        // endpoint serves it (RemoteClientDeps.localAttach), found by the durable id the listing names it by.
+        const self = await svc.thisDevice()
+        if (self === null || self.id !== device) return (await attachAddressed(svc, device, session)).attached
         const local = core.deps.localAttach
         if (local === undefined)
           return remoteFailure(
@@ -471,27 +470,74 @@ export async function openAttachment(core: ClientCore, thread: ThreadHandle, opt
         const row = listed.rows.find((candidate) => candidate.session_id === target.session)
         const durableId = row?.durable_id
         if (durableId === undefined)
-          throw new LocalApiError(
-            "session_not_found",
-            `this device lists no session ${target.session} with a durable id`,
-          )
-        attached = await local({ device, session: target.session, durableId })
-      } else {
-        attached = (await attachAddressed(svc, device, session)).attached
-      }
-      opened = attached
-      if (abandoned) await attached.detach()
-      await attached.snapshot
-      return ok(createAttachment(core, attached, handleOf(device, target.session)))
-    },
+          throw new LocalApiError("session_not_found", `this device lists no session ${target.session} with a durable id`)
+        return await local({ device, session: target.session, durableId })
+      }),
+    ),
   )
-  // An attach that opens after the call gave up is detached, never left subscribed.
+}
+
+type Attaching = (open: () => Promise<RemoteAttach | RemoteFailure>) => Promise<Outcome<Attachment>>
+
+/**
+ * The one open both legs share: `run` keeps the call's deadline and hands it the open, which attaches and waits for the
+ * first snapshot. An attach that opens after the call gave up is detached, never left subscribed.
+ */
+async function attachedWithin(
+  core: AttachCore,
+  thread: ThreadHandle,
+  run: (attach: Attaching) => R<Attachment>,
+): R<Attachment> {
+  let opened: RemoteAttach | undefined
+  let abandoned = false
+  const outcome = await run(async (open) => {
+    const attached = await open()
+    if ("kind" in attached) return attached
+    opened = attached
+    if (abandoned) await attached.detach()
+    await attached.snapshot
+    return ok(createAttachment(core, attached, thread))
+  })
   if (outcome.kind === "error") {
     abandoned = true
     void opened?.detach().catch(() => undefined)
   }
   return outcome
 }
+
+/**
+ * The engine's failure to attach a session on this device, as data that names nothing the engine held (security design
+ * 6): its code and details, never its text, which can carry the endpoint's path. An exception that is not the local API's
+ * goes to `onUnexpected` (B8).
+ */
+function engineAttachFailure(error: unknown, onUnexpected?: (error: unknown) => void): RemoteFailure {
+  if (!(error instanceof LocalApiError)) onUnexpected?.(error)
+  const failure = failureFromError(error, false)
+  return {
+    ...failure,
+    message:
+      failure.code === "host_unavailable"
+        ? "This device's engine could not attach the session."
+        : `This device's engine refused the attach (${failure.code}).`,
+  }
+}
+
+/**
+ * A session on this device attached through its own engine by `open` (the SDK root's host, #14931), within attachOpen
+ * and the caller's signal: the device service, which cannot attach a device to itself, is never asked.
+ */
+export const attachLocal = (
+  core: AttachCore,
+  thread: ThreadHandle,
+  opts: Opts | undefined,
+  open: () => Promise<RemoteAttach>,
+  onUnexpected?: (error: unknown) => void,
+): R<Attachment> =>
+  attachedWithin(core, thread, (attach) =>
+    withinDeadline(core.timers, opts, DEADLINES.attachOpen, false, () =>
+      attach(open).catch((error: unknown) => engineAttachFailure(error, onUnexpected)),
+    ),
+  )
 
 /** `attach`: one session's live attach, its snapshot, records, pending UI requests and their answers. */
 export function attachMember(core: ClientCore): RemoteClient["attach"] {

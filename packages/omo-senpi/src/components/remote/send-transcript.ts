@@ -30,10 +30,10 @@ const carrying = (entries: readonly Stored[], text: string): Stored[] =>
   entries.filter((stored) => isUserEntry(stored.entry) && entryTextOf(stored.entry)?.includes(text) === true)
 
 // The follows on this client that wait on a send not made yet, per thread: only such a send pays the pre-send read.
-const awaiting = new WeakMap<ClientCore, Map<ThreadHandle, number>>()
+const awaiting = new WeakMap<object, Map<ThreadHandle, number>>()
 
-/** A follow from a send it does not have yet; the answer releases it (idempotent). */
-export function expectSend(core: ClientCore, thread: ThreadHandle): () => void {
+/** A follow from a send it does not have yet; the answer releases it (idempotent). `core` is the follow's client. */
+export function expectSend(core: object, thread: ThreadHandle): () => void {
   const counts = awaiting.get(core) ?? new Map<ThreadHandle, number>()
   awaiting.set(core, counts)
   counts.set(thread, (counts.get(thread) ?? 0) + 1)

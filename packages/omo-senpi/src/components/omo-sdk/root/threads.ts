@@ -189,20 +189,9 @@ async function accountRowRefusal(
     | { readonly kind: "error"; readonly error: Parameters<typeof threadFailure>[0] }
     | { readonly kind: "no_account" }
     | { readonly kind: "remote_error"; readonly failure: RemoteFailure }
-    | { readonly kind: "not_listed"; readonly thread: string }
-    | { readonly kind: "local_only"; readonly thread: string },
+    | { readonly kind: "not_listed"; readonly thread: string },
 ): Promise<OmoFailure> {
   if (decided.kind === "error") return threadFailure(decided.error)
-  if (decided.kind === "local_only")
-    return {
-      kind: "error",
-      error: {
-        code: "local_only",
-        message: `${decided.thread} is on this device, which the omo SDK does not follow or attach to yet.`,
-        next_action: "Address a session on another device, or read this one with threads.read.",
-        details: { thread: decided.thread },
-      },
-    }
   if (decided.kind === "no_account") return NO_ACCOUNT
   if (decided.kind === "remote_error") return (await import("./remote-failures")).remoteFailure(decided.failure)
   return {
@@ -253,15 +242,18 @@ function attachedOf(handle: AttachHandle): Attached {
 }
 
 /** A send's answer as the remote module's receipt (R/types.ts SendReceipt), the first event of threads.sendAndFollow. */
-function receiptOf(session: SessionRow, sent: Extract<result.ThreadSendAnswer, { readonly kind: "ok" }>): SendReceipt {
+function receiptOf(
+  target: { readonly thread: SendReceipt["thread"]; readonly device: SendReceipt["device"] },
+  sent: Extract<result.ThreadSendAnswer, { readonly kind: "ok" }>,
+): SendReceipt {
   const delivery = sent.delivery as {
     readonly kind: string
     readonly turn_id?: string
     readonly queue_position?: number
   }
   const base = {
-    thread: session.thread,
-    device: session.device,
+    thread: target.thread,
+    device: target.device,
     ...(sent.delivery_id === undefined ? {} : { delivery_id: sent.delivery_id }),
     ...(delivery.turn_id === undefined ? {} : { turn_id: delivery.turn_id }),
   }
@@ -499,24 +491,31 @@ export function threadsNamespace(options: {
           : (await import("./remote-failures")).remoteFailure(found.attached)
       return { kind: "ok", thread: found.thread, attach: attachedOf(found.attached.value) }
     },
-    // threads.send, then the follow of the turn it starts (#15974): the follow opens first, so a turn that ends at once is
-    // still the follow's; a session on this device is refused before anything is sent, as its follow would be.
+    // threads.send, then the follow of the turn it starts (#15974): the follow opens first with the send's receipt promised,
+    // so it holds what arrives until the receipt is known and ends on that send's own turn, even one that ends at once,
+    // on this device as on another (#14931).
     "threads.sendAndFollow": (input, call = {}) => {
       const { deadline_ms, ...send } = input
       return followed(
         async (stop) => {
-          const opened = await use(async (core) => core.follow({ thread: send.thread }, stop))
+          const promised = Promise.withResolvers<SendReceipt>()
+          // A follow that ended before reading it, or a send that failed, leaves the promise unread: never unhandled.
+          promised.promise.catch(() => undefined)
+          const opened = await use(async (core) => core.follow({ thread: send.thread }, stop, promised.promise))
           if (!opened.ran) return opened.refusal
           if (opened.value.kind !== "stream") return await accountRowRefusal(opened.value)
-          const { stream, session } = opened.value
+          const { stream, target } = opened.value
           const sent = await (
             members["threads.send"] as (input: typeof send) => Promise<result.ThreadSendAnswer | OmoFailure>
           )(send)
           if (sent.kind !== "ok") {
             stream.stop()
+            promised.reject(new Error("the send was refused"))
             return sent as OmoFailure
           }
-          return { kind: "stream", stream: withReceipt(receiptOf(session, sent), stream) }
+          const receipt = receiptOf(target, sent)
+          promised.resolve(receipt)
+          return { kind: "stream", stream: withReceipt(receipt, stream) }
         },
         waitSignal(
           {

@@ -1,5 +1,5 @@
 import { outcomeOf } from "../thread/remote/outcome"
-import { eventStream, openAttachment, pendingRequestOf, raiserOnly } from "./attach"
+import { type Attachment, eventStream, pendingRequestOf, raiserOnly } from "./attach"
 import { type ClientCore, ok, type Outcome, type RemoteClient } from "./client"
 import { engineCode, nextActionFor, remoteFailure } from "./codes"
 import { DEADLINES } from "./deadlines"
@@ -23,6 +23,10 @@ import type {
 } from "./types"
 
 type StreamMembers = Pick<RemoteClient["sessions"], "follow" | "wait">
+/** What follow and wait run on, whichever leg attaches the session: who follows and the clock. */
+export type StreamCore = Pick<ClientCore, "sender" | "timers">
+/** Opens the session's attach: through the device service, or through this device's own engine (#14931). */
+export type OpenAttachment = (thread: ThreadHandle, opts?: Opts) => R<Attachment>
 
 type WatchHandlers = {
   readonly event: (event: AttachEvent) => void
@@ -58,12 +62,12 @@ const nonEmpty = (value: unknown): string | undefined =>
  * re-attach and resync across restarts with the same baseline read; switching to it replaces only this function.
  */
 async function watchSession(
-  core: ClientCore,
+  open: OpenAttachment,
   thread: ThreadHandle,
   signal: AbortSignal | undefined,
   handlers: WatchHandlers,
 ): R<SessionWatch> {
-  const opened = await openAttachment(core, thread, signal === undefined ? undefined : { signal })
+  const opened = await open(thread, signal === undefined ? undefined : { signal })
   if (opened.kind === "error") return opened
   const { handle, onSnapshot } = opened.value
   const parsed = canonicalizeThreadHandle(thread, {})
@@ -657,7 +661,7 @@ const attachEnded = (): RemoteFailure =>
  * The stream members of part 4a-2 (unit U2 of #13414): follow (the turn's stream, its states and its end) and wait,
  * both on the attach's events (`watchSession`), never a poll of read.
  */
-export function streamMembers(core: ClientCore): StreamMembers {
+export function streamMembers(core: StreamCore, open: OpenAttachment): StreamMembers {
   const person = core.sender.kind === "person"
 
   const follow = (thread: ThreadHandle, opts?: FollowOpts) => {
@@ -761,7 +765,7 @@ export function streamMembers(core: ClientCore): StreamMembers {
     const release = (events: readonly AttachEvent[]): void => {
       for (const event of events) if (turn !== undefined) deliver(turn.apply(event))
     }
-    void watchSession(core, thread, opts?.signal, {
+    void watchSession(open, thread, opts?.signal, {
       event: (event) => (send === undefined ? release(anchor?.accept(event) ?? []) : ofSend(event)),
       snapshot: (snapshot) => {
         if (send === undefined) deliver(turn?.resync(snapshot) ?? [])
@@ -891,7 +895,7 @@ export function streamMembers(core: ClientCore): StreamMembers {
         if (verdict === "over") return result("settled", "running")
         if (verdict === "ours") turn.markRunning()
       }
-      void watchSession(core, thread, opts?.signal, {
+      void watchSession(open, thread, opts?.signal, {
         event: (event) => (send === undefined ? release(anchor?.accept(event) ?? []) : ofSend(event)),
         snapshot: (snapshot) => {
           if (send === undefined) check(turn?.resync(snapshot) ?? [])
