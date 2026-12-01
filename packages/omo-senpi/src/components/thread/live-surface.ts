@@ -10,8 +10,8 @@ import {
   type RpcObject,
   type RpcRequest,
 } from "@oh-my-opencode/senpi-task/rpc-socket-client"
-import { LocalApiError } from "@oh-my-opencode/device-service-core/device-service"
-import { createLocalAttach } from "../remote/local-attach"
+import { createLocalAttach } from "../remote/admin"
+import { LocalApiError } from "../remote"
 import { resolveThreadSocket } from "./live-surface-paths"
 import { holderVersion } from "./tools/thread-state"
 import { engineEvidence } from "./tools/row-liveness"
@@ -1163,7 +1163,9 @@ export function createLiveThreadSurface(
 
 export { createServiceAliasRegistry } from "./remote/alias-registry"
 export { remoteClient, remoteSessionsPort } from "../remote/index"
-export { thisDeviceSession } from "../remote/this-device"
+// This device's operator endpoint legs: the SDK root's follow and attach of a session here, and those of the person
+// client `omo-ai/remote` opens (#14931).
+export { createLocalAttach, createLocalSessions, thisDeviceSession } from "../remote/admin"
 export { createCliRemoteSurface } from "./remote/cli-remote-surface"
 export {
   claimCreatedAlias,

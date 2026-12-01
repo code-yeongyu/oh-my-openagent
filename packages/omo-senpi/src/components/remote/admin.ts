@@ -20,3 +20,4 @@ export {
 } from "@oh-my-opencode/device-service-core"
 export { createLocalAttach } from "./local-attach"
 export { createLocalSessions } from "./local-sessions"
+export { thisDeviceSession } from "./this-device"

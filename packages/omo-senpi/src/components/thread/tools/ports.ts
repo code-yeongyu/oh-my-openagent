@@ -1,5 +1,4 @@
-import type { RemoteAttach } from "@oh-my-opencode/device-service-core/device-service"
-
+import type { RemoteAttach } from "../../remote"
 import type { UnexpectedPort } from "../../omo-sdk/unexpected-port"
 import type { AddressBookHost, DiskSession } from "../address-book"
 import type { ThreadActivity } from "../contracts/state"
