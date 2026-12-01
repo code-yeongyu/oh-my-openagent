@@ -377,7 +377,9 @@ describe("thread tools under the argument names agents predict", () => {
     expect(
       await runner(f)("thread_set_model", { thread: "peer", model: "openai/gpt-x", reasoning: "high" }),
     ).toMatchObject({ kind: "ok", thread: "dur-peer", model: { provider: "openai", id: "gpt-x" } })
-    expect(f.setModel.mock.calls).toEqual([["route-peer", "openai", "gpt-x", "dur-peer"]])
+    expect(f.setModel.mock.calls).toEqual([
+      ["route-peer", "openai", "gpt-x", "dur-peer", expect.stringMatching(/^set_model:/)],
+    ])
     expect(f.setThinkingLevel.mock.calls.map((call) => call[1])).toEqual(["high"])
   })
 
