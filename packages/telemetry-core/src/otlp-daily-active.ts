@@ -136,7 +136,7 @@ export function projectDailyActive(
   const terminal = properties["terminal"]
   if (typeof terminal === "string")
     out["omo.terminal"] = (KNOWN_TERMINAL_PROGRAMS as readonly string[]).includes(terminal) ? terminal : "other"
-  const language = languageOf(Intl.DateTimeFormat().resolvedOptions().locale)
+  const language = languageOf(properties["locale"])
   if (language !== undefined)
     out["omo.language"] = (DAILY_ACTIVE_LANGUAGES as readonly string[]).includes(language) ? language : "other"
   out["omo.utc_offset_minutes"] = utcOffsetMinutes(now)
