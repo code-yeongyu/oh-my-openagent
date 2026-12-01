@@ -225,6 +225,7 @@ describe("secrets", () => {
     expect(res).toEqual({
       org: "acme",
       app: "dependabot",
+      truncated: false,
       items: [
         { name: "NPM", createdAt: "c", updatedAt: "u", visibility: "all" },
       ],

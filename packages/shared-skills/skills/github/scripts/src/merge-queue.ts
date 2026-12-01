@@ -3,7 +3,7 @@ import { op, s, SurfaceError } from "../vendor/surface/index.ts";
 import { numberField, reads, repoField, writes } from "./fields.ts";
 import type { GitHub } from "./http.ts";
 import { pullNodeId } from "./pulls-read.ts";
-import { at, nodes, num, optNum, optStr, str } from "./read.ts";
+import { at, bool, nodes, num, optNum, optStr, str } from "./read.ts";
 
 export const mergeQueueOps = (gh: GitHub) => ({
   enqueue: op({
@@ -51,13 +51,14 @@ export const mergeQueueOps = (gh: GitHub) => ({
     run: async ({ repo, branch }) => {
       const r = await gh.repo(repo);
       const data = await gh.graphql(
-        "query($owner:String!,$name:String!,$branch:String){repository(owner:$owner,name:$name){mergeQueue(branch:$branch){url entries(first:100){nodes{position state enqueuedAt pullRequest{number title headRefOid}}}}}}",
+        "query($owner:String!,$name:String!,$branch:String){repository(owner:$owner,name:$name){mergeQueue(branch:$branch){url entries(first:100){pageInfo{hasNextPage} nodes{position state enqueuedAt pullRequest{number title headRefOid}}}}}}",
         { owner: r.owner, name: r.name, branch: branch ?? null },
       );
       const q = at(data, "repository", "mergeQueue");
       return {
         repo: r.full,
         enabled: q !== null && q !== undefined,
+        truncated: bool(q, "entries", "pageInfo", "hasNextPage"),
         url: optStr(q, "url"),
         items: nodes(q, "entries").map((e) => ({
           number: num(e, "pullRequest", "number"),
