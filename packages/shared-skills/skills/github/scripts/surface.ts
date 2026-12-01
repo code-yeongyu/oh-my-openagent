@@ -33,6 +33,10 @@ import { releaseExtraOps } from "./src/release-extras.ts";
 import { orgPeopleOps, repoPeopleOps } from "./src/repo-people.ts";
 import { repoTreeOps } from "./src/repo-tree.ts";
 import { runExtraOps } from "./src/run-extras.ts";
+import { deploymentOps } from "./src/deployments.ts";
+import { alertOps } from "./src/security-alerts.ts";
+import { starOps, userOps, userSearchOp } from "./src/users.ts";
+import { webhookOps } from "./src/webhooks.ts";
 import { releaseWriteOps } from "./src/release-write.ts";
 import { repoAdminOps } from "./src/repo-admin.ts";
 import { repoContentOps } from "./src/repo-content.ts";
@@ -93,6 +97,7 @@ const createSurface = (gh: GitHub, tokenInjected = false) =>
         ...repoExtraOps(gh),
         ...repoPeopleOps(gh),
         ...repoTreeOps(gh),
+        ...starOps(gh),
       },
       ruleset: rulesetOps(gh),
       branchProtection: branchProtectionOps(gh),
@@ -115,12 +120,20 @@ const createSurface = (gh: GitHub, tokenInjected = false) =>
       attestation: attestationOps(gh),
       sshKey: sshKeyOps(gh),
       gpgKey: gpgKeyOps(gh),
-      search: { ...searchOps(gh), commits: commitSearchOp(gh) },
+      search: {
+        ...searchOps(gh),
+        commits: commitSearchOp(gh),
+        users: userSearchOp(gh),
+      },
       status: statusOp(gh),
       org: { ...orgOps(gh), ...orgPeopleOps(gh) },
       auth: authOps(gh, process.env, tokenInjected),
       api: rawOps(gh),
       notification: notificationOps(gh),
+      alert: alertOps(gh),
+      deployment: deploymentOps(gh),
+      webhook: webhookOps(gh),
+      user: userOps(gh),
     },
   });
 
