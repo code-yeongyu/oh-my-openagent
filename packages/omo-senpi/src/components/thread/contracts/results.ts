@@ -341,6 +341,8 @@ export type ThreadReadResult =
       readonly device?: string
       /** Set when the read asked to wait (`wait_ms`): how the wait ended, read before the transcript. */
       readonly wait?: ThreadWaitOutcome
+      /** A `limit` over the window's ceiling (200): what was asked and what the read used (#15146). */
+      readonly reduced?: { readonly limit: { readonly requested: number; readonly used: number } }
     }
   | ThreadDataError
 
