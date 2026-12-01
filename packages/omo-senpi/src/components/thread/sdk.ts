@@ -6,6 +6,8 @@ import { storeRefusal } from "../omo-sdk/root/extension-codes"
 import { threadToolFailureOf } from "../omo-sdk/root/thread-failures"
 import {
   parseThreadParams,
+  THREAD_LIST_KEYS as LIST_KEYS,
+  THREAD_READ_KEYS as READ_KEYS,
   unknownKeys,
   threadToolParamSchemas,
   type ThreadCloseInput,
@@ -150,8 +152,6 @@ const FACADE_FIELD: ReadonlyMap<string, string> = new Map(
   Object.entries(SEND_PROJECTION).map(([facade, root]) => [root, facade]),
 )
 
-const LIST_KEYS = ["all_scope", "state", "children_of"] as const
-const READ_KEYS = ["thread", "max_bytes", "cursor", "all_scope"] as const
 const SEND_KEYS = [
   "thread",
   "text",

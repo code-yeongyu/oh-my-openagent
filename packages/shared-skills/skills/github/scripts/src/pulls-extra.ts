@@ -129,7 +129,7 @@ export const pullExtraOps = (gh: GitHub) => ({
     run: async ({ repo, branch, conflicts, limit }) => {
       const r = await gh.repo(repo);
       const scope = `repo:${r.full} is:pr is:open`;
-      const { data, user, hits } = await statusSearch(gh, {
+      const { data, user, hits, truncated } = await statusSearch(gh, {
         groups: {
           created: `${scope} author:@me`,
           reviewRequested: `${scope} review-requested:@me`,
@@ -156,6 +156,7 @@ export const pullExtraOps = (gh: GitHub) => ({
       return {
         repo: r.full,
         user,
+        truncated,
         items: byNumber(
           [...branchHits, ...hits],
           statusPull(conflicts === true),

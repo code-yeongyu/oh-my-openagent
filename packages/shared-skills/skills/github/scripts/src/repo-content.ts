@@ -21,6 +21,20 @@ const refField = s.optional(
   }),
 );
 
+const directoryOverflow = async (
+  gh: GitHub,
+  owner: string,
+  name: string,
+  expression: string,
+  count: number,
+) => {
+  const data = await gh.graphql(
+    "query($owner:String!,$name:String!,$expression:String!){repository(owner:$owner,name:$name){object(expression:$expression){... on Tree{entries{name}}}}}",
+    { owner, name, expression },
+  );
+  return arr(at(data, "repository", "object", "entries"), "tree entries").length > count;
+};
+
 const textOf = (bytes: Uint8Array): string | undefined => {
   if (bytes.includes(0)) return undefined;
   try {
@@ -56,6 +70,10 @@ export const repoContentOps = (gh: GitHub) => ({
         repo: r.full,
         path: path ?? "",
         ref: ref ?? null,
+        // The unpaged Contents API caps directory responses at 1,000 entries.
+        truncated: body.length >= 1000 && await directoryOverflow(
+          gh, r.owner, r.name, `${ref ?? "HEAD"}:${(path ?? "").split("/").filter(Boolean).join("/")}`, body.length,
+        ),
         items: arr(body, "entries").map((e) => ({
           name: str(e, "name"),
           path: str(e, "path"),

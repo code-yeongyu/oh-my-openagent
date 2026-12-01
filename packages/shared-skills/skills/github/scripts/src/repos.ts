@@ -59,12 +59,9 @@ export const releaseOps = (gh: GitHub) => ({
     annotations: reads,
     run: async ({ repo, limit }) => {
       const r = await gh.repo(repo);
-      return {
-        repo: r.full,
-        releases: (await gh.list(`repos/${r.full}/releases`, limit ?? 20)).map(
-          release,
-        ),
-      };
+      const max = limit ?? 20;
+      const raw = await gh.list(`repos/${r.full}/releases`, max + 1);
+      return { repo: r.full, items: raw.slice(0, max).map(release), truncated: raw.length > max };
     },
   }),
   view: op({

@@ -44,18 +44,19 @@ export const createGitHub = (deps: Deps): GitHub => {
       per_page: Math.min(100, Math.max(1, limit)),
     });
     while (target && out.length < limit) {
-      const { body, link } = await exchange("GET", target, req, async (res) => ({
+      const { body, link } = await exchange<{ body: unknown; link: string | null }>("GET", target, req, async (res) => ({
         body: await decode(res),
         link: res.headers.get("link"),
       }));
-      const page = req.key === undefined ? body : at(body, req.key);
+      const page: unknown = req.key === undefined ? body : at(body, req.key);
       if (!Array.isArray(page))
         throw new SurfaceError(
           "invalid_response",
           `${target.pathname} did not return a list`,
           "inspect it with `api rest`",
         );
-      out.push(...page);
+      req.onPage?.(body);
+      out.push(...(req.keep === undefined ? page : page.filter(req.keep)));
       const next = nextLink(link);
       target =
         next === undefined || page.length === 0 ? undefined : new URL(next);

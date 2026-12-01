@@ -41,7 +41,7 @@ await tool.monitor({
 - **RUN ONE WAIT PER PR AT A TIME.** Each `pr.wait` poll is one GraphQL call against a shared budget.
 - Defaults: poll every 30 s (minimum 10), `timeoutMinutes` 60, and `failFast` true because one red check already decides a merge. Zero checks count as still starting for `graceSeconds`, then return `no_checks`.
 - Inside `graceSeconds`, `pass` needs the same set of checks on two polls in a row, and the base branch's required checks that have not reported count as `pending`; so a wait armed right after a push does not pass on one early status. A check re-run on the same head counts once, by its newest run.
-- `run.wait` needs a run id. Get it from `pr.checks[].runId`, or from `run.list` after a `run.dispatch`. After `run.rerun`, pass `attempt` (the previous attempt + 1) so the old attempt's result is not read.
+- `run.wait` needs a run id. Get it from a `pr.checks` check's `runId` or from a `run.list` item's `id` after `run.dispatch`. After `run.rerun`, pass `attempt` (the previous attempt + 1) so the old attempt's result is not read.
 
 ## After the verdict
 
