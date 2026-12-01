@@ -10,7 +10,12 @@ import {
   type PowerShellRunner,
   runPowerShell,
 } from "../../src/local-api/dacl.ts"
-import { userSidToken, verifyExactDacl, windowsOwnerOnlyPass, windowsSecureFile } from "../../src/release/windows-dacl.ts"
+import {
+  userSidToken,
+  verifyExactDacl,
+  windowsOwnerOnlyPass,
+  windowsSecureFile,
+} from "../../src/release/windows-dacl.ts"
 import { LocalApiError } from "../../src/local-api/errors.ts"
 import { rejectionOf } from "./conformance/rejection.ts"
 import { cleanup, freshStateDir } from "./support.ts"
