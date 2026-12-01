@@ -4,7 +4,7 @@ import { join } from "node:path"
 
 import { MemoryFakeExtensionAPI } from "../memory.test-support"
 import { fakeCommandContext, fakeDeps, invoke, seededRepo, tempIdentity } from "./commands.test-support"
-import { describeRebasedIntegration, listRebasedIntegrations } from "@oh-my-opencode/memory-core"
+import { describeRebasedIntegration, listRebasedIntegrations } from "@oh-my-opencode/memory-core/rebased-integrations"
 
 import { registerMemoryCommand } from "./memory"
 import { commitRebasedIntegration } from "./rebased-integration.test-support"
