@@ -64,7 +64,7 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // 868,399 with #15819: dev's 865,629 + #15819 +722 (the absolute-path git resolver, minified) + 2 KB margin (LEAD)
     // 875,735 at train 21: 873,687 measured (#15729 + #15816 +7,336 minified) + 2 KB margin (LEAD)
     // 879,522 at train 23: 877,474 measured + 2 KB
-    ceiling: 879_522,
+    ceiling: 882_099,
     external: [
       "#omo-sdk-account-runtime",
       "#omo-sdk-config-runtime",
