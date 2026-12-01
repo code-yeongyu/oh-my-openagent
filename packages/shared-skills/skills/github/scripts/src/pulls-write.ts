@@ -16,7 +16,7 @@ const created = (p: unknown) => ({
 export const pullWriteOps = (gh: GitHub) => ({
   create: op({
     description:
-      "Open a pull request. `base` defaults to the repo's default branch. Replaces `gh pr create`.",
+      "Open a pull request. `base` defaults to the repo's default branch. Once the PR exists the call does not throw: a label or reviewer step that fails comes back in warnings, so retrying never meets 'a pull request already exists'. Replaces `gh pr create`.",
     input: s.object({
       repo: repoField,
       title: s.string(),
@@ -53,14 +53,29 @@ export const pullWriteOps = (gh: GitHub) => ({
         },
       });
       const number = num(p, "number");
-      if (labels?.length) await editLabels(gh, r.full, number, labels, []);
-      if (reviewers?.length)
-        await gh.rest(
-          "POST",
-          `repos/${r.full}/pulls/${number}/requested_reviewers`,
-          { body: { reviewers } },
+      const warnings: string[] = [];
+      const step = async (what: string, run: () => Promise<unknown>) => {
+        try {
+          await run();
+        } catch (error) {
+          warnings.push(
+            `${what}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      };
+      if (labels?.length)
+        await step("labels", () =>
+          editLabels(gh, r.full, number, labels, []),
         );
-      return { repo: r.full, ...created(p), base: target };
+      if (reviewers?.length)
+        await step("reviewers", () =>
+          gh.rest(
+            "POST",
+            `repos/${r.full}/pulls/${number}/requested_reviewers`,
+            { body: { reviewers } },
+          ),
+        );
+      return { repo: r.full, ...created(p), base: target, warnings };
     },
   }),
   edit: op({
