@@ -10,7 +10,7 @@ import { unacted } from "./unacted"
 export type RetractStatus = "queued" | "running" | "completed" | "canceled"
 
 /** The caller's signal or deadline fired before the refusal was written: nothing was withdrawn. */
-export class RetractStopped extends Error {}
+class RetractStopped extends Error {}
 
 function statusOf(row: DeliveryRow): RetractStatus {
   switch (row.state) {
