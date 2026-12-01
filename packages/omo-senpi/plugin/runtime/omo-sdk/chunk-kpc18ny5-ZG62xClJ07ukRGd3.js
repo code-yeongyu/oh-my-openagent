@@ -1,0 +1,2 @@
+// omo:osyb5I5sG_3HcEV7sqegi8gfeDsYOrvk7P0rZMY78Yc:WsZEtn47fwCh6Z0DigyQYxd4TQuYGLqtSn1C7flzZng
+import{l as r}from"./chunk-xqtwa9xq-ZG62xClJ07ukRGd3.js";var e="omo";async function n(n,s){if(n.harness!==e)return{kind:"error",error:r("invalid_arguments",`No harness "${n.harness}": one of ${e}.`,`Pass harness "${e}".`,{harnesses:[e]})};let a=await s(!0===n.refresh);if("kind"in a)return a;let i=a.map(r=>({id:`${r.provider}/${r.id}`,...void 0===r.name||r.name===r.id?{}:{label:r.name}}));return{kind:"ok",harness:e,models:i}}export{n as modelsAnswer};
