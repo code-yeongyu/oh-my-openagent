@@ -83,31 +83,41 @@ export function custodyLog(options: {
   const wait = options.wait ?? DEFAULT_WAIT
   const pass = options.ownerOnly?.pass ?? windowsOwnerOnly
   const guard = pass === undefined ? undefined : custodyOwnerOnly({ ...options.ownerOnly, pass, now })
+  // The owner-only pass runs before the lock and over the log too (created empty first): on Windows it is a PowerShell
+  // start, so inside the lock it held every other writer past its wait (#15784), and a log created after it carried only
+  // its directory's inherited ACE.
+  const protect = async (): Promise<void> => {
+    if (guard === undefined) return
+    await appendFile(path, "", { mode: 0o600 }).catch(() => undefined)
+    await guard.ensure(dir, path)
+  }
+  const attempt = async (line: string): Promise<boolean> => {
+    await protect()
+    const written = await withCustodyLock(
+      path,
+      async () => {
+        await appendFile(path, line, { mode: 0o600 })
+        await chmod(path, 0o600)
+        return true
+      },
+      wait,
+    )
+    return written === true
+  }
   const append = async (record: Omit<CustodyRecord, "id" | "at">): Promise<boolean> => {
+    const line = `${JSON.stringify({ id: randomUUID(), at: new Date(now()).toISOString(), ...record })}\n`
     try {
       await mkdir(dir, { recursive: true, mode: 0o700 })
-      const line = `${JSON.stringify({ id: randomUUID(), at: new Date(now()).toISOString(), ...record })}\n`
-      const written = await withCustodyLock(
-        path,
-        async () => {
-          await guard?.ensure(dir, path)
-          try {
-            await appendFile(path, line, { mode: 0o600 })
-          } catch (error) {
-            // A failed append verifies the directory again before its one retry (#15784).
-            if (guard === undefined) throw error
-            await guard.forget(dir)
-            await guard.ensure(dir, path)
-            await appendFile(path, line, { mode: 0o600 })
-          }
-          await chmod(path, 0o600)
-          return true
-        },
-        wait,
-      )
-      return written === true
+      return await attempt(line)
     } catch {
-      return false
+      if (guard === undefined) return false
+      // A failed append verifies the directory again before its one retry (#15784).
+      try {
+        await guard.forget(dir)
+        return await attempt(line)
+      } catch {
+        return false
+      }
     }
   }
   const open = (capability: CustodyCapability) => ({
