@@ -135,7 +135,11 @@ test.each(["get_protocol_info", "attach_session", "set_model"])(
       },
     })
     const { host, run, agentDir, store } = surface(undefined)
-    Object.assign(host, { setModel: live.setModel })
+    // The engine reports the model the switch selected (#14939 confirms a switch from the state read after it).
+    Object.assign(host, {
+      setModel: live.setModel,
+      getState: async () => ({ isStreaming: false, model: { provider: "p", id: "m" }, thinkingLevel: "off" }),
+    })
     spyOn(host, "getAvailableModels").mockResolvedValue([{ provider: "p", id: "m" }])
     const settled = Promise.withResolvers<void>()
     const settle = store.toolReceiptSettle.bind(store)

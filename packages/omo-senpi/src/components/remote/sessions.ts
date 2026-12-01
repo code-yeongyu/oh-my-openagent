@@ -822,13 +822,15 @@ export function sessionMembers(core: ClientCore): SessionMembers {
           setModelOn(
             {
               ...control,
-              setModel: async (provider, id) => {
+              setModel: async (provider, id, switchOptions) => {
+                const effectId = switchOptions?.effectId
                 const outcome = await legOf(svc).remote.sessions.sessionCommand(device, session, {
                   type: "set_model",
                   sessionId: session,
                   provider,
                   modelId: id,
                   scope: "session",
+                  ...(effectId === undefined ? {} : { effectId }),
                 })
                 if (outcome.kind !== "ok") throw new ControlRefusal(outcomeFailure(outcome, device).error)
                 const reply = replyData(outcome.response)
@@ -840,6 +842,26 @@ export function sessionMembers(core: ClientCore): SessionMembers {
           ),
         (result) => ({
           model: "model" in result && isObject(result.model) ? `${result.model.provider}/${result.model.id}` : model,
+          // #14939: a switch the holder keeps until its next compaction is not in effect yet; say so, never "now uses".
+          ...("model_switch" in result
+            ? {
+                model_switch: result.model_switch,
+                in_effect: {
+                  model: `${result.in_effect.model.provider}/${result.in_effect.model.id}`,
+                  thinking_level: result.in_effect.thinking_level,
+                },
+                ...("pending" in result
+                  ? {
+                      pending: {
+                        model: `${result.pending.model.provider}/${result.pending.model.id}`,
+                        ...(result.pending.thinking_level === undefined
+                          ? {}
+                          : { thinking_level: result.pending.thinking_level }),
+                      },
+                    }
+                  : {}),
+              }
+            : {}),
         }),
         // This device's host sets a model only as its default for every session, never this session's own.
         async ({ device }) =>

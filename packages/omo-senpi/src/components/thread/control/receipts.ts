@@ -37,8 +37,12 @@ export const CANCELLED_BEFORE_START = failure(
 /** #13426: the closed note a reserved create recovery keeps when it is cancelled before it started and had no first cause. */
 const CANCELLED_NOTE = encodeNote({ code: "cancelled" }, undefined)
 
-/** The calls that may run again under a key whose earlier run is uncertain: the call itself finds what the first run did. */
-const RETRIES_UNCERTAIN: ReadonlySet<ReceiptOperation> = new Set(["thread_create"])
+/**
+ * The calls that may run again under a key whose earlier run is uncertain, because the repeat cannot act twice:
+ * thread_create finds the thread its first run made (#14060), and thread_set_model's switch carries an effect id the
+ * holder answers from its ledger (#14939).
+ */
+const RETRIES_UNCERTAIN: ReadonlySet<ReceiptOperation> = new Set(["thread_create", "thread_set_model"])
 
 /** Every keyed thread call: the tools', and the SDK's unload, which no tool takes (`ThreadUnloadParams`). */
 export type ReceiptOperation = ThreadToolName | "thread_unload"
