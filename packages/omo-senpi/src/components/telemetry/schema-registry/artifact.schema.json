@@ -26,7 +26,7 @@
     },
     "product": {
       "type": "string",
-      "enum": ["omo-senpi", "omo-cloud", "omo-desktop", "omo-service"]
+      "enum": ["omo-senpi", "omo-cloud", "omo-desktop", "omo-service", "dori-superagent"]
     },
     "schema_version": {
       "type": "integer",
@@ -48,19 +48,7 @@
     "resource": {
       "type": "object",
       "$ref": "#/$defs/attributeMap",
-      "required": [
-        "service.name",
-        "service.version",
-        "service.instance.id",
-        "os.type",
-        "host.arch",
-        "telemetry.sdk.name",
-        "telemetry.sdk.language",
-        "telemetry.sdk.version",
-        "omo.schema.version",
-        "omo.surface",
-        "omo.ci"
-      ]
+      "required": ["service.name", "service.version", "os.type", "host.arch"]
     },
     "scope": {
       "type": "object",
@@ -71,7 +59,7 @@
           "type": "array",
           "minItems": 1,
           "items": {
-            "enum": ["omo-senpi", "omo-desktop", "omo-service", "omo-cloud"]
+            "enum": ["omo-senpi", "omo-desktop", "omo-service", "omo-cloud", "dori-superagent"]
           }
         },
         "version": {
@@ -184,8 +172,117 @@
     },
     "sha256": {
       "$ref": "#/$defs/sha256"
+    },
+    "joined_properties": {
+      "description": "Per event: PostHog properties the relay builds by joining several integer wire attributes in order with a separator (non_eval_wave_size_histogram = b1:b2:...:b8).",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/eventName"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {
+          "$ref": "#/$defs/derivedName"
+        },
+        "additionalProperties": {
+          "type": "object",
+          "required": ["from", "separator"],
+          "additionalProperties": false,
+          "properties": {
+            "from": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 16,
+              "items": {
+                "$ref": "#/$defs/wireKey"
+              }
+            },
+            "separator": {
+              "enum": [":"]
+            }
+          }
+        }
+      }
     }
   },
+  "allOf": [
+    {
+      "description": "dori-superagent: dori.* events and spans, and its own Resource keys (dori.install.hash is required by identity install, dori.ci here).",
+      "if": {
+        "type": "object",
+        "required": ["product"],
+        "properties": {
+          "product": {
+            "const": "dori-superagent"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "resource": {
+            "type": "object",
+            "$ref": "#/$defs/attributeMap",
+            "required": ["dori.ci"]
+          },
+          "events": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/$defs/doriEventName"
+            }
+          },
+          "spans": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/$defs/doriEventName"
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "Every omo product: omo.* events and spans, and the omo Resource keys.",
+      "if": {
+        "type": "object",
+        "required": ["product"],
+        "properties": {
+          "product": {
+            "not": {
+              "const": "dori-superagent"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "resource": {
+            "type": "object",
+            "$ref": "#/$defs/attributeMap",
+            "required": [
+              "service.instance.id",
+              "telemetry.sdk.name",
+              "telemetry.sdk.language",
+              "telemetry.sdk.version",
+              "omo.schema.version",
+              "omo.surface",
+              "omo.ci"
+            ]
+          },
+          "events": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/$defs/omoEventName"
+            }
+          },
+          "spans": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/$defs/omoEventName"
+            }
+          }
+        }
+      }
+    }
+  ],
   "$defs": {
     "sha256": {
       "type": "string",
@@ -349,7 +446,18 @@
     },
     "eventName": {
       "type": "string",
-      "pattern": "^omo\\.[a-z][a-z0-9_]*$"
+      "description": "omo.<bare name> for the omo products, dori.<bare name> for dori-superagent (the product binding is in the top-level allOf).",
+      "pattern": "^(?:omo|dori)\\.[a-z][a-z0-9_]*$"
+    },
+    "omoEventName": {
+      "description": "An omo product's event or span name: omo.<bare name>.",
+      "type": "string",
+      "pattern": "^omo\\."
+    },
+    "doriEventName": {
+      "description": "dori-superagent's event or span name: dori.<bare name>.",
+      "type": "string",
+      "pattern": "^dori\\."
     },
     "attributeMap": {
       "type": "object",
@@ -396,6 +504,22 @@
         },
         "posthog_name": {
           "$ref": "#/$defs/posthogName"
+        },
+        "list": {
+          "description": "A comma list of names from this attribute's `values` table (plan D-I: still no free-text slot). With `counted`, each item is name:count (count an integer 0..1000000, or N_plus for a capped count). Unknown names are dropped at ingest, never stored; at most max_items items.",
+          "type": "object",
+          "required": ["counted", "max_items"],
+          "additionalProperties": false,
+          "properties": {
+            "counted": {
+              "type": "boolean"
+            },
+            "max_items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            }
+          }
         }
       },
       "additionalProperties": false,
@@ -431,6 +555,20 @@
           },
           "then": {
             "required": ["min", "max"]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": ["list"]
+          },
+          "then": {
+            "required": ["values"],
+            "properties": {
+              "type": {
+                "const": "string"
+              }
+            }
           }
         }
       ]

@@ -59,6 +59,8 @@ export type OmoNativeSessionOptions = {
   readonly setTimeoutFn?: EventTelemetrySetTimeout
   /** Device-reported IANA zone. Injected in tests; the host default reads the runtime's resolved zone. */
   readonly timeZone?: () => string
+  /** The device's UTC offset in minutes (tests inject it); defaults to the local clock. */
+  readonly utcOffsetMinutes?: () => number
   readonly transportFactory?: TelemetryTransportFactory
 }
 
@@ -122,6 +124,7 @@ export function createOmoNativeSessionComponent(options: OmoNativeSessionOptions
         const connectedAccounts = readConnectedAccounts(resolveAgentHome({ env }), env)
         const reason = sessionReason(payload)
         const timezone = readTimeZone(options.timeZone)
+        const utcOffset = readUtcOffsetMinutes(options.utcOffsetMinutes)
         client.captureEvent("session_started", {
           $session_id: sessionHash,
           $os: osProvider.platform(),
@@ -138,6 +141,7 @@ export function createOmoNativeSessionComponent(options: OmoNativeSessionOptions
           reason,
           session_role: resolveTelemetrySessionRole(pi, env),
           ...(timezone === undefined ? {} : { timezone }),
+          ...(utcOffset === undefined ? {} : { utc_offset_minutes: utcOffset }),
           ...(inventory.defaultProvider === undefined ? {} : { default_provider: inventory.defaultProvider }),
           ...(inventory.defaultModel === undefined ? {} : { default_model: inventory.defaultModel }),
         })
@@ -211,6 +215,16 @@ function loadCategoryConfig(
       error,
       errorKind: error instanceof Error ? "error" : "non_error",
     })
+    return undefined
+  }
+}
+
+// Real offsets run from UTC-12:00 to UTC+14:00; anything else (a broken clock) ships nothing.
+function readUtcOffsetMinutes(provider: (() => number) | undefined): number | undefined {
+  try {
+    const minutes = (provider ?? (() => -new Date().getTimezoneOffset()))()
+    return Number.isInteger(minutes) && minutes >= -720 && minutes <= 840 ? minutes : undefined
+  } catch {
     return undefined
   }
 }
