@@ -1,4 +1,4 @@
-import { describeRebasedIntegration, listRebasedIntegrations } from "@oh-my-opencode/memory-core"
+import { describeRebasedIntegration, listRebasedIntegrations } from "@oh-my-opencode/memory-core/rebased-integrations"
 
 import type { DoctorCheck } from "./doctor-checks"
 

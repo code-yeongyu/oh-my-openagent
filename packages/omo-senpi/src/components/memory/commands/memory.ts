@@ -7,13 +7,12 @@
 import {
   adoptExternalEdits,
   createLockRecord,
-  describeRebasedIntegration,
-  listRebasedIntegrations,
   memoryWriterLockPath,
   parseMemoryFile,
   withLock,
   type GitMemoryRepo,
 } from "@oh-my-opencode/memory-core"
+import { describeRebasedIntegration, listRebasedIntegrations } from "@oh-my-opencode/memory-core/rebased-integrations"
 
 import { parseCommandArgs } from "./args"
 import { runMemoryUnlock } from "./memory-unlock"

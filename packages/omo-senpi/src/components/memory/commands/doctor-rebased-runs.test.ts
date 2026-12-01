@@ -3,7 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { GitMemoryRepo, describeRebasedIntegration, listRebasedIntegrations } from "@oh-my-opencode/memory-core"
+import { GitMemoryRepo } from "@oh-my-opencode/memory-core"
+import { describeRebasedIntegration, listRebasedIntegrations } from "@oh-my-opencode/memory-core/rebased-integrations"
 
 import { checkRebasedIntegrations } from "./doctor-rebased-runs"
 import { commitRebasedIntegration } from "./rebased-integration.test-support"

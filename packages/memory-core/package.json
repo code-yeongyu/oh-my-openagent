@@ -55,6 +55,9 @@
     },
     "./completion-links": {
       "import": "./src/reflection/completion-links.ts"
+    },
+    "./rebased-integrations": {
+      "import": "./src/reflection/rebased-integrations.ts"
     }
   },
   "imports": {

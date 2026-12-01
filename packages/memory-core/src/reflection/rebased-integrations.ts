@@ -1,10 +1,6 @@
 import { createNodeGitExec, type GitExec } from "../git"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 
-/** How far back /doctor and memory status look for runs re-applied on a replaced history. */
-const SCAN_COMMITS = 500
-const GIT_TIMEOUT_MS = 30_000
-
 export interface RebasedIntegration {
   readonly mergeSha: string
   readonly runId: string
@@ -20,11 +16,13 @@ export async function listRebasedIntegrations(
   repoDir: string,
   exec: GitExec = createNodeGitExec(),
 ): Promise<readonly RebasedIntegration[]> {
-  const run = (argv: readonly string[]) => exec.run(argv, { cwd: repoDir, timeoutMs: GIT_TIMEOUT_MS })
+  // How far back /doctor and memory status look for runs re-applied on a replaced history.
+  const scanCommits = 500
+  const run = (argv: readonly string[]) => exec.run(argv, { cwd: repoDir, timeoutMs: 30_000 })
   const log = await run([
     ...STABLE_LOG_OUTPUT,
     "log",
-    `-${SCAN_COMMITS}`,
+    `-${scanCommits}`,
     "--merges",
     "--format=%H%x00%(trailers:key=Omo-Rebased-From,valueonly,separator=%x2C)%x00%(trailers:key=Omo-Run,valueonly,separator=%x2C)%x1e",
     "HEAD",
