@@ -13,6 +13,10 @@ const PAIR_LOOP_WAIT =
   "This looks like a send loop between these two sessions; wait before sending to that session again."
 const HELD_STEER_ENDED =
   "Turn {turn} of {session} on device {device} ended while that session's open draft held the steer; it was not delivered."
+const PAIR_LANE_REFUSED =
+  "The relay refuses every record this device sends to device {device} on their {lane} lane ({relay_reason}), so this device cannot reach device {device}"
+const PAIR_LANE_NEXT =
+  "Do not retry: every retry, and a restart of omo, meets the same refusal until this device's device service brings that lane's counter level with the relay's. Reach device {device}'s threads from another device meanwhile, and report details.lane and details.last_accepted_ms with this device's device-service log."
 // The gateway's own steer refusals (gateway/result.ts): a relayed steer answers the same code and recovery step.
 
 /**
@@ -29,6 +33,17 @@ export const RELAY_TEXTS = {
       "Device {device} did not route {thread} just now (route_unlisted), and nothing shows it stopped there; nothing was sent.",
     next_action:
       "Retry in a few seconds under the same idempotency_key: the device may be too busy to route its threads now.",
+  },
+  // #16024: this device's service never pairs with b because the relay refuses its pair lane toward b; nothing was sent.
+  "relay.pair_lane_refused": {
+    code: "host_unavailable",
+    message: `${PAIR_LANE_REFUSED}; the last record it accepted on that lane was {age} before this refusal. Nothing was sent.`,
+    next_action: PAIR_LANE_NEXT,
+  },
+  "relay.pair_lane_refused_never_accepted": {
+    code: "host_unavailable",
+    message: `${PAIR_LANE_REFUSED}; it has accepted no record on that lane. Nothing was sent.`,
+    next_action: PAIR_LANE_NEXT,
   },
   "relay.state_read_lost": {
     code: "idempotency_uncertain",

@@ -85,8 +85,8 @@ const ROUTE_UNLISTED = "route_unlisted"
 
 // #15004: the device service's own refusals of a send before any engine there took it: its host routed no key to the
 // session, or did not answer within its bound (local-api.md: `host_not_answering` may be sent again). Neither changed
-// anything on that device.
-const UNDISPATCHED: ReadonlySet<string> = new Set([ROUTE_UNLISTED, "host_not_answering"])
+// anything on that device; nor did a refusal of this device's pair lane toward it (#16024).
+const UNDISPATCHED: ReadonlySet<string> = new Set([ROUTE_UNLISTED, "host_not_answering", "pair_lane_refused"])
 
 const undispatched = (result: SendOutcome): boolean =>
   result.kind === "error" &&

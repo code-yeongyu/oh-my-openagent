@@ -22,6 +22,29 @@ const GOLDEN: Record<
         "Retry in a few seconds under the same idempotency_key: the device may be too busy to route its threads now.",
     },
   },
+  // #16024: the relay refuses this device's pair lane toward b, with and without a last accepted record on it.
+  pair_lane_refused: {
+    id: "relay.pair_lane_refused",
+    slots: { device: "dev-b", lane: "pair", relay_reason: "too_old", age: "120 h" },
+    want: {
+      code: "host_unavailable",
+      message:
+        "The relay refuses every record this device sends to device dev-b on their pair lane (too_old), so this device cannot reach device dev-b; the last record it accepted on that lane was 120 h before this refusal. Nothing was sent.",
+      next_action:
+        "Do not retry: every retry, and a restart of omo, meets the same refusal until this device's device service brings that lane's counter level with the relay's. Reach device dev-b's threads from another device meanwhile, and report details.lane and details.last_accepted_ms with this device's device-service log.",
+    },
+  },
+  pair_lane_refused_never_accepted: {
+    id: "relay.pair_lane_refused_never_accepted",
+    slots: { device: "dev-b", lane: "pair", relay_reason: "too_old" },
+    want: {
+      code: "host_unavailable",
+      message:
+        "The relay refuses every record this device sends to device dev-b on their pair lane (too_old), so this device cannot reach device dev-b; it has accepted no record on that lane. Nothing was sent.",
+      next_action:
+        "Do not retry: every retry, and a restart of omo, meets the same refusal until this device's device service brings that lane's counter level with the relay's. Reach device dev-b's threads from another device meanwhile, and report details.lane and details.last_accepted_ms with this device's device-service log.",
+    },
+  },
   // Dev's wording since #14937 (4187d8e2dd): a lost answer to the state read is uncertain, and the call sent no record.
   state_read_lost: {
     id: "relay.state_read_lost",
