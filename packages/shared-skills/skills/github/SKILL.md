@@ -39,9 +39,6 @@ const pr = await client.pr.view({ repo: "owner/name", number: 123 })
 | review feedback (gh has no command) | `pr.reviews` `pr.replyToThread` `pr.resolveThread` `pr.dismissReview` | `reviews` returns review bodies and line threads with `resolved` and `outdated`; `unresolvedOnly: true` is the list still to handle; reply first, then resolve |
 | `gh pr checkout` | `pr.checkout` | runs git in the `dir` you pass |
 | `gh pr merge` | `pr.merge` | rule 3; default `method: "merge"`; `auto: true` enables auto-merge |
-| `gh api repos/{o}/{r}/commits/{ref}`, `.../commits` | `commit.view`, `commit.list` | `view` gives files and stats (`patch: true` adds patches); `list` takes `ref`, `path`, `author`, `since`, `until` |
-| `gh api .../commits/{ref}/status`, `.../check-runs` | `commit.status`, `commit.checks` | for any ref, not only a PR head; `checks` items carry `id` and `output` |
-| `gh api .../check-runs/{id}/annotations` | `check.annotations` | `path`, `startLine`, `level`, `message`: where a failure is |
 | `gh issue view / list / status / create / edit / comment / close / reopen` | `issue.view` `issue.list` `issue.status` `issue.create` `issue.edit` `issue.comment` `issue.close` | `list` excludes PRs and sorts by update; `close` takes `reason` and a `comment`; reopen is `edit({ state: "open" })` |
 | `gh issue pin / unpin / lock / unlock / transfer / develop / delete` | `issue.pin` `issue.unpin` `issue.lock` `issue.unlock` `issue.transfer` `issue.develop` `issue.delete` | `develop` lists or creates a linked branch; `delete` cannot be undone |
 | `gh run list / view` | `run.list` `run.view` | filter by `workflow`, `branch`, `sha`, `status`; `view` names the failed steps |
@@ -50,6 +47,9 @@ const pr = await client.pr.view({ repo: "owner/name", number: 123 })
 | `gh run rerun / cancel / delete / download` | `run.rerun` `run.cancel` `run.delete` `run.download` | cancel only runs you started; `download` unpacks artifacts into `dir` |
 | `gh workflow run / list / view / enable / disable` | `run.dispatch` `workflow.list` `workflow.view` `workflow.enable` `workflow.disable` | |
 | `gh cache list / delete` | `cache.list` `cache.delete` | |
+| `gh api repos/{o}/{r}/commits/{ref}`, `.../commits` | `commit.view`, `commit.list` | `view` gives files and stats (`patch: true` adds patches); `list` takes `ref`, `path`, `author`, `since`, `until` |
+| `gh api .../commits/{ref}/status`, `.../check-runs` | `commit.status`, `commit.checks` | for any ref, not only a PR head; `checks` items carry `id` and `output` |
+| `gh api .../check-runs/{id}/annotations` | `check.annotations` | `path`, `startLine`, `level`, `message`: where a failure is |
 
 ## Repositories and everything else
 
