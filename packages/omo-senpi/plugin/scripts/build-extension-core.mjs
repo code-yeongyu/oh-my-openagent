@@ -703,9 +703,13 @@ function pruneChunkExports(text, used) {
   })
 }
 
-// Windows paths compare without case (a drive letter can come back either way); every other OS compares exactly.
-const samePathPrefix = (path, prefix) =>
-  process.platform === "win32" ? path.toLowerCase().startsWith(prefix.toLowerCase()) : path.startsWith(prefix)
+// The bundler's metafile names the one-line entries by a path of the temp dir, in a spelling that varies by OS: a real
+// path on macOS (/private/var), a long or 8.3 name on Windows, and there a drive-rooted "/C:/..." when the temp dir and
+// the repository are on different drives (D:\a on the hosted runner), which no join with the repository root can
+// match. An entry is told apart by its own shape instead: a file directly in omo-sdk-runtime-split-*/entries/, where
+// no repository source lives (train 23's Windows legs, run 46575756073).
+export const isSplitBuildEntry = (input) =>
+  /(?:^|\/)omo-sdk-runtime-split-[^/]+\/entries\/[^/]+$/.test(input.replaceAll("\\", "/"))
 
 async function buildSplitRuntimeFiles(outputs, buildDefines, table, stamp) {
   const outDir = dirname(Object.values(outputs)[0])
@@ -754,8 +758,7 @@ async function buildSplitRuntimeFiles(outputs, buildDefines, table, stamp) {
       ...externals.flatMap((specifier) => ["--external", specifier]),
     ])
     const meta = JSON.parse(await readFile(metafile, "utf8"))
-    const repoInputs = (inputs) =>
-      Object.keys(inputs ?? {}).filter((input) => !samePathPrefix(resolve(repoRoot, input), entries))
+    const repoInputs = (inputs) => Object.keys(inputs ?? {}).filter((input) => !isSplitBuildEntry(input))
     const files = new Map(
       Object.entries(meta.outputs).map(([key, output]) => [
         basename(key),
