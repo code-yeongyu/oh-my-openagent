@@ -6,29 +6,12 @@
 import { execFileSync } from "node:child_process"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { failedTests, issueTitle } from "./release-platform-advisory-log.mjs"
 
 const LABEL = "platform-advisory"
 // A run that fails more tests than this files the first ones and names the rest in the log: a broken leg must not
 // open hundreds of issues.
 const MAX_ISSUES = 40
-const MAX_TITLE = 240
-
-// bun prints each failed test as "(fail) <describe > test> [12.34ms]" after GitHub's timestamp column.
-export function failedTests(log) {
-  const tests = new Set()
-  for (const raw of log.split("\n")) {
-    const line = raw.replace(/^\S+Z /, "").replace(/\r$/, "")
-    const match = /^\(fail\) (.+?)(?: \[[\d.]+m?s\])?$/.exec(line)
-    if (match) tests.add(match[1])
-  }
-  return [...tests]
-}
-
-export function issueTitle(job, test) {
-  const platform = /windows/i.test(job) ? "Windows" : "macOS"
-  const title = `Platform red (${platform}): ${test}`
-  return title.length > MAX_TITLE ? `${title.slice(0, MAX_TITLE - 3)}...` : title
-}
 
 function gh(args, input) {
   return execFileSync("gh", args, { encoding: "utf8", input, maxBuffer: 64 * 1024 * 1024 })

@@ -15,7 +15,7 @@ const { PLATFORM_ADVISORY, RELEASE_PROOF_CONTRACT, verifyPushValidation } = proo
 const issues: {
   failedTests(log: string): string[]
   issueTitle(job: string, test: string): string
-} = await import(new URL("../.github/scripts/release-platform-advisory-issues.mjs", import.meta.url).href)
+} = await import(new URL("../.github/scripts/release-platform-advisory-log.mjs", import.meta.url).href)
 const { failedTests, issueTitle } = issues
 
 interface Step {
