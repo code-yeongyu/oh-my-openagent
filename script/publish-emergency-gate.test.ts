@@ -59,10 +59,8 @@ function admit(overrides: Record<string, string>) {
     EMERGENCY_REASON: "crash at start",
     EMERGENCY_INCIDENT: INCIDENT,
     SOURCE_SHA: "",
-    CI_BASIS_RECEIPT: "",
     LAZYCODEX_ONLY: "false",
     OPERATOR_DARWIN_ARTIFACTS: "",
-    PLATFORM_RED_WAIVER: "",
     PREPARED_RELEASE_SHA: "",
     ACTOR: "owner",
     TRIGGERING_ACTOR: "lane",
@@ -79,15 +77,10 @@ describe("emergency admission (publish.yml gate-reuse)", () => {
     [{ EMERGENCY_REASON: " " }, "emergency_reason is empty"],
     [{ EMERGENCY_INCIDENT: "https://example.com/1" }, "emergency_incident must be an issue URL"],
     [{ SOURCE_SHA: "a".repeat(40) }, "cannot be combined with source_sha"],
-    [{ CI_BASIS_RECEIPT: "r" }, "cannot be combined with ci_basis_receipt"],
     [{ LAZYCODEX_ONLY: "true" }, "cannot be combined with lazycodex_only"],
     [
       { OPERATOR_DARWIN_ARTIFACTS: "operator-darwin-111111111111" },
       "cannot be combined with operator_darwin_artifacts",
-    ],
-    [
-      { PLATFORM_RED_WAIVER: "https://github.com/o/r/issues/1#issuecomment-2" },
-      "cannot be combined with platform_red_waiver",
     ],
     [{ TRIGGERING_ACTOR: "writer" }, "writer has repository role 'write'"],
   ])("refuses %o with its own error before any git or registry work", (overrides, expected) => {
@@ -99,9 +92,8 @@ describe("emergency admission (publish.yml gate-reuse)", () => {
 })
 
 describe("emergency wiring", () => {
-  test("skips the pin's own CI run, the dev platform-red refusal and the CI wait, and nothing else in gate-reuse", () => {
+  test("skips the pin's own CI run and the CI wait, and nothing else in gate-reuse", () => {
     expect(job("pin-ci").if).toContain("inputs.emergency_prs == ''")
-    expect(step("gate-reuse", "Refuse while a dev macOS/Windows job is red").if).toBe("inputs.emergency_prs == ''")
     expect(step("gate-reuse", "Require successful CI for prepared release source").if).toBe(
       "inputs.emergency_prs == ''",
     )

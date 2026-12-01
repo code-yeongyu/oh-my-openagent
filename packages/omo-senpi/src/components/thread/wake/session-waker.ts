@@ -2,6 +2,7 @@ import type { GatewayStore } from "../gateway/store"
 import type { WokenSessionFence } from "../gateway/woken-types"
 import type { WakeOpen, WakeOpenReply } from "./legacy-open"
 import { resolveWakeTarget, type WakeSessionKind } from "./session-target"
+import type { HostEnsure } from "./host-ensure"
 
 export type WakeOutcome =
   /** The session is open (or the open attached to it); the row stays `opening` for the carrier's next step. */
@@ -20,7 +21,7 @@ export type SessionWakerOptions = {
   readonly store: GatewayStore
   /** `<agentDir>/sessions`: the only place a durable id is resolved; a caller never names a path. */
   readonly sessionsDirectory: string
-  readonly ensureHost: () => Promise<void>
+  readonly ensureHost: HostEnsure
   readonly open: WakeOpen
 }
 

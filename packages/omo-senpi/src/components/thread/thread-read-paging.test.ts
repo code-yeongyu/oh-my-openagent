@@ -64,11 +64,24 @@ function pagingAccount(entries: ThreadTranscriptEntry[], leaf?: string) {
       },
     },
   }
-  const run = (args: JsonObject) => fixture.surface(remote, {}).run("thread_read", { thread: "dur-on-b", ...args })
-  const localAt = (at: string | null, args: JsonObject) =>
-    fixture
-      .surface(remote, { sessions: [LOCAL], engine: { ...ENGINE, messages: senpiContext(log.entries, at) } })
-      .run("thread_read", { thread: "dur-local", ...args })
+  // One surface per reader, built once: a surface per page set up a fresh fixture each time, so a page walk cost a
+  // fixture per page and timed out under load (#15037; surface reuse first proposed in #15309).
+  const remoteSurface = fixture.surface(remote, {})
+  const run = (args: JsonObject) => remoteSurface.run("thread_read", { thread: "dur-on-b", ...args })
+  // Keyed by the transcript's length too, so a test that appends to b's session reads the grown one.
+  const localSurfaces = new Map<string, ReturnType<typeof fixture.surface>>()
+  const localAt = (at: string | null, args: JsonObject) => {
+    const key = `${at}:${log.entries.length}`
+    let surface = localSurfaces.get(key)
+    if (surface === undefined) {
+      surface = fixture.surface(remote, {
+        sessions: [LOCAL],
+        engine: { ...ENGINE, messages: senpiContext(log.entries, at) },
+      })
+      localSurfaces.set(key, surface)
+    }
+    return surface.run("thread_read", { thread: "dur-local", ...args })
+  }
   const reads = () =>
     replies.filter((reply) => reply.rpc["type"] === "get_entries" || reply.rpc["type"] === "get_messages")
   return { run, localAt, log, reads }

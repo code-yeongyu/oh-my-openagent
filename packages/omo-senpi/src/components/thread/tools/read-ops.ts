@@ -1,12 +1,6 @@
 import { toThreadAddressEntries } from "../address-book"
 import { workspaceDirectories, workspaceEntries } from "../addressing"
-import {
-  THREAD_TAIL_MAX_ITEMS,
-  type ThreadReadInput,
-  type ThreadState,
-  type ThreadToolResult,
-  type ThreadWaitOutcome,
-} from "../contracts"
+import type { ThreadReadInput, ThreadState, ThreadToolResult, ThreadWaitOutcome } from "../contracts"
 import { listDiskSessions } from "../disk-list"
 import { locateControl } from "../control/locate"
 import { createRelayControl, reopenParkedRow } from "../remote/lazy-ops"
@@ -19,6 +13,7 @@ import { threadLink } from "../thread-link"
 import { addressBook, degradedSummary, failure, rowNamed, sendAddressBook, summary } from "./internals"
 import { readItem } from "./read-item"
 import { readProof, withReadProof } from "./read-liveness"
+import { conflictingWindow, NOT_WAITED, readWindow, withReduced } from "./read-window"
 import { threadRow } from "./thread-row"
 import { listedStates } from "./thread-state"
 import { countHostAnswers } from "../remote/listing-liveness"
@@ -134,53 +129,6 @@ export async function withBacklog(
   }
 }
 
-/**
- * A first read takes the newest entries of the trailing window (`limit`, default 60) that fit the budget; a read that
- * carries a cursor pages from it (a first read's cursor names the older part of that window, and carries the window).
- * `from_start` is a forward page from the first entry, whose cursor continues forward. Tail mode ignores the cursor, so
- * following next_cursor in tail mode returned the same slice again.
- */
-function readWindow(value: ThreadReadInput): {
-  mode: "tail" | "page"
-  max_bytes?: number
-  cursor?: string
-  tail_items?: number
-} {
-  return {
-    mode: value.cursor === undefined && value.from_start !== true ? "tail" : "page",
-    max_bytes: value.max_bytes,
-    cursor: value.cursor,
-    ...(value.limit === undefined ? {} : { tail_items: Math.min(value.limit, THREAD_TAIL_MAX_ITEMS) }),
-  }
-}
-
-/** `limit` and `from_start` choose the first read's window; a cursor already names one, and they exclude each other. */
-function conflictingWindow(value: ThreadReadInput): ThreadToolResult | undefined {
-  const [field, other] =
-    value.from_start === true && value.cursor !== undefined
-      ? ["from_start", "cursor"]
-      : value.from_start === true && value.limit !== undefined
-        ? ["from_start", "limit"]
-        : value.limit !== undefined && value.cursor !== undefined
-          ? ["limit", "cursor"]
-          : []
-  if (field === undefined) return undefined
-  return failure(
-    "invalid_arguments",
-    `${field} cannot be combined with ${other}. Nothing was read.`,
-    other === "cursor"
-      ? `Pass ${field} on the first read only; follow next_cursor alone after it.`
-      : "Pass from_start to read from the first message, or limit to widen the newest window, not both.",
-    { field, conflicts_with: other },
-  )
-}
-
-/** A `limit` over the ceiling reads the ceiling, and the answer says so (#15146). */
-function withReduced(result: ThreadToolResult, value: ThreadReadInput): ThreadToolResult {
-  if (result.kind !== "ok" || value.limit === undefined || value.limit <= THREAD_TAIL_MAX_ITEMS) return result
-  return { ...result, reduced: { limit: { requested: value.limit, used: THREAD_TAIL_MAX_ITEMS } } }
-}
-
 /** `thread_read`: the live transcript through the thread's control, wherever it is held; else its JSONL when its endpoint here is dead. */
 export async function readThread(
   options: ThreadToolSurfaceOptions,
@@ -189,7 +137,12 @@ export async function readThread(
   callerId: string,
   signal?: AbortSignal,
 ): Promise<ThreadToolResult> {
-  return conflictingWindow(value) ?? withReduced(await readLocated(options, current, value, callerId, signal), value)
+  const refused = conflictingWindow(value)
+  if (refused !== undefined) return refused
+  if (value.wait_ms !== 0) return withReduced(await readLocated(options, current, value, callerId, signal), value)
+  const { wait_ms: _zero, ...now } = value
+  const read = withReduced(await readLocated(options, current, now, callerId, signal), value)
+  return read.kind === "ok" ? { ...read, wait: NOT_WAITED } : read
 }
 
 async function readLocated(
