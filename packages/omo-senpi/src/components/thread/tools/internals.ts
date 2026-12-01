@@ -47,16 +47,6 @@ export function failure(
   return { kind: "error", error: threadToolFailure(code, message, next, details) }
 }
 
-/** A new thread's create already finds an existing thread in every workspace, so only `all_scope: false` is refused. */
-export function createScopeRefusal(): ThreadToolResult {
-  return failure(
-    "invalid_arguments",
-    "A create finds an existing thread in every workspace and on every device; all_scope false cannot narrow it. Nothing was done.",
-    "Create without all_scope, or with all_scope true.",
-    { field: "all_scope" },
-  )
-}
-
 /**
  * The receipt note of a thread_create left uncertain (#14569): its first uncertain answer's message and details (the
  * reason, a worktree it kept, a cleanup), so a retry answers that cause and can finish what the first run made.

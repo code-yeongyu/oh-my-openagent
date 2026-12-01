@@ -40,7 +40,9 @@ import { locate, sendThread, sendToTarget, viewForSend, type DeliveryEnvelopeMar
 import { accountDevices } from "./address/account"
 import type { DeliveryOutcome, DeliveryTarget } from "./gateway/transport"
 import { createGatewayServices } from "./tools/gateway-services"
-import { listThreads, readThread, receiptWindowRefusal, withBacklog } from "./tools/read-ops"
+import { listThreads, readThread, withBacklog } from "./tools/read-ops"
+import { receiptWindowRefusal } from "./tools/read-window"
+import { createScopeRefusal } from "./control/create-scope"
 import { narrowListing } from "./tools/list-narrowing"
 import { withParentage, withReadParentage } from "./tools/parentage"
 import { archiveThread } from "./tools/archive-ops"
@@ -72,7 +74,6 @@ import {
   type ThreadToolSurfaceOptions,
 } from "./tools/ports"
 import {
-  createScopeRefusal,
   degradedSummary,
   failure,
   hostView,
