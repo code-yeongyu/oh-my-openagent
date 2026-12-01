@@ -1,7 +1,6 @@
 import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
 import type { ReflectionWorktree } from "./worktree"
 import { recordStrandedMerge } from "./worktree-integration-heal"
-import { BASE_REPLACED_REASON } from "./worktree-integration-rebase"
 import {
   gitOrThrow,
   isAncestor,
@@ -11,6 +10,8 @@ import {
   runGit,
   type IndexLockRetry,
 } from "./worktree-integration-git"
+
+export const BASE_REPLACED_REASON = "base_replaced"
 
 interface MergeOutcome {
   readonly outcome: "merged" | "no_changes" | "merge_conflict" | "failed"

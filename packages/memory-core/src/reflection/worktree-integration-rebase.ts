@@ -1,9 +1,7 @@
 import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
-import { validateCompletion } from "./completion-validation"
+import type { validateCompletion } from "./completion-validation"
 import type { ReflectionWorktree } from "./worktree"
 import { gitOrThrow, runGit } from "./worktree-integration-git"
-
-export const BASE_REPLACED_REASON = "base_replaced"
 
 type RebasedReflection =
   | { readonly status: "rebased"; readonly worktree: ReflectionWorktree; readonly tipSha: string }
@@ -23,6 +21,7 @@ export async function rebaseOntoReplacedBase(
   worktree: ReflectionWorktree,
   tipSha: string,
   enabled: boolean,
+  validate: typeof validateCompletion,
 ): Promise<RebasedReflection> {
   const { exec } = worktree
   const parentHead = (await gitOrThrow(exec, worktree.parent.dir, ["rev-parse", "--verify", "HEAD"])).stdout.trim()
@@ -49,7 +48,7 @@ export async function rebaseOntoReplacedBase(
     return { status: "dropped", detail: `${moved}; its changes no longer apply there` }
   }
   const rebased = { ...worktree, baseSha: parentHead }
-  const validation = await validateCompletion(rebased, parentHead, exec)
+  const validation = await validate(rebased, parentHead, exec)
   if (validation.status === "no_changes") {
     return { status: "dropped", detail: `${moved}; its changes are already there` }
   }
