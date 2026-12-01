@@ -505,11 +505,20 @@ async function recordWaiting(
   )
 }
 
+/**
+ * A row leaving `opening` without the session being opened lifts the gate under which the session's own drain admitted
+ * nothing (A3.1.5): its queued rows are handed back to that drain (#15297).
+ */
+function releaseOpeningGate(ctx: ops.StoreContext, row: WokenSessionRow | undefined): void {
+  if (row?.state === "opening") ops.republishQueuedMarkers(ctx, row.durable_id)
+}
+
 /** A transient open failure (A3.1.5): back to `requested` with the next attempt's time, or deleted at the last attempt. */
 async function retryWakeLater(ctx: ops.StoreContext, request: Timed<WokenSessionFence>): Promise<WakeRetryOutcome> {
   return await ops.transaction(ctx, "woken_retry_later", (): WakeRetryOutcome => {
     const row = selectWokenRow(ctx, request.durable_id)
     if (row === undefined || row.generation !== request.generation) return LOST_LEASE
+    releaseOpeningGate(ctx, row)
     const attempts = row.attempts + 1
     if (attempts >= WAKE_MAX_ATTEMPTS) {
       ops.write(ctx, "DELETE FROM woken_sessions WHERE durable_id = ? AND generation = ?", [
@@ -534,16 +543,20 @@ async function waitForPerson(
   ctx: ops.StoreContext,
   request: Timed<WokenSessionFence>,
 ): Promise<{ readonly kind: "ok"; readonly row: WokenSessionRow } | LostLease> {
-  return await ops.transaction(ctx, "woken_wait_for_person", () =>
-    fenced(
-      ctx,
-      request,
-      "state = 'requested', lease_owner = NULL, lease_expires_at = NULL, first_waiting_at = NULL, next_attempt_at = ?",
-      [request.now + WAKE_PERSON_RECHECK_MS],
+  return await ops.transaction(ctx, "woken_wait_for_person", () => {
+    const before = selectWokenRow(ctx, request.durable_id)
+    if (
+      !fenced(
+        ctx,
+        request,
+        "state = 'requested', lease_owner = NULL, lease_expires_at = NULL, first_waiting_at = NULL, next_attempt_at = ?",
+        [request.now + WAKE_PERSON_RECHECK_MS],
+      )
     )
-      ? { kind: "ok" as const, row: requireWokenRow(ctx, request.durable_id) }
-      : LOST_LEASE,
-  )
+      return LOST_LEASE
+    releaseOpeningGate(ctx, before)
+    return { kind: "ok" as const, row: requireWokenRow(ctx, request.durable_id) }
+  })
 }
 
 async function endWake(
@@ -551,11 +564,13 @@ async function endWake(
   request: Timed<WokenSessionFence>,
 ): Promise<{ readonly kind: "ended" } | LostLease> {
   return await ops.transaction(ctx, "woken_end", () => {
+    const before = selectWokenRow(ctx, request.durable_id)
     const deleted = ops.write(ctx, "DELETE FROM woken_sessions WHERE durable_id = ? AND generation = ?", [
       request.durable_id,
       request.generation,
     ])
     if (deleted !== 1) return LOST_LEASE
+    releaseOpeningGate(ctx, before)
     touchWakeMarker(ctx, request.durable_id, request.now)
     return { kind: "ended" as const }
   })

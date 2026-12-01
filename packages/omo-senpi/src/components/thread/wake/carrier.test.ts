@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { randomUUID } from "node:crypto"
-import { appendFileSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, readdirSync, rmSync, statSync, watch, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import { WAKE_LEASE_MS } from "../gateway/constants"
@@ -996,6 +996,57 @@ describe("a row whose claimant is gone", () => {
       (await setupResult.store.list({ target_durable_id: "s1" })).map((row) => [row.delivery_id, row.state]),
     ).toEqual([[id, "admitting"]])
     expect(sent(setupResult.fake, "open_session")).toEqual([])
+  })
+})
+
+// #15297: while a carrier opens a session its own drain admits nothing (A3.1.5), so a terminal that starts the session
+// itself drains nothing during that window. When the open does not happen (the terminal holds the file, the open is
+// deferred, a person's wait), the session's own drain must run again for its queued rows: the store re-publishes their
+// inbox markers, which the session's inbox watch turns into a drain.
+describe("a wake that does not open gives the session's own drain its rows back (#15297)", () => {
+  test.each([
+    ["held elsewhere", { success: false, error: "session_path_in_use", errorCode: "session_path_in_use" }, "busy"],
+    ["deferred", { success: false, error: "host_stopping", errorCode: "host_stopping" }, "deferred"],
+  ] as const)(
+    "#given a queued row and an open refused (%s) #when the carrier's wake ends without opening #then the row's inbox marker is published again",
+    async (_label, refusal, outcome) => {
+      const { h, carrier, path } = await setup({ openRefusal: () => refusal })
+      path("s1")
+      await carrier.sweep()
+      const inbox = join(h.agentDir, "gateway", "inbox", "s1")
+      const [marker] = readdirSync(inbox)
+      if (marker === undefined) throw new Error("the queued row has no inbox marker")
+      let settle: (error?: Error) => void = () => undefined
+      const republished = new Promise<void>((resolve, reject) => {
+        settle = (error) => (error === undefined ? resolve() : reject(error))
+      })
+      const watcher = watch(inbox, (_event, name) => {
+        if (name === marker) settle()
+      })
+      const timer = setTimeout(
+        () => settle(new Error(`waited 5s for the inbox marker ${marker} to be published again`)),
+        5_000,
+      )
+      republished.finally(() => {
+        clearTimeout(timer)
+        watcher.close()
+      }).catch(() => undefined)
+      expect(await carrier.wake("s1")).toMatchObject({ kind: outcome })
+      await republished
+      expect(readdirSync(inbox)).toContain(marker)
+    },
+  )
+
+  test("#given a queued row #when the carrier's wake opens the session #then its marker is left alone (the engine's wake runs the drain)", async () => {
+    const { h, carrier, path } = await setup()
+    path("s1")
+    await carrier.sweep()
+    const inbox = join(h.agentDir, "gateway", "inbox", "s1")
+    const [marker] = readdirSync(inbox)
+    if (marker === undefined) throw new Error("the queued row has no inbox marker")
+    const before = statSync(join(inbox, marker)).ino
+    expect(await carrier.wake("s1")).toMatchObject({ kind: "open" })
+    expect(statSync(join(inbox, marker)).ino).toBe(before)
   })
 })
 
