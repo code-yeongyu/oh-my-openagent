@@ -4,6 +4,7 @@ import type { ActiveHolderSeams } from "./reflection-stale-active"
 import type { ComponentContext, ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
 import type { SenpiOmoConfigResult } from "../config-resolution"
 import type { MemoryIdentityContext } from "./context"
+import type { MemoryAccess } from "./session-grants"
 import type { FactsExtractorRunnerOptions } from "./facts-runner"
 import type { FactsExtractorPort } from "./facts-wiring"
 import type { MemoryIdentityRuntime, MemoryIdentityRuntimeDeps } from "./identity-runtime"
@@ -16,6 +17,8 @@ import type { SyncStatusReader } from "./sync-status-surface"
 
 export interface MemorySessionStateLike {
   readonly context?: MemoryIdentityContext
+  /** The engine's grants for this session (session-grants.ts); absent is unrestricted. */
+  readonly access?: MemoryAccess
   /** Set once the status footer has been attempted for this session, so it shows at most once. */
   memoryStatusAttempted?: boolean
 }
