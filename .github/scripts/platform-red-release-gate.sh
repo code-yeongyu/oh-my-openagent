@@ -107,8 +107,10 @@ admit_waiver() {
   case "$run_event" in
     push | schedule) [ "$run_branch" = dev ] ||
       not_pre_release_red "run ${run_id} is a ${run_event} run on '${run_branch}', not on dev" ;;
-    workflow_dispatch) [ "$run_branch" = "dev-platforms/${run_head}" ] ||
-      not_pre_release_red "run ${run_id} is a dispatch on '${run_branch}' by ${run_trigger}, not a pinned dev run" ;;
+    workflow_dispatch)
+      [ "$run_branch" = "dev-platforms/${run_head}" ] ||
+        not_pre_release_red "run ${run_id} is a dispatch on '${run_branch}' by ${run_trigger}, not a pinned dev run"
+      require_maintainer "$run_trigger" "dispatch the base run ${run_id}" ;;
     *) not_pre_release_red "run ${run_id} is a ${run_event} run, not a dev push, schedule or pinned dev run" ;;
   esac
   [[ "$run_head" =~ ^[0-9a-f]{40}$ ]] || not_pre_release_red "run ${run_id} reports no head sha"
@@ -134,16 +136,11 @@ admit_waiver() {
       echo "### ci:platform-red waiver used"
       echo "- Release source: \`${sha}\`"
       echo "- Publish run: ${RUN_URL:-}"
-      echo "- Base run: ${base_run} (\`${run_conclusion}\` at \`${run_head}\`)"
+      echo "- Base run: ${base_run} (\`${run_conclusion}\` at \`${run_head}\`; ${run_event} on \`${run_branch}\` by \`${run_trigger}\`)"
       echo "- Waiver: ${PLATFORM_RED_WAIVER} by \`${author}\`"
       echo "- Waived tests (${tests}):"
       # shellcheck disable=SC2016 # the backticks are literal Markdown code spans, not command substitution
       sed -n 's/^test: \(.*\)$/  - `\1`/p' <<< "$block"
-      if [ "$pair_count" -gt 0 ]; then
-        echo "- Waived macOS/Windows release CI failures (${pair_count}), accepted only if the release push proof finds each one:"
-        # shellcheck disable=SC2016 # literal Markdown code spans
-        sed -n 's/^job_test: \(.*\) :: \(.*\)$/  - `\1`: `\2`/p' <<< "$block"
-      fi
       echo "$delim"
       if [ "$pair_count" -gt 0 ]; then
         pairs="$(sed -n 's/^job_test: //p' <<< "$block" | jq -Rn '[inputs | capture("^(?<job>.+?) :: (?<test>.+)$")]')"

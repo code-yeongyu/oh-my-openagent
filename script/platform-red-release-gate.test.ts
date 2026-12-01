@@ -37,7 +37,7 @@ interface Waiver {
   editedHoursAgo?: number
   block?: string
   actor?: string
-  baseRun?: { head: string; conclusion: string; event?: string; branch?: string; path?: string }
+  baseRun?: { head: string; conclusion: string; event?: string; branch?: string; path?: string; repo?: string; trigger?: string }
 }
 const iso = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString().replace(/\.\d+Z$/, "Z")
 const waiverBlock = (sha: string) =>
@@ -87,8 +87,8 @@ function gate(trackers: Record<number, string[]> | string[] | null, releaseSha: 
       conclusion: baseRun.conclusion,
       event: baseRun.event ?? "workflow_dispatch",
       head_branch: baseRun.branch ?? `dev-platforms/${baseRun.head}`,
-      triggering_actor: { login: "lead" },
-      head_repository: { full_name: "o/p" },
+      triggering_actor: { login: baseRun.trigger ?? "lead" },
+      head_repository: { full_name: baseRun.repo ?? "o/p" },
       path: baseRun.path ?? ".github/workflows/ci.yml",
     }),
   )
@@ -240,6 +240,7 @@ describe("#given a platform_red_waiver on a release whose source carries the red
     ["is a push on another branch", { head: at(0), conclusion: "failure", event: "push", branch: "feature" }, "not on dev"],
     ["is a dispatch on another branch", { head: at(0), conclusion: "failure", branch: "release-ci/x" }, "not a pinned dev run"],
     ["is another workflow", { head: at(0), conclusion: "failure", path: ".github/workflows/x.yml" }, "not ci.yml"],
+    ["ran in another repository", { head: at(0), conclusion: "failure", repo: "x/y" }, "ran in x/y"],
   ])(
     "#when the base run %s #then it is not pre-release evidence and the release is refused",
     (_case, baseRun, reason) => {
@@ -272,6 +273,19 @@ describe("#given a platform_red_waiver on a release whose source carries the red
     const { status, log } = gate([introduced], at(2), { block: withPairs(pairs) })
     expect(status).not.toBe(0)
     expect(log).toContain(reason)
+  })
+
+  posixBashTest.each([
+    ["a push on dev", { head: at(0), conclusion: "failure", event: "push", branch: "dev" }],
+    ["a scheduled run on dev", { head: at(0), conclusion: "failure", event: "schedule", branch: "dev" }],
+  ])("#when the base run is %s #then it is dev's own evidence and admitted", (_case, baseRun) => {
+    expect(gate([introduced], at(2), { baseRun }).status).toBe(0)
+  })
+
+  posixBashTest("#when a pinned dev run was dispatched by someone without maintain #then the release is refused", () => {
+    const { status, log } = gate([introduced], at(2), { baseRun: { head: at(0), conclusion: "failure", trigger: "writer" } })
+    expect(status).not.toBe(0)
+    expect(log).toContain("writer has repository role 'write'")
   })
 
   posixBashTest("#when a second open tracker is not waived #then its red still refuses the release", () => {
@@ -308,7 +322,7 @@ function gateOutputs(dir: string) {
   return values
 }
 
-function record(dir: string) {
+function record(dir: string, platformWaived = "") {
   const outputs = gateOutputs(dir)
   writeFileSync(join(dir, "record.sh"), recordJob?.steps?.[0]?.run ?? "exit 9")
   const run = spawnSync("bash", [join(dir, "record.sh")], {
@@ -321,6 +335,7 @@ function record(dir: string) {
       GH_REPO: "o/p",
       WAIVER_ISSUE: outputs["waiver_issue"] ?? "",
       WAIVER_RECORD: outputs["waiver_record"] ?? "",
+      PLATFORM_WAIVED: platformWaived,
       RUN_ID: "4242",
     },
   })
@@ -339,7 +354,10 @@ describe("#given an admitted platform_red_waiver #when the parent run records it
       expect(first.status).toBe(0)
       expect(first.posted).toContain(`Release source: \`${at(2)}\``)
       expect(first.posted).toContain("Publish run: https://github.com/o/p/actions/runs/4242")
-      expect(first.posted).toContain(`Base run: https://github.com/o/p/actions/runs/7 (\`failure\` at \`${at(0)}\`)`)
+      expect(first.posted).toContain(
+        `Base run: https://github.com/o/p/actions/runs/7 (\`failure\` at \`${at(0)}\`; workflow_dispatch on \`dev-platforms/${at(0)}\` by \`lead\`)`,
+      )
+      expect(first.posted).toContain("accepted by the push proof:\nnone needed")
       expect(first.posted).toContain("  - `a`\n  - `b`")
       writeFileSync(join(admitted.dir, "issue-comments.json"), JSON.stringify([{ body: first.posted }]))
       const rerun = record(admitted.dir)
@@ -347,6 +365,14 @@ describe("#given an admitted platform_red_waiver #when the parent run records it
       expect(rerun.posted.split("<!-- platform-red-waiver-use run=4242 -->")).toHaveLength(2)
     },
   )
+
+  posixBashTest("#then the platform failures listed are the proof's accepted pairs, never the comment's job_test lines", () => {
+    const block = waiverBlock(at(2)).replace("test: b", "test: b\njob_test: test-windows-2 (a) :: from the comment")
+    const admitted = gate([introduced], at(2), { block })
+    const posted = record(admitted.dir, "- `test-windows-2 (a)`: `accepted by the proof`").posted
+    expect(posted).toContain("accepted by the push proof:\n- `test-windows-2 (a)`: `accepted by the proof`")
+    expect(posted).not.toContain("from the comment")
+  })
 
   // Release security contract: only the parent posts (the child re-admits the same waiver), and only this job may write
   // issues; the gate's own job keeps read.

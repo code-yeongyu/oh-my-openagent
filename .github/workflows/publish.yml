@@ -209,6 +209,7 @@ jobs:
       emergency_picks: ${{ steps.emergency.outputs.picks }}
       platform_red_waiver_issue: ${{ steps.platform_red.outputs.waiver_issue }}
       platform_red_waiver_record: ${{ steps.platform_red.outputs.waiver_record }}
+      platform_waived: ${{ steps.source_ci.outputs.platform_waived }}
     permissions:
       actions: read
       contents: read
@@ -639,7 +640,9 @@ jobs:
                 if [ "$owned_status" = completed ]; then
                   if [ "$owned_conclusion" = failure ] && [ -n "${PLATFORM_WAIVER:-}" ] && [ "$sha" = "$SOURCE_SHA" ]; then
                     push_run="$(printf '%s\t%s\t%s' "$owned_id" "$owned_attempt" "$owned_sha")"
-                    if require_push_validation "$REPOSITORY" "$push_run" "$PLATFORM_WAIVER"; then
+                    if accepted="$(require_push_validation "$REPOSITORY" "$push_run" "$PLATFORM_WAIVER")"; then
+                      printf '%s\n' "$accepted"
+                      record_platform_waived "$accepted"
                       echo "CI run ${owned} passed required validation for ${sha} with the admitted platform waiver."
                       return 0
                     fi
@@ -647,13 +650,9 @@ jobs:
                   echo "::error::The release's own CI run ${owned} for ${sha} concluded ${owned_conclusion}."
                   return 1
                 fi
-                waivable='[]'
-                if [ -n "${PLATFORM_WAIVER:-}" ] && [ "$sha" = "$SOURCE_SHA" ]; then
-                  waivable="$(jq -c '.platformWaivers | (.jobs | keys) + (.aggregates | keys)' "${RELEASE_PUSH_PROOF_DIR}/release-proof-contract.json")"
-                fi
                 RED="$(retry_gh "Read the release's own CI run jobs" gh api "repos/${REPOSITORY}/actions/runs/${owned}/jobs?filter=latest&per_page=100" \
                   --jq '[.jobs[] | select(.status == "completed" and (.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")) | "\(.name)=\(.conclusion)"] | join("\n")')"
-                RED="$(jq -nRr --argjson waivable "$waivable" '[inputs | select(. != "") | select((split("=") | .[-1]) != "failure" or ((split("=")[:-1] | join("=")) as $n | $waivable | index($n) | not))] | join(", ")' <<< "$RED")"
+                if [ "$sha" = "$SOURCE_SHA" ]; then RED="$(release_ci_deciding_reds "$RED" "${PLATFORM_WAIVER:-}")"; else RED="$(release_ci_deciding_reds "$RED")"; fi
                 if [ -n "$RED" ]; then
                   echo "::error::The release's own CI run ${owned} for ${sha} is still running but already failed: ${RED}."
                   return 1
@@ -743,6 +742,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           WAIVER_ISSUE: ${{ needs.gate-reuse.outputs.platform_red_waiver_issue }}
           WAIVER_RECORD: ${{ needs.gate-reuse.outputs.platform_red_waiver_record }}
+          PLATFORM_WAIVED: ${{ needs.gate-reuse.outputs.platform_waived }}
           RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -752,7 +752,10 @@ jobs:
             echo "#${WAIVER_ISSUE} already records this run's waiver use; not posting again."
             exit 0
           fi
-          gh api --method POST "repos/${GH_REPO}/issues/${WAIVER_ISSUE}/comments" -f body="${WAIVER_RECORD}"$'\n'"${marker}" > /dev/null
+          # The macOS/Windows failures listed are the ones the release push proof accepted (#15970), not the comment's lines.
+          accepted="${PLATFORM_WAIVED:-none needed: the release CI run passed without a platform waiver}"
+          body="${WAIVER_RECORD}"$'\n'"- macOS/Windows release CI failures accepted by the push proof:"$'\n'"${accepted}"$'\n'"${marker}"
+          gh api --method POST "repos/${GH_REPO}/issues/${WAIVER_ISSUE}/comments" -f body="${body}" > /dev/null
           echo "Recorded the waiver's use on #${WAIVER_ISSUE}."
 
       # No checkout in this job (issues: write only), so the summary is written inline.
@@ -2549,7 +2552,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.release-metadata.outputs.version }}
-          WAIVER_RECORD: ${{ needs.gate-reuse.outputs.platform_red_waiver_record }}
+          PLATFORM_WAIVED: ${{ needs.gate-reuse.outputs.platform_waived }}
         run: |
           # The release body comes from the CHANGELOG section stamped into the released commit,
           # so the notes are reviewed in the release PR rather than written after publication.
@@ -2557,9 +2560,9 @@ jobs:
           set -euo pipefail
           bun run script/generate-changelog.ts > /tmp/contributors.md || true
           bun run script/print-release-notes.ts "$VERSION" /tmp/contributors.md > /tmp/changelog.md
-          # A release published under a platform waiver says so, with every waived test (#15970).
-          if [ -n "$WAIVER_RECORD" ]; then
-            printf '\n## Known macOS/Windows test failures waived for this release\n\n%s\n' "$WAIVER_RECORD" >> /tmp/changelog.md
+          # A release published under a platform waiver lists every failure the release push proof accepted (#15970).
+          if [ -n "$PLATFORM_WAIVED" ]; then
+            printf '\n## Known macOS/Windows test failures waived for this release\n\n%s\n' "$PLATFORM_WAIVED" >> /tmp/changelog.md
           fi
           cat /tmp/changelog.md
 

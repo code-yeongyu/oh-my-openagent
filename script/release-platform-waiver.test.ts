@@ -45,6 +45,8 @@ function fail(job: Job, failedStep: string): void {
   }
 }
 
+type Side = { reports: Report[] } | { problem: string }
+
 function scenario(options: {
   pairs?: Array<{ job: string; test: string }>
   failed?: string[]
@@ -52,13 +54,16 @@ function scenario(options: {
   releaseCommit?: string
   baseCommit?: string
   releaseReports?: Report[]
+  releaseSide?: Side
   failStep?: string
   alsoFail?: string
+  conclusion?: string
 }): string[] {
   const pages = JSON.parse(ciJobs("passed")) as Array<{ jobs: Job[] }>
   const jobs = pages.flatMap((page) => page.jobs)
   const find = (name: string) => jobs.find((job) => job.name === name) as Job
   fail(find(JOB), options.failStep ?? STEP)
+  if (options.conclusion) find(JOB).conclusion = options.conclusion
   fail(find(AGGREGATE), "Write job summary")
   for (const step of find(AGGREGATE).steps) if (step.name.startsWith("Download") || step.name.startsWith("Verify")) step.conclusion = "skipped"
   if (options.alsoFail) fail(find(options.alsoFail), "Run root test shard 2b with Windows telemetry")
@@ -69,7 +74,7 @@ function scenario(options: {
   ]
   const evidence = {
     [JOB]: {
-      release: { reports: releaseReports },
+      release: options.releaseSide ?? { reports: releaseReports },
       base: {
         reports: [
           report("shard-2-rpc-host.junit.xml", options.baseCommit ?? BASE, []),
@@ -119,6 +124,25 @@ describe("release push proof with a platform waiver", () => {
     ],
     ["a failure outside the test step", { failStep: "Install dependencies" }, "failed outside its test steps (Install dependencies)"],
     ["a waiver pair for a Linux job", { pairs: [{ job: "test-linux (remainder-1)", test: T1 }] }, "not a waivable macOS/Windows job"],
+    ["a waived job that was cancelled", { conclusion: "cancelled" }, `stale waiver: job ${JOB} is completed/cancelled`],
+    ["a waived job that timed out", { conclusion: "timed_out" }, `stale waiver: job ${JOB} is completed/timed_out`],
+    [
+      "reports that ran no test",
+      { releaseReports: ["shard-2-rpc-host.junit.xml", "shard-2a.junit.xml"].map((name) => ({ ...report(name, RELEASE, []), tests: 0 })) },
+      "ran no test",
+    ],
+    ["a failed step whose reports record no failed test", { failed: [] }, "record no failed test"],
+    ["a pair named twice", { pairs: [T1, T1, T2].map((test) => ({ job: JOB, test })) }, `names ${JOB} :: ${T1} twice`],
+    [
+      "a missing or expired artifact",
+      { releaseSide: { problem: "artifact windows-root-test-telemetry-9-1-shard-2a for test-windows-2 (a) expired at 2026-12-14" } },
+      "expired at 2026-12-14",
+    ],
+    [
+      "a file-level failure where the base failed only one of its tests",
+      { failed: ["script/x.test.ts > (file)"], pairs: [{ job: JOB, test: "script/x.test.ts > (file)" }] },
+      "script/x.test.ts > (file) did not fail in base run 123",
+    ],
     [
       "more than 30 pairs",
       { pairs: Array.from({ length: 31 }, (_, index) => ({ job: JOB, test: `t${index}` })) },
@@ -127,6 +151,27 @@ describe("release push proof with a platform waiver", () => {
   ])("refuses %s", (_, options, expected) => {
     const problems = scenario(options)
     expect(problems.some((problem) => problem.includes(expected)), problems.join("\n")).toBe(true)
+  })
+
+  test("a macOS job with two failed test steps needs both steps' reports at both runs", () => {
+    const pages = JSON.parse(ciJobs("passed")) as Array<{ jobs: Job[] }>
+    const jobs = pages.flatMap((page) => page.jobs)
+    const mac = jobs.find((job) => job.name === "macos-combined-1") as Job
+    mac.conclusion = "failure"
+    for (const step of mac.steps)
+      if (step.name === "Run root test shard 1 rest" || step.name === "Run root test shard 2 light") step.conclusion = "failure"
+    const status = jobs.find((job) => job.name === "test (macos-latest, 1/2)") as Job
+    fail(status, "Write job summary")
+    const both = (commit: string) => [report("root-1a.xml", commit, []), report("root-1b.xml", commit, [T1]), report("root-2-rest.xml", commit, [T2])]
+    const judge = (release: Report[]) =>
+      verifyPushValidation(ciWorkflow(), pages, RELEASE_PROOF_CONTRACT, ALLOWED_SKIPS, {
+        waiver: { releaseSha: RELEASE, baseSha: BASE, baseRun: "123", pairs: [T1, T2].map((test) => ({ job: "macos-combined-1", test })) },
+        evidence: { "macos-combined-1": { release: { reports: release }, base: { reports: both(BASE) } } },
+      })
+    expect(judge(both(RELEASE)).filter((problem) => problem.includes("macos")), "both reports present").toEqual([])
+    expect(judge(both(RELEASE).filter((entry) => entry.name !== "root-1b.xml"))).toContain(
+      "release CI run under judgement has no JUnit report root-1b.xml for macos-combined-1",
+    )
   })
 
   test("a status job stays refused while another job it aggregates failed unwaived", () => {
@@ -155,6 +200,15 @@ describe("bun JUnit reports", () => {
       tests: 3,
       failures: ["script/a.test.ts > outer & more > #given z", "script/b.test.ts > (file)"],
     })
+  })
+
+  test("strips colour codes from names so a coloured and a plain report key the same test", () => {
+    const coloured = xml.replace("#given z", "\u001b[31m#given z\u001b[0m")
+    expect(parseJunit(coloured).failures).toEqual(parseJunit(xml).failures)
+  })
+
+  test("refuses a report whose failure count differs from the failures it lists (an unhandled error between tests)", () => {
+    expect(() => parseJunit(xml.replace('failures="2"', 'failures="3"'))).toThrow("counts 3 failures but lists 2")
   })
 
   test("refuses text that is not a JUnit report", () => {

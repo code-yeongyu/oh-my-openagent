@@ -24,7 +24,12 @@ function attributes(source) {
 
 /** One test's identity across platforms and runs: its file with forward slashes, its describe chain and its name. */
 export function testKey(file, suites, name) {
-  const clean = (value) => value.replace(/\s+/g, " ").trim()
+  // Colour codes and runs of whitespace are presentation, not identity.
+  const clean = (value) =>
+    value
+      .replace(/\u001b\[[0-9;]*m/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
   return [clean(file.replaceAll("\\", "/")), ...suites.map(clean), clean(name)].join(" > ")
 }
 
@@ -38,8 +43,10 @@ export function testKey(file, suites, name) {
 export function parseJunit(xml) {
   const root = /<testsuites\b([^>]*)>/.exec(xml)
   if (!root) throw new Error("not a JUnit report: no <testsuites> element")
-  const tests = Number(attributes(root[1]).tests)
+  const totals = attributes(root[1])
+  const tests = Number(totals.tests)
   if (!Number.isInteger(tests) || tests < 0) throw new Error("the JUnit report has no test count")
+  let listed = 0
   let commit = ""
   const failures = new Set()
   const stack = []
@@ -66,6 +73,7 @@ export function parseJunit(xml) {
       continue
     }
     if (closing) continue
+    listed++
     const file = stack.find((suite) => suite.file)?.file
     if (!file) throw new Error(`a <${tag}> outside any file's testsuite`)
     const suites = stack.slice(1).map((suite) => suite.name ?? "")
@@ -73,12 +81,19 @@ export function parseJunit(xml) {
     else failures.add(testKey(file, suites, "(file)"))
   }
   if (stack.length !== 0) throw new Error("the JUnit report ends inside a testsuite")
+  // A failure the report counts but does not list (or the reverse) cannot be matched to a waived test.
+  const counted = Number(totals.failures ?? 0) + Number(totals.errors ?? 0)
+  if (counted !== listed) throw new Error(`the JUnit report counts ${counted} failures but lists ${listed}`)
   return { commit, tests, failures: [...failures].sort() }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dir = process.argv[2]
   const names = readdirSync(dir).filter((name) => name.endsWith(".xml")).sort()
-  const reports = names.map((name) => ({ name, ...parseJunit(readFileSync(join(dir, name), "utf8")) }))
-  process.stdout.write(`${JSON.stringify({ reports })}\n`)
+  try {
+    const reports = names.map((name) => ({ name, ...parseJunit(readFileSync(join(dir, name), "utf8")) }))
+    process.stdout.write(`${JSON.stringify({ reports })}\n`)
+  } catch (error) {
+    process.stdout.write(`${JSON.stringify({ problem: `unreadable JUnit report: ${error instanceof Error ? error.message : error}` })}\n`)
+  }
 }

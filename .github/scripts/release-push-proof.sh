@@ -67,6 +67,33 @@ select_green_push() {
 
 # Closed world: every job and step the attempt reports, materialized from ci.yml at its exact SHA, must
 # match release-proof-contract.json and have passed (see release-push-proof.mjs).
+# The jobs that decide the release now, from "<job>=<conclusion>" lines ($1) of a running release CI run: every red,
+# except a failed job the contract lists as waivable while a platform waiver ($2) is admitted (#15970). Those wait for
+# the finished run, which the push proof then judges with the waiver; a timed_out or startup_failure job always counts.
+release_ci_deciding_reds() {
+  local reds="$1" waiver="${2:-}" waivable='[]'
+  if [ -n "$waiver" ]; then
+    waivable="$(jq -c '.platformWaivers | (.jobs | keys) + (.aggregates | keys)' "${RELEASE_PUSH_PROOF_DIR}/release-proof-contract.json")"
+  fi
+  jq -nRr --argjson waivable "$waivable" '[inputs | select(. != "")
+    | select((split("=") | .[-1]) != "failure" or ((split("=")[:-1] | join("=")) as $n | $waivable | index($n) | not))]
+    | join(", ")' <<< "$reds"
+}
+
+# Writes the pairs the push proof accepted (its WAIVED lines in $1) as the platform_waived step output: the tracker
+# record and the release notes list exactly these, never the comment's own lines.
+record_platform_waived() {
+  local delim
+  [ -n "${GITHUB_OUTPUT:-}" ] || return 0
+  delim="WAIVED_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+  {
+    echo "platform_waived<<${delim}"
+    # shellcheck disable=SC2016 # literal Markdown code spans
+    awk -F '\t' '$1 == "WAIVED" { printf "- `%s`: `%s`\n", $2, $3 }' <<< "$1"
+    echo "$delim"
+  } >> "$GITHUB_OUTPUT"
+}
+
 # $3, optional: the admitted platform waiver JSON (#15970); only a run that did not pass is judged with it.
 require_push_validation() {
   local repo="$1" run="$2" waiver="${3:-}" id attempt sha jobs workflow evidence="null"
