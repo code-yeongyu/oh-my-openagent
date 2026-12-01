@@ -21,8 +21,12 @@ export const CANCELLED_BEFORE_START = failure(
 /** #13426: the note a reserved create recovery keeps when it is cancelled before it started and had no first cause. */
 const CANCELLED_NOTE = "the recovery was cancelled before it started"
 
-/** The calls that may run again under a key whose earlier run is uncertain: the call itself finds what the first run did. */
-const RETRIES_UNCERTAIN: ReadonlySet<ThreadToolName> = new Set(["thread_create"])
+/**
+ * The calls that may run again under a key whose earlier run is uncertain, because the repeat cannot act twice:
+ * thread_create finds the thread its first run made (#14060), and thread_set_model's switch carries an effect id the
+ * holder answers from its ledger (#14939).
+ */
+const RETRIES_UNCERTAIN: ReadonlySet<ThreadToolName> = new Set(["thread_create", "thread_set_model"])
 
 /** A thread_create in its resume form (#15280) resumes a run, so an uncertain earlier create is not its to retry. */
 const isResume = (value: unknown): boolean =>

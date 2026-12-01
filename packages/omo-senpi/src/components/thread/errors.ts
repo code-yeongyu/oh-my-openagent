@@ -51,6 +51,7 @@ export const THREAD_ERROR_CODES = [
   "cancelled",
   "not_creator",
   "metadata_too_large",
+  "not_applied",
 ] as const
 
 export type ThreadErrorCode = (typeof THREAD_ERROR_CODES)[number]
@@ -69,6 +70,8 @@ export type ThreadToolFailure = {
   readonly message: string
   readonly next_action: string
   readonly details?: Readonly<Record<string, unknown>>
+  /** True when the call left this device and its effect could not be read back (design 4.4); absent otherwise. */
+  readonly uncertain?: boolean
 }
 
 export function threadToolFailure(

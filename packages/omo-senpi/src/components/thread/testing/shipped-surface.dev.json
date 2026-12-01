@@ -2585,6 +2585,14 @@
     "model": {
       "provider": "anthropic",
       "id": "claude-opus"
+    },
+    "model_switch": "applied",
+    "in_effect": {
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-opus"
+      },
+      "thinking_level": "off"
     }
   },
   "tool thread_set_model | missing": {

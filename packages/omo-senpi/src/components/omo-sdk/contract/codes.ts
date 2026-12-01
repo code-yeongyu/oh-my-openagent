@@ -238,6 +238,11 @@ export const OMO_CODE_REGISTRY = {
     next_action:
       "Call threads.list or devices.list for the current ids, then call it again; for the account, sign this device in again.",
   },
+  // #14939: the holder acknowledged a control and its state, read after it, shows the request not in effect; definite.
+  not_applied: {
+    namespaces: ["threads"],
+    next_action: "The request is not in effect; it is safe to repeat the call, or pick another model.",
+  },
   not_online_before_deadline: {
     namespaces: ["devices"],
     next_action:
