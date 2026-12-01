@@ -600,8 +600,32 @@
             ]
           },
           "permission_preset": {
-            "type": "string",
-            "minLength": 1
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "full-access"
+              },
+              {
+                "type": "string",
+                "const": "workspace"
+              },
+              {
+                "type": "string",
+                "const": "accept-edits"
+              },
+              {
+                "type": "string",
+                "const": "auto"
+              },
+              {
+                "type": "string",
+                "const": "read-only"
+              },
+              {
+                "type": "string",
+                "const": "ask"
+              }
+            ]
           },
           "prompt": {
             "anyOf": [

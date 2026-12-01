@@ -1,3 +1,4 @@
+import type { PermissionPreset } from "./permission-presets"
 import type { ThreadThinkingLevel } from "./results"
 
 // The thread tools' inputs as plain types (#15641): what each schema in ./params accepts, written out so a type-only
@@ -20,7 +21,7 @@ export type ThreadCreateInput = {
   skills?: string[]
   model?: string
   reasoning?: ThreadThinkingLevel
-  permission_preset?: string
+  permission_preset?: PermissionPreset
   prompt?: string
   delivery?: DeliveryMode
   idempotency_key?: string
