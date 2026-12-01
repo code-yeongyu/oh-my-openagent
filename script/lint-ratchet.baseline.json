@@ -2218,9 +2218,6 @@
   "script/package-registration-audit.test.ts": {
     "omo-testing/no-flake-masking": 1
   },
-  "script/publish-gate-reuse-ci-basis-waiver.test.ts": {
-    "omo-testing/no-flake-masking": 5
-  },
   "script/publish-readiness-budget.test.ts": {
     "omo-testing/no-flake-masking": 5
   },
