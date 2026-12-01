@@ -8,7 +8,7 @@ import { POSTHOG_SINK_ALLOWLIST, QUERY_ONLY_ALLOWLIST, GENERATED_FILES } from ".
 // Scan source, not bundles, tests/fixtures, declarations, or vendored/tool-state trees.
 export function isSource(path) {
   if (!/\.(?:[cm]?[jt]sx?|rs|py|go)$/.test(path) || /\.d\.[cm]?ts$/.test(path)) return false
-  if (/\.(?:test|spec|test-support)\./.test(path)) return false
+  if (/\.(?:test|spec|test-support|fixture)\./.test(path)) return false
   if (
     path
       .split("/")

@@ -1,10 +1,11 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { checkTree, evaluate, hasSink, isSource } from "./check-posthog-sinks.mjs"
+import { GENERATED_FILES } from "./posthog-sink-allowlist.mjs"
 
 const sink = 'import { PostHog } from "posthog-node"'
 const path = "apps/new-service.ts"
@@ -65,16 +66,36 @@ test("scan scope excludes tests, vendored trees, and generated copies but includ
     "tests/sink.ts",
     "src/client.d.ts",
     "fixtures/sink.ts",
+    "packages/account-core/src/account-home.fixture.ts",
     "test-support/posthog-test-guard.ts",
   ]) {
     assert.equal(isSource(file), false, file)
   }
 })
 
+test("each generated-copy exclusion matches its bundle and nothing beside it", () => {
+  const generated = [
+    "packages/omo-senpi/plugin/extensions/omo-telemetry-posthog.js",
+    "packages/omo-codex/scripts/install-dist/install-local.mjs",
+    "packages/omo-native/bin/lib/omo-sdk.generated.js",
+  ]
+  assert.equal(GENERATED_FILES.length, generated.length)
+  for (const [i, file] of generated.entries()) {
+    assert.equal(GENERATED_FILES[i].test(file), true, file)
+    assert.equal(isSource(file), false, file)
+  }
+  for (const file of [
+    "packages/omo-senpi/plugin/extensions/nested/sink.js",
+    "packages/omo-senpi/plugin/scripts/build-extension-core.mjs",
+    "packages/omo-codex/scripts/install-dist/install-remote.mjs",
+    "packages/omo-native/bin/lib/setup-summary.js",
+  ]) {
+    assert.equal(isSource(file), true, file)
+  }
+})
+
 test("real git discovery catches untracked sources and makes deleted tracked entries stale", () => {
-  const evidence = join(dirname(fileURLToPath(import.meta.url)), "../.omo/evidence/20261201-posthog-guard")
-  mkdirSync(evidence, { recursive: true })
-  const root = mkdtempSync(join(evidence, "fixture-"))
+  const root = mkdtempSync(join(tmpdir(), "posthog-guard-"))
   try {
     execFileSync("git", ["init", "--quiet", root])
     writeFileSync(join(root, "sink.ts"), sink)
