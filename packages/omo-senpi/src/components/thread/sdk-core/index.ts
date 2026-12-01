@@ -33,6 +33,9 @@ export function createThreadCore(options: ThreadCoreOptions) {
     extensions: {
       register: context.store.registerStoreExtension,
       call: context.store.extensionCall,
+      // The session channel (#14953): the root passes the caller from its own session principal, never from an input.
+      sessionOps: context.store.sessionCallableOps,
+      sessionCall: context.store.extensionSessionAwait,
     },
   }
 }

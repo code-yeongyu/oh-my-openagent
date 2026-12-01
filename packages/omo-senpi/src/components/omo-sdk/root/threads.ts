@@ -11,6 +11,8 @@ import type { CallOptions, Endpoint, OmoFailure, OmoPrincipal, RootCallInput, Ro
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type * as result from "../contract/results/threads"
 import type { UnexpectedPort } from "../unexpected-port"
+import type { DeclaredSessionOp, StoreExtensionRefusal } from "../../thread/gateway/store-extensions"
+import type { SessionOps } from "../contract/results/authority"
 import { extensionFailure } from "./extension-codes"
 import type { Members, NamespaceServing } from "./members"
 import { notImplemented } from "./not-implemented"
@@ -85,6 +87,34 @@ const EXTENSION_UNEXPECTED: OmoFailure = {
     message: "The store extension operation failed unexpectedly.",
     next_action: "Call it again; if it fails again, run omo doctor.",
   },
+}
+
+// A session's extension answer keeps the store's code but never its internal_error text (B8): an import failure's message
+// names the module's path, and an op's own exception may carry what the store held.
+const sessionExtensionFailure = (refusal: StoreExtensionRefusal): OmoFailure => {
+  const failure = extensionFailure(refusal)
+  return failure.error.code === "internal_error"
+    ? { kind: "error", error: { ...EXTENSION_UNEXPECTED.error, details: { code: refusal.code } } }
+    : failure
+}
+
+/** The declared session tools, grouped by extension in the store's order (threads.extensions.sessionOps). */
+function sessionOpsOf(declared: readonly DeclaredSessionOp[]): SessionOps {
+  const extensions: { name: string; ops: SessionOps["extensions"][number]["ops"][number][] }[] = []
+  for (const entry of declared) {
+    let extension = extensions.find((candidate) => candidate.name === entry.extension)
+    if (extension === undefined) {
+      extension = { name: entry.extension, ops: [] }
+      extensions.push(extension)
+    }
+    extension.ops.push({
+      op: entry.op,
+      tool: entry.registeredName,
+      description: entry.description,
+      parameters: entry.parameters,
+    })
+  }
+  return { extensions }
 }
 
 async function settledExtension<T>(run: () => Promise<T>): Promise<T | undefined> {
@@ -248,6 +278,36 @@ export function threadsNamespace(options: {
         "devices.resolve": async (input) => {
           const resolved = await resolvedDevice(input.device, session)
           return resolved.kind === "error" ? resolved : { kind: "ok", value: { id: resolved.value.id } }
+        },
+        // S0 4.1: the session's own extension operations, as the caller the engine resolved: the root's principal.
+        "threads.extensions.sessionOps": answeredInTime(async () =>
+          answered(
+            await use(async (core) => {
+              const declared = await settledExtension(async () => core.extensions.sessionOps())
+              if (declared === undefined) return EXTENSION_UNEXPECTED
+              return { kind: "ok" as const, value: sessionOpsOf(declared) }
+            }),
+          ),
+        ),
+        "threads.extensions.sessionCall": async (input, options = {}) => {
+          // A stop before the op is sent changed nothing; one during its declared await is the store's own answer.
+          const stop = stopFor(options)
+          if (stop?.aborted) return stoppedBy(stop)
+          return answered(
+            await use(async (core) => {
+              const reply = await settledExtension(async () =>
+                core.extensions.sessionCall(
+                  input.name,
+                  input.op,
+                  input.args,
+                  { callerDurableId: session.caller.id },
+                  stop === undefined ? {} : { signal: stop },
+                ),
+              )
+              if (reply === undefined) return EXTENSION_UNEXPECTED
+              return reply.kind === "ok" ? reply : sessionExtensionFailure(reply)
+            }),
+          )
         },
       },
       releaseLocated: async () => ({ success: false, error: "sender_not_allowed" }),
