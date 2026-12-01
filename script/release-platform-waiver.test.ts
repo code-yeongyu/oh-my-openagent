@@ -174,7 +174,7 @@ describe("release push proof with a platform waiver", () => {
     const pages = JSON.parse(ciJobs("passed")) as Array<{ jobs: Job[] }>
     const job = pages.flatMap((page) => page.jobs).find((entry) => entry.name === JOB) as Job
     fail(job, STEP)
-    expect(verifyPushValidation(ciWorkflow(), pages)).toContain(`job ${JOB} is completed/failure`)
+    expect(verifyPushValidation(ciWorkflow(), pages)).toContain(`job ${JOB} failed at ${JSON.stringify(STEP)}`)
   })
 
   test.each([
@@ -357,7 +357,10 @@ describe("release push proof with a platform waiver", () => {
   })
 
   test("a status job stays refused while another job it aggregates failed unwaived", () => {
-    expect(scenario({ alsoFail: "test-windows-2 (b)" })).toContain(`job ${AGGREGATE} is completed/failure`)
+    const problems = scenario({ alsoFail: "test-windows-2 (b)" })
+    expect(problems[0]).toBe('job test-windows-2 (b) failed at "Run root test shard 2b with Windows telemetry"')
+    expect(problems).toContain(`job ${AGGREGATE} failed at "Write job summary"`)
+    expect(problems.some((problem) => problem.startsWith(`job ${JOB} failed`))).toBe(false)
   })
 })
 
