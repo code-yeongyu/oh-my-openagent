@@ -30,7 +30,7 @@ export type ThreadCreateInput = {
 
 export type ThreadListInput = {
   all_scope?: boolean
-  state?: ("opening" | "running" | "idle" | "held" | "unknown" | "inactive" | "archived")[]
+  state?: ("opening" | "running" | "idle" | "held" | "unknown" | "inactive" | "archived" | "retired")[]
   children_of?: string
   idempotency_key?: string
 }

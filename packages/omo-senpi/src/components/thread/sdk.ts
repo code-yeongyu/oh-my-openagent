@@ -71,7 +71,7 @@ export type ThreadSdkSendResult =
 export type ThreadSdk = StoreExtensionApi & {
   /** `cli:<uid>`: the principal every receipt, budget and send of this SDK is keyed by. */
   readonly principal: string
-  /** `state`: the thread states to list; the default lists every state but archived. */
+  /** `state`: the thread states to list; the default lists every state but archived and retired. */
   readonly list: (
     request?: Scoped & { readonly state?: readonly ThreadState[]; readonly children_of?: string },
   ) => Promise<ThreadToolResult>

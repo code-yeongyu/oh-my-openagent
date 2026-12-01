@@ -116,8 +116,8 @@ export type ThreadToolSummary = Omit<
 > & {
   readonly thread_id: string
   readonly name: string
-  /** Deprecated beside `state`: `resumable` when no engine holds the thread, else `live`. */
-  readonly status: "live" | "resumable"
+  /** Deprecated beside `state`: `resumable` when no engine holds the thread (`retired` when closed for good), else `live`. */
+  readonly status: "live" | "resumable" | "retired"
   readonly state: ThreadState
   readonly liveness?: import("./row-liveness").RowLiveness
   readonly verification?: "unverified"
@@ -275,8 +275,11 @@ export const sendBookFor =
   (address: string): ThreadAddressEntry[] =>
     toThreadAddressEntries(sendAddressBook(options, view, address, true))
 
-/** A thread listed from disk because its endpoint is dead: resumable, addressed by its durable id. */
-export function degradedSummary(entry: AddressEntry): ThreadToolSummary & { readonly error_note?: string } {
+/** A thread listed from disk because no engine holds it: resumable, or retired when closed for good; addressed by its durable id. */
+export function degradedSummary(
+  entry: AddressEntry,
+  retired = false,
+): ThreadToolSummary & { readonly error_note?: string } {
   return {
     sessionId: entry.durable_id,
     durableSessionId: entry.durable_id,
@@ -285,8 +288,8 @@ export function degradedSummary(entry: AddressEntry): ThreadToolSummary & { read
     cwd: entry.cwd,
     thread_id: entry.thread_id,
     name: entry.title ?? "",
-    status: "resumable",
-    ...claimedRowProof(threadState({ archived: entry.archived, held: false }), entry),
+    status: retired ? "retired" : "resumable",
+    ...claimedRowProof(threadState({ archived: entry.archived, held: false, retired }), entry),
     created_at: entry.created_at,
     updated_at: entry.updated_at,
     endpoint: entry.endpoint,

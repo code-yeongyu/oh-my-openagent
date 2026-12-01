@@ -34,11 +34,12 @@ export const ThreadListParams = Type.Object({
         Type.Literal("unknown"),
         Type.Literal("inactive"),
         Type.Literal("archived"),
+        Type.Literal("retired"),
       ]),
       {
         minItems: 1,
         description:
-          "Thread states to list: opening (not yet ready for controls), running, idle, inactive (no engine holds it) or archived; the default lists every state but archived.",
+          "Thread states to list: opening, running, idle, inactive (no engine holds it), archived, retired (closed for good); default: all but archived and retired.",
       },
     ),
   ),
