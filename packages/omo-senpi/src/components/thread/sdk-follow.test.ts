@@ -3,8 +3,10 @@ import { afterEach, describe, expect, test } from "bun:test"
 import type { Timers } from "@oh-my-opencode/device-service-core/device-service"
 
 import { assembleOmoSdk } from "../omo-sdk/assembly"
-import type { FollowEvent, FollowOpts, RemoteStream } from "../remote/types"
+import { scriptedAttach } from "../remote/testing/scripted-attach"
+import type { FollowEvent, FollowOpts, JsonObject, RemoteStream, ThreadHandle } from "../remote/types"
 import { B_ROW, createRemoteThreadFixture } from "./thread-remote-fixture"
+import type { ThreadHost } from "./tools/ports"
 
 // #15974: threads.follow on the omo SDK root is the remote module's sessions.follow on the thread the one resolution
 // names, as the root's stream: its events, then one terminal event. Stopping it, by stop(), the caller's signal or its
@@ -80,6 +82,71 @@ function world(events: readonly FollowEvent[], then: "end" | "hold" = "end") {
   return { root, follows, time, sends, store: s.store }
 }
 
+// #14931: a session on this device, followed through its own engine. The host attaches it (ThreadHost.attachSession,
+// the engine's operator endpoint); the account's remote follow is never opened. `account: false` builds a root with no
+// account at all, which still reaches this device's sessions.
+function localWorld(options: { readonly account?: false } = {}) {
+  const a = account({ rows: [B_ROW] })
+  const s = surface(a.remote)
+  const attaches: { readonly target: unknown; readonly script: ReturnType<typeof scriptedAttach> }[] = []
+  const host: ThreadHost = {
+    ...s.host,
+    attachSession: async (target) => {
+      const script = scriptedAttach({ device: target.device, session: target.sessionId })
+      attaches.push({ target, script })
+      return script.attach
+    },
+  }
+  const remoteFollows: string[] = []
+  const remote = {
+    ...a.remote,
+    client: {
+      ...a.remote.client,
+      sessions: {
+        ...a.remote.client.sessions,
+        follow: (thread: ThreadHandle, opts?: FollowOpts) => {
+          remoteFollows.push(thread)
+          return a.remote.client.sessions.follow(thread, opts)
+        },
+      },
+    },
+  }
+  const time = virtualClock()
+  const root = assembleOmoSdk(
+    {
+      agentDir: s.agentDir,
+      cwd: process.cwd(),
+      uid: 501,
+      user: "qa",
+      ports: {
+        host,
+        store: s.store,
+        ...(options.account === false ? {} : { remote }),
+        remoteTimers: time.clock,
+      },
+    },
+    {},
+  )
+  // The scripted engine of the one attach this world opened, once it is open.
+  const engine = () => {
+    const opened = attaches[0]
+    if (opened === undefined) throw new Error("no attach was opened on this device")
+    return opened.script
+  }
+  return { root, attaches, remoteFollows, time, engine, store: s.store }
+}
+
+const turnRecords = (delta: string, clientMessageId?: string): JsonObject[] => {
+  const id: JsonObject = clientMessageId === undefined ? {} : { clientMessageId }
+  return [
+    { type: "agent_start", runId: "run-1" },
+    { type: "turn_start", ...id },
+    { type: "message_update", ...id, message: {}, assistantMessageEvent: { type: "text_delta", delta } },
+    { type: "agent_end", messages: [], willRetry: false, ...id },
+    { type: "agent_settled" },
+  ]
+}
+
 async function drain(stream: AsyncIterable<unknown>): Promise<unknown[]> {
   const events: unknown[] = []
   for await (const event of stream) events.push(event)
@@ -151,14 +218,6 @@ describe("threads.follow on the root (#15974)", () => {
     expect(follows).toHaveLength(1)
   })
 
-  test("#given sendAndFollow to a session on this device #then it ends local_only and nothing is sent", async () => {
-    const { root, follows, store } = world([])
-    expect(await drain(root.threads.sendAndFollow({ thread: "dur-local", message: "status?" }))).toMatchObject([
-      { kind: "end", failure: { code: "local_only" } },
-    ])
-    expect(await store.list({ target_durable_id: "dur-local" })).toEqual([])
-    expect(follows).toEqual([])
-  })
 
   test("#given sendAndFollow whose send is refused #then the refusal ends the stream and the follow is stopped", async () => {
     const { root, follows, sends } = world([], "hold")
@@ -175,11 +234,90 @@ describe("threads.follow on the root (#15974)", () => {
     expect(follows[0]?.stopped).toBe(true)
   })
 
-  test("#given a session on this device #then it ends local_only and no follow is opened", async () => {
-    const { root, follows } = world([])
-    expect(await drain(root.threads.follow({ thread: "dur-local" }))).toMatchObject([
-      { kind: "end", failure: { code: "local_only" } },
+})
+
+describe("threads.follow and sendAndFollow on this device (#14931)", () => {
+  test("#given a session on this device #then its turn streams through the host's attach of it, never the remote follow, and the attach is released at the end", async () => {
+    const { root, attaches, remoteFollows, engine } = localWorld()
+    const events = root.threads.follow({ thread: "dur-local" })[Symbol.asyncIterator]()
+    expect((await events.next()).value).toEqual({ kind: "event", event: { kind: "waiting", state: "idle" } })
+    engine().push(turnRecords("done"))
+    const rest: unknown[] = []
+    for (let next = await events.next(); next.done !== true; next = await events.next()) rest.push(next.value)
+    expect(rest).toEqual([
+      { kind: "event", event: { kind: "waiting", state: "turn_running" } },
+      { kind: "event", event: { kind: "text", delta: "done" } },
+      { kind: "end", outcome: { reason: "settled", text: "done", turn_id: "run-1" } },
     ])
-    expect(follows).toEqual([])
+    expect(attaches.map((opened) => opened.target)).toEqual([
+      expect.objectContaining({ sessionId: "route-local", durableId: "dur-local" }),
+    ])
+    expect(remoteFollows).toEqual([])
+    expect(engine().ended()).toBe("detached")
+  })
+
+  test("#given a root with no account #then a session on this device is still followed", async () => {
+    const { root, engine } = localWorld({ account: false })
+    const events = root.threads.follow({ thread: "dur-local" })[Symbol.asyncIterator]()
+    expect((await events.next()).value).toEqual({ kind: "event", event: { kind: "waiting", state: "idle" } })
+    engine().push(turnRecords("here"))
+    const rest: unknown[] = []
+    for (let next = await events.next(); next.done !== true; next = await events.next()) rest.push(next.value)
+    expect(rest.at(-1)).toEqual({ kind: "end", outcome: { reason: "settled", text: "here", turn_id: "run-1" } })
+  })
+
+  test("#given sendAndFollow to a session on this device #then the receipt comes first and the follow ends on that send's own turn", async () => {
+    const { root, engine, remoteFollows, store } = localWorld()
+    const events = root.threads.sendAndFollow({ thread: "dur-local", message: "status?" })[Symbol.asyncIterator]()
+    const receipt = (await events.next()).value
+    expect(receipt).toMatchObject({ kind: "event", event: { kind: "receipt", receipt: { thread: "dur-local" } } })
+    const deliveryId = String((receipt as { event: { receipt: { delivery_id?: string } } }).event.receipt.delivery_id)
+    expect((await store.list({ target_durable_id: "dur-local" })).map((row) => row.delivery_id)).toEqual([deliveryId])
+    // Another input's turn first: it is not this send's, so it never ends the follow.
+    engine().push(turnRecords("not mine", "someone-else"))
+    engine().push(turnRecords("mine", deliveryId))
+    const rest: unknown[] = []
+    for (let next = await events.next(); next.done !== true; next = await events.next()) rest.push(next.value)
+    expect(rest).toEqual([
+      { kind: "event", event: { kind: "waiting", state: "turn_running" } },
+      { kind: "event", event: { kind: "text", delta: "mine" } },
+      { kind: "end", outcome: expect.objectContaining({ reason: "settled", text: "mine" }) },
+    ])
+    expect(remoteFollows).toEqual([])
+  })
+
+  test("#given a follow on this device #when stop() is called #then it ends cancelled and the attach is released", async () => {
+    const { root, engine } = localWorld()
+    const stream = root.threads.follow({ thread: "dur-local" })
+    const events: unknown[] = []
+    for await (const event of stream) {
+      events.push(event)
+      if (events.length === 1) stream.stop()
+    }
+    expect(events.at(-1)).toEqual({ kind: "end", cancelled: true })
+    expect(engine().ended()).toBe("detached")
+  })
+
+  test("#given a follow on this device #when the caller's signal aborts #then it ends cancelled and the attach is released", async () => {
+    const { root, engine } = localWorld()
+    const controller = new AbortController()
+    const events: unknown[] = []
+    for await (const event of root.threads.follow({ thread: "dur-local" }, { signal: controller.signal })) {
+      events.push(event)
+      if (events.length === 1) controller.abort()
+    }
+    expect(events.at(-1)).toMatchObject({ kind: "end", failure: { code: "cancelled" } })
+    expect(engine().ended()).toBe("detached")
+  })
+
+  test("#given a follow on this device #when deadline_ms passes on the virtual clock #then it ends with timeout and the attach is released", async () => {
+    const { root, engine, time } = localWorld()
+    const events: unknown[] = []
+    for await (const event of root.threads.follow({ thread: "dur-local" }, { deadline_ms: 1_000 })) {
+      events.push(event)
+      if (events.length === 1) time.advance(1_001)
+    }
+    expect(events.at(-1)).toMatchObject({ kind: "end", failure: { code: "timeout" } })
+    expect(engine().ended()).toBe("detached")
   })
 })
