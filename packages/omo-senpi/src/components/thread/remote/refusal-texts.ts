@@ -24,11 +24,11 @@ const HELD_STEER_ENDED =
 export const RELAY_TEXTS = {
   // #15004: b's host routed no key to a live-listed thread and b did not say it stopped there; nothing was dispatched.
   "relay.busy_host": {
-    code: "host_unavailable",
+    code: "overloaded",
     message:
-      "Device {device} did not route {thread} just now (route_unlisted), and nothing shows it stopped there; nothing was sent.",
+      "Device {device} did not route {thread} just now (route_unlisted), and nothing shows it stopped there: the device is busy, not gone. Nothing was sent.",
     next_action:
-      "Retry in a few seconds under the same idempotency_key: the device may be too busy to route its threads now.",
+      "Retry after details.retry_after_ms under the same idempotency_key, or give up on that device for now: nothing was sent, so a retry delivers once.",
   },
   "relay.state_read_lost": {
     code: "idempotency_uncertain",

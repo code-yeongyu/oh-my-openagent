@@ -882,7 +882,10 @@ export function createLiveThreadSurface(
       if (!found.some((endpoint) => endpoint.socket === socket)) lastListed.delete(socket)
     // Nothing answered: the same failure a single-endpoint client has always raised, legacy first -
     // unless the caller takes nothing live as the offline case (a send), which reads the disk instead.
-    if (request.offline !== true && listed.every((endpoint) => endpoint.failure !== undefined)) throw listed[0]?.failure
+    // A host refused for its identity is there and holds threads, so its refusal is that failure, never the legacy socket's
+    // absence (omo#15357: a shard-only agent dir under a key root without the host's record).
+    if (request.offline !== true && listed.every((endpoint) => endpoint.failure !== undefined))
+      throw (listed.find((endpoint) => endpoint.host.reason === "identity_unproven") ?? listed[0])?.failure
     return {
       sessions: listed.flatMap((endpoint) => endpoint.sessions),
       hosts: listed.map((endpoint) => endpoint.host),
@@ -1144,6 +1147,7 @@ export { createRelayControl } from "./control/relay-control"
 export { resumeAddress } from "./control/resume"
 export { reopenParkedRow } from "./remote/reopen-parked"
 export { holderPort } from "./remote/holder-retire"
+export { agentHolderMemory } from "./remote/holder-memory"
 export { closeLocated } from "./control/close-located"
 export { resolve, resolveAddress } from "./address"
 // thread_create's folder and worktree code (#13450): the local open and the worktree request another device sends.

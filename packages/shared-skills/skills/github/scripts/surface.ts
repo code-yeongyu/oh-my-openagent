@@ -27,6 +27,16 @@ import { pullReadOps } from "./src/pulls-read.ts";
 import { pullReviewOps } from "./src/pulls-review.ts";
 import { pullWriteOps } from "./src/pulls-write.ts";
 import { rawOps } from "./src/raw.ts";
+import { issueActivityOps } from "./src/issue-activity.ts";
+import { notificationOps } from "./src/notifications.ts";
+import { releaseExtraOps } from "./src/release-extras.ts";
+import { orgPeopleOps, repoPeopleOps } from "./src/repo-people.ts";
+import { repoTreeOps } from "./src/repo-tree.ts";
+import { runExtraOps } from "./src/run-extras.ts";
+import { deploymentOps } from "./src/deployments.ts";
+import { alertOps } from "./src/security-alerts.ts";
+import { starOps, userOps, userSearchOp } from "./src/users.ts";
+import { webhookOps } from "./src/webhooks.ts";
 import { releaseWriteOps } from "./src/release-write.ts";
 import { repoAdminOps } from "./src/repo-admin.ts";
 import { repoContentOps } from "./src/repo-content.ts";
@@ -65,8 +75,14 @@ const createSurface = (gh: GitHub, tokenInjected = false) =>
         ...issueReadOps(gh),
         ...issueWriteOps(gh),
         ...issueExtraOps(gh),
+        ...issueActivityOps(gh),
       },
-      run: { ...actionOps(gh), ...actionWriteOps(gh), wait: waitOps(gh).run },
+      run: {
+        ...actionOps(gh),
+        ...actionWriteOps(gh),
+        ...runExtraOps(gh),
+        wait: waitOps(gh).run,
+      },
       commit: commitOps(gh),
       check: checkOps(gh),
       workflow: workflowOps(gh),
@@ -79,10 +95,17 @@ const createSurface = (gh: GitHub, tokenInjected = false) =>
         ...repoAdminOps(gh),
         ...repoContentOps(gh),
         ...repoExtraOps(gh),
+        ...repoPeopleOps(gh),
+        ...repoTreeOps(gh),
+        ...starOps(gh),
       },
       ruleset: rulesetOps(gh),
       branchProtection: branchProtectionOps(gh),
-      release: { ...releaseOps(gh), ...releaseWriteOps(gh) },
+      release: {
+        ...releaseOps(gh),
+        ...releaseWriteOps(gh),
+        ...releaseExtraOps(gh),
+      },
       label: labelOps(gh),
       secret: secretOps(gh),
       variable: variableOps(gh),
@@ -97,11 +120,20 @@ const createSurface = (gh: GitHub, tokenInjected = false) =>
       attestation: attestationOps(gh),
       sshKey: sshKeyOps(gh),
       gpgKey: gpgKeyOps(gh),
-      search: { ...searchOps(gh), commits: commitSearchOp(gh) },
+      search: {
+        ...searchOps(gh),
+        commits: commitSearchOp(gh),
+        users: userSearchOp(gh),
+      },
       status: statusOp(gh),
-      org: orgOps(gh),
+      org: { ...orgOps(gh), ...orgPeopleOps(gh) },
       auth: authOps(gh, process.env, tokenInjected),
       api: rawOps(gh),
+      notification: notificationOps(gh),
+      alert: alertOps(gh),
+      deployment: deploymentOps(gh),
+      webhook: webhookOps(gh),
+      user: userOps(gh),
     },
   });
 

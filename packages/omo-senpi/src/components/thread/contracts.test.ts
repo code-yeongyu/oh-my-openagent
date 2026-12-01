@@ -214,15 +214,90 @@ const CENSUS_REFUSALS: readonly {
   readonly field: string
   readonly suggestion?: string
 }[] = [
-  { tool: "thread_read", call: { thread: T, tail: 20 }, field: "tail" },
+  { tool: "thread_read", call: { thread: T, mode: "status" }, field: "mode" },
+  { tool: "thread_read", call: { thread: T, query: "review" }, field: "query" },
   { tool: "thread_read", call: { thread: T, timeout: 5000 }, field: "timeout", suggestion: "wait_ms" },
   { tool: "thread_send", call: { thread: T, message: "hi", timeout: 60 }, field: "timeout" },
   { tool: "thread_send", call: { thread: T, text: "hi" }, field: "text", suggestion: "message" },
   { tool: "thread_list", call: { message: "x" }, field: "message" },
-  { tool: "thread_create", call: { message: "build it" }, field: "message", suggestion: "prompt" },
+  { tool: "thread_create", call: { _p: 1 }, field: "_p" },
   { tool: "thread_create", call: { bogus: 1 }, field: "bogus" },
   { tool: "thread_set_reasoning", call: { thread: T, reasoning: "high" }, field: "reasoning", suggestion: "level" },
 ]
+
+// The census's predicted names (#15073) that name a field the tool has: each maps to that field, on every caller.
+const CENSUS_MAPPED: readonly {
+  readonly tool: keyof typeof threadToolParamSchemas
+  readonly call: Record<string, unknown>
+  readonly value: Record<string, unknown>
+}[] = [
+  { tool: "thread_read", call: { thread: T, tail: 6 }, value: { thread: T, limit: 6 } },
+  { tool: "thread_read", call: { thread: T, lines: 6 }, value: { thread: T, limit: 6 } },
+  { tool: "thread_read", call: { thread: T, count: 6 }, value: { thread: T, limit: 6 } },
+  { tool: "thread_read", call: { thread: T, last: 6 }, value: { thread: T, limit: 6 } },
+  { tool: "thread_read", call: { thread: T, limit_bytes: 4096 }, value: { thread: T, max_bytes: 4096 } },
+  { tool: "thread_read", call: { thread: T, bytes: 4096 }, value: { thread: T, max_bytes: 4096 } },
+  { tool: "thread_read", call: { thread: T, wait_ms: 0 }, value: { thread: T, wait_ms: 0 } },
+  {
+    tool: "thread_send",
+    call: { thread: T, message: "hi", mode: "steer" },
+    value: { thread: T, message: "hi", delivery: "steer" },
+  },
+  {
+    tool: "thread_handoff",
+    call: { thread: T, message: "hi", mode: "follow_up" },
+    value: { thread: T, message: "hi", delivery: "follow_up" },
+  },
+  { tool: "thread_list", call: { limit: 5 }, value: { limit: 5 } },
+  { tool: "thread_list", call: { query: "gw-29" }, value: { query: "gw-29" } },
+  { tool: "thread_list", call: { search: "gw-29" }, value: { query: "gw-29" } },
+  { tool: "thread_create", call: { all_scope: true }, value: { all_scope: true } },
+  { tool: "thread_create", call: { title: "lane" }, value: { name: "lane" } },
+  { tool: "thread_create", call: { message: "build it" }, value: { prompt: "build it" } },
+  { tool: "thread_create", call: { mode: "steer" }, value: { delivery: "steer" } },
+  { tool: "thread_create", call: { thinking: "high" }, value: { reasoning: "high" } },
+  { tool: "thread_create", call: { thinking_level: "high" }, value: { reasoning: "high" } },
+  {
+    tool: "thread_set_model",
+    call: { thread: T, model: "openai/gpt-x", reasoning: "medium" },
+    value: { thread: T, model: "openai/gpt-x", reasoning: "medium" },
+  },
+  { tool: "thread_rename", call: { thread: T, title: "lane-2" }, value: { thread: T, name: "lane-2" } },
+]
+
+describe("the census's predicted names map to their fields (#15073)", () => {
+  test.each(CENSUS_MAPPED.map((c) => [c.tool, JSON.stringify(c.call), c] as const))(
+    "#given %s(%s) #when parsed by the tool or the SDK facade #then it is the call with the canonical field",
+    (_tool, _shown, c) => {
+      expect(parseThreadParams(threadToolParamSchemas[c.tool], c.call, { tool: c.tool })).toEqual({
+        kind: "ok",
+        value: c.value,
+      })
+      expect(parseThreadParams(threadToolParamSchemas[c.tool], c.call)).toEqual({ kind: "ok", value: c.value })
+    },
+  )
+
+  test("#given an alias and its field with different values #when parsed #then it is refused naming both, nothing dropped", () => {
+    const outcome = parseThreadParams(
+      threadToolParamSchemas.thread_read,
+      { thread: T, limit: 5, tail: 6 },
+      {
+        tool: "thread_read",
+      },
+    )
+    expect(outcome).toMatchObject({
+      kind: "error",
+      error: { code: "invalid_arguments", details: { field: "tail", canonical: "limit" } },
+    })
+  })
+
+  test("#given an alias and its field with the same value #when parsed #then it is the one field", () => {
+    expect(parseThreadParams(threadToolParamSchemas.thread_read, { thread: T, limit: 5, tail: 5 })).toEqual({
+      kind: "ok",
+      value: { thread: T, limit: 5 },
+    })
+  })
+})
 
 describe("the census's wrong calls are refused with the corrected call (#15073)", () => {
   test.each(CENSUS_REFUSALS.map((c) => [c.tool, JSON.stringify(c.call), c] as const))(
