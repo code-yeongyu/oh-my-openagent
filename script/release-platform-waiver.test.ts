@@ -5,7 +5,7 @@ import { ciJobs, ciWorkflow, proofHelper } from "./fixtures/publish-ci-validatio
 
 const { ALLOWED_SKIPS, PLATFORM_WAIVERS, RELEASE_PROOF_CONTRACT, verifyPushValidation } = proofHelper
 // The standalone Node module publish extracts next to the proof, loaded the same way.
-const { parseJunit }: { parseJunit(xml: string): { commit: string; tests: number; failures: string[] } } = await import(
+const { parseJunit }: { parseJunit(xml: string): { commit: string; tests: number; failures: string[]; files: string[] } } = await import(
   new URL("../.github/scripts/release-platform-junit.mjs", import.meta.url).href
 )
 
@@ -26,10 +26,12 @@ const T2 = "script/y.test.ts > #given two #then fails"
 
 type Step = { name: string; status: string; conclusion: string }
 type Job = { name: string; status: string; conclusion: string; steps: Step[] }
-type Report = { name: string; commit: string; tests: number; failures: string[] }
+type Report = { name: string; commit: string; tests: number; failures: string[]; files: string[] }
 
-function report(name: string, commit: string, failures: string[]): Report {
-  return { name, commit, tests: 100, failures }
+const FILES = ["script/x.test.ts", "script/y.test.ts"]
+
+function report(name: string, commit: string, failures: string[], files = FILES): Report {
+  return { name, commit, tests: 100, failures, files }
 }
 
 function fail(job: Job, failedStep: string): void {
@@ -144,6 +146,11 @@ describe("release push proof with a platform waiver", () => {
       "script/x.test.ts > (file) did not fail in base run 123",
     ],
     [
+      "a test file the base reported that has no suite now (it threw while loading)",
+      { releaseReports: [report("shard-2-rpc-host.junit.xml", RELEASE, []), report("shard-2a.junit.xml", RELEASE, [T1, T2], ["script/x.test.ts"])] },
+      "report shard-2a.junit.xml: file script/y.test.ts produced no JUnit suite",
+    ],
+    [
       "more than 30 pairs",
       { pairs: Array.from({ length: 31 }, (_, index) => ({ job: JOB, test: `t${index}` })) },
       "at most 30 are accepted",
@@ -194,12 +201,18 @@ describe("bun JUnit reports", () => {
   </testsuite>
 </testsuites>`
 
-  test("keys each failure by file, describe chain and name, and a file-level failure as (file)", () => {
+  test("keys each failure by file, describe chain and name; a failure outside any test case as (file)", () => {
     expect(parseJunit(xml)).toEqual({
       commit: RELEASE,
       tests: 3,
       failures: ["script/a.test.ts > outer & more > #given z", "script/b.test.ts > (file)"],
+      files: ["script/a.test.ts", "script/b.test.ts"],
     })
+  })
+
+  test("a failed hook, which bun reports as a test case named (unnamed), keys as that test case", () => {
+    const hook = xml.replace("<failure message=\"top-level threw\" />", '<testcase name="(unnamed)" file="script\\b.test.ts"><failure message="hook" /></testcase>')
+    expect(parseJunit(hook).failures).toContain("script/b.test.ts > (unnamed)")
   })
 
   test("strips colour codes from names so a coloured and a plain report key the same test", () => {

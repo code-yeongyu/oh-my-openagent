@@ -2553,6 +2553,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.release-metadata.outputs.version }}
           PLATFORM_WAIVED: ${{ needs.gate-reuse.outputs.platform_waived }}
+          PLATFORM_WAIVER_ISSUE: ${{ needs.gate-reuse.outputs.platform_red_waiver_issue }}
         run: |
           # The release body comes from the CHANGELOG section stamped into the released commit,
           # so the notes are reviewed in the release PR rather than written after publication.
@@ -2563,6 +2564,8 @@ jobs:
           # A release published under a platform waiver lists every failure the release push proof accepted (#15970).
           if [ -n "$PLATFORM_WAIVED" ]; then
             printf '\n## Known macOS/Windows test failures waived for this release\n\n%s\n' "$PLATFORM_WAIVED" >> /tmp/changelog.md
+          elif [ -n "$PLATFORM_WAIVER_ISSUE" ]; then
+            printf '\nA platform waiver on #%s was admitted, but the release CI passed without it.\n' "$PLATFORM_WAIVER_ISSUE" >> /tmp/changelog.md
           fi
           cat /tmp/changelog.md
 

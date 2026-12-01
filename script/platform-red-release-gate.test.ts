@@ -374,6 +374,47 @@ describe("#given an admitted platform_red_waiver #when the parent run records it
     expect(posted).not.toContain("from the comment")
   })
 
+  // Release contract (#15970): the tracker record and the release notes list only what the release push proof accepted.
+  // This pins the wiring that carries it, and runs the notes step's own body.
+  test("#then the proof's accepted pairs flow from source_ci to the record job and the release notes", () => {
+    const gateReuse = publish.jobs["gate-reuse"] as WorkflowJob & { outputs?: Record<string, string> }
+    expect(gateReuse.outputs?.["platform_waived"]).toBe("${{ steps.source_ci.outputs.platform_waived }}")
+    const sourceCi = gateReuse.steps?.find((step) => step.name === "Require successful CI for prepared release source") as WorkflowStep & {
+      env?: Record<string, string>
+    }
+    expect(sourceCi.env?.["PLATFORM_WAIVER"]).toBe("${{ steps.platform_red.outputs.waiver_platform }}")
+    expect(sourceCi.run).toContain('accepted="$(require_push_validation "$REPOSITORY" "$push_run" "$PLATFORM_WAIVER")"')
+    expect(sourceCi.run).toContain('record_platform_waived "$accepted"')
+    expect(sourceCi.run).toContain('release_ci_deciding_reds "$RED" "${PLATFORM_WAIVER:-}"')
+    const recordEnv = (recordJob?.steps?.[0] as WorkflowStep & { env?: Record<string, string> }).env
+    expect(recordEnv?.["PLATFORM_WAIVED"]).toBe("${{ needs.gate-reuse.outputs.platform_waived }}")
+  })
+
+  posixBashTest("#then the release notes list the accepted pairs, or say the waiver was not needed", () => {
+    const release = publish.jobs["release"] as WorkflowJob & { needs?: string[] }
+    expect(release.needs).toContain("gate-reuse")
+    const step = release.steps?.find((entry) => entry.name === "Generate changelog") as WorkflowStep & { env?: Record<string, string> }
+    expect(step.env?.["PLATFORM_WAIVED"]).toBe("${{ needs.gate-reuse.outputs.platform_waived }}")
+    expect(Object.keys(step.env ?? {})).not.toContain("WAIVER_RECORD")
+    const dir = mkdtempSync(join(root, "notes-"))
+    writeFileSync(join(dir, "bun"), '#!/bin/bash\n[ "$2" = script/print-release-notes.ts ] && echo "## 5.1.91 notes"\nexit 0\n')
+    chmodSync(join(dir, "bun"), 0o755)
+    const notes = (waived: string, issue: string) => {
+      const body = (step.run ?? "").replaceAll("/tmp/", `${dir}/`)
+      const run = spawnSync("bash", ["-c", body], {
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${dir}:${process.env["PATH"]}`, VERSION: "5.1.91", PLATFORM_WAIVED: waived, PLATFORM_WAIVER_ISSUE: issue },
+      })
+      expect(run.status, run.stderr).toBe(0)
+      return readFileSync(join(dir, "changelog.md"), "utf8")
+    }
+    expect(notes("- `test-windows-2 (a)`: `t`", "15784")).toContain(
+      "## Known macOS/Windows test failures waived for this release\n\n- `test-windows-2 (a)`: `t`",
+    )
+    expect(notes("", "15784")).toContain("A platform waiver on #15784 was admitted, but the release CI passed without it.")
+    expect(notes("", "")).toBe("## 5.1.91 notes\n")
+  })
+
   // Release security contract: only the parent posts (the child re-admits the same waiver), and only this job may write
   // issues; the gate's own job keeps read.
   test("#then only the parent's record job holds issues: write", () => {

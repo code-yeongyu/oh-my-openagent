@@ -37,17 +37,23 @@ platform_junit_side() {
 # Prints the evidence object the proof judges a platform waiver with: for every job the waiver names, its JUnit
 # reports on the judged run attempt ($2, $3) and on the waiver's base run.
 platform_waiver_evidence() {
-  local repo="$1" run="$2" attempt="$3" waiver="$4" base base_attempt job release_side base_side evidence='{}'
+  local repo="$1" run="$2" attempt="$3" waiver="$4" base base_attempt job dir
   base="$(jq -r '.baseRun' <<< "$waiver")"
   base_attempt="$(gh api "repos/${repo}/actions/runs/${base}" --jq .run_attempt)" || base_attempt=1
+  # Each side holds every test file's name, too large for a command line: it is combined from files.
+  dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/platform-evidence.XXXXXXXXXX")"
+  printf '{}' > "${dir}/evidence.json"
   while IFS= read -r job; do
     [ -n "$job" ] || continue
     [ "$(jq -r --arg job "$job" '.platformWaivers.jobs | has($job)' "${RELEASE_PUSH_PROOF_DIR}/release-proof-contract.json")" = true ] || continue
-    release_side="$(platform_junit_side "$repo" "$run" "$attempt" "$job")"
-    base_side="$(platform_junit_side "$repo" "$base" "$base_attempt" "$job")"
-    evidence="$(jq -c --arg job "$job" --argjson r "$release_side" --argjson b "$base_side" '.[$job] = {release: $r, base: $b}' <<< "$evidence")"
+    platform_junit_side "$repo" "$run" "$attempt" "$job" > "${dir}/release.json"
+    platform_junit_side "$repo" "$base" "$base_attempt" "$job" > "${dir}/base.json"
+    jq -c --arg job "$job" --slurpfile r "${dir}/release.json" --slurpfile b "${dir}/base.json" \
+      '.[$job] = {release: $r[0], base: $b[0]}' "${dir}/evidence.json" > "${dir}/next.json"
+    mv "${dir}/next.json" "${dir}/evidence.json"
   done < <(jq -r '[.pairs[].job] | unique | .[]' <<< "$waiver")
-  printf '%s' "$evidence"
+  cat "${dir}/evidence.json"
+  rm -rf "$dir"
 }
 
 # An exact overall-green push is only a candidate. Keep its run attempt so a

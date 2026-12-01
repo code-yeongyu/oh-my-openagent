@@ -34,11 +34,12 @@ export function testKey(file, suites, name) {
 }
 
 /**
- * Parses one bun JUnit report into { commit, tests, failures }: `commit` is the report's commit property (empty when it
- * has none), `tests` the root testsuites count, `failures` the sorted keys of every failed or errored test case. A failure
- * reported by a testsuite itself (a file whose hooks or top level threw, which bun shows as "(unnamed)") is keyed as the
- * test "(file)" of that suite chain, so it can only be waived as exactly that.
- * Throws when the text is not a bun JUnit report.
+ * Parses one bun JUnit report into { commit, tests, failures, files }: `commit` is the report's commit property (empty
+ * when it has none), `tests` the root testsuites count, `failures` the sorted keys of every failed or errored test case
+ * (bun reports a failed hook as a test case named "(unnamed)"), `files` every test file the report has a suite for. A
+ * test file that throws while loading gets no suite and no failure at all, so the caller compares `files` across runs.
+ * A <failure> outside any test case is keyed as the test "(file)" of its suite chain. Throws on anything that is not a
+ * bun JUnit report, or one whose failure count differs from the failures it lists.
  */
 export function parseJunit(xml) {
   const root = /<testsuites\b([^>]*)>/.exec(xml)
@@ -49,13 +50,18 @@ export function parseJunit(xml) {
   let listed = 0
   let commit = ""
   const failures = new Set()
+  const files = new Set()
   const stack = []
   let testcase = null
   for (const match of xml.matchAll(/<(\/?)(testsuite|testcase|failure|error|property)\b([^>]*?)(\/?)>/g)) {
     const [, closing, tag, attrs, selfClosing] = match
     if (tag === "testsuite") {
       if (closing) stack.pop()
-      else if (!selfClosing) stack.push({ ...attributes(attrs), failed: false })
+      else {
+        const suite = attributes(attrs)
+        if (suite.file) files.add(suite.file.replaceAll("\\", "/"))
+        if (!selfClosing) stack.push(suite)
+      }
       continue
     }
     if (tag === "property") {
@@ -84,7 +90,7 @@ export function parseJunit(xml) {
   // A failure the report counts but does not list (or the reverse) cannot be matched to a waived test.
   const counted = Number(totals.failures ?? 0) + Number(totals.errors ?? 0)
   if (counted !== listed) throw new Error(`the JUnit report counts ${counted} failures but lists ${listed}`)
-  return { commit, tests, failures: [...failures].sort() }
+  return { commit, tests, failures: [...failures].sort(), files: [...files].sort() }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -6,7 +6,7 @@
 // declared  materializeWorkflow(ci.yml): Map<job name, { id, needs, steps }>
 // jobs      Map<job name, Jobs API job> of the judged run attempt
 // waiver    { releaseSha, baseSha, baseRun, pairs: [{ job, test }] } from the admitted waiver comment
-// evidence  { <job>: { release: Side, base: Side } }, Side = { reports: [{ name, commit, tests, failures }] } | { problem }
+// evidence  { <job>: { release: Side, base: Side } }, Side = { reports: [{ name, commit, tests, failures, files }] } | { problem }
 
 export const MAX_WAIVED_PAIRS = 30
 
@@ -87,6 +87,13 @@ export function judgePlatformWaiver({ table, declared, jobs, waiver, evidence })
     const now = failuresOf(sides.release)
     const before = failuresOf(sides.base)
     const jobProblems = []
+    // A file that throws while loading leaves no suite and no failure, so a file the base reported must still have one.
+    for (const reportName of required) {
+      const releaseFiles = new Set(sides.release.reports.find((report) => report.name === reportName)?.files ?? [])
+      for (const file of sides.base.reports.find((report) => report.name === reportName)?.files ?? []) {
+        if (!releaseFiles.has(file)) jobProblems.push(`job ${name} report ${reportName}: file ${file} produced no JUnit suite`)
+      }
+    }
     if (now.size === 0) jobProblems.push(`job ${name} failed but its JUnit reports record no failed test`)
     for (const test of now) {
       if (!tests.has(test)) jobProblems.push(`job ${name} fails ${test}, which the waiver does not name`)
