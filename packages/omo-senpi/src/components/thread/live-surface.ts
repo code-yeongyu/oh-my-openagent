@@ -47,6 +47,8 @@ installRefusalTexts(REFUSAL_TEXTS)
 export { REFUSAL_TEXTS }
 // The receipt book and its record ship here too (#15955): control/receipt-book.ts makes each surface's book from this.
 export { createReceipts } from "./control/receipts"
+// So does thread_set_model's body (#14997 on the same car): control/operations.ts setModelOn hands each call to this one.
+export { setModelOn } from "./control/set-model"
 
 export type RpcFrame = {
   readonly success?: boolean

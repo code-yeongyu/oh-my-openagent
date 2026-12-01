@@ -59,7 +59,7 @@ import { locateControl } from "./control/locate"
 import { notLiveAnswer } from "./control/not-live"
 import { createThread } from "./control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "./control/prompt-start"
-import { interruptThread, modelSwitchEffectId, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
+import { interruptThread, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
 import { retractThread } from "./control/retract"
 import { renameThread } from "./control/rename"
 import { isHostTimeout } from "./tools/session-error"
@@ -640,7 +640,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
           if (located.kind === "error") return located.result
           if (located.kind === "not_live") return NOT_LIVE
           return await setModelOn(located.control, value.model, value.provider, {
-            effectId: modelSwitchEffectId(`session:${callerId}`, operationId),
+            effectKey: { principal: `session:${callerId}`, key: operationId },
           })
         },
         signal,
