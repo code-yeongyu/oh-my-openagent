@@ -38,6 +38,7 @@ import { reconcileThroughStaleLockReaper, recoverStaleReflectionHolder } from ".
 import { runMemorySessionShutdown } from "./wiring-shutdown"
 import type { MemoryCommandSettings } from "./commands/types"
 import type { MemoryWiring, MemoryWiringOptions } from "./wiring-types"
+import { availableMemoryHookChecker } from "./worker/spawn-supervisor-support"
 
 export type { MemorySessionStateLike, MemoryWiring, MemoryWiringOptions } from "./wiring-types"
 
@@ -49,8 +50,22 @@ function boundedTurnSignal(signal: AbortSignal | undefined): AbortSignal {
 }
 
 export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
-  // This process writes memory, so every repository it opens moves stale omo hooks forward before a commit (#12221).
-  useMemoryHookMigration(migrateMemoryHooks)
+  // This process writes memory, so every repository it opens moves stale omo hooks forward before a commit (#12221),
+  // with this engine's own checker, so a checker a hand-edited hook names cannot survive an upgrade.
+  const fallbackLogged = new Set<string>()
+  useMemoryHookMigration((repoDir) => {
+    const checker = availableMemoryHookChecker()
+    if (checker === undefined && !fallbackLogged.has(repoDir)) {
+      fallbackLogged.add(repoDir)
+      options.logger?.warn(
+        "omo-senpi memory hooks keep the checker the installed hook names; the engine checker is missing",
+        {
+          repoDir,
+        },
+      )
+    }
+    migrateMemoryHooks(repoDir, checker === undefined ? {} : { checker })
+  })
   // Persisted compiled blocks: a relaunch reads the block of a commit an earlier process compiled (the store ships
   // in the lazily loaded recall-store sidecar). Keyed by the build, so an upgrade never reads an older build's bytes.
   const blockBuild = memoryBlockBuild()
