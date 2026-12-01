@@ -78,17 +78,12 @@ export function createLocalControl(
     ...(port.getEntries === undefined || options.remote?.loadProjector === undefined
       ? {}
       : {
-          readEntryPage: async (read: Parameters<NonNullable<SessionControl["readEntryPage"]>>[0]) => {
-            const { getEntries } = port
-            const project = await options.remote?.loadProjector?.().catch(() => undefined)
-            if (project === undefined || getEntries === undefined) return { kind: "unsupported" as const }
-            return await readLocalEntryPage(
-              { host: options.host, endpoint: session.socket ?? "", getEntries },
+          readEntryPage: async (read: Parameters<NonNullable<SessionControl["readEntryPage"]>>[0]) =>
+            await readLocalEntryPage(
+              { host: options.host, endpoint: session.socket ?? "", port, remote: options.remote },
               routing,
-              project,
               read,
-            )
-          },
+            ),
         }),
     waitSettled: async (timeoutMs, signal) => {
       const { watchSession } = port
