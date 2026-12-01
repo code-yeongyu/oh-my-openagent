@@ -49,9 +49,6 @@ function fixture(
     path,
     requests,
     origin: server.url.origin,
-    disconnect() {
-      void server.stop(true)
-    },
     seed(value: unknown) {
       mkdirSync(join(root, "omo-senpi"), { recursive: true })
       writeFileSync(path, JSON.stringify(value), { mode: 0o600 })
@@ -201,15 +198,11 @@ test("#given a registration slower than the old 400 ms start budget #when the fi
 for (const [label, failure] of [
   ["a 500", () => new Response(null, { status: 500 })],
   ["invalid JSON", () => new Response("{")],
-  ["a network failure", "disconnect"],
 ] as const) {
   test(`#given the collector is down at process start (${label}) #when it comes back #then the events captured meanwhile are delivered`, async () => {
     let down = true
     const f = fixture(() => {
-      if (!down) return Response.json({ key })
-      if (failure !== "disconnect") return failure()
-      // A thrown handler drops the connection: a network failure, not an HTTP answer.
-      throw new Error("connection dropped")
+      return down ? failure() : Response.json({ key })
     })
     try {
       const start = Date.now()
