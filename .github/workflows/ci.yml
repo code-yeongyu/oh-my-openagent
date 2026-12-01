@@ -64,6 +64,11 @@ jobs:
       - name: Lint ratchet
         run: bun run lint:ratchet
 
+      - name: PostHog single-sink ratchet
+        run: |
+          bun script/check-posthog-sinks.mjs
+          bun test ./script/check-posthog-sinks.test.mjs
+
       - name: Write job summary
         if: always()
         shell: bash
