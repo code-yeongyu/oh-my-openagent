@@ -3,6 +3,8 @@ import type { Static, TObject } from "typebox"
 
 import { threadToolFailure } from "../errors"
 import { isPermissionPreset, PERMISSION_PRESETS } from "./permission-presets"
+import { THREAD_PARAM_ALIASES } from "./aliases"
+import { threadToolParamSchemas } from "./params"
 import type { ThreadDataError } from "./results"
 
 export type ThreadParamParse<S extends TObject> = { readonly kind: "ok"; readonly value: Static<S> } | ThreadDataError
@@ -50,9 +52,13 @@ export function parseThreadParams<S extends TObject>(
   refusal?: ThreadToolRefusal,
 ): ThreadParamParse<S> {
   if (typeof input === "object" && input !== null && !Array.isArray(input)) {
+    const aliased = withAliases(TOOL_OF_SCHEMA.get(schema), input as Record<string, unknown>)
+    if (aliased.kind === "error") return aliased
+    const fields = aliased.value
+    input = fields
     const known = Object.keys(schema.properties)
     // A key set to undefined passes nothing (a caller spreading its optional fields), so only a field with a value counts.
-    const unknown = Object.entries(input).find(([field, value]) => value !== undefined && !known.includes(field))?.[0]
+    const unknown = Object.entries(fields).find(([field, value]) => value !== undefined && !known.includes(field))?.[0]
     if (unknown !== undefined) {
       const meant = MEANT[unknown] ?? (refusal === undefined ? undefined : TOOL_MEANT[unknown])
       const suggestion = meant?.find((field) => known.includes(field))
@@ -134,6 +140,34 @@ const TOOL_MEANT: Readonly<Record<string, readonly string[]>> = {
   reasoning: ["level"],
 }
 
+const TOOL_OF_SCHEMA = new Map<TObject, string>(
+  Object.entries(threadToolParamSchemas).map(([tool, schema]) => [schema as TObject, tool]),
+)
+
+/** Each alias the tool declares becomes its field; an alias that disagrees with its field is refused naming both. */
+function withAliases(
+  tool: string | undefined,
+  input: Record<string, unknown>,
+): { readonly kind: "ok"; readonly value: Record<string, unknown> } | ThreadDataError {
+  const aliases = tool === undefined ? undefined : THREAD_PARAM_ALIASES[tool]
+  if (aliases === undefined) return { kind: "ok", value: input }
+  const value: Record<string, unknown> = { ...input }
+  for (const [alias, field] of Object.entries(aliases)) {
+    const given = value[alias]
+    if (given === undefined) continue
+    delete value[alias]
+    if (value[field] !== undefined && JSON.stringify(value[field]) !== JSON.stringify(given))
+      return refusedKeys(
+        "invalid_arguments",
+        `"${alias}" is another name for "${field}", and the two were given different values. Nothing was done.`,
+        `Pass the value once, as "${field}".`,
+        { field: alias, canonical: field },
+      )
+    value[field] = given
+  }
+  return { kind: "ok", value }
+}
+
 const WAIT_FOR_REPLY =
   "It returns once the message is delivered or queued and never waits for the reply; to wait for the answer, call thread_read with wait_ms."
 
@@ -141,6 +175,11 @@ const WAIT_FOR_REPLY =
 const REFUSAL_NOTES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   thread_send: { timeout: WAIT_FOR_REPLY, wait: WAIT_FOR_REPLY, wait_ms: WAIT_FOR_REPLY },
   thread_handoff: { timeout: WAIT_FOR_REPLY, wait: WAIT_FOR_REPLY, wait_ms: WAIT_FOR_REPLY },
+  thread_read: {
+    mode: "thread_read always returns the newest messages (limit sets how many); thread_list shows each thread's state.",
+    query:
+      "thread_read does not search; read with limit and search the returned text, or find the thread with thread_list query.",
+  },
 }
 
 const SHOWN_STRING_CHARS = 80

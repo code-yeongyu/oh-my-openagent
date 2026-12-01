@@ -17,6 +17,7 @@ import { addressBook } from "../tools/internals"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { withParentage, withReadParentage } from "../tools/parentage"
 import { listThreads, readThread, withBacklog } from "../tools/read-ops"
+import { narrowListing } from "../tools/list-narrowing"
 import type { ThreadCoreContext } from "./context"
 import type { LocatedThread } from "./located-types"
 import { type Failure, fail } from "./failures"
@@ -42,6 +43,10 @@ export type CoreListRequest = Scoped & {
   readonly name?: string
   /** true: archived threads only; false: none of them. */
   readonly archived?: boolean
+  /** Narrows the listed rows by text after the ports answer (#15073). */
+  readonly query?: string
+  /** The most rows the listing returns (#15073). */
+  readonly limit?: number
   readonly idempotency_key?: string
 }
 export type CoreReadRequest = Scoped & {
@@ -87,6 +92,8 @@ const LIST_KEYS = [
   "project",
   "name",
   "archived",
+  "query",
+  "limit",
   "idempotency_key",
 ] as const
 const READ_KEYS = ["thread", "max_bytes", "cursor", "all_scope", "limit", "from_start", "idempotency_key"] as const
@@ -142,18 +149,22 @@ export function createReads(context: ThreadCoreContext) {
       // archived: true asks for the rows the default states leave out; the filter then keeps only those.
       const states = request.archived === true && request.state === undefined ? ARCHIVED_ONLY : request.state
       return await context.keyed("thread_list", request, request.idempotency_key, async () =>
-        filtered(
-          await withParentage(
-            surface.store,
-            await listAcross(
-              options.remote,
-              await withBacklog(surface.store, listThreads(scoped, await view(), request.all_scope, states)),
-              request.all_scope === true,
-              states,
+        narrowListing(
+          filtered(
+            await withParentage(
+              surface.store,
+              await listAcross(
+                options.remote,
+                await withBacklog(surface.store, listThreads(scoped, await view(), request.all_scope, states)),
+                request.all_scope === true,
+                states,
+              ),
+              request.children_of,
             ),
-            request.children_of,
+            request,
           ),
-          request,
+          request.query,
+          request.limit,
         ),
       )
     })

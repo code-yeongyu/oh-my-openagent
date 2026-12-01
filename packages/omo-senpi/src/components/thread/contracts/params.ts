@@ -16,43 +16,9 @@ import {
   thinkingLevel,
 } from "./fields"
 import { ThreadCreateParams } from "./create-params"
+import { ThreadListParams } from "./list-params"
 
-export { ThreadCreateParams }
-
-export const ThreadListParams = Type.Object({
-  all_scope: Type.Optional(
-    Type.Boolean({
-      description:
-        "List this machine's threads from every workspace; the default returns only the caller's workspace here. The account's other devices' threads are always listed.",
-    }),
-  ),
-  state: Type.Optional(
-    Type.Array(
-      Type.Union([
-        Type.Literal("opening"),
-        Type.Literal("running"),
-        Type.Literal("idle"),
-        Type.Literal("held"),
-        Type.Literal("unknown"),
-        Type.Literal("inactive"),
-        Type.Literal("archived"),
-      ]),
-      {
-        minItems: 1,
-        description:
-          "Thread states to list: opening (not yet ready for controls), running, idle, inactive (no engine holds it) or archived; the default lists every state but archived.",
-      },
-    ),
-  ),
-  children_of: Type.Optional(
-    Type.String({
-      minLength: 1,
-      description:
-        "List only the threads this thread opened (a row's created_by.thread). Each listed row names its opener as created_by.",
-    }),
-  ),
-  idempotency_key: IdempotencyKey,
-})
+export { ThreadCreateParams, ThreadListParams }
 
 /** The longest a `thread_read` waits for its thread to settle (#13417). */
 const THREAD_READ_WAIT_MAX_MS = 600_000
@@ -77,13 +43,13 @@ export const ThreadReadParams = Type.Object({
     Type.Integer({
       minimum: 1,
       maximum: THREAD_READ_MAX_BYTES,
-      description: `Byte budget for the returned transcript slice, default ${THREAD_READ_DEFAULT_BYTES} and capped at ${THREAD_READ_MAX_BYTES}; a longer transcript returns truncated with next_cursor.`,
+      description: `Byte budget for the returned transcript slice, default ${THREAD_READ_DEFAULT_BYTES} and capped at ${THREAD_READ_MAX_BYTES}; a longer transcript returns truncated with next_cursor. Also accepted as limit_bytes or bytes.`,
     }),
   ),
   limit: Type.Optional(
     Type.Integer({
       minimum: 1,
-      description: `How many of the newest messages the read's window holds, default ${THREAD_TAIL_DEFAULT_ITEMS}; more than ${THREAD_TAIL_MAX_ITEMS} reads ${THREAD_TAIL_MAX_ITEMS} and answers reduced.limit. next_cursor pages within the window. Not with cursor or from_start.`,
+      description: `How many of the newest messages the read's window holds, default ${THREAD_TAIL_DEFAULT_ITEMS}; more than ${THREAD_TAIL_MAX_ITEMS} reads ${THREAD_TAIL_MAX_ITEMS} and answers reduced.limit. next_cursor pages within the window. Not with cursor, from_start or delivery_id. Also accepted as tail, lines, count or last.`,
     }),
   ),
   from_start: Type.Optional(
@@ -94,9 +60,9 @@ export const ThreadReadParams = Type.Object({
   ),
   wait_ms: Type.Optional(
     Type.Integer({
-      minimum: 1,
+      minimum: 0,
       maximum: THREAD_READ_WAIT_MAX_MS,
-      description: "Wait up to this many ms for the thread's turn to end, then read; see result.wait.",
+      description: "Wait up to this many ms for the thread's turn to end, then read; see result.wait. 0 reads at once.",
     }),
   ),
   all_scope: AllScope,
@@ -206,7 +172,7 @@ export const ThreadRenameParams = Type.Object({
       minLength: 1,
       maxLength: 200,
       description:
-        "New display label for the thread; the thread keeps its id as its address, and a label already used by another visible thread returns name_conflict.",
+        "New display label for the thread; the thread keeps its id as its address, and a label already used by another visible thread returns name_conflict. Also accepted as title.",
     }),
   ),
   alias: Type.Optional(
@@ -233,6 +199,11 @@ export const ThreadSetModelParams = Type.Object({
       description:
         "Restricts resolution to one provider when the fragment alone would match models from several providers.",
     }),
+  ),
+  reasoning: Type.Optional(
+    thinkingLevel(
+      "Thinking level to apply after switching, the same as appending :<level> to model; a model that already ends in a different level is refused.",
+    ),
   ),
   all_scope: AllScope,
   idempotency_key: IdempotencyKey,

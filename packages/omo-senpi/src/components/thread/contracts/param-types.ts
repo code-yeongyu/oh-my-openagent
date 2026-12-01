@@ -31,6 +31,8 @@ export type ThreadListInput = {
   all_scope?: boolean
   state?: ("opening" | "running" | "idle" | "held" | "unknown" | "inactive" | "archived")[]
   children_of?: string
+  query?: string
+  limit?: number
   idempotency_key?: string
 }
 
@@ -99,6 +101,7 @@ export type ThreadSetModelInput = {
   thread: string
   model: string
   provider?: string
+  reasoning?: ThreadThinkingLevel
   all_scope?: boolean
   idempotency_key?: string
 }

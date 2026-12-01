@@ -127,7 +127,7 @@ const UNANSWERED: ReadonlySet<string> = new Set([
  * which stays the answer for a device that cannot be reached at all. Nothing was dispatched there.
  */
 export const BUSY_DEVICE = { state: "busy", effect: "none", retry_after_ms: 30_000 } as const
-export const BUSY_DEVICE_NEXT_ACTION =
+const BUSY_DEVICE_NEXT_ACTION =
   "Retry after details.retry_after_ms under the same idempotency_key, or give up on that device for now: nothing was sent, so a retry delivers once."
 
 /**

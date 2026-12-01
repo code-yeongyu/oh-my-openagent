@@ -13,7 +13,18 @@
  * committed delivery always has its marker and a rolled-back one never keeps it.
  */
 import { createHash, randomUUID } from "node:crypto"
-import { closeSync, constants, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeSync } from "node:fs"
+import {
+  closeSync,
+  constants,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs"
 import { userInfo } from "node:os"
 import { join } from "node:path"
 
@@ -348,6 +359,25 @@ export function createMarker(
   }
   ctx.afterRollback?.push(() => rmSync(path, { force: true }))
   return path
+}
+
+/**
+ * Publishes the inbox markers of a session's queued rows again (#15297), each renamed over its own name, so the
+ * session's inbox watch runs its drain. A carrier's wake that leaves `opening` without opening the session lifted the
+ * gate under which that session's own drain admitted nothing (A3.1.5); without a new edge the rows would wait for the
+ * next send. A marker is only ever early, so a spurious one costs a drain pass that finds nothing.
+ */
+export function republishQueuedMarkers(ctx: StoreContext, targetDurableId: string): void {
+  const directory = gatewayInboxDirectory(ctx.config.agent_dir, targetDurableId)
+  const staging = gatewayRootDirectory(ctx.config.agent_dir)
+  for (const row of selectRows(ctx, "target_durable_id = ? AND state = 'queued'", [targetDurableId], "seq")) {
+    mkdirSync(directory, { recursive: true, mode: 0o700 })
+    const temporary = join(staging, `.marker-${row.delivery_id}.${randomUUID()}.tmp`)
+    writeFileSync(temporary, JSON.stringify({ pid: ctx.self.pid, process_start_time: ctx.self.process_start_time }), {
+      mode: 0o600,
+    })
+    renameSync(temporary, join(directory, row.delivery_id))
+  }
 }
 
 export function unlinkMarker(ctx: StoreContext, targetDurableId: string, deliveryId: string): void {
@@ -1098,6 +1128,29 @@ export function refuseExpiredQueued(
       [now, row.delivery_id],
     )
   return rows
+}
+
+/**
+ * The claims a sweep tends (#14558): whether any delivery is claimed at all, and the targets (at most a batch) holding
+ * a claim past its TTL. A claim its runtime died holding settles only through the target's `reconcile`, and nothing
+ * runs that for a target nobody opens, so the carrier's sweep runs it for these targets.
+ */
+export function openClaims(
+  ctx: StoreContext,
+  now: number,
+): { readonly open: boolean; readonly expired_targets: readonly string[] } {
+  const open =
+    ctx.sql.one(["n"], "SELECT 1 AS n FROM deliveries WHERE state IN ('admitting', 'admitted') LIMIT 1", []) !==
+    undefined
+  if (!open) return { open, expired_targets: [] }
+  const expired = ctx.sql
+    .all(
+      ["target_durable_id"],
+      "SELECT DISTINCT target_durable_id FROM deliveries WHERE state IN ('admitting', 'admitted') AND admitted_by IS NOT NULL AND expires_at <= ? LIMIT ?",
+      [now, RETENTION_SWEEP_BATCH],
+    )
+    .map((row) => String(row.target_durable_id))
+  return { open, expired_targets: expired }
 }
 
 export function claimFingerprint(row: DeliveryRow): string {

@@ -126,6 +126,8 @@ const LIST = [
   "project",
   "name",
   "archived",
+  "query",
+  "limit",
   "idempotency_key",
 ]
 const READ = ["thread", "max_bytes", "cursor", "all_scope", "limit", "from_start", "idempotency_key"]

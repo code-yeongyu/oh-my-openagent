@@ -5,7 +5,7 @@ import { threadToolFailure } from "../errors"
 import { refusal } from "../refusal-texts"
 import { withdrawQueued } from "../wake/closed-intake"
 import { failure, failureResult } from "../tools/internals"
-import { exactModel, matchModel, modelPatternFailure } from "../tools/model-match"
+import { exactModel, matchModel, modelPatternFailure, modelWithReasoning } from "../tools/model-match"
 import type { ThreadCloseOptions } from "../tools/ports"
 import { controlIdentity, controlRefusalOf, refuse, type SessionControl, type SessionModelState } from "./port"
 import { unacted } from "./unacted"
@@ -147,10 +147,13 @@ export function modelSwitchEffectId(principal: string, key: string): string {
 
 export async function setModelOn(
   control: SessionControl,
-  model: string,
+  pattern: string,
   provider: string | undefined,
+  reasoning?: string,
   options: { readonly effectId?: string } = {},
 ): Promise<ThreadToolResult> {
+  const model = modelWithReasoning(pattern, reasoning)
+  if (typeof model !== "string") return model
   const empty = modelPatternFailure(model)
   if (empty !== undefined) return empty
   const fresh = async () => matchModel((await control.getAvailableModels({ fresh: true })).models, model, provider)

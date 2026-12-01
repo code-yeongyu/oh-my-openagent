@@ -157,6 +157,7 @@ export async function createThread(
           principal: principalOf(callerId),
           scope: { all_scope: true },
           probe: true,
+          ...(options.sessionFileApprovesHere === true ? { file_here: "local" as const } : {}),
         })
         if (found.kind === "error") return { kind: "error", result: { kind: "error", error: found } }
         // A row with no file path (a probe's ended row, a snapshot, a session listed before its file existed) has its

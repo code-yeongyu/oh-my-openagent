@@ -196,7 +196,7 @@ export const NON_LITERAL_IMPORT_OFFENDERS: Readonly<Record<string, number>> = {
   "packages/omo-senpi/scripts/qa/task-rpc-e2e.mjs": 3,
   "packages/omo-senpi/scripts/qa/task-rpc-reconcile-batch.mjs": 1,
   "packages/omo-senpi/scripts/qa/task-terminal-provider-error-qa.mjs": 4,
-  "packages/omo-senpi/scripts/qa/thread-tools/lib/gateway.mjs": 2,
+  "packages/omo-senpi/scripts/qa/thread-tools/lib/gateway.mjs": 1,
   "packages/omo-senpi/scripts/qa/thread-tools/lib/harness.mjs": 7,
   "packages/omo-senpi/scripts/qa/todo-fanout-reminder-e2e.mjs": 1,
   "packages/omo-senpi/src/components/computer-use/permission-registry.test-fixture.ts": 1,

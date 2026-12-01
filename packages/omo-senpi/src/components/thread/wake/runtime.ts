@@ -25,7 +25,7 @@ import { OMO_NATIVE_PACKAGE_VERSION } from "../../telemetry/omo-native-version"
 import { connectDeliveryServicePort } from "../consumer/device-service-port"
 import { startDeliveryConsumer, type ServingConsumer } from "./consumer-start"
 import { engineDropsRetainedRecord } from "./engine-minimum"
-import { engineHostEnsure, type EngineLauncher } from "./host-ensure"
+import { engineHostEnsure, type EngineLauncher, type HostEnsure } from "./host-ensure"
 import { readHostMemoryHeadroom, readWakeMemoryFloor } from "./memory-headroom"
 
 /** How long a dead delivery consumer waits before it is started again (#13457's MEDIUM: never restarting left remote
@@ -47,7 +47,7 @@ export type ThreadWakeOptions = {
   readonly store?: GatewayStore
   readonly connect?: () => Promise<CarrierHostConnection>
   /** Replaces the engine's `host ensure` altogether. */
-  readonly ensureHost?: () => Promise<void>
+  readonly ensureHost?: HostEnsure
   readonly engineLaunch?: () => EngineLauncher
   readonly launchSpecPath?: string
   readonly loadConfig?: (options: { readonly cwd: string }) => { readonly config: WakeConfigView }
@@ -72,7 +72,7 @@ export type RunningThreadWake = {
   /** Settles once the consumer has declared itself, or decided it serves nothing. */
   readonly ready: Promise<void>
   /** The carrier's host ensure: the engine's `host ensure` for the operator host `thread_create` opens on. */
-  readonly ensureHost: () => Promise<void>
+  readonly ensureHost: HostEnsure
   readonly stop: () => Promise<void>
 }
 
@@ -185,12 +185,12 @@ export function processIntakeAdmission(
  * one through the carrier's own ensure, so a terminal session's first `thread_create` finds a host. A host that is there
  * costs no engine call; no running wake (a task child, CI, an engine below the minimum) ensures nothing.
  */
-export function processHostEnsure(options: ThreadWakeOptions, agentDir: () => string): () => Promise<void> {
+export function processHostEnsure(options: ThreadWakeOptions, agentDir: () => string): HostEnsure {
   const latch = options.latch ?? processLatch()
   return async () => {
     const socket = resolveThreadSocket(options.env ?? process.env)
-    if (existsSync(process.platform === "win32" ? `${socket}.secret` : socket)) return
-    await latch.running?.get(agentDir())?.ensureHost()
+    if (existsSync(process.platform === "win32" ? `${socket}.secret` : socket)) return undefined
+    return await latch.running?.get(agentDir())?.ensureHost()
   }
 }
 
@@ -202,7 +202,7 @@ export type ThreadWakeStart = {
   readonly engineVersion: string | undefined
   /** `task.host_idle_exit_ms` for the host the carrier ensures; absent, the launch spec's default runs. */
   readonly hostIdleExitMs?: () => number | undefined
-  readonly ensureHost: (() => Promise<void>) | undefined
+  readonly ensureHost: HostEnsure | undefined
   readonly warn: (line: string) => void
   /**
    * The extension's process-level scope, captured while senpi imports omo.js (component.ts). This sidecar is first

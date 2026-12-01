@@ -45,6 +45,9 @@ import type { DeliveryOutcome, DeliveryTarget } from "./gateway/transport"
 import { createGatewayServices } from "./tools/gateway-services"
 import { listThreads, readThread, withBacklog } from "./tools/read-ops"
 import { withQueuedTurns } from "./tools/queued-turns"
+import { receiptWindowRefusal } from "./tools/read-window"
+import { createScopeRefusal } from "./control/create-scope"
+import { narrowListing } from "./tools/list-narrowing"
 import { withParentage, withReadParentage } from "./tools/parentage"
 import { archiveThread } from "./tools/archive-ops"
 import { omoHarnesses } from "./tools/harnesses"
@@ -63,6 +66,7 @@ import { renameThread } from "./control/rename"
 import { isHostTimeout } from "./tools/session-error"
 import { loadRefusalTexts, refusalTextsLoaded } from "./refusal-texts"
 import { thrown, type ThrownWording } from "./sdk-core/failures"
+import type { HostEnsureFailure } from "./wake/host-ensure"
 import { controlIdentity, controlRefusalOf } from "./control/port"
 import { CANCELLED_BEFORE_START, createReceipts, type Retrying } from "./control/receipts"
 import { registerExtensionTools, resolveCallerDurableId, type ExtensionToolHost } from "./tools/extension-tools"
@@ -173,13 +177,23 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
   readonly dispose: () => void
 } {
   // One ledger of the threads these tools closed on other devices, read by every tool through the remote surface (#14170).
-  const options =
-    surface.remote === undefined ? surface : { ...surface, remote: releasedOnAbort(withClosedRows(surface.remote)) }
+  // #14910: these tools carry the local-file permission shortcut, so an id approved from a session file here stays here.
+  const options = {
+    ...surface,
+    sessionFileApprovesHere: true as const,
+    ...(surface.remote === undefined ? {} : { remote: releasedOnAbort(withClosedRows(surface.remote)) }),
+  }
   const { store, pipeline } = createGatewayServices(options, () => view({ offline: true }))
   const now = options.now ?? store.now
-  async function view(request?: ThreadHostViewRequest): Promise<ThreadHostView> {
+  async function view(
+    request?: ThreadHostViewRequest,
+    notStarted?: (failure: HostEnsureFailure) => void,
+  ): Promise<ThreadHostView> {
     // An offline view reads nothing live, so it needs no host (omo#15650: only a live view ensures one).
-    if (request?.offline !== true) await options.ensureHost?.()
+    if (request?.offline !== true) {
+      const failure = await options.ensureHost?.()
+      if (failure !== undefined) notStarted?.(failure)
+    }
     return hostView(options, request)
   }
   // Every receipted call is admitted, replayed and settled by the thread core's one receipt protocol (#14995).
@@ -223,6 +237,8 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       typeof value.thread === "string"
     ) {
       // This branch precedes view()/ensureHost and the read tool's own receipt admission.
+      const refused = receiptWindowRefusal(value)
+      if (refused !== undefined) return output(refused)
       return output(await readReceipt(store, options.remote, callerId, value.thread, value.delivery_id, now()))
     }
     const explicitKey =
@@ -254,8 +270,25 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       if (isCancelled(signal)) throw NOT_STARTED
       if (receipted && !admitted && (await admit()) !== undefined) throw NOT_STARTED
     }
+    // omo#14376: why the host ensure this call ran started no host; a host_unavailable that follows is answered with it.
+    let ensureFailure: HostEnsureFailure | undefined
     const failed = async (error: unknown): Promise<ToolOutput> => {
       if (admitted) await receipts.fail(scope, error)
+      // #16083: no host runs here and the engine could not start one; say so with the ensure failure, before the mapping.
+      if (ensureFailure !== undefined && error instanceof Error && error.message.startsWith("host_unavailable:")) {
+        return output(
+          failure(
+            "host_unavailable",
+            "No thread host runs on this device, and the engine could not start one.",
+            "Run omo host ensure --json on this device and read its answer, then retry.",
+            {
+              reason: "host_not_started",
+              ensure: ensureFailure.reason,
+              ...(ensureFailure.exit === undefined ? {} : { exit: ensureFailure.exit }),
+            },
+          ),
+        )
+      }
       // #15636: a host that did not answer is a host refusal, never an internal error. A create's receipt already keeps
       // what the open may have done (settled above), so a same-key retry finds that thread instead of opening another.
       if (isHostTimeout(error)) {
@@ -309,7 +342,9 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
           const current =
             sendTo !== ""
               ? await viewForSend(options, sendTo, () => view({ offline: true }))
-              : await view(receipted ? undefined : { offline: true })
+              : await view(receipted ? undefined : { offline: true }, (failure) => {
+                  ensureFailure = failure
+                })
           // Reads own their result once started; mutators claim dispatch at the first write instead.
           if (signal?.aborted === true) throw NOT_STARTED
           if (readsOnly(name)) dispatched = true
@@ -392,12 +427,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
                     "exact",
                   ),
                 )
-          if (value.all_scope !== undefined)
-            return failure(
-              "invalid_arguments",
-              "all_scope applies only to resume.",
-              "Remove all_scope or request resume.",
-            )
+          if (value.all_scope === false) return createScopeRefusal()
           return createThread(options, current, value, {
             operationId,
             callerId,
@@ -444,15 +474,19 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         args,
         ectx,
         async (current, value) =>
-          await withParentage(
-            options.store,
-            await listAcross(
-              options.remote,
-              await withBacklog(options.store, listThreads(options, current, value.all_scope, value.state)),
-              value.all_scope === true,
-              value.state,
+          narrowListing(
+            await withParentage(
+              options.store,
+              await listAcross(
+                options.remote,
+                await withBacklog(options.store, listThreads(options, current, value.all_scope, value.state)),
+                value.all_scope === true,
+                value.state,
+              ),
+              value.children_of,
             ),
-            value.children_of,
+            value.query,
+            value.limit,
           ),
         signal,
       ),
@@ -617,7 +651,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
           const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
           if (located.kind === "error") return located.result
           if (located.kind === "not_live") return NOT_LIVE
-          return await setModelOn(located.control, value.model, value.provider, {
+          return await setModelOn(located.control, value.model, value.provider, value.reasoning, {
             effectId: modelSwitchEffectId(`session:${callerId}`, operationId),
           })
         },
