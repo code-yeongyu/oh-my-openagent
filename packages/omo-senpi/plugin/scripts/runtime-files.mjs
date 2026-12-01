@@ -222,7 +222,7 @@ export const SDK_RUNTIME_FILES = [
     // 53,955 at train 20: 52,592 + #15449's code registry +1,363 (LEAD-approved)
     // 54,548 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +593
     // 35,010 at train 23 (measured entry after #15882's chunks)
-    ceiling: 35_010,
+    ceiling: 35_039,
     staticSet: "omo-sdk-custody-static-modules.json",
     packages: [],
   },

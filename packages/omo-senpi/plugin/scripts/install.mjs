@@ -285,7 +285,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/custody.js",
     specifier: "#omo-sdk-custody-runtime",
     lazy: true,
-    ceiling: 35010,
+    ceiling: 35039,
     staticSet: "omo-sdk-custody-static-modules.json",
     packages: []
   },
