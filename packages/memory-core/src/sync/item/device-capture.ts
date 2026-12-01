@@ -47,7 +47,7 @@ export async function captureOnDevice(
   assertDeviceDoc(device, doc)
   return serialized(`${device.stateDir}\0${itemKey}`, async () => {
     const receipts = await readReceipts(device.stateDir, itemKey)
-    const unchanged = isLive(doc) && canonicalText(workingText) === renderDocContent(doc)
+    const unchanged = isLive(doc) && canonicalText(workingText) === canonicalText(renderDocContent(doc))
     if (unchanged && registerValuesWritten(doc, registerValues)) {
       await receipt(device, itemKey, receipts, {
         base: baseFrontier,
@@ -122,8 +122,9 @@ async function captureDrift(
     target.setRecordTimestamp(false)
     const seen = new Set(prior.seen)
     const unseen = new Set([...mapTags(target)].filter((tag) => !seen.has(tag)))
-    await applyUserDelta(target, canonicalText(prior.text), canonicalText(workingText), unseen)
-    recordStyle(target, styleOf(workingText))
+    const style = styleOf(workingText)
+    await applyUserDelta(target, canonicalText(prior.text), canonicalText(workingText), unseen, style.eol)
+    recordStyle(target, style)
     target.commit({ message })
     const from = doc.oplogVersion()
     if (target.oplogVersion().compare(from) === 0) return null

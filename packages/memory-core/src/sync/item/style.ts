@@ -1,6 +1,8 @@
 // Recorded style (sync-design §2 "Line endings", #15913). Content identity is canonical: LF line
 // breaks and no byte-order mark, so every hash, dedup, conflict and new-version decision sees the
-// same content whatever editor wrote the file. Beside it, the item records the style its last
+// same content whatever editor wrote the file. The stored body keeps the line bytes it was written
+// with (as every engine before this rule stored it), and new lines take the stored body's own
+// ending, so an upgrade never rewrites a body and an older device keeps seeing the endings it wrote. Beside it, the item records the style its last
 // content version was written in, in the root map `style` ({ eol, bom }, last writer wins), and
 // every device renders the whole file in that style. The register is written only in the commit of
 // a capture that writes content, so a style-only change never creates a version. An item without
@@ -33,6 +35,16 @@ export function dominantEol(text: string): "\n" | "\r\n" {
   if (crlf !== lf) return crlf > lf ? "\r\n" : "\n"
   const nl = text.indexOf("\n")
   return nl > 0 && text[nl - 1] === "\r" ? "\r\n" : "\n"
+}
+
+/**
+ * `canonicalBody` (LF) written in the line ending the stored body already uses (its dominant one),
+ * or in `writer`'s when the stored body has no line break yet. Unchanged lines then compare equal to
+ * their stored bytes, so a capture touches only the lines whose content changed.
+ */
+export function inStoredEndings(stored: string, canonicalBody: string, writer: FileStyle["eol"]): string {
+  const eol = stored.includes("\n") ? dominantEol(stored) : writer === "crlf" ? "\r\n" : "\n"
+  return eol === "\n" ? canonicalBody : canonicalBody.replaceAll("\n", "\r\n")
 }
 
 export function styleOf(text: string): FileStyle {

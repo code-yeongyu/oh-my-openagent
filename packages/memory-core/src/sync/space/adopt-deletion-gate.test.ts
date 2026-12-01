@@ -6,6 +6,7 @@ import { renderDocContent } from "../item/render"
 import { captureInto, mulberry32, newDoc, pick } from "../item/test-support"
 import { planAdoption } from "./adopt"
 import { confirmRemovals, type RemovalDecision } from "./confirm-removals"
+import { normalizeInput } from "./read-back"
 import { stripT2Blocks } from "./hub-trace"
 import { applyPlan, holdsValue, plainValue, renderedFacts, soleRegisters, t2Block } from "./test-support"
 
@@ -132,7 +133,8 @@ for (const seed of [20261016, 0xde1e7106]) {
               registers: activeRegisters(doc),
             })
             applyPlan(doc, base, plan)
-            output = renderDocContent(doc)
+            // Content, as the deletion gate reads it: the stored body keeps its line endings (#15913).
+            output = normalizeInput(renderDocContent(doc))
             decision = confirmRemovals(doc, plan, files)
           } finally {
             doc.free()

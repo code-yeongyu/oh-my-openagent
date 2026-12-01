@@ -50,7 +50,8 @@ describe("an item without a readable style record (rule 4)", () => {
     const { LoroDoc } = await loadLoroRuntime()
     const reader = new LoroDoc()
     reader.import(writer.export({ mode: "snapshot" }))
-    expect(renderItem(reader)).toBe("---\ntitle: A\n---\nbody\n")
+    // An older engine renders the typed frontmatter canonically and the body as stored: what it showed before.
+    expect(renderItem(reader)).toBe("---\ntitle: A\n---\nbody\r\n")
     expect(renderDocContent(reader)).toBe(renderItem(writer) ?? "")
     expect([...analyzeHistory(reader).keys.keys()]).toEqual(["title"])
     expect(renderForDisk(reader, null)).toBe(WINDOWS)
