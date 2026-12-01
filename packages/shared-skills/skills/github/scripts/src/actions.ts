@@ -2,6 +2,7 @@ import { op, s } from "../vendor/surface/index.ts";
 import { enc, limitField, reads, repoField, writes } from "./fields.ts";
 import type { GitHub } from "./http.ts";
 import { FAILED, runLogOps } from "./run-logs.ts";
+import { resolveWorkflow } from "./workflows.ts";
 import { arr, at, num, optNum, optStr, str } from "./read.ts";
 
 const runIdField = s.integer({
@@ -52,7 +53,9 @@ export const actionOps = (gh: GitHub) => ({
     input: s.object({
       repo: repoField,
       workflow: s.optional(
-        s.string({ description: "Workflow file name (ci.yml) or id." }),
+        s.string({
+          description: "Workflow file name (ci.yml), id, or display name.",
+        }),
       ),
       branch: s.optional(s.string()),
       sha: s.optional(s.string({ description: "Head commit SHA." })),
@@ -75,10 +78,15 @@ export const actionOps = (gh: GitHub) => ({
     annotations: reads,
     run: async ({ repo, workflow, branch, sha, event, status, limit }) => {
       const r = await gh.repo(repo);
+      // A display name ("CI") is resolved to its id; a file name or id is used as is.
+      const id =
+        workflow === undefined || /^\d+$|\.ya?ml$/i.test(workflow)
+          ? workflow
+          : String((await resolveWorkflow(gh, r.full, workflow)).id);
       const path =
-        workflow === undefined
+        id === undefined
           ? `repos/${r.full}/actions/runs`
-          : `repos/${r.full}/actions/workflows/${enc(workflow)}/runs`;
+          : `repos/${r.full}/actions/workflows/${enc(id)}/runs`;
       const raw = await gh.list(path, limit ?? 20, {
         query: { branch, head_sha: sha, event, status },
         key: "workflow_runs",
