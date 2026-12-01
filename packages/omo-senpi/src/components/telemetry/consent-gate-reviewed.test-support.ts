@@ -75,7 +75,7 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
   },
   {
     file: "ingest-key.ts",
-    fn: "resolveInstallIngestKey>=>",
+    fn: "register",
     guard: "unless(!input.consent())",
     call: "fetch(`${endpoint}/v1/register`)",
     reason: INGEST_CACHE,
@@ -91,10 +91,10 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
     file: "otlp-runtime.ts",
     fn: "createSenpiOtlpTransport",
     guard:
-      'unless(!isOtlpEvent(message.event) || !allowed()) unless(explicitKey === "") unless(!ingestKey || !allowed())',
-    call: 'createOtlpTelemetryTransport({ productEnvPrefix: "OMO_SENPI", ingestKey, spoolRoot, spool)',
+      'unless(!isOtlpEvent(message.event) || !allowed()) unless(explicitKey === "") unless(!explicitKey && !INSTALL_HASH.test(message.distinctId))',
+    call: 'createOtlpTelemetryTransport({ productEnvPrefix: "OMO_SENPI", ingestKey: explicitKey || i)',
     reason:
-      "the core constructor checks every environment opt-out and this same consent callback before loading a sender or creating spool files",
+      "the core constructor checks every environment opt-out and this same consent callback before loading a sender or creating spool files; the install key provider re-reads consent before every registration",
   },
   {
     file: "otlp-runtime.ts",
@@ -105,7 +105,7 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
       "the core sender checks the same consent before every attempt; an automatic install-key 401 invalidates the key and shuts down only OTLP, while the guard blocks in-flight resends",
   },
   {
-    file: "lazy-posthog.ts",
+    file: "otlp-leg.ts",
     fn: "withOtlpTransport>forward",
     guard: "unless(!allowed())",
     route: VIA_SESSION_CLIENT,
@@ -113,7 +113,7 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
     reason: "the optional OTLP branch re-reads the same consent before forwarding buffered or live events",
   },
   {
-    file: "lazy-posthog.ts",
+    file: "otlp-leg.ts",
     fn: "withOtlpTransport>capture",
     guard: "",
     route: VIA_SESSION_CLIENT,
@@ -122,11 +122,20 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
       "preserves the existing PostHog path for admitted client captures; its fetch uses the same send-time consent",
   },
   {
+    file: "otlp-leg.ts",
+    fn: "withOtlpTransport>captureImmediate",
+    guard: "unless(leg?.captureImmediate === undefined)",
+    route: VIA_SESSION_CLIENT,
+    call: "posthog.capture(message)",
+    reason:
+      "the PostHog copy of an admitted session_summary whose acknowledgment the collector leg owns; its fetch uses the same send-time consent",
+  },
+  {
     file: "otlp-runtime.ts",
     fn: "createSenpiOtlpTransport>capture",
     guard: "if(!rejected && isOtlpEvent(value.event))",
     route: VIA_SESSION_CLIENT,
-    call: "transport.capture(value)",
+    call: "started.capture(value)",
     reason:
       "forwards only pinned product events to the core transport, which checks the shared consent on every append and send",
   },
