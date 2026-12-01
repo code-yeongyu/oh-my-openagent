@@ -248,6 +248,87 @@
       "modules": []
     },
     {
+      "id": "threads.harnesses",
+      "kind": "capability",
+      "sdk": "threads.harnesses",
+      "today": "yes",
+      "slices": [
+        "T1b"
+      ],
+      "input": {
+        "properties": {
+          "account": {
+            "type": "boolean"
+          }
+        },
+        "required": []
+      },
+      "cli": [],
+      "tool": [
+        {
+          "name": "harnesses",
+          "branch": "harnesses",
+          "when": {
+            "present": [],
+            "absent": []
+          },
+          "reads": [
+            "account"
+          ]
+        }
+      ],
+      "planned": {},
+      "omitted": {
+        "cli": "a FAP host op the thread tool answers; omo thread has no harness verb"
+      },
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "threads.harnesses/fork",
+          "threads.harnesses/no-fork"
+        ],
+        "refusal": []
+      },
+      "modules": []
+    },
+    {
+      "id": "threads.devices",
+      "kind": "capability",
+      "sdk": "threads.devices",
+      "today": "yes",
+      "slices": [
+        "T1b"
+      ],
+      "input": {
+        "properties": {},
+        "required": []
+      },
+      "cli": [],
+      "tool": [
+        {
+          "name": "devices",
+          "branch": "devices",
+          "when": {
+            "present": [],
+            "absent": []
+          },
+          "reads": []
+        }
+      ],
+      "planned": {},
+      "omitted": {
+        "cli": "a FAP host op the thread tool answers; omo remote devices is the person's verb for the same roster"
+      },
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "threads.devices/roster"
+        ],
+        "refusal": []
+      },
+      "modules": []
+    },
+    {
       "id": "threads.attach",
       "kind": "capability",
       "sdk": "threads.attach",
@@ -1471,6 +1552,78 @@
       "modules": []
     },
     {
+      "id": "threads.retract",
+      "kind": "capability",
+      "sdk": "threads.retract",
+      "today": "yes",
+      "slices": [
+        "T1b"
+      ],
+      "input": {
+        "properties": {
+          "thread": {
+            "type": "string"
+          },
+          "turn_id": {
+            "type": "string"
+          },
+          "all_scope": {
+            "type": "boolean"
+          },
+          "idempotency_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread",
+          "turn_id"
+        ]
+      },
+      "cli": [],
+      "tool": [
+        {
+          "name": "thread_retract",
+          "branch": "retract",
+          "when": {
+            "present": [],
+            "absent": []
+          },
+          "reads": [
+            "thread",
+            "turn_id",
+            "all_scope",
+            "idempotency_key"
+          ]
+        }
+      ],
+      "planned": {
+        "cli": "T3"
+      },
+      "omitted": {},
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "threads.retract/queued-follow-up",
+          "threads.retract/idempotent-repeat",
+          "threads.retract/started-turn",
+          "threads.retract/all-scope"
+        ],
+        "refusal": [
+          "threads.retract/out-of-workspace",
+          "threads.retract/unknown-turn",
+          "threads.retract/steer",
+          "threads.retract/on-other-device",
+          "threads.retract/control-refuses-connector",
+          "threads.retract/control-refuses-service",
+          "threads.retract/cancelled",
+          "threads.retract/other-sender"
+        ]
+      },
+      "modules": [],
+      "addressScope": "this_device",
+      "addressReason": "a queued follow-up waits in the gateway store of the device that holds the thread, so it is withdrawn there. On another device it is refused unsupported (retract_remote_unsupported) before anything is asked"
+    },
+    {
       "id": "threads.list",
       "kind": "capability",
       "sdk": "threads.list",
@@ -1657,7 +1810,7 @@
       "id": "threads.messages",
       "kind": "capability",
       "sdk": "threads.messages",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "T1b"
       ],
@@ -1665,6 +1818,10 @@
         "properties": {
           "thread": {
             "type": "string"
+          },
+          "max_bytes": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": [
@@ -1696,8 +1853,19 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.messages/list",
+          "threads.messages/budget",
+          "threads.messages/budget-over-cap-clamped",
+          "threads.messages/on-other-device"
+        ],
+        "refusal": [
+          "threads.messages/missing",
+          "threads.messages/budget-not-positive",
+          "threads.messages/messages-refuses-session",
+          "threads.messages/messages-refuses-connector",
+          "threads.messages/messages-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -1705,7 +1873,7 @@
       "id": "threads.read",
       "kind": "capability",
       "sdk": "threads.read",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1b"
       ],
@@ -1716,6 +1884,11 @@
           },
           "cursor": {
             "type": "string"
+          },
+          "after": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
           },
           "max_bytes": {
             "type": "integer",
@@ -1772,6 +1945,7 @@
           "reads": [
             "thread",
             "cursor",
+            "after",
             "max_bytes",
             "all_scope",
             "idempotency_key"
@@ -1782,8 +1956,33 @@
       "omitted": {},
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.read/newest",
+          "threads.read/older-page",
+          "threads.read/budget",
+          "threads.read/all-scope",
+          "threads.read/idempotent-repeat",
+          "threads.read/limit",
+          "threads.read/other-workspace-all-scope",
+          "threads.read/newest-paged",
+          "threads.read/after",
+          "threads.read/on-other-device"
+        ],
+        "refusal": [
+          "threads.read/missing",
+          "threads.read/stale-cursor",
+          "threads.read/bad-cursor",
+          "threads.read/other-workspace",
+          "threads.read/budget-not-positive",
+          "threads.read/other-workspace-by-id",
+          "threads.read/after-unknown-item",
+          "threads.read/after-with-cursor",
+          "threads.read/after-engine-unpaged",
+          "threads.read/read-refuses-connector",
+          "threads.read/read-refuses-service",
+          "threads.read/self-address-refuses-person",
+          "threads.read/self-address-refuses-script"
+        ]
       },
       "modules": []
     },
@@ -2987,10 +3186,10 @@
         "threads.read"
       ],
       "cells": [
-        "`threads.read({ thread, cursor?, max_bytes?, all_scope?, idempotency_key?, limit? })`: the bounded transcript projection",
+        "`threads.read({ thread, cursor?, after?, max_bytes?, all_scope?, idempotency_key?, limit? })`: the bounded transcript projection",
         "`omo thread read <t> [--all-scope] [--limit] [--max-bytes] [--cursor]`",
         "`thread_read` (plain branch)",
-        "partial: no `idempotency_key`; `--limit` is sliced in the CLI (`N/bin/lib/thread.js:92-95`)",
+        "yes",
         "None",
         "T1b"
       ]
@@ -3050,7 +3249,7 @@
         "`threads.messages({ thread })`: the engine's message list",
         "`omo host session read <ref> --messages`",
         "none",
-        "**no**",
+        "yes",
         "Tool omitted: same reason. CLI planned (T3)",
         "T1b"
       ]
@@ -3193,6 +3392,21 @@
       "table": "6.2",
       "position": 5,
       "ids": [
+        "threads.retract"
+      ],
+      "cells": [
+        "`threads.retract({ thread, turn_id, all_scope?, idempotency_key? })`: withdraws a queued follow-up, by the turn id its send answered, before that turn starts (FAP `thread_retract`)",
+        "none",
+        "`thread_retract`",
+        "yes",
+        "CLI planned (T3): `omo thread retract`",
+        "T1b"
+      ]
+    },
+    {
+      "table": "6.2",
+      "position": 6,
+      "ids": [
         "threads.close"
       ],
       "cells": [
@@ -3206,7 +3420,7 @@
     },
     {
       "table": "6.2",
-      "position": 6,
+      "position": 7,
       "ids": [
         "threads.unload"
       ],
@@ -3221,7 +3435,7 @@
     },
     {
       "table": "6.2",
-      "position": 7,
+      "position": 8,
       "ids": [
         "threads.release"
       ],
@@ -3236,7 +3450,7 @@
     },
     {
       "table": "6.2",
-      "position": 8,
+      "position": 9,
       "ids": [
         "threads.adopt"
       ],
@@ -3251,7 +3465,7 @@
     },
     {
       "table": "6.2",
-      "position": 9,
+      "position": 10,
       "ids": [
         "threads.setModel"
       ],
@@ -3259,14 +3473,14 @@
         "`threads.setModel({ thread, model, provider?, idempotency_key?, all_scope? })`",
         "`omo remote model <s> <provider/id>`; `omo host session model <ref> <provider/id>`",
         "`thread_set_model`",
-        "partial: `set_model` on the facade; the key is accepted and not honoured (`T/sdk.ts:501-506`)",
+        "partial: outcomes and the key built (#14939); `signal` and `deadline_ms` not honoured (T1b)",
         "CLI planned (T3): `omo thread model`",
         "T1b"
       ]
     },
     {
       "table": "6.2",
-      "position": 10,
+      "position": 11,
       "ids": [
         "threads.setReasoning"
       ],
@@ -3281,7 +3495,7 @@
     },
     {
       "table": "6.2",
-      "position": 11,
+      "position": 12,
       "ids": [
         "threads.rename"
       ],
@@ -3296,7 +3510,7 @@
     },
     {
       "table": "6.2",
-      "position": 12,
+      "position": 13,
       "ids": [
         "threads.aliases.resolve",
         "threads.aliases.set",
@@ -3313,7 +3527,7 @@
     },
     {
       "table": "6.2",
-      "position": 13,
+      "position": 14,
       "ids": [
         "threads.archive"
       ],
@@ -3328,7 +3542,7 @@
     },
     {
       "table": "6.2",
-      "position": 14,
+      "position": 15,
       "ids": [
         "threads.handoff"
       ],
@@ -3343,7 +3557,7 @@
     },
     {
       "table": "6.2",
-      "position": 15,
+      "position": 16,
       "ids": [
         "threads.attach"
       ],
@@ -3358,7 +3572,7 @@
     },
     {
       "table": "6.2",
-      "position": 16,
+      "position": 17,
       "ids": [
         "threads.extensions.register",
         "threads.extensions.call"
@@ -3374,7 +3588,7 @@
     },
     {
       "table": "6.2",
-      "position": 17,
+      "position": 18,
       "ids": [
         "threads.extensions.sessionOps",
         "threads.extensions.sessionCall"

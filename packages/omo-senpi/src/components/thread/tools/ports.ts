@@ -1,3 +1,4 @@
+import type { UnexpectedPort } from "../../omo-sdk/unexpected-port"
 import type { AddressBookHost, DiskSession } from "../address-book"
 import type { ThreadActivity } from "../contracts/state"
 import type { InterruptRequest } from "../control/interrupt"
@@ -70,6 +71,7 @@ export type ThreadHostSession = {
 export type ThreadSessionPort = Pick<
   ThreadHost,
   | "getMessages"
+  | "getEntries"
   | "getState"
   | "resumeGuarded"
   | "prompt"
@@ -133,6 +135,12 @@ export type ThreadHost = {
     readonly reopenRetired?: true
   }) => Promise<ThreadHostSession>
   readonly getMessages: (sessionId: string) => Promise<readonly ThreadTranscriptEntry[]>
+  /**
+   * One `get_entries` page of the session's entries (`tail`, `before`, `since`, `maxBytes`), the reply's data as the
+   * engine answers it; a refusal throws as every request does. Absent on a host port that cannot send it: reads there take
+   * `getMessages`, whose messages carry no id.
+   */
+  readonly getEntries?: (sessionId: string, page: Readonly<Record<string, unknown>>) => Promise<Record<string, unknown>>
   readonly getState: (
     sessionId: string,
     durable_session_id?: string,
@@ -141,6 +149,8 @@ export type ThreadHost = {
     readonly activeTurnId?: string
     readonly model?: unknown
     readonly thinkingLevel?: unknown
+    /** The approval mode the session runs in (senpi `permissionModeOf`); thread_read reports it as the preset in use. */
+    readonly permissionPreset?: unknown
   }>
   readonly resumeGuarded?: (
     routing: string,
@@ -167,11 +177,13 @@ export type ThreadHost = {
    * own handover and restart restores skip it. Absent on a host port that cannot reach the engine.
    */
   readonly retireSession?: (durableId: string) => Promise<HolderRetirement>
+  /** `effectId`: the engine's effect ledger replays a repeat under it instead of switching again (#14939). */
   readonly setModel: (
     sessionId: string,
     provider: string,
     modelId: string,
     durable_session_id?: string,
+    effectId?: string,
   ) => Promise<{ provider: string; id: string; name?: string }>
   readonly getAvailableModels: (
     sessionId: string,
@@ -225,6 +237,8 @@ export type ThreadHost = {
 
 export type ThreadToolSurfaceOptions = {
   readonly env?: Readonly<Record<string, string | undefined>>
+  /** Where an unexpected exception goes (security ruling B8): the engine's local log; never into a tool answer. */
+  readonly onUnexpected?: UnexpectedPort
   /** Reads the sender's `provenance.workspaces` table; absent, only the sender's environment and git classify it. */
   readonly loadProvenanceWorkspaces?: ProvenanceRuntime["loadWorkspaces"]
   /** Receives a degraded-classification diagnostic; the send goes on either way. */

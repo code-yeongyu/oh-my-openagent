@@ -38,6 +38,17 @@ import { retireRefusalOf } from "./remote/holder-retire"
 import { acceptedControls, LEGACY_TUI_COMMANDS, tuiCommandsFrom } from "./endpoint-controls"
 import { fencedCommand } from "./attachment-fence"
 import { closeLadder, SESSION_GONE } from "./control/close-ladder"
+import { installRefusalTexts } from "./refusal-texts"
+import { REFUSAL_TEXTS } from "./refusal-texts-table"
+
+// The refusal and guidance templates ship in this sidecar alone (#15812): its own code renders from them once it is
+// evaluated, and every other bundle installs them from this export (refusal-texts.ts loadRefusalTexts).
+installRefusalTexts(REFUSAL_TEXTS)
+export { REFUSAL_TEXTS }
+// The receipt book and its record ship here too (#15955): control/receipt-book.ts makes each surface's book from this.
+export { createReceipts } from "./control/receipts"
+// So does thread_set_model's body (#14997 on the same car): control/operations.ts setModelOn hands each call to this one.
+export { setModelOn } from "./control/set-model"
 
 export type RpcFrame = {
   readonly success?: boolean
@@ -890,6 +901,7 @@ export function createLiveThreadSurface(
   ): ThreadSessionPort & Required<Pick<ThreadSessionPort, "watchSession">> => ({
     getMessages: async (sessionId) =>
       (await send<{ messages: ThreadTranscriptEntry[] }>("get_messages", { sessionId })).messages,
+    getEntries: (sessionId, page) => send<Record<string, unknown>>("get_entries", { ...page, sessionId }),
     getState: (sessionId, durableId) => send("get_state", { sessionId }, durableId),
     resumeGuarded: async (routing, durable, stop) => {
       const path = socket ?? legacy
@@ -909,8 +921,12 @@ export function createLiveThreadSurface(
       await send("set_session_archived", { sessionId, archived }, durableId)
     }),
     // `scope: "session"` switches only this session; without it the engine persists the device's default model.
-    setModel: preparesMutation((sessionId, provider, modelId, durableId) =>
-      send("set_model", { sessionId, provider, modelId, scope: "session" }, durableId),
+    setModel: preparesMutation((sessionId, provider, modelId, durableId, effectId) =>
+      send(
+        "set_model",
+        { sessionId, provider, modelId, scope: "session", ...(effectId === undefined ? {} : { effectId }) },
+        durableId,
+      ),
     ),
     getAvailableModels: async (sessionId) => {
       const { models } = await send<{ models: Awaited<ReturnType<ThreadHost["getAvailableModels"]>> }>(
@@ -1135,10 +1151,12 @@ export { createRemoteMonitorSource, resolveMonitorTarget } from "./remote/monito
 export { outcomeFailure } from "./remote/outcome"
 export { createRelayTransport } from "./remote/relay-transport"
 export { createRelayControl } from "./control/relay-control"
+export { readLocalEntryPage } from "./control/local-entry-pages"
 export { resumeAddress } from "./control/resume"
 export { reopenParkedRow } from "./remote/reopen-parked"
 export { holderPort } from "./remote/holder-retire"
 export { closeLocated } from "./control/close-located"
+export { omoDevices } from "./tools/devices"
 export { resolve, resolveAddress } from "./address"
 // thread_create's folder and worktree code (#13450): the local open and the worktree request another device sends.
 export { discardOpenedWorktree, openLocally } from "./control/local-open"

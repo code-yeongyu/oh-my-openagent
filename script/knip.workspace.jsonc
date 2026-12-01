@@ -109,9 +109,10 @@
         "script/backfill-changelog.ts",
         // type declarations for script/beta-follows-latest.mjs, which publish.yml runs by path and only a test imports
         "script/beta-follows-latest.d.mts",
-        "script/cancel-closed-pr-runs.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/build-help-schemas.ts",
+        // type declarations for script/cancel-closed-pr-runs.mjs, which a workflow runs by path and only a test imports
+        "script/cancel-closed-pr-runs.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/changelog-backfill-verify.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs

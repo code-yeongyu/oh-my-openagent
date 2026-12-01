@@ -1,6 +1,13 @@
+import { mkdir, mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
 import { type CeremonyClock, createAccountHttp, createPairingHttp } from "../../memory-core/src/sync/account/index.ts"
+import { openAccountSession } from "../../memory-core/src/sync/account/session.ts"
 import type { ChainWireServer } from "../../memory-core/src/sync/account/testing/chain-wire-server.test-support.ts"
 import type { Device, World } from "../../memory-core/src/sync/recovery/testing/world.test-support.ts"
+import { gitRepo } from "../../memory-core/src/sync/engine/engine-harness.test-support.ts"
+import { openDeviceSync, type SyncSession } from "../../memory-core/src/sync/engine/open.ts"
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly.ts"
 import { deviceApprove } from "../sdk-sync-approve"
 import { createSyncCore, type SyncCorePorts } from "../sdk-sync-core"
@@ -63,4 +70,45 @@ export const deviceSection = async (root: ReturnType<typeof rootOver>) => {
   const answer = await root.sync.status({})
   if (answer.kind !== "ok") throw new Error(`sync.status answered ${JSON.stringify(answer)}`)
   return answer.value.device
+}
+
+const SPACE = new Uint8Array(16).fill(3)
+
+/** The production engine for one device's memory repository, over the given session (stopped; cycles run by hand). */
+async function engineOver(closers: (() => Promise<unknown>)[], label: string, session: SyncSession) {
+  const base = await mkdtemp(join(tmpdir(), `omo-sdk-dod-${label}-`))
+  closers.push(() => rm(base, { recursive: true, force: true }))
+  const dir = join(base, "repo")
+  await mkdir(dir, { recursive: true })
+  await gitRepo(dir)
+  const sync = await openDeviceSync({
+    repoDir: dir,
+    stateDir: join(base, "state"),
+    locksDir: join(base, "locks"),
+    session,
+    machineId: `m-${label}`,
+  })
+  if (sync === null) throw new Error(`the engine refused ${label}`)
+  closers.push(() => sync.close())
+  return { repo: dir, sync }
+}
+
+export async function memberEngine(
+  closers: (() => Promise<unknown>)[],
+  server: ChainWireServer,
+  world: World,
+  who: Device,
+  pinDir: string,
+) {
+  const opened = await openAccountSession({
+    baseUrl: server.url,
+    token: () => server.tokenFor({ ...who.principal }),
+    account: world.account,
+    serviceDeviceId: who.principal.id,
+    keyring: who.keyring,
+    pinDir,
+    spaceId: SPACE,
+  })
+  if (!opened.ok) throw new Error(`no account session: ${opened.reason}`)
+  return engineOver(closers, who.principal.id, opened.session)
 }

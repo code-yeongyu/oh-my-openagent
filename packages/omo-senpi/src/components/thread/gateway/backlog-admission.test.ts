@@ -59,6 +59,8 @@ async function fillFollowUps(h: GatewayHarness, sender: HarnessSession, count: n
     runtime_instance: null,
   })
   const db = new Database(gatewayDatabasePath(h.agentDir))
+  // The store worker may hold the write lock under suite load: wait for it as the store's own connections do.
+  db.run("PRAGMA busy_timeout = 5000")
   try {
     const insert = db.prepare(
       "INSERT INTO deliveries (delivery_id, target_durable_id, seq, sender, envelope, body, bytes, mode_requested, mode_effective, state, admitted_by, claimed_at, attempt, admission_kind, root_id, hop, created_at, updated_at, expires_at) VALUES (?, 'lead', ?, ?, ?, ?, ?, 'follow_up', ?, ?, ?, ?, ?, ?, 'root-seeded', 1, ?, ?, ?)",
@@ -96,6 +98,11 @@ async function fillFollowUps(h: GatewayHarness, sender: HarnessSession, count: n
         )
         h.clock.now += 3 * 60_000
       }
+      // The store allocates the next seq from session_meta, as its own enqueue keeps it: advance it past the seeded rows.
+      db.run(
+        "INSERT INTO session_meta (durable_id, next_seq) VALUES ('lead', ?) ON CONFLICT(durable_id) DO UPDATE SET next_seq = MAX(next_seq, excluded.next_seq)",
+        [count + 1],
+      )
     })()
     // close() leaves the database open while a prepared statement is unfinalized; Windows then cannot delete it.
     insert.finalize()
