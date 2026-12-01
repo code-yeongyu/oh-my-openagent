@@ -69,6 +69,8 @@ const WAL_SWITCH_RETRY_MS = 10
 /** A wake whose open failed for a transient reason is tried again this long after, and given up after this many attempts (A3.1.5). */
 const WAKE_RETRY_DELAY_MS = 10_000
 const WAKE_MAX_ATTEMPTS = 3
+/** A session waiting for a person is looked at again this often (#15290); an unchanged session file opens nothing. */
+const WAKE_PERSON_RECHECK_MS = 60_000
 
 // Must match the durable id rule the enqueue applies (store-ops.ts DURABLE_ID_PATTERN).
 const INTAKE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
@@ -527,6 +529,23 @@ async function retryWakeLater(ctx: ops.StoreContext, request: Timed<WokenSession
   })
 }
 
+/** A person's wait (#15290): back to `requested` for a re-check, never counted as a failed attempt. */
+async function waitForPerson(
+  ctx: ops.StoreContext,
+  request: Timed<WokenSessionFence>,
+): Promise<{ readonly kind: "ok"; readonly row: WokenSessionRow } | LostLease> {
+  return await ops.transaction(ctx, "woken_wait_for_person", () =>
+    fenced(
+      ctx,
+      request,
+      "state = 'requested', lease_owner = NULL, lease_expires_at = NULL, first_waiting_at = NULL, next_attempt_at = ?",
+      [request.now + WAKE_PERSON_RECHECK_MS],
+    )
+      ? { kind: "ok" as const, row: requireWokenRow(ctx, request.durable_id) }
+      : LOST_LEASE,
+  )
+}
+
 async function endWake(
   ctx: ops.StoreContext,
   request: Timed<WokenSessionFence>,
@@ -821,6 +840,8 @@ async function dispatchWoken(ctx: ops.StoreContext, op: string, args: unknown): 
       return await recordWaiting(ctx, args as WokenRequest<"recordWaiting">)
     case "woken_retry_later":
       return await retryWakeLater(ctx, args as WokenRequest<"retryLater">)
+    case "woken_wait_for_person":
+      return await waitForPerson(ctx, args as WokenRequest<"waitForPerson">)
     case "woken_end":
       return await endWake(ctx, args as WokenRequest<"end">)
     case "woken_clear_waiting":

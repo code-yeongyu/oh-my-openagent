@@ -456,7 +456,9 @@ describe("waiting for a person (A3.2.6)", () => {
     h.clock.now += 1
     expect(await carrier.evaluate("s1")).toEqual({ kind: "closed_waiting" })
     expect(sent(fake, "close_session")).toHaveLength(1)
-    expect(await store.woken.list()).toEqual([])
+    // #15290: the closed session's queued row is woken for again once the person's wait clears.
+    expect(await store.woken.list()).toMatchObject([{ durable_id: "s1", state: "requested" }])
+    expect(await store.sessionWait.read({ durable_id: "s1" })).toMatchObject({ wait: "waiting" })
   })
 
   test("#given a wait that ended before 30 minutes #when the carrier reads no wait #then the first-seen time is cleared", async () => {
@@ -473,14 +475,39 @@ describe("waiting for a person (A3.2.6)", () => {
     expect(await carrier.evaluate("s1")).toMatchObject({ kind: "waiting", since: h.clock.now })
   })
 
-  test("#given a question its owner left unanswered #when the wake opens it #then nothing is lifted, the wait state is stored, and the row ends without ending the question", async () => {
+  // #15290: the row stays requested, so the carrier's sweep wakes the session once the person's wait clears; nothing else
+  // (no sweep over woken rows, no new intake, no restart) would ever wake it for the rows already queued.
+  test("#given a question its owner left unanswered #when the wake opens it #then nothing is lifted, the wait state is stored, and the row stays requested without ending the question", async () => {
     const { fake, store, carrier, path } = await setup()
     fake.setSnapshot(path("s1"), PARKED_APPROVAL)
     expect(await carrier.wake("s1")).toEqual({ kind: "waiting" })
     expect(sent(fake, "wake")).toEqual([])
     expect(sent(fake, "close_session")).toEqual([])
     expect(await store.sessionWait.read({ durable_id: "s1" })).toMatchObject({ wait: "waiting" })
-    expect(await store.woken.list()).toEqual([])
+    expect(await store.woken.list()).toMatchObject([{ durable_id: "s1", state: "requested", attempts: 0 }])
+  })
+
+  test("#given a session skipped for a person's wait with a queued row #when the person answers and the session goes idle #then the sweep wakes it with no new intake and no restart (#15290)", async () => {
+    const { h, fake, store, carrier, path } = await setup()
+    const file = path("s1")
+    fake.setSnapshot(file, PARKED_APPROVAL)
+    expect(await carrier.wake("s1")).toEqual({ kind: "waiting" })
+    const opens = sent(fake, "open_session").length
+
+    // Still waiting and the session file unchanged: the re-check opens nothing.
+    h.clock.now += 10 * 60_000
+    await carrier.sweep()
+    expect(sent(fake, "open_session")).toHaveLength(opens)
+    expect(await store.woken.list()).toMatchObject([{ durable_id: "s1", state: "requested" }])
+
+    // The person answers: the answer lands in the session file and the session goes idle.
+    appendFileSync(file, `${JSON.stringify({ type: "custom", customType: "answer" })}\n`)
+    fake.setSnapshot(file, FINISHED)
+    h.clock.now += 10 * 60_000
+    await carrier.sweep()
+    expect(sent(fake, "wake")).toHaveLength(1)
+    expect(await store.woken.list()).toMatchObject([{ durable_id: "s1", state: "open" }])
+    expect(await store.sessionWait.read({ durable_id: "s1" })).toBeNull()
   })
 
   test("#given a question tool still open #when a row from another device wakes the session #then it waits for the person and no wake is sent", async () => {

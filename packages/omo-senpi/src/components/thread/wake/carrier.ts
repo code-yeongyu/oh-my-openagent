@@ -6,7 +6,7 @@ import type { CarrierHostConnection } from "./carrier-connection"
 import { settleClosedIntake } from "./closed-intake"
 import { readEngineState, type EngineView } from "./engine-state"
 import { WAKE_MEMORY_FLOOR_BYTES } from "./memory-headroom"
-import { heldSinceLastProbe, sessionFileSize as fileSize } from "./held-session"
+import { heldSinceLastProbe, sessionFileSize as fileSize, waitingSinceLastProbe } from "./held-session"
 import { resolveWakeTarget, type WakeSessionKind } from "./session-target"
 import { ledgerDevice } from "../delivery-ledger"
 import type { HostEnsure } from "./host-ensure"
@@ -164,6 +164,16 @@ export function createCarrier(options: CarrierOptions): Carrier {
     await entry.connection.request({ type: "release_attachment", sessionId: entry.sessionId }).catch(() => undefined)
   }
 
+  /** #15279: the person's wait it declined for, so a sender's answer can name what its delivery waits behind. */
+  const recordPersonWait = async (durableId: string, sessionFile: string, view: EngineView): Promise<void> => {
+    await store.sessionWait.write({
+      durable_id: durableId,
+      wait: "waiting",
+      hold_kinds: view.personWaitKinds,
+      file_size: fileSize(sessionFile),
+    })
+  }
+
   const recordHeld = async (durableId: string, sessionFile: string, view: EngineView): Promise<void> => {
     await store.sessionWait.write({
       durable_id: durableId,
@@ -250,7 +260,9 @@ export function createCarrier(options: CarrierOptions): Carrier {
       )
       if (!fresh.waitingForPerson) return { kind: "kept", reason: "working" }
       await entry.connection.request({ type: "close_session", sessionId: entry.sessionId })
-      await store.woken.end(fence)
+      await recordPersonWait(durableId, renewed.row.session_file, fresh)
+      // #15290: the queued rows are woken for again once the person's wait clears.
+      await store.woken.waitForPerson(fence)
       forget(entry)
       return { kind: "closed_waiting" }
     }
@@ -376,6 +388,13 @@ export function createCarrier(options: CarrierOptions): Carrier {
       await store.woken.request({ durable_id: durableId, session_file: target.session_path })
       return { kind: "switched_off" }
     }
+    if (waitingSinceLastProbe(wait, target.session_path, store.now(), PERSON_WAIT_CLOSE_MS)) {
+      // #15290: still waiting for the person; the row stays requested and the sweep looks again at its next re-check.
+      const { row } = await store.woken.request({ durable_id: durableId, session_file: target.session_path })
+      if (row.state === "requested" && (row.next_attempt_at === null || row.next_attempt_at <= store.now()))
+        await store.woken.waitForPerson({ durable_id: durableId, generation: row.generation })
+      return { kind: "waiting" }
+    }
     const limit = options.wakeLimit?.() ?? 0
     if (limit > 0 && (await store.woken.wakeCount({ durable_id: durableId })) >= limit)
       return { kind: "wake_limit_reached" }
@@ -413,15 +432,11 @@ export function createCarrier(options: CarrierOptions): Carrier {
       return { kind: "held" }
     }
     if (opened.view.waitingForPerson) {
-      // #15279: the person's wait it declined for, so a sender's answer can name what its delivery waits behind.
-      await store.sessionWait.write({
-        durable_id: durableId,
-        wait: "waiting",
-        hold_kinds: opened.view.personWaitKinds,
-        file_size: fileSize(target.session_path),
-      })
+      await recordPersonWait(durableId, target.session_path, opened.view)
       await releaseOwn(entry)
-      await store.woken.end(fence)
+      // #15290: the row stays requested for a re-check, so the sweep wakes the session once the person's wait clears;
+      // nothing else (no sweep over woken rows, no new intake, no restart) would wake it for the rows already queued.
+      await store.woken.waitForPerson(fence)
       forget(entry)
       return { kind: "waiting" }
     }
