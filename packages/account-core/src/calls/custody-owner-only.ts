@@ -133,7 +133,9 @@ export function custodyOwnerOnly(options: {
         const id = await identityOf(dir)
         if (id !== undefined) {
           const failure = { dir: id, sid: "", account: account(), at: new Date(now()).toISOString() }
-          await writeFile(join(dir, OWNER_ONLY_FAILED), `${JSON.stringify(failure)}\n`, { mode: 0o600 }).catch(() => undefined)
+          await writeFile(join(dir, OWNER_ONLY_FAILED), `${JSON.stringify(failure)}\n`, { mode: 0o600 }).catch(
+            () => undefined,
+          )
         }
         warnOnce(dir)
       }

@@ -223,12 +223,12 @@ describe("the custody log's owner-only pass", () => {
       },
     }).refused("account.signOut", "sender_not_allowed")
 
-  test("#given a new account home #when two processes write records #then the pass runs once, before the log exists, and the second process starts none", async () => {
+  test("#given a new account home #when two processes write records #then the pass runs once over the directory and the new log, and the second process starts none", async () => {
     const home = await temporaryHome()
     const { passes, pass } = counted()
     await write(home, { pass })
     await write(home, { pass })
-    expect(passes).toEqual([["dir"]])
+    expect(passes).toEqual([["dir", "file"]])
     expect(existsSync(markerOf(home))).toBe(true)
   })
 
