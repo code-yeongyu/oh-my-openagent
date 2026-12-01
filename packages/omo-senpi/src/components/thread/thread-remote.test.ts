@@ -269,6 +269,27 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect(new Set(actions).size).toBe(3)
   })
 
+  test("#given this device's service holds other devices' answers (service_degraded, streams_not_ready) #when thread_list runs #then a device that did not finish is marked local_relay_not_ready, a device that answered is listed, and another degraded cause still lists no other device (#15128)", async () => {
+    const roster = (device: string) => ({ device, label: device, online: true, last_seen_ms: null })
+    const listDevices = async (statusDetail: string) => {
+      const a = account({
+        plan: "service_degraded",
+        statusDetail,
+        devices: [roster("held")],
+        rows: [B_ROW],
+        incomplete: ["held"],
+        states: { b: "answered", held: "timed_out" },
+      })
+      return await surface(a.remote).run("thread_list", { all_scope: true })
+    }
+    const listed = await listDevices("streams_not_ready")
+    const devices = listed.kind === "ok" && "devices" in listed ? (listed.devices ?? []) : []
+    expect(devices.find((entry) => entry.device === "b")).toMatchObject({ listing: "listed" })
+    const held = devices.find((entry) => entry.device === "held")
+    expect(held).toMatchObject({ listing: "incomplete", listing_cause: "local_relay_not_ready" })
+    expect(await listDevices("inbox_stalled")).toMatchObject({ kind: "ok", remote_unavailable: "host_unavailable" })
+  })
+
   test("#given an ended thread on b this device never held #when thread_create names it by id #then b names the session file for its id and opens that file, never the listed folder; no device is passed or needed (#14170)", async () => {
     const a = account({ rowState: "ended" })
     const { run } = surface(a.remote)

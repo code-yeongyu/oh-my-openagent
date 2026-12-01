@@ -112,6 +112,8 @@ export function fakeRemoteClient(account: {
   readonly state: () => string
   /** omo#15863: the reason a sign_in_required service gives (`status.detail.sign_in_reason`), when it gives one. */
   readonly signInReason?: string
+  /** #15128: the cause code the service names with its state (`status.detail.code`, e.g. `streams_not_ready`). */
+  readonly statusDetail?: string
   readonly here: string | null
   readonly devices: () => readonly RemoteDevice[]
   readonly fail?: RemoteFailure
@@ -149,6 +151,7 @@ export function fakeRemoteClient(account: {
           value: {
             state,
             since_ms: 0,
+            ...(account.statusDetail === undefined ? {} : { detail: { code: account.statusDetail, action: null } }),
             ...(account.signInReason === undefined
               ? {}
               : {
@@ -276,6 +279,8 @@ export function createRemoteThreadFixture() {
       plan?: string
       /** omo#15863: the sign-in reason this device's service gives with `plan: "sign_in_required"`. */
       signInReason?: string
+      /** #15128: the cause code this device's service names with its state (`plan`), e.g. `streams_not_ready`. */
+      statusDetail?: string
       online?: boolean
       refuse?: string
       /**
@@ -950,6 +955,7 @@ export function createRemoteThreadFixture() {
       client: fakeRemoteClient({
         state: () => options.plan ?? "connected",
         ...(options.signInReason === undefined ? {} : { signInReason: options.signInReason }),
+        ...(options.statusDetail === undefined ? {} : { statusDetail: options.statusDetail }),
         // This device's own id comes from the same account read: unknown names no device, a failed read fails it.
         here: options.selfDevice === "unknown" ? null : "here",
         devices: () => devices,
