@@ -38,15 +38,6 @@ export const latestMemoryBinding = {
       : latest,
 }
 
-export function findLatestMemoryBinding(entries: readonly SessionEntryLike[]): MemorySessionBinding | undefined {
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index]
-    if (entry.type !== "custom" || entry.customType !== MEMORY_BINDING_CUSTOM_TYPE) continue
-    if (isMemorySessionBinding(entry.data)) return entry.data
-  }
-  return undefined
-}
-
 export function isMemorySessionBinding(value: unknown): value is MemorySessionBinding {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false
   return (

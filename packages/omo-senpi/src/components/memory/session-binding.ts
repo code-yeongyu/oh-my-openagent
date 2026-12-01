@@ -16,7 +16,6 @@ import type { SenpiOmoConfigResult } from "../config-resolution"
 import {
   MEMORY_BINDING_CUSTOM_TYPE,
   createMemoryBinding,
-  findLatestMemoryBinding,
   isMemorySessionBinding,
   latestMemoryBinding,
   type MemorySessionBinding,
@@ -188,16 +187,11 @@ export function readSessionSurface(value: unknown): SessionSurface {
   const manager = isRecord(value.sessionManager) ? value.sessionManager : undefined
   const getSessionId = manager?.getSessionId
   const reduceHistory = manager?.reduceHistory
-  const getEntries = manager?.getEntries
   const id = typeof getSessionId === "function" ? Reflect.apply(getSessionId, manager, []) : "unknown-session"
   const readLatestBinding = async (): Promise<MemorySessionBinding | undefined> => {
-    if (typeof reduceHistory === "function") {
-      const latest: unknown = await Reflect.apply(reduceHistory, manager, [latestMemoryBinding])
-      return isMemorySessionBinding(latest) ? latest : undefined
-    }
-    // A host without the fold: its whole history is the only place the binding is recorded.
-    const entries: unknown = typeof getEntries === "function" ? await Reflect.apply(getEntries, manager, []) : []
-    return Array.isArray(entries) ? findLatestMemoryBinding(entries) : undefined
+    if (typeof reduceHistory !== "function") return undefined
+    const latest: unknown = await Reflect.apply(reduceHistory, manager, [latestMemoryBinding])
+    return isMemorySessionBinding(latest) ? latest : undefined
   }
   const ui = isSessionUi(value.ui) ? value.ui : undefined
   return {

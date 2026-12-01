@@ -18,26 +18,23 @@ const skippedEntry = z.object({
 
 const hint = "A before_agent_start handler without previewSafe blocks the prompt-cache prewarm."
 
-interface PrewarmRecord {
-  readonly position: number
-  readonly skippedReason?: string
-}
-
 interface PrewarmHistory {
   count: number
-  readonly records: PrewarmRecord[]
+  /** Position of the newest prewarm record, -1 while there is none. */
+  last: number
+  skipped?: string
 }
 
 // Module-level, so the engine memoizes its fold per session: the history is read once per load and every later
 // lifecycle edge folds only the entries appended since (#15434). Most sessions never get a prewarm entry, so a
 // scan that re-read the history until it found one re-parsed the whole transcript on every turn.
 const prewarmHistory = {
-  initial: (): PrewarmHistory => ({ count: 0, records: [] }),
+  initial: (): PrewarmHistory => ({ count: 0, last: -1 }),
   add: (state: PrewarmHistory, entry: unknown): PrewarmHistory => {
     const position = state.count++
     if (!prewarmEntry.safeParse(entry).success) return state
-    const skipped = skippedEntry.safeParse(entry)
-    state.records.push(skipped.success ? { position, skippedReason: skipped.data.data.reason } : { position })
+    state.last = position
+    state.skipped ??= skippedEntry.safeParse(entry).data?.data.reason
     return state
   },
 }
@@ -58,11 +55,9 @@ export function createPrewarmDiagnostics(pi: SenpiExtensionAPI, logger: Componen
     // A host without the memoized fold gets no diagnostic: reading the whole history instead is the cost it avoids.
     if (typeof session.reduceHistory !== "function") return
     const startCount = startCounts.get(session.id) ?? 0
-    let records: readonly PrewarmRecord[]
+    let history: PrewarmHistory
     try {
-      const history: unknown = await Reflect.apply(session.reduceHistory, session.manager, [prewarmHistory])
-      if (!isPrewarmHistory(history)) return
-      records = history.records
+      history = await Reflect.apply(session.reduceHistory, session.manager, [prewarmHistory])
     } catch (error: unknown) {
       // A diagnostic never fails the lifecycle event it observes; the next edge reads again.
       logger.debug?.("omo-senpi prompt-cache prewarm diagnostic read failed", {
@@ -71,17 +66,16 @@ export function createPrewarmDiagnostics(pi: SenpiExtensionAPI, logger: Componen
       })
       return
     }
-    const skipped = records.find((record) => record.skippedReason !== undefined)
-    if (skipped !== undefined) {
+    if (history.skipped !== undefined) {
       warnedSessions.add(session.id)
       logger.warn(`omo-senpi prompt-cache prewarm skipped. ${hint}`, {
         sessionId: session.id,
-        reason: skipped.skippedReason,
+        reason: history.skipped,
         handlers: registrations.filter(({ previewSafe }) => !previewSafe),
       })
       return
     }
-    if (records.some((record) => record.position >= startCount)) settledSessions.add(session.id)
+    if (history.last >= startCount) settledSessions.add(session.id)
   }
 
   // Senpi arms prewarm at session_start and runs it on the first draft activity.
@@ -152,8 +146,4 @@ function sessionOf(
     reduceHistory: Reflect.get(manager, "reduceHistory"),
     getEntryCount: Reflect.get(manager, "getEntryCount"),
   }
-}
-
-function isPrewarmHistory(value: unknown): value is PrewarmHistory {
-  return typeof value === "object" && value !== null && Array.isArray(Reflect.get(value, "records"))
 }

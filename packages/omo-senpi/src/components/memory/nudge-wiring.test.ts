@@ -11,8 +11,12 @@ import { GitMemoryRepo, buildIdentityPaths } from "@oh-my-opencode/memory-core"
 import { createMemoryBinding } from "./binding"
 import { createMemoryIdentityContext } from "./context"
 import { MemoryFakeExtensionAPI, type SessionEntryFixture } from "./memory.test-support"
-import { ACCEPTED_TURNS_ENTRY_TYPE, type AcceptedTurnsRecord } from "./nudge-history"
-import { createMemoryNudgeWiring, renderAcceptedTurnsEntry } from "./nudge-wiring"
+import {
+  ACCEPTED_TURNS_ENTRY_TYPE,
+  createMemoryNudgeWiring,
+  renderAcceptedTurnsEntry,
+  type AcceptedTurnsRecord,
+} from "./nudge-wiring"
 
 const roots: string[] = []
 

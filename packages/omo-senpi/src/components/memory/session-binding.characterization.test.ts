@@ -343,6 +343,7 @@ describe("X8c memory binding at session_start (characterization)", () => {
 
     // when
     await h.pi.dispatch("session_start", {}, event)
+    wholeHistoryReads = 0
     for (let turn = 0; turn < 10; turn++) await h.pi.dispatch("before_agent_start", {}, event)
 
     // then
