@@ -23,6 +23,8 @@ export type CoreReadRequest = Scoped & {
   readonly thread: string
   readonly max_bytes?: number
   readonly cursor?: string
+  readonly limit?: number
+  readonly from_start?: boolean
 }
 export type CoreLocateResult = { readonly kind: "ok"; readonly thread: LocatedThread } | Failure
 export type CoreResolveRequest = Scoped & { readonly address: string; readonly workspace?: string }
@@ -31,7 +33,7 @@ export type CoreResolveResult =
   { readonly kind: "ok"; readonly thread: string; readonly id: string; readonly device: string | null } | Failure
 
 const LIST_KEYS = ["all_scope", "state", "children_of"] as const
-const READ_KEYS = ["thread", "max_bytes", "cursor", "all_scope"] as const
+const READ_KEYS = ["thread", "max_bytes", "cursor", "limit", "from_start", "all_scope"] as const
 const LOCATE_KEYS = ["thread", "all_scope"] as const
 const RESOLVE_KEYS = ["address", "all_scope", "workspace"] as const
 
@@ -66,6 +68,8 @@ export function createReads(context: ThreadCoreContext) {
               thread: request.thread,
               max_bytes: request.max_bytes,
               cursor: request.cursor,
+              limit: request.limit,
+              from_start: request.from_start,
               all_scope: request.all_scope,
             },
             UNKNOWN_CALLER,

@@ -1724,6 +1724,9 @@
           "limit": {
             "type": "integer",
             "minimum": 1
+          },
+          "from_start": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -1743,7 +1746,8 @@
             "--max-bytes": "max_bytes",
             "--cursor": "cursor",
             "--all-scope": "all_scope=true",
-            "--json": "render"
+            "--json": "render",
+            "--from-start": "from_start=true"
           },
           "positionals": {
             "t": "thread"
@@ -1767,7 +1771,9 @@
             "cursor",
             "max_bytes",
             "all_scope",
-            "idempotency_key"
+            "idempotency_key",
+            "limit",
+            "from_start"
           ]
         }
       ],
@@ -1811,6 +1817,13 @@
           },
           "idempotency_key": {
             "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from_start": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -1837,7 +1850,9 @@
             "cursor",
             "max_bytes",
             "all_scope",
-            "idempotency_key"
+            "idempotency_key",
+            "limit",
+            "from_start"
           ]
         }
       ],
@@ -2980,10 +2995,10 @@
         "threads.read"
       ],
       "cells": [
-        "`threads.read({ thread, cursor?, max_bytes?, all_scope?, idempotency_key?, limit? })`: the bounded transcript projection",
-        "`omo thread read <t> [--all-scope] [--limit] [--max-bytes] [--cursor]`",
+        "`threads.read({ thread, cursor?, max_bytes?, all_scope?, idempotency_key?, limit?, from_start? })`: the bounded transcript projection",
+        "`omo thread read <t> [--all-scope] [--limit] [--from-start] [--max-bytes] [--cursor]`",
         "`thread_read` (plain branch)",
-        "partial: no `idempotency_key`; `--limit` is sliced in the CLI (`N/bin/lib/thread.js:92-95`)",
+        "partial: no `idempotency_key`",
         "None",
         "T1b"
       ]

@@ -199,19 +199,23 @@ export function registerMemoryStatic(input: {
         return undefined
       }
       // Read host getters while this event context is live, before journal or queue I/O.
-      const selection = input.hasUserActivity(sessionId)
-        ? {
-            registry: resolveMemoryModelRegistry(eventCtx),
-            sessionModel: resolveMemorySessionModel(eventCtx),
-          }
-        : undefined
+      const selection =
+        !identity.oneShot && input.hasUserActivity(sessionId)
+          ? {
+              registry: resolveMemoryModelRegistry(eventCtx),
+              sessionModel: resolveMemorySessionModel(eventCtx),
+            }
+          : undefined
       observer?.phase("onSettled.journal.reconcileSession")
       const result = await journalWiringFor(identity).reconcileSession(eventCtx, observer?.signal)
       observer?.signal.throwIfAborted()
       if (resolveContext(sessionId) !== identity) return result
       if (input.hasUserActivity(sessionId)) {
         observer?.phase("onSettled.facts.enqueue")
-        await factsWiringFor(identity).onSettled(sessionId, selection, observer?.signal)
+        const facts = factsWiringFor(identity)
+        // A one-shot shutdown would cancel the extractor. Keep its journal delta for a later run.
+        if (identity.oneShot) await facts.enqueueSettled(sessionId, observer?.signal)
+        else await facts.onSettled(sessionId, selection, observer?.signal)
       }
       observer?.signal.throwIfAborted()
       if (resolveContext(sessionId) !== identity) return result
@@ -221,27 +225,20 @@ export function registerMemoryStatic(input: {
     { hookLabel: "onSettled" },
   )
   registerMemoryWriteListener(pi, options, onMemoryWrite)
-  registerMemoryToolSurface(
-    pi,
-    (toolCtx?: unknown) => {
-      const sessionId = sessionIdFrom(toolCtx) ?? activeSession.current
-      return sessionId === undefined ? undefined : views.writable(sessionId)
+  registerMemoryToolSurface(pi, (id = activeSession.current) => (id === undefined ? undefined : views.writable(id)), {
+    onCommit: (commit) => {
+      const context = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)
+      if (context !== undefined) noticeWiring.onCommit(context, commit)
     },
-    {
-      onCommit: (commit) => {
-        const context = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)
-        if (context !== undefined) noticeWiring.onCommit(context, commit)
+    // Read per call rather than latched at registration: the gate is presentation-only, so a
+    // config edit takes effect on the next write instead of at the next restart.
+    writeNotice: {
+      get enabled(): boolean {
+        return resolveWriteNoticeEnabled(loadCommandSettings, activeSession, resolveContext)
       },
-      // Read per call rather than latched at registration: the gate is presentation-only, so a
-      // config edit takes effect on the next write instead of at the next restart.
-      writeNotice: {
-        get enabled(): boolean {
-          return resolveWriteNoticeEnabled(loadCommandSettings, activeSession, resolveContext)
-        },
-        resolveSessionId: () => activeSession.current,
-      },
+      resolveSessionId: () => activeSession.current,
     },
-  )
+  })
   const policy = registerMemoryFilesystemPolicy(
     pi,
     () => (activeSession.current === undefined ? undefined : views.readable(activeSession.current)),

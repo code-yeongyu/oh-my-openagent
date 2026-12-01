@@ -262,6 +262,70 @@ describe("#14047: thread_read of a thread on another device costs its slice, not
     expect(await run({ cursor, max_bytes: 800 })).toMatchObject({ kind: "error", error: { code: "cursor_stale" } })
   })
 
+  // #15146: a transcript longer than the 60-message window, read from its first message to its last on both legs.
+  const LONG = chain("e", null, 150, "long turn")
+  const walkFrom = async (read: (args: JsonObject) => Promise<ThreadToolResult>, first: JsonObject) => {
+    const items: unknown[] = []
+    for (let args = first, page = 0; page < 100; page += 1) {
+      const result = await read(args)
+      if (result.kind !== "ok") throw new Error(JSON.stringify(result))
+      items.push(...itemsOf(result).map((item) => item.content))
+      const cursor = cursorOf(result)
+      if (cursor === undefined) return items
+      args = { max_bytes: 4000, cursor }
+    }
+    throw new Error("the walk did not end")
+  }
+  const contentsOf = (entries: readonly ThreadTranscriptEntry[]) =>
+    senpiContext([...entries], "e149").map((message) => JSON.stringify(message["content"]))
+
+  test("#given a transcript longer than the window on b and on this device #when thread_read starts at its first message and follows next_cursor #then every message is read once, in order (#15146)", async () => {
+    const { run, localAt } = pagingAccount([...LONG], "e149")
+    const expected = contentsOf(LONG)
+    expect(expected).toHaveLength(150)
+    expect(await walkFrom(run, { from_start: true, max_bytes: 4000 })).toEqual(expected)
+    expect(await walkFrom((args) => localAt("e149", args), { from_start: true, max_bytes: 4000 })).toEqual(expected)
+  })
+
+  test("#given a transcript longer than the window #when thread_read asks for limit 150 #then the newest 150 messages are the window on b and on this device, and its cursor pages within it (#15146, #15073)", async () => {
+    const { run, localAt } = pagingAccount([...LONG], "e149")
+    const expected = contentsOf(LONG)
+    expect(await walkFrom(run, { limit: 150, max_bytes: 4000 })).toEqual(expect.arrayContaining(expected))
+    for (const read of [run, (args: JsonObject) => localAt("e149", args)]) {
+      const whole = await read({ limit: 150, max_bytes: 1_000_000 })
+      expect(itemsOf(whole).map((item) => item.content)).toEqual(expected)
+      const window = await read({ limit: 100, max_bytes: 1_000_000 })
+      expect(itemsOf(window).map((item) => item.content)).toEqual(expected.slice(-100))
+    }
+  })
+
+  test("#given a limit over the 200-message cap #when thread_read runs #then it reads 200 and says the limit was reduced (#15146)", async () => {
+    const { localAt } = pagingAccount(chain("e", null, 250, "many"), "e249")
+    const result = await localAt("e249", { limit: 500, max_bytes: 1_000_000 })
+    expect(result).toMatchObject({ kind: "ok", reduced: { limit: { requested: 500, used: 200 } } })
+    expect(itemsOf(result)).toHaveLength(200)
+  })
+
+  // `cursor: true` stands for a cursor a first read issued.
+  const CONFLICTS: readonly (readonly [{ readonly cursor?: true } & JsonObject, string])[] = [
+    [{ limit: 10, cursor: true }, "limit"],
+    [{ from_start: true, cursor: true }, "from_start"],
+    [{ from_start: true, limit: 10 }, "from_start"],
+  ]
+  test.each(CONFLICTS)(
+    "#given %j #when thread_read runs #then it is refused by name, nothing read (#15146)",
+    async ({ cursor, ...rest }, field) => {
+      const { localAt } = pagingAccount([...LONG], "e149")
+      const issued = cursor === true ? cursorOf(await localAt("e149", { max_bytes: 2000 })) : undefined
+      expect(issued === undefined).toBe(cursor !== true)
+      const args = { ...rest, ...(issued === undefined ? {} : { cursor: issued }) }
+      expect(await localAt("e149", args)).toMatchObject({
+        kind: "error",
+        error: { code: "invalid_arguments", details: { field } },
+      })
+    },
+  )
+
   test("#given an entry cursor in the t2 shape an earlier build issued #when it pages b's thread #then it is cursor_stale, never cursor_invalid from the whole-transcript reader (#14180)", async () => {
     const { run } = pagingAccount(sessionEntries(MESSAGES))
     // The revision a current read binds its cursors to, with the t2 layout (revision, one entry id) around it.

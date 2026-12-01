@@ -152,8 +152,12 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
   readonly dispose: () => void
 } {
   // One ledger of the threads these tools closed on other devices, read by every tool through the remote surface (#14170).
-  const options =
-    surface.remote === undefined ? surface : { ...surface, remote: releasedOnAbort(withClosedRows(surface.remote)) }
+  // #14910: these tools carry the local-file permission shortcut, so an id approved from a session file here stays here.
+  const options = {
+    ...surface,
+    sessionFileApprovesHere: true as const,
+    ...(surface.remote === undefined ? {} : { remote: releasedOnAbort(withClosedRows(surface.remote)) }),
+  }
   const { store, pipeline } = createGatewayServices(options, () => view({ offline: true }))
   const now = options.now ?? store.now
   async function view(request?: ThreadHostViewRequest): Promise<ThreadHostView> {
