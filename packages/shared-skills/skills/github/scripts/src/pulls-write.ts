@@ -65,7 +65,7 @@ export const pullWriteOps = (gh: GitHub) => ({
   }),
   edit: op({
     description:
-      "Change a PR's title, body, base or open/closed state; add or remove labels; request reviewers. Replaces `gh pr edit` / `gh pr reopen`.",
+      "Change a PR's title, body, base, open/closed state, milestone (null clears it) or whether maintainers can push to a fork's head; add or remove labels, reviewers (users or teams) and assignees. Replaces `gh pr edit` / `gh pr reopen`.",
     input: s.object({
       repo: repoField,
       number: numberField,
@@ -76,6 +76,13 @@ export const pullWriteOps = (gh: GitHub) => ({
       addLabels: s.optional(s.array(s.string())),
       removeLabels: s.optional(s.array(s.string())),
       addReviewers: s.optional(s.array(s.string())),
+      removeReviewers: s.optional(s.array(s.string())),
+      addTeamReviewers: s.optional(s.array(s.string({ description: "Team slug." }))),
+      removeTeamReviewers: s.optional(s.array(s.string())),
+      addAssignees: s.optional(s.array(s.string())),
+      removeAssignees: s.optional(s.array(s.string())),
+      milestone: s.optional(s.json<number | null>({ type: ["integer", "null"], description: "Milestone number; null removes it." })),
+      maintainerCanModify: s.optional(s.boolean()),
     }),
     annotations: writes,
     run: async ({
@@ -88,13 +95,22 @@ export const pullWriteOps = (gh: GitHub) => ({
       addLabels,
       removeLabels,
       addReviewers,
+      removeReviewers,
+      addTeamReviewers,
+      removeTeamReviewers,
+      addAssignees,
+      removeAssignees,
+      milestone,
+      maintainerCanModify,
     }) => {
       const r = await gh.repo(repo);
       const patch = Object.fromEntries(
-        Object.entries({ title, body, base, state }).filter(
+        Object.entries({ title, body, base, state, maintainer_can_modify: maintainerCanModify }).filter(
           ([, v]) => v !== undefined,
         ),
       );
+      if (milestone !== undefined)
+        await gh.rest("PATCH", `repos/${r.full}/issues/${number}`, { body: { milestone } });
       const p =
         Object.keys(patch).length > 0
           ? await gh.rest("PATCH", `repos/${r.full}/pulls/${number}`, {
@@ -108,12 +124,14 @@ export const pullWriteOps = (gh: GitHub) => ({
         addLabels ?? [],
         removeLabels ?? [],
       );
-      if (addReviewers?.length)
-        await gh.rest(
-          "POST",
-          `repos/${r.full}/pulls/${number}/requested_reviewers`,
-          { body: { reviewers: addReviewers } },
-        );
+      const reviewers = `repos/${r.full}/pulls/${number}/requested_reviewers`;
+      if (addReviewers?.length || addTeamReviewers?.length)
+        await gh.rest("POST", reviewers, { body: { reviewers: addReviewers ?? [], team_reviewers: addTeamReviewers ?? [] } });
+      if (removeReviewers?.length || removeTeamReviewers?.length)
+        await gh.rest("DELETE", reviewers, { body: { reviewers: removeReviewers ?? [], team_reviewers: removeTeamReviewers ?? [] } });
+      const assignees = `repos/${r.full}/issues/${number}/assignees`;
+      if (addAssignees?.length) await gh.rest("POST", assignees, { body: { assignees: addAssignees } });
+      if (removeAssignees?.length) await gh.rest("DELETE", assignees, { body: { assignees: removeAssignees } });
       return {
         repo: r.full,
         ...created(p),
