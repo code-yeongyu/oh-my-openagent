@@ -79,8 +79,9 @@ export function rowProof(
   proof?: RowLiveness,
 ): { state: ThreadState; liveness?: RowLiveness; verification?: "unverified"; hold?: RowHold } {
   if (!proof) return { state: legacy, verification: "unverified" as const }
+  // Archived and retired are facts about the thread itself, not about whether something runs it; a not-running proof keeps them.
   const state =
-    legacy === "archived"
+    legacy === "archived" || (legacy === "retired" && proof.kind === "not_running")
       ? legacy
       : proof.kind === "running"
         ? proof.activity === "parked"

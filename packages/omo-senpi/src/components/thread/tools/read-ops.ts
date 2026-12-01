@@ -59,6 +59,9 @@ export function listThreads(
       !listed.has(entry.thread_id) &&
       inScope(entry.thread_id),
   )
+  // A thread closed for good (thread_close, a takeover, the engine's own retirement) is retired, not resumable (#16053).
+  const retired = (threadId: string): boolean =>
+    sessionsDirectory !== undefined && retirementOf(sessionsDirectory, threadId) !== undefined
   const order = new Map(book.map((entry, index) => [entry.thread_id, index]))
   const shown = listedStates(states)
   const threads = [
@@ -66,7 +69,7 @@ export function listThreads(
       const entry = entryOf(session)
       return rowNamed(summary(session, entry), entry?.name ?? session.name, entry?.title)
     }),
-    ...inactive.map((entry) => rowNamed(degradedSummary(entry), entry.name, entry.title)),
+    ...inactive.map((entry) => rowNamed(degradedSummary(entry, retired(entry.thread_id)), entry.name, entry.title)),
   ]
     .filter((thread) => shown.has(thread.state))
     .sort(
@@ -76,9 +79,9 @@ export function listThreads(
     )
     .map((thread) => threadRow(thread))
   const rowIds = new Set(threads.map((thread) => thread.thread))
-  // An unread file's thread is inactive or archived (only its file knows which), so a filter showing either is partial.
+  // An unread file's thread is inactive, archived or retired (only its files know which), so a filter showing any is partial.
   const dropped =
-    shown.has("inactive") || shown.has("archived")
+    shown.has("inactive") || shown.has("archived") || shown.has("retired")
       ? scanned.unread.filter((id) => !listed.has(id) && !rowIds.has(id)).length
       : 0
   // An endpoint that did not answer (timed out, an auth or protocol failure) may hold threads this listing reads from their
