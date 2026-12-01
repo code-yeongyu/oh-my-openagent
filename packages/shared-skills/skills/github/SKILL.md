@@ -47,6 +47,9 @@ const pr = await client.pr.view({ repo: "owner/name", number: 123 })
 | `gh run rerun / cancel / delete / download` | `run.rerun` `run.cancel` `run.delete` `run.download` | cancel only runs you started; `download` unpacks artifacts into `dir` |
 | `gh workflow run / list / view / enable / disable` | `run.dispatch` `workflow.list` `workflow.view` `workflow.enable` `workflow.disable` | |
 | `gh cache list / delete` | `cache.list` `cache.delete` | |
+| `gh api .../branches`, `.../git/refs`, `.../tags` | `branch.list/view/create/delete`, `tag.list/view/create/delete` | `list` takes `prefix`; `create` takes `from` (SHA, branch or tag); `delete` needs `confirm` equal to the name |
+| `gh api .../compare/{base}...{head}` | `repo.compare` | `status`, `ahead`, `behind`, `mergeBase`, `commits`, `files` |
+| `gh api .../issues/{n}/comments`, `.../issues/comments/{id}` | `issue.comments`, `comment.view`, `comment.delete` | `issue.comments` lists every comment with ids (`since`, `truncated`); edit by id with `issue.comment({ editId })` |
 
 ## Repositories and everything else
 
