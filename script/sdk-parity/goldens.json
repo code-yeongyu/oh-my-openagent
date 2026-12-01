@@ -320,13 +320,15 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_list({}). It takes: all_scope, state, children_of, idempotency_key.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_list({}). It takes: all_scope, state, children_of, query, limit, idempotency_key.",
         "details": {
           "field": "unknown_field",
           "accepted": [
             "all_scope",
             "state",
             "children_of",
+            "query",
+            "limit",
             "idempotency_key"
           ],
           "corrected_call": "tool.thread_list({})"
@@ -532,13 +534,14 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_set_model({\"thread\":\"missing-thread\",\"model\":\"m\"}). It takes: thread, model, provider, all_scope, idempotency_key.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_set_model({\"thread\":\"missing-thread\",\"model\":\"m\"}). It takes: thread, model, provider, reasoning, all_scope, idempotency_key.",
         "details": {
           "field": "unknown_field",
           "accepted": [
             "thread",
             "model",
             "provider",
+            "reasoning",
             "all_scope",
             "idempotency_key"
           ],
