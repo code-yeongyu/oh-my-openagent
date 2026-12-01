@@ -79,6 +79,8 @@ const SDDL_READER = DESCRIBE_DACL_SCRIPT.slice(0, DESCRIBE_DACL_SCRIPT.lastIndex
 // machine, and a pass of separate scripts (SID, apply, read-back with its C# compile, alias) for each entry made each omo
 // command spend many of them. The apply is the vendored script, run per entry as a script block; the read-back is the
 // vendored Win32 reader; the verdict is judged here, as windowsSecureFile judges it. Inputs travel in the environment.
+// The entry list is parsed into a variable before the loop: Windows PowerShell 5.1 sends a JSON array down a pipeline
+// as ONE object, so `@($json | ConvertFrom-Json)` looped once over every path at once (#15784).
 const OWNER_ONLY_PASS_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -87,7 +89,8 @@ $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $sid = $identity.User.Value
 $apply = [scriptblock]::Create($env:LA_APPLY)
 $read = @()
-foreach ($entry in @($env:LA_ENTRIES | ConvertFrom-Json)) {
+$entries = ConvertFrom-Json -InputObject $env:LA_ENTRIES
+foreach ($entry in $entries) {
   $env:LA_PATH = $entry.path
   $env:LA_SID = $sid
   $env:LA_KIND = $entry.kind
