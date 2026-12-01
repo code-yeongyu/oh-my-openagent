@@ -1,18 +1,24 @@
 import type {
+  ModelsResult,
   ThreadArchiveResult,
   ThreadCloseResult,
   ThreadCreateResult,
   ThreadHandoffResult,
   ThreadInterruptResult,
   ThreadListResult,
+  ThreadLocalAliasNote,
   ThreadReadResult,
   ThreadReceiptResult,
   ThreadRenameResult,
+  ThreadRetractResult,
   ThreadSendResult,
   ThreadSetModelResult,
   ThreadSetReasoningResult,
+  ThreadUnloadResult,
   ThreadWaitOutcome,
 } from "../../../thread/contracts/results"
+import type { DevicesResult } from "../../../thread/contracts/devices"
+import type { HarnessesResult } from "../../../thread/contracts/harnesses"
 import type { ResumeAnswer } from "../../../thread/control/resume-types"
 import type { ReleaseSessionReply } from "../../../thread/gateway/adapter"
 import type { GatewayDeliverySuccess } from "../../../thread/gateway/types"
@@ -25,6 +31,7 @@ import type { FollowEvent, FollowOutcome, JsonObject, ReadPage, SessionDetail, S
 type Ok<Body> = { readonly kind: "ok"; readonly thread: string } & Body
 
 export type {
+  ModelsResult,
   ThreadArchiveResult,
   ThreadCloseResult,
   ThreadCreateResult,
@@ -34,9 +41,11 @@ export type {
   ThreadReadResult,
   ThreadReceiptResult,
   ThreadRenameResult,
+  ThreadRetractResult,
   ThreadSendResult,
   ThreadSetModelResult,
   ThreadSetReasoningResult,
+  ThreadUnloadResult,
 }
 
 /**
@@ -48,6 +57,12 @@ export type ThreadSendAnswer =
       readonly endpoint_kind?: GatewayDeliverySuccess["endpoint_kind"]
     })
   | Exclude<ThreadSendResult, { readonly kind: "ok" }>
+
+/** threads.harnesses: FAP `harnesses`, the agents this device can start a thread on. */
+export type ThreadHarnessesResult = HarnessesResult
+
+/** threads.devices: FAP `devices`, the account's devices a thread can be created on, by name (no ids). */
+export type ThreadDevicesResult = DevicesResult
 
 /** threads.resume (contract row 30): the receipt of the guarded resume, or the hold that stands and who can lift it. */
 export type ThreadResumeResult = ResumeAnswer
@@ -73,7 +88,15 @@ export type ThreadLocateResult = Ok<{ readonly located: LocatedThread | SessionL
 
 export type ThreadEntriesResult = Ok<{ readonly page: ReadPage }>
 
-export type ThreadMessagesResult = Ok<{ readonly messages: readonly JsonObject[] }>
+/** The engine's message list cut to the budget from the newest message back, oldest first; `truncated` when older ones did not fit. */
+export type ThreadMessagesResult = Ok<{
+  readonly messages: readonly JsonObject[]
+  readonly truncated: boolean
+  readonly total_items: number
+  readonly max_bytes: number
+  /** The asked max_bytes passed the 1 MiB cap: `max_bytes` is the cap the read took (never a refusal). */
+  readonly clamped?: true
+}>
 
 export type ThreadGetResult = Ok<{ readonly session: SessionDetail }>
 
@@ -82,13 +105,6 @@ export type ThreadWaitResult = Ok<{ readonly wait: ThreadWaitOutcome }>
 /** The remote stream's nonterminal events; its own `end` and `failed` become the root stream's one terminal event. */
 export type ThreadFollowEvent = Exclude<FollowEvent, { readonly kind: "end" | "failed" }>
 export type ThreadFollowOutcome = FollowOutcome
-
-/** The session left its host and stays resumable; what it dropped is named, as `omo host session unload` reports it. */
-export type ThreadUnloadResult = Ok<{
-  readonly unloaded: boolean
-  readonly dropped_deliveries: readonly string[]
-  readonly detached_children: readonly string[]
-}>
 
 /** The engine's own `release_session` reply, kept as the value: release is one of the 4.4 exceptions. */
 export type ThreadReleaseResult = ReleaseSessionReply
@@ -103,6 +119,10 @@ export type ThreadAdoptResult = Ok<{
 
 export type ThreadAliasResolveResult = Ok<{ readonly alias: string; readonly device?: string }>
 
-export type ThreadAliasSetResult = Ok<{ readonly alias: string }>
+/**
+ * thread_rename's alias branch: with no account to hold the alias, it changed nothing account-wide and named the thread by
+ * it on its device instead (`alias_scope: "local"`, #13104), as the tool answers today.
+ */
+export type ThreadAliasSetResult = Ok<{ readonly alias: string } & ThreadLocalAliasNote>
 
 export type ThreadAliasClearResult = Ok<{ readonly alias: string | null }>

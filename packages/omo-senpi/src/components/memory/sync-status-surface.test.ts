@@ -188,6 +188,11 @@ test.each([
     SYNC_HELD_NOTICE_PREFIX,
   ],
   [
+    "a file kept back by its name (#15912)",
+    { kind: "kept_back", files: [{ path: "CON.md", rule: "reserved-device-name" }], since: 0, at: 1 } as const,
+    SYNC_HELD_NOTICE_PREFIX,
+  ],
+  [
     "a stranded lock",
     {
       kind: "failing",

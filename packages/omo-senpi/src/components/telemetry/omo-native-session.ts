@@ -15,7 +15,11 @@ import {
   type TelemetryTransportFactory,
 } from "@oh-my-opencode/telemetry-core/injected"
 import { createSenpiTelemetryTransportFactory } from "./otlp"
-import { isOmoTelemetryEnabled, type OmoConfig } from "@oh-my-opencode/omo-config-core"
+import {
+  isOmoTelemetryEnabled,
+  isTelemetrySwitchedOffInUserConfig,
+  type OmoConfig,
+} from "@oh-my-opencode/omo-config-core"
 import {
   isDarwinAutomountTriggerPath,
   isPathInside,
@@ -34,11 +38,11 @@ import { createCategoryConfigCapture } from "./omo-native-category-config"
 import {
   OMO_NATIVE_PROPERTY_ALLOWLISTS,
   OMO_NATIVE_SCHEMA_VERSION,
-  createOmoNativeProductConfig,
   getOmoNativeAttribution,
   getOmoNativeStateDir,
   hashSessionId,
 } from "./product-identity"
+import { createOmoNativeProductConfig } from "./omo-native-posthog-config"
 import { loadEngineTables, readConnectedAccounts } from "./account-inventory"
 import { readOmoNativeInventory, type OmoNativeInventoryDiagnostic } from "./session-inventory"
 import { resolveSessionModelRegistry } from "./session-model-registry"
@@ -383,6 +387,8 @@ function configEnabled(
   eventCtx: unknown,
   env: TelemetryEnv,
 ): boolean {
+  // The user's root switch is a hard off that no project file or profile (the Desktop's omo-desktop) re-enables (#15899).
+  if (isTelemetrySwitchedOffInUserConfig(env)) return false
   const cwd = extractString(eventCtx, "cwd")
   if (options.isConfigEnabled !== undefined) return options.isConfigEnabled(cwd, env)
   try {

@@ -26,6 +26,9 @@
     "./sync-device-retire": {
       "import": "./src/sync/device-retire.ts"
     },
+    "./sync-device-row": {
+      "import": "./src/sync/account/device-row-sync.ts"
+    },
     "./sync-trust-pin-read": {
       "import": "./src/sync/crypto/trust-pin-read.ts"
     },
@@ -55,11 +58,18 @@
     },
     "./completion-links": {
       "import": "./src/reflection/completion-links.ts"
+    },
+    "./rebased-integrations": {
+      "import": "./src/reflection/rebased-integrations.ts"
+    },
+    "./rebase-replaced": {
+      "import": "./src/reflection/worktree-integration-rebase.ts"
     }
   },
   "imports": {
     "#memory-external-projection": "./src/compile/external-projection.ts",
-    "#memory-completion-links": "./src/reflection/completion-links.ts"
+    "#memory-completion-links": "./src/reflection/completion-links.ts",
+    "#memory-rebase-replaced": "./src/reflection/worktree-integration-rebase.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit -p tsconfig.json",

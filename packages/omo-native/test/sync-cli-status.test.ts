@@ -10,9 +10,12 @@ import { Command } from "commander"
 import type { LiveDevice } from "../../account-core/src/devices"
 import { ApiRefusal } from "../../account-core/src/protocol"
 import { temporaryHome } from "../../account-core/src/test-support"
-import { configureSyncCommands } from "../sync-cli"
+import { keptBackReason } from "../../memory-core/src/sync/engine/kept-back-copy.ts"
+import { keptBackUncheckedReason } from "../sdk-sync-kept-back"
+import { configureSyncCommands, type SyncCommandDependencies } from "../sync-cli"
 import type { SyncContext } from "../sync-context"
-import { type EngineSyncRead, readEngineSyncStatus } from "../sync-engine-status"
+import { readEngineSyncStatus } from "../../omo-senpi/src/components/omo-sdk/account/engine-sync-read"
+import type { EngineSyncRead } from "../../omo-senpi/src/components/omo-sdk/sync-types"
 
 const initialExitCode = process.exitCode
 afterEach(() => {
@@ -85,7 +88,12 @@ async function context(
   }
 }
 
-async function status(args: string[], ctx: SyncContext, engine: EngineSyncRead) {
+async function status(
+  args: string[],
+  ctx: SyncContext,
+  engine: EngineSyncRead,
+  keptBack: SyncCommandDependencies["keptBack"] = async () => [],
+) {
   const out: string[] = []
   const err: string[] = []
   const program = new Command("omo").exitOverride()
@@ -99,13 +107,25 @@ async function status(args: string[], ctx: SyncContext, engine: EngineSyncRead) 
     env: {},
     terminalAvailable: () => false,
     engineStatus: async () => engine,
+    keptBack,
     members: async () => new Set(["p_svc", "p_b"]),
   })
   await program.parseAsync(["sync", "status", ...args], { from: "user" })
   return { out, err, exit: process.exitCode }
 }
 
-const RUNNING: EngineSyncRead = { kind: "running" }
+const RUNNING: EngineSyncRead = {
+  kind: "running",
+  details: {
+    kind: "read",
+    sync: {
+      state: "synced",
+      lastSyncedAtISO: "2026-11-20T00:30:00.000Z",
+      appliedWhileOffline: 2,
+      held: { keys: ["notes/big.md"], reason: "It is over the size limit.", action: "Make it smaller." },
+    },
+  },
+}
 
 describe("omo sync status", () => {
   test("reports account, join, switch, the account's devices, pending joins and the engine as JSON", async () => {
@@ -143,7 +163,39 @@ describe("omo sync status", () => {
       },
       pending: { ok: true, list: [{ id: "pend_1", expiresAt: "2026-11-20T02:00:00.000Z", answered: false }] },
       engine: RUNNING,
+      keptBack: { ok: true, list: [] },
     })
+  })
+
+  test("names every memory file kept back by its name with why, under its repository", async () => {
+    // given a repository holding a file a Windows device cannot hold and a symlink
+    const ctx = await context({ joined: true })
+    const files = [
+      { path: "CON.md", rule: "reserved-device-name" as const },
+      { path: "link.md", rule: "symlink" as const },
+    ]
+    // when status runs
+    const { out, exit } = await status([], ctx, RUNNING, async () => [
+      { repo: "/m/agents/a/repo", checked: true, files },
+    ])
+    // then each file is on its own line with the rule's sentence, never the rule code alone
+    expect(exit).toBe(0)
+    expect(out).toContain("  /m/agents/a/repo:")
+    for (const { path, rule } of files) expect(out).toContain(`    ${path}: ${keptBackReason(rule)}`)
+    expect(out.some((line) => line.includes("reserved-device-name"))).toBe(false)
+  })
+
+  test("a repository whose names are not checked yet is named as not checked, never counted as none", async () => {
+    // given one repository whose engine has not recorded a cycle
+    const ctx = await context({ joined: true })
+    // when status runs
+    const { out, exit } = await status([], ctx, RUNNING, async () => [
+      { repo: "/m/agents/a/repo", checked: false, why: "no_cycle_yet" },
+    ])
+    // then it is listed as not checked with why, and the status never says no file is kept back
+    expect(exit).toBe(0)
+    expect(out).toContain(`  /m/agents/a/repo: not checked (${keptBackUncheckedReason("no_cycle_yet")})`)
+    expect(out).not.toContain("Files not syncing: none")
   })
 
   test("a device that is not joined and switched off says so, and no engine is reported as such", async () => {
@@ -157,6 +209,25 @@ describe("omo sync status", () => {
     expect(out).toContain("    old (dev_old): sync unknown")
     expect(out).toContain("  pend_1: expires 2026-11-20T02:00:00.000Z, waiting")
     expect(out).toContain("Engine: no engine is running on this machine.")
+  })
+
+  test("a running engine's memory sync details, or why it gave none, are shown as lines (#14456)", async () => {
+    // given a joined device, and an engine that answers, one too old to answer, and one with nothing loaded
+    const ctx = await context({ joined: true })
+    // when status runs against each
+    const read = (await status([], ctx, RUNNING)).out
+    const old = (
+      await status([], ctx, { kind: "running", details: { kind: "not_offered", reason: "engine_predates_read" } })
+    ).out
+    const idle = (
+      await status([], ctx, { kind: "running", details: { kind: "not_offered", reason: "no_session_loaded" } })
+    ).out
+    // then the answer's state, last sync, held files and offline count are lines, and each gap says why
+    expect(read).toContain("Engine: running; memory sync synced, last synced 2026-11-20T00:30:00.000Z.")
+    expect(read).toContain("  Held back (1): notes/big.md. Make it smaller.")
+    expect(read).toContain("  Memories updated after the last offline gap: 2")
+    expect(old.some((line) => line.startsWith("Engine: running. It is older"))).toBe(true)
+    expect(idle).toContain("Engine: running, with no session loaded to report its memory sync.")
   })
 
   test("a refused device list reports its own reason and leaves the other sections readable", async () => {
@@ -215,39 +286,66 @@ describe("omo sync status", () => {
   )
 
   test.skipIf(process.platform === "win32")(
-    "the operator socket decides: absent or a leftover file is no engine, a listener is running and receives nothing",
+    "the engine is read with one observing read_extension_state: its answer, an older engine and nothing loaded (#14456)",
     async () => {
-      // given an agent dir with no socket, then a stale regular file at the path, then a real listener
+      // given an agent dir with no socket, then a stale regular file at the path, then a host answering line records
       const home = await temporaryHome()
       const socket = `${home}/rpc.sock`
       const env = { OMO_CODING_AGENT_DIR: home, OMO_RPC_SOCKET: socket }
-      // when the engine is read through that socket each time
-      const absent = await readEngineSyncStatus(env)
+      const absent = await readEngineSyncStatus(env, home)
       await Bun.write(socket, "")
-      const stale = await readEngineSyncStatus(env)
+      const stale = await readEngineSyncStatus(env, home)
       await Bun.file(socket).delete()
-      const received: Buffer[] = []
-      const closed = Promise.withResolvers<void>()
+      const requests: Record<string, unknown>[] = []
+      let answer: Record<string, unknown> = {}
       const server = createServer((connection) => {
-        connection.on("data", (chunk: Buffer) => received.push(chunk))
-        connection.on("close", () => closed.resolve())
+        let buffered = ""
+        connection.on("data", (chunk: Buffer) => {
+          buffered += chunk.toString("utf8")
+          for (let end = buffered.indexOf("\n"); end >= 0; end = buffered.indexOf("\n")) {
+            const request = JSON.parse(buffered.slice(0, end)) as Record<string, unknown>
+            buffered = buffered.slice(end + 1)
+            requests.push(request)
+            const reply = request.type === "get_protocol_info" ? { success: true, data: {} } : answer
+            connection.write(
+              `${JSON.stringify({ id: request.id, type: "response", command: request.type, ...reply })}\n`,
+            )
+          }
+        })
       })
       await new Promise<void>((resolve) => server.listen(socket, resolve))
       try {
-        const running = await readEngineSyncStatus(env)
-        await Promise.race([
-          closed.promise,
-          new Promise((_, reject) => setTimeout(() => reject(new Error("waited 5s for the probe to close")), 5_000)),
-        ])
-        // then only the listener reads as running, and the probe sent no request (no auth, no attach)
+        // when the engine answers, then refuses as an older engine, then has no session loaded
+        answer = { success: true, data: { sync: { state: "synced", lastSyncedAtISO: "2026-11-20T00:30:00.000Z" } } }
+        const read = await readEngineSyncStatus(env, home)
+        answer = { success: false, error: "Unknown command: read_extension_state", errorCode: "unknown_command" }
+        const older = await readEngineSyncStatus(env, home)
+        answer = { success: false, error: "extension_runtime_unavailable" }
+        const idle = await readEngineSyncStatus(env, home)
+        // then each answer maps to its details, and every request was an observing read of the sync state only
         expect(absent).toEqual({ kind: "no_engine" })
         expect(stale).toEqual({ kind: "no_engine" })
-        expect(running).toEqual({ kind: "running" })
-        expect(Buffer.concat(received).length).toBe(0)
+        expect(read).toEqual({
+          kind: "running",
+          details: { kind: "read", sync: { state: "synced", lastSyncedAtISO: "2026-11-20T00:30:00.000Z" } },
+        })
+        expect(older).toEqual({ kind: "running", details: { kind: "not_offered", reason: "engine_predates_read" } })
+        expect(idle).toEqual({ kind: "running", details: { kind: "not_offered", reason: "no_session_loaded" } })
+        expect(requests.map((request) => [request.type, request.observe, request.sessionId])).toEqual(
+          Array.from({ length: 3 }, () => [
+            ["get_protocol_info", true, undefined],
+            ["read_extension_state", true, undefined],
+          ]).flat(),
+        )
+        expect(requests.filter((request) => request.type === "read_extension_state").map((r) => r.name)).toEqual([
+          "omo.memory.sync.state",
+          "omo.memory.sync.state",
+          "omo.memory.sync.state",
+        ])
         // and a socket this user may not open is "could not be checked", never "no engine"
         if (process.getuid?.() !== 0) {
           await chmod(socket, 0o000)
-          expect((await readEngineSyncStatus(env)).kind).toBe("unreadable")
+          expect((await readEngineSyncStatus(env, home)).kind).toBe("unreadable")
         }
       } finally {
         server.close()

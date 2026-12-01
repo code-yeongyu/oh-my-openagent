@@ -3,22 +3,33 @@ import type { EntryPageRead } from "../paged-reader"
 import type { ThreadTranscriptEntry } from "../reader"
 import type { InterruptOutcome } from "./interrupt"
 import type { ModelChoice } from "../tools/model-match"
-import type { ThreadCloseAnswer, ThreadCloseOptions } from "../tools/ports"
+import type { ThreadCloseAnswer, ThreadCloseOptions, ThreadUnloadAnswer, ThreadUnloadOptions } from "../tools/ports"
 import { threadModel } from "../tools/thread-state"
 import type { ThreadModel, ThreadResultSummary, ThreadSummary, ThreadWaitOutcome } from "../contracts"
 
+/** `pendingModel`: the switch the holder keeps until its next compaction (senpi `pendingModelSwitch`), when one is held. */
 export type SessionModelState = {
   readonly model: ThreadModel
   readonly thinkingLevel: string
+  readonly pendingModel?: ThreadModel
+}
+
+/** The approval mode a session runs in, from its `get_state` (senpi `permissionModeOf`); undefined when it reports none. */
+export function sessionPermissionPreset(state: { readonly permissionPreset?: unknown }): string | undefined {
+  return typeof state.permissionPreset === "string" ? state.permissionPreset : undefined
 }
 
 export function sessionModelState(state: {
   readonly model?: unknown
   readonly thinkingLevel?: unknown
+  readonly pendingModelSwitch?: unknown
 }): SessionModelState | undefined {
   const { thinkingLevel } = state
   const { model } = threadModel(state.model)
-  return model !== undefined && typeof thinkingLevel === "string" ? { model, thinkingLevel } : undefined
+  const { model: pendingModel } = threadModel(state.pendingModelSwitch)
+  return model !== undefined && typeof thinkingLevel === "string"
+    ? { model, thinkingLevel, ...(pendingModel === undefined ? {} : { pendingModel }) }
+    : undefined
 }
 
 /**
@@ -39,6 +50,8 @@ export type SessionControl = {
   readonly interrupt: (turnId?: string) => Promise<InterruptOutcome>
   /** The one close ladder (`close-ladder.ts`) on the thread's engine. */
   readonly close: (options?: ThreadCloseOptions) => Promise<ThreadCloseAnswer>
+  /** One `unload_session` with the caller's options (`close-ladder.ts` `unloadOver`): the SDK's `threads.unload`. */
+  readonly unload: (options: ThreadUnloadOptions) => Promise<ThreadUnloadAnswer>
   readonly setName: (name: string) => Promise<void>
   /**
    * The session's model catalog. `held`: answered from a copy the leg keeps (bounded in age), on which only an exact
@@ -49,7 +62,17 @@ export type SessionControl = {
   }) => Promise<{ readonly models: readonly ModelChoice[]; readonly held: boolean }>
   /** A fresh `get_state` snapshot of the model and level, for restoring a refused compound switch. */
   readonly getModelState: () => Promise<SessionModelState | undefined>
-  readonly setModel: (provider: string, id: string) => Promise<{ readonly provider: string; readonly id: string }>
+  /**
+   * The approval mode the session runs in now (FAP: the thread's preset in use), from a fresh `get_state`. Only this
+   * device's leg reads it (an in-process call); a read of another device's thread costs no extra round trip for it.
+   */
+  readonly getPermissionPreset?: () => Promise<string | undefined>
+  /** `effectId`: the holder's effect ledger answers a repeat under it without switching again. */
+  readonly setModel: (
+    provider: string,
+    id: string,
+    options?: { readonly effectId?: string },
+  ) => Promise<{ readonly provider: string; readonly id: string }>
   readonly getAvailableThinkingLevels: () => Promise<readonly string[]>
   /**
    * Changes only this session's level (`SESSION_ONLY_THINKING_SCOPE`), never the device's remembered level for the
@@ -64,6 +87,8 @@ export type SessionControl = {
   readonly readEntryPage?: (read: {
     readonly max_bytes?: number
     readonly cursor?: string
+    /** A message id (`<entryId>:<index>`): the messages newer than it, oldest first. */
+    readonly after?: string
   }) => Promise<EntryPageRead | { readonly kind: "unsupported" }>
   /**
    * Waits, bounded, until the thread's turn is observed to end, on the leg's own status events (never a polling loop):
@@ -107,6 +132,11 @@ export function refuse(
   details?: Readonly<Record<string, unknown>>,
 ): ControlRefusal {
   return new ControlRefusal(threadToolFailure(code, message, next, details))
+}
+
+/** A control's typed refusal carrying a failure refusal() made, as it is, so its template provenance reaches the receipt. */
+export function refuseWith(failure: ThreadToolFailure): ControlRefusal {
+  return new ControlRefusal(failure)
 }
 
 export function controlRefusalOf(error: unknown): ThreadToolFailure | undefined {

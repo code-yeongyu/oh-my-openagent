@@ -9,6 +9,10 @@ import type * as Receipt from "./receipt"
 import type * as ReopenParked from "./reopen-parked"
 import type * as HolderRetire from "./holder-retire"
 import type * as CloseLocated from "../control/close-located"
+import type * as Adopt from "../control/adopt"
+import type * as Devices from "../tools/devices"
+import type * as LocalEntryPages from "../control/local-entry-pages"
+import type * as ReadSlices from "../tools/read-slices"
 import type * as PublishedClaims from "../tools/published-claims"
 import type { SessionControl } from "../control/port"
 import type { DeliveryTransport } from "../gateway/transport"
@@ -17,7 +21,7 @@ import type { RemoteSessionRow, RemoteThreadSurface } from "./ports"
 
 type Runtime = Pick<
   typeof CrossDevice,
-  "claimCreatedAlias" | "listAcross" | "planCreate" | "renameAlias" | "withAlias"
+  "claimCreatedAlias" | "clearAlias" | "listAcross" | "planCreate" | "renameAlias" | "resolveAlias" | "withAlias"
 > &
   Pick<typeof RelayTransport, "createRelayTransport"> &
   Pick<typeof RelayControl, "createRelayControl"> &
@@ -25,6 +29,10 @@ type Runtime = Pick<
   Pick<typeof ReopenParked, "reopenParkedRow"> &
   Pick<typeof HolderRetire, "holderPort"> &
   Pick<typeof CloseLocated, "closeLocated"> &
+  Pick<typeof Adopt, "adoptLocated"> &
+  Pick<typeof Devices, "omoDevices"> &
+  Pick<typeof LocalEntryPages, "readLocalEntryPage"> &
+  Pick<typeof ReadSlices, "liveReadResult" | "readArgumentsRefusal" | "readLiveSlice" | "readSessionFile"> &
   Pick<typeof PublishedClaims, "publishedClaims"> &
   Pick<typeof MonitorSource, "createRemoteMonitorSource" | "resolveMonitorTarget">
 
@@ -41,6 +49,10 @@ export const planCreate = async (...args: Parameters<Runtime["planCreate"]>) =>
 export const renameAlias = async (...args: Parameters<Runtime["renameAlias"]>) =>
   await (await runtime()).renameAlias(...args)
 export const withAlias = async (...args: Parameters<Runtime["withAlias"]>) => await (await runtime()).withAlias(...args)
+export const resolveAlias = async (...args: Parameters<Runtime["resolveAlias"]>) =>
+  await (await runtime()).resolveAlias(...args)
+export const clearAlias = async (...args: Parameters<Runtime["clearAlias"]>) =>
+  await (await runtime()).clearAlias(...args)
 export const claimCreatedAlias = async (...args: Parameters<Runtime["claimCreatedAlias"]>) =>
   await (await runtime()).claimCreatedAlias(...args)
 export const reopenParkedRow = async (...args: Parameters<Runtime["reopenParkedRow"]>) =>
@@ -53,6 +65,24 @@ export const holderPort = (remote: RemoteThreadSurface): HolderPort => ({
 /** thread_close's one body (`control/close-located.ts`) loads with the sidecar too: a close is rare and `omo.js` stays small. */
 export const closeLocated = async (...args: Parameters<Runtime["closeLocated"]>) =>
   await (await runtime()).closeLocated(...args)
+/** threads.adopt's plan (`control/adopt.ts`, #15974) loads with the sidecar too: only an adopt runs it. */
+export const adoptLocated = async (...args: Parameters<Runtime["adoptLocated"]>) =>
+  await (await runtime()).adoptLocated(...args)
+/** FAP `devices` (`tools/devices.ts`) loads with the sidecar too: it reads the relay, which the sidecar holds. */
+export const omoDevices = async (...args: Parameters<Runtime["omoDevices"]>) =>
+  await (await runtime()).omoDevices(...args)
+/** A thread_read page of this device's engine, through the tail reader the other-device leg uses (#14951). */
+export const readLocalEntryPage = async (...args: Parameters<Runtime["readLocalEntryPage"]>) =>
+  await (await runtime()).readLocalEntryPage(...args)
+/** thread_read's slice (`tools/read-slices.ts`: the reader, item ids, `after`) loads with the sidecar too (#14951). */
+export const readArgumentsRefusal = async (...args: Parameters<Runtime["readArgumentsRefusal"]>) =>
+  (await runtime()).readArgumentsRefusal(...args)
+export const readLiveSlice = async (...args: Parameters<Runtime["readLiveSlice"]>) =>
+  await (await runtime()).readLiveSlice(...args)
+export const liveReadResult = async (...args: Parameters<Runtime["liveReadResult"]>) =>
+  (await runtime()).liveReadResult(...args)
+export const readSessionFile = async (...args: Parameters<Runtime["readSessionFile"]>) =>
+  (await runtime()).readSessionFile(...args)
 /** thread_list's silent-endpoint fallback (#16025) runs only when a listed host is silent; it loads with the sidecar. */
 export const publishedClaims = async (...args: Parameters<Runtime["publishedClaims"]>) =>
   await (await runtime()).publishedClaims(...args)
@@ -93,10 +123,11 @@ export const createRelayControl = (remote: RemoteThreadSurface, row: RemoteSessi
     visible: async () => await (await built).visible(),
     interrupt: async (turnId) => await (await built).interrupt(turnId),
     close: async (options) => await (await built).close(options),
+    unload: async (options) => await (await built).unload(options),
     setName: async (name) => await (await built).setName(name),
     getAvailableModels: async (options) => await (await built).getAvailableModels(options),
     getModelState: async () => await (await built).getModelState(),
-    setModel: async (provider, id) => await (await built).setModel(provider, id),
+    setModel: async (provider, id, options) => await (await built).setModel(provider, id, options),
     getAvailableThinkingLevels: async () => await (await built).getAvailableThinkingLevels(),
     setThinkingLevel: async (level) => await (await built).setThinkingLevel(level),
     getMessages: async () => await (await built).getMessages(),

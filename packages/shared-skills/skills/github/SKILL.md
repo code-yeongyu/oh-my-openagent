@@ -29,24 +29,27 @@ const pr = await client.pr.view({ repo: "owner/name", number: 123 })
 
 | gh habit | Operation | What to know |
 |---|---|---|
-| `gh pr view` | `pr.view` | `state`, `draft`, `merged`, `mergeable`, `mergeState`, `reviewDecision`, `headSha`, `checks` (rollup), `closes`; `comments: N` adds the latest N; `body: false` trims |
+| `gh pr view` | `pr.view` | `state`, `draft`, `merged`, `mergeCommit`, `mergedBy`, `autoMerge`, `mergeable`, `mergeState`, `reviewDecision`, `headSha`, `baseSha`, `checks` (rollup), `closes`; `comments: N` / `commits: N` add the latest N; `body: false` trims |
 | `gh pr checks` | `pr.checks` | each check has `bucket` (pass, fail, pending, skipping, cancel), `required`, `runId`; plus `counts`; `only: ["fail"]` filters |
 | `gh pr checks --watch` | `pr.wait` | returns `verdict` pass, fail, timeout, no_checks or head_moved |
-| `gh pr list`, `gh pr status` | `pr.list`, `pr.status` | `state: "merged"`, `author`, `label` and `search` go through search; those items have no head/base |
+| `gh pr list`, `gh pr status` | `pr.list`, `pr.status` | items carry `headSha`, `baseSha`, `state: "merged"`, `mergedAt`, `mergeCommit`; `truncated` says the limit cut the list; `author`, `label`, `search` and merged-only also return `total` |
 | `gh pr diff` | `pr.files`, `pr.diff` | read `files` first; `diff` is capped by `maxBytes` |
 | `gh pr create / edit / comment / ready / close / reopen` | `pr.create` `pr.edit` `pr.comment` `pr.ready` `pr.close` | `comment.editId` replaces a comment; `ready.undo` turns it back into a draft; reopen is `edit({ state: "open" })` |
 | `gh pr review / update-branch / revert / lock / unlock` | `pr.review` `pr.updateBranch` `pr.revert` `pr.lock` `pr.unlock` | `review.comments` puts comments on lines of the diff; `updateBranch.expectedHeadSha` refuses a moved head with kind `conflict` |
 | review feedback (gh has no command) | `pr.reviews` `pr.replyToThread` `pr.resolveThread` `pr.dismissReview` | `reviews` returns review bodies and line threads with `resolved` and `outdated`; `unresolvedOnly: true` is the list still to handle; reply first, then resolve |
 | `gh pr checkout` | `pr.checkout` | runs git in the `dir` you pass |
-| `gh pr merge` | `pr.merge` | rule 3; default `method: "merge"`; `auto: true` enables auto-merge |
+| `gh pr merge`, `--admin` | `pr.merge` | rule 3, with the full 40-character SHA; without `method`, the first the repository allows; it calls the merge endpoint directly, so the token's bypass rights apply as with `--admin`; `auto: true` enables auto-merge (or merges now if it already can); a failed branch delete after the merge is `branchDeleteError`, never a throw |
 | `gh issue view / list / status / create / edit / comment / close / reopen` | `issue.view` `issue.list` `issue.status` `issue.create` `issue.edit` `issue.comment` `issue.close` | `list` excludes PRs and sorts by update; `close` takes `reason` and a `comment`; reopen is `edit({ state: "open" })` |
 | `gh issue pin / unpin / lock / unlock / transfer / develop / delete` | `issue.pin` `issue.unpin` `issue.lock` `issue.unlock` `issue.transfer` `issue.develop` `issue.delete` | `develop` lists or creates a linked branch; `delete` cannot be undone |
 | `gh run list / view` | `run.list` `run.view` | filter by `workflow`, `branch`, `sha`, `status`; `view` names the failed steps |
-| `gh run view --log-failed` | `run.logs` | failed jobs only; the raw tail is runner cleanup, so pass `grep: "##\\[error\\]"` to get the cause |
+| `gh run view --log-failed`, `--log`, `--job`, `--attempt` | `run.logs`, `run.job` | returns `{ items }`, one per job: failed jobs by default, `allJobs`, `jobId` (any job), `attempt`, `step` (number from `run.job`, or part of a name); `tail` (150), `head`, `full`, `maxBytes`; `output: <dir>` writes `<jobId>.log` files; an unavailable log is that job's `error`, and no matching job gives a `note`; the raw tail is runner cleanup, so pass `grep: "##\\[error\\]"` for the cause |
 | `gh run watch` | `run.wait` | returns the conclusion with failed jobs and steps |
 | `gh run rerun / cancel / delete / download` | `run.rerun` `run.cancel` `run.delete` `run.download` | cancel only runs you started; `download` unpacks artifacts into `dir` |
 | `gh workflow run / list / view / enable / disable` | `run.dispatch` `workflow.list` `workflow.view` `workflow.enable` `workflow.disable` | |
 | `gh cache list / delete` | `cache.list` `cache.delete` | |
+| `gh api repos/{o}/{r}/commits/{ref}`, `.../commits` | `commit.view`, `commit.list` | `view` gives files and stats (`patch: true` adds patches); `list` takes `ref`, `path`, `author`, `since`, `until` |
+| `gh api .../commits/{ref}/status`, `.../check-runs` | `commit.status`, `commit.checks` | for any ref, not only a PR head; `checks` items carry `id` and `output` |
+| `gh api .../check-runs/{id}/annotations` | `check.annotations` | `path`, `startLine`, `level`, `message`: where a failure is |
 
 ## Repositories and everything else
 

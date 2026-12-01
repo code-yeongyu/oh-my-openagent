@@ -73,6 +73,14 @@ export const THREAD_TOOL_METADATA: readonly ThreadToolEntry[] = [
     exposure: THREAD_TOOL_EXPOSURE,
   },
   {
+    name: "thread_retract",
+    label: "Withdraw queued follow-up",
+    description:
+      "Withdraws a follow-up sent to another session before its turn starts, by the turn_id its send answered; a turn that already started answers too_late with its status" +
+      ROUTE_TO_TASK,
+    exposure: THREAD_TOOL_EXPOSURE,
+  },
+  {
     name: "thread_close",
     label: "Close session",
     description:
@@ -114,6 +122,27 @@ export const THREAD_TOOL_METADATA: readonly ThreadToolEntry[] = [
     label: "Archive session",
     description:
       "Archives or unarchives a session so the session list hides or shows it again, for when the user is finished with a session but wants to keep it",
+    exposure: THREAD_TOOL_EXPOSURE,
+  },
+  {
+    name: "harnesses",
+    label: "List harnesses",
+    description:
+      "Lists the agent harnesses this device can start a session on, with what each supports (steer, fork, presets, reasoning levels), for when a caller needs a harness id or must check a feature before creating a session",
+    exposure: THREAD_TOOL_EXPOSURE,
+  },
+  {
+    name: "devices",
+    label: "List devices",
+    description:
+      "Lists the account's devices a session can be created on, by name, with whether each is online and which one is this machine, for when a caller must pick a device before creating a session",
+    exposure: THREAD_TOOL_EXPOSURE,
+  },
+  {
+    name: "models",
+    label: "List models",
+    description:
+      "Lists the models this device can run a session on, as the provider/id tool.thread_create() and tool.thread_set_model() take in an eval cell, for when the user asks which models are available",
     exposure: THREAD_TOOL_EXPOSURE,
   },
 ]

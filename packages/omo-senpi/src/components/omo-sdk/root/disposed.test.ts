@@ -211,7 +211,13 @@ describe("a disposed or closed root", () => {
     }
     const answers: Record<string, unknown> = {}
     for (const [key, member] of Object.entries(namespace.members)) {
-      const settled = (await (member as (input: unknown) => unknown)(valid[key] ?? {})) as {
+      const answer = await (member as (input: unknown) => unknown)(valid[key] ?? {})
+      // A stream member (threads.follow) answers through its terminal event: its failure is the call's refusal.
+      let last: unknown = answer
+      if (typeof answer === "object" && answer !== null && Symbol.asyncIterator in answer)
+        for await (const event of answer as AsyncIterable<unknown>) last = event
+      const failure = (last as { readonly failure?: unknown }).failure
+      const settled = (failure === undefined ? last : { kind: "error", error: failure }) as {
         kind?: string
         error?: { code?: string; details?: { reason?: string } }
       }

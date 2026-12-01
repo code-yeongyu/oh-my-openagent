@@ -20,10 +20,12 @@ import {
   RUN_IT_YOURSELF,
   updateDeviceFirst,
 } from "./sync-creation-guidance"
-import { readEngineSyncStatus, type EngineSyncRead } from "./sync-engine-status"
+import { readEngineSyncStatus } from "../omo-senpi/src/components/omo-sdk/account/engine-sync-read"
+import type { EngineSyncRead } from "../omo-senpi/src/components/omo-sdk/sync-types"
+import { canonicalAgentDir } from "./bin/lib/agent-dir.js"
 import { recover, recoverRefused } from "./sync-recover-cli"
 import { syncStatusLines } from "./sync-status-cli"
-import type { AccountMembers } from "./sync-status-membership"
+import type { AccountMembers } from "../memory-core/src/sync/account/device-membership.ts"
 import { listOwnership, setAsideOwnership, useOwnership } from "./sync-ownership-cli"
 import { resolveMemoryRoot } from "../memory-core/src/identity/layout.ts"
 import { classifyTerminal, type Refused } from "../omo-senpi/src/components/omo-sdk/terminal-check/check"
@@ -42,6 +44,7 @@ import {
 import { deviceEnable, systemClock } from "./sdk-sync-enable"
 import { deviceRecovery } from "./sdk-sync-recover"
 import { deviceApprove } from "./sdk-sync-approve"
+import { deviceKeptBack } from "./sdk-sync-kept-back"
 
 export const EXIT_UNSUPPORTED_HERE = 2
 
@@ -70,6 +73,8 @@ export interface SyncCommandDependencies {
   readonly engineStatus?: () => Promise<EngineSyncRead>
   /** The memories waiting for an account choice; this device's memory root by default. */
   readonly ownership?: OwnershipPort
+  /** The memory files kept back by their name for `omo sync status` (#15912); this device's memory root by default. */
+  readonly keptBack?: SyncCorePorts["keptBack"]
   /** The account's members for `omo sync status` (#15647); the chain walk from this device's pin by default. */
   readonly members?: AccountMembers
 }
@@ -198,10 +203,13 @@ const heldTerminal =
 
 const syncPorts = (dependencies: SyncCommandDependencies): SyncCorePorts => {
   const env = dependencies.env ?? process.env
+  const memoryRoot = resolveMemoryRoot({ ...env }, process.cwd())
+  const ownership = dependencies.ownership ?? deviceOwnership(memoryRoot)
   return {
     context: dependencies.context,
-    engineStatus: dependencies.engineStatus ?? (() => readEngineSyncStatus(dependencies.env)),
-    ownership: dependencies.ownership ?? deviceOwnership(resolveMemoryRoot({ ...env }, process.cwd())),
+    engineStatus: dependencies.engineStatus ?? (() => readEngineSyncStatus(env, canonicalAgentDir({ ...env }))),
+    keptBack: dependencies.keptBack ?? deviceKeptBack(memoryRoot, ownership.repoAt),
+    ownership,
     cwd: process.cwd(),
     retiring: deviceRetiring(env, process.cwd()),
     terminal: heldTerminal(

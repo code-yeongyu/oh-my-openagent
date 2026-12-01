@@ -34,11 +34,12 @@ export const ThreadListParams = Type.Object({
         Type.Literal("unknown"),
         Type.Literal("inactive"),
         Type.Literal("archived"),
+        Type.Literal("retired"),
       ]),
       {
         minItems: 1,
         description:
-          "Thread states to list: opening (not yet ready for controls), running, idle, inactive (no engine holds it) or archived; the default lists every state but archived.",
+          "Thread states to list: opening, running, idle, inactive (no engine holds it), archived, retired (closed for good); default: all but archived and retired.",
       },
     ),
   ),
@@ -71,6 +72,14 @@ export const ThreadReadParams = Type.Object({
         "Omit for the newest messages; pass next_cursor for another page. After message_too_large on a file tail, pass error.details.next_cursor to scan from the beginning, at most 1 MiB per call. Recovery skips records larger than the scan window or max_bytes; follow next_cursor even on empty pages. A changed transcript returns cursor_stale.",
     }),
   ),
+  after: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 256,
+      description:
+        "An item id from an earlier read: return only the items newer than it, oldest first (a truncated answer continues with after set to its last id). Item ids are stable across reads; seq is not. Not with cursor.",
+    }),
+  ),
   max_bytes: Type.Optional(
     Type.Integer({
       minimum: 1,
@@ -98,6 +107,15 @@ export const ThreadSendParams = Type.Object({
   idempotency_key: IdempotencyKey,
   collapse_key: CollapseKey,
   all_scope: AllScope,
+})
+
+export const ThreadRetractParams = Type.Object({
+  thread: ThreadAddress,
+  turn_id: Type.String({
+    description: "The queued turn to withdraw: the turn_id its send answered.",
+  }),
+  all_scope: AllScope,
+  idempotency_key: IdempotencyKey,
 })
 
 export const ThreadInterruptParams = Type.Object({
@@ -212,7 +230,7 @@ export const ThreadSetModelParams = Type.Object({
   model: Type.String({
     minLength: 1,
     description:
-      "Model to switch the thread to, as provider/id, an exact model id, or a case-insensitive fragment of the id or display name, resolved against the target's catalog. Append a thinking level such as :max to apply it after switching. No match returns model_not_found with the available list; an absent provider adds details.reason = provider_not_configured and lists the target's available providers. Several matches return model_ambiguous with candidates.",
+      "Model to switch the thread to, as provider/id, an exact model id, or a case-insensitive fragment of the id or display name, resolved against the target's catalog. Append a thinking level such as :max to apply it after switching. A target that holds the switch until its next compaction answers model_switch after_compaction and does not take the level yet (pending.thinking_level_sent false): once thread_list (tool.thread_list() in an eval cell) shows the thread on the asked model, set the level with thread_set_reasoning (tool.thread_set_reasoning() in an eval cell). No match returns model_not_found with the available list; an absent provider adds details.reason = provider_not_configured and lists the target's available providers. Several matches return model_ambiguous with candidates.",
   }),
   provider: Type.Optional(
     Type.String({
@@ -239,6 +257,22 @@ export const ThreadSetReasoningParams = Type.Object({
   idempotency_key: IdempotencyKey,
 })
 
+/** FAP `harnesses` (./harnesses): the agents this host can start a thread on. */
+export const HarnessesParams = Type.Object({
+  account: Type.Optional(
+    Type.Boolean({
+      description:
+        "Add each harness's sign-in state where it can be read without a turn; the omo harness cannot tell, so its row carries none.",
+    }),
+  ),
+})
+
+/** FAP `devices` (./devices): the devices a thread can be created on. Takes no input. */
+export const DevicesParams = Type.Object(
+  {},
+  { description: "Takes no fields: it lists every device of this session's account, this machine first." },
+)
+
 const ThreadArchiveParams = Type.Object({
   thread: ThreadAddress,
   archived: Type.Optional(
@@ -251,8 +285,20 @@ const ThreadArchiveParams = Type.Object({
   idempotency_key: IdempotencyKey,
 })
 
+const ModelsParams = Type.Object({
+  harness: Type.String({
+    description: 'The harness whose models to list: "omo", the one harness this device runs threads on.',
+  }),
+  refresh: Type.Optional(
+    Type.Boolean({ description: "true reloads the device's model registry before listing, past what it has loaded." }),
+  ),
+})
+
 // Each schema's static type, written out in ./param-types (pinned there to these schemas).
 export type {
+  DevicesInput,
+  HarnessesInput,
+  ModelsInput,
   ThreadArchiveInput,
   ThreadCloseInput,
   ThreadCreateInput,
@@ -261,10 +307,12 @@ export type {
   ThreadListInput,
   ThreadReadInput,
   ThreadRenameInput,
+  ThreadRetractInput,
   ThreadSendInput,
   ThreadSetModelInput,
   ThreadSetReasoningInput,
   ThreadToolName,
+  ThreadUnloadInput,
 } from "./param-types"
 
 export const threadToolParamSchemas = {
@@ -273,10 +321,14 @@ export const threadToolParamSchemas = {
   thread_read: ThreadReadParams,
   thread_send: ThreadSendParams,
   thread_interrupt: ThreadInterruptParams,
+  thread_retract: ThreadRetractParams,
   thread_close: ThreadCloseParams,
   thread_handoff: ThreadHandoffParams,
   thread_rename: ThreadRenameParams,
   thread_set_model: ThreadSetModelParams,
   thread_set_reasoning: ThreadSetReasoningParams,
   thread_archive: ThreadArchiveParams,
+  harnesses: HarnessesParams,
+  devices: DevicesParams,
+  models: ModelsParams,
 } as const

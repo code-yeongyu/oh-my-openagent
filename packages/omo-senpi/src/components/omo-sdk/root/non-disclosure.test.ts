@@ -6,6 +6,7 @@ import { join } from "node:path"
 
 import { sampleOf } from "../../../../test-support/omo-sdk-sample-input"
 import { type OmoPrincipal, ROOT_CALLS, type RootCallKey } from "../contract"
+import { ROOT_RACED_CALLS } from "../contract/cancellation"
 import { inputAccepts } from "../contract/validate"
 import type { OmoSdkPorts } from "../options"
 import { assembleOmoSdk } from "../assembly"
@@ -159,6 +160,7 @@ function canaryHost(fault: boolean): ThreadHost {
     socket: `/tmp/${CANARIES.socketSecret}.sock`,
     listSessions: fault ? reject : async () => [],
     listView: fault ? reject : async () => ({ sessions: [], hosts: [], disk: [] }),
+    capabilities: fault ? reject : async () => [],
     openSession: reject,
     getMessages: reject,
     getState: reject,
@@ -208,6 +210,7 @@ const PORT_NAMES = {
   accountAdopt: true,
   accountStore: true,
   custody: true,
+  engine: true,
 } as const satisfies Record<keyof OmoSdkPorts, true>
 
 function notFake(ports: OmoSdkPorts): string[] {
@@ -339,6 +342,8 @@ const LIVE_INPUTS: Partial<Record<RootCallKey, Readonly<Record<string, unknown>>
     },
   },
   "account.credentials.handOver": { what: "stored_credential", destination: { kind: "terminal" } },
+  // The one harness it lists, so the listing reaches the engine port instead of the unknown-harness refusal.
+  "threads.models": { harness: "omo" },
 }
 const EXTRA_INPUTS: Partial<Record<RootCallKey, readonly Readonly<Record<string, unknown>>[]>> = {
   "devices.enroll": [{ target: canaryTarget }, { target: canaryTarget, onUserCode: () => undefined }],
@@ -457,7 +462,19 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
       grantNamePrefix: fault ? failing(CANARIES.providerKey) : async () => "agent-",
       clock: { now: () => 1_764_000_000_000, sleep: async () => undefined },
     },
-    // devices.list's clock: real deadlines, so a device service that never answers still settles.
+    // threads.models's engine: faulting, the listing throws a canary; healthy, it lists one model.
+    engine: {
+      models: {
+        list: fault
+          ? failing(CANARIES.providerKey)
+          : async () => ({
+              kind: "ok" as const,
+              value: { models: [{ provider: "openai", id: "gpt-x", name: "GPT X" }] },
+            }),
+      },
+    },
+    // Real deadlines, so a device service that never answers still settles (devices.list). Each call's deadline_ms is long
+    // enough that a control honouring it answers from its ports first, never from the deadline (#14951).
     remoteTimers: {
       after: (ms: number, fn: () => void) => {
         const timer = setTimeout(fn, ms)
@@ -548,6 +565,11 @@ function isB8Echo(entry: Captured): boolean {
 
 // Each call runs twice: with every optional field, and with the required ones only, so an optional field this release
 // does not build (answered not_implemented before any port) cannot hide the core behind it.
+/** A call's refusal: its error, or a stream's terminal failure. */
+const refusalOf = (answer: unknown): { readonly details?: unknown } | undefined =>
+  (answer as { readonly error?: { readonly details?: unknown } }).error ??
+  (answer as { readonly failure?: { readonly details?: unknown } }).failure
+
 async function drive(key: RootCallKey, member: unknown, captured: Captured[]): Promise<void> {
   for (const optional of [true, false])
     await driveOnce(key, member, captured, {
@@ -560,7 +582,10 @@ async function drive(key: RootCallKey, member: unknown, captured: Captured[]): P
 async function driveOnce(key: RootCallKey, member: unknown, captured: Captured[], input: unknown): Promise<void> {
   running = key
   try {
-    const answer = (member as (input: unknown, options: unknown) => unknown)(input, { deadline_ms: 5 })
+    // A call the root races (ROOT_RACED_CALLS) answers timeout once 5 ms of wall time pass, whatever it would answer, so
+    // it is driven without the deadline: its kind is then its answer's, not the machine's speed.
+    const raced = (ROOT_RACED_CALLS as readonly string[]).includes(key)
+    const answer = (member as (input: unknown, options: unknown) => unknown)(input, raced ? {} : { deadline_ms: 1_000 })
     if (typeof answer === "object" && answer !== null && Symbol.asyncIterator in answer) {
       for await (const event of answer as AsyncIterable<unknown>) captured.push({ key, answer: event })
       return
@@ -571,33 +596,6 @@ async function driveOnce(key: RootCallKey, member: unknown, captured: Captured[]
   } finally {
     running = undefined
   }
-}
-
-// Where the B8 echo is expected today: the thread calls that reach a faulting host for a principal the root serves. The
-// keyed controls (create, interrupt, close, setModel, rename) are admitted through the gateway store first (#14995), so a
-// faulting store answers them with fixed text before any host is reached.
-const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, readonly string[]>>>> = {
-  ok: {},
-  fault: {
-    script: [
-      "threads.list",
-      "threads.resolve",
-      "threads.read",
-      "threads.locate",
-      "threads.send",
-      "threads.resume",
-      "threads.release",
-    ],
-    person: [
-      "threads.list",
-      "threads.resolve",
-      "threads.read",
-      "threads.locate",
-      "threads.send",
-      "threads.resume",
-      "threads.release",
-    ],
-  },
 }
 
 // Built, permitted calls that answer without touching a port, with every port faulting (observed; each with its reason).
@@ -739,6 +737,11 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     scanned: true,
   },
   "devices.list": { kinds: { script: ["ok"], person: ["ok"], session: ["ok"] }, port: "deviceService", scanned: true },
+  "threads.models": {
+    kinds: { script: ["ok"], person: ["ok"], session: ["ok"], service: ["ok"] },
+    port: "ports.engine",
+    scanned: true,
+  },
   "devices.rename": {
     kinds: { script: ["ok"], person: ["ok"], session: ["ok"] },
     port: "ports.session",
@@ -756,6 +759,12 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     scanned: false,
     owner: "A1c",
     reason: "the scan's fake account lists no device the sample reference names, so nothing is revoked",
+  },
+  "threads.archive": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1b",
+    reason: NO_THREAD,
   },
   "threads.close": {
     kinds: { script: ["caller_context_missing", "not_found"], person: ["caller_context_missing", "not_found"] },
@@ -787,23 +796,94 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "T1a",
     reason: NO_THREAD,
   },
-  "threads.list": { kinds: { script: ["not_implemented", "ok"], person: ["not_implemented", "ok"] }, scanned: true },
+  "threads.retract": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1a",
+    reason: NO_THREAD,
+  },
+  "threads.list": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
+  "threads.harnesses": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
+  "threads.devices": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
   "threads.locate": {
     kinds: { script: ["not_found"], person: ["not_found"], session: ["not_found"] },
     scanned: false,
     owner: "T1a",
     reason: NO_THREAD,
   },
+  "threads.messages": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1b",
+    reason: NO_THREAD,
+  },
   "threads.read": {
-    kinds: { script: ["not_found", "not_implemented"], person: ["not_found", "not_implemented"] },
+    // Every optional field holds a canary, `after` and `cursor` together: refused invalid_arguments (#14951).
+    kinds: { script: ["invalid_arguments", "not_found"], person: ["invalid_arguments", "not_found"] },
     scanned: false,
     owner: "T1a",
     reason: NO_THREAD,
   },
+  "threads.readAfterWait": {
+    kinds: { script: ["cursor_invalid", "not_found"], person: ["cursor_invalid", "not_found"] },
+    scanned: false,
+    owner: "T1b",
+    reason: NO_THREAD,
+  },
+  // The receipt of a delivery the scan never made: outcome_unavailable, read from the store before any view.
+  "threads.receipt": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
   "threads.release": {
-    kinds: { script: ["not_found", "not_implemented"], person: ["not_found", "not_implemented"] },
+    kinds: { script: ["not_found"], person: ["not_found"] },
     scanned: false,
     owner: "T1a",
+    reason: NO_THREAD,
+  },
+  "threads.aliases.resolve": {
+    kinds: { script: ["not_found"], person: ["not_found"], session: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.aliases.set": {
+    kinds: { script: ["caller_context_missing", "not_found"], person: ["caller_context_missing", "not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.aliases.clear": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.follow": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.sendAndFollow": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.attach": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.handoff": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.adopt": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
     reason: NO_THREAD,
   },
   "threads.rename": {
@@ -836,6 +916,18 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "T1a",
     reason: NO_THREAD,
   },
+  "threads.setReasoning": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1b",
+    reason: NO_THREAD,
+  },
+  "threads.unload": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1b",
+    reason: NO_THREAD,
+  },
 }
 
 // Where a caller's own input comes back in the answer to that caller, as observed (reported to the design lane).
@@ -844,34 +936,62 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
     script: [
       "threads.resolve",
       "threads.read",
+      "threads.readAfterWait",
+      "threads.receipt",
+      "threads.messages",
+      "threads.follow",
       "threads.locate",
       "threads.send",
+      "threads.sendAndFollow",
       "threads.resume",
       "threads.interrupt",
+      "threads.retract",
       "threads.close",
+      "threads.unload",
       "threads.release",
+      "threads.adopt",
       "threads.setModel",
+      "threads.setReasoning",
       "threads.rename",
+      "threads.aliases.set",
+      "threads.aliases.clear",
+      "threads.archive",
+      "threads.handoff",
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
       "devices.revoke",
+      "threads.attach",
     ],
     person: [
       "threads.resolve",
       "threads.read",
+      "threads.readAfterWait",
+      "threads.receipt",
+      "threads.messages",
+      "threads.follow",
       "threads.locate",
       "threads.send",
+      "threads.sendAndFollow",
       "threads.resume",
       "threads.interrupt",
+      "threads.retract",
       "threads.close",
+      "threads.unload",
       "threads.release",
+      "threads.adopt",
       "threads.setModel",
+      "threads.setReasoning",
       "threads.rename",
+      "threads.aliases.set",
+      "threads.aliases.clear",
+      "threads.archive",
+      "threads.handoff",
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
       "devices.revoke",
+      "threads.attach",
     ],
     // A session's resolution calls name the address or device the session itself sent in their refusal (security design 4.6).
     // The rename answers the device it renamed, whose id is the caller's own input; a revoke that names no device or
@@ -1120,9 +1240,8 @@ describe("the non-disclosure scan over the whole root", () => {
           )
           expect(silent).toEqual([...(ANSWERED_WITHOUT_A_PORT[principal?.kind ?? "script"] ?? [])])
         }
-        expect([...new Set(echoed.map((entry): string => entry.key))]).toEqual([
-          ...(EXPECTED_B8_ECHO[fault ? "fault" : "ok"][principal?.kind ?? "script"] ?? []),
-        ])
+        // B8 (#14951): no call echoes an exception, for any principal, faulting or not.
+        expect([...new Set(echoed.map((entry): string => entry.key))]).toEqual([])
       })
 
   // Security review 6075906719 and the design lane's ask: the guarantee for the thread runtime file is the scan's, not one
@@ -1222,7 +1341,8 @@ describe("the non-disclosure scan over the whole root", () => {
           captured.some(
             (entry) =>
               entry.key === key &&
-              Bun.deepEquals((entry.answer as { readonly error?: { readonly details?: unknown } }).error?.details, {
+              // A stream answers its refusal as its terminal event's failure (design 4.4).
+              Bun.deepEquals(refusalOf(entry.answer)?.details, {
                 reason,
                 file: "threads",
               }),
@@ -1235,7 +1355,8 @@ describe("the non-disclosure scan over the whole root", () => {
           captured.some(
             (entry) =>
               entry.key === key &&
-              Bun.deepEquals((entry.answer as { readonly error?: { readonly details?: unknown } }).error?.details, {
+              // A stream answers its refusal as its terminal event's failure (design 4.4).
+              Bun.deepEquals(refusalOf(entry.answer)?.details, {
                 reason,
                 file: "config",
               }),

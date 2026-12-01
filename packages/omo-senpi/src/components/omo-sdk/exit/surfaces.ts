@@ -69,6 +69,7 @@ const THREAD: SurfaceExits = {
       "name_conflict",
       "no_transport",
       "not_a_machine_device",
+      "not_applied",
       "not_creator",
       "not_editable_here",
       "not_found",
@@ -182,6 +183,7 @@ const REMOTE: SurfaceExits = {
       "model_not_found",
       "name_conflict",
       "not_a_machine_device",
+      "not_applied",
       "not_creator",
       "not_editable_here",
       "not_found",
@@ -243,8 +245,57 @@ const SYNC: SurfaceExits = {
   rules: [],
 }
 
+/**
+ * `omo host session read` (the engine's host-session-command over host-outcome.ts): every refusal the runner answers
+ * (an unknown session, a host that is unavailable or refuses) exits 3 (HOST_EXIT_REFUSED), a usage error 2, and an
+ * unexpected one 1.
+ */
+const HOST_SESSION: SurfaceExits = {
+  ok: 0,
+  refused: {
+    exit: 3,
+    codes: Object.keys(OMO_CODE_REGISTRY).filter((code) => code !== "invalid_arguments" && code !== "internal_error"),
+  },
+  rules: [
+    { code: "invalid_arguments", exit: 2 },
+    { code: "internal_error", exit: 1 },
+  ],
+}
+
+/** `omo telemetry off|on|status` (omo-native bin/lib/telemetry-command.js): 0 done, 2 usage, every other failure 1. */
+const TELEMETRY: SurfaceExits = {
+  ok: 0,
+  refused: { exit: 1, codes: Object.keys(OMO_CODE_REGISTRY) },
+  rules: [{ code: "invalid_arguments", exit: 2 }],
+}
+
+/**
+ * `omo daemon adopt` (omo-native bin/lib/daemon-adopt.js over DAEMON_EXIT): a usage error or an ambiguous thread exits 2,
+ * a thread no host holds 3, a hand-over the host could not write 5, and every other refusal 4.
+ */
+const DAEMON_ADOPT_RULES = [
+  { code: "invalid_arguments", exit: 2 },
+  { code: "ambiguous_target", exit: 2 },
+  { code: "not_found", exit: 3 },
+  { code: "host_unavailable", exit: 3 },
+  { code: "internal_error", exit: 5 },
+] as const
+const DAEMON_ADOPT: SurfaceExits = {
+  ok: 0,
+  refused: {
+    exit: 4,
+    codes: Object.keys(OMO_CODE_REGISTRY).filter((code) => !DAEMON_ADOPT_RULES.some((rule) => rule.code === code)),
+  },
+  rules: [...DAEMON_ADOPT_RULES],
+}
+
 export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   doctor: DOCTOR,
+  "daemon adopt": DAEMON_ADOPT,
+  "host session read": HOST_SESSION,
+  "host session abort": HOST_SESSION,
+  "host session model": HOST_SESSION,
+  "host session unload": HOST_SESSION,
   "thread list": THREAD,
   "thread read": THREAD,
   "thread send": THREAD,
@@ -268,5 +319,6 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "sync ownership set-aside": SYNC,
   "sync enable": SYNC,
   "sync recover": SYNC,
+  telemetry: TELEMETRY,
   ...ACCOUNT_SURFACE_EXITS,
 }

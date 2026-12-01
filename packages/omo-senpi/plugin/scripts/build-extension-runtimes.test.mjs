@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { spawn } from "node:child_process"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 import { createGatewayStore, gatewayStoreWorkerUrl } from "../../src/components/thread/gateway/store.ts"
@@ -12,23 +12,33 @@ import {
   buildOmoSdkRuntime,
   buildRuntimeFile,
   buildSdkRuntimeFiles,
+  isSplitBuildEntry,
   runtimeFileExternals,
   omoSenpiBuildDefines,
   resolveOutputs,
 } from "./build-extension-core.mjs"
 import { checkExtensionCurrent } from "./build-extension.mjs"
 import { sdkRuntimeFilesCurrent } from "./check-extension-current.mjs"
-import { runtimeArtifactPaths, SDK_RUNTIME_FILES, sdkRuntimeOutputPaths } from "./runtime-files.mjs"
+import {
+  runtimeArtifactPaths,
+  SDK_RUNTIME_CHUNKS,
+  SDK_RUNTIME_FILES,
+  sdkRuntimeChunkPaths,
+  sdkRuntimeOutputPaths,
+} from "./runtime-files.mjs"
 import {
   difference,
   normalizeModulePath,
+  sharedChunkModuleSet,
+  sharedChunkSetDefinition,
   STATIC_SET_PATH,
   staticModuleSet,
   staticSetDefinition,
   staticSetPath,
 } from "./omo-sdk-static-set.mjs"
 import { createBuildFixture, BUILD_HOOK_OUTER_BOUND_MS } from "./build-extension.test-support.mjs"
-import { THREAD_CLIENT_UNAVAILABLE, thrown } from "../../src/components/thread/sdk-core/failures.ts"
+import { THREAD_CLIENT_UNAVAILABLE } from "../../src/components/thread/errors.ts"
+import { thrown } from "../../src/components/thread/sdk-core/failures.ts"
 
 // The runtimes the built extension ships beside omo.js: the gateway store worker sidecar and the
 // thread SDK that runs on it. One build is shared by the whole file.
@@ -235,7 +245,55 @@ const pinned = (row) => ({
   packages: [...row.packages],
 })
 
+// #15857: the SDK runtime files import the chunks they share; a layout that copies them copies stamp.json and every
+// chunk it lists into the same runtime/omo-sdk directory.
+async function copySdkChunks(outputs, runtimeDir) {
+  const dir = dirname(sdkFile(outputs, "root"))
+  const stamp = join(dir, "stamp.json")
+  await cp(stamp, join(runtimeDir, "stamp.json"))
+  for (const chunk of sdkRuntimeChunkPaths(readFileSync(stamp, "utf8")).map((path) => basename(path)))
+    await cp(join(dir, chunk), join(runtimeDir, chunk))
+}
+
 describe("every SDK runtime file within its row's ceiling, shipping exactly its committed list", () => {
+  // #15857: the chunks the files share, together, against their own row: their bytes, and the modules they keep.
+  test("#given the built shared chunks #then they are within their row's ceiling and keep exactly its list", async () => {
+    const outputs = await sharedOutputs()
+    const dir = dirname(sdkFile(outputs, "root"))
+    const chunks = sdkRuntimeChunkPaths(readFileSync(join(dir, "stamp.json"), "utf8")).map((path) =>
+      join(dir, basename(path)),
+    )
+    const bytes = chunks.reduce((total, path) => total + Bun.file(path).size, 0)
+    const { definition, modules } = JSON.parse(readFileSync(staticSetPath(SDK_RUNTIME_CHUNKS), "utf8"))
+    const set = sharedChunkModuleSet(outputs.sdkRuntimeInputs[SDK_RUNTIME_CHUNKS.name])
+    expect({
+      chunks: chunks.length > 0,
+      overCeiling: bytes > SDK_RUNTIME_CHUNKS.ceiling ? `${bytes} bytes, over ${SDK_RUNTIME_CHUNKS.ceiling}` : null,
+      definition: definition === sharedChunkSetDefinition,
+      ...difference(set, modules),
+    }).toEqual({ chunks: true, overCeiling: null, definition: true, added: [], removed: [] })
+  })
+
+  // #15857, Windows: a built file reaches its chunks only by './' specifiers naming chunks its stamp.json lists, never a
+  // backslashed, absolute or file URL path that would not hold on another platform.
+  test("#given the built runtime files #then every relative import names a listed chunk by a './' specifier", async () => {
+    const outputs = await sharedOutputs()
+    const dir = dirname(sdkFile(outputs, "root"))
+    const listed = sdkRuntimeChunkPaths(readFileSync(join(dir, "stamp.json"), "utf8")).map((path) => basename(path))
+    const files = [
+      ...SDK_RUNTIME_FILES.map((row) => sdkFile(outputs, row.name)),
+      ...listed.map((name) => join(dir, name)),
+    ]
+    const offending = files.flatMap((file) =>
+      [...readFileSync(file, "utf8").matchAll(/(?:from|import)\s*\(?\s*["']([^"']*)["']/g)]
+        .map(([, specifier]) => specifier)
+        .filter((specifier) => /^[./\\]|^file:|^[A-Za-z]:/.test(specifier))
+        .filter((specifier) => !(specifier.startsWith("./") && listed.includes(specifier.slice(2))))
+        .map((specifier) => `${basename(file)}: ${specifier}`),
+    )
+    expect(offending).toEqual([])
+  })
+
   for (const row of SDK_RUNTIME_FILES)
     test(`#given the built ${row.name} runtime file #then it is within its row's ceiling and ships exactly its row's kept list`, async () => {
       const outputs = await sharedOutputs()
@@ -480,6 +538,66 @@ describe("a row added to the SDK runtime file table", () => {
   })
 })
 
+// The split build's one-line entries live in a temp dir, and the bundler's metafile names them by their real path. On
+// macOS the temp dir is reached through /var -> /private/var, on Windows through an 8.3 short name; train 23's macOS and
+// Windows legs (run 46561741474) took the entries for sources, then read one after the temp dir was gone (ENOENT).
+describe("the split build's one-line entries, as the bundler's metafile names them", () => {
+  test("#given each OS's spelling of a temp entry #then it is an entry, and no repository source is", () => {
+    for (const entry of [
+      "../../../../tmp/omo-sdk-runtime-split-AbC123/entries/account.ts",
+      "/private/var/folders/q2/T/omo-sdk-runtime-split-AbC123/entries/sdk.ts",
+      "/C:/Users/runneradmin/AppData/Local/Temp/omo-sdk-runtime-split-4MtFHx/entries/account.ts",
+      "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\omo-sdk-runtime-split-4MtFHx\\entries\\threads.ts",
+    ])
+      expect(isSplitBuildEntry(entry)).toBe(true)
+    for (const source of [
+      "packages/omo-senpi/src/extension/omo-sdk.ts",
+      "packages/omo-senpi/src/components/omo-sdk/account/entries/list.ts",
+      "packages/omo-senpi/src/omo-sdk-runtime-split-notes/entries/x/y.ts",
+    ])
+      expect(isSplitBuildEntry(source)).toBe(false)
+  })
+})
+
+describe("the SDK runtime split build under a temp dir reached through a symlink", () => {
+  test("#given TMPDIR names a symlink to the real temp dir #then the build stamps only repository sources and succeeds", async () => {
+    const source = await mkdtemp(join(packageRoot, "src", "extension", ".probe-symlinked-tmp-"))
+    const real = await mkdtemp(join(tmpdir(), "omo-sdk-real-tmp-"))
+    const linked = join(await mkdtemp(join(tmpdir(), "omo-sdk-linked-tmp-")), "tmp")
+    const out = await mkdtemp(join(tmpdir(), "omo-sdk-linked-out-"))
+    perTestRoots.push(source, real, dirname(linked), out)
+    await symlink(real, linked, "dir")
+    await writeFile(
+      join(source, "entry.ts"),
+      `export { RUNTIME_STAMP } from "../../components/omo-sdk/runtime-stamp"\nexport const entry = "entry"\n`,
+    )
+    const row = {
+      name: "linkedprobe",
+      entry: join(source, "entry.ts"),
+      output: "runtime/omo-sdk/linkedprobe.js",
+      specifier: "#omo-sdk-linkedprobe-runtime",
+      lazy: true,
+      ceiling: 4096,
+      staticSet: join(source, "kept.json"),
+      packages: [],
+    }
+    const saved = process.env.TMPDIR
+    process.env.TMPDIR = linked
+    try {
+      const inputs = await buildSdkRuntimeFiles(
+        sdkRuntimeOutputPaths(out, [row]),
+        omoSenpiBuildDefines(packageVersion),
+        [row],
+      )
+      expect(inputs.linkedprobe.some((input) => input.endsWith("entry.ts"))).toBe(true)
+      expect(inputs.linkedprobe.filter((input) => input.includes("omo-sdk-runtime-split-"))).toEqual([])
+    } finally {
+      if (saved === undefined) delete process.env.TMPDIR
+      else process.env.TMPDIR = saved
+    }
+  })
+})
+
 // Review 6075851574 MEDIUM 4: the SDK runtime files are written under a named plugin output root, never under a root cut
 // out of another file's path; the build and the freshness check both take their outputs from resolveOutputs.
 describe("the SDK runtime files' output root", () => {
@@ -657,12 +775,14 @@ describe("thread SDK runtime", () => {
     ).toEqual([])
     const refused = Object.entries(answers).filter(([, outcome]) => outcome.code === "internal_error")
     expect(refused.filter(([, outcome]) => outcome.message !== threadClientRefusal)).toEqual([])
-    // Every member that reaches a host; the store-only members (extensions, warmDaemon) and release answer their own way.
-    // backlog (#15187) reads the session listing through the host before it touches the store.
+    // Every member that reaches a host, and handOver and setMetadata, whose refusal of their missing arguments renders a
+    // template that ships only in the thread client (#15812); the store-only members (extensions, warmDaemon) and release
+    // answer their own way. backlog (#15187) reads the session listing through the host before it touches the store.
     expect(refused.map(([key]) => key).sort()).toEqual([
       "backlog",
       "close",
       "create",
+      "handOver",
       "interrupt",
       "list",
       "locate",
@@ -670,6 +790,7 @@ describe("thread SDK runtime", () => {
       "rename",
       "resume",
       "send",
+      "setMetadata",
       "set_model",
     ])
   }
@@ -791,6 +912,7 @@ describe("omo SDK runtime", () => {
     await cp(sdkFile(outputs, "root"), join(plugin, "runtime", "omo-sdk", "sdk.js"))
     await cp(outputs.gatewayStoreWorkerOutputPath, join(plugin, "extensions", "gateway-store-worker.mjs"))
     await cp(sdkFile(outputs, "threads"), join(plugin, "runtime", "omo-sdk", "threads.js"))
+    await copySdkChunks(outputs, join(plugin, "runtime", "omo-sdk"))
     await cp(fileURLToPath(new URL("../package.json", import.meta.url)), join(plugin, "package.json"))
     const probe = [
       `const { createOmoSdk } = await import(${JSON.stringify(pathToFileURL(join(plugin, "runtime", "omo-sdk", "sdk.js")).href)})`,
@@ -827,6 +949,7 @@ describe("omo SDK runtime", () => {
     await mkdir(join(plugin, "runtime", "omo-sdk"), { recursive: true })
     await cp(fileURLToPath(new URL("../package.json", import.meta.url)), join(plugin, "package.json"))
     for (const row of SDK_RUNTIME_FILES) await cp(sdkFile(outputs, row.name), join(plugin, ...row.output.split("/")))
+    await copySdkChunks(outputs, join(plugin, "runtime", "omo-sdk"))
     await cp(dirname(outputs.threadClientOutputPath), join(plugin, "extensions"), { recursive: true })
     const agentDir = join(plugin, "agent")
     // A thread no host serves, known from its session file: a send to it is stored queued_offline, through the client.
@@ -947,6 +1070,7 @@ describe("omo SDK runtime", () => {
         row.name === "threads" ? threadsFile : sdkFile(outputs, row.name),
         join(plugin, ...row.output.split("/")),
       )
+    await copySdkChunks(outputs, join(plugin, "runtime", "omo-sdk"))
     await cp(fileURLToPath(new URL("../package.json", import.meta.url)), join(plugin, "package.json"))
     // The thread core loads the thread client from the shipped extensions (P1b size ruling).
     await cp(dirname(outputs.threadClientOutputPath), join(plugin, "extensions"), { recursive: true })

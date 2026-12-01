@@ -2,10 +2,14 @@ import { randomUUID } from "node:crypto"
 
 import { askHost } from "../../../../../senpi-task/src/runners/rpc-host/host-request"
 import { classifyWarmReply, type WarmAnswer } from "../../../../../senpi-task/src/runners/rpc-host/host-warm-reply"
-import type { ReleaseSessionReply, ReleaseSessionRequest } from "../gateway/adapter"
+import { callMutation } from "../../call-budget/call-deadline"
+import type { ThreadToolResult } from "../contracts"
+import type { GatewayEndpointRef, ReleaseSessionReply, ReleaseSessionRequest } from "../gateway/adapter"
 import { resolveThreadSocket } from "../live-surface-paths"
+import { adoptLocated } from "../remote/lazy-ops"
 import type { ThreadCoreContext } from "./context"
-import { type Failure, thrown } from "./failures"
+import type { Failure } from "./failures"
+import type { StoppedAnswer } from "./keyed"
 import type { LocatedThread } from "./reads"
 
 // The first load compiles the extension graph; a loaded host answers in well under a second (the task host's bound).
@@ -26,24 +30,49 @@ export function createLifecycle(
     const releaseSession = host.gateway?.releaseSession
     if (releaseSession === undefined || thread.endpoint === null)
       return { success: false, error: "release_unsupported" }
-    try {
-      return await releaseSession(thread.endpoint, { reason: "takeover", ...request })
-    } catch (error) {
-      const failure = thrown(error)
-      return { success: false, error: failure.error.code, errorData: { hint: failure.error.message } }
-    }
+    // The write is dispatched through the call scope first (callMutation), so a stop before it left this device ends the
+    // call as not started instead of reading as a transport failure.
+    return await callMutation(
+      async (endpoint: GatewayEndpointRef, released: ReleaseSessionRequest): Promise<ReleaseSessionReply> => {
+        try {
+          return await releaseSession(endpoint, released)
+        } catch (error) {
+          const failure = context.fault(error)
+          return { success: false, error: failure.error.code, errorData: { hint: failure.error.message } }
+        }
+      },
+      thread.endpoint,
+      { reason: "takeover", ...request },
+    )
   }
   return {
     releaseRow,
     /** The root's release: the thread is located on this call, then released where it is served. */
     release: async (
       request: CoreReleaseRequest & { readonly thread: string },
-    ): Promise<{ readonly kind: "ok"; readonly value: ReleaseSessionReply } | Failure> => {
-      const { thread, ...flags } = request
-      const found = await locate({ thread })
-      if (found.kind === "error") return found
-      return { kind: "ok", value: await releaseRow(found.thread, flags) }
-    },
+      stop?: AbortSignal,
+    ): Promise<
+      | { readonly kind: "ok"; readonly value: ReleaseSessionReply }
+      | Failure
+      | Extract<ThreadToolResult, { readonly kind: "error" }>
+      | StoppedAnswer
+    > =>
+      context.keyed.stoppable(stop, async () => {
+        const { thread, ...flags } = request
+        const found = await locate({ thread })
+        if (found.kind === "error") return found
+        return { kind: "ok" as const, value: await releaseRow(found.thread, flags) }
+      }),
+    /** The root's adopt (#15974): the release of a thread a host holds, answered as the launch plan that resumes it. */
+    adopt: async (
+      request: { readonly thread: string; readonly interrupt?: boolean; readonly force?: boolean },
+      stop?: AbortSignal,
+    ) =>
+      context.keyed.stoppable(stop, async () => {
+        const found = await locate({ thread: request.thread, all_scope: true })
+        if (found.kind === "error") return found
+        return await adoptLocated(found.thread, request, (flags) => releaseRow(found.thread, flags))
+      }),
     /**
      * senpi's `warm` on the operator daemon (`omo daemon run`, after its ensure): the host loads omo with no session open,
      * so its thread component starts the wake and declares the delivery consumer at once (#13037 cold wake).

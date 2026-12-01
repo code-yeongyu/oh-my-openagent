@@ -114,6 +114,8 @@ function callTail(name: ThreadToolName, args: Args): string {
       ])
     case "thread_close":
       return target ?? "this thread"
+    case "models":
+      return joinRendererTokens([text(args.harness) || undefined, args.refresh === true ? "(refresh)" : undefined])
     default:
       return target ?? ""
   }
@@ -155,6 +157,14 @@ function resultView(name: ThreadToolName, result: ThreadToolResult, args: Args):
         typeof args.thread === "string" ? "opened" : typeof args.fork_from === "string" ? "forked" : "created"
       return { tone, headline: `${verb} ${title}`, details }
     }
+    case "thread_retract":
+      return r.retracted === true
+        ? { tone: "success", headline: `withdrew turn ${String(r.turn_id)} from ${target}`, details: device(r) }
+        : {
+            tone: "muted",
+            headline: `turn ${String(r.turn_id)} of ${target} already ${String(r.status)}`,
+            details: device(r),
+          }
     case "thread_interrupt": {
       const turn = typeof r.turn_id === "string" ? ` (turn ${short(r.turn_id)})` : ""
       return r.interrupted === true
@@ -172,8 +182,23 @@ function resultView(name: ThreadToolName, result: ThreadToolResult, args: Args):
         details: [...(typeof r.alias === "string" ? [`alias: ${r.alias}`] : []), ...device(r)],
       }
     case "thread_set_model": {
-      const model = (r.model ?? {}) as { readonly provider?: string; readonly id?: string }
-      return { tone: "success", headline: `${target} now uses ${model.provider}/${model.id}`, details: device(r) }
+      type Model = { readonly provider?: string; readonly id?: string }
+      const name = (value: unknown) => `${(value as Model | undefined)?.provider}/${(value as Model | undefined)?.id}`
+      if (r.model_switch !== "after_compaction")
+        return { tone: "success", headline: `${target} now uses ${name(r.model)}`, details: device(r) }
+      const inEffect = (r.in_effect ?? {}) as { readonly model?: unknown; readonly thinking_level?: unknown }
+      const pending = (r.pending ?? {}) as { readonly thinking_level?: unknown }
+      return {
+        tone: "success",
+        headline: `${target} switches to ${name(r.model)} at its next compaction`,
+        details: [
+          `still on ${name(inEffect.model)} (${text(inEffect.thinking_level)}) until then`,
+          ...(typeof pending.thinking_level === "string"
+            ? [`thinking level ${pending.thinking_level} not sent; set it once the switch lands`]
+            : []),
+          ...device(r),
+        ],
+      }
     }
     case "thread_set_reasoning":
       return {
@@ -187,6 +212,20 @@ function resultView(name: ThreadToolName, result: ThreadToolResult, args: Args):
         headline: `${r.archived === true ? "archived" : "unarchived"} ${target}`,
         details: device(r),
       }
+    case "models": {
+      const ids = ((r.models ?? []) as readonly { readonly id?: string }[]).map((model) => text(model.id))
+      return {
+        tone: "success",
+        headline: `${ids.length} models for ${text(r.harness)}`,
+        details: [...ids.slice(0, LIST_HEAD), ...(ids.length > LIST_HEAD ? [`+${ids.length - LIST_HEAD} more`] : [])],
+      }
+    }
+    case "devices":
+      return { tone: "success", headline: "devices listed", details: [] }
+    case "harnesses": {
+      const rows = (r.harnesses ?? []) as readonly { readonly id?: string }[]
+      return { tone: "success", headline: `harnesses: ${rows.map((row) => text(row.id)).join(", ")}`, details: [] }
+    }
   }
 }
 

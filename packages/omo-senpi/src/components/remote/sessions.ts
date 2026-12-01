@@ -9,7 +9,9 @@ import { isPermissionPreset, presetWithin } from "../thread/contracts/permission
 import { answered, closeOptions, closeThread, setModelOn, setThinkingLevelOn } from "../thread/control/operations"
 import { ControlRefusal, type SessionControl } from "../thread/control/port"
 import type { SessionOpenRequest } from "../thread/control/session-host"
-import type { ThreadToolFailure } from "../thread/errors"
+import { THREAD_CLIENT_UNAVAILABLE_TEXT, type ThreadToolFailure } from "../thread/errors"
+import { loadRefusalTexts, refusalTextsLoaded } from "../thread/refusal-texts"
+import { GATEWAY_RECEIPT_RETENTION_MS } from "../thread/gateway/constants"
 import { hashArgs } from "../thread/gateway/hash-args"
 import { resolveProvenance } from "../thread/gateway/provenance-resolver"
 import type { ToolReceiptBegin } from "../thread/gateway/store-tool-receipts"
@@ -230,7 +232,13 @@ function keepNewest<V extends { readonly settled: boolean }>(held: Map<string, V
  * store never refuses: it forgets the oldest settled receipt.
  */
 function createReceipts(now: () => number): RelayTransportOptions["store"] {
-  type Receipt = { readonly hash: string; settled: boolean; result?: unknown; note?: string }
+  type Receipt = {
+    readonly hash: string
+    readonly expires_at: number
+    settled: boolean
+    result?: unknown
+    note?: string
+  }
   const held = new Map<string, Receipt>()
   const keyOf = (scope: { readonly principal: string; readonly operation: string; readonly idempotency_key: string }) =>
     `${scope.principal}\u0000${scope.operation}\u0000${scope.idempotency_key}`
@@ -239,13 +247,14 @@ function createReceipts(now: () => number): RelayTransportOptions["store"] {
     toolReceiptBegin: async (request): Promise<ToolReceiptBegin> => {
       const known = held.get(keyOf(request))
       if (known === undefined) {
-        keepNewest(held, keyOf(request), { hash: request.args_hash, settled: false })
-        return { kind: "accepted" }
+        const expires_at = request.now + GATEWAY_RECEIPT_RETENTION_MS
+        keepNewest(held, keyOf(request), { hash: request.args_hash, expires_at, settled: false })
+        return { kind: "accepted", expires_at }
       }
       if (known.hash !== request.args_hash) return { kind: "conflict" }
-      if (!known.settled) return { kind: "in_progress" }
+      if (!known.settled) return { kind: "in_progress", expires_at: known.expires_at }
       if (known.note !== undefined) return { kind: "uncertain", error_note: known.note }
-      return { kind: "replay", result: known.result }
+      return { kind: "replay", result: known.result, expires_at: known.expires_at }
     },
     toolReceiptSettle: async (request) => {
       const known = held.get(keyOf(request))
@@ -297,6 +306,25 @@ function createReceipts(now: () => number): RelayTransportOptions["store"] {
  * the model and the thinking level the control bodies; nothing re-implements the engine records they send.
  */
 export function sessionMembers(core: ClientCore): SessionMembers {
+  // The thread bodies these members run render refusals from templates the thread client sidecar holds (#15812), so a
+  // member loads them before its body runs (once installed, it runs as the client's own member does); a sidecar that does
+  // not load answers fixed text. The client core itself is kept as it is: send and wait meet through its identity.
+  const afterLoad = async <T>(run: () => R<T>): R<T> => {
+    try {
+      await loadRefusalTexts()
+    } catch {
+      return remoteFailure(
+        "internal_error",
+        THREAD_CLIENT_UNAVAILABLE_TEXT.message,
+        THREAD_CLIENT_UNAVAILABLE_TEXT.next_action,
+      )
+    }
+    return run()
+  }
+  const member: ClientCore["member"] = (opts, defaultMs, mutating, body, absent) =>
+    refusalTextsLoaded()
+      ? core.member(opts, defaultMs, mutating, body, absent)
+      : afterLoad(() => core.member(opts, defaultMs, mutating, body, absent))
   const { sender } = core
   const receipts = createReceipts(() => core.timers.now())
   // Keyed opens, newest last: a repeat replays (and refreshes) one; past KEYS_KEPT the oldest settled is forgotten.
@@ -465,7 +493,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     const resolved = await resolve(thread, stage)
     if (resolved.kind === "error") return resolved
     const target = resolved.value
-    return core.member(stage(), DEADLINES.drive, true, async (svc) => {
+    return member(stage(), DEADLINES.drive, true, async (svc) => {
       if (await isThisDevice(svc, target.device)) return await onThisDevice(target)
       const result = await answered(() => body(controlOf(svc, target), target, svc))
       return result.kind === "error" ? fromThread(result.error) : ok(value(result))
@@ -529,7 +557,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     if ("kind" in from) return from
     const device = target.deviceRow
     let preSend: PreSend | undefined
-    const sent = await core.member<SendReceipt>(stage(), DEADLINES.drive, true, async (svc) => {
+    const sent = await member<SendReceipt>(stage(), DEADLINES.drive, true, async (svc) => {
       if (await isThisDevice(svc, target.device))
         return from.sender.kind === "person"
           ? await localSend(thread, target, device, request, from.caller)
@@ -656,7 +684,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     asked: SessionOpenRequest & LaunchProfile,
     stage: Stage,
   ): R<OpenResult> => {
-    const made = await core.member(
+    const made = await member(
       stage(DEADLINES.openEndpoint),
       DEADLINES.openEndpoint,
       true,
@@ -737,7 +765,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       const target = resolved.value
       // A session the listing does not carry yet (one just opened) is read from its device as named, like every member:
       // only the device's own unknown_session makes it not_found.
-      return core.member(stage(), DEADLINES.observeRead, false, async (svc) => {
+      return member(stage(), DEADLINES.observeRead, false, async (svc) => {
         const device = target.deviceRow
         if (await isThisDevice(svc, target.device))
           return await onThisDevice(target.device, (local) => local.get(target, thread, device))
@@ -751,7 +779,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       const resolved = await resolve(thread, stage)
       if (resolved.kind === "error") return resolved
       const target = resolved.value
-      return core.member(stage(), DEADLINES.observeRead, false, async (svc) => {
+      return member(stage(), DEADLINES.observeRead, false, async (svc) => {
         if (await isThisDevice(svc, target.device))
           return await onThisDevice(target.device, (local) => local.read(target, page))
         return await readOn(svc, target, page)
@@ -763,7 +791,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       const resolved = await resolve(thread, stage)
       if (resolved.kind === "error") return resolved
       const target = resolved.value
-      return core.member(stage(), DEADLINES.drive, true, async (svc) => {
+      return member(stage(), DEADLINES.drive, true, async (svc) => {
         if (await isThisDevice(svc, target.device))
           return await onThisDevice(target.device, (local) => local.interrupt(target, thread))
         const { device, session } = target
@@ -794,13 +822,15 @@ export function sessionMembers(core: ClientCore): SessionMembers {
           setModelOn(
             {
               ...control,
-              setModel: async (provider, id) => {
+              setModel: async (provider, id, switchOptions) => {
+                const effectId = switchOptions?.effectId
                 const outcome = await legOf(svc).remote.sessions.sessionCommand(device, session, {
                   type: "set_model",
                   sessionId: session,
                   provider,
                   modelId: id,
                   scope: "session",
+                  ...(effectId === undefined ? {} : { effectId }),
                 })
                 if (outcome.kind !== "ok") throw new ControlRefusal(outcomeFailure(outcome, device).error)
                 const reply = replyData(outcome.response)
@@ -812,6 +842,26 @@ export function sessionMembers(core: ClientCore): SessionMembers {
           ),
         (result) => ({
           model: "model" in result && isObject(result.model) ? `${result.model.provider}/${result.model.id}` : model,
+          // #14939: a switch the holder keeps until its next compaction is not in effect yet; say so, never "now uses".
+          ...("model_switch" in result
+            ? {
+                model_switch: result.model_switch,
+                in_effect: {
+                  model: `${result.in_effect.model.provider}/${result.in_effect.model.id}`,
+                  thinking_level: result.in_effect.thinking_level,
+                },
+                ...("pending" in result
+                  ? {
+                      pending: {
+                        model: `${result.pending.model.provider}/${result.pending.model.id}`,
+                        ...(result.pending.thinking_level === undefined
+                          ? {}
+                          : { thinking_level: result.pending.thinking_level }),
+                      },
+                    }
+                  : {}),
+              }
+            : {}),
         }),
         // This device's host sets a model only as its default for every session, never this session's own.
         async ({ device }) =>
@@ -838,7 +888,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       const resolved = await resolve(thread, stage)
       if (resolved.kind === "error") return resolved
       const target = resolved.value
-      return core.member(stage(), DEADLINES.close, true, async (svc) => {
+      return member(stage(), DEADLINES.close, true, async (svc) => {
         if (await isThisDevice(svc, target.device))
           return await onThisDevice(target.device, (local) => local.close(target, closeOptions(opts ?? {})))
         const result = await answered(() => closeThread(controlOf(svc, target), closeOptions(opts ?? {})))

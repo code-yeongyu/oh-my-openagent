@@ -3,31 +3,6 @@
   "rows": [
     {
       "section": "4.6",
-      "row": "threads.readAfterWait",
-      "slice": "T1b"
-    },
-    {
-      "section": "4.6",
-      "row": "threads.messages",
-      "slice": "T1b"
-    },
-    {
-      "section": "4.6",
-      "row": "threads.aliases.set",
-      "slice": "T1c"
-    },
-    {
-      "section": "4.6",
-      "row": "threads.aliases.clear",
-      "slice": "T1c"
-    },
-    {
-      "section": "4.6",
-      "row": "threads.release",
-      "slice": "T1c"
-    },
-    {
-      "section": "4.6",
       "row": "daemon.run",
       "slice": "C1a"
     },

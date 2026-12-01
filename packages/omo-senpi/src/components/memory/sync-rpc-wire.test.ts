@@ -125,6 +125,7 @@ async function setup(empty = false) {
     const runtime: SyncRpcRuntime = {
       enableSync,
       disableSync,
+      deviceSync: async () => ({ own: undefined, members: null }),
       joinAccount: async (input) => {
         const result = await joinAccount({
           ...input,

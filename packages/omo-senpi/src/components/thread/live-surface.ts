@@ -37,7 +37,25 @@ import type { JsonObject } from "./remote/ports"
 import { retireRefusalOf } from "./remote/holder-retire"
 import { acceptedControls, LEGACY_TUI_COMMANDS, tuiCommandsFrom } from "./endpoint-controls"
 import { fencedCommand } from "./attachment-fence"
-import { closeLadder, SESSION_GONE } from "./control/close-ladder"
+import { closeLadder, type LadderSend, SESSION_GONE, unloadOver } from "./control/close-ladder"
+import { installRefusalTexts } from "./refusal-texts"
+import { REFUSAL_TEXTS } from "./refusal-texts-table"
+
+// The refusal and guidance templates ship in this sidecar alone (#15812): its own code renders from them once it is
+// evaluated, and every other bundle installs them from this export (refusal-texts.ts loadRefusalTexts).
+installRefusalTexts(REFUSAL_TEXTS)
+export { REFUSAL_TEXTS }
+// A thread_read's slice ships here too (#14951): tools/read-ops.ts hands each read to these.
+export { liveReadResult, readArgumentsRefusal, readLiveSlice, readSessionFile } from "./tools/read-slices"
+// The receipt book and its record ship here too (#15955): control/receipt-book.ts makes each surface's book from this.
+export { createReceipts } from "./control/receipts"
+// So does thread_set_model's body (#14997 on the same car): control/operations.ts setModelOn hands each call to this one.
+export { setModelOn } from "./control/set-model"
+// So do the keyed path every thread call runs and the control bodies that locate their thread first (#14951 B5):
+// control/receipt-book.ts runKeyed and control/operations.ts hand each call to these.
+export { runKeyed } from "./control/keyed-run"
+export { setThreadReasoning, unloadThread } from "./control/located-bodies"
+export { archiveThread } from "./tools/archive-ops"
 
 export type RpcFrame = {
   readonly success?: boolean
@@ -108,6 +126,12 @@ export const HOST_ENDPOINTS_ENUMERATION_DEADLINE_MS = 30_000
  * the host advertises it.
  */
 const OBSERVE = { observe: true } as const
+/**
+ * A host's thread listing: an observation that also asks for worker rows. The engine hides workers by default, and every
+ * task child is a worker, so a listing without `include_workers` left a running child unlisted and every address of it
+ * `not_found` (#16026), while the device service's listing of the same host shows it.
+ */
+const LIST_HOST_SESSIONS = { ...OBSERVE, include_workers: true } as const
 /**
  * The records a waiting `thread_read` reads off a session's stream: its run's start and settle. Never the streamed
  * deltas, and never `agent_end`, which carries the run's whole message list; the status stream says when a run ends.
@@ -808,7 +832,7 @@ export function createLiveThreadSurface(
         callFrame(
           endpoint.socket,
           "list_sessions",
-          tui ? {} : OBSERVE,
+          tui ? {} : LIST_HOST_SESSIONS,
           tui ? TUI_REQUEST_TIMEOUT_MS : ENDPOINT_LIST_TIMEOUT_MS,
           undefined,
           undefined,
@@ -884,12 +908,50 @@ export function createLiveThreadSurface(
     }
   }
 
+  // Every record of a close or an unload is sent attached (`durableId`), the `get_state` probe included although the host
+  // exempts that read from its gate: the probe's attach itself answers whether the engine still holds the session.
+  const ladderSend =
+    (
+      socket: string | undefined,
+      send: <T>(type: string, data?: Record<string, unknown>, durableSessionId?: string) => Promise<T>,
+      durableId: string | undefined,
+    ): LadderSend =>
+    async ({ type, ...data }, record) => {
+      try {
+        return {
+          kind: "ok",
+          data:
+            // A graceful close is answered when the drain ends (omo#14313): its request outlives the drain it names,
+            // whatever this endpoint's own bound is (a terminal's is 1.5 s).
+            record?.waitMs !== undefined
+              ? await callOn<Record<string, unknown>>(
+                  socket ?? legacy,
+                  String(type),
+                  data,
+                  record.waitMs + LADDER_ANSWER_MARGIN_MS,
+                  durableId,
+                )
+              : type === "get_state"
+                ? await callOn<Record<string, unknown>>(socket ?? legacy, "get_state", data, undefined, durableId, true)
+                : // The host's own capabilities, read the way every connection opens (an observing read, no fence).
+                  type === "get_protocol_info"
+                  ? await callOn<Record<string, unknown>>(socket ?? legacy, "get_protocol_info", { observe: true })
+                  : await send<Record<string, unknown>>(String(type), data, durableId),
+        }
+      } catch (error) {
+        const reason = error instanceof Error ? error.message.slice(0, Math.max(0, error.message.indexOf(":"))) : ""
+        if (SESSION_GONE.has(reason)) return { kind: "gone", reason }
+        throw error
+      }
+    }
+
   const sessionMethods = (
     socket: string | undefined,
     send: <T>(type: string, data?: Record<string, unknown>, durableSessionId?: string) => Promise<T>,
   ): ThreadSessionPort & Required<Pick<ThreadSessionPort, "watchSession">> => ({
     getMessages: async (sessionId) =>
       (await send<{ messages: ThreadTranscriptEntry[] }>("get_messages", { sessionId })).messages,
+    getEntries: (sessionId, page) => send<Record<string, unknown>>("get_entries", { ...page, sessionId }),
     getState: (sessionId, durableId) => send("get_state", { sessionId }, durableId),
     resumeGuarded: async (routing, durable, stop) => {
       const path = socket ?? legacy
@@ -909,8 +971,12 @@ export function createLiveThreadSurface(
       await send("set_session_archived", { sessionId, archived }, durableId)
     }),
     // `scope: "session"` switches only this session; without it the engine persists the device's default model.
-    setModel: preparesMutation((sessionId, provider, modelId, durableId) =>
-      send("set_model", { sessionId, provider, modelId, scope: "session" }, durableId),
+    setModel: preparesMutation((sessionId, provider, modelId, durableId, effectId) =>
+      send(
+        "set_model",
+        { sessionId, provider, modelId, scope: "session", ...(effectId === undefined ? {} : { effectId }) },
+        durableId,
+      ),
     ),
     getAvailableModels: async (sessionId) => {
       const { models } = await send<{ models: Awaited<ReturnType<ThreadHost["getAvailableModels"]>> }>(
@@ -930,48 +996,11 @@ export function createLiveThreadSurface(
       releaseReply(
         await callFrame(socket ?? legacy, "release_session", { sessionId, ...release }, undefined, durableId),
       ),
-    // Every rung of the ladder is sent attached (`durableId`), the `get_state` probe included although the host exempts
-    // that read from its gate: the probe's attach itself answers whether the engine still holds the session.
     closeSession: preparesMutation((sessionId, durableId, options) =>
-      closeLadder(
-        sessionId,
-        async ({ type, ...data }, record) => {
-          try {
-            return {
-              kind: "ok",
-              data:
-                // A graceful close is answered when the drain ends (omo#14313): its request outlives the drain it names,
-                // whatever this endpoint's own bound is (a terminal's is 1.5 s).
-                record?.waitMs !== undefined
-                  ? await callOn<Record<string, unknown>>(
-                      socket ?? legacy,
-                      String(type),
-                      data,
-                      record.waitMs + LADDER_ANSWER_MARGIN_MS,
-                      durableId,
-                    )
-                  : type === "get_state"
-                    ? await callOn<Record<string, unknown>>(
-                        socket ?? legacy,
-                        "get_state",
-                        data,
-                        undefined,
-                        durableId,
-                        true,
-                      )
-                    : // The host's own capabilities, read the way every connection opens (an observing read, no fence).
-                      type === "get_protocol_info"
-                      ? await callOn<Record<string, unknown>>(socket ?? legacy, "get_protocol_info", { observe: true })
-                      : await send<Record<string, unknown>>(String(type), data, durableId),
-            }
-          } catch (error) {
-            const reason = error instanceof Error ? error.message.slice(0, Math.max(0, error.message.indexOf(":"))) : ""
-            if (SESSION_GONE.has(reason)) return { kind: "gone", reason }
-            throw error
-          }
-        },
-        options,
-      ),
+      closeLadder(sessionId, ladderSend(socket, send, durableId), options),
+    ),
+    unloadSession: preparesMutation((sessionId, durableId, options) =>
+      unloadOver(sessionId, durableId ?? sessionId, ladderSend(socket, send, durableId), options),
     ),
   })
 
@@ -1101,7 +1130,7 @@ export function createLiveThreadSurface(
       // goes straight to `closing` and every later call answers `session_closing`.
       // `initialSkills` rides on the open_session context (`initial-skills.ts`), never as a wire field; `cwd`,
       // `sessionPath`, `forkFrom` and `permissionPreset` (the mode the session starts in, #12884) are wire fields.
-      const { initialSkills, refuseApprovals, openedBy, metadata, name, ...openParams } = params
+      const { initialSkills, refuseApprovals, openedBy, metadata, jsonSchema, name, ...openParams } = params
       const result = dataRecord(
         await callFrame(
           legacy,
@@ -1109,7 +1138,7 @@ export function createLiveThreadSurface(
           {
             ...openParams,
             retain_on_disconnect: true,
-            ...openContext(initialSkills, openedBy, metadata, refuseApprovals),
+            ...openContext(initialSkills, openedBy, metadata, refuseApprovals, jsonSchema),
           },
           undefined,
           undefined,
@@ -1129,17 +1158,28 @@ export function createLiveThreadSurface(
 export { createServiceAliasRegistry } from "./remote/alias-registry"
 export { remoteClient, remoteSessionsPort } from "../remote/index"
 export { createCliRemoteSurface } from "./remote/cli-remote-surface"
-export { claimCreatedAlias, listAcross, planCreate, renameAlias, withAlias } from "./remote/cross-device"
+export {
+  claimCreatedAlias,
+  clearAlias,
+  listAcross,
+  planCreate,
+  renameAlias,
+  resolveAlias,
+  withAlias,
+} from "./remote/cross-device"
 export { readReceipt } from "./remote/receipt"
 export { publishedClaims } from "./tools/published-claims"
 export { createRemoteMonitorSource, resolveMonitorTarget } from "./remote/monitor-source"
 export { outcomeFailure } from "./remote/outcome"
 export { createRelayTransport } from "./remote/relay-transport"
 export { createRelayControl } from "./control/relay-control"
+export { readLocalEntryPage } from "./control/local-entry-pages"
 export { resumeAddress } from "./control/resume"
 export { reopenParkedRow } from "./remote/reopen-parked"
 export { holderPort } from "./remote/holder-retire"
 export { closeLocated } from "./control/close-located"
+export { adoptLocated } from "./control/adopt"
+export { omoDevices } from "./tools/devices"
 export { resolve, resolveAddress } from "./address"
 // thread_create's folder and worktree code (#13450): the local open and the worktree request another device sends.
 export { discardOpenedWorktree, openLocally } from "./control/local-open"

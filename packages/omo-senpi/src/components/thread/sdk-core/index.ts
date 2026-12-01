@@ -1,9 +1,13 @@
+import { createAliases } from "./aliases"
 import { createThreadCoreContext, type ThreadCoreOptions } from "./context"
 import { createControls } from "./controls"
+import { createRemoteSession } from "./follow"
 import { createLifecycle } from "./lifecycle"
 import { createReads } from "./reads"
 import { createResolution } from "./resolution"
-import { createSend } from "./send"
+import { createHandoff, createSend } from "./send"
+import { omoDevices } from "../tools/devices"
+import { omoHarnesses } from "../tools/harnesses"
 
 export type { ThreadCoreOptions } from "./context"
 export type { CoreReleaseRequest } from "./lifecycle"
@@ -19,13 +23,22 @@ export function createThreadCore(options: ThreadCoreOptions) {
   const context = createThreadCoreContext(options)
   const reads = createReads(context)
   const lifecycle = createLifecycle(context, reads.locate)
+  const resolution = createResolution(context, reads)
   return {
     principal: context.principal,
     ...reads,
-    ...createResolution(context, reads),
+    ...resolution,
+    ...createRemoteSession(context, {
+      resolveThread: reads.resolveThread,
+      resolveAccountRow: resolution.resolveAccountRow,
+    }),
     send: createSend(context),
+    handoff: createHandoff(context),
     ...createControls(context),
+    ...createAliases(context),
     ...lifecycle,
+    harnesses: async () => await omoHarnesses(context.host),
+    devices: async () => await omoDevices(context.options.remote),
     extensions: {
       register: context.store.registerStoreExtension,
       call: context.store.extensionCall,

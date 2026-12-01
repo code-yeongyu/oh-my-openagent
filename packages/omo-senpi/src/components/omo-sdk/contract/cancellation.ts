@@ -10,10 +10,17 @@ type WaitingCallKey = {
 }[RootCallKey]
 
 /**
- * Calls whose core takes neither option, honoured by the root racing the answer (design lane ruling (A) on account.devices):
+ * Read calls whose core takes neither option, honoured by the root racing the answer (design lane ruling (A) on account.devices):
  * root/call-conventions.test.ts generates its cancel, deadline and dispose cases over this list.
  */
-export const ROOT_RACED_CALLS = ["account.devices"] as const
+export const ROOT_RACED_CALLS = [
+  "account.devices",
+  "threads.messages",
+  "threads.harnesses",
+  "threads.devices",
+  "threads.read",
+  "threads.models",
+] as const
 
 const HONOURED = new Set<string>([
   ...ROOT_RACED_CALLS,
@@ -24,6 +31,19 @@ const HONOURED = new Set<string>([
   "threads.follow",
   "threads.sendAndFollow",
   "threads.resume",
+  "threads.retract",
+  // The thread core's controls (sdk-core/controls.ts over control/keyed-run.ts), #14951.
+  "threads.interrupt",
+  "threads.close",
+  "threads.unload",
+  "threads.setModel",
+  "threads.setReasoning",
+  "threads.rename",
+  "threads.archive",
+  "threads.release",
+  "threads.adopt",
+  "threads.handoff",
+  "threads.attach",
   "threads.aliases.resolve",
   "threads.aliases.set",
   "threads.aliases.clear",

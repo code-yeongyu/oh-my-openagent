@@ -1,3 +1,4 @@
+import type { UnexpectedPort } from "../../omo-sdk/unexpected-port"
 import type { AddressBookHost, DiskSession } from "../address-book"
 import type { ThreadActivity } from "../contracts/state"
 import type { InterruptRequest } from "../control/interrupt"
@@ -70,6 +71,7 @@ export type ThreadHostSession = {
 export type ThreadSessionPort = Pick<
   ThreadHost,
   | "getMessages"
+  | "getEntries"
   | "getState"
   | "resumeGuarded"
   | "prompt"
@@ -83,6 +85,7 @@ export type ThreadSessionPort = Pick<
   | "wake"
   | "releaseSession"
   | "closeSession"
+  | "unloadSession"
   | "watchSession"
 >
 
@@ -121,6 +124,7 @@ export type ThreadHost = {
     readonly refuseApprovals?: boolean
     readonly openedBy?: { readonly thread: string; readonly device: string }
     readonly metadata?: unknown
+    readonly jsonSchema?: Readonly<Record<string, unknown>>
     readonly permissionPreset?: string
     /** The engine's launch profile: the model (`provider` + `modelId`) and thinking level the new session starts on. */
     readonly provider?: string
@@ -132,6 +136,12 @@ export type ThreadHost = {
     readonly reopenRetired?: true
   }) => Promise<ThreadHostSession>
   readonly getMessages: (sessionId: string) => Promise<readonly ThreadTranscriptEntry[]>
+  /**
+   * One `get_entries` page of the session's entries (`tail`, `before`, `since`, `maxBytes`), the reply's data as the
+   * engine answers it; a refusal throws as every request does. Absent on a host port that cannot send it: reads there take
+   * `getMessages`, whose messages carry no id.
+   */
+  readonly getEntries?: (sessionId: string, page: Readonly<Record<string, unknown>>) => Promise<Record<string, unknown>>
   readonly getState: (
     sessionId: string,
     durable_session_id?: string,
@@ -140,6 +150,8 @@ export type ThreadHost = {
     readonly activeTurnId?: string
     readonly model?: unknown
     readonly thinkingLevel?: unknown
+    /** The approval mode the session runs in (senpi `permissionModeOf`); thread_read reports it as the preset in use. */
+    readonly permissionPreset?: unknown
   }>
   readonly resumeGuarded?: (
     routing: string,
@@ -166,11 +178,13 @@ export type ThreadHost = {
    * own handover and restart restores skip it. Absent on a host port that cannot reach the engine.
    */
   readonly retireSession?: (durableId: string) => Promise<HolderRetirement>
+  /** `effectId`: the engine's effect ledger replays a repeat under it instead of switching again (#14939). */
   readonly setModel: (
     sessionId: string,
     provider: string,
     modelId: string,
     durable_session_id?: string,
+    effectId?: string,
   ) => Promise<{ provider: string; id: string; name?: string }>
   readonly getAvailableModels: (
     sessionId: string,
@@ -209,6 +223,12 @@ export type ThreadHost = {
     durable_session_id?: string,
     options?: ThreadCloseOptions,
   ) => Promise<ThreadCloseAnswer>
+  /** senpi `unload_session` (`close-ladder.ts` `unloadOver`): the session leaves its host and stays resumable; hosts only. */
+  readonly unloadSession?: (
+    sessionId: string,
+    durable_session_id?: string,
+    options?: ThreadUnloadOptions,
+  ) => Promise<ThreadUnloadAnswer>
   /** Every endpoint at once; absent on a single-endpoint host, whose `listSessions` is the view. */
   readonly listView?: (request?: ThreadHostViewRequest) => Promise<ThreadHostView>
   /** Fresh identity validation on exactly one published endpoint, without enumeration. */
@@ -224,6 +244,8 @@ export type ThreadHost = {
 
 export type ThreadToolSurfaceOptions = {
   readonly env?: Readonly<Record<string, string | undefined>>
+  /** Where an unexpected exception goes (security ruling B8): the engine's local log; never into a tool answer. */
+  readonly onUnexpected?: UnexpectedPort
   /** Reads the sender's `provenance.workspaces` table; absent, only the sender's environment and git classify it. */
   readonly loadProvenanceWorkspaces?: ProvenanceRuntime["loadWorkspaces"]
   /** Receives a degraded-classification diagnostic; the send goes on either way. */
@@ -321,4 +343,26 @@ export type ThreadCloseAnswer = {
   readonly outcome: ThreadCloseOutcome
   readonly dropped_deliveries: readonly string[]
   readonly graceful?: ThreadCloseGraceful
+}
+
+/**
+ * The SDK's `threads.unload` (senpi `unload_session`): `interrupt` stops the running turn first, `force` unloads past
+ * other clients and published extension work, `clear_queue` drops the queued input instead of keeping it for the
+ * reopen, `children: "detach"` leaves the session's child tasks running (the engine refuses otherwise).
+ */
+export type ThreadUnloadOptions = {
+  readonly interrupt?: boolean
+  readonly force?: boolean
+  readonly clear_queue?: boolean
+  readonly children?: "refuse" | "detach"
+}
+
+/**
+ * An unload's outcome (`not_live`: the session was already closing) and what it dropped: the deliveries handed back
+ * unwritten and the user messages taken out of its queue (senpi `dropped.deliveries`, `dropped.user_messages`).
+ */
+export type ThreadUnloadAnswer = {
+  readonly outcome: "unloaded" | "not_live"
+  readonly dropped_deliveries: readonly string[]
+  readonly dropped_user_messages: readonly string[]
 }

@@ -17,11 +17,26 @@
     "sync.ownership.setAside": "A2b",
     "sync.ownership.use": "A2b",
     "threads.resume": "T1b",
+    "threads.messages": "T1b",
+    "threads.read": "T1b",
     "sync.recover": "A2c",
     "sync.enable": "A2b",
     "devices.revoke": "A1c",
     "account.signInCheck": "A1b",
     "sync.approve": "A2b",
-    "sync.confirmApproval": "A2b"
+    "sync.confirmApproval": "A2b",
+    "threads.harnesses": "FAP harnesses",
+    "threads.devices": "FAP devices",
+    "threads.retract": "T1b",
+    "threads.interrupt": "T1b",
+    "threads.unload": "T1b",
+    "threads.setModel": "T1b",
+    "threads.release": "T1c",
+    "threads.adopt": "T1c",
+    "threads.aliases.resolve": "T1c",
+    "threads.aliases.set": "T1c",
+    "threads.aliases.clear": "T1c",
+    "threads.handoff": "T1c",
+    "threads.models": "E1c (threads.models, #15875)"
   }
 }

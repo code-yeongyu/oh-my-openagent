@@ -6,11 +6,13 @@ import { join } from "node:path"
 import { assembleOmoSdk } from "../../../packages/omo-senpi/src/components/omo-sdk/assembly"
 import type { OmoSdkOptions } from "../../../packages/omo-senpi/src/components/omo-sdk/options"
 import type { CoreLoaders } from "../../../packages/omo-senpi/src/components/omo-sdk/root/members"
+import type { ThreadHost } from "../../../packages/omo-senpi/src/components/thread/tools/ports"
 import type { ScenarioRun, ScenarioSetup } from "../conformance-run"
 import type { TableScenario } from "../expectation"
 import { loadScenarioTable } from "../scenario-table"
 import { accountPorts } from "./account"
 import { deviceServicePort } from "./device-service"
+import { enginePort } from "./engine"
 import { hostPort } from "./host"
 import { configFilesPort, type FakeFsPort, type FakeProcessPort, fsPort, processPort } from "./process-fs"
 import { createRecorder, type Recorder } from "./recorder"
@@ -39,6 +41,8 @@ export type SetupOptions = {
   /** The engine was launched by the desktop app: a fact of the fixture the table states no `given` for yet. */
   readonly desktopLaunch?: boolean
   readonly cores?: (fakes: ScenarioFakes) => CoreLoaders
+  /** A control's change to what reaches the host fake (#14939: an adapter that drops the effect id). */
+  readonly wrapHost?: (host: ThreadHost) => ThreadHost
 }
 
 const FIXED_NOW = 1_764_000_000_000
@@ -81,12 +85,12 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
   const home = join(scenarioRoot, "home")
   const elsewhere = join(scenarioRoot, "elsewhere")
   const agentDir = join(home, ".omo", "agent")
-  const remote = remotePort(recorder)
   const usesDeviceService =
     scenario.row === "devices.list" ||
     scenario.row === "devices.enroll" ||
     (scenario.given ?? []).some((entry) => entry.port === "deviceService")
   const deviceService = deviceServicePort(recorder, usesDeviceService)
+  const remote = remotePort(recorder, deviceService.clock)
   const fakes: ScenarioFakes = {
     recorder,
     home,
@@ -110,9 +114,12 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
     ...(scenario.root as Partial<OmoSdkOptions> | undefined),
     ports: {
       ...accountPorts(recorder, { desktopLaunch: options.desktopLaunch === true, clock: deviceService.clock }),
-      host: hostPort(recorder, { agentDir, cwd: home, elsewhere }),
+      host: (options.wrapHost ?? ((host: ThreadHost) => host))(
+        hostPort(recorder, { agentDir, cwd: home, elsewhere }, deviceService.clock),
+      ),
       store: storePort(recorder, () => FIXED_NOW),
       remote: remote.remote,
+      engine: enginePort(recorder),
       now: () => FIXED_NOW,
       remoteTimers: deviceService.clock,
       fileSystem: configFilesPort(recorder, { home, agentDir }),

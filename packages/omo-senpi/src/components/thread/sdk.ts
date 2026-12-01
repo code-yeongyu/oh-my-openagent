@@ -12,6 +12,7 @@ import {
   type ThreadCreateInput,
   type ThreadInterruptInput,
   type ThreadRenameInput,
+  type ThreadRetractInput,
   type ThreadSetModelInput,
   type ThreadState,
   type ThreadToolResult,
@@ -70,7 +71,7 @@ export type ThreadSdkSendResult =
 export type ThreadSdk = StoreExtensionApi & {
   /** `cli:<uid>`: the principal every receipt, budget and send of this SDK is keyed by. */
   readonly principal: string
-  /** `state`: the thread states to list; the default lists every state but archived. */
+  /** `state`: the thread states to list; the default lists every state but archived and retired. */
   readonly list: (
     request?: Scoped & { readonly state?: readonly ThreadState[]; readonly children_of?: string },
   ) => Promise<ThreadToolResult>
@@ -93,7 +94,7 @@ export type ThreadSdk = StoreExtensionApi & {
     request: Scoped & { readonly thread: string },
   ) => Promise<{ readonly kind: "ok"; readonly thread: LocatedThread } | Failure>
   /**
-   * The session controls of the agent tools (thread_create, thread_interrupt, thread_close, thread_rename,
+   * The session controls of the agent tools (thread_create, thread_interrupt, thread_retract, thread_close, thread_rename,
    * thread_set_model): the same arguments, bodies and results, on this device or another of the account. The SDK acts as
    * itself, never as a session, so `self` is `caller_context_missing` and a created thread records no creator.
    */
@@ -101,6 +102,8 @@ export type ThreadSdk = StoreExtensionApi & {
   /** Contract row 30: lifts an interrupted run's hold on the holding device, never a person's Stop or a parent's hold. */
   readonly resume: (request: Scoped & { readonly thread: string }) => Promise<ThreadToolResult>
   readonly interrupt: (request: ThreadInterruptInput) => Promise<ThreadToolResult>
+  /** FAP thread_retract: withdraws a queued follow-up by the turn id its send answered, before that turn starts. */
+  readonly retract: (request: ThreadRetractInput) => Promise<ThreadToolResult>
   readonly close: (request: ThreadCloseInput) => Promise<ThreadToolResult>
   readonly rename: (request: ThreadRenameInput) => Promise<ThreadToolResult>
   readonly set_model: (request: ThreadSetModelInput) => Promise<ThreadToolResult>
@@ -176,7 +179,7 @@ function asThreadResult(answer: { readonly kind: string }): ThreadToolResult {
  */
 export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
   assertThreadSdkOptions(options)
-  const { agentDir, cwd, uid, user, env, host, store, remote, now } = options
+  const { agentDir, cwd, uid, user, env, host, store, remote, now, onUnexpected } = options
   const { provenanceWorkspaces, engineStatusAll, workerModuleUrl, firstPromptWaitMs } = options
   const { root, releaseLocated, handOver, setMetadata, backlog } = assembleThreadFacade({
     agentDir,
@@ -196,6 +199,7 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
       ...(store === undefined ? {} : { store }),
       ...(remote === undefined ? {} : { remote }),
       ...(now === undefined ? {} : { now }),
+      ...(onUnexpected === undefined ? {} : { onUnexpected }),
     },
   })
   const threads = root.threads
@@ -255,6 +259,7 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
     },
     resume: async (request) => asThreadResult(await threads.resume(request)),
     interrupt: async (request) => asThreadResult(await threads.interrupt(request)),
+    retract: async (request) => asThreadResult(await threads.retract(request)),
     close: async (request) => asThreadResult(await threads.close(request)),
     rename: async (request) => asThreadResult(await threads.rename(request)),
     set_model: async (request) => asThreadResult(await threads.setModel(request)),

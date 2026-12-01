@@ -16,11 +16,12 @@ import type {
   ThreadRetryWait,
   ThreadState,
   ThreadToolName,
+  ThreadToolAnswer,
   ThreadToolResult,
   ThreadTranscriptItem,
 } from "../contracts"
 import { inSendResultOrder } from "../contracts/send-result-order"
-import { threadToolFailure, type ThreadErrorCode } from "../errors"
+import { threadToolFailure, type ThreadErrorCode, type ThreadToolFailure } from "../errors"
 import { THREAD_TOOL_EXPOSURE, THREAD_TOOL_METADATA } from "../metadata"
 import { readSessionFacts, threadTitle } from "../session-facts"
 import { threadLink } from "../thread-link"
@@ -36,7 +37,7 @@ import { claimedRowProof, engineRowProof } from "./row-liveness"
 
 // biome-ignore lint/suspicious/noExplicitAny: the tool definitions are heterogeneous by design.
 export type AnyTool = ToolDefinition<any, any>
-export type ToolOutput = AgentToolResult<{ readonly result: ThreadToolResult }>
+export type ToolOutput = AgentToolResult<{ readonly result: ThreadToolAnswer }>
 
 export function failure(
   code: ThreadErrorCode,
@@ -47,15 +48,12 @@ export function failure(
   return { kind: "error", error: threadToolFailure(code, message, next, details) }
 }
 
-/**
- * The receipt note of a thread_create left uncertain (#14569): its first uncertain answer's message and details (the
- * reason, a worktree it kept, a cleanup), so a retry answers that cause and can finish what the first run made.
- */
-export function uncertainNote(error: { readonly message: string; readonly details?: unknown }): string {
-  return JSON.stringify({ message: error.message, ...(error.details === undefined ? {} : { details: error.details }) })
+/** The error result of a failure refusal() made, the same object, so its template provenance reaches the receipt. */
+export function failureResult(error: ThreadToolFailure): ThreadToolResult {
+  return { kind: "error", error }
 }
 
-/** A receipt note as `uncertainNote` wrote it; any other note is its own message, with no details. */
+/** A receipt note holding a JSON `{ message, details? }` cause; any other note is its own message, with no details. */
 export function noteCause(note: string): {
   readonly message: string
   readonly details?: Readonly<Record<string, unknown>>
@@ -92,7 +90,7 @@ export function uncertainFailure(note: string | null): ThreadToolResult {
   )
 }
 
-export function output(answer: ThreadToolResult): ToolOutput {
+export function output(answer: ThreadToolAnswer): ToolOutput {
   const result = "delivery" in answer ? inSendResultOrder(answer) : answer
   return {
     content: [{ type: "text", text: JSON.stringify(result) }],
@@ -118,8 +116,8 @@ export type ThreadToolSummary = Omit<
 > & {
   readonly thread_id: string
   readonly name: string
-  /** Deprecated beside `state`: `resumable` when no engine holds the thread, else `live`. */
-  readonly status: "live" | "resumable"
+  /** Deprecated beside `state`: `resumable` when no engine holds the thread (`retired` when closed for good), else `live`. */
+  readonly status: "live" | "resumable" | "retired"
   readonly state: ThreadState
   readonly liveness?: import("./row-liveness").RowLiveness
   readonly verification?: "unverified"
@@ -277,8 +275,11 @@ export const sendBookFor =
   (address: string): ThreadAddressEntry[] =>
     toThreadAddressEntries(sendAddressBook(options, view, address, true))
 
-/** A thread listed from disk because its endpoint is dead: resumable, addressed by its durable id. */
-export function degradedSummary(entry: AddressEntry): ThreadToolSummary & { readonly error_note?: string } {
+/** A thread listed from disk because no engine holds it: resumable, or retired when closed for good; addressed by its durable id. */
+export function degradedSummary(
+  entry: AddressEntry,
+  retired = false,
+): ThreadToolSummary & { readonly error_note?: string } {
   return {
     sessionId: entry.durable_id,
     durableSessionId: entry.durable_id,
@@ -287,8 +288,8 @@ export function degradedSummary(entry: AddressEntry): ThreadToolSummary & { read
     cwd: entry.cwd,
     thread_id: entry.thread_id,
     name: entry.title ?? "",
-    status: "resumable",
-    ...claimedRowProof(threadState({ archived: entry.archived, held: false }), entry),
+    status: retired ? "retired" : "resumable",
+    ...claimedRowProof(threadState({ archived: entry.archived, held: false, retired }), entry),
     created_at: entry.created_at,
     updated_at: entry.updated_at,
     endpoint: entry.endpoint,

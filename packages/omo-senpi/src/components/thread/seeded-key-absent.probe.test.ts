@@ -34,10 +34,14 @@ test.skipIf(process.platform === "win32")(
         kind: "error",
         error: expect.objectContaining({
           code: "internal_error",
-          message: `Thread operation failed: host_identity_unproven:${seeded.socket}: no key record ${seeded.keyRecord}; set SENPI_RPC_KEY_ROOT to the host's agent dir`,
+          message:
+            "Thread operation failed: host_identity_unproven: the thread host's launch has no key record under the key root",
           next_action: "Run omo thread list and retry after checking the target.",
         }),
       })
+      // B8 (#14951): the answer names neither the endpoint nor the key record, only the fixed sentence.
+      expect(JSON.stringify(located)).not.toContain(seeded.socket)
+      expect(JSON.stringify(located)).not.toContain(seeded.keyRecord)
       expect(seeded.received.length).toBeGreaterThan(0)
       expect(seeded.received.filter((type) => type !== "get_protocol_info")).toEqual([])
     } finally {

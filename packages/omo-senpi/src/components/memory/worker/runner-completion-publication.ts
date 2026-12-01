@@ -8,7 +8,7 @@ import {
   type ReflectionCompletionRecord,
   type ReflectionLiveSession,
 } from "./completion"
-import { classifyReflectionFailure } from "./failure-policy"
+import { reflectionCompletionOptions } from "./failure-policy"
 import { readReflectionHealth } from "./health"
 import { emitReflectionHealthAlert } from "./health-alert"
 import { describeReflectionLauncher } from "./launcher-identity"
@@ -27,11 +27,10 @@ export async function settleReflectionRun(input: {
   readonly ensureRenderer: (live: ReflectionLiveSession | undefined) => void
   readonly warnedHealth: (key: string) => boolean
 }): Promise<ReflectionRunResult> {
-  const failure = classifyReflectionFailure(input.result)
   const transition = await input.options.reservation.complete(
     input.run.runId,
     input.result.outcome,
-    failure === undefined ? undefined : { failure },
+    reflectionCompletionOptions(input.result),
   )
   const live = input.options.liveSession?.()
   input.ensureRenderer(live)

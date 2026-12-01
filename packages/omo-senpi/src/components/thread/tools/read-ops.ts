@@ -4,15 +4,19 @@ import type { ThreadReadInput, ThreadState, ThreadToolResult, ThreadWaitOutcome 
 import { listDiskSessions } from "../disk-list"
 import { publishedClaims } from "../remote/lazy-ops"
 import { locateControl } from "../control/locate"
-import { createRelayControl, reopenParkedRow } from "../remote/lazy-ops"
+import {
+  createRelayControl,
+  liveReadResult as liveReadSlice,
+  readArgumentsRefusal,
+  readLiveSlice,
+  readSessionFile,
+  reopenParkedRow,
+} from "../remote/lazy-ops"
 import { controlIdentity, controlRefusalOf, type SessionControl } from "../control/port"
-import { isEntryCursor, staleEntryCursor } from "../paged-reader"
-import { decodeTranscriptCursor, readTranscript, type ThreadTranscriptEntry } from "../reader"
+import type { ThreadTranscriptEntry } from "../reader"
 import { retirementOf } from "../retired"
 import { retiredFailure } from "../retired-failure"
-import { threadLink } from "../thread-link"
 import { addressBook, degradedSummary, failure, rowNamed, sendAddressBook, summary } from "./internals"
-import { readItem } from "./read-item"
 import { readProof, withReadProof } from "./read-liveness"
 import { threadRow } from "./thread-row"
 import { listedStates } from "./thread-state"
@@ -27,7 +31,7 @@ import type { ThreadHostSession, ThreadHostView, ThreadToolSurfaceOptions } from
  * is in the scanned session directories (the caller's workspace, every workspace with `all_scope`;
  * the newest files only) after its engine closed it. `inactive_dropped` counts the threads of the files that listing did not
  * read, each inactive or archived (with `inactive_truncated`), when the filter shows either: a running or idle thread is
- * listed from its endpoint, never dropped. `states` filters the rows; the default lists every state but archived.
+ * listed from its endpoint, never dropped. `states` filters the rows; the default lists every state but archived and retired.
  */
 export async function listThreads(
   options: ThreadToolSurfaceOptions,
@@ -63,6 +67,9 @@ export async function listThreads(
       !listed.has(entry.thread_id) &&
       inScope(entry.thread_id),
   )
+  // A thread closed for good (thread_close, a takeover, the engine's own retirement) is retired, not resumable (#16053).
+  const retired = (threadId: string): boolean =>
+    sessionsDirectory !== undefined && retirementOf(sessionsDirectory, threadId) !== undefined
   const order = new Map(book.map((entry, index) => [entry.thread_id, index]))
   const shown = listedStates(states)
   const threads = [
@@ -70,7 +77,7 @@ export async function listThreads(
       const entry = entryOf(session)
       return rowNamed(summary(session, entry), entry?.name ?? session.name, entry?.title)
     }),
-    ...inactive.map((entry) => rowNamed(degradedSummary(entry), entry.name, entry.title)),
+    ...inactive.map((entry) => rowNamed(degradedSummary(entry, retired(entry.thread_id)), entry.name, entry.title)),
   ]
     .filter((thread) => shown.has(thread.state))
     .sort(
@@ -80,9 +87,9 @@ export async function listThreads(
     )
     .map((thread) => threadRow(thread))
   const rowIds = new Set(threads.map((thread) => thread.thread))
-  // An unread file's thread is inactive or archived (only its file knows which), so a filter showing either is partial.
+  // An unread file's thread is inactive, archived or retired (only its files know which), so a filter showing any is partial.
   const dropped =
-    shown.has("inactive") || shown.has("archived")
+    shown.has("inactive") || shown.has("archived") || shown.has("retired")
       ? scanned.unread.filter((id) => !listed.has(id) && !rowIds.has(id)).length
       : 0
   // An endpoint that did not answer (timed out, an auth or protocol failure) may hold threads this listing reads from their
@@ -133,15 +140,9 @@ export async function withBacklog(
 }
 
 /**
- * A first read takes the newest entries of the trailing window that fit the budget; a read that carries a cursor
- * pages from it (a first read's cursor names the older part of that window). Tail mode ignores the cursor, so following
- * next_cursor in tail mode returned the same slice again.
+ * `thread_read`: the live transcript through the thread's control, wherever it is held; else its JSONL when its endpoint
+ * here is dead. The slice itself (the reader, item ids, `after`) runs in the thread client sidecar (`read-slices.ts`).
  */
-function readWindow(value: ThreadReadInput): { mode: "tail" | "page"; max_bytes?: number; cursor?: string } {
-  return { mode: value.cursor === undefined ? "tail" : "page", max_bytes: value.max_bytes, cursor: value.cursor }
-}
-
-/** `thread_read`: the live transcript through the thread's control, wherever it is held; else its JSONL when its endpoint here is dead. */
 export async function readThread(
   options: ThreadToolSurfaceOptions,
   current: ThreadHostView,
@@ -149,6 +150,8 @@ export async function readThread(
   callerId: string,
   signal?: AbortSignal,
 ): Promise<ThreadToolResult> {
+  const refused = await readArgumentsRefusal(value)
+  if (refused !== undefined) return refused
   const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
   if (located.kind === "error") return located.result
   const proof = readProof(options, current, located)
@@ -182,69 +185,40 @@ async function readLive(
       return { kind: "error", error: refusal }
     }
   }
-  const result =
-    (await pagedReadResult(control, value)) ??
-    liveReadResult(control.thread_id, control.title, await control.getMessages(), value)
-  return result.kind === "ok"
-    ? { ...result, ...controlIdentity(control), ...(wait === undefined ? {} : { wait }) }
-    : result
+  const result = await readLiveSlice(control, value)
+  if (result.kind !== "ok") return result
+  const preset = await presetInUse(control)
+  return {
+    ...result,
+    ...controlIdentity(control),
+    ...(preset === undefined ? {} : { permission_preset: preset }),
+    ...(wait === undefined ? {} : { wait }),
+  }
 }
 
 /**
- * The slice its holder pages (#14047), or undefined when the read takes the whole transcript: the leg pages nothing,
- * the holder answers `unsupported`, or the cursor came from the whole-transcript reader. An entry cursor on a leg that
- * no longer pages is stale.
+ * The approval mode the live session runs in (FAP: thread_read reports the preset in use). A read never fails for it:
+ * a leg that cannot say, or a state read that fails, leaves the field out.
  */
-async function pagedReadResult(control: SessionControl, value: ThreadReadInput): Promise<ThreadToolResult | undefined> {
-  const entryCursor = value.cursor !== undefined && isEntryCursor(value.cursor)
-  if (value.cursor !== undefined && !entryCursor) {
-    // A file cursor cannot name a live position. Never load the entire live log to discover that.
-    const cursor = decodeTranscriptCursor(value.cursor)
-    return cursor?.direction === "file_scan" || cursor?.direction === "file_tail" ? staleEntryCursor() : undefined
-  }
-  const page = await control.readEntryPage?.({
-    ...(value.max_bytes === undefined ? {} : { max_bytes: value.max_bytes }),
-    ...(value.cursor === undefined ? {} : { cursor: value.cursor }),
-  })
-  if (page === undefined || page.kind === "unsupported") {
-    if (!entryCursor) return undefined
-    return staleEntryCursor()
-  }
-  if (page.kind === "error") return page
-  return {
-    kind: "ok",
-    thread: control.thread_id,
-    link: threadLink(control.thread_id, control.title),
-    items: liveItems(page.messages),
-    truncated: page.truncated,
-    ...(page.next_cursor === null ? {} : { next_cursor: page.next_cursor }),
-    source: "live_host",
+async function presetInUse(control: SessionControl): Promise<string | undefined> {
+  try {
+    return await control.getPermissionPreset?.()
+  } catch {
+    return undefined
   }
 }
 
-/** A live slice's messages as items, numbered from 1, on every leg. */
-function liveItems(messages: readonly ThreadTranscriptEntry[]) {
-  return messages.map(readItem)
-}
-
-/** A live session's transcript through the bounded reader; the same window rules on this device and on another one. */
-export function liveReadResult(
+/**
+ * A live session's whole transcript (`get_messages`) through the bounded reader; the same window rules on this device and
+ * on another one. It runs in the thread client sidecar (`read-slices.ts`).
+ */
+export async function liveReadResult(
   threadId: string,
   title: string | undefined,
   messages: readonly ThreadTranscriptEntry[],
   value: ThreadReadInput,
-): ThreadToolResult {
-  const live = readTranscript({ kind: "live", entries: () => messages }, readWindow(value))
-  if (live.kind === "error") return { kind: "error", error: live.error }
-  return {
-    kind: "ok",
-    thread: threadId,
-    link: threadLink(threadId, title),
-    items: liveItems(live.items),
-    truncated: live.truncated,
-    ...(live.next_cursor === null ? {} : { next_cursor: live.next_cursor }),
-    source: live.source,
-  }
+): Promise<ThreadToolResult> {
+  return await liveReadSlice(threadId, title, messages, value)
 }
 
 /**
@@ -252,29 +226,15 @@ export function liveReadResult(
  * endpoint is dead, which adds the endpoint's failure as `error_note`). Only a thread with no file here is
  * `not_resumable`.
  */
-function readDegraded(
+async function readDegraded(
   options: ThreadToolSurfaceOptions,
   current: ThreadHostView,
   threadId: string,
   value: ThreadReadInput,
-): ThreadToolResult {
+): Promise<ThreadToolResult> {
   const entry = sendAddressBook(options, current, threadId, true).find((candidate) => candidate.thread_id === threadId)
   if (entry === undefined || entry.session_path === null)
     return failure("not_resumable", "The thread has no live owner.", "Retry when the target is live.")
-  const durable = readTranscript(
-    { kind: "jsonl", path: entry.session_path, live_host_present: false, view: "messages" },
-    readWindow(value),
-  )
-  if (durable.kind === "error") return { kind: "error", error: durable.error }
-  return {
-    kind: "ok",
-    thread: threadId,
-    link: threadLink(threadId, entry.title),
-    items: durable.items.map(readItem),
-    truncated: durable.truncated,
-    ...(durable.next_cursor === null ? {} : { next_cursor: durable.next_cursor }),
-    source: durable.source,
-    source_incomplete: durable.source_incomplete,
-    ...(entry.error_note === undefined ? {} : { error_note: entry.error_note }),
-  }
+  const { session_path } = entry
+  return await readSessionFile(threadId, { ...entry, session_path }, value)
 }

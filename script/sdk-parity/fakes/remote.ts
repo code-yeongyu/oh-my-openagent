@@ -3,6 +3,14 @@ import type {
   RemoteThreadSurface,
 } from "../../../packages/omo-senpi/src/components/thread/remote/ports"
 import { createRemoteThreadFixture } from "../../../packages/omo-senpi/src/components/thread/thread-remote-fixture"
+import { CATALOG, engineState, LEVELS } from "./host"
+import { nextActionFor, type RemoteCode, remoteFailure } from "../../../packages/omo-senpi/src/components/remote/codes"
+import type {
+  FollowEvent,
+  FollowOpts,
+  RemoteStream,
+  ThreadHandle,
+} from "../../../packages/omo-senpi/src/components/remote/types"
 import type { Recorder } from "./recorder"
 
 // The thread core's cross-device port (RemoteThreadSurface) over the remote fixture's account, every member it reaches
@@ -23,6 +31,7 @@ const RPC_OPS: Readonly<Record<string, string>> = {
   interrupt: "sessions.interrupt",
   get_state: "sessions.get",
   get_protocol_info: "sessions.get",
+  get_available_models: "sessions.get",
   get_messages: "sessions.read",
   get_entries: "sessions.read",
   open_session: "sessions.open",
@@ -37,7 +46,10 @@ const RPC_OPS: Readonly<Record<string, string>> = {
 
 type Fn = (...args: never[]) => unknown
 
-export function remotePort(recorder: Recorder): {
+export function remotePort(
+  recorder: Recorder,
+  clock: { readonly advance: (ms: number) => void } = { advance: () => undefined },
+): {
   readonly remote: RemoteThreadSurface
   readonly dispose: () => Promise<void>
 } {
@@ -74,12 +86,23 @@ export function remotePort(recorder: Recorder): {
     : []
   // This device's own service (#15689): `signed_out` is a device not signed in, `unreachable` a service that cannot answer.
   const service = given["service"]
+  // `aliases: {<alias>: <thread>}` holds those aliases in the account's registry: `studio/<id>` held on b, any other
+  // thread on this device.
+  const held = (given["aliases"] ?? {}) as Readonly<Record<string, string>>
+  const heldAliases = new Map(
+    Object.entries(held).map(([alias, thread]) =>
+      thread.startsWith(`${STUDIO.label}/`)
+        ? [alias, { session_id: thread.slice(STUDIO.label.length + 1), device: STUDIO.id }]
+        : [alias, { session_id: thread, device: "here" }],
+    ),
+  )
   const fixture = createRemoteThreadFixture()
   const { remote } = fixture.account({
     rows: [row, ...hereRows],
     online,
     live: [STUDIO_THREAD],
     devices,
+    aliases: heldAliases,
     ...(given["devicesFail"] === true ? { devicesFail: true } : {}),
     // `listingFails: true`: the account listing (sessions.list) fails, as a device service that cannot read it does.
     ...(given["listingFails"] === true ? { failSessionsList: true } : {}),
@@ -92,6 +115,18 @@ export function remotePort(recorder: Recorder): {
     const code = Reflect.get(Object(result), "code")
     return typeof code === "string" ? code : undefined
   }
+  // #14939: a session's model catalog and levels are reads of what the device offers, with no table operation; they are
+  // answered from the host fake's catalog, so a model switch resolves the same models on either target.
+  const offered = (rpc: unknown): Record<string, unknown> | undefined => {
+    const type = Reflect.get(Object(rpc), "type")
+    if (type === "get_available_models") return { models: CATALOG.map((model) => ({ ...model })) }
+    if (type === "get_available_thinking_levels") return { levels: [...LEVELS] }
+    return undefined
+  }
+  const reply = (rpc: unknown, data: Record<string, unknown>) => ({
+    kind: "ok" as const,
+    response: { type: "response", id: null, command: Reflect.get(Object(rpc), "type") ?? null, success: true, data },
+  })
   const rpcOp = (rpc: unknown): string => {
     const type = String(Reflect.get(Object(rpc), "type"))
     const op = RPC_OPS[type]
@@ -109,9 +144,17 @@ export function remotePort(recorder: Recorder): {
         const named = typeof key === "string" ? ops[key] : undefined
         if (typeof value !== "function" || named === undefined) return value
         return async (...args: never[]) => {
+          const rpc: unknown = key === "sessionCommand" ? args[2] : undefined
+          const catalog = offered(rpc)
+          if (catalog !== undefined) return reply(rpc, catalog)
           const [op, recorded] = named(...args)
-          const code = refusalOf(recorder.record("remote", op, recorded).result)
-          return code === undefined ? await (value as Fn).apply(object, args) : refused(code)
+          const { result } = recorder.record("remote", op, recorded)
+          const code = refusalOf(result)
+          if (code !== undefined) return refused(code)
+          // A state the scenario states for the session's get_state is the device's answer (#14939's model switches).
+          if (Reflect.get(Object(rpc), "type") === "get_state" && typeof result === "object" && result !== null)
+            return reply(rpc, { isStreaming: false, ...engineState(result as Record<string, unknown>) })
+          return await (value as Fn).apply(object, args)
         }
       },
     })
@@ -132,6 +175,11 @@ export function remotePort(recorder: Recorder): {
         {
           thread: address(device, session),
           ...(Reflect.get(rpc, "name") === undefined ? {} : { name: Reflect.get(rpc, "name") }),
+          // A model switch names the model as provider/id, the form a caller passes it in.
+          ...(Reflect.get(rpc, "type") === "set_model"
+            ? { model: `${String(Reflect.get(rpc, "provider"))}/${String(Reflect.get(rpc, "modelId"))}` }
+            : {}),
+          ...(Reflect.get(rpc, "type") === "set_thinking_level" ? { level: Reflect.get(rpc, "level") } : {}),
         },
       ],
       read: (device: string, session: string) => ["sessions.read", { thread: address(device, session) }],
@@ -184,12 +232,58 @@ export function remotePort(recorder: Recorder): {
     { list: () => ["devices.list", {}], resolve: (idOrName: string) => ["devices.resolve", { device: idOrName }] },
     (code: string) => ({ kind: "error", error: { code, message: `fake remote client: ${code}` } }),
   )
+  // sessions.follow (remote/follow.ts) as a stream: recorded as remote.sessions.follow {thread, from?: the receipt's
+  // delivery id}, then the remote given's `follow` events and a settled end. A stated `"pending"` is a follow that does not
+  // end: the virtual clock moves past any deadline and it holds until the call's signal ends it, as follow answers then.
+  const followEvents = Array.isArray(given["follow"]) ? (given["follow"] as readonly FollowEvent[]) : []
+  const followed = (thread: ThreadHandle, opts?: FollowOpts): RemoteStream<FollowEvent> => {
+    const slash = thread.indexOf("/")
+    const from = Reflect.get(Object(opts?.from), "delivery_id")
+    const { result } = recorder.record("remote", "sessions.follow", {
+      thread: address(thread.slice(0, slash), thread.slice(slash + 1)),
+      ...(typeof from === "string" ? { from } : {}),
+    })
+    const signal = opts?.signal
+    const cancelled: FollowEvent = {
+      kind: "failed",
+      failure: remoteFailure("cancelled", "The follow was cancelled.", nextActionFor("cancelled")),
+    }
+    return {
+      stop: () => undefined,
+      async *[Symbol.asyncIterator]() {
+        if (signal?.aborted === true) return yield cancelled
+        if (result === "pending") {
+          await new Promise((resolve) => {
+            signal?.addEventListener("abort", resolve, { once: true })
+            clock.advance(60_000)
+          })
+          return yield cancelled
+        }
+        const code = refusalOf(result)
+        if (code !== undefined)
+          return yield {
+            kind: "failed",
+            failure: remoteFailure(
+              code as RemoteCode,
+              `fake remote follow: ${code}`,
+              nextActionFor(code as RemoteCode),
+            ),
+          }
+        yield* followEvents
+        yield { kind: "end", outcome: { reason: "settled" } }
+      },
+    }
+  }
   return {
     remote: {
       ...remote,
       sessions,
       ...(aliases === undefined ? {} : { aliases }),
-      client: { ...remote.client, sessions: clientSessions, devices: clientDevices },
+      client: {
+        ...remote.client,
+        sessions: { ...clientSessions, follow: followed },
+        devices: clientDevices,
+      },
     },
     dispose: fixture.cleanup,
   }

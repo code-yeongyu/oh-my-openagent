@@ -482,30 +482,6 @@
       "issue": "new"
     },
     {
-      "id": "threads.adopt",
-      "gap": "partial: `locate` and `release`; the launch plan is built in the CLI (`N/bin/lib/daemon-adopt.js:118-155`)",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
-      "id": "threads.aliases.clear",
-      "gap": "partial: remote module `aliases.*`",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
-      "id": "threads.aliases.resolve",
-      "gap": "partial: remote module `aliases.*`",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
-      "id": "threads.aliases.set",
-      "gap": "partial: remote module `aliases.*`",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
       "id": "threads.archive",
       "gap": "no SDK call",
       "slice": "T1b",
@@ -513,8 +489,8 @@
     },
     {
       "id": "threads.attach",
-      "gap": "partial: remote module `attach`",
-      "slice": "T1c",
+      "gap": "partial: built for a session on another device (T1c), over the remote module's attach; a session on this device answers local_only until it is attached through its own engine, and the root's client serves no endpoint",
+      "slice": "T1d",
       "issue": "new"
     },
     {
@@ -561,25 +537,13 @@
     },
     {
       "id": "threads.follow",
-      "gap": "partial: remote module `sessions.follow`",
-      "slice": "T1c",
+      "gap": "partial: another device's follow is built (T1c); a session on this device answers local_only until it is followed through its own engine",
+      "slice": "T1d",
       "issue": "new"
     },
     {
       "id": "threads.get",
       "gap": "partial: remote module `sessions.get`",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
-      "id": "threads.handoff",
-      "gap": "no SDK call",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
-      "id": "threads.interrupt",
-      "gap": "partial: the key is accepted and not honoured outside the tool's receipt",
       "slice": "T1b",
       "issue": "new"
     },
@@ -596,18 +560,6 @@
       "issue": "#14951"
     },
     {
-      "id": "threads.messages",
-      "gap": "no SDK call",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
-      "id": "threads.read",
-      "gap": "partial: no `idempotency_key`; `--limit` is sliced in the CLI (`N/bin/lib/thread.js:92-95`)",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
       "id": "threads.readAfterWait",
       "gap": "no SDK call",
       "slice": "T1b",
@@ -617,12 +569,6 @@
       "id": "threads.receipt",
       "gap": "no SDK call",
       "slice": "T1b",
-      "issue": "new"
-    },
-    {
-      "id": "threads.release",
-      "gap": "no conformance scenario of its inputs yet",
-      "slice": "T1c",
       "issue": "new"
     },
     {
@@ -651,24 +597,12 @@
     },
     {
       "id": "threads.sendAndFollow",
-      "gap": "partial: remote module `sessions.send` then `follow` with the promised receipt (`R/follow.ts`)",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
-      "id": "threads.setModel",
-      "gap": "partial: `set_model` on the facade; the key is accepted and not honoured (`T/sdk.ts:501-506`)",
-      "slice": "T1b",
+      "gap": "partial: built for a session on another device (T1c), over threads.send (T1b) and threads.follow; a session on this device answers local_only until it is followed through its own engine",
+      "slice": "T1d",
       "issue": "new"
     },
     {
       "id": "threads.setReasoning",
-      "gap": "no SDK call",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
-      "id": "threads.unload",
       "gap": "no SDK call",
       "slice": "T1b",
       "issue": "new"

@@ -12,6 +12,7 @@ import {
   withLock,
   type GitMemoryRepo,
 } from "@oh-my-opencode/memory-core"
+import { describeRebasedIntegration, listRebasedIntegrations } from "@oh-my-opencode/memory-core/rebased-integrations"
 
 import { parseCommandArgs } from "./args"
 import { runMemoryUnlock } from "./memory-unlock"
@@ -65,6 +66,11 @@ export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommand
   pi.registerCommand("memory", {
     ...LAZY_MEMORY_COMMANDS.memory,
     handler: async (args: string, ctx: MemoryCommandContext): Promise<string> => {
+      const doctor = args.trimStart().match(/^doctor(?:\s+|$)(.*)$/s)
+      if (doctor?.[1] !== undefined) {
+        const { runDoctor } = await import("#omo-memory-doctor-runtime")
+        return runDoctor(deps, ctx, doctor[1])
+      }
       const identity = requireIdentity(deps, ctx)
       if (typeof identity === "string") return respond(ctx, identity, "error")
 
@@ -78,7 +84,7 @@ export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommand
       if (parsed.positionals.length > 0) {
         return respond(
           ctx,
-          `unknown /memory subcommand "${parsed.positionals[0]}"; use /memory, /memory adopt or /memory unlock <lock path>`,
+          `unknown /memory subcommand "${parsed.positionals[0]}"; use /memory, /memory adopt, /memory doctor, or /memory unlock <lock path>`,
           "error",
         )
       }
@@ -117,6 +123,10 @@ export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommand
 
       if (porcelain.length > 0) {
         lines.push("", "## Uncommitted changes", ...porcelain)
+      }
+      const rebased = await listRebasedIntegrations(identity.identityPaths.repo)
+      if (rebased.length > 0) {
+        lines.push("", "## Re-applied runs (review)", ...rebased.map(describeRebasedIntegration))
       }
 
       return respond(ctx, lines.join("\n"))
