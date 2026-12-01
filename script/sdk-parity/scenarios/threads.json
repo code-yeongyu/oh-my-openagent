@@ -3347,15 +3347,8 @@
           "port": "host",
           "op": "release_session",
           "args": {
-            "thread": "t-1"
-          }
-        },
-        {
-          "port": "store",
-          "op": "read_receipt",
-          "args": {
             "thread": "t-1",
-            "queued": true
+            "reason": "takeover"
           }
         }
       ],
@@ -3377,14 +3370,6 @@
             "thread": "t-1",
             "interrupt": true
           }
-        },
-        {
-          "port": "store",
-          "op": "read_receipt",
-          "args": {
-            "thread": "t-1",
-            "queued": true
-          }
         }
       ],
       "target": "this_device"
@@ -3404,14 +3389,6 @@
           "args": {
             "thread": "t-1",
             "force": true
-          }
-        },
-        {
-          "port": "store",
-          "op": "read_receipt",
-          "args": {
-            "thread": "t-1",
-            "queued": true
           }
         }
       ],
@@ -3446,8 +3423,17 @@
         {
           "port": "host",
           "op": "release_session",
+          "args": {
+            "thread": "t-1"
+          },
           "result": {
-            "refused": "turn_running"
+            "success": false,
+            "error": "turn_active",
+            "errorData": {
+              "busy": [
+                "turn"
+              ]
+            }
           }
         }
       ],
@@ -7032,6 +7018,122 @@
     {
       "id": "threads.release/deadline-passes",
       "row": "threads.release",
+      "kind": "refusal",
+      "refusal": "timeout",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "result": "pending"
+        },
+        {
+          "port": "host",
+          "op": "release_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "wait": {
+        "deadline_ms": 1
+      }
+    },
+    {
+      "id": "threads.adopt/replays-queued-input",
+      "row": "threads.adopt",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "interrupt": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "release_session",
+          "args": {
+            "thread": "t-1",
+            "interrupt": true
+          },
+          "result": {
+            "success": true,
+            "data": {
+              "released": true,
+              "session_path": "/w/t-1.jsonl",
+              "attachments": 0,
+              "dropped": {
+                "deliveries": [],
+                "user_messages": [
+                  "first",
+                  "@file.md",
+                  "second"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "session_path": "/w/t-1.jsonl",
+        "replay": [
+          "first",
+          "second"
+        ]
+      },
+      "target": "this_device"
+    },
+    {
+      "id": "threads.adopt/not-running",
+      "row": "threads.adopt",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "thread": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "session": "ended"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "release_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.adopt/caller-cancels",
+      "row": "threads.adopt",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "release_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "abort": {
+        "after_ms": 0
+      }
+    },
+    {
+      "id": "threads.adopt/deadline-passes",
+      "row": "threads.adopt",
       "kind": "refusal",
       "refusal": "timeout",
       "input": {
