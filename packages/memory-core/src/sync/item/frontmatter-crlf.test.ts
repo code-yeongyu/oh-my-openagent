@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test"
 
 import { renderEntry, splitItem } from "./frontmatter"
-import { itemFrontier, renderItem } from "./index"
+import { canonicalText } from "./style"
+import { itemFrontier, renderForDisk, renderItem } from "./index"
 import { captureInto, newDoc } from "./test-support"
 
 // Windows-edited memory files arrive with CRLF endings; the split grammar must recognise
-// them exactly like LF, while rendering stays canonical LF.
+// them exactly like LF. The item's content identity is canonical LF (sync-design §2 rule 1): the
+// frontmatter is held as typed values and the body compares without its CRs, while the file written
+// to disk follows the style the content was written in (#15913, rule 3).
 
 describe("splitItem on CRLF files", () => {
   test("a CRLF file's `title: A` parses as a key", () => {
@@ -39,14 +42,17 @@ describe("splitItem on CRLF files", () => {
     expect(again.fm?.[1]?.value).toEqual({ kind: "set", elements: ["a", "b"], flow: "[ a, b ]" })
   })
 
-  test("capture of a CRLF file keeps the key as frontmatter", async () => {
+  test("capture of a CRLF file keeps the key as frontmatter, has canonical LF content and writes the file back in CRLF", async () => {
     const doc = await newDoc("1")
     try {
-      captureInto(doc, "", [], "---\r\ntitle: A\r\n---\r\nbody\r\n")
+      const crlf = "---\r\ntitle: A\r\n---\r\nbody\r\n"
+      captureInto(doc, "", [], crlf)
       const rendered = renderItem(doc)
+      expect(canonicalText(rendered ?? "")).toBe("---\ntitle: A\n---\nbody\n")
       expect(splitItem(rendered ?? "").fm?.[0]?.key).toBe("title")
-      expect(rendered).toContain("body")
+      expect(renderForDisk(doc, null)).toBe(crlf)
       expect(captureInto(doc, rendered ?? "", itemFrontier(doc), rendered ?? "")).toBeNull()
+      expect(captureInto(doc, rendered ?? "", itemFrontier(doc), crlf)).toBeNull()
     } finally {
       doc.free()
     }
