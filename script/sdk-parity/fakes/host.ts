@@ -10,10 +10,58 @@ import type { Recorder } from "./recorder"
 // session file under the agent dir, so a thread the scenario gives as ended is resumable from disk and not live. The
 // host spans two workspaces: t-1 runs in the caller's cwd and t-3 in another folder; a scenario moves a thread to that
 // other workspace with `given: {thread, workspace: "elsewhere"}`, so a call finds it only with all_scope.
+// get_messages answers a scenario's stated `result: {items: n}` with that many messages (none by default). An engine
+// that pages its entries is one the scenario gives `{pages: true}`: its sessions then hold PAGED_MESSAGES messages
+// (entries m0..m5) that get_entries answers, so a read names each by its durable id (#14951); without it the host has no
+// get_entries, as an engine before it.
 
 const HOST_SOCKET = "/tmp/i-0123456789abcdef.sock"
 const HOST_THREADS = ["t-1", "t-3"] as const
 const ELSEWHERE_THREADS: readonly string[] = ["t-3"]
+
+const PAGED_MESSAGES = 6
+
+/** A linear session of `count` message entries, m0 the root, alternating user and assistant. */
+const pagedEntries = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    type: "message",
+    id: `m${index}`,
+    parentId: index === 0 ? null : `m${index - 1}`,
+    timestamp: new Date(Date.UTC(2026, 10, 1) + index * 1000).toISOString(),
+    message: { role: index % 2 === 0 ? "user" : "assistant", content: `message ${index}`, timestamp: index },
+  }))
+
+/** `n` messages, as a stated `{items: n}` asks get_messages to answer. */
+const messagesOf = (result: unknown) => {
+  const count = Reflect.get(Object(result), "items")
+  return Array.from({ length: typeof count === "number" ? count : 0 }, (_, index) => ({
+    role: index % 2 === 0 ? "user" : "assistant",
+    content: `message ${index}`,
+    timestamp: index,
+  }))
+}
+
+// #14939: the catalog every thread on this host reads (a read the table has no operation for, so it is not recorded), and
+// the levels its models take. A model in the table is a `provider/id` string; the engine answers `{ provider, id }`.
+export const CATALOG = [
+  { provider: "openai", id: "m-0" },
+  { provider: "anthropic", id: "m-1" },
+  { provider: "google", id: "m-2" },
+] as const
+export const LEVELS = ["off", "low", "high"] as const
+const engineModel = (model: unknown): unknown => {
+  if (typeof model !== "string") return model
+  const slash = model.indexOf("/")
+  return { provider: model.slice(0, slash), id: model.slice(slash + 1) }
+}
+/** A `get_state` answer from the table's shape: models as `provider/id`, a held switch as `pendingModelSwitch`. */
+export const engineState = (state: Readonly<Record<string, unknown>>): Record<string, unknown> => ({
+  ...state,
+  ...(state["model"] === undefined ? {} : { model: engineModel(state["model"]) }),
+  ...(state["pendingModelSwitch"] === undefined
+    ? {}
+    : { pendingModelSwitch: engineModel(state["pendingModelSwitch"]) }),
+})
 
 const unused = (method: string) => async (): Promise<never> => {
   throw new Error(`fake host: ${method} is not faked; a scenario that reaches it needs this fake extended`)
@@ -26,6 +74,7 @@ export function hostPort(
   const given = recorder.given("host")
   const ended = given["session"] === "ended" ? [given["thread"]] : []
   const moved = given["workspace"] === "elsewhere" ? [given["thread"]] : []
+  const pages = given["pages"] === true
   const cwdOf = (thread: string): string =>
     ELSEWHERE_THREADS.includes(thread) || moved.includes(thread) ? where.elsewhere : where.cwd
   const session = (thread: string, name: string): ThreadHostSession => ({
@@ -48,6 +97,8 @@ export function hostPort(
       )
   }
   const durableOf = (routing: string, durable?: string): string => durable ?? routing.replace(/^rpc-/, "")
+  let current: { provider: string; id: string } = { ...CATALOG[0] }
+  const effects = new Set<string>()
   const listView: NonNullable<ThreadHost["listView"]> = async (request = {}) => {
     const { result } = recorder.record("host", "list_sessions", { ...request })
     writeSessionFiles()
@@ -75,12 +126,40 @@ export function hostPort(
     listView,
     openSession: unused("openSession"),
     getMessages: async (sessionId) => {
-      recorder.record("host", "get_messages", { thread: durableOf(sessionId) })
-      return []
+      const { result } = recorder.record("host", "get_messages", { thread: durableOf(sessionId) })
+      return messagesOf(result)
     },
+    ...(pages
+      ? {
+          getEntries: async (sessionId: string, page: Readonly<Record<string, unknown>>) => {
+            recorder.record("host", "get_entries", { thread: durableOf(sessionId) })
+            const entries = pagedEntries(PAGED_MESSAGES)
+            // `since` asks for the entries after one, `before` for those before it; a page holds the rest at once.
+            const at = (id: unknown) => entries.findIndex((entry) => entry.id === id)
+            const range =
+              page["since"] !== undefined
+                ? entries.slice(at(page["since"]) + 1)
+                : page["before"] !== undefined
+                  ? entries.slice(0, Math.max(0, at(page["before"])))
+                  : entries
+            return { entries: range, leafId: entries.at(-1)?.id ?? null, hasMore: false }
+          },
+        }
+      : {}),
     getState: async (sessionId, durable) => {
-      recorder.record("host", "get_state", { thread: durableOf(sessionId, durable) })
-      return { isStreaming: false }
+      const { result } = recorder.record("host", "get_state", { thread: durableOf(sessionId, durable) })
+      // A stated failure is a read that got no answer (a lost reply): the socket client throws it the same way.
+      const failed = Reflect.get(Object(result), "code")
+      if (typeof failed === "string") throw new Error(`${failed}: the reply to get_state was lost`)
+      const state = (result ?? given["state"]) as Readonly<Record<string, unknown>> | undefined
+      // With no state stated, an engine that applies every switch at once: the model last set is in effect.
+      if (state === undefined)
+        return { isStreaming: false, model: current, thinkingLevel: "off", pendingModelSwitch: null }
+      return { isStreaming: false, ...engineState(state) }
+    },
+    capabilities: async () => {
+      const { result } = recorder.record("host", "get_protocol_info", {})
+      return (Reflect.get(Object(result), "capabilities") as readonly string[] | undefined) ?? []
     },
     prompt: unused("prompt"),
     interrupt: unused("interrupt"),
@@ -93,10 +172,30 @@ export function hostPort(
     setSessionName: async (sessionId, name, durable) => {
       recorder.record("host", "rename_session", { thread: durableOf(sessionId, durable), name })
     },
-    setModel: unused("setModel"),
-    getAvailableModels: unused("getAvailableModels"),
-    setThinkingLevel: unused("setThinkingLevel"),
-    getAvailableThinkingLevels: unused("getAvailableThinkingLevels"),
+    setModel: async (sessionId, provider, modelId, durable, effectId) => {
+      // The engine's effect ledger (senpi runSetModel): a repeated effect id is answered as a replay of the first switch
+      // and switches nothing; another id is another switch.
+      const replay = effectId !== undefined && effects.has(effectId)
+      recorder.record("host", "set_model", {
+        thread: durableOf(sessionId, durable),
+        model: `${provider}/${modelId}`,
+        ...(effectId === undefined ? {} : { effect: effectId }),
+        ...(replay ? { replay: true } : {}),
+      })
+      if (replay) return { provider, id: modelId }
+      if (effectId !== undefined) effects.add(effectId)
+      current = { provider, id: modelId }
+      return { provider, id: modelId }
+    },
+    getAvailableModels: async () => CATALOG.map((model) => ({ ...model })),
+    setThinkingLevel: async (sessionId, level, _scope, durable) => {
+      const { result } = recorder.record("host", "set_thinking_level", { thread: durableOf(sessionId, durable), level })
+      const code = Reflect.get(Object(result), "code")
+      // The live surface's rethrow of the engine's refusal (live-surface.ts), so the control types it.
+      if (code === "thinking_level_unsupported")
+        throw new Error(`thinking_level_unsupported:Thinking level ${level} is not supported by the active model.`)
+    },
+    getAvailableThinkingLevels: async () => [...LEVELS],
     gateway: {
       wake: unused("gateway.wake"),
       releaseSession: async (endpoint, request) => {

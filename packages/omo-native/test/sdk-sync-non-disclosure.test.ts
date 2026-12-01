@@ -180,6 +180,7 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
         const ports: SyncCorePorts = {
           context: async () => (fault === "context" ? thrown() : context),
           engineStatus: async () => (fault === "engine" ? thrown() : { kind: "no_engine" }),
+          keptBack: async () => (fault === "engine" ? thrown() : []),
           ownership: {
             waiting: async () => (fault === "ownership" ? thrown() : [canaryNotice]),
             waitingAt: async () => (fault === "ownership" ? thrown() : canaryNotice),

@@ -5,7 +5,7 @@ import type { RemoteThreadSurface } from "../../thread/remote/ports"
 import type { RootRemoteSource } from "../../thread/remote/root-remote"
 import type { ThreadCore } from "../../thread/sdk-core"
 import type { ThreadHost } from "../../thread/tools/ports"
-import type { Endpoint, OmoFailure, OmoPrincipal, RootCallKey } from "../contract"
+import type { Endpoint, OmoFailure, OmoPrincipal, RootCallInput, RootCallKey } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type * as result from "../contract/results/threads"
 import type { UnexpectedPort } from "../unexpected-port"
@@ -17,7 +17,7 @@ import type { RuntimeFileLoaders } from "./runtime-file"
 import type { SessionResolution } from "../../thread/sdk-core/resolution"
 import { mayReadThreads } from "./refusal-candidates"
 import { answered, isFailure, threadCoreAccess } from "./thread-runtime-file"
-import { stoppedBy, waitSignal } from "./wait-signal"
+import { answeredInTime, stoppedBy, waitSignal } from "./wait-signal"
 
 /** The thread options of design 4.1: the facade's own options of the same meaning. */
 export type ThreadNamespaceOptions = {
@@ -117,8 +117,18 @@ const UNEXPECTED: OmoFailure = {
 const sessionFailure = (error: Parameters<typeof threadFailure>[0]): OmoFailure =>
   error.code === "internal_error" ? UNEXPECTED : threadFailure(error)
 
-const LIST = ["all_scope", "state", "children_of"]
-const READ = ["thread", "max_bytes", "cursor", "all_scope"]
+const LIST = [
+  "all_scope",
+  "state",
+  "children_of",
+  "workspace",
+  "device",
+  "project",
+  "name",
+  "archived",
+  "idempotency_key",
+]
+const READ = ["thread", "max_bytes", "cursor", "after", "all_scope", "limit", "idempotency_key"]
 const SEND = ["thread", "message", "delivery", "expected_turn_id", "all_scope", "idempotency_key", "collapse_key"]
 /** The members only the compatibility facades reach: the thread facade's release, ledger and backlog controls. */
 export type FacadeControls = {
@@ -248,9 +258,23 @@ export function threadsNamespace(options: {
     "threads.list": async (input = {}) =>
       (await unbuilt("threads.list", input, LIST)) ??
       answered(await use(async (core) => onRoot((await core.list(input)) as result.ThreadListResult))),
-    "threads.read": async (input) =>
-      (await unbuilt("threads.read", input, READ)) ??
-      answered(await use(async (core) => onRoot((await core.read(input)) as result.ThreadReadResult))),
+    // A read whose core takes neither option, so the root honours signal and deadline_ms on its answer.
+    "threads.read": answeredInTime(
+      async (input: RootCallInput<"threads.read">) =>
+        (await unbuilt("threads.read", input, READ)) ??
+        answered(await use(async (core) => onRoot((await core.read(input)) as result.ThreadReadResult))),
+    ),
+    // thread_read's wait and receipt branches, each the core's one body the tool runs (omo#14943 D2).
+    "threads.readAfterWait": async (input) =>
+      answered(
+        await use(async (core) => onRoot((await core.readAfterWait(input)) as result.ThreadReadAfterWaitResult)),
+      ),
+    "threads.receipt": async (input) =>
+      answered(await use(async (core) => onRoot((await core.receipt(input)) as result.ThreadReceiptResult))),
+    // A pure read whose core takes neither option, so the root honours signal and deadline_ms on its answer.
+    "threads.messages": answeredInTime(async (input: RootCallInput<"threads.messages">) =>
+      answered(await use(async (core) => onRoot((await core.messages(input)) as result.ThreadMessagesResult))),
+    ),
     "threads.send": async (input) => {
       if (input?.author !== undefined) {
         const runtime = await runtimeOf()
@@ -294,6 +318,22 @@ export function threadsNamespace(options: {
           }
         }),
       ),
+    // A host or relay read whose core takes no signal is raced (ROOT_RACED_CALLS); one that throws can carry what its
+    // connection held, so it answers fixed text (ruling B8).
+    "threads.harnesses": answeredInTime(async () => {
+      try {
+        return answered(await use(async (core) => onRoot((await core.harnesses()) as result.ThreadHarnessesResult)))
+      } catch {
+        return UNEXPECTED
+      }
+    }),
+    "threads.devices": answeredInTime(async () => {
+      try {
+        return answered(await use(async (core) => onRoot((await core.devices()) as result.ThreadDevicesResult)))
+      } catch {
+        return UNEXPECTED
+      }
+    }),
     "threads.create": async (input) => {
       if (typeof input?.prompt === "object") return notImplemented("threads.create")() as Promise<OmoFailure>
       const runtime = await runtimeOf()
@@ -323,6 +363,19 @@ export function threadsNamespace(options: {
     },
     "threads.interrupt": async (input) =>
       answered(await use(async (core) => onRoot((await core.interrupt(input)) as result.ThreadInterruptResult))),
+    // As for resume: a stop before the refusal was written changed nothing and answers cancelled or timeout.
+    "threads.retract": async (input, options = {}) => {
+      const stop = waitSignal(options)
+      if (stop?.aborted) return stoppedBy(stop)
+      return answered(
+        await use(async (core) => {
+          const answer = await core.retract(input, stop)
+          return answer.kind === "stopped"
+            ? stoppedBy(stop as AbortSignal)
+            : onRoot(answer as result.ThreadRetractResult)
+        }),
+      )
+    },
     "threads.close": async (input = {}) =>
       answered(await use(async (core) => onRoot((await core.close(input)) as result.ThreadCloseResult))),
     "threads.rename": async (input = {}) =>

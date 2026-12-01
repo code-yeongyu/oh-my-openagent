@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto"
-import { appendFile, chmod, lstat, mkdir } from "node:fs/promises"
+import { appendFile, chmod, mkdir } from "node:fs/promises"
 import { userInfo } from "node:os"
 import { dirname, join } from "node:path"
-import { platformSecure, type SecureFile } from "@oh-my-opencode/device-service-core/owner-only"
+import { type OwnerOnlyPass, windowsOwnerOnly } from "@oh-my-opencode/device-service-core/owner-only"
 import { accountHome } from "../account-home"
 import { CredentialStoreError, KeychainLockedError } from "../keystore"
 import { DEFAULT_WAIT, type LockWait, NO_WAIT, withCustodyLock } from "./custody-lock"
+import { custodyOwnerOnly } from "./custody-owner-only"
 import { recoverCustodyLog } from "./custody-recovery"
 import { type CallOutcome, ok } from "./outcome"
 import { processScope, processStart } from "./process-scope"
@@ -63,48 +64,43 @@ export type CustodyLog = {
   readonly refused: (capability: CustodyCapability, code: string) => Promise<boolean>
 }
 
-// The log's directory and file get the platform's owner-only protection once per process (an exact DACL on Windows, where
-// mode bits restrict nothing, #15784): on Windows each pass runs PowerShell, and every operation appends two records.
-// Records appended later inherit the directory's protected ACL; `chmod` still runs on every append.
-const securedLogs = new WeakMap<SecureFile, Set<string>>()
-
-// Keyed by the entry's identity, not its name: a log or directory deleted and created again in this process is a new
-// entry with the inherited ACL only, and is secured again.
-async function secureOnce(secure: SecureFile, path: string, kind: "dir" | "file"): Promise<void> {
-  const done = securedLogs.get(secure) ?? new Set<string>()
-  securedLogs.set(secure, done)
-  const entry = await lstat(path, { bigint: true })
-  // The creation time with the inode: a freed inode number can be reused at once by the entry created next.
-  const key = `${kind}:${path}:${entry.dev}:${entry.ino}:${entry.birthtimeNs}`
-  if (done.has(key)) return
-  await secure(path, kind, "existing")
-  done.add(key)
-}
-
 export function custodyLog(options: {
   readonly home: string
   readonly principal: CustodyPrincipal
   readonly now?: () => number
   /** How long one record waits for the log's lock (custody-lock.ts); past it the record is unwritten and the call says so. */
   readonly wait?: LockWait
-  /** The platform's owner-only protection for the log and its directory. */
-  readonly secure?: SecureFile
+  /** The verified owner-only pass for the log's directory (custody-owner-only.ts); by default Windows' own, none elsewhere. */
+  readonly ownerOnly?: {
+    readonly pass: OwnerOnlyPass
+    readonly account?: () => string
+    readonly warn?: (line: string) => void
+  }
 }): CustodyLog {
   const path = custodyLogPath(options.home)
+  const dir = dirname(path)
   const now = options.now ?? Date.now
   const wait = options.wait ?? DEFAULT_WAIT
-  const secure = options.secure ?? platformSecure
+  const pass = options.ownerOnly?.pass ?? windowsOwnerOnly
+  const guard = pass === undefined ? undefined : custodyOwnerOnly({ ...options.ownerOnly, pass, now })
   const append = async (record: Omit<CustodyRecord, "id" | "at">): Promise<boolean> => {
     try {
-      await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+      await mkdir(dir, { recursive: true, mode: 0o700 })
       const line = `${JSON.stringify({ id: randomUUID(), at: new Date(now()).toISOString(), ...record })}\n`
       const written = await withCustodyLock(
         path,
         async () => {
-          await secureOnce(secure, dirname(path), "dir")
-          await appendFile(path, line, { mode: 0o600 })
+          await guard?.ensure(dir, path)
+          try {
+            await appendFile(path, line, { mode: 0o600 })
+          } catch (error) {
+            // A failed append verifies the directory again before its one retry (#15784).
+            if (guard === undefined) throw error
+            await guard.forget(dir)
+            await guard.ensure(dir, path)
+            await appendFile(path, line, { mode: 0o600 })
+          }
           await chmod(path, 0o600)
-          await secureOnce(secure, path, "file")
           return true
         },
         wait,

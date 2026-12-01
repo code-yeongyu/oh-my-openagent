@@ -26,11 +26,14 @@ export {
   joinAccount,
   approveDevice,
   phraseNoticeStatus,
+  readRecoveryStatus,
   readServiceFloor,
+  recoverAndTurnOnSync,
+  createRejectionCounter,
   verifiedPhraseNoticeStatus,
 } from "@oh-my-opencode/memory-core/sync-engine"
 // A freeze status exists only while the engine runs, so its words ship with the engine, not the eager bundle.
-export { causeNote, failureRpcSync, freezeFailure } from "./sync-status-copy"
+export { causeNote, failureRpcSync, freezeFailure, keptBackFailure } from "./sync-status-copy"
 
 /** The devices RPC's membership read (#15907), here because this sidecar already carries the account chain. */
 export async function readDeviceSync(

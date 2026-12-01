@@ -3,11 +3,11 @@
 // the session's own cwd and a repeated session_start shape that bind. They pin the behaviour as it
 // is; they do not propose changes.
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtempSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { resolveMemoryIdentity } from "@oh-my-opencode/memory-core"
+import { buildIdentityPaths, resolveMemoryIdentity, shortHash } from "@oh-my-opencode/memory-core"
 import { createMemoryBinding } from "./binding"
 import { MEMORY_BINDING_CUSTOM_TYPE, createMemoryComponent, memoryModuleSupervisor } from "./index"
 import {
@@ -86,9 +86,11 @@ function boundEntry(identity: string, repoPath: string, boundAt = 1): SessionEnt
   }
 }
 
-function harness(options: { readonly agent?: string; readonly now?: number } = {}) {
+function harness(
+  options: { readonly agent?: string; readonly now?: number; readonly env?: Record<string, string> } = {},
+) {
   const hostCwd = join(tempDir("omo-x8c-host-"), "host")
-  const env = { OMO_MEMORY_HOME: join(tempDir("omo-x8c-home-"), "memory") }
+  const env = { OMO_MEMORY_HOME: join(tempDir("omo-x8c-home-"), "memory"), ...options.env }
   const pi = new MemoryFakeExtensionAPI()
   const ctx = componentContext()
   const syncCalls: SyncCall[] = []
@@ -106,7 +108,7 @@ function harness(options: { readonly agent?: string; readonly now?: number } = {
   started.push({ pi, ctx })
   const identityFor = (cwd: string) => resolveMemoryIdentity(settings.agent, cwd, env)
   const workspace = (): string => join(tempDir("omo-x8c-ws-"), "project")
-  return { pi, ctx, hostCwd, syncCalls, identityFor, workspace }
+  return { pi, ctx, env, hostCwd, syncCalls, identityFor, workspace }
 }
 
 function supervisorDelta(before: number): number {
@@ -374,5 +376,39 @@ describe("X8c memory binding at session_start (characterization)", () => {
     ])
     expect(h.syncCalls).toEqual([])
     expect(supervisorDelta(before)).toBe(1)
+  })
+
+  test("#given a symlinked HOME whose old physical-path identity holds the memory repo #when two sessions bind from the physical path #then the old identity is bound and one warning names it and the canonical id", async () => {
+    // given
+    const base = realpathSync(tempDir("omo-x8c-symhome-"))
+    const realHome = join(base, "data", "home")
+    const physicalCwd = join(realHome, "project")
+    mkdirSync(physicalCwd, { recursive: true })
+    const home = join(base, "home")
+    symlinkSync(realHome, home, "junction")
+    const h = harness({ now: 1242, env: { HOME: home, USERPROFILE: home } })
+    const oldId = `project-${shortHash(physicalCwd)}`
+    mkdirSync(buildIdentityPaths(h.env.OMO_MEMORY_HOME, oldId).repo, { recursive: true })
+    const kept = h.identityFor(physicalCwd)
+    const canonical = h.identityFor(join(home, "project"))
+    expect(kept.id).toBe(oldId)
+    expect(kept.canonicalId).toBe(canonical.id)
+
+    // when
+    await h.pi.dispatch("session_start", {}, sessionContext({ cwd: physicalCwd, sessionId: "session-1" }))
+    await h.pi.dispatch("session_start", {}, sessionContext({ cwd: physicalCwd, sessionId: "session-2" }))
+
+    // then
+    expect(h.syncCalls.filter((call) => call.kind === "acquire").map((call) => call.identity)).toEqual([
+      kept.id,
+      kept.id,
+    ])
+    expect(h.ctx.logs.filter((entry) => entry.level === "warn")).toEqual([
+      {
+        level: "warn",
+        message: "omo-senpi memory kept a physical-path identity; other devices bind the canonical id",
+        details: { bound: kept.id, canonical: canonical.id },
+      },
+    ])
   })
 })

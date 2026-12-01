@@ -19,6 +19,7 @@
         "script/build.ts",
         "script/bun-panic-retry.ts",
         "script/bundle-guards.ts",
+        "script/cancel-closed-pr-runs.mjs",
         "script/capture-shipped-thread-refusals.ts",
         "script/changelog-section.ts",
         "script/check-cargo-pinned-deps.mjs",
@@ -110,6 +111,8 @@
         "script/beta-follows-latest.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/build-help-schemas.ts",
+        // type declarations for script/cancel-closed-pr-runs.mjs, which a workflow runs by path and only a test imports
+        "script/cancel-closed-pr-runs.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/changelog-backfill-verify.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs

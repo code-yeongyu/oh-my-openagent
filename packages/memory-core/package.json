@@ -58,11 +58,18 @@
     },
     "./completion-links": {
       "import": "./src/reflection/completion-links.ts"
+    },
+    "./rebased-integrations": {
+      "import": "./src/reflection/rebased-integrations.ts"
+    },
+    "./rebase-replaced": {
+      "import": "./src/reflection/worktree-integration-rebase.ts"
     }
   },
   "imports": {
     "#memory-external-projection": "./src/compile/external-projection.ts",
-    "#memory-completion-links": "./src/reflection/completion-links.ts"
+    "#memory-completion-links": "./src/reflection/completion-links.ts",
+    "#memory-rebase-replaced": "./src/reflection/worktree-integration-rebase.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit -p tsconfig.json",
