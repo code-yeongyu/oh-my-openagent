@@ -116,6 +116,12 @@ export const HOST_ENDPOINTS_ENUMERATION_DEADLINE_MS = 30_000
  */
 const OBSERVE = { observe: true } as const
 /**
+ * A host's thread listing: an observation that also asks for worker rows. The engine hides workers by default, and every
+ * task child is a worker, so a listing without `include_workers` left a running child unlisted and every address of it
+ * `not_found` (#16026), while the device service's listing of the same host shows it.
+ */
+const LIST_HOST_SESSIONS = { ...OBSERVE, include_workers: true } as const
+/**
  * The records a waiting `thread_read` reads off a session's stream: its run's start and settle. Never the streamed
  * deltas, and never `agent_end`, which carries the run's whole message list; the status stream says when a run ends.
  */
@@ -815,7 +821,7 @@ export function createLiveThreadSurface(
         callFrame(
           endpoint.socket,
           "list_sessions",
-          tui ? {} : OBSERVE,
+          tui ? {} : LIST_HOST_SESSIONS,
           tui ? TUI_REQUEST_TIMEOUT_MS : ENDPOINT_LIST_TIMEOUT_MS,
           undefined,
           undefined,
