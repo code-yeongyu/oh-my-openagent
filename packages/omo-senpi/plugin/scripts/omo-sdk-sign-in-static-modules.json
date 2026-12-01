@@ -935,7 +935,6 @@
     "packages/omo-senpi/src/components/thread/retired-failure.ts",
     "packages/omo-senpi/src/components/thread/session-facts.ts",
     "packages/omo-senpi/src/components/thread/tools/internals.ts",
-    "packages/omo-senpi/src/components/thread/tools/model-match.ts",
     "packages/omo-senpi/src/components/thread/tools/row-liveness.ts",
     "packages/omo-senpi/src/components/thread/tools/thread-row.ts",
     "packages/omo-senpi/src/components/thread/tools/thread-state.ts",

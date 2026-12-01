@@ -85,6 +85,7 @@
     "packages/omo-config-core/src/schema/fallback-models.ts",
     "packages/omo-config-core/src/schema/format-on-mutation.ts",
     "packages/omo-config-core/src/schema/git-master.ts",
+    "packages/omo-config-core/src/schema/github-cli-reminder.ts",
     "packages/omo-config-core/src/schema/harness.ts",
     "packages/omo-config-core/src/schema/keyword-detector.ts",
     "packages/omo-config-core/src/schema/legacy-category-names.ts",

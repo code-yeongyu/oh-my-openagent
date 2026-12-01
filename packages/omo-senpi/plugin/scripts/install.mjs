@@ -298,6 +298,17 @@ var SDK_RUNTIME_FILES = [
     ceiling: 27292,
     staticSet: "omo-sdk-sign-in-static-modules.json",
     packages: ["typebox", "zod"]
+  },
+  {
+    name: "engine",
+    entry: "src/components/omo-sdk/engine/runtime-entry.ts",
+    output: "runtime/omo-sdk/engine.js",
+    specifier: "#omo-sdk-engine-runtime",
+    lazy: true,
+    externals: ["@code-yeongyu/senpi/engine"],
+    ceiling: 1244,
+    staticSet: "omo-sdk-engine-static-modules.json",
+    packages: []
   }
 ];
 var runtimeArtifactPaths = (table = SDK_RUNTIME_FILES) => table.map((row) => join3(...row.output.split("/")));
