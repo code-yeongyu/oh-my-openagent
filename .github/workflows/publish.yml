@@ -755,6 +755,17 @@ jobs:
           gh api --method POST "repos/${GH_REPO}/issues/${WAIVER_ISSUE}/comments" -f body="${WAIVER_RECORD}"$'\n'"${marker}" > /dev/null
           echo "Recorded the waiver's use on #${WAIVER_ISSUE}."
 
+      # No checkout in this job (issues: write only), so the summary is written inline.
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+          WAIVER_ISSUE: ${{ needs.gate-reuse.outputs.platform_red_waiver_issue }}
+        run: |
+          printf '### Record the platform-red waiver use: %s\n\n- Posts the admitted waiver record (tracker, source, base run, waived tests and job_test pairs) on #%s once per publish run.\n' \
+            "$JOB_STATUS" "$WAIVER_ISSUE" >> "$GITHUB_STEP_SUMMARY"
+
   # The release-ci ref only names the run's commit; the run and its record stay after the ref is gone. Runs on every
   # outcome once pin-ci owned the ref (including a failed or cancelled release), deletes the ref only while it still
   # names the pinned source, and stops the release's own run if the gate no longer needs it.
