@@ -118,13 +118,22 @@ export const rawOps = (gh: GitHub) => ({
   }),
   graphql: op({
     description:
-      "Any GraphQL query or mutation; returns `data`. Errors come back as kinds (not_found, forbidden, graphql). Replaces `gh api graphql`.",
+      "Any GraphQL query or mutation; returns `data`. Errors come back as kinds (not_found, forbidden, graphql) naming the path of the field that failed. With partial: true the answer is { data, errors } and field errors do not throw, so the fields the token can read are kept. Replaces `gh api graphql`.",
     input: s.object({
       query: s.string(),
       variables: s.optional(s.record(s.unknown())),
+      partial: s.optional(
+        s.boolean({
+          description:
+            "Return { data, errors } instead of throwing on field errors (default false).",
+        }),
+      ),
     }),
     annotations: { destructive: true, openWorld: true },
-    run: ({ query, variables }) => gh.graphql(query, variables ?? {}),
+    run: ({ query, variables, partial }) =>
+      partial === true
+        ? gh.graphqlPartial(query, variables ?? {})
+        : gh.graphql(query, variables ?? {}),
   }),
   rate: op({
     description:

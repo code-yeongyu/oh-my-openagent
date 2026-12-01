@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join, win32 } from "node:path"
 
 import { GitNotFoundError } from "./errors"
+import { resolveHooksDir } from "./git-dir"
 import { createNodeGitExec, type GitExecResult, type NodeGitExecRuntime } from "./exec"
 import { GitBatchArgumentError } from "./win32-git-launch"
 import { resolveWin32Executable } from "./win32-executable"
@@ -113,7 +114,13 @@ describe("memory git on Windows starts from PATH only (#12146, #15784)", () => {
     expect(calls).toEqual([
       {
         executable: CMD_EXE,
-        argv: ["/d", "/s", "/c", '""C:\\Tools\\git.cmd" "-c" "core.fsmonitor=false" "status" "--porcelain""'],
+        // Every memory git call pins core.hooksPath to the repository's own hooks (#12367).
+        argv: [
+          "/d",
+          "/s",
+          "/c",
+          `""C:\\Tools\\git.cmd" "-c" "core.fsmonitor=false" "-c" "core.hooksPath=${resolveHooksDir(MEMORY_REPO)}" "status" "--porcelain""`,
+        ],
         verbatim: true,
       },
     ])
