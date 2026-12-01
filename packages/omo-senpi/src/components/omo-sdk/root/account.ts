@@ -161,9 +161,12 @@ export function accountNamespace(options: AccountNamespaceOptions): NamespaceSer
     const file = await custodyFile().catch(() => undefined)
     if (file === undefined) return UNLOADED
     if ("kind" in file) return file
-    // A store, terminal or log that throws answers like any account call's failure: by its class, never its message.
-    return file
-      .custodyHandOver({ env: options.env, store: options.access.store(), custody: options.custody, input })
+    // A store, terminal or log that throws answers like any account call's failure: by its class, never its message. The
+    // store is opened inside the guard, so one that cannot open (no OS credential API in this runtime) answers too.
+    return Promise.resolve()
+      .then(() =>
+        file.custodyHandOver({ env: options.env, store: options.access.store(), custody: options.custody, input }),
+      )
       .catch((error: unknown) => failure(error))
   }
   return {
