@@ -1,4 +1,4 @@
-import type { FollowEvent, RemoteStream, SendReceipt } from "../../remote/types"
+import type { FollowEvent, RemoteStream, SendReceipt } from "../../remote"
 import type { ThreadCoreContext } from "./context"
 import type { createReads } from "./reads"
 import type { createResolution } from "./resolution"
