@@ -181,7 +181,7 @@ export const actionOps = (gh: GitHub) => ({
   }),
   dispatch: op({
     description:
-      "Trigger a workflow_dispatch workflow on a ref with inputs. Replaces `gh workflow run`.",
+      "Trigger a workflow_dispatch workflow on a ref with inputs (strings, numbers or booleans) and return the run it created: runId and runUrl from GitHub's run details, or null where GitHub returns none (then find it with run.list({ workflow, branch })). Replaces `gh workflow run -f k=v`.",
     input: s.object({
       repo: repoField,
       workflow: s.string({
@@ -192,19 +192,40 @@ export const actionOps = (gh: GitHub) => ({
           description: "Branch or tag; default branch when omitted.",
         }),
       ),
-      inputs: s.optional(s.record(s.string())),
+      inputs: s.optional(
+        s.record(
+          s.json<string | number | boolean>({
+            type: ["string", "number", "boolean"],
+          }),
+        ),
+      ),
     }),
     annotations: writes,
     run: async ({ repo, workflow, ref, inputs }) => {
       const r = await gh.repo(repo);
       const target =
         ref ?? str(await gh.rest("GET", `repos/${r.full}`), "default_branch");
-      await gh.rest(
+      const res = await gh.rest(
         "POST",
         `repos/${r.full}/actions/workflows/${enc(workflow)}/dispatches`,
-        { body: { ref: target, inputs: inputs ?? {} } },
+        {
+          body: {
+            ref: target,
+            inputs: Object.fromEntries(
+              Object.entries(inputs ?? {}).map(([k, v]) => [k, String(v)]),
+            ),
+            return_run_details: true,
+          },
+        },
       );
-      return { repo: r.full, workflow, ref: target, dispatched: true };
+      return {
+        repo: r.full,
+        workflow,
+        ref: target,
+        dispatched: true,
+        runId: optNum(res, "workflow_run_id"),
+        runUrl: optStr(res, "html_url"),
+      };
     },
   }),
 });
