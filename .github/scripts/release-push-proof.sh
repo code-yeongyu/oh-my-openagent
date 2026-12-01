@@ -20,8 +20,30 @@ select_green_push() {
   '
 }
 
+# The jobs that decide a running release CI run now, from "<job>=<conclusion>" lines ($1): every red except a failed
+# macOS/Windows job platformAdvisory lists (release-platform-advisory.mjs). Those wait for the finished run, which the
+# push proof judges; a timed_out or startup_failure job always decides.
+release_ci_deciding_reds() {
+  local advisory
+  advisory="$(jq -c '.platformAdvisory | (.jobs | keys) + (.aggregates | keys)' "${RELEASE_PUSH_PROOF_DIR}/release-proof-contract.json")"
+  jq -nRr --argjson advisory "$advisory" '[inputs | select(. != "")
+    | select((split("=") | .[-1]) != "failure" or ((split("=")[:-1] | join("=")) as $n | $advisory | index($n) | not))]
+    | join(", ")' <<< "$1"
+}
+
+# Writes the advisory jobs the push proof accepted (its ADVISORY lines in $2) and the judged run ($1) as step outputs;
+# the record-platform-advisory job files one issue per failing test of each.
+record_platform_advisory() {
+  local delim jobs
+  [ -n "${GITHUB_OUTPUT:-}" ] || return 0
+  jobs="$(awk -F '\t' '$1 == "ADVISORY" { print $2 }' <<< "$2")"
+  [ -n "$jobs" ] || return 0
+  delim="ADVISORY_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+  { echo "platform_advisory<<${delim}"; echo "$jobs"; echo "$delim"; echo "platform_advisory_run=$1"; } >> "$GITHUB_OUTPUT"
+}
+
 # Closed world: every job and step the attempt reports, materialized from ci.yml at its exact SHA, must
-# match release-proof-contract.json and have passed (see release-push-proof.mjs).
+# match release-proof-contract.json and have passed, or failed only advisorily (see release-push-proof.mjs).
 require_push_validation() {
   local repo="$1" run="$2" id attempt sha jobs workflow
   IFS=$'\t' read -r id attempt sha <<< "$run"
