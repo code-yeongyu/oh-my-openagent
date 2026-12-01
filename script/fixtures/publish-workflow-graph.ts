@@ -78,6 +78,10 @@ export const PRE_TAG_WRITERS: Readonly<Record<string, PreTagWriter>> = {
     reason: "cancels the run and deletes the ref pin-ci created once gate-reuse is done; it publishes nothing",
     guard: "inputs.prepared_release_sha == ''",
   },
+  "record-platform-red-waiver": {
+    reason: "comments the admitted platform_red_waiver's use on its ci:platform-red tracker, once per release (#15695); it publishes nothing",
+    guard: "inputs.prepared_release_sha == ''",
+  },
 }
 
 /** Actions that only set up the runner or move artifacts inside the run. */

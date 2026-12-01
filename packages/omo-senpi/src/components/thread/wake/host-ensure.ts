@@ -2,7 +2,9 @@ import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
-import { resolveSenpiLaunch, withoutForeignPackageDirEnv } from "../../memory/worker/senpi-command"
+import { withPinnedColdStart } from "../../../../../omo-native/bin/lib/pinned-session-host.js"
+import { type resolveSenpiLaunch, withoutForeignPackageDirEnv } from "../../memory/worker/senpi-command"
+import { resolveHostEnsureLaunch } from "./installed-launcher"
 
 export type EngineLauncher = ReturnType<typeof resolveSenpiLaunch>
 
@@ -46,7 +48,7 @@ function hostCommandEnvironment(
   const result: Record<string, string | undefined> = { ...env, OMO_AGENT_DIR: agentDir }
   if (typeof idleExitMs === "number" && Number.isFinite(idleExitMs) && idleExitMs > 0)
     result.SENPI_RPC_HOST_IDLE_EXIT_MS = String(Math.trunc(idleExitMs))
-  return result
+  return withPinnedColdStart(result, agentDir)
 }
 
 /**
@@ -58,7 +60,7 @@ export function engineHostEnsure(options: EngineHostEnsureOptions): () => Promis
   return async () => {
     let launch: EngineLauncher
     try {
-      launch = (options.launch ?? (() => resolveSenpiLaunch({ ...options.env })))()
+      launch = (options.launch ?? (() => resolveHostEnsureLaunch({ ...options.env })))()
     } catch (error) {
       options.warn(`thread wake: no engine CLI to ensure the operator host: ${String(error)}`)
       return

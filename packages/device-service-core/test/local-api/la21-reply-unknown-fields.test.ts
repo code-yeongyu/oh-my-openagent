@@ -42,6 +42,7 @@ const answers = {
   "device.info": { device: { id: PEER, name: "studio" } },
   "endpoints.register": {},
   "endpoints.unregister": {},
+  "endpoints.list": { agent_dirs: ["/home/user/.omo/agent"] },
   "devices.list": { devices: [deviceRow] },
   "sessions.list": { query_id: "q1" },
   "session.attach": { attach: "a1" },

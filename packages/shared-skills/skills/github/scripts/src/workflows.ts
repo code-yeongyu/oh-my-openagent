@@ -25,7 +25,11 @@ const allWorkflows = async (gh: GitHub, full: string) =>
     })
   ).map(workflow);
 
-const resolveWorkflow = async (gh: GitHub, full: string, given: string) => {
+export const resolveWorkflow = async (
+  gh: GitHub,
+  full: string,
+  given: string,
+) => {
   if (/^\d+$/.test(given) || /\.ya?ml$/i.test(given))
     return workflow(
       await gh.rest("GET", `repos/${full}/actions/workflows/${enc(given)}`),

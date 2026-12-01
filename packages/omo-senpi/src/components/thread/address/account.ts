@@ -1,8 +1,13 @@
-import { deviceListing, type DeviceListing } from "@oh-my-opencode/thread-address-core"
+import {
+  deviceListing,
+  deviceListingCause,
+  type DeviceListing,
+  type ListingCause,
+} from "@oh-my-opencode/thread-address-core"
 import type { RemoteClient, RemoteFailure } from "../../remote"
 import type { ThreadToolFailure } from "../errors"
 import { remoteReady } from "../remote/remote-ops"
-import { deviceListing as oneDeviceListing } from "../remote/address-book"
+import { deviceListing as oneDeviceListing, relayNotSetUp } from "../remote/address-book"
 import type { RemoteDevice, RemoteSessionRow, RemoteThreadSurface } from "../remote/ports"
 
 const LOCAL_ONLY = "local"
@@ -66,9 +71,16 @@ function onAccount(
  */
 export async function accountState(
   client: RemoteClient,
-): Promise<{ readonly state: string; readonly here: string | null } | RemoteFailure> {
+): Promise<{ readonly state: string; readonly here: string | null; readonly signInReason?: string } | RemoteFailure> {
   const status = await client.service.status()
-  return status.kind === "error" ? status : { state: status.value.state, here: status.value.device?.id ?? null }
+  if (status.kind === "error") return status
+  // omo#15863: why a sign_in_required service asks for sign-in, when it said (a 0.1.31+ service, asked by status.get).
+  const reason = status.value.detail?.sign_in_reason
+  return {
+    state: status.value.state,
+    here: status.value.device?.id ?? null,
+    ...(reason === undefined ? {} : { signInReason: reason }),
+  }
 }
 
 /** The account in one read: this device, its roster, the listing rows of devices still on it, each device's listing. */
@@ -81,14 +93,11 @@ export type Account = {
   readonly rows: readonly RemoteSessionRow[]
   readonly incomplete: readonly string[]
   readonly listingOf: (device: string) => DeviceListing
+  /** Why the device's listing is `incomplete` this round (#15258); undefined for a device listed in full or offline. */
+  readonly listingCauseOf: (device: string) => ListingCause | undefined
   /** The device an earlier round listed `id` on (a thread id or listing key), when that device missed this round. */
   readonly missedHolder: (id: string) => string | undefined
 }
-
-/** Device-service states in which no relay is set up for this account: a local address miss stays a local miss. */
-const NOT_SET_UP: ReadonlySet<string> = new Set(["not_configured", "disabled", "signed_out", "sign_in_required"])
-const notSetUp = (state: unknown): boolean =>
-  state === undefined || (typeof state === "string" && NOT_SET_UP.has(state))
 
 export type AccountRead =
   | { readonly kind: "account"; readonly account: Account }
@@ -141,9 +150,7 @@ export type AccountReads = {
 }
 
 const notReady = (ready: Exclude<Ready, { readonly here: string | null }>): AccountRead =>
-  ready.error.code === "host_unavailable" && notSetUp(ready.error.details?.["state"])
-    ? { kind: "none" }
-    : { kind: "unavailable", error: ready.error }
+  relayNotSetUp(ready.error) ? { kind: "none" } : { kind: "unavailable", error: ready.error }
 
 const rosterRead = (remote: RemoteThreadSurface): Promise<readonly RemoteDevice[] | undefined> =>
   rosterOf(remote.client).then(
@@ -162,6 +169,7 @@ export function rosterAccount(here: string | null, roster: readonly RemoteDevice
     rows: [],
     incomplete: [],
     listingOf: (device) => deviceListing(device, listing, online),
+    listingCauseOf: () => undefined,
     missedHolder: () => undefined,
   }
 }
@@ -204,6 +212,14 @@ export async function readAccount(remote: RemoteThreadSurface, given: AccountRea
       incomplete: listing.incomplete,
       ...("host_counts" in listing ? { host_counts: listing.host_counts } : {}),
       listingOf: (device) => deviceListing(device, listing, online),
+      listingCauseOf: (device) =>
+        deviceListing(device, listing, online) === "incomplete"
+          ? deviceListingCause(
+              device,
+              listing,
+              listing.rows.filter((row) => row.device === device && row.source !== "cache").length,
+            )
+          : undefined,
       missedHolder: (id) => {
         const device = earlier(id)
         return device !== undefined && device !== here && missing.has(device) ? device : undefined

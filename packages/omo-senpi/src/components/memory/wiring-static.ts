@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 
 import {
@@ -190,19 +190,23 @@ export function registerMemoryStatic(input: {
         return undefined
       }
       // Read host getters while this event context is live, before journal or queue I/O.
-      const selection = input.hasUserActivity(sessionId)
-        ? {
-            registry: resolveMemoryModelRegistry(eventCtx),
-            sessionModel: resolveMemorySessionModel(eventCtx),
-          }
-        : undefined
+      const selection =
+        !identity.oneShot && input.hasUserActivity(sessionId)
+          ? {
+              registry: resolveMemoryModelRegistry(eventCtx),
+              sessionModel: resolveMemorySessionModel(eventCtx),
+            }
+          : undefined
       observer?.phase("onSettled.journal.reconcileSession")
       const result = await journalWiringFor(identity).reconcileSession(eventCtx, observer?.signal)
       observer?.signal.throwIfAborted()
       if (resolveContext(sessionId) !== identity) return result
       if (input.hasUserActivity(sessionId)) {
         observer?.phase("onSettled.facts.enqueue")
-        await factsWiringFor(identity).onSettled(sessionId, selection, observer?.signal)
+        const facts = factsWiringFor(identity)
+        // A one-shot shutdown would cancel the extractor. Keep its journal delta for a later run.
+        if (identity.oneShot) await facts.enqueueSettled(sessionId, observer?.signal)
+        else await facts.onSettled(sessionId, selection, observer?.signal)
       }
       observer?.signal.throwIfAborted()
       if (resolveContext(sessionId) !== identity) return result
@@ -212,24 +216,20 @@ export function registerMemoryStatic(input: {
     { hookLabel: "onSettled" },
   )
   registerMemoryWriteListener(pi, options, onMemoryWrite)
-  registerMemoryToolSurface(
-    pi,
-    () => (activeSession.current === undefined ? undefined : resolveContext(activeSession.current)),
-    {
-      onCommit: (commit) => {
-        const context = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)
-        if (context !== undefined) noticeWiring.onCommit(context, commit)
-      },
-      // Read per call rather than latched at registration: the gate is presentation-only, so a
-      // config edit takes effect on the next write instead of at the next restart.
-      writeNotice: {
-        get enabled(): boolean {
-          return resolveWriteNoticeEnabled(loadCommandSettings, activeSession, resolveContext)
-        },
-        resolveSessionId: () => activeSession.current,
-      },
+  registerMemoryToolSurface(pi, (id = activeSession.current) => (id === undefined ? undefined : resolveContext(id)), {
+    onCommit: (commit) => {
+      const context = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)
+      if (context !== undefined) noticeWiring.onCommit(context, commit)
     },
-  )
+    // Read per call rather than latched at registration: the gate is presentation-only, so a
+    // config edit takes effect on the next write instead of at the next restart.
+    writeNotice: {
+      get enabled(): boolean {
+        return resolveWriteNoticeEnabled(loadCommandSettings, activeSession, resolveContext)
+      },
+      resolveSessionId: () => activeSession.current,
+    },
+  })
   const policy = registerMemoryFilesystemPolicy(
     pi,
     () => (activeSession.current === undefined ? undefined : resolveContext(activeSession.current)),
@@ -332,7 +332,7 @@ export function registerMemoryStatic(input: {
         if (identity !== undefined) factsWiringFor(identity).launchExtractor()
       },
     },
-    sessionsDir: () => join(options.env.SENPI_CODING_AGENT_DIR ?? join(homedir(), ".senpi", "agent"), "sessions"),
+    sessionsDir: () => join(options.env.SENPI_CODING_AGENT_DIR ?? join(userHomeDir(), ".senpi", "agent"), "sessions"),
   })
   const triggerWiring = createReflectionTriggerWiring({
     resolveSession: triggerSessionFor,

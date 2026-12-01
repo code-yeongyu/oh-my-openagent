@@ -81,12 +81,14 @@ const PROVIDER_DELIVERED = ["delivered", "provider", "expires_at", ...DELIVERED_
 
 export const CUSTODY_FIELDS: Readonly<Record<string, readonly string[]>> = {
   "account.credentials.handOver": ["delivered", ...DEVICE, "expires_at", "owner", ...DELIVERED_TO],
-  "account.adopt": [...DEVICE, "storage"],
-  "account.signIn": ["api", ...DEVICE, "replaced_device", "device_service"],
+  // audit_unavailable: as on account.signIn, the literal true when a custody record could not be written, never text.
+  "account.adopt": [...DEVICE, "storage", "audit_unavailable"],
+  // audit_unavailable: the literal true when a custody record could not be written (security design 8.2), never text.
+  "account.signIn": ["api", ...DEVICE, "replaced_device", "device_service", "audit_unavailable"],
   "account.keys.init": KEYRING,
   "account.keys.status": KEYRING,
-  "sync.enable": ["enabled"],
-  "sync.recover": ["recovered"],
+  "sync.enable": ["enabled", "history", "check_reason"],
+  "sync.recover": ["recovered", "sync", "writable", "sync_reason"],
   "engine.auth.check": [
     "status",
     "provider",

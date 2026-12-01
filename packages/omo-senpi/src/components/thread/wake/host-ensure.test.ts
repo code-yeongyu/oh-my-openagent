@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { createServer, type Server } from "node:net"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 
 import { FakeExtensionAPI } from "../../../../test-support/fake-extension-api"
 import { createThreadComponent } from "../component"
@@ -17,6 +17,13 @@ import type { ThreadWakeLatch } from "./runtime"
 import { startFakeEngineHost, type FakeEngineHost } from "./testing/fake-engine-host"
 import { writeSessionFile } from "./testing/fake-wake-host"
 import { engineHostEnsure } from "./host-ensure"
+import {
+  launchdSessionHostPlist,
+  SESSION_HOST_LAUNCHD_LABEL,
+  SESSION_HOST_SYSTEMD_UNIT,
+  SessionHostLaunch,
+  systemdSessionHostUnit,
+} from "../../../../../device-service-core/src/cold-wake/session-host-unit.ts"
 
 // Owner ruling 2026-11-14: the device's daemon being up is enough. With no operator host running, the carrier asks the
 // engine's own `host ensure` for one (the engine CLI, as `host status --all` is asked), then opens the session on it.
@@ -235,6 +242,34 @@ test("#given no configured idle exit #when the carrier's ensure starts a host #t
   expect(control.calls[0]?.env).toEqual({ OMO_AGENT_DIR: "/tmp/omo-wake-ensure-agent" })
 })
 
+// omo#15401: on a machine whose operator host is the always-on session host unit, the host the thread tools ensure is
+// pinned like the unit's own, so it never idle-exits into a machine no remote create can open a thread on.
+test("#given this agent dir's session host unit is installed #when the carrier's ensure starts a host #then the CLI runs it with the persistent cold start", async () => {
+  const control = await engineCliControl()
+  cleanups.push(async () => {
+    await control.host()?.close()
+  })
+  const home = mkdtempSync(join(tmpdir(), "omo-wake-ensure-home-"))
+  cleanups.push(() => rmSync(home, { recursive: true, force: true }))
+  const agentDir = join(home, ".omo", "agent")
+  const launch = SessionHostLaunch.from({ omoBin: "/opt/omo-launcher/omo", execPath: process.execPath, agentDir })
+  const [unit, text] =
+    process.platform === "darwin"
+      ? [join(home, "Library", "LaunchAgents", `${SESSION_HOST_LAUNCHD_LABEL}.plist`), launchdSessionHostPlist(launch)]
+      : [join(home, ".config", "systemd", "user", SESSION_HOST_SYSTEMD_UNIT), systemdSessionHostUnit(launch)]
+  mkdirSync(dirname(unit), { recursive: true })
+  writeFileSync(unit, text)
+  const ensure = engineHostEnsure({
+    env: { HOME: home, FAKE_ENGINE_CLI_CONTROL: control.path },
+    socket: "/tmp/omo-wake-ensure-pinned.sock",
+    agentDir,
+    launch: () => ({ command: process.execPath, prefixArgs: [FAKE_CLI] }),
+    warn: () => undefined,
+  })
+  await ensure()
+  expect(control.calls[0]?.env).toEqual({ OMO_AGENT_DIR: agentDir, SENPI_RPC_HOST_COLD_START: "persistent" })
+})
+
 // omo#15455: an embedder runs its engine with the instruction scope in the daemon's environment. A host the thread
 // tools ensure for a child session runs with the same switch, so the child reads instructions from the agent dir only.
 test("#given the instruction scope in the caller's environment #when the carrier's ensure starts a host #then the CLI runs with the same switch and boundary", async () => {
@@ -260,4 +295,83 @@ test("#given the instruction scope in the caller's environment #when the carrier
     OMO_CONTEXT_FILES_AGENT_DIR_ONLY: "1",
     OMO_CONTEXT_FILES_STOP_AT: "/tmp/omo-wake-ensure-workspace",
   })
+})
+
+// omo#15650: a fresh terminal session's first thread_create, with no operator host running, starts the host through the
+// same engine ensure the wake's carrier uses, then creates the thread on it, instead of answering host_unavailable.
+test("#given a fresh terminal session and no operator host running #when its first thread_create runs #then the engine's host ensure starts the host and the thread is created on it", async () => {
+  const h: GatewayHarness = createGatewayHarness()
+  cleanups.push(() => h.dispose())
+  const control = await engineCliControl()
+  const store = h.store()
+  const env = { HOME: h.agentDir, OMO_CODING_AGENT_DIR: h.agentDir, FAKE_ENGINE_CLI_CONTROL: control.path }
+  const latch: ThreadWakeLatch = {}
+  cleanups.push(async () => {
+    for (const running of latch.running?.values() ?? []) await running.stop()
+  })
+  const created = { sessionId: "route-new", durableSessionId: "dur-qa-peer", cwd: process.cwd(), name: "qa-peer" }
+  const operator = resolveThreadSocket(env)
+  let opened = false
+  const running = async <T>(value: T): Promise<T> => {
+    if (control.host() === undefined) throw new Error(`host_unavailable:${operator}`)
+    return value
+  }
+  const host: ThreadHost = {
+    ...unusedHost(),
+    socket: operator,
+    listSessions: async () => (opened ? [created] : []),
+    openSession: async () => {
+      const session = await running(created)
+      opened = true
+      return session
+    },
+    setSessionName: async () => await running(undefined),
+  }
+  const pi = new FakeExtensionAPI()
+  pi.cwd = process.cwd()
+  createThreadComponent({
+    host,
+    stateDirectory: join(h.agentDir, "state"),
+    agentDir: () => h.agentDir,
+    store,
+    callerSessionId: () => "dur-caller",
+    wake: {
+      env,
+      latch,
+      store,
+      loadConfig: () => ({ config: {} }),
+      engineVersion: "2026.12.1",
+      minimumEngine: "2026.12.1",
+      engineLaunch: () => ({ command: process.execPath, prefixArgs: [FAKE_CLI] }),
+      launchSpecPath: "/plugin/daemon-launch-spec.json",
+      schedule: () => () => undefined,
+    },
+  }).register(
+    pi as never,
+    { logger: { info() {}, error() {}, warn() {} }, config: { getFlag: () => undefined } } as never,
+  )
+  await pi.dispatch("session_start", { type: "session_start" }, { mode: "tui", agentDir: h.agentDir })
+  expect(control.host()).toBeUndefined()
+
+  const tool = pi.tools.find((entry) => entry.name === "thread_create") as {
+    readonly execute: (...args: unknown[]) => Promise<{ readonly details: { readonly result: unknown } }>
+  }
+  const result = await tool.execute("call-create", { name: "qa-peer" }, undefined, undefined, {
+    sessionManager: { getSessionId: () => "dur-caller" },
+  })
+
+  expect(result.details.result).toMatchObject({ kind: "ok", thread: "dur-qa-peer" })
+  expect(control.calls.map((call) => call.argv)).toEqual([
+    [
+      "host",
+      "ensure",
+      "--launch-spec",
+      "/plugin/daemon-launch-spec.json",
+      "--socket",
+      operator,
+      "--policy",
+      "never",
+      "--json",
+    ],
+  ])
 })

@@ -1,6 +1,7 @@
 import { join } from "node:path"
 import type { PhraseGate } from "@oh-my-opencode/memory-core/sync-engine"
 import { createSyncRpcClaims } from "./sync-rpc-claims"
+import { RetiredSyncOperation } from "./sync-rpc-operation"
 import { createSyncRpcDispatcher } from "./sync-rpc-registration"
 import type { SyncRpcWiringOptions } from "./sync-rpc-wiring"
 
@@ -9,6 +10,9 @@ export function createSyncRpcRuntime(options: SyncRpcWiringOptions, phraseGate: 
   return createSyncRpcDispatcher({
     source: async () => {
       const account = await options.source()
+      // A desktop selection that is unavailable is its own cause, never a missing account (#14472).
+      if (account !== null && "kind" in account && account.kind === "unavailable")
+        throw new RetiredSyncOperation(account.reason)
       // Legacy CLI sources cannot prove a captured generation. Only the selected source's
       // operation-capable branch may be used; there is deliberately no credential fallback.
       if (account !== null && "descriptor" in account && "forOperation" in account) return account

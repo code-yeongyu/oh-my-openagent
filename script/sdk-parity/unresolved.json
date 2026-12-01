@@ -44,12 +44,6 @@
       "issue": "#14364"
     },
     {
-      "id": "account.signInCheck",
-      "gap": "no SDK call",
-      "slice": "A1b",
-      "issue": "#14364"
-    },
-    {
       "id": "account.signOut",
       "gap": "no SDK call",
       "slice": "A1b",
@@ -168,24 +162,6 @@
       "gap": "no conformance scenario of its inputs yet",
       "slice": "P1b",
       "issue": "new"
-    },
-    {
-      "id": "devices.rename",
-      "gap": "no conformance scenario of its inputs yet",
-      "slice": "A1c",
-      "issue": "#14523"
-    },
-    {
-      "id": "devices.resolve",
-      "gap": "partial: remote module",
-      "slice": "T1a",
-      "issue": "#13016"
-    },
-    {
-      "id": "devices.revoke",
-      "gap": "no SDK call",
-      "slice": "A1c",
-      "issue": "#14523"
     },
     {
       "id": "deviceService.bootstrap",
@@ -506,30 +482,6 @@
       "issue": "new"
     },
     {
-      "id": "sync.approve",
-      "gap": "no SDK call",
-      "slice": "A2b",
-      "issue": "new"
-    },
-    {
-      "id": "sync.enable",
-      "gap": "no SDK call",
-      "slice": "A2b",
-      "issue": "new"
-    },
-    {
-      "id": "sync.recover",
-      "gap": "no SDK call",
-      "slice": "A2c",
-      "issue": "#14464"
-    },
-    {
-      "id": "sync.retirePin",
-      "gap": "no SDK call",
-      "slice": "A2b",
-      "issue": "new"
-    },
-    {
       "id": "threads.adopt",
       "gap": "partial: `locate` and `release`; the launch plan is built in the CLI (`N/bin/lib/daemon-adopt.js:118-155`)",
       "slice": "T1c",
@@ -639,9 +591,9 @@
     },
     {
       "id": "threads.locate",
-      "gap": "no conformance scenario of its inputs yet",
-      "slice": "P1b",
-      "issue": "new"
+      "gap": "partial: its core ignores signal and deadline_ms (cancellation gap, ruling H4), and on-other-device names the route before it passes",
+      "slice": "T1b",
+      "issue": "#14951"
     },
     {
       "id": "threads.messages",

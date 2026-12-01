@@ -33,20 +33,23 @@ const VERSION_STAMPED_PATHS = [
 // stale or hand-edited copy fails there. extensions/*.js|mjs and these runtime files: senpi-compatibility (ubuntu-latest)
 // "Verify committed Senpi plugin bundle is current" (build-extension.mjs --check). runtime/dag/ is not compared there.
 // install-local.mjs: script/codex-install-bundle-freshness.test.ts. service-auth.generated.js:
-// script/build-service-auth.test.ts "the native auth bundle matches its source" (test, ubuntu-latest). remote-sdk.generated.js:
-// script/build-remote-sdk.test.ts "the bundle and its declarations match their source" (test, ubuntu-latest); its declaration
-// tree carries no version, so a stamp never changes it.
+// script/build-service-auth.test.ts "the native auth bundle matches its source" (test, ubuntu-latest). remote-sdk.generated.js
+// and omo-sdk.generated.js: script/build-remote-sdk.test.ts "every bundle and its declarations match their source" (test,
+// ubuntu-latest); their declaration trees carry no version, so a stamp never changes them.
 // The SDK root's lazily loaded runtime files (runtime/omo-sdk/<row>.js, slice P1c #15031) are rows of
 // plugin/scripts/runtime-files.mjs; this file stays self-contained (publish.yml runs a copy of it alone), so
 // release-state-paths.test.ts proves every row's output is admitted here.
 const LINUX_VERIFIED_GENERATED_PATHS = [
   /^packages\/omo-senpi\/plugin\/extensions\/[^/]+\.m?js$/,
   /^packages\/omo-senpi\/plugin\/runtime\/(?:agent-toolkit-sdk|bunshin-ts|omo-sdk|thread-sdk)\/sdk\.js$/,
-  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/threads\.js$/,
+  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/(?:threads|config|account|sign-in)\.js$/,
+  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/(?:enroll|custody)\.js$/,
+  // The build stamp those files carry, written beside them for omo-ai/sdk's script root (#15737); build-extension --check.
+  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/stamp\.json$/,
   /^packages\/omo-senpi\/plugin\/runtime\/rollback-migrate\.js$/,
   /^packages\/omo-codex\/scripts\/install-dist\/install-local\.mjs$/,
   /^packages\/omo-native\/bin\/lib\/service-auth\.generated\.js$/,
-  /^packages\/omo-native\/bin\/lib\/remote-sdk\.generated\.js$/,
+  /^packages\/omo-native\/bin\/lib\/(?:remote|omo)-sdk\.generated\.js$/,
 ]
 
 const matches = (patterns, path) => patterns.some((pattern) => pattern.test(path))
