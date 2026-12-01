@@ -110,6 +110,7 @@
     "script/omo-native-trust-mutations.ts",
     "script/qa/rpc-relay-parity-live.ts",
     "script/sdk-parity/gate-cli.ts",
-    "script/no-raw-tls-client-check.ts"
+    "script/no-raw-tls-client-check.ts",
+    "script/check-posthog-sinks.mjs"
   ]
 }
