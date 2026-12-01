@@ -130,15 +130,23 @@ export function bunSummaries(log) {
   return steps
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv[2] === "--summaries") {
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url) &&
+  process.argv[2] === "--summaries"
+) {
   process.stdout.write(`${JSON.stringify({ steps: bunSummaries(readFileSync(process.argv[3] ?? "", "utf8")) })}\n`)
 } else if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dir = process.argv[2]
-  const names = readdirSync(dir).filter((name) => name.endsWith(".xml")).sort()
+  const names = readdirSync(dir)
+    .filter((name) => name.endsWith(".xml"))
+    .sort()
   try {
     const reports = names.map((name) => ({ name, ...parseJunit(readFileSync(join(dir, name), "utf8")) }))
     process.stdout.write(`${JSON.stringify({ reports })}\n`)
   } catch (error) {
-    process.stdout.write(`${JSON.stringify({ problem: `unreadable JUnit report: ${error instanceof Error ? error.message : error}` })}\n`)
+    process.stdout.write(
+      `${JSON.stringify({ problem: `unreadable JUnit report: ${error instanceof Error ? error.message : error}` })}\n`,
+    )
   }
 }

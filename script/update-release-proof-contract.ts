@@ -51,7 +51,9 @@ export async function updateReleaseProofContract(root: string): Promise<{ jobs: 
   const jobs = Object.fromEntries([...helper.materializeWorkflow(workflow)].map(([name, job]) => [name, job.steps]))
   const waivers = contract.platformWaivers ?? { jobs: {}, aggregates: {} }
   const stale = [
-    ...(contract.allowedSkips ?? []).flatMap((skip) => staleNames("allowedSkips", { [skip.job]: skip.steps ?? [] }, jobs)),
+    ...(contract.allowedSkips ?? []).flatMap((skip) =>
+      staleNames("allowedSkips", { [skip.job]: skip.steps ?? [] }, jobs),
+    ),
     ...staleNames(
       "platformWaivers",
       Object.fromEntries(Object.entries(waivers.jobs).map(([job, entry]) => [job, Object.keys(entry.steps)])),

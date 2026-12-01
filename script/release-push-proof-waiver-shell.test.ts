@@ -37,13 +37,20 @@ function shell(body: string, artifacts: unknown[] = [], jobLog?: string) {
   writeFileSync(output, "")
   const run = spawnSync("bash", ["-c", `source "${SCRIPT}"\n${body}`], {
     encoding: "utf8",
-    env: { ...process.env, PATH: `${root}:${process.env["PATH"]}`, FAKE_DIR: root, GITHUB_OUTPUT: output, RUNNER_TEMP: root },
+    env: {
+      ...process.env,
+      PATH: `${root}:${process.env["PATH"]}`,
+      FAKE_DIR: root,
+      GITHUB_OUTPUT: output,
+      RUNNER_TEMP: root,
+    },
   })
   return { status: run.status, stdout: run.stdout.trim(), output: readFileSync(output, "utf8") }
 }
 
 describe("the release CI run's deciding reds", () => {
-  const reds = "test-windows-2 (a)=failure\ntest-linux (remainder-1)=failure\nmacos-combined-1=timed_out\ntest (windows-latest, 2/2)=failure"
+  const reds =
+    "test-windows-2 (a)=failure\ntest-linux (remainder-1)=failure\nmacos-combined-1=timed_out\ntest (windows-latest, 2/2)=failure"
 
   posixBashTest("#given no waiver #then every red decides", () => {
     expect(shell(`release_ci_deciding_reds "${reds}"`).stdout).toBe(reds.replaceAll("\n", ", "))
@@ -64,7 +71,9 @@ describe("a platform job's JUnit evidence", () => {
 
   posixBashTest("#given an expired artifact #then the side is a problem with its expiry", () => {
     const side = JSON.parse(
-      shell(`platform_junit_side o/p 9 1 "test-windows-2 (a)"`, [{ id: 5, expired: true, expires_at: "2026-12-14T00:00:00Z" }]).stdout,
+      shell(`platform_junit_side o/p 9 1 "test-windows-2 (a)"`, [
+        { id: 5, expired: true, expires_at: "2026-12-14T00:00:00Z" },
+      ]).stdout,
     )
     expect(side.problem).toContain("expired at 2026-12-14T00:00:00Z")
   })
@@ -87,28 +96,34 @@ describe("a platform job's log", () => {
 
 describe("the evidence object", () => {
   // The argv limit once broke this path: each side carries every test file's name.
-  posixBashTest("#given multi-megabyte sides #then the evidence is complete JSON with both sides and their logs", () => {
-    const { stdout, status } = shell(
-      [
-        'platform_junit_side() { printf \'{"reports": [{"name": "r", "files": ["%s"]}]}\' "$(head -c 3000000 /dev/zero | tr "\\0" a)"; }',
-        'platform_job_log() { echo \'{"steps": []}\'; }',
-        'gh() { echo 1; }',
-        "jobs=\"$RUNNER_TEMP/jobs.json\"; echo '[{\"jobs\": [{\"name\": \"test-windows-2 (a)\", \"id\": 5}]}]' > \"$jobs\"",
-        'platform_waiver_evidence o/p 9 1 \'{"baseRun": "7", "pairs": [{"job": "test-windows-2 (a)", "test": "t"}]}\' "$jobs" | jq -c \'.["test-windows-2 (a)"] | [(.release.reports[0].files[0] | length), (.base.log.steps | length)]\'',
-      ].join("\n"),
-    )
-    expect(status).toBe(0)
-    expect(stdout).toBe("[3000000,0]")
-  })
+  posixBashTest(
+    "#given multi-megabyte sides #then the evidence is complete JSON with both sides and their logs",
+    () => {
+      const { stdout, status } = shell(
+        [
+          'platform_junit_side() { printf \'{"reports": [{"name": "r", "files": ["%s"]}]}\' "$(head -c 3000000 /dev/zero | tr "\\0" a)"; }',
+          "platform_job_log() { echo '{\"steps\": []}'; }",
+          "gh() { echo 1; }",
+          'jobs="$RUNNER_TEMP/jobs.json"; echo \'[{"jobs": [{"name": "test-windows-2 (a)", "id": 5}]}]\' > "$jobs"',
+          'platform_waiver_evidence o/p 9 1 \'{"baseRun": "7", "pairs": [{"job": "test-windows-2 (a)", "test": "t"}]}\' "$jobs" | jq -c \'.["test-windows-2 (a)"] | [(.release.reports[0].files[0] | length), (.base.log.steps | length)]\'',
+        ].join("\n"),
+      )
+      expect(status).toBe(0)
+      expect(stdout).toBe("[3000000,0]")
+    },
+  )
 })
 
 describe("the accepted pairs", () => {
-  posixBashTest("#given the proof's WAIVED and SUMMARY lines #then platform_waived lists those pairs and the numbers checked", () => {
-    const { output } = shell(
-      `record_platform_waived $'WAIVED\\tjob a\\ttest 1\\nnoise\\nWAIVED\\tjob b\\ttest 2\\nSUMMARY\\tjob a\\trelease CI r.xml: Ran 4 tests across 2 files, 1 fail, 0 error(s)'`,
-    )
-    expect(output).toMatch(
-      /^platform_waived<<(\S+)\n- `job a`: `test 1`\n- `job b`: `test 2`\n {2}- bun summary checked for `job a`: release CI r\.xml: Ran 4 tests across 2 files, 1 fail, 0 error\(s\)\n\1\n$/,
-    )
-  })
+  posixBashTest(
+    "#given the proof's WAIVED and SUMMARY lines #then platform_waived lists those pairs and the numbers checked",
+    () => {
+      const { output } = shell(
+        `record_platform_waived $'WAIVED\\tjob a\\ttest 1\\nnoise\\nWAIVED\\tjob b\\ttest 2\\nSUMMARY\\tjob a\\trelease CI r.xml: Ran 4 tests across 2 files, 1 fail, 0 error(s)'`,
+      )
+      expect(output).toMatch(
+        /^platform_waived<<(\S+)\n- `job a`: `test 1`\n- `job b`: `test 2`\n {2}- bun summary checked for `job a`: release CI r\.xml: Ran 4 tests across 2 files, 1 fail, 0 error\(s\)\n\1\n$/,
+      )
+    },
+  )
 })

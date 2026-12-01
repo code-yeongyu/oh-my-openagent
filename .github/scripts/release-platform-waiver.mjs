@@ -10,12 +10,14 @@
 //           log: { steps } } | { problem }; log is bunSummaries() of that job's GitHub log
 // workflow  parsed ci.yml of the judged run, for each step's "Run <first line>" log header
 
-export const MAX_WAIVED_PAIRS = 30
+const MAX_WAIVED_PAIRS = 30
 
 const pairKey = (job, test) => `${job}\u0000${test}`
 
 function failedSteps(job) {
-  return (Array.isArray(job.steps) ? job.steps : []).filter((step) => step?.conclusion === "failure").map((step) => step.name)
+  return (Array.isArray(job.steps) ? job.steps : [])
+    .filter((step) => step?.conclusion === "failure")
+    .map((step) => step.name)
 }
 
 // required: the reports the failed steps write; a missing one means a step stopped before its tests reported.
@@ -23,7 +25,8 @@ function sideProblems(job, side, label, sha, run, required) {
   if (!side) return [`${label} run ${run} has no JUnit evidence for ${job}`]
   if (side.problem) return [`${label} run ${run}: ${side.problem}`]
   const problems = []
-  if (!Array.isArray(side.reports) || side.reports.length === 0) return [`${label} run ${run} has no JUnit report for ${job}`]
+  if (!Array.isArray(side.reports) || side.reports.length === 0)
+    return [`${label} run ${run} has no JUnit report for ${job}`]
   const present = new Set(side.reports.map((report) => report.name))
   for (const name of required) {
     if (!present.has(name)) problems.push(`${label} run ${run} has no JUnit report ${name} for ${job}`)
@@ -60,13 +63,20 @@ function summaryProblems(job, side, label, run, header, required, record) {
     const at = sectionIndexes[ranWithHeader.indexOf(step)]
     const blocks = at === undefined ? [] : (side.log.steps[at]?.blocks ?? [])
     if (blocks.length < reports.length) {
-      problems.push(`${label} run ${run}: ${blocks.length} bun summaries for ${reports.length} reports in step ${step} of ${job}`)
+      problems.push(
+        `${label} run ${run}: ${blocks.length} bun summaries for ${reports.length} reports in step ${step} of ${job}`,
+      )
       continue
     }
-    const errors = side.log.steps.slice(at).reduce((sum, entry) => sum + entry.blocks.reduce((total, block) => total + block.errors, 0), 0)
+    const errors = side.log.steps
+      .slice(at)
+      .reduce((sum, entry) => sum + entry.blocks.reduce((total, block) => total + block.errors, 0), 0)
     for (const block of blocks)
-      record.push(`${label} ${step}: Ran ${block.ran} tests across ${block.files} files, ${block.fail} fail, ${block.errors} error(s)`)
-    if (errors > 0) problems.push(`${label} run ${run}: bun reported ${errors} error(s) outside any test case in ${job} (${step} on)`)
+      record.push(
+        `${label} ${step}: Ran ${block.ran} tests across ${block.files} files, ${block.fail} fail, ${block.errors} error(s)`,
+      )
+    if (errors > 0)
+      problems.push(`${label} run ${run}: bun reported ${errors} error(s) outside any test case in ${job} (${step} on)`)
   }
   return problems
 }
@@ -108,7 +118,9 @@ export function judgePlatformWaiver({ table, declared, jobs, waiver, evidence, w
     const failed = failedSteps(job)
     const outside = failed.filter((step) => !allowed.has(step))
     if (failed.length === 0 || outside.length > 0) {
-      problems.push(`job ${name} failed outside its test steps (${(outside.length ? outside : ["no step"]).join(", ")})`)
+      problems.push(
+        `job ${name} failed outside its test steps (${(outside.length ? outside : ["no step"]).join(", ")})`,
+      )
       continue
     }
     const sides = evidence?.[name] ?? {}
@@ -127,7 +139,12 @@ export function judgePlatformWaiver({ table, declared, jobs, waiver, evidence, w
     const steps = workflow?.jobs?.[declared.get(name)?.id]?.steps ?? []
     const header = (step) => {
       const run = steps.find((entry) => entry.name === step)?.run ?? ""
-      return `Run ${run.split("\n").find((line) => line.trim() !== "")?.trim() ?? ""}`
+      return `Run ${
+        run
+          .split("\n")
+          .find((line) => line.trim() !== "")
+          ?.trim() ?? ""
+      }`
     }
     const byStep = failed.map((step) => [step, tableJobs[name].steps[step]])
     const record = []

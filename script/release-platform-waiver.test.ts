@@ -10,10 +10,10 @@ const {
   bunSummaries,
 }: {
   parseJunit(xml: string): { commit: string; tests: number; failures: string[]; files: string[] }
-  bunSummaries(log: string): Array<{ step: string; blocks: Array<{ ran: number; files: number; fail: number; errors: number }> }>
-} = await import(
-  new URL("../.github/scripts/release-platform-junit.mjs", import.meta.url).href
-)
+  bunSummaries(
+    log: string,
+  ): Array<{ step: string; blocks: Array<{ ran: number; files: number; fail: number; errors: number }> }>
+} = await import(new URL("../.github/scripts/release-platform-junit.mjs", import.meta.url).href)
 
 /**
  * Release contract (#15970): with a LEAD-approved waiver, the release push proof accepts a failed macOS/Windows job only
@@ -47,7 +47,12 @@ function fail(job: Job, failedStep: string): void {
     if (step.name === failedStep) {
       step.conclusion = "failure"
       after = true
-    } else if (after && step.name !== "Complete job" && !step.name.startsWith("Upload") && step.name !== "Write job summary") {
+    } else if (
+      after &&
+      step.name !== "Complete job" &&
+      !step.name.startsWith("Upload") &&
+      step.name !== "Write job summary"
+    ) {
       step.conclusion = "skipped"
     }
   }
@@ -84,7 +89,8 @@ function scenario(options: {
   fail(find(JOB), options.failStep ?? STEP)
   if (options.conclusion) find(JOB).conclusion = options.conclusion
   fail(find(AGGREGATE), "Write job summary")
-  for (const step of find(AGGREGATE).steps) if (step.name.startsWith("Download") || step.name.startsWith("Verify")) step.conclusion = "skipped"
+  for (const step of find(AGGREGATE).steps)
+    if (step.name.startsWith("Download") || step.name.startsWith("Verify")) step.conclusion = "skipped"
   if (options.alsoFail) fail(find(options.alsoFail), "Run root test shard 2b with Windows telemetry")
   const failed = options.failed ?? [T1, T2]
   const releaseReports = options.releaseReports ?? [
@@ -93,7 +99,11 @@ function scenario(options: {
   ]
   const evidence = {
     [JOB]: {
-      release: options.releaseSide ?? { reports: releaseReports, log: options.releaseLog ?? log(block(), block()), ranSteps: WIN_RAN },
+      release: options.releaseSide ?? {
+        reports: releaseReports,
+        log: options.releaseLog ?? log(block(), block()),
+        ranSteps: WIN_RAN,
+      },
       base: {
         log: options.baseLog ?? log(block(), block()),
         ranSteps: WIN_RAN,
@@ -137,13 +147,19 @@ describe("release push proof with a platform waiver", () => {
       `${at}Ran 100 tests across 2 files. [1.00s]`,
     ].join("\n")
     const problems = scenario({ releaseLog: { steps: bunSummaries(raw) } })
-    expect(problems.some((problem) => problem.includes("bun reported 2 error(s)")), problems.join("\n")).toBe(true)
+    expect(
+      problems.some((problem) => problem.includes("bun reported 2 error(s)")),
+      problems.join("\n"),
+    ).toBe(true)
   })
 
   test("a log with another number of sections for a header than steps that ran with it is refused", () => {
     const doubled = { steps: [...log(block(), block()).steps, ...log(block(), block()).steps] }
     const problems = scenario({ releaseLog: doubled })
-    expect(problems.some((problem) => problem.includes("2 log sections headed")), problems.join("\n")).toBe(true)
+    expect(
+      problems.some((problem) => problem.includes("2 log sections headed")),
+      problems.join("\n"),
+    ).toBe(true)
   })
 
   test("a test file that moved from one report to another between the runs still counts as covered", () => {
@@ -162,7 +178,11 @@ describe("release push proof with a platform waiver", () => {
   })
 
   test.each([
-    ["a failing test the waiver does not name", { pairs: [{ job: JOB, test: T1 }] }, `fails ${T2}, which the waiver does not name`],
+    [
+      "a failing test the waiver does not name",
+      { pairs: [{ job: JOB, test: T1 }] },
+      `fails ${T2}, which the waiver does not name`,
+    ],
     ["a waived test that now passes (stale waiver)", { failed: [T1] }, `stale waiver: ${JOB} :: ${T2} no longer fails`],
     ["a waived test that passed at the base", { base: [T1] }, `${T2} did not fail in base run 123`],
     ["reports at another commit than the release source", { releaseCommit: "c".repeat(40) }, "not " + RELEASE],
@@ -172,20 +192,37 @@ describe("release push proof with a platform waiver", () => {
       { releaseReports: [report("shard-2a.junit.xml", RELEASE, [T1, T2])] },
       "has no JUnit report shard-2-rpc-host.junit.xml",
     ],
-    ["a failure outside the test step", { failStep: "Install dependencies" }, "failed outside its test steps (Install dependencies)"],
-    ["a waiver pair for a Linux job", { pairs: [{ job: "test-linux (remainder-1)", test: T1 }] }, "not a waivable macOS/Windows job"],
+    [
+      "a failure outside the test step",
+      { failStep: "Install dependencies" },
+      "failed outside its test steps (Install dependencies)",
+    ],
+    [
+      "a waiver pair for a Linux job",
+      { pairs: [{ job: "test-linux (remainder-1)", test: T1 }] },
+      "not a waivable macOS/Windows job",
+    ],
     ["a waived job that was cancelled", { conclusion: "cancelled" }, `stale waiver: job ${JOB} is completed/cancelled`],
     ["a waived job that timed out", { conclusion: "timed_out" }, `stale waiver: job ${JOB} is completed/timed_out`],
     [
       "reports that ran no test",
-      { releaseReports: ["shard-2-rpc-host.junit.xml", "shard-2a.junit.xml"].map((name) => ({ ...report(name, RELEASE, []), tests: 0 })) },
+      {
+        releaseReports: ["shard-2-rpc-host.junit.xml", "shard-2a.junit.xml"].map((name) => ({
+          ...report(name, RELEASE, []),
+          tests: 0,
+        })),
+      },
       "ran no test",
     ],
     ["a failed step whose reports record no failed test", { failed: [] }, "record no failed test"],
     ["a pair named twice", { pairs: [T1, T1, T2].map((test) => ({ job: JOB, test })) }, `names ${JOB} :: ${T1} twice`],
     [
       "a missing or expired artifact",
-      { releaseSide: { problem: "artifact windows-root-test-telemetry-9-1-shard-2a for test-windows-2 (a) expired at 2026-12-14" } },
+      {
+        releaseSide: {
+          problem: "artifact windows-root-test-telemetry-9-1-shard-2a for test-windows-2 (a) expired at 2026-12-14",
+        },
+      },
       "expired at 2026-12-14",
     ],
     [
@@ -195,7 +232,12 @@ describe("release push proof with a platform waiver", () => {
     ],
     [
       "a test file the base reported that has no suite now (it threw while loading)",
-      { releaseReports: [report("shard-2-rpc-host.junit.xml", RELEASE, [], []), report("shard-2a.junit.xml", RELEASE, [T1, T2], ["script/x.test.ts"])] },
+      {
+        releaseReports: [
+          report("shard-2-rpc-host.junit.xml", RELEASE, [], []),
+          report("shard-2a.junit.xml", RELEASE, [T1, T2], ["script/x.test.ts"]),
+        ],
+      },
       "file script/y.test.ts produced no JUnit suite",
     ],
     [
@@ -209,9 +251,21 @@ describe("release push proof with a platform waiver", () => {
       { releaseLog: log({ ran: 100, files: 2, fail: 1, errors: 0 }, { ran: 4, files: 3, fail: 1, errors: 2 }) },
       "bun reported 2 error(s)",
     ],
-    ["fewer bun summaries than the step's reports (bun stopped before summarising)", { releaseLog: log(block()) }, "1 bun summaries for 2 reports"],
-    ["summaries only in another step's log section", { releaseLog: { steps: [{ step: "Run npm test", blocks: [block(), block()] }] } }, "0 log sections headed"],
-    ["an unreadable job log", { releaseSide: { problem: "cannot read the job log of job 9: HTTP 410" } }, "cannot read the job log of job 9: HTTP 410"],
+    [
+      "fewer bun summaries than the step's reports (bun stopped before summarising)",
+      { releaseLog: log(block()) },
+      "1 bun summaries for 2 reports",
+    ],
+    [
+      "summaries only in another step's log section",
+      { releaseLog: { steps: [{ step: "Run npm test", blocks: [block(), block()] }] } },
+      "0 log sections headed",
+    ],
+    [
+      "an unreadable job log",
+      { releaseSide: { problem: "cannot read the job log of job 9: HTTP 410" } },
+      "cannot read the job log of job 9: HTTP 410",
+    ],
     [
       "more than 30 pairs",
       { pairs: Array.from({ length: 31 }, (_, index) => ({ job: JOB, test: `t${index}` })) },
@@ -219,7 +273,10 @@ describe("release push proof with a platform waiver", () => {
     ],
   ])("refuses %s", (_, options, expected) => {
     const problems = scenario(options)
-    expect(problems.some((problem) => problem.includes(expected)), problems.join("\n")).toBe(true)
+    expect(
+      problems.some((problem) => problem.includes(expected)),
+      problems.join("\n"),
+    ).toBe(true)
   })
 
   test("a macOS job with two failed test steps needs both steps' reports at both runs", () => {
@@ -228,14 +285,19 @@ describe("release push proof with a platform waiver", () => {
     const mac = jobs.find((job) => job.name === "macos-combined-1") as Job
     mac.conclusion = "failure"
     for (const step of mac.steps)
-      if (step.name === "Run root test shard 1 rest" || step.name === "Run root test shard 2 light") step.conclusion = "failure"
+      if (step.name === "Run root test shard 1 rest" || step.name === "Run root test shard 2 light")
+        step.conclusion = "failure"
     const status = jobs.find((job) => job.name === "test (macos-latest, 1/2)") as Job
     fail(status, "Write job summary")
     const header = (name: string) =>
       `Run ${(workflowJobs["macos-combined-1"]?.steps.find((step) => step.name === name)?.run ?? "").split("\n")[0]?.trim()}`
     // The two shard 1 steps share a first line, so the log has two sections with one header: the failed "rest" step is
     // the second; an error in the first (passing) step's section is not this step's.
-    const MAC_RAN = ["Run root test shard 1 memory-core sync", "Run root test shard 1 rest", "Run root test shard 2 light"]
+    const MAC_RAN = [
+      "Run root test shard 1 memory-core sync",
+      "Run root test shard 1 rest",
+      "Run root test shard 2 light",
+    ]
     const macLog: Log = {
       steps: [
         { step: header("Run root test shard 1 memory-core sync"), blocks: [block(1)] },
@@ -243,27 +305,51 @@ describe("release push proof with a platform waiver", () => {
         { step: header("Run root test shard 2 light"), blocks: [block()] },
       ],
     }
-    const both = (commit: string) => [report("root-1a.xml", commit, []), report("root-1b.xml", commit, [T1]), report("root-2-rest.xml", commit, [T2])]
+    const both = (commit: string) => [
+      report("root-1a.xml", commit, []),
+      report("root-1b.xml", commit, [T1]),
+      report("root-2-rest.xml", commit, [T2]),
+    ]
     const judge = (release: Report[]) =>
       verifyPushValidation(ciWorkflow(), pages, RELEASE_PROOF_CONTRACT, ALLOWED_SKIPS, {
-        waiver: { releaseSha: RELEASE, baseSha: BASE, baseRun: "123", pairs: [T1, T2].map((test) => ({ job: "macos-combined-1", test })) },
+        waiver: {
+          releaseSha: RELEASE,
+          baseSha: BASE,
+          baseRun: "123",
+          pairs: [T1, T2].map((test) => ({ job: "macos-combined-1", test })),
+        },
         evidence: {
-          "macos-combined-1": { release: { reports: release, log: macLog, ranSteps: MAC_RAN }, base: { reports: both(BASE), log: macLog, ranSteps: MAC_RAN } },
+          "macos-combined-1": {
+            release: { reports: release, log: macLog, ranSteps: MAC_RAN },
+            base: { reports: both(BASE), log: macLog, ranSteps: MAC_RAN },
+          },
         },
       })
-    expect(judge(both(RELEASE)).filter((problem) => problem.includes("macos")), "both reports present").toEqual([])
+    expect(
+      judge(both(RELEASE)).filter((problem) => problem.includes("macos")),
+      "both reports present",
+    ).toEqual([])
     expect(header("Run root test shard 1 memory-core sync")).toBe(header("Run root test shard 1 rest"))
     const swapped = { steps: [macLog.steps[1], macLog.steps[0], macLog.steps[2]] as Log["steps"] }
     expect(
       verifyPushValidation(ciWorkflow(), pages, RELEASE_PROOF_CONTRACT, ALLOWED_SKIPS, {
-        waiver: { releaseSha: RELEASE, baseSha: BASE, baseRun: "123", pairs: [T1, T2].map((test) => ({ job: "macos-combined-1", test })) },
+        waiver: {
+          releaseSha: RELEASE,
+          baseSha: BASE,
+          baseRun: "123",
+          pairs: [T1, T2].map((test) => ({ job: "macos-combined-1", test })),
+        },
         evidence: {
           "macos-combined-1": {
             release: { reports: both(RELEASE), log: swapped, ranSteps: MAC_RAN },
             base: { reports: both(BASE), log: macLog, ranSteps: MAC_RAN },
           },
         },
-      }).some((problem) => problem.includes("bun reported 1 error(s) outside any test case in macos-combined-1 (Run root test shard 1 rest on)")),
+      }).some((problem) =>
+        problem.includes(
+          "bun reported 1 error(s) outside any test case in macos-combined-1 (Run root test shard 1 rest on)",
+        ),
+      ),
     ).toBe(true)
     expect(judge(both(RELEASE).filter((entry) => entry.name !== "root-1b.xml"))).toContain(
       "release CI run under judgement has no JUnit report root-1b.xml for macos-combined-1",
@@ -300,7 +386,10 @@ describe("bun JUnit reports", () => {
   })
 
   test("a failed hook, which bun reports as a test case named (unnamed), keys as that test case", () => {
-    const hook = xml.replace("<failure message=\"top-level threw\" />", '<testcase name="(unnamed)" file="script\\b.test.ts"><failure message="hook" /></testcase>')
+    const hook = xml.replace(
+      '<failure message="top-level threw" />',
+      '<testcase name="(unnamed)" file="script\\b.test.ts"><failure message="hook" /></testcase>',
+    )
     expect(parseJunit(hook).failures).toContain("script/b.test.ts > (unnamed)")
   })
 

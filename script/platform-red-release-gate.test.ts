@@ -37,7 +37,15 @@ interface Waiver {
   editedHoursAgo?: number
   block?: string
   actor?: string
-  baseRun?: { head: string; conclusion: string; event?: string; branch?: string; path?: string; repo?: string; trigger?: string }
+  baseRun?: {
+    head: string
+    conclusion: string
+    event?: string
+    branch?: string
+    path?: string
+    repo?: string
+    trigger?: string
+  }
 }
 const iso = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString().replace(/\.\d+Z$/, "Z")
 const waiverBlock = (sha: string) =>
@@ -236,9 +244,21 @@ describe("#given a platform_red_waiver on a release whose source carries the red
     ["ran on the release source itself", { head: at(2), conclusion: "failure" }, "not a strict ancestor"],
     ["succeeded", { head: at(0), conclusion: "success" }, "concluded 'success'"],
     ["was cancelled", { head: at(0), conclusion: "cancelled" }, "concluded 'cancelled'"],
-    ["is a pull request run", { head: at(0), conclusion: "failure", event: "pull_request" }, "not a dev push, schedule"],
-    ["is a push on another branch", { head: at(0), conclusion: "failure", event: "push", branch: "feature" }, "not on dev"],
-    ["is a dispatch on another branch", { head: at(0), conclusion: "failure", branch: "release-ci/x" }, "not a pinned dev run"],
+    [
+      "is a pull request run",
+      { head: at(0), conclusion: "failure", event: "pull_request" },
+      "not a dev push, schedule",
+    ],
+    [
+      "is a push on another branch",
+      { head: at(0), conclusion: "failure", event: "push", branch: "feature" },
+      "not on dev",
+    ],
+    [
+      "is a dispatch on another branch",
+      { head: at(0), conclusion: "failure", branch: "release-ci/x" },
+      "not a pinned dev run",
+    ],
     ["is another workflow", { head: at(0), conclusion: "failure", path: ".github/workflows/x.yml" }, "not ci.yml"],
     ["ran in another repository", { head: at(0), conclusion: "failure", repo: "x/y" }, "ran in x/y"],
   ])(
@@ -282,11 +302,16 @@ describe("#given a platform_red_waiver on a release whose source carries the red
     expect(gate([introduced], at(2), { baseRun }).status).toBe(0)
   })
 
-  posixBashTest("#when a pinned dev run was dispatched by someone without maintain #then the release is refused", () => {
-    const { status, log } = gate([introduced], at(2), { baseRun: { head: at(0), conclusion: "failure", trigger: "writer" } })
-    expect(status).not.toBe(0)
-    expect(log).toContain("writer has repository role 'write'")
-  })
+  posixBashTest(
+    "#when a pinned dev run was dispatched by someone without maintain #then the release is refused",
+    () => {
+      const { status, log } = gate([introduced], at(2), {
+        baseRun: { head: at(0), conclusion: "failure", trigger: "writer" },
+      })
+      expect(status).not.toBe(0)
+      expect(log).toContain("writer has repository role 'write'")
+    },
+  )
 
   posixBashTest("#when a second open tracker is not waived #then its red still refuses the release", () => {
     const { status, log } = gate({ 15784: [introduced], 15800: [introduced] }, at(2), {})
@@ -366,20 +391,25 @@ describe("#given an admitted platform_red_waiver #when the parent run records it
     },
   )
 
-  posixBashTest("#then the platform failures listed are the proof's accepted pairs, never the comment's job_test lines", () => {
-    const block = waiverBlock(at(2)).replace("test: b", "test: b\njob_test: test-windows-2 (a) :: from the comment")
-    const admitted = gate([introduced], at(2), { block })
-    const posted = record(admitted.dir, "- `test-windows-2 (a)`: `accepted by the proof`").posted
-    expect(posted).toContain("accepted by the push proof:\n- `test-windows-2 (a)`: `accepted by the proof`")
-    expect(posted).not.toContain("from the comment")
-  })
+  posixBashTest(
+    "#then the platform failures listed are the proof's accepted pairs, never the comment's job_test lines",
+    () => {
+      const block = waiverBlock(at(2)).replace("test: b", "test: b\njob_test: test-windows-2 (a) :: from the comment")
+      const admitted = gate([introduced], at(2), { block })
+      const posted = record(admitted.dir, "- `test-windows-2 (a)`: `accepted by the proof`").posted
+      expect(posted).toContain("accepted by the push proof:\n- `test-windows-2 (a)`: `accepted by the proof`")
+      expect(posted).not.toContain("from the comment")
+    },
+  )
 
   // Release contract (#15970): the tracker record and the release notes list only what the release push proof accepted.
   // This pins the wiring that carries it, and runs the notes step's own body.
   test("#then the proof's accepted pairs flow from source_ci to the record job and the release notes", () => {
     const gateReuse = publish.jobs["gate-reuse"] as WorkflowJob & { outputs?: Record<string, string> }
     expect(gateReuse.outputs?.["platform_waived"]).toBe("${{ steps.source_ci.outputs.platform_waived }}")
-    const sourceCi = gateReuse.steps?.find((step) => step.name === "Require successful CI for prepared release source") as WorkflowStep & {
+    const sourceCi = gateReuse.steps?.find(
+      (step) => step.name === "Require successful CI for prepared release source",
+    ) as WorkflowStep & {
       env?: Record<string, string>
     }
     expect(sourceCi.env?.["PLATFORM_WAIVER"]).toBe("${{ steps.platform_red.outputs.waiver_platform }}")
@@ -393,18 +423,29 @@ describe("#given an admitted platform_red_waiver #when the parent run records it
   posixBashTest("#then the release notes list the accepted pairs, or say the waiver was not needed", () => {
     const release = publish.jobs["release"] as WorkflowJob & { needs?: string[] }
     expect(release.needs).toContain("gate-reuse")
-    const step = release.steps?.find((entry) => entry.name === "Generate changelog") as WorkflowStep & { env?: Record<string, string> }
+    const step = release.steps?.find((entry) => entry.name === "Generate changelog") as WorkflowStep & {
+      env?: Record<string, string>
+    }
     expect(step.env?.["PLATFORM_WAIVED"]).toBe("${{ needs.gate-reuse.outputs.platform_waived }}")
     expect(Object.keys(step.env ?? {})).not.toContain("WAIVER_RECORD")
     expect(step.env?.["PLATFORM_WAIVER_ISSUE"]).toBe("${{ needs.gate-reuse.outputs.platform_red_waiver_issue }}")
     const dir = mkdtempSync(join(root, "notes-"))
-    writeFileSync(join(dir, "bun"), '#!/bin/bash\n[ "$2" = script/print-release-notes.ts ] && echo "## 5.1.91 notes"\nexit 0\n')
+    writeFileSync(
+      join(dir, "bun"),
+      '#!/bin/bash\n[ "$2" = script/print-release-notes.ts ] && echo "## 5.1.91 notes"\nexit 0\n',
+    )
     chmodSync(join(dir, "bun"), 0o755)
     const notes = (waived: string, issue: string) => {
       const body = (step.run ?? "").replaceAll("/tmp/", `${dir}/`)
       const run = spawnSync("bash", ["-c", body], {
         encoding: "utf8",
-        env: { ...process.env, PATH: `${dir}:${process.env["PATH"]}`, VERSION: "5.1.91", PLATFORM_WAIVED: waived, PLATFORM_WAIVER_ISSUE: issue },
+        env: {
+          ...process.env,
+          PATH: `${dir}:${process.env["PATH"]}`,
+          VERSION: "5.1.91",
+          PLATFORM_WAIVED: waived,
+          PLATFORM_WAIVER_ISSUE: issue,
+        },
       })
       expect(run.status, run.stderr).toBe(0)
       return readFileSync(join(dir, "changelog.md"), "utf8")
@@ -412,7 +453,9 @@ describe("#given an admitted platform_red_waiver #when the parent run records it
     expect(notes("- `test-windows-2 (a)`: `t`", "15784")).toContain(
       "## Known macOS/Windows test failures waived for this release\n\n- `test-windows-2 (a)`: `t`",
     )
-    expect(notes("", "15784")).toContain("A platform waiver on #15784 was admitted, but the release CI passed without it.")
+    expect(notes("", "15784")).toContain(
+      "A platform waiver on #15784 was admitted, but the release CI passed without it.",
+    )
     expect(notes("", "")).toBe("## 5.1.91 notes\n")
   })
 
