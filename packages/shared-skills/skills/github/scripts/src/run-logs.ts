@@ -43,11 +43,10 @@ const toJob = (j: unknown): Job => ({
   })),
 });
 
-/** A job that never ran a step (cancelled while queued, skipped by a condition) has no log to read. */
+/** A job skipped by a condition, or cancelled before any step started, has no log to read; any other job is tried. */
 const ran = (j: Job) =>
-  j.steps.length === 0
-    ? j.startedAt !== null && j.conclusion !== "skipped"
-    : j.steps.some((st) => st.conclusion !== "skipped" && st.startedAt !== null);
+  j.conclusion !== "skipped" &&
+  !(j.conclusion === "cancelled" && !j.steps.some((st) => st.conclusion !== "skipped" && st.startedAt !== null));
 
 const pattern = (grep: string | undefined) => {
   if (grep === undefined) return undefined;
@@ -144,7 +143,9 @@ export const runLogOps = (gh: GitHub) => ({
         input.jobId !== undefined ? all : all.filter((j) => ran(j) && (input.allJobs === true || FAILED.has(j.conclusion ?? "")));
       if (jobs.length === 0) {
         const run =
-          input.runId === undefined ? undefined : await gh.rest("GET", `repos/${r.full}/actions/runs/${input.runId}`);
+          input.runId === undefined
+            ? undefined
+            : await gh.rest("GET", `repos/${r.full}/actions/runs/${input.runId}`).catch(() => undefined);
         return {
           repo: r.full,
           items: [],
