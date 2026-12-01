@@ -49,6 +49,7 @@ test("#15647 #given the service reports this device as syncing #when it has not 
       listDevices: async () => [serviceRow],
     }),
     engineStatus: async () => ({ kind: "no_engine" }),
+    keptBack: async () => [],
     ownership: { waiting: unused, waitingAt: unused, repoAt: unused, decide: unused },
     cwd: "/work",
     terminal: async () => ({ admitted: true }),

@@ -51,6 +51,7 @@ async function recoverWith(options: Options = {}) {
   const ports: SyncCorePorts = {
     context,
     engineStatus: unused,
+    keptBack: unused,
     ownership: { waiting: unused, waitingAt: unused, repoAt: unused, decide: unused },
     cwd: "/work",
     terminal: async () =>
