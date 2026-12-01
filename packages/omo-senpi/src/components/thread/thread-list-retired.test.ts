@@ -79,7 +79,7 @@ function listed(result: ThreadToolResult): Record<string, { readonly state?: str
 }
 
 describe("thread_list and retired threads (#16053)", () => {
-  test("#given a thread thread_close retired and one the engine retired #when listed by default #then neither is listed, and the open one stays resumable", () => {
+  test("#given a thread thread_close retired and one the engine retired #when listed by default #then neither is listed, and the open one stays resumable", async () => {
     const { options, sessions } = fixture()
     retireThread(sessions, CLOSED, { retired_at: Date.UTC(2026, 11, 1, 1) })
     mkdirSync(join(sessions, "..", "retired-sessions"), { recursive: true })
@@ -87,13 +87,15 @@ describe("thread_list and retired threads (#16053)", () => {
       join(sessions, "..", "retired-sessions", `${ENGINE_CLOSED}.json`),
       JSON.stringify({ durableSessionId: ENGINE_CLOSED, retiredAt: new Date(Date.UTC(2026, 11, 1, 2)).toISOString() }),
     )
-    expect(listed(listThreads(options, EMPTY, true))).toEqual({ [OPEN]: { state: "inactive", status: "resumable" } })
+    expect(listed(await listThreads(options, EMPTY, true))).toEqual({
+      [OPEN]: { state: "inactive", status: "resumable" },
+    })
   })
 
-  test("#given a retired thread #when the retired state is asked for #then it is listed as retired, never resumable", () => {
+  test("#given a retired thread #when the retired state is asked for #then it is listed as retired, never resumable", async () => {
     const { options, sessions } = fixture()
     retireThread(sessions, CLOSED, { retired_at: Date.UTC(2026, 11, 1, 1) })
-    expect(listed(listThreads(options, EMPTY, true, ["retired"]))).toEqual({
+    expect(listed(await listThreads(options, EMPTY, true, ["retired"]))).toEqual({
       [CLOSED]: { state: "retired", status: "retired" },
     })
   })

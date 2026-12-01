@@ -367,6 +367,7 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
     registerIncarnation: (request) => call("register_incarnation", request),
     clearEndpoint: (request) => call("clear_endpoint", request),
     sessionOwner: (durableId) => call("session_owner", durableId),
+    sessionsPublishedOn: (sockets) => call("sessions_published_on", sockets),
     onEvent: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)

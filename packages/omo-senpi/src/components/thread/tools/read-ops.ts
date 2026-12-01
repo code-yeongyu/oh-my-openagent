@@ -2,6 +2,7 @@ import { toThreadAddressEntries } from "../address-book"
 import { workspaceDirectories, workspaceEntries } from "../addressing"
 import type { ThreadReadInput, ThreadState, ThreadToolResult, ThreadWaitOutcome } from "../contracts"
 import { listDiskSessions } from "../disk-list"
+import { publishedClaims } from "../remote/lazy-ops"
 import { locateControl } from "../control/locate"
 import {
   createRelayControl,
@@ -32,19 +33,22 @@ import type { ThreadHostSession, ThreadHostView, ThreadToolSurfaceOptions } from
  * read, each inactive or archived (with `inactive_truncated`), when the filter shows either: a running or idle thread is
  * listed from its endpoint, never dropped. `states` filters the rows; the default lists every state but archived and retired.
  */
-export function listThreads(
+export async function listThreads(
   options: ThreadToolSurfaceOptions,
   current: ThreadHostView,
   allScope: boolean | undefined,
   states?: readonly ThreadState[],
-): ThreadToolResult {
+): Promise<ThreadToolResult> {
   const root = options.callerWorkspaceRoot()
   const sessionsDirectory = options.sessionsDirectory?.()
   const scanned =
     sessionsDirectory === undefined
       ? { sessions: [], unread: [] }
       : listDiskSessions(sessionsDirectory, { all_scope: allScope, workspaceRoots: workspaceDirectories(root) })
-  const book = addressBook(options, current, scanned.sessions)
+  const book = addressBook(options, current, [
+    ...scanned.sessions,
+    ...(sessionsDirectory === undefined ? [] : await publishedClaims(options, current, sessionsDirectory)),
+  ])
   const scoped = workspaceEntries(toThreadAddressEntries(book), root)
   const inScope = (threadId: string) => allScope === true || scoped.some((entry) => entry.thread_id === threadId)
   const visible = current.sessions.filter((session) => inScope(session.durableSessionId ?? session.sessionId))

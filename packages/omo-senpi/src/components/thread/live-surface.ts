@@ -1168,6 +1168,7 @@ export {
   withAlias,
 } from "./remote/cross-device"
 export { readReceipt } from "./remote/receipt"
+export { publishedClaims } from "./tools/published-claims"
 export { createRemoteMonitorSource, resolveMonitorTarget } from "./remote/monitor-source"
 export { outcomeFailure } from "./remote/outcome"
 export { createRelayTransport } from "./remote/relay-transport"
