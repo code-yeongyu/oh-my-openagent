@@ -1,4 +1,4 @@
-import { op, s } from "../vendor/surface/index.ts";
+import { op, s, SurfaceError } from "../vendor/surface/index.ts";
 import { fetchChecks } from "./checks.ts";
 import { pullListOp } from "./pr-list.ts";
 import { pullViewOp } from "./pr-view.ts";
@@ -42,7 +42,7 @@ export const pullReadOps = (gh: GitHub) => ({
   }),
   diff: op({
     description:
-      "Unified diff of a PR, truncated at maxBytes. Use `files` first when you only need the changed paths. Replaces `gh pr diff`.",
+      "Unified diff of a PR, cut at maxBytes on a file boundary (whole files only; files lists the ones left out). Use `files` first when you only need the changed paths; a diff too large for GitHub to render is kind too_large, read it per file with pr.files({ patch: true }). Replaces `gh pr diff`.",
     input: s.object({
       repo: repoField,
       number: numberField,
@@ -51,17 +51,38 @@ export const pullReadOps = (gh: GitHub) => ({
     annotations: reads,
     run: async ({ repo, number, maxBytes }) => {
       const r = await gh.repo(repo);
-      const diff = await gh.text(
-        `repos/${r.full}/pulls/${number}`,
-        "application/vnd.github.diff",
-      );
+      const diff = await gh
+        .text(`repos/${r.full}/pulls/${number}`, "application/vnd.github.diff")
+        .catch((error: unknown) => {
+          if (error instanceof SurfaceError && / 406: /.test(error.message))
+            throw new SurfaceError(
+              "too_large",
+              error.message,
+              "read the changes per file with pr.files({ number, patch: true })",
+            );
+          throw error;
+        });
       const cap = maxBytes ?? 200_000;
+      const sections = diff.split(/(?=^diff --git )/m);
+      const kept: string[] = [];
+      let used = 0;
+      for (const section of sections) {
+        const size = Buffer.byteLength(section);
+        if (used + size > cap) break;
+        kept.push(section);
+        used += size;
+      }
+      const omitted = sections
+        .slice(kept.length)
+        .map((sec) => /^diff --git a\/(.+?) b\//.exec(sec)?.[1] ?? "")
+        .filter((name) => name !== "");
       return {
         repo: r.full,
         number,
-        bytes: diff.length,
-        truncated: diff.length > cap,
-        diff: diff.slice(0, cap),
+        bytes: Buffer.byteLength(diff),
+        truncated: omitted.length > 0,
+        omitted,
+        diff: kept.join(""),
       };
     },
   }),
