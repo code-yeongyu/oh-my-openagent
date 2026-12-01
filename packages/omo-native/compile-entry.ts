@@ -33,7 +33,7 @@ import { readJson, releaseBanner } from "./bin/lib/package-paths.js"
 import { remapSenpiEnvironment } from "./compiled-environment"
 import { SERVICE_ACCOUNTS_OPEN } from "../omo-opencode/src/cli/service-auth/commands"
 import { runServiceAuthCommand } from "./service-auth-command"
-import { runDaemonCommand } from "./bin/lib/daemon.js"
+import { endDaemonProcess, runDaemonCommand } from "./bin/lib/daemon.js"
 import { operatorHostLaunch, RAW_HOST_LAUNCH_ENV, takeRawHostLaunch } from "./bin/lib/host-launch.js"
 import { adoptedTrustLaunchEnvironment, launchOperatorHost, observeCompiledHost } from "./operator-host-launch"
 import { runThreadCommand } from "./bin/lib/thread.js"
@@ -164,9 +164,13 @@ export function compiledBannerLines(manifest: Pick<EmbeddedManifest, "omoAiVersi
   return info === undefined ? [releaseBanner(manifest.omoAiVersion)] : versionLines(info)
 }
 
-/** Test seam: the thread SDK `omo daemon adopt` locates and releases through (the plugin's by default). */
+/**
+ * Test seams: the thread SDK `omo daemon adopt` locates and releases through (the plugin's by default), and the exit
+ * that ends the process once an `omo daemon` command answered with an exit code (`process.exit` by default).
+ */
 type CompiledLauncherSeams = {
   readonly threadSdk?: (options: Record<string, unknown>) => Promise<{ sdk?: unknown; error?: string }>
+  readonly exit?: (code: number) => void
 }
 
 /** RULING-74: the runtime's keychain helper sits directly beside the binary (the desktop layout); every command uses it first. */
@@ -295,6 +299,8 @@ export async function runCompiledLauncher(
       return false
     }
     process.exitCode = outcome
+    // #15984: the answer is out; a warm left behind on its bound must not keep this process alive.
+    await endDaemonProcess(outcome, seams.exit === undefined ? {} : { exit: seams.exit })
     return true
   }
   if (command === "doctor") {

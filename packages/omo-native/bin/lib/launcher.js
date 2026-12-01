@@ -8,7 +8,7 @@ import { propagateResult, runChild, spawnNode } from "./child-process.js"
 import { capturedStdoutHandoff, privateFdHandoff } from "./private-fds.js"
 import { launchClaimsMemorySyncAtBoot } from "./memory-sync-boot.js"
 import { runDoctorModels } from "./model-chains.js"
-import { runDaemonCommand } from "./daemon.js"
+import { endDaemonProcess, runDaemonCommand } from "./daemon.js"
 import { runThreadCommand } from "./thread.js"
 import { isHostStatusAll, runHostStatusAll, sessionActivityReader } from "./host-status.js"
 import { printDoctorFix, printDoctorReap, printDoctorReport } from "./doctor.js"
@@ -192,6 +192,8 @@ export async function runLauncher(args = process.argv.slice(2)) {
       return
     }
     process.exitCode = outcome
+    // #15984: the answer is out; a warm left behind on its bound must not keep this process alive.
+    await endDaemonProcess(outcome)
     return
   }
   if (command === "doctor") {
