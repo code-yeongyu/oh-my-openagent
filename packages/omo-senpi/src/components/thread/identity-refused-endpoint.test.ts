@@ -77,8 +77,17 @@ describe.skipIf(process.platform === "win32")("a thread on an endpoint refused f
 
             const listed = await run("thread_list", { all_scope: true })
             rendered.push(listed.rendered)
-            const threads = (listed.result["threads"] ?? []) as readonly Record<string, unknown>[]
-            expect(threads.find((row) => row["thread"] === TARGET)).toMatchObject({ error_note: "identity_unproven" })
+            // Beside a host that answers, the refused host's thread is a row with its note; alone, nothing answered, and the
+            // listing is refused as a sole refused host's is (rpc-host-dial-refusal.test.ts), never as host_unavailable.
+            if (answeringSocket === undefined)
+              expect(listed.result).toMatchObject({
+                kind: "error",
+                error: { message: `Thread operation failed: ${session}` },
+              })
+            else {
+              const threads = (listed.result["threads"] ?? []) as readonly Record<string, unknown>[]
+              expect(threads.find((row) => row["thread"] === TARGET)).toMatchObject({ error_note: "identity_unproven" })
+            }
 
             for (const [name, args] of CONTROL_CALLS) {
               const answer = await run(name, args)
