@@ -1,7 +1,7 @@
 import { createAliases } from "./aliases"
 import { createThreadCoreContext, type ThreadCoreOptions } from "./context"
 import { createControls } from "./controls"
-import { createFollow } from "./follow"
+import { createRemoteSession } from "./follow"
 import { createLifecycle } from "./lifecycle"
 import { createReads } from "./reads"
 import { createResolution } from "./resolution"
@@ -28,7 +28,10 @@ export function createThreadCore(options: ThreadCoreOptions) {
     principal: context.principal,
     ...reads,
     ...resolution,
-    follow: createFollow(context, reads.resolveThread, resolution.resolveAccountRow),
+    ...createRemoteSession(context, {
+      resolveThread: reads.resolveThread,
+      resolveAccountRow: resolution.resolveAccountRow,
+    }),
     send: createSend(context),
     handoff: createHandoff(context),
     ...createControls(context),

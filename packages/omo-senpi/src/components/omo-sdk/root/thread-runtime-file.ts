@@ -60,6 +60,7 @@ export const CORE_CALLS = [
   "send",
   "handoff",
   "follow",
+  "attach",
   "locate",
   "resolveForSession",
   "locateForSession",

@@ -839,6 +839,12 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "T1c",
     reason: NO_THREAD,
   },
+  "threads.attach": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
   "threads.handoff": {
     kinds: { script: ["not_found"], person: ["not_found"] },
     scanned: false,
@@ -926,6 +932,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "devices.rename",
       "devices.resolve",
       "devices.revoke",
+      "threads.attach",
     ],
     person: [
       "threads.resolve",
@@ -955,6 +962,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "devices.rename",
       "devices.resolve",
       "devices.revoke",
+      "threads.attach",
     ],
     // A session's resolution calls name the address or device the session itself sent in their refusal (security design 4.6).
     // The rename answers the device it renamed, whose id is the caller's own input; a revoke that names no device or

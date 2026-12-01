@@ -2,7 +2,17 @@ import type { Timers } from "@oh-my-opencode/device-service-core/device-service"
 
 import type { GatewayStore } from "../../thread/gateway/store"
 import type { ProvenanceWorkspaces } from "../../thread/gateway/provenance-resolver"
-import type { DeviceRow, FollowEvent, RemoteFailure, RemoteStream, SendReceipt, SessionRow } from "../../remote/types"
+import type {
+  AttachHandle,
+  DeviceRow,
+  EngineRecord,
+  FollowEvent,
+  RemoteFailure,
+  RemoteStream,
+  SendReceipt,
+  SessionRow,
+  UiResponse,
+} from "../../remote/types"
 import type { RemoteThreadSurface } from "../../thread/remote/ports"
 import type { RootRemoteSource } from "../../thread/remote/root-remote"
 import type { ThreadCore } from "../../thread/sdk-core"
@@ -19,6 +29,9 @@ import type {
 } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type * as result from "../contract/results/threads"
+import type { Attached } from "../contract/results/authority"
+import type { OmoValue } from "../contract/failure"
+import type { Outcome as RemoteOutcome } from "../../remote/client"
 import type { UnexpectedPort } from "../unexpected-port"
 import { extensionFailure } from "./extension-codes"
 import type { Members, NamespaceServing } from "./members"
@@ -207,6 +220,36 @@ const ATTACH_ENDED: OmoFailure["error"] = {
   code: "host_unavailable",
   message: "The session's stream ended before its turn did.",
   next_action: OMO_CODE_REGISTRY.host_unavailable.next_action,
+}
+
+/** A remote module answer as the root's value, its failure in the root's shape (design 4.4). */
+async function valueOf<T>(answer: Promise<RemoteOutcome<T>>): Promise<OmoValue<T>> {
+  const settled = await answer
+  return settled.kind === "ok"
+    ? { kind: "ok", value: settled.value }
+    : (await import("./remote-failures")).remoteFailure(settled)
+}
+
+/** The remote module's attach handle as the root's Attached; detach ends it and closes the endpoint it served. */
+function attachedOf(handle: AttachHandle): Attached {
+  return {
+    snapshot: handle.snapshot,
+    events: handle.events,
+    read: (page = {}) => valueOf(handle.read(page)),
+    pending: async () => ({
+      kind: "ok",
+      value: handle.pending().map((request) => ({ id: request.request_id, kind: request.kind })),
+    }),
+    answer: (id, answer) => valueOf(handle.answer(id, answer as UiResponse)),
+    command: (record) => valueOf(handle.command(record as EngineRecord)),
+    serveEndpoint: async () => {
+      const served = await valueOf(handle.serveEndpoint())
+      return served.kind === "ok"
+        ? { kind: "ok", value: { socket: served.value.socketPath, session: served.value.sessionRef } }
+        : served
+    },
+    detach: () => handle.detach(),
+  }
 }
 
 /** A send's answer as the remote module's receipt (R/types.ts SendReceipt), the first event of threads.sendAndFollow. */
@@ -437,6 +480,21 @@ export function threadsNamespace(options: {
       const row = await use(async (core) => core.resolveAccountRow(input))
       if (!row.ran) return row.refusal
       return row.value.kind === "ok" ? row.value : await accountRowRefusal(row.value)
+    },
+    // The remote module's attach on the thread the one resolution names (#15974); the boundary refuses it to anyone but a
+    // person or a script (security design 4.1), so no session answers another session's dialog through it.
+    "threads.attach": async (input, call = {}) => {
+      const stop = stopFor(call)
+      if (stop?.aborted) return stoppedBy(stop)
+      const opened = await use(async (core) => core.attach(input, stop))
+      if (!opened.ran) return opened.refusal
+      const found = opened.value
+      if (found.kind !== "attached") return await accountRowRefusal(found)
+      if (found.attached.kind === "error")
+        return stop?.aborted === true
+          ? stoppedBy(stop)
+          : (await import("./remote-failures")).remoteFailure(found.attached)
+      return { kind: "ok", thread: found.thread, attach: attachedOf(found.attached.value) }
     },
     // threads.send, then the follow of the turn it starts (#15974): the follow opens first, so a turn that ends at once is
     // still the follow's; a session on this device is refused before anything is sent, as its follow would be.
