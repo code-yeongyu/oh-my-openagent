@@ -61,7 +61,9 @@ function signInRequired(reason: string | undefined): Failure {
  * its cause (#15689): no device service that answers is device_service_unavailable, a signed-out device signed_out, a
  * plan without the relay relay_requires_paid_plan; any other relay state is host_unavailable naming that state.
  */
-export async function remoteReady(remote: RemoteThreadSurface): Promise<Failure | { readonly here: string | null }> {
+export async function remoteReady(
+  remote: RemoteThreadSurface,
+): Promise<Failure | { readonly here: string | null; readonly heldHere?: true }> {
   const status = await accountState(remote.client)
   if ("kind" in status)
     return fail(
@@ -89,6 +91,11 @@ export async function remoteReady(remote: RemoteThreadSurface): Promise<Failure 
       "Sign in (omo login), then retry.",
       { state },
     )
+  // #15128 (relay daemon #1548): other devices' answers wait on THIS device for its relay stream pairs. The relay is
+  // connected and a device whose pair is ready still answers, so the call goes on; a device that does not answer is then
+  // this device's cause (`local_relay_not_ready`, address/refusals.ts), never a slow peer.
+  if (state === "service_degraded" && status.detail === "streams_not_ready")
+    return { here: status.here, heldHere: true }
   if (state !== "connected")
     return fail(
       "host_unavailable",
