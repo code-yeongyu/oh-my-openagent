@@ -9,9 +9,7 @@ import type { TelemetryEnv } from "@oh-my-opencode/telemetry-core"
  * later. `refused`: a settled answer for this process (bad hash or endpoint, another 4xx, an invalidated key).
  */
 export type IngestKeyResult =
-  | { readonly kind: "key"; readonly key: string }
-  | { readonly kind: "pending" }
-  | { readonly kind: "refused" }
+  { readonly kind: "key"; readonly key: string } | { readonly kind: "pending" } | { readonly kind: "refused" }
 
 const PENDING: IngestKeyResult = { kind: "pending" }
 const REFUSED: IngestKeyResult = { kind: "refused" }
