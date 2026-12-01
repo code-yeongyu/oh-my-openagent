@@ -22,7 +22,8 @@ export function configSandbox() {
   const agentDir = join(home, ".omo", "agent")
   mkdirSync(agentDir, { recursive: true })
   mkdirSync(project, { recursive: true })
-  const env: Env = { HOME: home, OMO_CODING_AGENT_DIR: agentDir }
+  // USERPROFILE too: on Windows the home is read from it, and without it the walk-ups climb out of the sandbox (#15784).
+  const env: Env = { HOME: home, USERPROFILE: home, OMO_CODING_AGENT_DIR: agentDir }
   const writeJson = (path: string, doc: Doc | string): string => {
     mkdirSync(join(path, ".."), { recursive: true })
     writeFileSync(path, typeof doc === "string" ? doc : `${JSON.stringify(doc, null, 2)}\n`)

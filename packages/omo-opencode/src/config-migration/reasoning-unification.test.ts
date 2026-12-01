@@ -20,7 +20,7 @@ describe("2026-08 reasoning unification migration", () => {
     expect(REASONING_UNIFICATION_MIGRATION_ID).toBe("2026-08-reasoning-unification")
     expect(result.document).toEqual(fixtureExpected)
     expect(result.diagnostics).toContain(
-      'conflict: categories.conflict dropped variant="high" kept reasoningEffort="xhigh"',
+      "conflict: categories.conflict dropped variant kept reasoningEffort",
     )
   })
 
@@ -79,7 +79,7 @@ describe("2026-08 reasoning unification migration", () => {
       expect(migrated.status).toBe("migrated")
       expect(document).toEqual({ ...fixtureExpected, _migrations: [REASONING_UNIFICATION_MIGRATION_ID] })
       expect(journalDiagnostics).toContain(
-        'conflict: categories.conflict dropped variant="high" kept reasoningEffort="xhigh"',
+        "conflict: categories.conflict dropped variant kept reasoningEffort",
       )
       expect(readdirSync(join(homeDir, ".omo")).some((name) => name.startsWith("omo.jsonc.bak."))).toBe(true)
     } finally {

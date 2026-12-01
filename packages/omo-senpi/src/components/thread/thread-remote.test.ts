@@ -19,6 +19,8 @@ describe("thread_set_model on another device", () => {
       kind: "ok",
       thread: "dur-on-b",
       model: { provider: "anthropic", id: "claude-opus" },
+      model_switch: "applied",
+      in_effect: { model: { provider: "anthropic", id: "claude-opus" }, thinking_level: "off" },
       device: "b",
     })
     expect(a.sent.map((entry) => [entry.via, entry.device, entry.session, entry.rpc])).toEqual([
@@ -27,9 +29,47 @@ describe("thread_set_model on another device", () => {
         "session",
         "b",
         "rk-on-b",
-        { type: "set_model", sessionId: "rk-on-b", provider: "anthropic", modelId: "claude-opus", scope: "session" },
+        {
+          type: "set_model",
+          sessionId: "rk-on-b",
+          provider: "anthropic",
+          modelId: "claude-opus",
+          scope: "session",
+          effectId: expect.stringMatching(/^set_model:[0-9a-f]{40}$/),
+        },
       ],
+      ["session", "b", "rk-on-b", { type: "get_state", sessionId: "rk-on-b" }],
     ])
+  })
+
+  test("#14939 #given b parks the switch and the reply to it is lost #when thread_set_model repeats under the same idempotency key #then the repeat answers the pending outcome and b took the switch once", async () => {
+    const a = account({ parksModelSwitch: true, setModelLosesReply: 1 })
+    const { run } = surface(a.remote)
+    const args = { thread: "dur-on-b", model: "opus:high", idempotency_key: "switch-1" }
+    expect(await run("thread_set_model", args)).toMatchObject({
+      kind: "error",
+      error: { code: "idempotency_uncertain" },
+    })
+    expect(await run("thread_set_model", args)).toEqual({
+      kind: "ok",
+      thread: "dur-on-b",
+      device: "b",
+      model: { provider: "anthropic", id: "claude-opus" },
+      model_switch: "after_compaction",
+      in_effect: { model: { provider: "openai", id: "gpt-6" }, thinking_level: "off" },
+      pending: {
+        model: { provider: "anthropic", id: "claude-opus" },
+        thinking_level: "high",
+        thinking_level_sent: false,
+      },
+    })
+    const effects = a.sent
+      .filter((entry) => entry.rpc?.["type"] === "set_model")
+      .map((entry) => entry.rpc?.["effectId"])
+    expect(effects).toHaveLength(2)
+    expect(typeof effects[0]).toBe("string")
+    expect(effects[1]).toBe(effects[0])
+    expect(a.modelSwitches()).toBe(1)
   })
 
   test("#given b refuses the command #when thread_set_model targets b's thread #then the refusal is typed and set_model is never sent", async () => {
@@ -1362,6 +1402,40 @@ describe("a create on another device refused by its cause", () => {
       expect(openSession).not.toHaveBeenCalled()
     },
   )
+
+  // #15863: a sign_in_required service names why (0.1.31+); each cause gets its own remedy, and only a lapsed or revoked
+  // sign-in is sent to log in again. The remedy is the command a caller runs, so the next_action is matched on it.
+  test.each([
+    ["not_adopted", "omo remote bootstrap"],
+    ["device_revoked", "omo login --replace"],
+    ["reauth_required", "omo login"],
+  ] as const)(
+    "#given this device's service needs a sign-in because %s #when thread_create names device b #then it answers that reason and its command %s",
+    async (reason, command) => {
+      const a = account({ plan: "sign_in_required", signInReason: reason })
+      const { run, openSession } = surface(a.remote)
+      const result = await run("thread_create", { name: "lane-15863", device: "b" })
+      expect(result).toMatchObject({
+        kind: "error",
+        error: { code: "signed_out", details: { state: "sign_in_required", sign_in_reason: reason } },
+      })
+      expect(result.kind === "error" ? result.error.next_action : "").toContain(command)
+      expect(openSession).not.toHaveBeenCalled()
+    },
+  )
+
+  test("#given this device's service needs a sign-in and gives no reason #when thread_create names device b #then it names both remedies, adopt and login", async () => {
+    const a = account({ plan: "sign_in_required" })
+    const { run } = surface(a.remote)
+    const result = await run("thread_create", { name: "lane-15863", device: "b" })
+    expect(result).toMatchObject({
+      kind: "error",
+      error: { code: "signed_out", details: { state: "sign_in_required" } },
+    })
+    const next = result.kind === "error" ? result.error.next_action : ""
+    expect(next).toContain("omo remote bootstrap")
+    expect(next).toContain("omo login")
+  })
 
   test("#given a caller with no remote surface #when thread_create names device b #then it is device_service_unavailable, never a sign-in", async () => {
     const { run, openSession } = surface(undefined)

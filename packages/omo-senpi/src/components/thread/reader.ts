@@ -63,6 +63,24 @@ function sessionMessage(entry: ThreadTranscriptEntry): ThreadTranscriptEntry | u
   return message.role === "user" || message.role === "assistant" || message.role === "toolResult" ? message : undefined
 }
 
+type IdentifiedMessage = { readonly id: string | undefined; readonly message: ThreadTranscriptEntry }
+
+/**
+ * A message entry's message with its durable id, `<entryId>:0`: the id the engine's projection gives a message entry's
+ * message (`remote/context-tail.ts`), so one message has one id whichever leg reads it (#14951).
+ */
+function identifiedMessage(entry: ThreadTranscriptEntry): IdentifiedMessage | undefined {
+  const message = sessionMessage(entry)
+  if (message === undefined) return undefined
+  return { id: typeof entry.id === "string" ? `${entry.id}:0` : undefined, message }
+}
+
+/** The ids of a messages view, or undefined when one of its message entries has none (a pre-id session file). */
+function viewIds(view: readonly IdentifiedMessage[]): readonly string[] | undefined {
+  const ids = view.flatMap((entry) => (entry.id === undefined ? [] : [entry.id]))
+  return ids.length === view.length ? ids : undefined
+}
+
 export type ThreadReadMode = "status" | "tail" | "page"
 
 export type ThreadReadSourceRef =
@@ -92,6 +110,11 @@ export type ThreadReadOptions = {
   readonly max_bytes?: number
   /** Opaque cursor from an earlier truncated read. */
   readonly cursor?: string
+  /**
+   * A message id (`item_ids`) of a session file's messages view: the messages of its tail window newer than it, oldest
+   * first, until the budget is spent. A truncated answer continues with `after` set to its last id; it carries no cursor.
+   */
+  readonly after?: string
 }
 
 export type ThreadTranscriptReadOk = {
@@ -102,6 +125,11 @@ export type ThreadTranscriptReadOk = {
   readonly source_incomplete: boolean
   readonly mode: ThreadReadMode
   readonly items: readonly ThreadTranscriptEntry[]
+  /**
+   * The messages view's durable id of each item, aligned with `items` (`<entryId>:0`). Absent on the raw views and on a
+   * file whose message entries carry no id.
+   */
+  readonly item_ids?: readonly string[]
   /**
    * Entries the source holds in total, independent of the returned slice; null when a tail read of the session file
    * stopped before the file's start, or status did not load the entries.
@@ -118,7 +146,10 @@ export type ThreadTranscriptReadOk = {
 }
 
 export type ThreadTranscriptReadResult =
-  ThreadTranscriptReadOk | { readonly kind: "error"; readonly error: ThreadToolFailure }
+  | ThreadTranscriptReadOk
+  | { readonly kind: "error"; readonly error: ThreadToolFailure }
+  /** `after` named no message of the window's messages view (or the view has no ids). */
+  | { readonly kind: "after_not_found" }
 
 const READ_CHUNK_BYTES = 65536
 const NEWLINE = 0x0a
@@ -193,7 +224,8 @@ function loadJsonlFile(path: string): LoadedSource | "missing" {
   }
 }
 
-type LoadedTail = LoadedSource & {
+type LoadedTail<T = ThreadTranscriptEntry> = Omit<LoadedSource, "entries"> & {
+  readonly entries: readonly T[]
   readonly snapshot: Stats
   /** The file's size when it was read: every append, truncation or rewrite of another length changes it. */
   readonly size: number
@@ -211,14 +243,14 @@ type LoadedTail = LoadedSource & {
  * Only the bytes present when the read starts are read, so an append racing
  * the read is the next read's.
  */
-function loadJsonlTail(
+function loadJsonlTail<T>(
   path: string,
   count: number,
-  project: (entry: ThreadTranscriptEntry) => ThreadTranscriptEntry | undefined,
-): LoadedTail | "missing" | "changed" {
+  project: (entry: ThreadTranscriptEntry) => T | undefined,
+): LoadedTail<T> | "missing" | "changed" {
   return readFileWindow(path, "tail", (descriptor, snapshot, floor, size) => {
     const hash = createHash("sha256").update(`${snapshot.dev}:${snapshot.ino}:`)
-    const newestFirst: ThreadTranscriptEntry[] = []
+    const newestFirst: T[] = []
     let skippedLines = 0
     const take = (line: Buffer): void => {
       hash.update(line).update("\n")
@@ -292,7 +324,7 @@ function revisionOf(entries: readonly ThreadTranscriptEntry[]): string {
  * and malformed lines participate, so unchanged entry ids cannot hide a rewrite. Same-length edits outside the window
  * leave the cursor valid.
  */
-function tailRevisionOf(tail: LoadedTail): string {
+function tailRevisionOf(tail: LoadedTail<unknown>): string {
   return `${tail.size}.${tail.hash}`
 }
 
@@ -379,13 +411,17 @@ export function readTranscript(source: ThreadReadSourceRef, opts: ThreadReadOpti
   // carry `.m`, so a raw-entry cursor never resumes a message window (or the reverse). Both views still invalidate on
   // any change to the file, bookkeeping included.
   const messageView = source.kind === "jsonl" && source.view === "messages"
-  const viewed = (entries: readonly ThreadTranscriptEntry[]): ThreadTranscriptEntry[] =>
-    messageView
-      ? entries.flatMap((entry): ThreadTranscriptEntry[] => {
-          const message = sessionMessage(entry)
-          return message === undefined ? [] : [message]
-        })
-      : [...entries]
+  const project = (entry: ThreadTranscriptEntry): IdentifiedMessage | undefined =>
+    messageView ? identifiedMessage(entry) : { id: undefined, message: entry }
+  const viewed = (entries: readonly ThreadTranscriptEntry[]) => {
+    const view = entries.flatMap((entry) => {
+      const kept = project(entry)
+      return kept === undefined ? [] : [kept]
+    })
+    return { entries: view.map((entry) => entry.message), ids: messageView ? viewIds(view) : undefined }
+  }
+  const idsOf = (ids: readonly string[] | undefined, start: number, count: number) =>
+    ids === undefined ? {} : { item_ids: ids.slice(start, start + count) }
   const viewRevision = (revision: string): string => revision + (messageView ? ".m" : "")
 
   const stale = (): ThreadTranscriptReadResult =>
@@ -428,17 +464,45 @@ export function readTranscript(source: ThreadReadSourceRef, opts: ThreadReadOpti
     }
   }
 
-  if (cursor?.direction === "file_scan") {
-    if (source.kind !== "jsonl") return stale()
-    const page = readRecoveryPage(source.path, cursor, tailItems, maxBytes)
-    if (page === "missing") return missing(source.path)
-    if (page === "changed") return stale()
+  if (opts.after !== undefined) {
+    if (source.kind !== "jsonl" || !messageView) return { kind: "after_not_found" }
+    const tail = loadJsonlTail(source.path, tailItems, identifiedMessage)
+    if (tail === "missing") return missing(source.path)
+    if (tail === "changed") return stale()
+    const ids = viewIds(tail.entries)
+    const from = (ids?.indexOf(opts.after) ?? -1) + 1
+    if (from === 0) return { kind: "after_not_found" }
+    const newer = tail.entries.slice(from).map((entry) => entry.message)
+    const { selected, encodedBytes } = takeWithinBudget(newer, maxBytes)
     return {
       kind: "ok",
       source: "session_jsonl",
       source_incomplete: source.live_host_present !== true,
       mode,
-      items: viewed(page.items),
+      items: selected,
+      ...idsOf(ids, from, selected.length),
+      total_items: tail.whole ? tail.entries.length : null,
+      truncated: selected.length < newer.length,
+      next_cursor: null,
+      encoded_bytes: encodedBytes,
+      max_bytes: maxBytes,
+      skipped_lines: tail.skippedLines,
+    }
+  }
+
+  if (cursor?.direction === "file_scan") {
+    if (source.kind !== "jsonl") return stale()
+    const page = readRecoveryPage(source.path, cursor, tailItems, maxBytes)
+    if (page === "missing") return missing(source.path)
+    if (page === "changed") return stale()
+    const scanned = viewed(page.items)
+    return {
+      kind: "ok",
+      source: "session_jsonl",
+      source_incomplete: source.live_host_present !== true,
+      mode,
+      items: scanned.entries,
+      ...idsOf(scanned.ids, 0, scanned.entries.length),
       total_items: null,
       truncated: page.next !== null,
       next_cursor: page.next === null ? null : encodeTranscriptCursor(page.next),
@@ -452,15 +516,17 @@ export function readTranscript(source: ThreadReadSourceRef, opts: ThreadReadOpti
   const fileTail = cursor?.direction === "file_tail" ? cursor : undefined
   if (source.kind === "jsonl" && (mode === "tail" || fileTail !== undefined)) {
     const count = fileTail?.count ?? tailItems
-    const tail = loadJsonlTail(source.path, count, messageView ? sessionMessage : (entry) => entry)
+    const tail = loadJsonlTail(source.path, count, project)
     if (tail === "missing") return missing(source.path)
     if (tail === "changed") return stale()
+    const tailEntries = tail.entries.map((entry) => entry.message)
+    const tailIds = messageView ? viewIds(tail.entries) : undefined
     const revision = viewRevision(tailRevisionOf(tail))
     if (fileTail !== undefined && (fileTail.revision !== revision || fileTail.before > tail.entries.length))
       return stale()
     if (
       tail.size > THREAD_READ_MAX_BYTES &&
-      !(messageView ? tail.entries.length > 0 : tail.entries.some((entry) => sessionMessage(entry) !== undefined))
+      !(messageView ? tailEntries.length > 0 : tailEntries.some((entry) => sessionMessage(entry) !== undefined))
     )
       return {
         kind: "error",
@@ -478,8 +544,8 @@ export function readTranscript(source: ThreadReadSourceRef, opts: ThreadReadOpti
           },
         ),
       }
-    const end = fileTail?.before ?? tail.entries.length
-    const { selected, encodedBytes } = takeWithinBudget(tail.entries.slice(0, end), maxBytes, "end")
+    const end = fileTail?.before ?? tailEntries.length
+    const { selected, encodedBytes } = takeWithinBudget(tailEntries.slice(0, end), maxBytes, "end")
     const start = end - selected.length
     return {
       kind: "ok",
@@ -487,7 +553,8 @@ export function readTranscript(source: ThreadReadSourceRef, opts: ThreadReadOpti
       source_incomplete: source.live_host_present !== true,
       mode,
       items: selected,
-      total_items: tail.whole ? tail.entries.length : null,
+      ...idsOf(tailIds, start, selected.length),
+      total_items: tail.whole ? tailEntries.length : null,
       truncated: start > 0,
       next_cursor:
         start > 0 ? encodeTranscriptCursor({ direction: "file_tail", revision, before: start, count }) : null,
@@ -518,7 +585,8 @@ export function readTranscript(source: ThreadReadSourceRef, opts: ThreadReadOpti
 
   if (cursor !== null && cursor.revision !== revision) return stale()
 
-  const entries = viewed(loaded.entries)
+  const view = viewed(loaded.entries)
+  const { entries } = view
   const base: Omit<ThreadTranscriptReadOk, "items" | "truncated" | "next_cursor" | "encoded_bytes"> = {
     kind: "ok",
     source: readSourceKind,
@@ -538,6 +606,7 @@ export function readTranscript(source: ThreadReadSourceRef, opts: ThreadReadOpti
     return {
       ...base,
       items: selected,
+      ...idsOf(view.ids, start, selected.length),
       truncated,
       next_cursor: truncated ? encodeTranscriptCursor({ direction: "forward", revision, offset: nextOffset }) : null,
       encoded_bytes: encodedBytes,
@@ -554,6 +623,7 @@ export function readTranscript(source: ThreadReadSourceRef, opts: ThreadReadOpti
   return {
     ...base,
     items: selected,
+    ...idsOf(view.ids, start, selected.length),
     truncated,
     next_cursor: truncated ? encodeTranscriptCursor({ direction: "older", revision, before: start, floor }) : null,
     encoded_bytes: encodedBytes,
