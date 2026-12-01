@@ -45,6 +45,8 @@ import { REFUSAL_TEXTS } from "./refusal-texts-table"
 // evaluated, and every other bundle installs them from this export (refusal-texts.ts loadRefusalTexts).
 installRefusalTexts(REFUSAL_TEXTS)
 export { REFUSAL_TEXTS }
+// A thread_read's slice ships here too (#14951): tools/read-ops.ts hands each read to these.
+export { liveReadResult, readArgumentsRefusal, readLiveSlice, readSessionFile } from "./tools/read-slices"
 // The receipt book and its record ship here too (#15955): control/receipt-book.ts makes each surface's book from this.
 export { createReceipts } from "./control/receipts"
 // So does thread_set_model's body (#14997 on the same car): control/operations.ts setModelOn hands each call to this one.
