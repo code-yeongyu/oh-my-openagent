@@ -32,10 +32,17 @@ omo-senpi plugin payload produced by `bun run build:omo-native` (gitignored, nev
     `OMO_SIGNAL_GRACE_MS` (default 10s), then re-raises an ignored signal. It waits for `SIGINT`
     without forwarding it twice. Never use `spawnSync` for these long-lived handoffs.
   - `bun-bin-shim.js` — `ensureBunBinShim`: prepares a shell/JS prelude in the package-owned
-    entrypoint for direct Bun startup (POSIX Bun-global installs only, fail-open). Launch and
-    trusted postinstall prepare it, preserving Bun-only startup (#9293). Both global bin paths
+    entrypoint so `omo` starts without node on PATH (every installed POSIX copy): `bin/omo.js` ships
+    `#!/usr/bin/env node` plus a sh launcher line 2 (bun, then node, else one line and exit 127), and
+    preparation swaps ONLY line 1 for `#!/bin/sh`: idempotent, same-directory temp + rename keeping the
+    mode, only this user's regular file at `<pkg>/bin/omo.js` (realpath, no symlink out), one stderr
+    line on failure, never blocking (`bun-bin-shim-entry-rewrite.test.ts`). Keep line 2 unformatted
+    (`.prettierignore`). Launch
+    and trusted postinstall prepare it (#9293, #15865); bun and npm block that postinstall by
+    default, so `omo update` runs `bun add -g --trust`. Both global bin paths
     remain Bun-owned symlinks; only marked legacy wrappers for this install are restored to links
-    (#11019). Windows/npm keep the shipped Node shebang. A first manual upgrade from an older
+    (#11019). Windows keeps the shipped Node shebang: its npm and bun shims are generated from it,
+    so the shipped file and the package.json bin stay `#!/usr/bin/env node`. A first manual upgrade from an older
     shim can fail before the new code runs; one new-version launch migrates it for the next update.
   - `diagnostics.js` — the SDK `diagnostics` namespace's one body (`run`, `models`,
     `fixReflectionLock`, `reapStaleEngines`), `// @ts-check` against `diagnostics-contract.d.ts`;
@@ -88,6 +95,6 @@ Terminal (`endpoint_kind: "tui"`) rows: `daemon-status.js` renders them `tui <na
 
 ## omo thread
 
-`bin/lib/thread.js` (+ `thread-args.js` parser and `THREAD_EXIT`, `thread-output.js` human lines): `omo thread list|send|read [--json]`, a thin wrapper over the plugin's thread SDK (`plugin/runtime/thread-sdk/sdk.js`, omo-senpi `components/thread/sdk.ts`) run as `cli:<uid>`; `loadThreadSdk` also hands the SDK the thread client sidecar's `createCliRemoteSurface` (its alias sign-in from `extensions/omo-device-account.js`, loaded on first alias use), so `omo thread read` resolves an alias or another device's thread as `thread_read` does, and keeps the local-only read when the sidecar does not offer it; it never starts a host, and endpoints are enumerated through the same engine call `omo daemon status` makes. `node:sqlite` is probed with a lazy import before the SDK loads (a runtime without it exits 4; `sqlite-import-discipline.test.ts` covers the file). An absent flag reaches the SDK as an `undefined` field, which every SDK method reads as absent. A `--mode` value outside its set and an empty `send` text are usage errors, and with `--json` every CLI-side failure (usage, win32, no `node:sqlite`) still prints one error JSON value. Exit codes: 0 ok, 1 refused as data, 2 usage, 3 `host_unavailable`, `device_service_unavailable` or `signed_out`, 4 win32 or no `node:sqlite`, 5 `internal_error`. The `--json` shapes are a contract: `docs/reference/omo-thread.md`.
+`bin/lib/thread.js` (+ `thread-args.js` parser and `THREAD_EXIT`, `thread-output.js` human lines): `omo thread list|send|read [--json]`, a thin wrapper over the plugin's thread SDK (`plugin/runtime/thread-sdk/sdk.js`, omo-senpi `components/thread/sdk.ts`) run as `cli:<uid>`; an unexpected exception answers fixed text and its details go only to the owner-only log `thread-unexpected-log.js` writes under the agent dir, which the message names (B8, #14951); `loadThreadSdk` also hands the SDK the thread client sidecar's `createCliRemoteSurface` (its alias sign-in from `extensions/omo-device-account.js`, loaded on first alias use), so `omo thread read` resolves an alias or another device's thread as `thread_read` does, and keeps the local-only read when the sidecar does not offer it; it never starts a host, and endpoints are enumerated through the same engine call `omo daemon status` makes. `node:sqlite` is probed with a lazy import before the SDK loads (a runtime without it exits 4; `sqlite-import-discipline.test.ts` covers the file). An absent flag reaches the SDK as an `undefined` field, which every SDK method reads as absent. A `--mode` value outside its set and an empty `send` text are usage errors, and with `--json` every CLI-side failure (usage, win32, no `node:sqlite`) still prints one error JSON value. Exit codes: 0 ok, 1 refused as data, 2 usage, 3 `host_unavailable`, `device_service_unavailable` or `signed_out`, 4 win32 or no `node:sqlite`, 5 `internal_error`. The `--json` shapes are a contract: `docs/reference/omo-thread.md`.
 
 `bin/lib/host-status.js`: `omo host status --all` (launcher and compiled entry) is the engine's inventory with `last_activity_at` added to each `tui` row (the plugin thread SDK's `readSessionFacts(owner.session.path).updated_at`, else `null`); the compiled entry marks its self re-run with `OMO_HOST_STATUS_RAW=1` so the engine call is not enriched again. Reference: `docs/reference/omo-daemon.md`.

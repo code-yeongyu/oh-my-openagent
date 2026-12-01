@@ -12,6 +12,8 @@ import {
   type SessionRow,
   type ThreadHandle,
 } from "../remote"
+
+type SignInReasonOf = NonNullable<NonNullable<ServiceStatus["detail"]>["sign_in_reason"]>
 import type { ThreadToolName, ThreadToolResult } from "./contracts"
 import type { RuntimePhase } from "./gateway/adapter"
 import type { SameDeviceWake } from "./gateway/same-device-wake"
@@ -108,6 +110,8 @@ const unsupported = (member: string): RemoteFailure => ({
  */
 export function fakeRemoteClient(account: {
   readonly state: () => string
+  /** omo#15863: the reason a sign_in_required service gives (`status.detail.sign_in_reason`), when it gives one. */
+  readonly signInReason?: string
   readonly here: string | null
   readonly devices: () => readonly RemoteDevice[]
   readonly fail?: RemoteFailure
@@ -142,7 +146,23 @@ export function fakeRemoteClient(account: {
         const device = account.here === null ? null : { id: account.here, name: account.here }
         return {
           kind: "ok",
-          value: { state, since_ms: 0, device, origin_configured: true, enabled: true, service_version: "test" },
+          value: {
+            state,
+            since_ms: 0,
+            ...(account.signInReason === undefined
+              ? {}
+              : {
+                  detail: {
+                    code: "sign_in_required",
+                    action: null,
+                    sign_in_reason: account.signInReason as SignInReasonOf,
+                  },
+                }),
+            device,
+            origin_configured: true,
+            enabled: true,
+            service_version: "test",
+          },
         }
       },
       setEnabled: none("service.setEnabled"),
@@ -254,6 +274,8 @@ export function createRemoteThreadFixture() {
   function account(
     options: {
       plan?: string
+      /** omo#15863: the sign-in reason this device's service gives with `plan: "sign_in_required"`. */
+      signInReason?: string
       online?: boolean
       refuse?: string
       /**
@@ -378,8 +400,8 @@ export function createRemoteThreadFixture() {
       retiredOnB?: readonly string[]
       /**
        * #14394: b's engine takes an open_session, but b's route never lists the session it made (a Desktop host whose
-       * sessions the service does not route): every session command to it is refused (`unlistedReason`), while an
-       * endpoint command (the open's own path) still reaches the engine that holds it.
+       * sessions the service does not route): every session command to it is refused (`unlistedReason`), and the
+       * endpoint route (the open's own path) carries no record that names it (relay decision H1, #15393).
        */
       openUnrouted?: boolean
       /**
@@ -393,10 +415,7 @@ export function createRemoteThreadFixture() {
        * it made, unnamed, from then on.
        */
       openLosesReply?: number
-      /**
-       * With openLosesReply: b's route never lists the session the lost open made (as openUnrouted): b's engine holds it
-       * under its own routing id, which only its endpoint `list_sessions` names, and an endpoint unload by it ends it.
-       */
+      /** With openLosesReply: b's route never lists the session the lost open made (as openUnrouted). */
       lostUnrouted?: boolean
       /** With openLosesReply: b's engine makes the session under its own id, not the one the open asked for. */
       ignoresDurableSessionId?: boolean
@@ -417,6 +436,10 @@ export function createRemoteThreadFixture() {
       admitThrows?: string
       /** Every get_state after b admitted a delivery is refused with this reason (the read after the admission fails). */
       stateRefusedAfterAdmit?: string
+      /** b's engine holds every model switch until its next compaction (senpi `pendingModelSwitch`, #14939). */
+      parksModelSwitch?: boolean
+      /** The replies to b's first N set_model records are lost after b's engine took them (uncertain reply_lost). */
+      setModelLosesReply?: number
     } = {},
   ) {
     const engine = options.engine ?? ENGINE
@@ -440,6 +463,16 @@ export function createRemoteThreadFixture() {
     let heldDraft = options.heldDraft ?? 0
     // How b's next get_state calls end before its engine answers them (a lost reply, a restarted hand), one per call.
     const stateOutcomes = [...(options.stateOutcomes ?? [])]
+    // The model, level and held switch b's engine reports in every get_state, as senpi's rpc-session-state does.
+    const modelState: { model: JsonObject; thinkingLevel: string; pending: JsonObject | null } = {
+      model: { provider: "openai", id: "gpt-6" },
+      thinkingLevel: "off",
+      pending: null,
+    }
+    // b's engine's effect ledger for set_model (senpi `runSetModel`): a repeated effect id switches nothing again.
+    const modelEffects = new Set<string>()
+    let modelSwitches = 0
+    let lostSetModelReplies = options.setModelLosesReply ?? 0
     // The session's records a prompt makes it write, held until the follower first reads after the answer: the
     // engine's turn records follow its reply out over the wire, and the CLI's read is the first observable hop after
     // its own bookkeeping for that reply.
@@ -508,10 +541,6 @@ export function createRemoteThreadFixture() {
     // b's engine's retirement store (senpi retire_session): durable id -> retiredAt.
     const retiredOnB = new Map((options.retiredOnB ?? []).map((id) => [id, B_RETIRED_AT] as const))
     // b's engine's run and its unwritten deliveries (omo#14234); an interrupting unload ends the one and hands back the other.
-    // The sessions b's engine holds that b's route does not list (openUnrouted), by the engine's routing id.
-    const unrouted = new Set<string>()
-    // Routing id -> durable id of the sessions b's engine holds unrouted (lostUnrouted).
-    const held = new Map<string, string>()
     // The sessions b's engine made for opens whose reply was lost (openLosesReply), as b lists them.
     const made: RemoteSessionRow[] = []
     // Every id a lost open made a session under: its file stays on b after the session ends (senpi unloads only a
@@ -605,21 +634,6 @@ export function createRemoteThreadFixture() {
             ...(options.ignoresDurableSessionId === true ? [] : ["durable_session_id"]),
           ],
         })
-      }
-      // b's engine's own session list names the sessions it holds unrouted by their routing ids (#14569).
-      if (rpc["type"] === "list_sessions" && attachedTo === undefined)
-        return ok({
-          sessions: [...held]
-            .filter(([handle]) => unrouted.has(handle))
-            .map(([sessionId, durableSessionId]) => ({ sessionId, durableSessionId })),
-        })
-      // An endpoint unload (no attach) of a session b's engine holds unrouted ends it there (#14394's rollback path).
-      if (rpc["type"] === "unload_session" && attachedTo === undefined && unrouted.delete(String(rpc["sessionId"]))) {
-        // An ended session leaves b's listing.
-        const durable = held.get(String(rpc["sessionId"]))
-        const at = made.findIndex((row) => row.durable_id === durable)
-        if (at >= 0) made.splice(at, 1)
-        return ok({ outcome: "unloaded" })
       }
       if (rpc["type"] === "unload_session" && attachedTo !== undefined) {
         if (options.unloadReason !== undefined)
@@ -734,10 +748,7 @@ export function createRemoteThreadFixture() {
         const asked = rpc["durableSessionId"]
         const id = options.ignoresDurableSessionId !== true && typeof asked === "string" ? asked : "dur-made-on-b"
         makeSession(id)
-        if (options.lostUnrouted === true) {
-          unrouted.add(`rpc-lost-${id}`)
-          held.set(`rpc-lost-${id}`, id)
-        } else {
+        if (options.lostUnrouted !== true) {
           live.add(`rk-${id}`)
           live.add(id)
         }
@@ -765,8 +776,8 @@ export function createRemoteThreadFixture() {
           lagging = options.routeLag
           lagged = key
         }
-        if (options.openUnrouted === true) unrouted.add("rpc-9")
-        else for (const id of options.relayKeyOnly === true ? [key] : [opened, key]) live.add(id)
+        if (options.openUnrouted !== true)
+          for (const id of options.relayKeyOnly === true ? [key] : [opened, key]) live.add(id)
         return ok(options.openData ?? { sessionId: "rpc-9", state: { durableSessionId: opened } })
       }
       if (rpc["type"] === "get_state" && stateOutcomes.length > 0) return stateOutcomes.shift() as RemoteCommandOutcome
@@ -779,6 +790,9 @@ export function createRemoteThreadFixture() {
           ...(engine.currentTurnId === undefined ? {} : { currentTurnId: engine.currentTurnId }),
           ...(engine.pendingQuestions === undefined ? {} : { pendingQuestions: [...engine.pendingQuestions] }),
           ...(engine.pendingDialogs === undefined ? {} : { pendingDialogs: [...engine.pendingDialogs] }),
+          model: { ...modelState.model },
+          thinkingLevel: modelState.thinkingLevel,
+          pendingModelSwitch: modelState.pending === null ? null : { ...modelState.pending },
           ...options.liveState,
         })
       if (rpc["type"] === "get_messages") return ok({ messages: [...engine.messages] })
@@ -834,7 +848,21 @@ export function createRemoteThreadFixture() {
             { provider: "openai", id: "gpt-6" },
           ],
         })
-      if (rpc["type"] === "set_model") return ok({ provider: rpc["provider"] ?? null, id: rpc["modelId"] ?? null })
+      if (rpc["type"] === "set_model") {
+        const effectId = typeof rpc["effectId"] === "string" ? rpc["effectId"] : undefined
+        if (effectId === undefined || !modelEffects.has(effectId)) {
+          if (effectId !== undefined) modelEffects.add(effectId)
+          modelSwitches += 1
+          const switched = { provider: String(rpc["provider"]), id: String(rpc["modelId"]) }
+          if (options.parksModelSwitch === true) modelState.pending = switched
+          else modelState.model = switched
+        }
+        if (lostSetModelReplies > 0) {
+          lostSetModelReplies -= 1
+          return { kind: "uncertain", reason: "reply_lost" }
+        }
+        return ok({ provider: rpc["provider"] ?? null, id: rpc["modelId"] ?? null })
+      }
       if (rpc["type"] === "get_available_thinking_levels") return ok({ levels: [...THINKING_LEVELS] })
       // The engine refuses a level the active model cannot run with its text as the error (device-service.ts: errorCode, else error).
       if (rpc["type"] === "set_thinking_level")
@@ -952,6 +980,7 @@ export function createRemoteThreadFixture() {
       loadProjector: async () => senpiProjector,
       client: fakeRemoteClient({
         state: () => options.plan ?? "connected",
+        ...(options.signInReason === undefined ? {} : { signInReason: options.signInReason }),
         // This device's own id comes from the same account read: unknown names no device, a failed read fails it.
         here: options.selfDevice === "unknown" ? null : "here",
         devices: () => devices,
@@ -1020,6 +1049,9 @@ export function createRemoteThreadFixture() {
             ...(endpoint === undefined ? {} : { endpoint }),
             ...(endpointOptions?.waitMs === undefined ? {} : { waitMs: endpointOptions.waitMs }),
           })
+          // Relay decision H1 (#15393, #13880): the engine-facing sessionId comes from the route only, so the relay refuses an
+          // endpoint record that names one before any engine sees it.
+          if ("sessionId" in rpc) return { kind: "refused", reason: "malformed" }
           const engines = options.engines
           if (engines !== undefined && rpc["type"] === "find_session") {
             if (engines.timingOut?.includes(endpoint ?? "")) return { kind: "uncertain", reason: "reply_lost" }
@@ -1170,6 +1202,8 @@ export function createRemoteThreadFixture() {
       remote,
       setOnline,
       sent,
+      /** How many model switches b's engine took (a replayed effect id is not one). */
+      modelSwitches: () => modelSwitches,
       hops,
       aliases,
       live,
@@ -1201,6 +1235,8 @@ export function createRemoteThreadFixture() {
       env?: Readonly<Record<string, string | undefined>>
       sessions?: ThreadHostSession[]
       engine?: Engine
+      /** This device's session entries, which its engine pages through `get_entries`; absent: it answers only get_messages. */
+      entries?: FakeEntryLog
       caller?: string
       diskSessions?: readonly string[]
       /** #14274: the name a disk session's thread had (by durable id); absent ids have none. */
@@ -1254,6 +1290,8 @@ export function createRemoteThreadFixture() {
       closeUnlists?: boolean
       /** This process's same-device wake (its carrier), which answers a send to a session no endpoint drains. */
       sameDeviceWake?: SameDeviceWake
+      /** Where an unexpected exception goes (B8), for the tools and the SDK alike. */
+      onUnexpected?: (error: unknown) => unknown
     } = {},
   ) {
     const engine = extra.engine ?? ENGINE
@@ -1326,6 +1364,10 @@ export function createRemoteThreadFixture() {
     let localListings = 0
     // How often a session on this device was prompted directly (a delivery never prompts; this counts any leak).
     let localPrompts = 0
+    const localModel: { model: { provider: string; id: string }; thinkingLevel: string } = {
+      model: { provider: "openai", id: "gpt-6" },
+      thinkingLevel: "off",
+    }
     // The session watches open on this device's endpoint, as b's are in `watchers`; `watching` settles at the first.
     const watchers = new Set<SessionWatchHandlers>()
     const ends = new Set<(reason: string) => void>()
@@ -1362,7 +1404,22 @@ export function createRemoteThreadFixture() {
             },
           }),
       getMessages: async () => [...engine.messages],
-      getState: async () => ({ isStreaming: false }),
+      ...(extra.entries === undefined
+        ? {}
+        : {
+            getEntries: async (_sessionId: string, page: Readonly<Record<string, unknown>>) => {
+              const answer = answerGetEntries(extra.entries as FakeEntryLog, page as JsonObject)
+              // As live-surface throws an engine refusal.
+              if ("refused" in answer) throw new Error(`thread RPC request failed: ${JSON.stringify(answer.refused)}`)
+              return answer.data
+            },
+          }),
+      // The model and level this device's engine reports, as senpi's rpc-session-state does (#14939).
+      getState: async () => ({
+        isStreaming: false,
+        model: { ...localModel.model },
+        thinkingLevel: localModel.thinkingLevel,
+      }),
       prompt: async () => {
         localPrompts += 1
         return { turnId: "turn-local" }
@@ -1372,11 +1429,15 @@ export function createRemoteThreadFixture() {
         return engine.interrupt
       },
       setSessionName,
-      setModel: async (_s, provider, id) => ({ provider, id }),
+      setModel: async (_s, provider, id) => {
+        localModel.model = { provider, id }
+        return { provider, id }
+      },
       getAvailableModels: async () => [],
       setThinkingLevel: async (_s, level) => {
         if (!THINKING_LEVELS.includes(level))
           throw new Error(`thinking_level_unsupported:Thinking level ${level} is not supported by the active model.`)
+        localModel.thinkingLevel = level
       },
       getAvailableThinkingLevels: async () => [...THINKING_LEVELS],
       closeSession: async (sessionId, durableId, options) => {
@@ -1493,6 +1554,7 @@ export function createRemoteThreadFixture() {
       ...(extra.env === undefined ? {} : { env: extra.env }),
       firstPromptWaitMs: extra.firstPromptWaitMs ?? 0,
       ...(extra.sameDeviceWake === undefined ? {} : { sameDeviceWake: extra.sameDeviceWake }),
+      ...(extra.onUnexpected === undefined ? {} : { onUnexpected: extra.onUnexpected }),
     }
     const tools = createThreadTools(toolOptions)
     const resolveMonitorTarget = createMonitorTargetResolver(toolOptions)
@@ -1522,6 +1584,7 @@ export function createRemoteThreadFixture() {
         store: countedStore,
         ...(remote === undefined ? {} : { remote }),
         firstPromptWaitMs: toolOptions.firstPromptWaitMs ?? 0,
+        ...(extra.onUnexpected === undefined ? {} : { onUnexpected: extra.onUnexpected }),
       })
     return {
       run,

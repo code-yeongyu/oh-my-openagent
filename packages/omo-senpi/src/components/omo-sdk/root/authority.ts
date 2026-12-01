@@ -2,6 +2,7 @@ import type { OmoFailure, OmoPrincipal, RootCallKey } from "../contract"
 import { ROOT_CALL_ANSWERS } from "../contract/call-answers"
 import { OMO_CODE_REGISTRY, type OmoCode } from "../contract/codes"
 import { PRINCIPAL_MATRIX } from "../contract/principal-matrix"
+import type { CallGate } from "./agent-gate"
 import { HELD_ALLOWS } from "./held-allows"
 import { PENDING_CELLS } from "./pending-cells"
 
@@ -65,4 +66,34 @@ export function boundaryRefusals(
     })
   }
   return refusals
+}
+
+// The input lines a root can decide from the call's own input, without the core: each names the input that puts a call on
+// it. When the principal's boundary line also refuses that call, the input line names the case more precisely and its
+// cell answers (security design 4.1: `self` is refused to a principal with no session of its own, connector included).
+const INPUT_FIRST: Readonly<Record<string, (input: Readonly<Record<string, unknown>>) => boolean>> = {
+  "self-address": (input) => input["thread"] === "self",
+}
+
+/** Per call, the input line that answers before the principal's boundary refusal when the call's input is on it. */
+export function inputFirstRefusals(principal: OmoPrincipal): ReadonlyMap<RootCallKey, CallGate> {
+  const gates = new Map<RootCallKey, CallGate>()
+  for (const line of PRINCIPAL_MATRIX) {
+    const on = INPUT_FIRST[line.slug]
+    const cell = Object.hasOwn(line.cells, principal.kind) ? line.cells[principal.kind] : undefined
+    if (on === undefined || cell?.outcome !== "refuse" || !registered(cell.code)) continue
+    const code = cell.code
+    for (const row of line.rows as RootCallKey[])
+      gates.set(row, (input) =>
+        on(input)
+          ? {
+              code,
+              message: `${row} cannot take this input from a ${principal.kind} principal (security design ${line.section}).`,
+              next_action: OMO_CODE_REGISTRY[code].next_action,
+              details: { principal: principal.kind },
+            }
+          : undefined,
+      )
+  }
+  return gates
 }

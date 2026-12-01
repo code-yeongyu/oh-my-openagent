@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process"
 import { existsSync } from "../fs/resilient"
-import { win32 } from "node:path"
 import { GitAbortedError, GitNotFoundError, GitTimeoutError } from "./errors"
 import { memoryGitEnvironment } from "./exec-environment"
 import { holdGitActivityShared } from "./git-activity-lock"
 import { recordGitTimeout } from "./timeout-diagnostics"
+import { createWin32GitResolver, type GitCommandRunner, type GitLaunch, runWin32Git } from "./win32-git-launch"
+import type { IsFile } from "./win32-executable"
 
 export interface GitExecOptions {
   cwd: string
@@ -56,52 +57,9 @@ export interface GitExec {
 
 export interface NodeGitExecRuntime {
   platform?: NodeJS.Platform
-  runCommand?: (
-    executable: string,
-    argv: readonly string[],
-    options: GitExecOptions,
-    environment: NodeJS.ProcessEnv,
-    platform?: NodeJS.Platform,
-  ) => Promise<GitExecResult>
-}
-
-const WINDOWS_GIT_CANDIDATES = [
-  ["ProgramFiles", ["Git", "cmd", "git.exe"]],
-  ["ProgramW6432", ["Git", "cmd", "git.exe"]],
-  ["ProgramFiles(x86)", ["Git", "cmd", "git.exe"]],
-  ["LOCALAPPDATA", ["Programs", "Git", "cmd", "git.exe"]],
-] as const
-
-function environmentValue(environment: NodeJS.ProcessEnv, name: string): string | undefined {
-  for (const [key, value] of Object.entries(environment)) {
-    if (key.toLowerCase() !== name.toLowerCase() || value === undefined) continue
-    const trimmed = value.trim()
-    if (trimmed.length > 0) return trimmed
-  }
-  return undefined
-}
-
-function windowsGitExecutables(environment: NodeJS.ProcessEnv): string[] {
-  const seen = new Set<string>()
-  const candidates: string[] = []
-
-  for (const [environmentName, pathParts] of WINDOWS_GIT_CANDIDATES) {
-    const root = environmentValue(environment, environmentName)
-    if (root === undefined || !/^[A-Za-z]:[\\/]/.test(root)) continue
-
-    const candidate = win32.join(root, ...pathParts)
-    const normalizedCandidate = win32.normalize(candidate).toLowerCase()
-    if (seen.has(normalizedCandidate)) continue
-    seen.add(normalizedCandidate)
-    candidates.push(candidate)
-  }
-
-  return candidates
-}
-
-function isGitNotFoundFromEnoent(error: unknown): error is GitNotFoundError {
-  if (!(error instanceof GitNotFoundError) || !(error.cause instanceof Error)) return false
-  return (error.cause as NodeJS.ErrnoException).code === "ENOENT"
+  runCommand?: GitCommandRunner
+  /** Windows only: whether a path names a file, for resolving git from PATH (tests model a Windows disk). */
+  isFile?: IsFile
 }
 
 async function runGitCommand(
@@ -110,10 +68,11 @@ async function runGitCommand(
   options: GitExecOptions,
   environment: NodeJS.ProcessEnv,
   platform: NodeJS.Platform = process.platform,
+  launch?: GitLaunch,
 ): Promise<GitExecResult> {
   const activity = await holdGitActivityShared(options.cwd)
   try {
-    return await spawnGitCommand(executable, argv, options, environment, activity?.fd, platform !== "win32")
+    return await spawnGitCommand(executable, argv, options, environment, activity?.fd, platform !== "win32", launch)
   } finally {
     await activity?.release()
   }
@@ -129,6 +88,7 @@ function spawnGitCommand(
   environment: NodeJS.ProcessEnv,
   activityFd: number | undefined,
   ownerOnly: boolean,
+  launch?: GitLaunch,
 ): Promise<GitExecResult> {
   return new Promise((resolve, reject) => {
     const startedAt = Date.now()
@@ -150,6 +110,7 @@ function spawnGitCommand(
         // fd 3 carries the git-activity lock into git and every process it starts (omo #10322).
         stdio: [hasStdin ? "pipe" : "ignore", "pipe", "pipe", ...(activityFd === undefined ? [] : [activityFd])],
         windowsHide: true,
+        windowsVerbatimArguments: launch?.verbatimArguments === true,
         detached: ownGroup,
       },
     )
@@ -285,28 +246,16 @@ const NO_FSMONITOR = ["-c", "core.fsmonitor=false"] as const
 export function createNodeGitExec(runtime: NodeGitExecRuntime = {}): GitExec {
   const platform = runtime.platform ?? process.platform
   const runCommand = runtime.runCommand ?? runGitCommand
+  const win32Git = createWin32GitResolver(runtime.isFile)
 
   return {
     async run(callerArgv, options) {
       const argv = [...NO_FSMONITOR, ...callerArgv]
       // Never the caller's raw environment: an inherited GIT_CONFIG_* or GIT_DIR would redirect this git (#12354).
       const environment = memoryGitEnvironment(options.env ?? process.env, platform)
-      try {
-        return await runCommand("git", argv, options, environment, platform)
-      } catch (error) {
-        if (platform !== "win32" || !isGitNotFoundFromEnoent(error)) throw error
-
-        for (const fallback of windowsGitExecutables(environment)) {
-          try {
-            return await runCommand(fallback, argv, options, environment, platform)
-          } catch (fallbackError) {
-            if (isGitNotFoundFromEnoent(fallbackError)) continue
-            throw fallbackError
-          }
-        }
-
-        throw error
-      }
+      // On Windows git is started by an absolute path from PATH only, never looked up in the memory repository (#12146).
+      if (platform === "win32") return runWin32Git(argv, options, environment, runCommand, win32Git)
+      return runCommand("git", argv, options, environment, platform)
     },
   }
 }

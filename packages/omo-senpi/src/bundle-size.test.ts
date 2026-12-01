@@ -191,6 +191,13 @@ const builtExtensionPath = join(packageRoot, "plugin", "extensions", "omo.js")
 // T1a (#14990) on train 14 77e686892a (omo.js 1,559,562 B, budget 1,561,184): the regen measures 1,561,102 B (+1,540,
 // T1a's own, the same as on 4187d8e2dd; linux/amd64, node 24.22 + bun 1.4.4); the budget moves by T1a's own bytes (lead
 // ruling for T1a's rows): 1,561,184 + 1,540 = 1,562,724.
+// Dual-send native-delivery mark (#15811): the mark itself lives in the OTLP sidecar (omo-telemetry-otlp.js); the
+// shared transport wiring and the legacy vocabulary retention (claude-fable-5-5 next to 5-2 in the model lists so
+// the collector re-pin stays additive over every id a released client emits, plus the retired skill names the
+// pipeline still accepts) measure omo.js +343 B and omo-feedback.js +663 B against a clean same-head dev rebuild,
+// omo-telemetry-otlp.js +325 B, with the projection module kept sidecar-only. With isOtlpEvent back on the lean otlp-events module (the split-telemetry audit), this branch's canonical build
+// measures 1,581,552 B (the same-head dev base rebuilds to 1,581,209 B; darwin/arm64, bun 1.4.5, re-measured on linux
+// by CI); budget = measured + 4 KiB (lead rule) = 1,585,760.
 const BUDGET_BYTES = bundleBudget.omoJsBytes
 
 describe("omo-senpi bundle size budget", () => {
@@ -217,6 +224,19 @@ describe("omo-senpi thread SDK runtime size budget", () => {
   it("#given the built thread SDK runtime #when its byte size is measured #then it stays within its ceiling", () => {
     expect(existsSync(builtThreadSdkPath), `missing built thread SDK at ${builtThreadSdkPath}`).toBe(true)
     expect(statSync(builtThreadSdkPath).size).toBeLessThanOrEqual(bundleBudget.threadSdkBytes)
+  })
+})
+
+// The gateway store worker (extensions/gateway-store-worker.mjs) holds every gateway store statement and grows with
+// each schema step; #15871 (follow-up turn ids, schema v19) measured it at 125,289 B (+2,297 over its dev base 122,992,
+// linux/amd64, bun 1.4.5; LEAD-ruled) and set its first ceiling at that measurement + 2,048 B, so the next growth is
+// ruled instead of passing unseen. A trip here means a measured table and a ruling, never a raise to the failing value.
+const builtGatewayStoreWorkerPath = join(packageRoot, "plugin", "extensions", "gateway-store-worker.mjs")
+
+describe("omo-senpi gateway store worker size budget", () => {
+  it("#given the built gateway store worker #when its byte size is measured #then it stays within its ceiling", () => {
+    expect(existsSync(builtGatewayStoreWorkerPath), `missing built worker at ${builtGatewayStoreWorkerPath}`).toBe(true)
+    expect(statSync(builtGatewayStoreWorkerPath).size).toBeLessThanOrEqual(bundleBudget.gatewayStoreWorkerBytes)
   })
 })
 

@@ -17,7 +17,9 @@ import { isClaimantDead, processStartTime } from "./process-identity"
 import { GatewaySchemaVersionError } from "./schema"
 import { isBusyError, Sql, type SqliteConnection, type SqlRow } from "./sql"
 import { readTargetBacklogs } from "./backlog"
+import { transferBacklog, type BacklogTransferRequest } from "./store-backlog-transfer"
 import * as ops from "./store-ops"
+import { holdQueued, rereserveTurn } from "./turn-reservation"
 import * as receipts from "./store-tool-receipts"
 import * as ownership from "./store-ownership"
 import { StoreExtensions } from "./store-extension-ops"
@@ -749,39 +751,32 @@ async function drainedMark(
 }
 
 /**
- * Sessions a sweep may wake (5.4 step 6): intake rows that are queued, or claimed by a claimant that is dead, and
- * whether same-device rows are queued for the session too. Claimants are probed outside any transaction.
+ * Sessions a sweep may wake (5.4 step 6): rows that are queued, or claimed by a claimant that is dead (a host that
+ * exited holding them, #15674), with the devices of the intake rows among them and whether any is a same-device row.
+ * Claimants are probed outside any transaction.
  */
 async function openIntakeSessions(ctx: ops.StoreContext): Promise<OpenIntakeSession[]> {
   const rows = ctx.sql.all(
-    ["target_durable_id", "device", "state", "admitted_by"],
-    `SELECT target_durable_id, ${MARK_DEVICE} AS device, state, admitted_by FROM deliveries
-     WHERE ledger_id IS NOT NULL AND state IN ${OPEN_STATES}`,
+    ["target_durable_id", "device", "state", "admitted_by", "ledger_id"],
+    `SELECT target_durable_id, ${MARK_DEVICE} AS device, state, admitted_by, ledger_id FROM deliveries
+     WHERE state IN ${OPEN_STATES}`,
     [],
     "target_durable_id",
   )
-  const sessions = new Map<string, Set<string>>()
+  const sessions = new Map<string, { readonly devices: Set<string>; local: boolean }>()
   for (const row of rows) {
     if (row.state !== "queued") {
       const claimant = row.admitted_by === null ? null : (JSON.parse(String(row.admitted_by)) as ProcessIdentity)
       if (claimant !== null && !(await isClaimantDead(claimant))) continue
     }
-    const devices = sessions.get(String(row.target_durable_id)) ?? new Set<string>()
-    if (row.device !== null) devices.add(String(row.device))
-    sessions.set(String(row.target_durable_id), devices)
+    const session = sessions.get(String(row.target_durable_id)) ?? { devices: new Set<string>(), local: false }
+    if (row.ledger_id === null) session.local = true
+    else if (row.device !== null) session.devices.add(String(row.device))
+    sessions.set(String(row.target_durable_id), session)
   }
-  const local = new Set(
-    ctx.sql
-      .all(
-        ["target_durable_id"],
-        "SELECT DISTINCT target_durable_id FROM deliveries WHERE ledger_id IS NULL AND state = 'queued'",
-      )
-      .map((row) => String(row.target_durable_id)),
-  )
-  for (const id of local) if (!sessions.has(id)) sessions.set(id, new Set())
   return [...sessions.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
-    .map(([durable_id, devices]) => ({ durable_id, devices: [...devices], local: local.has(durable_id) }))
+    .map(([durable_id, session]) => ({ durable_id, devices: [...session.devices], local: session.local }))
 }
 
 function commandForRow(ctx: ops.StoreContext, request: { readonly ledger_id: string }): string | null {
@@ -945,6 +940,10 @@ async function dispatchOp(ctx: ops.StoreContext, op: string, args: unknown): Pro
       return await ops.recordOutcome(ctx, args as Parameters<typeof ops.recordOutcome>[1])
     case "refuse_queued":
       return await ops.refuseQueued(ctx, args as Parameters<typeof ops.refuseQueued>[1])
+    case "hold_queued":
+      return await holdQueued(ctx, args as Parameters<typeof holdQueued>[1])
+    case "rereserve_turn":
+      return await rereserveTurn(ctx, args as Parameters<typeof rereserveTurn>[1])
     case "refuse_returned":
       return await ops.refuseReturned(ctx, args as Parameters<typeof ops.refuseReturned>[1])
     case "complete_receipt":
@@ -971,6 +970,8 @@ async function dispatchOp(ctx: ops.StoreContext, op: string, args: unknown): Pro
       return ops.isReferenced(ctx, args as string)
     case "backlogs":
       return readTargetBacklogs(ctx, args as Parameters<typeof readTargetBacklogs>[1])
+    case "backlog_transfer":
+      return await transferBacklog(ctx, args as BacklogTransferRequest)
     case "journal_mode":
       return ops.journalMode(ctx)
     case "stats":

@@ -38,6 +38,7 @@ import { isClaimantDead, sameProcess } from "./process-identity"
 import { deleteExpiredReceipt, sweepRetentionIfDue } from "./store-retention"
 import { resultFromRow } from "./result"
 import { isProvenance } from "./provenance-record"
+import { NOTE_TURN_ISSUED_SQL, reserveTurn, turnFloor } from "./turn-reservation"
 import {
   isDevBuildRuntime,
   isSharedAgentDir,
@@ -120,6 +121,7 @@ const DELIVERY_COLUMNS = [
   "verbatim_text",
   "verbatim_display_text",
   "collapse_key",
+  "reserved_turn_epoch",
 ] as const
 
 const DURABLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
@@ -165,6 +167,7 @@ function rowFrom(record: SqlRow): DeliveryRow {
     verbatim_text: nullableString(record.verbatim_text),
     verbatim_display_text: nullableString(record.verbatim_display_text),
     collapse_key: nullableString(record.collapse_key),
+    reserved_turn_epoch: nullableNumber(record.reserved_turn_epoch),
   }
 }
 
@@ -318,7 +321,12 @@ export async function transaction<T>(ctx: StoreContext, op: string, body: () => 
   }
 }
 
-function createMarker(ctx: StoreContext, targetDurableId: string, deliveryId: string, allowExisting: boolean): string {
+export function createMarker(
+  ctx: StoreContext,
+  targetDurableId: string,
+  deliveryId: string,
+  allowExisting: boolean,
+): string {
   const directory = gatewayInboxDirectory(ctx.config.agent_dir, targetDurableId)
   // The marker is created eagerly, inside the transaction like a core enqueue: a committed
   // delivery always has its wake, and the rollback compensation removes it when the joined
@@ -367,7 +375,7 @@ function markerNames(ctx: StoreContext, targetDurableId: string): string[] {
   }
 }
 
-function allocateSeq(ctx: StoreContext, targetDurableId: string): number {
+export function allocateSeq(ctx: StoreContext, targetDurableId: string): number {
   const meta = ctx.sql.one(["next_seq"], "SELECT next_seq FROM session_meta WHERE durable_id = ?", [targetDurableId])
   const seq =
     meta === undefined
@@ -385,7 +393,7 @@ function allocateSeq(ctx: StoreContext, targetDurableId: string): number {
   return seq
 }
 
-function insertDelivery(ctx: StoreContext, row: DeliveryRow): void {
+export function insertDelivery(ctx: StoreContext, row: DeliveryRow): void {
   write(
     ctx,
     `INSERT INTO deliveries (${DELIVERY_COLUMNS.join(", ")}) VALUES (${DELIVERY_COLUMNS.map(() => "?").join(", ")})`,
@@ -418,6 +426,7 @@ function insertDelivery(ctx: StoreContext, row: DeliveryRow): void {
       row.verbatim_text ?? null,
       row.verbatim_display_text ?? null,
       row.collapse_key ?? null,
+      row.reserved_turn_epoch ?? null,
     ],
   )
 }
@@ -597,7 +606,13 @@ function classifyReceipt(ctx: StoreContext, request: ReceiptRetry, receipt: Rece
   // The row is read before the owner: a decided row proves the outcome whoever began the receipt,
   // including this process when both of its receipt writes failed (the receipt then stays prepared).
   const row = receipt.delivery_id === null ? undefined : selectRow(ctx, receipt.delivery_id)
-  const decided = row !== undefined && (row.state === "admitted" || row.state === "applied" || row.state === "refused")
+  // A follow-up a live receiver holds behind the question it waits on is decided too: the receiver named the wait (#15871).
+  const decided =
+    row !== undefined &&
+    (row.state === "admitted" ||
+      row.state === "applied" ||
+      row.state === "refused" ||
+      (row.state === "queued" && row.wait_kind != null))
   if (receipt.status === "prepared" && !decided && receipt.owner_instance === ctx.config.instance_id) {
     return refused("idempotency_in_progress", "The same delivery is already in progress.")
   }
@@ -875,6 +890,7 @@ export async function enqueue(
       verbatim_text: intakeFields?.verbatim_text ?? null,
       verbatim_display_text: intakeFields?.verbatim_display_text ?? null,
       collapse_key: request.collapse_key ?? null,
+      reserved_turn_epoch: request.mode === "follow_up" ? reserveTurn(ctx, request.target_durable_id) : null,
     }
     insertDelivery(ctx, row)
     const position = queuePosition(ctx, row)
@@ -1339,10 +1355,18 @@ export async function receiptOutcomes(
  * Receiver barrier pass. Claimant liveness and the transcript are read BEFORE the lock (both can
  * be slow), then applied under `BEGIN IMMEDIATE` only to rows whose claim is still the one that
  * was judged. Only state changes are written, so a pass that finds nothing new writes nothing.
+ *
+ * A claim whose claimant is gone (dead, or the runtime that released the session) is let go: applied when the
+ * transcript holds it, queued again while its TTL lasts, and refused `expired` past it, so a delivery a dead host held
+ * is never handed to the session long after its sender stopped waiting (#14558). A caller that runs no runtime for the
+ * target (`self: null`, the carrier before it opens a session) lets go only those claims, so a claim nobody can
+ * finish never keeps a session from being opened for it (#15674).
  */
 export async function reconcile(ctx: StoreContext, request: ReconcileRequest): Promise<ReconcileOutcome> {
   const target = request.target_durable_id
-  const verdicts = new Map<string, { readonly fingerprint: string; readonly to: DeliveryState | "dual" }>()
+  const own = (row: DeliveryRow): boolean =>
+    row.admitted_by !== null && request.self !== null && sameProcess(row.admitted_by, request.self)
+  const verdicts = new Map<string, { readonly fingerprint: string; readonly to: DeliveryState | "dual" | "expired" }>()
   const transcripts = new Map<string, string>()
   const deadClaimants = new Map<string, boolean>()
   let releases: ReadonlyMap<string, number> | undefined
@@ -1351,7 +1375,7 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
     return releases
   }
   for (const row of selectRows(ctx, "target_durable_id = ? AND state IN ('admitting', 'admitted')", [target])) {
-    if (row.admitted_by === null || sameProcess(row.admitted_by, request.self)) continue
+    if (row.admitted_by === null || own(row)) continue
     const key = JSON.stringify(row.admitted_by)
     let dead = deadClaimants.get(key)
     if (dead === undefined) {
@@ -1363,7 +1387,9 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
       ? "dual"
       : sessionHasToken(request.session_path, engineKey(row), transcripts)
         ? "applied"
-        : "queued"
+        : row.expires_at <= request.now
+          ? "expired"
+          : "queued"
     verdicts.set(row.delivery_id, { fingerprint: claimFingerprint(row), to })
   }
   // A row taken in from another device may already be in the transcript under its ledger key: the same delivery reached
@@ -1391,7 +1417,7 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
         }
         continue
       }
-      if (row.admitted_by !== null && sameProcess(row.admitted_by, request.self)) {
+      if (own(row)) {
         const key = engineKey(row)
         to = emitted.has(key) ? "applied" : pending.has(key) ? "admitted" : "queued"
       } else if (row.admitted_by === null) {
@@ -1400,6 +1426,11 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
         const verdict = verdicts.get(row.delivery_id)
         if (verdict === undefined || verdict.fingerprint !== claimFingerprint(row) || verdict.to === "dual") {
           dual.push(row.delivery_id)
+          continue
+        }
+        if (verdict.to === "expired") {
+          transition(ctx, row, "refused", request.now, { reason: "expired" })
+          transitions.push({ delivery_id: row.delivery_id, from: row.state, to: "refused" })
           continue
         }
         to = verdict.to
@@ -1412,8 +1443,9 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
       const state = ctx.sql.one(["state"], "SELECT state FROM deliveries WHERE delivery_id = ?", [name])?.state
       if (state !== "queued") unlinkMarker(ctx, target, name)
     }
+    if ((request.turn_epoch ?? 0) > 0) write(ctx, NOTE_TURN_ISSUED_SQL, [target, target, request.turn_epoch ?? 0])
     const queued = selectRows(ctx, "target_durable_id = ? AND state = 'queued'", [target], "seq")
-    return { queued, transitions, dual_runtime: dual }
+    return { queued, transitions, dual_runtime: dual, ...turnFloor(ctx, target) }
   })
 }
 

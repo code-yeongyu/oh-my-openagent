@@ -201,12 +201,28 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.2",
-    capability: "`sync.enable`, `sync.recover`",
+    capability: "`sync.enable`",
+    docRow: "`sync.enable`, `sync.recover`",
     slug: "phrase",
-    rows: ["sync.enable", "sync.recover"],
+    rows: ["sync.enable"],
     cells: columns({
       people: allow(
         "only where the terminal check of 5.2 admits the terminal; otherwise refused before anything secret exists",
+      ),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
+  },
+  {
+    section: "4.2",
+    capability: "`sync.recover` (typed phrase; terminal or the desktop app's own window)",
+    docRow: "`sync.enable`, `sync.recover`",
+    slug: "phrase-recover",
+    rows: ["sync.recover"],
+    cells: columns({
+      people: allow(
+        "only where the terminal check of 5.2 admits the terminal, or through the desktop app's own window (5.1): the engine verb omo.memory.sync.recover runs only when this engine's sync account is the desktop account from the private memory-sync channel claimed at launch, and desktop main shows the window only for a recovery the person started inside the app (a one-shot in-app intent); the engine never receives the phrase; otherwise refused before anything secret exists",
       ),
       session: refuse(),
       connector: refuse(),
@@ -219,6 +235,21 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
     slug: "sync-change",
     rows: ["sync.approve", "sync.disable", "sync.retirePin", "sync.ownership.setAside"],
     cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+  },
+  {
+    section: "4.2",
+    capability:
+      "`sync.confirmApproval` (the person's answer to the code comparison that admits a device to the account's memory)",
+    slug: "confirm-approval",
+    rows: ["sync.confirmApproval"],
+    cells: columns({
+      people: allow(
+        "accept only where the terminal check of 5.2 admits the terminal, checked before the token is spent; a decline from any person or script",
+      ),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
   },
   {
     section: "4.2",
