@@ -26,11 +26,6 @@ export const HELD_ANSWERS = {
     rows: ["threads.setModel", "threads.interrupt", "threads.close"],
     slice: "T1b (threads.setModel: T1b-m)",
   },
-  "handoff-exact-ambiguity": {
-    keeps: "a fuzzy hand-off ranks past an exact ambiguous_target, answering not_found",
-    rows: ["threads.handoff"],
-    slice: "T1c",
-  },
   "remote-resolve-self": {
     keeps: "the remote client's sessions.resolve reads self as an address",
     rows: [],

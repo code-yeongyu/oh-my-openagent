@@ -565,6 +565,11 @@ function isB8Echo(entry: Captured): boolean {
 
 // Each call runs twice: with every optional field, and with the required ones only, so an optional field this release
 // does not build (answered not_implemented before any port) cannot hide the core behind it.
+/** A call's refusal: its error, or a stream's terminal failure. */
+const refusalOf = (answer: unknown): { readonly details?: unknown } | undefined =>
+  (answer as { readonly error?: { readonly details?: unknown } }).error ??
+  (answer as { readonly failure?: { readonly details?: unknown } }).failure
+
 async function drive(key: RootCallKey, member: unknown, captured: Captured[]): Promise<void> {
   for (const optional of [true, false])
     await driveOnce(key, member, captured, {
@@ -828,9 +833,57 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
   // The receipt of a delivery the scan never made: outcome_unavailable, read from the store before any view.
   "threads.receipt": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
   "threads.release": {
-    kinds: { script: ["not_found", "not_implemented"], person: ["not_found", "not_implemented"] },
+    kinds: { script: ["not_found"], person: ["not_found"] },
     scanned: false,
     owner: "T1a",
+    reason: NO_THREAD,
+  },
+  "threads.aliases.resolve": {
+    kinds: { script: ["not_found"], person: ["not_found"], session: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.aliases.set": {
+    kinds: { script: ["caller_context_missing", "not_found"], person: ["caller_context_missing", "not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.aliases.clear": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.follow": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.sendAndFollow": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.attach": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.handoff": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
+    reason: NO_THREAD,
+  },
+  "threads.adopt": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "T1c",
     reason: NO_THREAD,
   },
   "threads.rename": {
@@ -886,22 +939,29 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.readAfterWait",
       "threads.receipt",
       "threads.messages",
+      "threads.follow",
       "threads.locate",
       "threads.send",
+      "threads.sendAndFollow",
       "threads.resume",
       "threads.interrupt",
       "threads.retract",
       "threads.close",
       "threads.unload",
       "threads.release",
+      "threads.adopt",
       "threads.setModel",
       "threads.setReasoning",
       "threads.rename",
+      "threads.aliases.set",
+      "threads.aliases.clear",
       "threads.archive",
+      "threads.handoff",
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
       "devices.revoke",
+      "threads.attach",
     ],
     person: [
       "threads.resolve",
@@ -909,22 +969,29 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.readAfterWait",
       "threads.receipt",
       "threads.messages",
+      "threads.follow",
       "threads.locate",
       "threads.send",
+      "threads.sendAndFollow",
       "threads.resume",
       "threads.interrupt",
       "threads.retract",
       "threads.close",
       "threads.unload",
       "threads.release",
+      "threads.adopt",
       "threads.setModel",
       "threads.setReasoning",
       "threads.rename",
+      "threads.aliases.set",
+      "threads.aliases.clear",
       "threads.archive",
+      "threads.handoff",
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
       "devices.revoke",
+      "threads.attach",
     ],
     // A session's resolution calls name the address or device the session itself sent in their refusal (security design 4.6).
     // The rename answers the device it renamed, whose id is the caller's own input; a revoke that names no device or
@@ -1274,7 +1341,8 @@ describe("the non-disclosure scan over the whole root", () => {
           captured.some(
             (entry) =>
               entry.key === key &&
-              Bun.deepEquals((entry.answer as { readonly error?: { readonly details?: unknown } }).error?.details, {
+              // A stream answers its refusal as its terminal event's failure (design 4.4).
+              Bun.deepEquals(refusalOf(entry.answer)?.details, {
                 reason,
                 file: "threads",
               }),
@@ -1287,7 +1355,8 @@ describe("the non-disclosure scan over the whole root", () => {
           captured.some(
             (entry) =>
               entry.key === key &&
-              Bun.deepEquals((entry.answer as { readonly error?: { readonly details?: unknown } }).error?.details, {
+              // A stream answers its refusal as its terminal event's failure (design 4.4).
+              Bun.deepEquals(refusalOf(entry.answer)?.details, {
                 reason,
                 file: "config",
               }),

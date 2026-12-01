@@ -13,7 +13,7 @@ import { loadScenarioTable } from "./scenario-table"
 // judged here over the real root. A deadline that passes while the control reads is timeout with no write; one that passes
 // after the write was sent is idempotency_uncertain.
 
-const CONTROLS = ["interrupt", "close", "unload", "setModel", "setReasoning", "rename", "archive"].map(
+const CONTROLS = ["interrupt", "close", "unload", "setModel", "setReasoning", "rename", "archive", "release"].map(
   (name) => `threads.${name}`,
 )
 const WAITS = /\/(caller-cancels|deadline-passes)/

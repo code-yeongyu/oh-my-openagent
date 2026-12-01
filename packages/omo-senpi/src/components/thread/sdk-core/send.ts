@@ -1,12 +1,19 @@
 import { randomUUID } from "node:crypto"
 
 import { resolve } from "../address"
-import type { ThreadSendResult } from "../contracts"
+import {
+  parseThreadParams,
+  threadToolParamSchemas,
+  type ThreadHandoffInput,
+  type ThreadSendResult,
+  type ThreadToolResult,
+} from "../contracts"
 import { inSendResultOrder } from "../contracts/send-result-order"
 import type { GatewayDeliveryMode, GatewayDeliverySuccess } from "../gateway/types"
 import { sendThread, viewForSend } from "../sdk-send"
 import { hostView } from "../tools/internals"
 import { sentThreadLink } from "../tools/send-link"
+import { renderSend } from "../tools/send-render"
 import type { ThreadCoreContext } from "./context"
 import { type Failure, fail } from "./failures"
 import { unknownKeys } from "../contracts"
@@ -42,6 +49,37 @@ const SEND_KEYS = [
   "idempotency_key",
   "collapse_key",
 ] as const
+
+/**
+ * threads.handoff (#15974): thread_handoff's body (tools.ts `deliver` and `renderSend`) as the operator. A script or a
+ * person matches its target exactly (security design 4.1, fuzzy target): `match: "fuzzy"` is a session's alone.
+ * `stop` is the omo SDK root's signal and deadline.
+ */
+export function createHandoff(context: ThreadCoreContext) {
+  const { options, surface, pipeline, controls } = context
+  return (request: ThreadHandoffInput, stop?: AbortSignal) =>
+    context.guard(() =>
+      context.keyed.stoppable(stop, async (): Promise<ThreadToolResult> => {
+        const parsed = parseThreadParams(threadToolParamSchemas.thread_handoff, request)
+        if (parsed.kind === "error") return parsed as ThreadToolResult
+        const value = parsed.value as ThreadHandoffInput
+        const current = await viewForSend(controls, value.thread, () => hostView(surface, { offline: true }))
+        const routed = await sendThread(
+          controls,
+          pipeline,
+          resolve,
+          current,
+          value,
+          value.idempotency_key?.trim() || `auto:${randomUUID()}`,
+          { kind: "operator", uid: options.uid, user: options.user },
+          value,
+          "exact",
+        )
+        if (routed.kind === "error") return routed
+        return renderSend(controls, current, routed.target, routed.sent, "exact_name")
+      }),
+    )
+}
 
 export function createSend(context: ThreadCoreContext) {
   const { options, surface, pipeline, controls } = context

@@ -269,8 +269,29 @@ const TELEMETRY: SurfaceExits = {
   rules: [{ code: "invalid_arguments", exit: 2 }],
 }
 
+/**
+ * `omo daemon adopt` (omo-native bin/lib/daemon-adopt.js over DAEMON_EXIT): a usage error or an ambiguous thread exits 2,
+ * a thread no host holds 3, a hand-over the host could not write 5, and every other refusal 4.
+ */
+const DAEMON_ADOPT_RULES = [
+  { code: "invalid_arguments", exit: 2 },
+  { code: "ambiguous_target", exit: 2 },
+  { code: "not_found", exit: 3 },
+  { code: "host_unavailable", exit: 3 },
+  { code: "internal_error", exit: 5 },
+] as const
+const DAEMON_ADOPT: SurfaceExits = {
+  ok: 0,
+  refused: {
+    exit: 4,
+    codes: Object.keys(OMO_CODE_REGISTRY).filter((code) => !DAEMON_ADOPT_RULES.some((rule) => rule.code === code)),
+  },
+  rules: [...DAEMON_ADOPT_RULES],
+}
+
 export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   doctor: DOCTOR,
+  "daemon adopt": DAEMON_ADOPT,
   "host session read": HOST_SESSION,
   "host session abort": HOST_SESSION,
   "host session model": HOST_SESSION,

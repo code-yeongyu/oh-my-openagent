@@ -1,7 +1,7 @@
 import { callMutation } from "../../call-budget/call-deadline"
 import { mergeRows, rowKey, type DeviceListing, type ListingCause } from "@oh-my-opencode/thread-address-core"
 import type { ThreadDevice, ThreadState, ThreadToolResult } from "../contracts"
-import { threadToolFailure } from "../errors"
+import { type Failed, threadToolFailure } from "../errors"
 import { displayedThread } from "../control/relay-session-host"
 import { threadRow } from "../tools/thread-row"
 import { listedStates } from "../tools/thread-state"
@@ -158,6 +158,45 @@ export async function renameAlias(
   if (changed.kind !== "error") return undefined
   // The account can be gone by the claim or rename even when aliasesOf answered (a token that expired in between).
   return signedOut(changed.error) ? { local: "sign_in" } : aliasFailure(changed.error)
+}
+
+const NO_REGISTRY: Failed = {
+  kind: "error",
+  error: threadToolFailure(
+    "unsupported",
+    "This device reaches no account alias registry, so no alias is held account-wide.",
+    "Sign in (omo login), then retry.",
+    { feature: "aliases" },
+  ),
+}
+
+/** threads.aliases.resolve (#15974): the holder the account's registry names for `alias`, its durable id and device. */
+export async function resolveAlias(
+  remote: RemoteThreadSurface | undefined,
+  alias: string,
+): Promise<{ readonly kind: "ok"; readonly thread: string; readonly device: string } | Failed> {
+  if (remote?.aliases === undefined) return NO_REGISTRY
+  const held = await remote.aliases.resolve(alias)
+  if (held.kind === "error") return aliasFailure(held.error)
+  return { kind: "ok", thread: held.value.session_id, device: held.value.device }
+}
+
+/**
+ * threads.aliases.clear (#15974): releases the alias the thread holds; a thread that holds none answers `alias: null`
+ * and changes nothing. No session surface clears an alias today, so this body has no tool caller.
+ */
+export async function clearAlias(
+  remote: RemoteThreadSurface | undefined,
+  threadId: string,
+): Promise<{ readonly kind: "ok"; readonly thread: string; readonly alias: string | null } | Failed> {
+  if (remote?.aliases === undefined) return NO_REGISTRY
+  const current = await remote.aliases.aliasesOf([threadId])
+  if (current.kind === "error") return aliasFailure(current.error)
+  const alias = current.value.get(threadId)
+  if (alias === undefined) return { kind: "ok", thread: threadId, alias: null }
+  const released = await callMutation(remote.aliases.release, { session_id: threadId, alias })
+  if (released.kind === "error") return aliasFailure(released.error)
+  return { kind: "ok", thread: threadId, alias }
 }
 
 // What a caller does about a device whose listing did not finish, per cause (#15258): retry shortly, wait for the device,

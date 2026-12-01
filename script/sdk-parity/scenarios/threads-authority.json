@@ -944,7 +944,7 @@
         "binding": "binding-1"
       },
       "kind": "refusal",
-      "refusal": "not_found",
+      "refusal": "sender_not_allowed",
       "expect": [
         {
           "port": "store",
@@ -2509,6 +2509,224 @@
         {
           "port": "remote",
           "op": "aliases.resolve",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.release/release-refuses-connector",
+      "row": "threads.release",
+      "input": {
+        "thread": "studio"
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "release_session",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.release/release-refuses-session",
+      "row": "threads.release",
+      "input": {
+        "thread": "studio"
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "release_session",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.release/release-refuses-service",
+      "row": "threads.release",
+      "input": {
+        "thread": "studio"
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "release_session",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.adopt/release-refuses-connector",
+      "row": "threads.adopt",
+      "input": {
+        "thread": "studio"
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "release_session",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.adopt/release-refuses-session",
+      "row": "threads.adopt",
+      "input": {
+        "thread": "studio"
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "release_session",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.adopt/release-refuses-service",
+      "row": "threads.adopt",
+      "input": {
+        "thread": "studio"
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "release_session",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.aliases.set/alias-set-refuses-connector",
+      "row": "threads.aliases.set",
+      "input": {
+        "thread": "studio",
+        "alias": "rev"
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "remote",
+          "op": "aliases.set",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.aliases.set/alias-set-refuses-service",
+      "row": "threads.aliases.set",
+      "input": {
+        "thread": "studio",
+        "alias": "rev"
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "remote",
+          "op": "aliases.set",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.aliases.clear/alias-clear-refuses-connector",
+      "row": "threads.aliases.clear",
+      "input": {
+        "thread": "studio"
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "remote",
+          "op": "aliases.clear",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.aliases.clear/alias-clear-refuses-session",
+      "row": "threads.aliases.clear",
+      "input": {
+        "thread": "studio"
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "remote",
+          "op": "aliases.clear",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.aliases.clear/alias-clear-refuses-service",
+      "row": "threads.aliases.clear",
+      "input": {
+        "thread": "studio"
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "remote",
+          "op": "aliases.clear",
           "count": 0
         }
       ]
