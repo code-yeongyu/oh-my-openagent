@@ -145,7 +145,10 @@ describe("pr.wait does not pass before CI has registered", () => {
   test("a token that cannot read branch rules still waits on the checks it sees", async () => {
     const client = clocked(
       [() => rollup([run("test", "COMPLETED", "SUCCESS", "2026-12-01T00:00:00Z")], "dev")],
-      [on("GET", /\/widgets\/branches\/dev$/, () => json({ message: "Resource not accessible by integration" }, 403))],
+      [
+        on("GET", /\/widgets\/branches\/dev$/, () => json({ message: "Resource not accessible by integration" }, 403)),
+        on("GET", /\/rules\/branches\/dev$/, () => json({ message: "Resource not accessible by integration" }, 403)),
+      ],
     );
     const res = await client.pr.wait(target);
     expect(res.verdict).toBe("pass");

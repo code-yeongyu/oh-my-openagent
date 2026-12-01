@@ -111,11 +111,19 @@ export const requiredContexts = async (
   repo: Repo,
   branch: string,
 ): Promise<{ readonly readable: boolean; readonly contexts: string[] }> => {
-  try {
-    const [b, rules] = await Promise.all([
-      gh.rest("GET", `repos/${repo.full}/branches/${enc(branch)}`),
-      gh.rest("GET", `repos/${repo.full}/rules/branches/${enc(branch)}`),
-    ]);
+  const unreadable = (e: unknown) =>
+    e instanceof SurfaceError && (e.kind === "forbidden" || e.kind === "not_found");
+  // Settle both reads before judging, so which one fails first never decides the outcome.
+  const [branchRead, rulesRead] = await Promise.allSettled([
+    gh.rest("GET", `repos/${repo.full}/branches/${enc(branch)}`),
+    gh.rest("GET", `repos/${repo.full}/rules/branches/${enc(branch)}`),
+  ]);
+  for (const read of [branchRead, rulesRead])
+    if (read.status === "rejected" && !unreadable(read.reason)) throw read.reason;
+  if (branchRead.status === "rejected" || rulesRead.status === "rejected")
+    return { readable: false, contexts: [] };
+  const b = branchRead.value;
+    const rules = rulesRead.value;
     const fromRules = (Array.isArray(rules) ? rules : []).flatMap((rule) =>
       at(rule, "type") === "required_status_checks"
         ? (
@@ -136,14 +144,6 @@ export const requiredContexts = async (
       readable: true,
       contexts: [...new Set([...fromProtection, ...fromRules])],
     };
-  } catch (e) {
-    if (
-      e instanceof SurfaceError &&
-      (e.kind === "forbidden" || e.kind === "not_found")
-    )
-      return { readable: false, contexts: [] };
-    throw e;
-  }
 };
 
 export const fetchChecks = async (gh: GitHub, repo: Repo, number: number) => {
