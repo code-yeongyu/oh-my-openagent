@@ -69,9 +69,31 @@ export type RemoteCommandOutcome =
    * session an endpoint open made, when the open asked for it and the host named it on the reply.
    */
   | { readonly kind: "ok"; readonly response: JsonObject; readonly local?: true; readonly located?: string }
-  /** `detail`: the receiving service's own reason in the command's receipt (`receipt.reason`), when it names one. */
-  | { readonly kind: "refused"; readonly reason: string; readonly detail?: string }
+  /**
+   * `detail`: the receiving service's own reason in the command's receipt (`receipt.reason`), when it names one.
+   * `pair_lane`: on a `host_not_answering` refusal, the relay is refusing this device's pair lane toward that device.
+   */
+  | {
+      readonly kind: "refused"
+      readonly reason: string
+      readonly detail?: string
+      readonly pair_lane?: PairLaneRefusal
+    }
   | { readonly kind: "uncertain"; readonly reason: string }
+
+/**
+ * #16024: the relay refuses every record this device sends toward one device on their pair lane (`relay_reason`, the
+ * relay's receipt error: `too_old` when its high mark for the lane is ahead of this device's counter), so this device's
+ * service never forms its stream pair with that device and answers `host_not_answering`; no retry changes that until
+ * the lane's counters converge. `observed_ms` is when the service last saw the refusal and `last_accepted_ms` when the
+ * relay last accepted a record on that lane (null: never, or not known), both on this device's clock.
+ */
+export type PairLaneRefusal = {
+  readonly lane: "pair"
+  readonly relay_reason: "too_old" | "seq_conflict"
+  readonly observed_ms: number
+  readonly last_accepted_ms: number | null
+}
 
 /**
  * One single-probe look for a durable id on one device (omo#13037 A4.3.3): `found` names the device's stable key for it,

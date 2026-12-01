@@ -25,6 +25,7 @@ import type {
   AliasRegistry,
   AliasResult,
   JsonObject,
+  PairLaneRefusal,
   RemoteCommandOutcome,
   RemoteDevice,
   RemoteLookupOutcome,
@@ -278,6 +279,8 @@ export function createRemoteThreadFixture() {
       signInReason?: string
       online?: boolean
       refuse?: string
+      /** #16024: this device's service answers every command to b host_not_answering, naming this pair-lane refusal. */
+      pairLane?: PairLaneRefusal
       /**
        * #15004: only commands addressed to a session (get_state, admit, ...) are refused with this reason, while b's
        * endpoint commands (find_session) still answer: a starved host whose engine runs but misses its routing deadline.
@@ -563,6 +566,8 @@ export function createRemoteThreadFixture() {
         kind: "ok",
         response: { type: "response", id: null, command: rpc["type"] ?? null, success: true, data },
       })
+      if (options.pairLane !== undefined)
+        return { kind: "refused", reason: "host_not_answering", pair_lane: options.pairLane }
       if (options.refuse !== undefined) return { kind: "refused", reason: options.refuse }
       if (rpc["type"] === "retire_session") {
         if (options.retireSession === "unsupported") return { kind: "refused", reason: "method_unclassified" }
