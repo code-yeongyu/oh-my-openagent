@@ -46,7 +46,7 @@ export async function createSenpiOtlpTransport(
   message: TelemetryCaptureMessage,
 ): Promise<TelemetryTransport | null> {
   if (!isOtlpEvent(message.event)) return null
-  if (!["darwin", "linux", "win32"].includes(platform())) return null
+  if (!["darwin", "linux", "win32", "android"].includes(platform())) return null
   runtime ??= import("#omo-telemetry-otlp-runtime").catch((error: unknown) => {
     runtime = undefined
     throw error

@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test"
+import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test"
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -7,6 +7,18 @@ import { createSenpiOtlpTransport, createSenpiTelemetryTransportFactory } from "
 const hash = "a".repeat(64)
 const key = `v1.omo-senpi.${hash}.kid.mac`
 const message = { distinctId: hash, event: "daily_active", properties: { package_version: "1.0.0" } }
+
+afterEach(() => {
+  setSystemTime()
+})
+
+/** Registration runs lazily, before the first send: a capture plus a flush is the point where the key is needed. */
+async function deliver(transport: Awaited<ReturnType<typeof createSenpiOtlpTransport>>): Promise<void> {
+  transport?.capture(message)
+  await transport?.flush?.()
+}
+
+const paths = (requests: readonly { path: string }[]): string[] => requests.map((row) => row.path)
 
 function fixture(
   register: (request: Request) => Response | Promise<Response> = () => Response.json({ key }),
@@ -37,9 +49,6 @@ function fixture(
     path,
     requests,
     origin: server.url.origin,
-    disconnect() {
-      void server.stop(true)
-    },
     seed(value: unknown) {
       mkdirSync(join(root, "omo-senpi"), { recursive: true })
       writeFileSync(path, JSON.stringify(value), { mode: 0o600 })
@@ -81,8 +90,10 @@ for (const cached of [undefined, `v1.omo-senpi.${"b".repeat(64)}.kid.mac`] as co
     try {
       const transport = await createSenpiOtlpTransport({ env: f.env, consent: () => true }, message)
       expect(transport).not.toBeNull()
+      await deliver(transport)
       await transport?.shutdown()
-      expect(f.requests.map((row) => row.path)).toEqual(["/v1/register"])
+      expect(paths(f.requests)).toEqual(["/v1/register", "/v1/logs"])
+      expect(f.requests[1]?.key).toBe(key)
       expect(f.read()).toMatchObject({ endpoint: f.origin, key })
       if (process.platform !== "win32") expect(statSync(f.path).mode & 0o777).toBe(0o600)
     } finally {
@@ -93,12 +104,10 @@ for (const cached of [undefined, `v1.omo-senpi.${"b".repeat(64)}.kid.mac`] as co
 
 for (const [label, response] of [
   ["400", () => new Response(null, { status: 400 })],
-  ["500", () => new Response(null, { status: 500 })],
   ["wrong hash", () => Response.json({ key: `v1.omo-senpi.${"b".repeat(64)}.kid.mac` })],
   ["bad shape", () => Response.json({ key: `v1.omo-senpi.${hash}.` })],
-  ["invalid JSON", () => new Response("{")],
 ] as const) {
-  test(`#given registration ${label} #when events arrive #then OTLP refuses once and PostHog still sends`, async () => {
+  test(`#given registration ${label} #when events arrive #then OTLP refuses once for the process and PostHog still sends`, async () => {
     const f = fixture(response)
     try {
       const input = { env: f.env, consent: () => true }
@@ -115,8 +124,9 @@ for (const [label, response] of [
       })
       transport.capture(message)
       await transport.flush?.()
-      expect(await createSenpiOtlpTransport(input, message)).toBeNull()
-      expect(await createSenpiOtlpTransport(input, message)).toBeNull()
+      const again = await createSenpiOtlpTransport(input, message)
+      await deliver(again)
+      await again?.shutdown()
       await transport.shutdown()
       expect(f.requests.filter((row) => row.path === "/v1/register")).toHaveLength(1)
       expect(f.requests.some((row) => row.path === "/batch/")).toBe(true)
@@ -128,15 +138,19 @@ for (const [label, response] of [
 }
 
 for (const status of [429, 503]) {
-  test(`#given registration ${status} #when startup repeats #then Retry-After is persisted without retries`, async () => {
+  test(`#given registration ${status} #when sends repeat #then Retry-After is persisted, nothing is sent, and the records stay spooled`, async () => {
     const f = fixture(() => new Response(null, { status, headers: { "retry-after": "120" } }))
     try {
       const before = Date.now()
       const input = { env: f.env, consent: () => true }
-      expect(await createSenpiOtlpTransport(input, message)).toBeNull()
+      const transport = await createSenpiOtlpTransport(input, message)
+      expect(transport).not.toBeNull()
+      await deliver(transport)
       expect(f.read().notBefore).toBeGreaterThanOrEqual(before + 120_000)
-      expect(await createSenpiOtlpTransport(input, message)).toBeNull()
-      expect(f.requests).toHaveLength(1)
+      await deliver(transport)
+      await transport?.shutdown()
+      expect(paths(f.requests)).toEqual(["/v1/register"])
+      expect(readdirSync(join(f.env.OMO_CODING_AGENT_DIR, "omo-senpi", "otlp")).length).toBeGreaterThan(0)
     } finally {
       await f.close()
     }
@@ -147,50 +161,73 @@ test("#given persisted registration backoff #when a new process state starts #th
   const f = fixture()
   f.seed({ endpoint: f.origin, notBefore: Date.now() + 60_000 })
   try {
-    expect(await createSenpiOtlpTransport({ env: f.env, consent: () => true }, message)).toBeNull()
+    const transport = await createSenpiOtlpTransport({ env: f.env, consent: () => true }, message)
+    await deliver(transport)
+    await transport?.shutdown()
     expect(f.requests).toEqual([])
   } finally {
     await f.close()
   }
 })
 
-test("#given a hanging registration body #when the short deadline expires #then OTLP refuses for the process", async () => {
-  const f = fixture(
-    () =>
-      new Response(
-        new ReadableStream({
-          start(controller) {
-            controller.enqueue(new TextEncoder().encode('{"key":'))
-          },
-        }),
-        { headers: { "content-type": "application/json" } },
-      ),
-  )
-  try {
-    const input = { env: f.env, consent: () => true }
-    expect(await createSenpiOtlpTransport(input, message)).toBeNull()
-    expect(await createSenpiOtlpTransport(input, message)).toBeNull()
-    expect(f.requests).toHaveLength(1)
-  } finally {
-    await f.close()
+test("#given a registration slower than the old 400 ms start budget #when the first event is captured #then the transport starts at once and that event is delivered", async () => {
+  let answer: () => void = () => {
+    throw new Error("registration was never requested")
   }
-}, 2_000)
-
-test("#given a network failure #when OTLP starts again #then registration is not retried", async () => {
-  const f = fixture(() => {
-    // Closing the client connection simulates a network failure, not an HTTP rejection.
-    f.disconnect()
-    return new Response()
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve
+  })
+  const f = fixture(async () => {
+    await answered
+    return Response.json({ key })
   })
   try {
-    const input = { env: f.env, consent: () => true }
-    expect(await createSenpiOtlpTransport(input, message)).toBeNull()
-    expect(await createSenpiOtlpTransport(input, message)).toBeNull()
-    expect(f.requests).toHaveLength(1)
+    const transport = await createSenpiOtlpTransport({ env: f.env, consent: () => true }, message)
+    expect(transport).not.toBeNull()
+    transport?.capture(message)
+    const flushed = transport?.flush?.()
+    answer()
+    await flushed
+    await transport?.shutdown()
+    expect(paths(f.requests)).toEqual(["/v1/register", "/v1/logs"])
   } finally {
     await f.close()
   }
 })
+
+for (const [label, failure] of [
+  ["a 500", () => new Response(null, { status: 500 })],
+  ["invalid JSON", () => new Response("{")],
+] as const) {
+  test(`#given the collector is down at process start (${label}) #when it comes back #then the events captured meanwhile are delivered`, async () => {
+    let down = true
+    const f = fixture(() => {
+      return down ? failure() : Response.json({ key })
+    })
+    try {
+      const start = Date.now()
+      const transport = await createSenpiOtlpTransport({ env: f.env, consent: () => true }, message)
+      expect(transport).not.toBeNull()
+      await deliver(transport)
+      await deliver(transport)
+      expect(f.requests.filter((row) => row.path === "/v1/register")).toHaveLength(1)
+      expect(f.requests.some((row) => row.path === "/v1/logs")).toBe(false)
+
+      down = false
+      setSystemTime(new Date(start + 61_000))
+      await deliver(transport)
+      await transport?.shutdown()
+
+      expect(f.requests.filter((row) => row.path === "/v1/register")).toHaveLength(2)
+      const logs = f.requests.filter((row) => row.path === "/v1/logs")
+      expect(logs.length).toBeGreaterThan(0)
+      expect(logs.every((row) => row.key === key)).toBe(true)
+      expect(readdirSync(join(f.env.OMO_CODING_AGENT_DIR, "omo-senpi", "otlp")).filter((name) => name.startsWith("batch-"))).toEqual([])
+    } finally {
+      await f.close()
+    }
+  })
+}
 
 test("#given an explicit env key #when a cached key exists #then the explicit key wins without registering", async () => {
   const f = fixture()
@@ -254,7 +291,10 @@ test("#given a cached key #when the collector rejects it with 401 bad_key #then 
     expect(f.requests.every((row) => row.path === "/v1/logs")).toBe(true)
     expect(existsSync(f.path)).toBe(false)
     // A refusal is final for this process; invalidation is not an immediate registration retry.
-    expect(await createSenpiOtlpTransport(input, message)).toBeNull()
+    const again = await createSenpiOtlpTransport(input, message)
+    await deliver(again)
+    await again?.shutdown()
+    expect(f.requests.some((row) => row.path === "/v1/register")).toBe(false)
   } finally {
     await f.close()
   }
@@ -269,6 +309,7 @@ test("#given concurrent first starts #when no key is cached #then exactly one re
     const input = { env: f.env, consent: () => true }
     const transports = await Promise.all([1, 2, 3].map(() => createSenpiOtlpTransport(input, message)))
     expect(transports.every((transport) => transport !== null)).toBe(true)
+    await Promise.all(transports.map(deliver))
     await Promise.all(transports.map((transport) => transport?.shutdown()))
     expect(f.requests.filter((row) => row.path === "/v1/register")).toHaveLength(1)
   } finally {
@@ -294,7 +335,9 @@ test("#given a huge Retry-After #when registration is throttled #then the backof
   const f = fixture(() => new Response(null, { status: 429, headers: { "retry-after": String(365 * 24 * 3600) } }))
   try {
     const before = Date.now()
-    expect(await createSenpiOtlpTransport({ env: f.env, consent: () => true }, message)).toBeNull()
+    const transport = await createSenpiOtlpTransport({ env: f.env, consent: () => true }, message)
+    await deliver(transport)
+    await transport?.shutdown()
     expect(f.read().notBefore).toBeGreaterThanOrEqual(before + 24 * 3600 * 1000 - 5_000)
     expect(f.read().notBefore).toBeLessThanOrEqual(before + 24 * 3600 * 1000 + 5_000)
   } finally {
@@ -306,7 +349,9 @@ test("#given a path-prefixed endpoint #when registering #then register uses the 
   const f = fixture()
   try {
     const env = { ...f.env, OMO_TELEMETRY_ENDPOINT: `${f.origin}/prefix` }
-    await (await createSenpiOtlpTransport({ env, consent: () => true }, message))?.shutdown()
+    const transport = await createSenpiOtlpTransport({ env, consent: () => true }, message)
+    await deliver(transport)
+    await transport?.shutdown()
     expect(f.requests[0]?.path).toBe("/prefix/v1/register")
   } finally {
     await f.close()
