@@ -14,9 +14,8 @@ import { getActivityStateDir } from "./data-path"
 import { isOmoConfigTelemetryEnabled } from "./config-gate"
 import { writeTelemetryDiagnostic } from "./diagnostics"
 import { getPostHogActivityCaptureState } from "./posthog-activity-state"
-import { DEFAULT_POSTHOG_API_KEY, DEFAULT_POSTHOG_HOST, createCodexTelemetryProductConfig } from "./product-identity"
-
-export { DEFAULT_POSTHOG_API_KEY, DEFAULT_POSTHOG_HOST }
+import { createDailyActiveCollectorTransport } from "@oh-my-opencode/telemetry-core/otlp"
+import { EVENT_NAME, PRODUCT_ENV_PREFIX, createCodexTelemetryProductConfig } from "./product-identity"
 
 export type PostHogSource = "cli" | "plugin" | "install"
 export type PostHogActivityReason = "install_started" | "install_completed" | "cli_run" | "session_start"
@@ -66,6 +65,19 @@ function resolveActivityStateProvider(options: CreatePostHogClientOptions): Acti
   return () => getPostHogActivityCaptureState(options.now ?? new Date())
 }
 
+/** The collector is the only destination (#15976): the daily-active ping goes to t.omo.dev, never to PostHog. */
+function collectorTransportFactory(options: CreatePostHogClientOptions): TelemetryTransportFactory {
+  return () =>
+    createDailyActiveCollectorTransport({
+      product: "omo-codex",
+      event: EVENT_NAME,
+      productEnvPrefix: PRODUCT_ENV_PREFIX,
+      root: options.stateDir ?? getActivityStateDir(),
+      env: options.env ?? process.env,
+      diagnostics: writeTelemetryDiagnostic,
+    })
+}
+
 function createPostHogClient(source: PostHogSource, options: CreatePostHogClientOptions = {}): PostHogClient {
   if (!isOmoConfigTelemetryEnabled(options.env ?? process.env)) {
     return NO_OP_POSTHOG
@@ -77,7 +89,7 @@ function createPostHogClient(source: PostHogSource, options: CreatePostHogClient
     osProvider: options.osProvider ?? resolveOsProvider(),
     product: createCodexTelemetryProductConfig(),
     source,
-    transportFactory: options.transportFactory ?? transportFactoryOverride ?? undefined,
+    transportFactory: options.transportFactory ?? transportFactoryOverride ?? collectorTransportFactory(options),
   })
 
   if (!client.enabled) {

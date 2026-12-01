@@ -1,17 +1,15 @@
 import { randomBytes } from "node:crypto"
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import { resolveOtlpEndpoint } from "@oh-my-opencode/telemetry-core/otlp"
-import type { TelemetryEnv } from "@oh-my-opencode/telemetry-core"
+import { resolveOtlpEndpoint } from "./otlp-config"
+import type { TelemetryEnv } from "./types"
 
 /**
  * `pending`: no key yet (network error, timeout, 5xx, 429/503, consent not given at that moment); ask again
  * later. `refused`: a settled answer for this process (bad hash or endpoint, another 4xx, an invalidated key).
  */
 export type IngestKeyResult =
-  | { readonly kind: "key"; readonly key: string }
-  | { readonly kind: "pending" }
-  | { readonly kind: "refused" }
+  { readonly kind: "key"; readonly key: string } | { readonly kind: "pending" } | { readonly kind: "refused" }
 
 const PENDING: IngestKeyResult = { kind: "pending" }
 const REFUSED: IngestKeyResult = { kind: "refused" }
@@ -26,15 +24,19 @@ const DEFAULT_BACKOFF_MS = 60_000
 const MAX_RETRY_BACKOFF_MS = 30 * 60 * 1_000
 const MAX_BACKOFF_MS = 24 * 60 * 60 * 1_000
 
-function cachePath(root: string): string {
-  return join(root, "omo-senpi", "otlp-ingest-key.json")
+/** The collector products that register per-install ingest keys (POST /v1/register). */
+export type IngestKeyProduct = "omo-senpi" | "omo-opencode" | "omo-codex"
+
+/** Where a product caches its key: `<root>/<product>/otlp-ingest-key.json`. */
+function cachePath(root: string, product: IngestKeyProduct): string {
+  return join(root, product, "otlp-ingest-key.json")
 }
 
-function validKey(key: unknown, hash: string): key is string {
+function validKey(key: unknown, hash: string, product: IngestKeyProduct): key is string {
   return (
     typeof key === "string" &&
-    key.startsWith(`v1.omo-senpi.${hash}.`) &&
-    /^v1\.omo-senpi\.[a-f0-9]{64}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/u.test(key)
+    key.startsWith(`v1.${product}.${hash}.`) &&
+    new RegExp(`^v1\\.${product}\\.[a-f0-9]{64}\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$`, "u").test(key)
   )
 }
 
@@ -59,6 +61,7 @@ function writeCache(path: string, value: unknown): void {
 }
 
 type RegisterInput = {
+  readonly product: IngestKeyProduct
   readonly root: string
   readonly env: TelemetryEnv
   readonly hash: string
@@ -69,7 +72,7 @@ type RegisterInput = {
 /** Runs only behind the adapter's consent/env gate; no errors or credentials reach diagnostics. */
 export async function resolveInstallIngestKey(input: RegisterInput): Promise<IngestKeyResult> {
   const now = input.now ?? Date.now
-  const path = cachePath(input.root)
+  const path = cachePath(input.root, input.product)
   if (!/^[a-f0-9]{64}$/u.test(input.hash)) return REFUSED
   let endpoint: string
   try {
@@ -88,7 +91,7 @@ export async function resolveInstallIngestKey(input: RegisterInput): Promise<Ing
   }
   if (entry.endpoint !== endpoint) return REFUSED
   const result = await entry.pending
-  return result.kind === "key" && !validKey(result.key, input.hash) ? REFUSED : result
+  return result.kind === "key" && !validKey(result.key, input.hash, input.product) ? REFUSED : result
 }
 
 /** A pending answer frees the slot and pushes the next attempt back; a key or a refusal stays for the process. */
@@ -117,7 +120,7 @@ async function register(
   try {
     const cached = readCache(path)
     if (cached.endpoint === endpoint) {
-      if (validKey(cached.key, input.hash)) {
+      if (validKey(cached.key, input.hash, input.product)) {
         chmodSync(path, 0o600)
         return { kind: "key", key: cached.key }
       }
@@ -128,7 +131,7 @@ async function register(
       method: "POST",
       redirect: "error",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ product: "omo-senpi", install_hash: input.hash }),
+      body: JSON.stringify({ product: input.product, install_hash: input.hash }),
       signal: AbortSignal.timeout(REGISTRATION_TIMEOUT_MS),
     })
     if (!input.consent()) return PENDING
@@ -139,7 +142,12 @@ async function register(
     if (response.status >= 500) return PENDING
     if (response.status !== 200) return REFUSED
     const value: unknown = await response.json()
-    if (typeof value !== "object" || value === null || !("key" in value) || !validKey(value.key, input.hash))
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      !("key" in value) ||
+      !validKey(value.key, input.hash, input.product)
+    )
       return REFUSED
     if (!input.consent()) return PENDING
     writeCache(path, { endpoint, key: value.key })
@@ -157,8 +165,8 @@ function notBeforeOf(retryAfter: string | null, now: number): number {
 }
 
 /** Do not delete a replacement another process has already registered. Never re-register in this run. */
-export function invalidateInstallIngestKey(root: string, key: string): void {
-  const path = cachePath(root)
+export function invalidateInstallIngestKey(root: string, product: IngestKeyProduct, key: string): void {
+  const path = cachePath(root, product)
   keys.set(path, { endpoint: "", pending: Promise.resolve(REFUSED) })
   retries.delete(path)
   try {

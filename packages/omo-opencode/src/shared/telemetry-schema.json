@@ -1,0 +1,330 @@
+{
+  "artifact_format": 1,
+  "product": "omo-opencode",
+  "schema_version": 1,
+  "proto_tag": "v1.7.0",
+  "identity": "install",
+  "relay": true,
+  "semconv_map_sha256": "2cf8b859a1fbad492a3ee51864f73762ea7263f34423d4965e7a557184d1f053",
+  "resource": {
+    "host.arch": {
+      "type": "string",
+      "values": [
+        "amd64",
+        "arm64",
+        "x86",
+        "arm32",
+        "other"
+      ],
+      "required": true,
+      "posthog_name": "arch"
+    },
+    "omo.ci": {
+      "type": "boolean",
+      "required": true,
+      "posthog_name": "ci"
+    },
+    "omo.install.hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "required": true,
+      "posthog_name": "install_hash"
+    },
+    "omo.schema.version": {
+      "type": "number",
+      "integer": true,
+      "min": 1,
+      "max": 1000,
+      "required": true,
+      "posthog_name": "schema_version"
+    },
+    "omo.surface": {
+      "type": "string",
+      "values": [
+        "cli"
+      ],
+      "required": true,
+      "posthog_name": "surface"
+    },
+    "os.type": {
+      "type": "string",
+      "values": [
+        "darwin",
+        "linux",
+        "windows"
+      ],
+      "required": true,
+      "posthog_name": "$os"
+    },
+    "os.version": {
+      "type": "string",
+      "pattern": "^[0-9]{1,6}(\\.[0-9]{1,6}){1,3}$",
+      "required": false,
+      "posthog_name": "$os_version"
+    },
+    "service.instance.id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "required": true
+    },
+    "service.name": {
+      "type": "string",
+      "values": [
+        "omo-opencode"
+      ],
+      "required": true,
+      "posthog_name": "product"
+    },
+    "service.version": {
+      "type": "string",
+      "pattern": "^[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}(-(alpha|beta|rc|dfa)\\.[0-9]{1,6}|-(nightly|preview)\\.[0-9]{8}\\.[0-9]{1,6}|-[0-9]{1,6})?$",
+      "required": true,
+      "posthog_name": "package_version"
+    },
+    "telemetry.sdk.language": {
+      "type": "string",
+      "values": [
+        "nodejs"
+      ],
+      "required": true
+    },
+    "telemetry.sdk.name": {
+      "type": "string",
+      "values": [
+        "opentelemetry",
+        "omo-otel-minimal"
+      ],
+      "required": true
+    },
+    "telemetry.sdk.version": {
+      "type": "string",
+      "pattern": "^[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}(-(alpha|beta|rc|dfa)\\.[0-9]{1,6}|-(nightly|preview)\\.[0-9]{8}\\.[0-9]{1,6}|-[0-9]{1,6})?$",
+      "required": true
+    }
+  },
+  "scope": {
+    "name": [
+      "omo-opencode"
+    ],
+    "version": "^[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}(-(alpha|beta|rc|dfa)\\.[0-9]{1,6}|-(nightly|preview)\\.[0-9]{8}\\.[0-9]{1,6}|-[0-9]{1,6})?$"
+  },
+  "events": {
+    "omo.omo_daily_active": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.day_utc": {
+        "type": "string",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+        "required": false,
+        "posthog_name": "day_utc"
+      },
+      "omo.is_server": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "is_server"
+      },
+      "omo.language": {
+        "type": "string",
+        "values": [
+          "ar",
+          "bg",
+          "bn",
+          "ca",
+          "cs",
+          "da",
+          "de",
+          "el",
+          "en",
+          "es",
+          "et",
+          "fa",
+          "fi",
+          "fr",
+          "he",
+          "hi",
+          "hr",
+          "hu",
+          "id",
+          "it",
+          "ja",
+          "ko",
+          "lt",
+          "lv",
+          "ms",
+          "nb",
+          "nl",
+          "no",
+          "pl",
+          "pt",
+          "ro",
+          "ru",
+          "sk",
+          "sl",
+          "sr",
+          "sv",
+          "th",
+          "tr",
+          "uk",
+          "vi",
+          "zh",
+          "other"
+        ],
+        "required": false,
+        "posthog_name": "language"
+      },
+      "omo.package_name": {
+        "type": "string",
+        "values": [
+          "oh-my-openagent",
+          "oh-my-opencode"
+        ],
+        "required": false,
+        "posthog_name": "package_name"
+      },
+      "omo.plugin_name": {
+        "type": "string",
+        "values": [
+          "oh-my-openagent"
+        ],
+        "required": false,
+        "posthog_name": "plugin_name"
+      },
+      "omo.runtime": {
+        "type": "string",
+        "values": [
+          "bun",
+          "node"
+        ],
+        "required": false,
+        "posthog_name": "runtime"
+      },
+      "omo.runtime_version": {
+        "type": "string",
+        "pattern": "^[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}(-(alpha|beta|rc|dfa)\\.[0-9]{1,6}|-(nightly|preview)\\.[0-9]{8}\\.[0-9]{1,6}|-[0-9]{1,6})?$",
+        "required": false,
+        "posthog_name": "runtime_version"
+      },
+      "omo.shell": {
+        "type": "string",
+        "values": [
+          "bash",
+          "zsh",
+          "sh",
+          "fish",
+          "dash",
+          "ksh",
+          "tcsh",
+          "nu",
+          "pwsh",
+          "powershell",
+          "cmd",
+          "other"
+        ],
+        "required": false,
+        "posthog_name": "shell"
+      },
+      "omo.source": {
+        "type": "string",
+        "values": [
+          "plugin",
+          "cli"
+        ],
+        "required": false,
+        "posthog_name": "source"
+      },
+      "omo.terminal": {
+        "type": "string",
+        "values": [
+          "Apple_Terminal",
+          "iTerm.app",
+          "vscode",
+          "cursor",
+          "windsurf",
+          "zed",
+          "WezTerm",
+          "ghostty",
+          "tmux",
+          "Hyper",
+          "WarpTerminal",
+          "kitty",
+          "alacritty",
+          "Tabby",
+          "rio",
+          "mintty",
+          "other"
+        ],
+        "required": false,
+        "posthog_name": "terminal"
+      },
+      "omo.trigger": {
+        "type": "string",
+        "values": [
+          "plugin_loaded",
+          "run_started"
+        ],
+        "required": false,
+        "posthog_name": "reason"
+      },
+      "omo.utc_offset_minutes": {
+        "type": "number",
+        "integer": true,
+        "min": -720,
+        "max": 840,
+        "required": false,
+        "posthog_name": "utc_offset_minutes"
+      }
+    }
+  },
+  "spans": {},
+  "values": {
+    "host.arch": {
+      "source": "node os.arch()",
+      "rows": [
+        {
+          "id": "x64",
+          "wire": "amd64"
+        },
+        {
+          "id": "arm64",
+          "wire": "arm64"
+        },
+        {
+          "id": "ia32",
+          "wire": "x86"
+        },
+        {
+          "id": "arm",
+          "wire": "arm32"
+        },
+        {
+          "id": "other",
+          "wire": "other"
+        }
+      ]
+    },
+    "os.type": {
+      "source": "node os.platform()",
+      "rows": [
+        {
+          "id": "darwin",
+          "wire": "darwin"
+        },
+        {
+          "id": "linux",
+          "wire": "linux"
+        },
+        {
+          "id": "win32",
+          "wire": "windows"
+        }
+      ]
+    }
+  },
+  "resource_projections": {},
+  "derived_properties": {},
+  "sha256": "9b8aa03b89ed4fe6b35fd4c422a0146976725bf7129ec3c123ad1abb280f707b"
+}
