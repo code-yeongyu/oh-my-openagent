@@ -254,7 +254,8 @@ export const SDK_RUNTIME_FILES = [
     // exports, resolved at run time from the engine this file runs in or omo-ai's pinned one, never inlined (13.37 MB).
     externals: ["@code-yeongyu/senpi/engine"],
     // 1,238 at its first build (#15878), measured: the version gate and the port over the external engine export.
-    ceiling: 1_238,
+    // 1,244 in train 25's split build, measured: + its one shared-chunk import; the engine export stays external.
+    ceiling: 1_244,
     staticSet: "omo-sdk-engine-static-modules.json",
     packages: [],
   },
