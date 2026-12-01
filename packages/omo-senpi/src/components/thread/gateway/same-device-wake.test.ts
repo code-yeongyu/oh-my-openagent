@@ -105,7 +105,8 @@ describe("the same-device switch", () => {
     expect(result.kind === "ok" && result.delivery).toEqual({
       kind: "queued",
       queue_position: 1,
-      waiting_on: { kind: "hold" },
+      // The hold carries its own advice (#15457); the delivery itself carries no reopen action, since it is not offline.
+      waiting_on: { kind: "hold", next_action: expect.any(String) },
     })
     expect(await sender.store.woken.list()).toEqual([])
     expect(carried).toEqual([])
