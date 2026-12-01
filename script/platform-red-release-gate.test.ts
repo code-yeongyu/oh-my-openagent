@@ -37,7 +37,7 @@ interface Waiver {
   editedHoursAgo?: number
   block?: string
   actor?: string
-  baseRun?: { head: string; conclusion: string }
+  baseRun?: { head: string; conclusion: string; event?: string; branch?: string; path?: string }
 }
 const iso = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString().replace(/\.\d+Z$/, "Z")
 const waiverBlock = (sha: string) =>
@@ -80,7 +80,18 @@ function gate(trackers: Record<number, string[]> | string[] | null, releaseSha: 
     }),
   )
   const baseRun = waiver?.baseRun ?? { head: at(0), conclusion: "failure" }
-  writeFileSync(join(dir, "run-7.json"), JSON.stringify({ head_sha: baseRun.head, conclusion: baseRun.conclusion }))
+  writeFileSync(
+    join(dir, "run-7.json"),
+    JSON.stringify({
+      head_sha: baseRun.head,
+      conclusion: baseRun.conclusion,
+      event: baseRun.event ?? "workflow_dispatch",
+      head_branch: baseRun.branch ?? `dev-platforms/${baseRun.head}`,
+      triggering_actor: { login: "lead" },
+      head_repository: { full_name: "o/p" },
+      path: baseRun.path ?? ".github/workflows/ci.yml",
+    }),
+  )
   writeFileSync(join(dir, "issue-comments.json"), "[]")
   writeFileSync(
     join(dir, "gh"),
@@ -225,6 +236,10 @@ describe("#given a platform_red_waiver on a release whose source carries the red
     ["ran on the release source itself", { head: at(2), conclusion: "failure" }, "not a strict ancestor"],
     ["succeeded", { head: at(0), conclusion: "success" }, "concluded 'success'"],
     ["was cancelled", { head: at(0), conclusion: "cancelled" }, "concluded 'cancelled'"],
+    ["is a pull request run", { head: at(0), conclusion: "failure", event: "pull_request" }, "not a dev push, schedule"],
+    ["is a push on another branch", { head: at(0), conclusion: "failure", event: "push", branch: "feature" }, "not on dev"],
+    ["is a dispatch on another branch", { head: at(0), conclusion: "failure", branch: "release-ci/x" }, "not a pinned dev run"],
+    ["is another workflow", { head: at(0), conclusion: "failure", path: ".github/workflows/x.yml" }, "not ci.yml"],
   ])(
     "#when the base run %s #then it is not pre-release evidence and the release is refused",
     (_case, baseRun, reason) => {

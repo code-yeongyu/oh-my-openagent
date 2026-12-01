@@ -94,10 +94,23 @@ admit_waiver() {
     refuse_waiver "the waiver block names ${pair_count} job_test pairs; a release with more than 30 platform reds is stopped, not waived"
   # The base run is the evidence: a failed run on a strict ancestor of the release source, so the reds predate it.
   run_id="${base_run#*/actions/runs/}" run_id="${run_id%%/*}"
-  run="$(gh api "repos/${GH_REPO}/actions/runs/${run_id}" --jq '[.head_sha, (.conclusion // "")] | @tsv')" ||
+  run="$(gh api "repos/${GH_REPO}/actions/runs/${run_id}" --jq '[.head_sha, (.conclusion // ""), .event, (.head_branch // ""),
+    (.triggering_actor.login // ""), (.head_repository.full_name // ""), .path] | @tsv')" ||
     not_pre_release_red "could not read run ${run_id}"
-  IFS=$'\t' read -r run_head run_conclusion <<< "$run"
+  IFS=$'\t' read -r run_head run_conclusion run_event run_branch run_trigger run_repo run_path <<< "$run"
   [ "$run_conclusion" = failure ] || not_pre_release_red "run ${run_id} concluded '${run_conclusion}', not failure"
+  # Dev's own ci.yml evidence only: a push or scheduled run on dev, or the pinned dev run dev-pinned-platforms.yml
+  # dispatches on dev-platforms/<its head> (#15542); never a pull request or another branch. The pinned run's head is
+  # then a dev commit by the strict-ancestor check below, since the release source is.
+  [ "$run_repo" = "$GH_REPO" ] || not_pre_release_red "run ${run_id} ran in ${run_repo:-another repository}"
+  [ "$run_path" = .github/workflows/ci.yml ] || not_pre_release_red "run ${run_id} is ${run_path:-?}, not ci.yml"
+  case "$run_event" in
+    push | schedule) [ "$run_branch" = dev ] ||
+      not_pre_release_red "run ${run_id} is a ${run_event} run on '${run_branch}', not on dev" ;;
+    workflow_dispatch) [ "$run_branch" = "dev-platforms/${run_head}" ] ||
+      not_pre_release_red "run ${run_id} is a dispatch on '${run_branch}' by ${run_trigger}, not a pinned dev run" ;;
+    *) not_pre_release_red "run ${run_id} is a ${run_event} run, not a dev push, schedule or pinned dev run" ;;
+  esac
   [[ "$run_head" =~ ^[0-9a-f]{40}$ ]] || not_pre_release_red "run ${run_id} reports no head sha"
   git cat-file -e "${run_head}^{commit}" 2>/dev/null || git fetch -q --no-tags origin "$run_head" ||
     not_pre_release_red "run ${run_id}'s head ${run_head} cannot be fetched"
