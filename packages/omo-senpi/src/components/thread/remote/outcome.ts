@@ -2,7 +2,8 @@ import type { CommandResult } from "../../remote/index"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { threadToolFailure, type ThreadToolFailure } from "../errors"
 import { REFUSAL_CODES } from "../gateway/result"
-import type { RemoteCommandOutcome } from "./ports"
+import { refusal } from "../refusal-texts"
+import type { PairLaneRefusal, RemoteCommandOutcome } from "./ports"
 
 /**
  * The one mapping between what the device service answers for a command on another device and what every caller
@@ -29,6 +30,33 @@ export function chainCountLimitFailure(device: string, extra: Readonly<Record<st
     `Do not retry or extend this chain; finish with what you have. Only the user of device ${device} can allow more hops, by raising or unsetting threads.chainCountLimit there.`,
     { ...extra, device, reason: "chain_count_limit", setting: "threads.chainCountLimit" },
   )
+}
+
+const HOUR_MS = 3_600_000
+const ageText = (ms: number): string =>
+  ms >= HOUR_MS ? `${Math.floor(ms / HOUR_MS)} h` : `${Math.floor(Math.max(0, ms) / 60_000)} min`
+
+/**
+ * #16024: the relay refuses this device's pair lane toward `device`, so the device service answered host_not_answering
+ * without sending anything. No retry helps until the lane's counters converge, so the answer names the lane instead.
+ */
+function pairLaneFailure(lane: PairLaneRefusal, device: string): Failure {
+  const details = { device, reason: "pair_lane_refused", lane: lane.lane, relay_reason: lane.relay_reason }
+  const slots = { device, lane: lane.lane, relay_reason: lane.relay_reason }
+  if (lane.last_accepted_ms === null)
+    return {
+      kind: "error",
+      error: refusal("relay.pair_lane_refused_never_accepted", slots, { ...details, effect: "none" }),
+    }
+  const age = lane.observed_ms - lane.last_accepted_ms
+  return {
+    kind: "error",
+    error: refusal(
+      "relay.pair_lane_refused",
+      { ...slots, age: ageText(age) },
+      { ...details, last_accepted_ms: lane.last_accepted_ms, last_accepted_age_ms: age, effect: "none" },
+    ),
+  }
 }
 
 export function outcomeOf(result: CommandResult): RemoteCommandOutcome {
@@ -208,6 +236,7 @@ export function outcomeFailure(
       "On that device run `omo host ensure`; if it answers primary_without_product_plugin, run `omo host handoff` once that host's sessions are idle; if it refuses, save its output and `omo host status --json`, stop only the primary host (`omo host stop`; never `--force`, which ends its live sessions) and ensure again; with no `omo host` command (omob), restart that omo; if it still names no engine, update the device service on both devices. Then retry.",
       { device, reason: outcome.reason, remedy: "host_ensure_restart_or_update_device_service" },
     )
+  if (outcome.kind === "refused" && outcome.pair_lane !== undefined) return pairLaneFailure(outcome.pair_lane, device)
   if (UNANSWERED.has(outcome.reason))
     return fail(
       "host_unavailable",
