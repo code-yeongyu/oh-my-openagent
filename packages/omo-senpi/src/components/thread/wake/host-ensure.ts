@@ -3,7 +3,8 @@ import { existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
 import { withPinnedColdStart } from "../../../../../omo-native/bin/lib/pinned-session-host.js"
-import { resolveSenpiLaunch, withoutForeignPackageDirEnv } from "../../memory/worker/senpi-command"
+import { type resolveSenpiLaunch, withoutForeignPackageDirEnv } from "../../memory/worker/senpi-command"
+import { resolveHostEnsureLaunch } from "./installed-launcher"
 
 export type EngineLauncher = ReturnType<typeof resolveSenpiLaunch>
 
@@ -72,7 +73,7 @@ export function engineHostEnsure(options: EngineHostEnsureOptions): HostEnsure {
   return async () => {
     let launch: EngineLauncher
     try {
-      launch = (options.launch ?? (() => resolveSenpiLaunch({ ...options.env })))()
+      launch = (options.launch ?? (() => resolveHostEnsureLaunch({ ...options.env })))()
     } catch (error) {
       options.warn(`thread wake: no engine CLI to ensure the operator host: ${String(error)}`)
       return { reason: "no_engine_cli" }

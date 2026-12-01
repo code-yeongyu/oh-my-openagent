@@ -51,6 +51,13 @@ export const RELAY_TEXTS = {
     message: "Device {device} cannot wake that session ({reason}).",
     next_action: ADDRESS_ANOTHER,
   },
+  // The refusal is of the sending device, not of the session: another thread on that device fails the same way, so
+  // pointing elsewhere cannot help (#15276).
+  "relay.wake_sender_not_admitted": {
+    code: "not_resumable",
+    message: "Device {device} cannot wake that session ({reason}).",
+    next_action: "Send from the machine that holds the thread, or ask the owner of {device} to admit this one.",
+  },
   "relay.wake_queue_full": {
     code: "queue_full",
     message: "The session on device {device} has a full backlog.",
