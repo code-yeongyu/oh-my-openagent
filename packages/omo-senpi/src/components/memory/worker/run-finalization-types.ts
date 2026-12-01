@@ -18,6 +18,14 @@ export interface ReservationStatePort extends ReflectionReservationPort {
   }>
   /** Promotes a lone `pending.json` that a CLI release left behind (DESIGN.r2 4.1b), under this process. */
   promotePending?(options?: ReflectionReservationLockOptions): Promise<ReservedRun | undefined>
+  /** Moves a queued run that must never launch late aside (#15917); see `setAsideStaleQueue`. */
+  setAsidePending?(
+    isStale: (
+      state: { readonly active?: ReservedRun; readonly pending?: ReservedRun },
+      pendingWrittenAt: number | undefined,
+    ) => Promise<boolean>,
+    options?: ReflectionReservationLockOptions,
+  ): Promise<ReservedRun | undefined>
 }
 
 export interface RunFinalizationContext extends RunLivenessSeams {
@@ -47,6 +55,7 @@ export interface DurableFinalizationDecision {
   readonly reason?: string
   readonly detail?: string
   readonly integrationSha?: string
+  readonly conflictPaths?: readonly string[]
   /** The supervisor died before publishing; its child's committed tip was validated and recovered. */
   readonly recoveredFromWorktree?: true
 }

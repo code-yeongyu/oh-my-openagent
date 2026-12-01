@@ -238,6 +238,11 @@ export const OMO_CODE_REGISTRY = {
     next_action:
       "Call threads.list or devices.list for the current ids, then call it again; for the account, sign this device in again.",
   },
+  // #14939: the holder acknowledged a control and its state, read after it, shows the request not in effect; definite.
+  not_applied: {
+    namespaces: ["threads"],
+    next_action: "The request is not in effect; it is safe to repeat the call, or pick another model.",
+  },
   not_online_before_deadline: {
     namespaces: ["devices"],
     next_action:
@@ -516,7 +521,7 @@ export const HELD_CODES: Readonly<Record<string, HeldCode>> = {
   prompt_not_started: {
     because: "inside-ok-answer",
     row: "threads.create",
-    note: "carried inside an ok answer: the thread is created and the first prompt's failure is its prompt.error",
+    note: "carried inside an ok answer: the thread is created and the first prompt's failure is its prompt.error; a send to another device's session whose engine has no model credential there also fails with it (#15887), which no one-device parity scenario reaches",
   },
   reply_target_mismatch: {
     because: "principal-only",
