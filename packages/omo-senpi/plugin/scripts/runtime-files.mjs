@@ -80,7 +80,8 @@ export const SDK_RUNTIME_FILES = [
     // 623,485 at omo train 2026-11-30 train 21: 622,526 + #15729 +585 + #15189 +162 + #15816 +212 (LEAD-approved)
     // 623,743 at omo train 2026-11-30 train 22 (measured; #15741, #15880, #15834 as LEAD-approved)
     // 80,243 at omo train 2026-11-30 train 23 (measured entry; #15882 moved shared code into chunks)
-    ceiling: 80_243,
+    // 81,014 at train 23's final head (measured; #15924's root reads +771)
+    ceiling: 81_014,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -124,7 +125,8 @@ export const SDK_RUNTIME_FILES = [
     // 335,935 at train 21: 333,579 + #15189 +2,356 (kept list + thread/tools/backlog-ops.ts) (LEAD-approved)
     // 337,129 at train 22 (measured; #15880's sign_in_required relabel reaches the thread runtime, LEAD-approved)
     // 112,977 at train 23 (measured entry; the #14951 stack, #15886/#15936/#15883/#15931 thread tools, #15858's lazy table)
-    ceiling: 112_977,
+    // 115,210 at train 23's final head (measured; #15924 +2,280, #14997 +115, #15931 -162)
+    ceiling: 115_210,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
@@ -262,7 +264,8 @@ export const SDK_RUNTIME_CHUNKS = {
   name: "chunks",
   // CEILING_PLACEHOLDER
   // 710,359 at train 23 (measured; the shared chunks, LEAD-approved kept unexpected-port.ts + owner-only.ts)
-  ceiling: 710_359,
+  // 714,595 at train 23's final head (measured; #14997 +3,869, #15931 +348, #15924 +19)
+  ceiling: 714_595,
   staticSet: "omo-sdk-chunks-static-modules.json",
 }
 
