@@ -42,7 +42,7 @@ const pr = await client.pr.view({ repo: "owner/name", number: 123 })
 | `gh issue view / list / status / create / edit / comment / close / reopen` | `issue.view` `issue.list` `issue.status` `issue.create` `issue.edit` `issue.comment` `issue.close` | `list` excludes PRs and sorts by update; `close` takes `reason` and a `comment`; reopen is `edit({ state: "open" })` |
 | `gh issue pin / unpin / lock / unlock / transfer / develop / delete` | `issue.pin` `issue.unpin` `issue.lock` `issue.unlock` `issue.transfer` `issue.develop` `issue.delete` | `develop` lists or creates a linked branch; `delete` cannot be undone |
 | `gh run list / view` | `run.list` `run.view` | filter by `workflow`, `branch`, `sha`, `status`; `view` names the failed steps |
-| `gh run view --log-failed` | `run.logs` | failed jobs only; the raw tail is runner cleanup, so pass `grep: "##\\[error\\]"` to get the cause |
+| `gh run view --log-failed`, `--log`, `--job`, `--attempt` | `run.logs`, `run.job` | returns `{ items }`, one per job: failed jobs by default, `allJobs`, `jobId` (any job), `attempt`, `step` (number from `run.job`, or part of a name); `tail` (150), `head`, `full`, `maxBytes`; `output: <dir>` writes `<jobId>.log` files; an unavailable log is that job's `error`, and no matching job gives a `note`; the raw tail is runner cleanup, so pass `grep: "##\\[error\\]"` for the cause |
 | `gh run watch` | `run.wait` | returns the conclusion with failed jobs and steps |
 | `gh run rerun / cancel / delete / download` | `run.rerun` `run.cancel` `run.delete` `run.download` | cancel only runs you started; `download` unpacks artifacts into `dir` |
 | `gh workflow run / list / view / enable / disable` | `run.dispatch` `workflow.list` `workflow.view` `workflow.enable` `workflow.disable` | |

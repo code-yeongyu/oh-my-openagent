@@ -143,7 +143,16 @@ describe("operations", () => {
           name: "test",
           status: "completed",
           conclusion: "failure",
-          steps: [{ name: "bun test", conclusion: "failure" }],
+          started_at: "2026-11-25T01:02:00Z",
+          steps: [
+            {
+              number: 1,
+              name: "bun test",
+              status: "completed",
+              conclusion: "failure",
+              started_at: "2026-11-25T01:02:00Z",
+            },
+          ],
         },
       ],
     };
@@ -165,7 +174,9 @@ describe("operations", () => {
             )
           : undefined,
     ]);
-    const [log] = await createClient(deps).run.logs({
+    const {
+      items: [log],
+    } = await createClient(deps).run.logs({
       runId: 9,
       grep: "error",
     });

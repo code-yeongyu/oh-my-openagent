@@ -1,4 +1,4 @@
-import { op, s, SurfaceError } from "../vendor/surface/index.ts";
+import { op, s } from "../vendor/surface/index.ts";
 import { enc, limitField, reads, repoField, writes } from "./fields.ts";
 import type { GitHub } from "./http.ts";
 import { arr, at, num, optNum, optStr, str } from "./read.ts";
@@ -7,13 +7,12 @@ const runIdField = s.integer({
   description:
     "Workflow run id (databaseId; the number in .../actions/runs/<id>).",
 });
-const FAILED = new Set([
+export const FAILED = new Set([
   "failure",
   "timed_out",
   "startup_failure",
   "cancelled",
 ]);
-const STAMP = /^\d{4}-\d\d-\d\dT[\d:.]+Z /;
 
 export const runSummary = (w: unknown) => ({
   id: num(w, "id"),
@@ -103,80 +102,6 @@ export const actionOps = (gh: GitHub) => ({
         await gh.rest("GET", `repos/${r.full}/actions/runs/${runId}`),
       );
       return { repo: r.full, ...run, jobs: await runJobs(gh, r.full, runId) };
-    },
-  }),
-  logs: op({
-    description:
-      "Log tails of a run's failed jobs (or one job), timestamps stripped, optionally only lines matching a regex. Replaces `gh run view --log-failed`.",
-    input: s.object({
-      repo: repoField,
-      runId: s.optional(runIdField),
-      jobId: s.optional(
-        s.integer({ description: "One job id; overrides runId." }),
-      ),
-      allJobs: s.optional(
-        s.boolean({ description: "Include jobs that did not fail." }),
-      ),
-      tail: s.optional(
-        s.integer({ description: "Last N lines per job (default 150)." }),
-      ),
-      grep: s.optional(
-        s.string({
-          description:
-            "Case-insensitive regex; keep only matching lines (applied before tail).",
-        }),
-      ),
-    }),
-    annotations: reads,
-    run: async ({ repo, runId, jobId, allJobs, tail, grep }) => {
-      const r = await gh.repo(repo);
-      const pattern = grep === undefined ? undefined : new RegExp(grep, "i");
-      let jobs: {
-        readonly id: number;
-        readonly name: string;
-        readonly conclusion: string | null;
-      }[];
-      if (jobId !== undefined) {
-        const j = await gh.rest("GET", `repos/${r.full}/actions/jobs/${jobId}`);
-        jobs = [
-          {
-            id: jobId,
-            name: str(j, "name"),
-            conclusion: optStr(j, "conclusion"),
-          },
-        ];
-      } else if (runId !== undefined) {
-        jobs = (await runJobs(gh, r.full, runId)).filter(
-          (j) => allJobs === true || FAILED.has(j.conclusion ?? ""),
-        );
-      } else {
-        throw new SurfaceError(
-          "usage",
-          "pass runId or jobId",
-          "find run ids with `run list` or `pr checks`",
-        );
-      }
-      return Promise.all(
-        jobs.map(async (j) => {
-          const lines = (
-            await gh.logs(`repos/${r.full}/actions/jobs/${j.id}/logs`)
-          )
-            .trimEnd()
-            .split(/\r?\n/)
-            .map((l) => l.replace(STAMP, ""));
-          const kept =
-            pattern === undefined
-              ? lines
-              : lines.filter((l) => pattern.test(l));
-          return {
-            jobId: j.id,
-            name: j.name,
-            conclusion: j.conclusion,
-            totalLines: lines.length,
-            lines: kept.slice(-(tail ?? 150)),
-          };
-        }),
-      );
     },
   }),
   dispatch: op({
