@@ -1,3 +1,27 @@
+## 2026-11-30 - enroll under a person's enrollment grant (#15762)
+
+`src/components/omo-sdk/enroll/`: `EnrollWithInvite` takes `grant`, `session` and `provider`; the invite step spends the grant through the new `spendGrant` port (the mint's signing path, `withSigningKey` lending the key to the signature alone) and, with no device name, reads the grant's prefix through `grantNamePrefix`. `grant-revoke.ts` (`revokeUnderGrant`, in the enroll runtime file only) revokes a device enrolled under a grant in the same session; no root call serves it yet. The root gains the three input fields, six registry codes and the `enroll-grant` matrix line, which the agent-session gate exempts by the r3 LEAD's ruling. The wire code is service-auth's: `spendEnrollmentGrant` (`device-invite-mint.ts`) shares the mint's signed request and refusal reading, `device-invite.ts` adds the spend transcript (`omo-enrollment-grant-spend/v1`), and `enrollment-grant.ts` reads a grant's prefix and calls the scoped revoke `POST /v1/account/enrollment-grants/:id/devices/:deviceId/revoke` with the spend's session.
+
+## 2026-11-29 - enroll by device invite, and devices.revoke on the root (#15631)
+
+`src/components/omo-sdk/enroll/`: `EnrollRequest` is `EnrollWithCode | EnrollWithInvite`; the invite route (`invite-sign-in.ts`) runs the target's keys step, the `mintInvite` port (`default-ports.ts`, signed through `AccountAccess`'s new `withSigningKey`, which lends the key read in `access.ts` to the signature alone) and the redeem step, each a typed refusal at `sign_in`; a target whose `--check` lacks the invite route after install refuses `target_omo_outdated`. The invite code runs only in the enroll runtime file (`runtime/omo-sdk/enroll.js`); the root gains `via` on devices.enroll's input and the codes. `index.ts` is split into `events.ts`, `target-session.ts` and `code-sign-in.ts`. `devices/revoke.ts` serves the root's `devices.revoke` from the same enroll runtime file, through the one loader `devices.enroll` uses (a file that cannot load answers `runtime_file_unavailable` for `enroll`); parity scenario `devices.revoke/prefix-shared` is recorded as a difference (decision 34's six-character prefix).
+
+## 2026-11-30 - Give refused senders the correct recovery step (#15346)
+
+The `sender_not_admitted` relay refusal names the holder machine and its owner. The `not_wakeable` refusal still advises choosing another thread.
+
+## 2026-11-30 - Explain how to reopen an offline thread (#15308)
+
+Offline sends include a structured `next_action` for `thread_create`, and the tool displays the reopen command.
+
+## 2026-11-22 - Keep one-shot facts pending for later extraction (#11039)
+
+Session binding passes the one-shot mode to memory's settle handler. Interactive sessions still start the extractor when the pending queue or debounce calls for it.
+
+## 2026-11-22 - Distinguish an interrupted reopen from an explicit Stop
+
+`packages/omo-senpi/src/components/task/engine-hold-reader.ts` excludes the engine's `interrupted-run` session hold from the user-Stop check while retaining real Stop holds and run fences. Session-start reconciliation can then revive the parked child without creating a pause ledger.
+
 ## 2026-12-01 - thread_list spawns no git process for all_scope and resolves each cwd's git root once (#16107)
 
 `src/components/thread/tools/read-ops.ts` `listThreads`: with `all_scope` it no longer computes the caller's workspace spellings or the scoped entry set, which it never used: each spawned `git rev-parse --show-toplevel` once per distinct thread cwd on every call (95 cwds on a busy host: one listing took 17-34 s, past the 15 s deadline of callers that read liveness from it). The workspace root unit moves out of `addressing.ts` into `workspace-root.ts`, where a directory's top level is cached process-wide (60 s TTL, at most 1024 directories, least recently used out, dropped as soon as the directory is gone; a missing directory is never cached), so a scoped listing resolves each cwd once instead of on every call. `thread-list-git-cost.test.ts` counts git spawns. The plugin bundles are not regenerated here. Fixes #16107.
