@@ -118,6 +118,8 @@ export function resolveOmoConfigPaths(options: ResolveOmoConfigPathsOptions): re
   )
   return [
     { path: userPath, scope: "user" },
-    ...projectPaths.map((path): OmoConfigPathCandidate => ({ path, scope: "project" })),
+    ...projectPaths
+      .filter((path) => resolve(path) !== resolve(userPath))
+      .map((path): OmoConfigPathCandidate => ({ path, scope: "project" })),
   ]
 }

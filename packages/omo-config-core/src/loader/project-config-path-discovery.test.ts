@@ -97,6 +97,20 @@ describe("findProjectConfigPathsFarthestFirst", () => {
     expect(paths).toEqual([projectConfigPath(projectDir)])
   })
 
+  test("#given the account-record lookup failed and a scratch HOME inside the real home #when resolving project paths from inside HOME #then the real home's .omo is never a project layer", () => {
+    // given
+    const realHomeDir = resolve("/home/alice")
+    const scratchHomeDir = join(realHomeDir, "tmp", "scratch")
+    const projectDir = join(scratchHomeDir, "work", "project")
+    const fileSystem = makeProjectFileSystem([realHomeDir, scratchHomeDir, projectDir])
+
+    // when: a failed lookup leaves $HOME as the account home
+    const paths = findProjectConfigPathsFarthestFirst(projectDir, scratchHomeDir, fileSystem, scratchHomeDir)
+
+    // then
+    expect(paths).toEqual([projectConfigPath(projectDir)])
+  })
+
   test("#given a symlinked project .omo directory #when resolving project paths #then it is refused", () => {
     // given
     const projectDir = resolve("/opt/work/project")
