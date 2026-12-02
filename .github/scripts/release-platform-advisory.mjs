@@ -1,8 +1,9 @@
 // macOS/Windows release CI reds are advisory: Q's standing rule (2026-12-01) is that a red platform test is handled
 // after the release, not by blocking it. The release push proof accepts a run in which a contract platform job failed
-// only in its named test steps, and a status job that only aggregates such jobs; publish opens or updates one issue per
-// failing test (release-platform-advisory-issues.ts). A platform job that failed outside its test steps (setup,
-// install, build), timed out or was cancelled is not advisory and refuses; every Linux job and check must still pass.
+// only in its named test steps, and a status job that only aggregates such jobs (no tracking issue: Q's 12-01 rule
+// abolished them; dev's full-matrix push runs and auto-revert are the net). A platform job that failed outside its test
+// steps (setup, install, build), timed out or was cancelled is not advisory and refuses; every Linux job and check must
+// still pass.
 // Pure: every input is data the caller already read.
 //
 // table     release-proof-contract.json platformAdvisory: { jobs: { <job>: [test step] }, aggregates: { <job>: [step] } }
