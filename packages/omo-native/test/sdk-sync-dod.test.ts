@@ -1,6 +1,5 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import { openAccountSession } from "../../memory-core/src/sync/account/session.ts"
@@ -11,16 +10,12 @@ import {
 import { pinnedDir } from "../../memory-core/src/sync/account/testing/two-members.test-support.ts"
 import {
   createWorld,
-  type Device,
   freshStateDir,
   newDevice,
   removeWorldStateDirs,
 } from "../../memory-core/src/sync/recovery/testing/world.test-support.ts"
-import { gitRepo } from "../../memory-core/src/sync/engine/engine-harness.test-support.ts"
-import { openDeviceSync, type SyncSession } from "../../memory-core/src/sync/engine/open.ts"
-import type { World } from "../../memory-core/src/sync/recovery/testing/world.test-support.ts"
 import { deviceRecovery } from "../sdk-sync-recover"
-import { contextOver, deviceSection, rootOver, until } from "./sdk-sync-dod.test-support"
+import { contextOver, deviceSection, memberEngine, rootOver, until } from "./sdk-sync-dod.test-support"
 import { ENROLLED, recoverWorld, typing } from "./sync-cli-recover.test-support"
 
 // The memory-sync definition of done (#10178), SDK half: a device is turned on, off and recovered only through the omo
@@ -95,47 +90,11 @@ describe("memory sync through the omo SDK root", () => {
   })
 })
 
-const SPACE = new Uint8Array(16).fill(3)
 const NOTE = (text: string) => `---\ndescription: synced\n---\n${text}\n`
 const closers: (() => Promise<unknown>)[] = []
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close()
 })
-
-/** The production engine for one device's memory repository, over the given session (stopped; cycles run by hand). */
-async function engineOver(label: string, session: SyncSession, repo?: string) {
-  const base = await mkdtemp(join(tmpdir(), `omo-sdk-dod-${label}-`))
-  closers.push(() => rm(base, { recursive: true, force: true }))
-  const dir = repo ?? join(base, "repo")
-  if (repo === undefined) {
-    await mkdir(dir, { recursive: true })
-    await gitRepo(dir)
-  }
-  const sync = await openDeviceSync({
-    repoDir: dir,
-    stateDir: join(base, "state"),
-    locksDir: join(base, "locks"),
-    session,
-    machineId: `m-${label}`,
-  })
-  if (sync === null) throw new Error(`the engine refused ${label}`)
-  closers.push(() => sync.close())
-  return { repo: dir, sync }
-}
-
-async function memberEngine(server: ChainWireServer, world: World, who: Device, pinDir: string, space = SPACE) {
-  const opened = await openAccountSession({
-    baseUrl: server.url,
-    token: () => server.tokenFor({ ...who.principal }),
-    account: world.account,
-    serviceDeviceId: who.principal.id,
-    keyring: who.keyring,
-    pinDir,
-    spaceId: space,
-  })
-  if (!opened.ok) throw new Error(`no account session: ${opened.reason}`)
-  return engineOver(who.principal.id, opened.session)
-}
 
 describe("recovery over HTTP, followed by the engine", () => {
   test("#given a phrase account served over HTTP, with a member's memory on it #when a fresh device recovers through sync.recover #then sync is on and its engine applies that memory", async () => {
@@ -145,7 +104,7 @@ describe("recovery over HTTP, followed by the engine", () => {
     const owner = contextOver(server, world, world.owner, await pinnedDir(world))
     await owner.pairing.setAccountSync(true)
     await owner.pairing.setDeviceSync(owner.serviceDeviceId, true)
-    const writer = await memberEngine(server, world, world.owner, owner.pinDir)
+    const writer = await memberEngine(closers, server, world, world.owner, owner.pinDir)
     await writeFile(join(writer.repo, "before.md"), NOTE("before recovery"))
     expect((await writer.sync.engine.runCycle()).pushed).toBe(true)
 
@@ -158,7 +117,7 @@ describe("recovery over HTTP, followed by the engine", () => {
       kind: "ok",
       value: { recovered: true, sync: "on", writable: true },
     })
-    const recovered = await memberEngine(server, world, lost, pins)
+    const recovered = await memberEngine(closers, server, world, lost, pins)
     await recovered.sync.engine.runCycle()
     expect(await readFile(join(recovered.repo, "before.md"), "utf8")).toBe(NOTE("before recovery"))
   })

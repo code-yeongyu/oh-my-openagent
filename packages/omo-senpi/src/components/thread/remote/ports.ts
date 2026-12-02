@@ -296,6 +296,17 @@ export type RemoteThreadSurface = {
   readonly chain: ChainCountWire
   /** The approval mode a session this surface creates is opened in (#6189): the creator's own. Absent: none is named. */
   readonly permissionPreset?: () => string | undefined
+  /**
+   * Where the last listing row of each thread id outlives this process (#15277), so a session file here never answers a
+   * bare id another device held once that device's rows leave the listing. Absent: the memory is this process's alone.
+   */
+  readonly lastHolders?: HolderMemory
+}
+
+/** The last-listed rows as an earlier process saved them, and the save of this process's (address/account.ts). */
+export type HolderMemory = {
+  readonly load: () => Promise<readonly RemoteSessionRow[]>
+  readonly save: (rows: readonly RemoteSessionRow[]) => void
 }
 
 // A UUIDv7 carries its creation time in its first 48 bits (RFC 9562 section 5.7); engine durable ids are UUIDv7.

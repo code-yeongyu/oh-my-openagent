@@ -6,10 +6,11 @@ import { addressBook } from "../tools/internals"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { withParentage, withReadParentage } from "../tools/parentage"
 import { listThreads, readThread, withBacklog } from "../tools/read-ops"
+import { narrowListing } from "../tools/list-narrowing"
 import type { ThreadCoreContext } from "./context"
 import type { LocatedThread } from "./located-types"
 import { type Failure, fail, guarded } from "./failures"
-import { unknownKeys } from "../contracts"
+import { THREAD_LIST_KEYS as LIST_KEYS, THREAD_READ_KEYS as READ_KEYS, unknownKeys } from "../contracts"
 import { isReadCursor } from "../../../../../omo-native/bin/lib/thread-read-cursor.js"
 import { invalidReadCursor } from "../reader"
 
@@ -18,11 +19,18 @@ type Scoped = { readonly all_scope?: boolean }
 /** Where a session lives right now, as `omo daemon adopt` needs it. */
 export type { LocatedThread } from "./located-types"
 
-export type CoreListRequest = Scoped & { readonly state?: readonly ThreadState[]; readonly children_of?: string }
+export type CoreListRequest = Scoped & {
+  readonly state?: readonly ThreadState[]
+  readonly children_of?: string
+  readonly query?: string
+  readonly limit?: number
+}
 export type CoreReadRequest = Scoped & {
   readonly thread: string
   readonly max_bytes?: number
   readonly cursor?: string
+  readonly limit?: number
+  readonly from_start?: boolean
 }
 export type CoreLocateResult = { readonly kind: "ok"; readonly thread: LocatedThread } | Failure
 export type CoreResolveRequest = Scoped & { readonly address: string; readonly workspace?: string }
@@ -30,8 +38,6 @@ export type CoreResolveRequest = Scoped & { readonly address: string; readonly w
 export type CoreResolveResult =
   { readonly kind: "ok"; readonly thread: string; readonly id: string; readonly device: string | null } | Failure
 
-const LIST_KEYS = ["all_scope", "state", "children_of"] as const
-const READ_KEYS = ["thread", "max_bytes", "cursor", "all_scope"] as const
 const LOCATE_KEYS = ["thread", "all_scope"] as const
 const RESOLVE_KEYS = ["address", "all_scope", "workspace"] as const
 
@@ -41,15 +47,19 @@ export function createReads(context: ThreadCoreContext) {
     guarded(
       async () =>
         unknownKeys(request, LIST_KEYS) ??
-        withParentage(
-          surface.store,
-          await listAcross(
-            options.remote,
-            await withBacklog(surface.store, listThreads(surface, await view(), request.all_scope, request.state)),
-            request.all_scope === true,
-            request.state,
+        narrowListing(
+          await withParentage(
+            surface.store,
+            await listAcross(
+              options.remote,
+              await withBacklog(surface.store, listThreads(surface, await view(), request.all_scope, request.state)),
+              request.all_scope === true,
+              request.state,
+            ),
+            request.children_of,
           ),
-          request.children_of,
+          request.query,
+          request.limit,
         ),
     )
   const read = (request: CoreReadRequest): Promise<ThreadToolResult> =>
@@ -66,6 +76,8 @@ export function createReads(context: ThreadCoreContext) {
               thread: request.thread,
               max_bytes: request.max_bytes,
               cursor: request.cursor,
+              limit: request.limit,
+              from_start: request.from_start,
               all_scope: request.all_scope,
             },
             UNKNOWN_CALLER,
