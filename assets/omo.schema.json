@@ -30543,6 +30543,15 @@
               "items": {
                 "type": "string"
               }
+            },
+            "playwright_mcp_env": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
             }
           },
           "additionalProperties": false

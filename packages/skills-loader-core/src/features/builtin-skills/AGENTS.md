@@ -73,6 +73,8 @@ skills whose declared MCP names collide with system MCP names.
 
 For the `playwright` (MCP) variant, `browser_automation_engine.playwright_mcp_args` (string array) appends extra CLI flags after the default `npx @playwright/mcp@latest` invocation, e.g. `--executable-path` or `--no-sandbox` for sandboxed envs lacking a system Chrome. Threaded via `createBuiltinSkills({ playwrightMcpArgs })` into `createPlaywrightSkill({ mcp_args })` (`skills/playwright-mcp-skill.ts`); absent or empty leaves the default singleton byte-identical.
 
+`browser_automation_engine.playwright_mcp_env` (string record) is the sibling key for the spawned server's environment, threaded through `createBuiltinSkills({ playwrightMcpEnv })` into `createPlaywrightSkill({ mcp_env })` and emitted as `mcpConfig.playwright.env` only when non-empty. Extension mode needs it: `--extension` requires `PLAYWRIGHT_MCP_EXECUTABLE_PATH`, `PWTEST_EXTENSION_USER_DATA_DIR` and `PLAYWRIGHT_MCP_EXTENSION_TOKEN`, and the MCP client strips secret-shaped keys from the inherited environment. Both keys are user-layer only.
+
 ## TEAM-MODE SKILL GATING
 
 The `team-mode` skill is registered unconditionally but only **rendered** when `team_mode.enabled: true`:

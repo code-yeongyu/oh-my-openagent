@@ -61,6 +61,7 @@ loadPluginConfig(directory, ctx)
      - disabled_*: Set union
      - mcp_env_allowlist: user-only (security)
      - playwright_mcp_args: user-only (security)
+     - playwright_mcp_env: user-only (security)
      - others: override replaces
   4. Zod safeParse → defaults for omitted fields
   5. Legacy configuration is migrated once at startup into the unified OMO chain
