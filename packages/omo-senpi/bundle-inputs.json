@@ -613,6 +613,7 @@
     "packages/memory-core/src/sync/item/render-for-disk.ts",
     "packages/memory-core/src/sync/item/render.ts",
     "packages/memory-core/src/sync/item/state.ts",
+    "packages/memory-core/src/sync/item/style.ts",
     "packages/memory-core/src/sync/item/tag.ts",
     "packages/memory-core/src/sync/item/three-way.ts",
     "packages/memory-core/src/sync/item/transplant.ts",
