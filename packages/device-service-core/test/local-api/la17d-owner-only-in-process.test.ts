@@ -143,7 +143,11 @@ Get-Content -LiteralPath $out
       try {
         // The target is readable by the standard user alone now, so its own run reports the DACL it read back.
         const verified = JSON.parse(ran.out.trim().split(/\r?\n/).at(-1) ?? "{}") as { sid?: string; sddl?: string }
-        expect({ code: ran.code, exit: ran.out.includes("exit=0") }).toEqual({ code: 0, exit: true })
+        expect({
+          code: ran.code,
+          exit: ran.out.includes("exit=0"),
+          out: ran.out.includes("exit=0") ? "" : `${ran.out}${ran.err}`,
+        }).toEqual({ code: 0, exit: true, out: "" })
         expect(verified.sid).toMatch(/^S-1-5-21-/)
         expect(verified.sid).not.toBe(user.sid)
         const standard = parseSddl(verified.sddl ?? "")
