@@ -66,7 +66,9 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // 875,735 at train 21: 873,687 measured (#15729 + #15816 +7,336 minified) + 2 KB margin (LEAD)
     // 876,373 with #15073, measured = ruled: dev 815131891a at 875,439 + 934 (the thread argument alias table and the
     // new list, set_model and create inputs the omo SDK root carries; bun 1.4.5)
-    ceiling: 876_373,
+    // 877,169 with #15212 (#15881), measured: dev 35c279d6de at 876,373 + 796 (sync.recover's desktop surface: its
+    // principal-matrix row +722 and the recovery membership reads +75 the omo SDK root carries; bun 1.4.5)
+    ceiling: 877_169,
     external: [
       "#omo-sdk-account-runtime",
       "#omo-sdk-config-runtime",
