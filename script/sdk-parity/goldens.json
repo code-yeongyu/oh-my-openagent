@@ -777,7 +777,7 @@
           },
           "retry": {
             "modelFallback": true,
-            "fallbackRevertPolicy": "cooldown-expiry",
+            "fallbackRevertPolicy": "turn",
             "fallbackChains": {
               "claude-fable-5-2": [
                 "claude-opus-5-5",
