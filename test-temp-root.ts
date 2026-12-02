@@ -78,8 +78,16 @@ for (const name of ["TMPDIR", "TEMP", "TMP"] as const) process.env[name] = runRo
 // Entries the code under test writes under the OS temp dir for the whole process rather than per test:
 // the plugin logger's file (LOG_FILENAME in shared/plugin-identity.ts) and the module compile cache that
 // Node children enable under os.tmpdir(), and jiti's transpile cache. No test owns them; they are
-// removed with the root.
-const infrastructureEntries = new Set<string>([OWNER_PID_FILE, "oh-my-opencode.log", "node-compile-cache", "jiti"])
+// removed with the root. senpi's RPC host keeps one lock directory per user under os.tmpdir()
+// (hostLockDirectory in senpi's host-lifecycle) that every host shares and none removes by design.
+const senpiHostLockDir = `senpi-rpc-host-locks-${process.getuid?.() ?? 0}`
+const infrastructureEntries = new Set<string>([
+  OWNER_PID_FILE,
+  "oh-my-opencode.log",
+  "node-compile-cache",
+  "jiti",
+  senpiHostLockDir,
+])
 
 // A directory that lives for the whole process (a module-level fixture shared by every test file the
 // process runs) has no test or file to own its removal; it goes here and leaves with the root.
