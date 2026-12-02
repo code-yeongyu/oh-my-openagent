@@ -306,7 +306,13 @@ test("#given this agent dir's session host unit is installed #when the carrier's
     warn: () => undefined,
   })
   await ensure()
-  expect(control.calls[0]?.env).toEqual({ OMO_AGENT_DIR: agentDir, SENPI_RPC_HOST_COLD_START: "persistent" })
+  // Windows has no session host unit (no launchd or systemd user unit; pinned-session-host.js knows only linux and
+  // darwin), so there the carrier's host starts unpinned, and this case asserts that on the Windows legs (#15784).
+  expect(control.calls[0]?.env).toEqual(
+    process.platform === "win32"
+      ? { OMO_AGENT_DIR: agentDir }
+      : { OMO_AGENT_DIR: agentDir, SENPI_RPC_HOST_COLD_START: "persistent" },
+  )
 })
 
 // omo#15455: an embedder runs its engine with the instruction scope in the daemon's environment. A host the thread
