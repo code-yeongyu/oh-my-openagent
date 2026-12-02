@@ -40,9 +40,13 @@ export function listThreads(
   const scanned =
     sessionsDirectory === undefined
       ? { sessions: [], unread: [] }
-      : listDiskSessions(sessionsDirectory, { all_scope: allScope, workspaceRoots: workspaceDirectories(root) })
+      : listDiskSessions(
+          sessionsDirectory,
+          // all_scope reads every workspace: the caller's workspace spellings (a git spawn) are not needed (#16107).
+          allScope === true ? { all_scope: true } : { all_scope: allScope, workspaceRoots: workspaceDirectories(root) },
+        )
   const book = addressBook(options, current, scanned.sessions)
-  const scoped = workspaceEntries(toThreadAddressEntries(book), root)
+  const scoped = allScope === true ? [] : workspaceEntries(toThreadAddressEntries(book), root)
   const inScope = (threadId: string) => allScope === true || scoped.some((entry) => entry.thread_id === threadId)
   const visible = current.sessions.filter((session) => inScope(session.durableSessionId ?? session.sessionId))
   const listed = new Set(visible.map((session) => session.durableSessionId ?? session.sessionId))

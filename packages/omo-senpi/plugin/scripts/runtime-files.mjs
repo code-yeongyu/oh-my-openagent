@@ -126,7 +126,9 @@ export const SDK_RUNTIME_FILES = [
     // 337,129 at train 22 (measured; #15880's sign_in_required relabel reaches the thread runtime, LEAD-approved)
     // 344,092 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #16082 +226, #16087 +88, #16086 +1,461, #16080 +478, #16089 +956, #16085 +461,
     // #16090 (#15073) +3,205, #16079 +88; the other merges add 0 B
-    ceiling: 344_092,
+    // 344,342 with #16109 (measured by CI with bun 1.4.4 and node 24.22.0): +250 B, thread/workspace-root.ts (the process-wide
+    // git-root cache that replaces a per-call memo; thread_list spawns no git for all_scope, #16107).
+    ceiling: 344_342,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },

@@ -610,6 +610,7 @@
     "packages/omo-senpi/src/components/thread/tools/thread-state.ts",
     "packages/omo-senpi/src/components/thread/tools/unknown-send.ts",
     "packages/omo-senpi/src/components/thread/wake/lazy-same-device-wake.ts",
+    "packages/omo-senpi/src/components/thread/workspace-root.ts",
     "packages/omo-senpi/src/components/thread/worktree/failures.ts",
     "packages/senpi-task/src/agent-home.ts",
     "packages/senpi-task/src/runners/rpc-host/daemon-contract.ts",
