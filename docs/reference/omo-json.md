@@ -220,7 +220,7 @@ The block may also appear at the shared top level or in profile layers and follo
 
 ### `device_service` (Native harness)
 
-Every interactive `omo` start, once you are signed in, makes sure this device's OmO device service is installed at the version this build pins, connected, and holding your signed-in device, so your other signed-in devices can see and command its sessions. It runs in the background after the screen is up, never delays the start, and says something only when it stops on a problem you can fix (a locked keychain, an update to install); a signed-out start is silent. `device_service.enabled` is a boolean and defaults to `true`. Set it to `false` to skip the bootstrap entirely: nothing is installed and nothing connects.
+Every interactive `omo` start, once you are signed in, makes sure this device's OmO device service is installed at the version this build pins, connected, and holding your signed-in device, so your other signed-in devices can see and command its sessions. It runs in the background after the screen is up, never delays the start, and says something only when it stops on a problem you can fix (a locked keychain, an update to install); a signed-out start is silent. `device_service.enabled` is a boolean and defaults to `true`. Set it to `false` to skip setup on future Native starts. An existing Windows scheduled task can still start the service at sign-in.
 
 Whether your other devices may control this one is a separate, per-device setting held by the running service: `omo remote control` prints it, and `omo remote control off` / `omo remote control on` change it. The bootstrap never changes that setting.
 
@@ -231,6 +231,19 @@ Whether your other devices may control this one is a separate, per-device settin
   }
 }
 ```
+
+#### Stop an installed device service on Windows
+
+On affected installations, closing the `relayd` console lets Task Scheduler start it again at the next one-minute trigger, even when the console says `relay disabled`. If you do not use this device for remote sessions, apply the setting above in your user config, then run these commands in PowerShell under the Windows account that installed OmO.
+
+```powershell
+$task = Get-ScheduledTask -TaskPath '\OmO\' -TaskName 'RelayDaemon'
+$task | Disable-ScheduledTask | Out-Null
+$task | Stop-ScheduledTask
+(Get-ScheduledTask -TaskPath '\OmO\' -TaskName 'RelayDaemon').State
+```
+
+The last command should print `Disabled`. To restore the service, enable the same task with `Enable-ScheduledTask`, set `device_service.enabled` to `true`, and start OmO Native while signed in. OmO Desktop can manage the task separately. See [the Windows console issue](https://github.com/code-yeongyu/oh-my-openagent/issues/15200) for affected Desktop releases.
 
 ### `operator_alerts` (Native harness)
 
