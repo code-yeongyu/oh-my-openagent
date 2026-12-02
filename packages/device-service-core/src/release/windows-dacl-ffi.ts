@@ -1,4 +1,3 @@
-import type { Library } from "bun:ffi"
 import { parseSddl } from "../local-api/dacl.ts"
 import { LocalApiError } from "../local-api/errors.ts"
 import { ownerOnlySddl } from "./owner-only-sddl.ts"
@@ -48,8 +47,29 @@ const symbols = {
   },
 } as const
 
-type Advapi = Library<(typeof symbols)["advapi32"]>["symbols"]
-type Kernel = Library<(typeof symbols)["kernel32"]>["symbols"]
+// The Win32 entry points as this module calls them. Declared here rather than taken from bun:ffi's types, so omo-ai's
+// published declarations resolve without bun:ffi (the module itself is loaded only at runtime).
+type Arg = bigint | number | ArrayBufferView | null
+type Handle = bigint | number | null
+interface Advapi {
+  GetNamedSecurityInfoW(...args: Arg[]): number
+  SetNamedSecurityInfoW(...args: Arg[]): number
+  ConvertSecurityDescriptorToStringSecurityDescriptorW(...args: Arg[]): number
+  ConvertStringSecurityDescriptorToSecurityDescriptorW(...args: Arg[]): number
+  GetSecurityDescriptorOwner(...args: Arg[]): number
+  GetSecurityDescriptorDacl(...args: Arg[]): number
+  OpenProcessToken(...args: Arg[]): number
+  GetTokenInformation(...args: Arg[]): number
+  ConvertSidToStringSidW(...args: Arg[]): number
+  LookupAccountSidW(...args: Arg[]): number
+}
+interface Kernel {
+  LocalFree(memory: Arg): Handle
+  CloseHandle(handle: Arg): number
+  GetCurrentProcess(): Handle
+  lstrlenW(text: Arg): number
+  RtlMoveMemory(destination: Arg, source: Arg, length: Arg): void
+}
 export type WindowsSecurityApi = { readonly advapi: Advapi; readonly kernel: Kernel }
 
 /** advapi32 and kernel32 through bun:ffi; undefined where bun:ffi or the libraries cannot load (node, other OSes). */
