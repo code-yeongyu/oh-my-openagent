@@ -4,7 +4,7 @@ import { LocalApiError } from "../src/local-api/errors.ts"
 import { chooseInProcessPass, ownerOnlyWithFallback } from "../src/owner-only.ts"
 import { OWNER_ONLY_SID_SLOT, ownerOnlySddl } from "../src/release/owner-only-sddl.ts"
 import { FfiCallError } from "../src/release/windows-dacl-ffi.ts"
-import type { OwnerOnlyEntry, OwnerOnlyVerified } from "../src/release/windows-dacl.ts"
+import { type OwnerOnlyEntry, type OwnerOnlyVerified, windowsOwnerOnlyPass } from "../src/release/windows-dacl.ts"
 
 const SID = "S-1-5-21-1000-2000-3000-1001"
 const ENTRIES: readonly OwnerOnlyEntry[] = [
@@ -24,6 +24,43 @@ describe("the shared owner-only SDDL", () => {
         ownerOnlySddl(SID, kind),
       )
     }
+  })
+})
+
+// #15784 (security contract): the PowerShell pass's rows are matched to entries by position, so a row out of place must
+// fail closed even when each row on its own is an exact DACL.
+describe("the PowerShell pass's read-back rows", () => {
+  const answer = (rows: readonly { readonly index: number; readonly kind: "dir" | "file" }[]) => async () => ({
+    code: 0,
+    out: JSON.stringify({
+      sid: SID,
+      account: "HOST\\user",
+      token: `O:${SID}`,
+      entries: rows.map((row) => ({ index: row.index, sddl: ownerOnlySddl(SID, row.kind) })),
+    }),
+    err: "",
+  })
+
+  test("rows in their entries' order verify", async () => {
+    const rows = [
+      { index: 0, kind: "dir" },
+      { index: 1, kind: "file" },
+    ] as const
+    expect(await windowsOwnerOnlyPass(ENTRIES, answer(rows))).toEqual(VERIFIED)
+  })
+
+  test("two rows swapped fail closed, though each row is an exact DACL", async () => {
+    const swapped = [
+      { index: 1, kind: "file" },
+      { index: 0, kind: "dir" },
+    ] as const
+    await expect(windowsOwnerOnlyPass(ENTRIES, answer(swapped))).rejects.toThrow("out of order")
+  })
+
+  test("a missing row fails closed", async () => {
+    await expect(windowsOwnerOnlyPass(ENTRIES, answer([{ index: 0, kind: "dir" }]))).rejects.toThrow(
+      "did not read every entry back",
+    )
   })
 })
 

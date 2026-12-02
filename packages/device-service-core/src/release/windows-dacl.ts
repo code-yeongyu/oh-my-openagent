@@ -99,7 +99,7 @@ foreach ($entry in $entries) {
   $security = $item.GetAccessControl('Access')
   $security.SetSecurityDescriptorSddlForm($sddl, 'Access')
   $item.SetAccessControl($security)
-  $read += [pscustomobject]@{ path = $entry.path; kind = $entry.kind; sddl = [LaSddl]::Read($entry.path) }
+  $read += [pscustomobject]@{ index = [int]$entry.index; sddl = [LaSddl]::Read($entry.path) }
 }
 $token = (New-Object System.Security.AccessControl.RawSecurityDescriptor("O:$sid")).GetSddlForm('Owner')
 [pscustomobject]@{ sid = $sid; account = $identity.Name; token = $token; entries = @($read) } | ConvertTo-Json -Compress -Depth 4
@@ -126,7 +126,7 @@ export const windowsOwnerOnlyPass = async (
   const { code, out } = await run(OWNER_ONLY_PASS_SCRIPT, {
     LA_SID_SLOT: OWNER_ONLY_SID_SLOT,
     LA_ENTRIES: JSON.stringify(
-      entries.map((entry) => ({ ...entry, sddl: ownerOnlySddl(OWNER_ONLY_SID_SLOT, entry.kind) })),
+      entries.map((entry, index) => ({ ...entry, index, sddl: ownerOnlySddl(OWNER_ONLY_SID_SLOT, entry.kind) })),
     ),
   })
   let parsed: PassOutput
@@ -138,12 +138,14 @@ export const windowsOwnerOnlyPass = async (
   const { sid, account, token } = parsed
   if (typeof sid !== "string" || !/^S-1-[0-9-]+$/.test(sid) || typeof account !== "string")
     throw insecure("the owner-only pass did not complete")
-  // Rows come back in the order the entries went in; they are matched by position, never by path text, because Windows
-  // PowerShell writes its output in the console code page, where a non-ASCII path no longer equals the one sent.
-  const read = Array.isArray(parsed.entries) ? (parsed.entries as { sddl?: unknown }[]) : []
+  // Rows come back in the order the entries went in, each echoing the index it was given (an ASCII integer survives any
+  // console code page, where a non-ASCII path does not), and are matched by that position; a missing row or an index out
+  // of place fails closed.
+  const read = Array.isArray(parsed.entries) ? (parsed.entries as { index?: unknown; sddl?: unknown }[]) : []
   if (read.length !== entries.length) throw insecure("the owner-only pass did not read every entry back")
   const alias = typeof token === "string" ? /^O:(S-1-\d+(?:-\d+)+|[A-Z]{2})$/.exec(token.trim())?.[1] : undefined
   for (const [index, entry] of entries.entries()) {
+    if (read[index]?.index !== index) throw insecure("the owner-only pass read its entries back out of order")
     const sddl = read[index]?.sddl
     const dacl = typeof sddl === "string" ? parseSddl(sddl.trim()) : undefined
     if (dacl === undefined || !aliasedDaclVerdict(dacl, sid, entry.kind, alias))
