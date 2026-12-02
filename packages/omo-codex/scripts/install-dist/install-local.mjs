@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:0ecde35c15be3d14ab0c2ebb91fabaafdbe4aa0b14aa31850e5afbcd609c5178:1d8b197d03308bbc32dabc0df38798df9b60df3a57824cf8bf51f0e5d34fadfc
+// omo-codex-install:6cf3bb24f31a4f9dfcf5ab29709afcae7c9f00ef123df16d2fcd75731305ad07:d79c7db7bde468fb204060c4de65f6ce85cb5f2f1f45a2c3a59130bb9589c630
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -8735,6 +8735,80 @@ var init_layer_validation = __esm(() => {
   HARNESS_BLOCKS = new Set(["[opencode]", "[native]", "[senpi]", "[codex]"]);
 });
 
+// packages/utils/src/account-record-home.ts
+import { execFileSync as execFileSync2 } from "node:child_process";
+import { readFileSync as readFileSync3, statSync } from "node:fs";
+import { userInfo } from "node:os";
+import { posix, win32 } from "node:path";
+function userRecordHome(facts) {
+  try {
+    if (facts.platform === "linux")
+      return passwdHome(facts);
+    if (facts.platform === "darwin")
+      return darwinHome(facts);
+    if (facts.platform === "win32")
+      return windowsProfile(facts);
+    return;
+  } catch {
+    return;
+  }
+}
+function passwdHome(facts) {
+  if (facts.uid === undefined)
+    return;
+  const uid = String(facts.uid);
+  const home = facts.readFile("/etc/passwd").split(`
+`).map((line) => line.split(":")).find((fields) => fields[2] === uid)?.[5];
+  return home !== undefined && posix.isAbsolute(home) ? home : undefined;
+}
+function darwinHome(facts) {
+  const fields = facts.run("/usr/bin/id", ["-P"]).trim().split(":");
+  const home = fields[8];
+  if (facts.uid !== undefined && fields[2] !== String(facts.uid))
+    return;
+  return home !== undefined && posix.isAbsolute(home) ? home : undefined;
+}
+function windowsProfile(facts) {
+  const whoami = system32Tool(facts, "whoami.exe");
+  const reg = system32Tool(facts, "reg.exe");
+  if (whoami === undefined || reg === undefined)
+    return;
+  const sid = /S-1-[0-9-]+/.exec(facts.run(whoami, ["/user", "/fo", "csv", "/nh"]))?.[0];
+  if (sid === undefined)
+    return;
+  const key = `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\${sid}`;
+  const value = /ProfileImagePath\s+REG_(?:EXPAND_)?SZ\s+(.+)/.exec(facts.run(reg, ["query", key, "/v", "ProfileImagePath"]))?.[1]?.trim();
+  const home = value?.replace(/%([^%]+)%/g, (whole, name) => facts.env[name] ?? whole);
+  return home !== undefined && !home.includes("%") && win32.isAbsolute(home) ? home : undefined;
+}
+function system32Tool(facts, name) {
+  const root = facts.env.SystemRoot;
+  if (root === undefined || !/^[A-Za-z]:[\\/]/.test(root) || root.split(/[\\/]/).includes(".."))
+    return;
+  const tool = win32.join(root, "System32", name);
+  return facts.isFile(tool) ? tool : undefined;
+}
+function accountRecordHomeDir() {
+  recordHomeDir ??= userRecordHome(systemPlatformFacts) ?? userInfo().homedir;
+  return recordHomeDir;
+}
+var systemPlatformFacts, recordHomeDir;
+var init_account_record_home = __esm(() => {
+  systemPlatformFacts = {
+    platform: process.platform,
+    uid: process.getuid?.(),
+    env: process.env,
+    readFile: (path) => readFileSync3(path, "utf8"),
+    isFile: (path) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false,
+    run: (command, args) => execFileSync2(command, args, {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 5000,
+      windowsHide: true
+    })
+  };
+});
+
 // packages/omo-config-core/src/internal/posix-path.ts
 function toPosixPath2(path) {
   return path.split("\\").join("/");
@@ -8742,11 +8816,10 @@ function toPosixPath2(path) {
 var init_posix_path = () => {};
 
 // packages/omo-config-core/src/loader/paths.ts
-import { userInfo } from "node:os";
-import { dirname as dirname8, join as join21, posix, resolve as resolve9 } from "node:path";
+import { dirname as dirname8, join as join21, posix as posix2, resolve as resolve9 } from "node:path";
 function resolveHomeDir(env = process.env) {
   const homeDir = env.HOME ?? env.USERPROFILE ?? process.cwd();
-  return homeDir.startsWith("/") ? posix.resolve(homeDir) : toPosixPath2(resolve9(homeDir));
+  return homeDir.startsWith("/") ? posix2.resolve(homeDir) : toPosixPath2(resolve9(homeDir));
 }
 function resolveUserOmoConfigDirectory(env = process.env) {
   const agentDir = explicitAgentDir(env);
@@ -8795,7 +8868,7 @@ function realpathOrSelf(path, fileSystem) {
     return path;
   }
 }
-function findProjectConfigPathsFarthestFirst(cwd, homeDir, fileSystem, accountHomeDir = homeDir) {
+function findProjectConfigPathsFarthestFirst(cwd, homeDir, fileSystem, accountHomeDir = accountRecordHomeDir()) {
   const startDir = resolve9(cwd);
   const boundaryDirs = [...new Set([resolve9(homeDir), resolve9(accountHomeDir)])];
   const realBoundaryDirs = new Set(boundaryDirs.map((path) => realpathOrSelf(path, fileSystem)));
@@ -8819,18 +8892,18 @@ function resolveOmoConfigPaths(options) {
   const fileSystem = options.fileSystem ?? DEFAULT_READ_FILE_SYSTEM;
   const env = options.env ?? process.env;
   const userPath = detectUserOmoJsonPath(env, fileSystem);
-  const projectPaths = findProjectConfigPathsFarthestFirst(options.cwd, resolveHomeDir(env), fileSystem, ACCOUNT_HOME_DIR);
+  const projectPaths = findProjectConfigPathsFarthestFirst(options.cwd, resolveHomeDir(env), fileSystem);
   return [
     { path: userPath, scope: "user" },
-    ...projectPaths.map((path) => ({ path, scope: "project" }))
+    ...projectPaths.filter((path) => resolve9(path) !== resolve9(userPath)).map((path) => ({ path, scope: "project" }))
   ];
 }
-var MAX_PROJECT_CONFIG_DIRECTORY_DEPTH = 256, ACCOUNT_HOME_DIR;
+var MAX_PROJECT_CONFIG_DIRECTORY_DEPTH = 256;
 var init_paths = __esm(() => {
+  init_account_record_home();
   init_posix_path();
   init_agent_dir_only();
   init_types();
-  ACCOUNT_HOME_DIR = userInfo().homedir;
 });
 
 // packages/omo-config-core/src/loader/resolution.ts
@@ -9109,7 +9182,7 @@ import {
   existsSync as existsSync4,
   lstatSync as lstatSync2,
   mkdirSync,
-  readFileSync as readFileSync3,
+  readFileSync as readFileSync4,
   readdirSync,
   renameSync,
   unlinkSync,
@@ -9122,7 +9195,7 @@ var init_types2 = __esm(() => {
     existsSync: existsSync4,
     lstatSync: lstatSync2,
     mkdirSync,
-    readFileSync: readFileSync3,
+    readFileSync: readFileSync4,
     readdirSync,
     renameSync,
     unlinkSync,
@@ -9350,7 +9423,7 @@ var CLAIM_PREFIX = "daily-active.", CLAIM_SUFFIX = ".claim";
 var init_day_claim = () => {};
 
 // packages/telemetry-core/src/activity-state.ts
-import { existsSync as existsSync6, mkdirSync as mkdirSync4, readFileSync as readFileSync4 } from "node:fs";
+import { existsSync as existsSync6, mkdirSync as mkdirSync4, readFileSync as readFileSync5 } from "node:fs";
 import { basename as basename6, join as join38 } from "node:path";
 function resolveTelemetryStateDir(product, options = {}) {
   const dataDir = resolveXdgDataDir(product.cacheDirName, {
@@ -9401,7 +9474,7 @@ function readPostHogActivityState(stateDir, diagnostics) {
     return {};
   }
   try {
-    const stateContent = readFileSync4(stateFilePath, "utf-8");
+    const stateContent = readFileSync5(stateFilePath, "utf-8");
     const stateJson = JSON.parse(stateContent);
     if (!isPostHogActivityState(stateJson)) {
       return {};
@@ -9444,7 +9517,7 @@ var init_activity_state = __esm(() => {
 var init_consent_gated_fetch = () => {};
 
 // packages/telemetry-core/src/diagnostics.ts
-import { appendFileSync, existsSync as existsSync7, mkdirSync as mkdirSync5, readFileSync as readFileSync5 } from "node:fs";
+import { appendFileSync, existsSync as existsSync7, mkdirSync as mkdirSync5, readFileSync as readFileSync6 } from "node:fs";
 import { join as join39 } from "node:path";
 function getTelemetryDiagnosticsFilePath(diagnosticsDir) {
   return join39(diagnosticsDir, DIAGNOSTICS_FILE_NAME);
@@ -9470,7 +9543,7 @@ function cleanupTelemetryDiagnostics(options) {
   }
   try {
     const cutoffMs = (options.now ?? new Date).getTime() - DIAGNOSTICS_RETENTION_MS;
-    const retainedLines = trimToMaxBytes(readFileSync5(diagnosticsFilePath, "utf-8").split(`
+    const retainedLines = trimToMaxBytes(readFileSync6(diagnosticsFilePath, "utf-8").split(`
 `).filter((line) => shouldRetainLine(line, cutoffMs)));
     writeFileAtomically(diagnosticsFilePath, retainedLines.length === 0 ? "" : `${retainedLines.join(`
 `)}
@@ -9795,7 +9868,7 @@ var init_injected_client = __esm(() => {
 });
 
 // node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/extensions/error-tracking/modifiers/module.node.mjs
-import { dirname as dirname11, posix as posix3, sep as sep8 } from "node:path";
+import { dirname as dirname11, posix as posix4, sep as sep8 } from "node:path";
 function createModulerModifier() {
   const getModuleFromFileName = createGetModuleFromFilename();
   return async (frames) => {
@@ -9810,7 +9883,7 @@ function createGetModuleFromFilename(basePath = process.argv[1] ? dirname11(proc
     if (!filename)
       return;
     const normalizedFilename = isWindows ? normalizeWindowsPath(filename) : filename;
-    let { dir, base: file, ext } = posix3.parse(normalizedFilename);
+    let { dir, base: file, ext } = posix4.parse(normalizedFilename);
     if (ext === ".js" || ext === ".mjs" || ext === ".cjs")
       file = file.slice(0, -1 * ext.length);
     const decodedFile = decodeURIComponent(file);
@@ -19279,7 +19352,7 @@ var init_events = () => {};
 
 // packages/telemetry-core/src/install-id.ts
 import { createHash as createHash5, randomBytes } from "node:crypto";
-import { mkdirSync as mkdirSync6, readFileSync as readFileSync6, writeFileSync as writeFileSync3 } from "node:fs";
+import { mkdirSync as mkdirSync6, readFileSync as readFileSync7, writeFileSync as writeFileSync3 } from "node:fs";
 import { dirname as dirname12, join as join40 } from "node:path";
 function getTelemetryInstallDistinctId(stateDir) {
   return createHash5("sha256").update(readOrCreateInstallId(join40(stateDir, TELEMETRY_INSTALL_ID_FILE_NAME))).digest("hex");
@@ -19314,7 +19387,7 @@ function readOrCreateInstallId(path) {
 }
 function readInstallId(path) {
   try {
-    const value = readFileSync6(path, "utf8").trim();
+    const value = readFileSync7(path, "utf8").trim();
     return INSTALL_ID_PATTERN.test(value) ? value : undefined;
   } catch {
     return;
@@ -24223,7 +24296,7 @@ function formatUnknownError(error) {
 import { createHash as createHash4 } from "node:crypto";
 import { lstat as lstat13, readFile as readFile22, readdir as readdir11, rm as rm13 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join as join31, posix as posix2 } from "node:path";
+import { join as join31, posix as posix3 } from "node:path";
 
 // packages/omo-codex/src/install/lsp-daemon-reaper-attestation.ts
 import { execFile } from "node:child_process";
@@ -24484,8 +24557,8 @@ function legacyEndpointCandidates(input) {
     const digest = shortDigest(normalizedVersionPath);
     return [`\\\\.\\pipe\\omo-lsp-${input.version}-${digest}`];
   }
-  const natural = posix2.join(input.versionPath, "daemon.sock");
-  const hashed = posix2.join(input.tmpDir, `omo-lsp-${input.version}-${shortDigest(input.versionPath)}.sock`);
+  const natural = posix3.join(input.versionPath, "daemon.sock");
+  const hashed = posix3.join(input.tmpDir, `omo-lsp-${input.version}-${shortDigest(input.versionPath)}.sock`);
   return [natural, hashed];
 }
 async function readRegularTrimmedFile(path) {
@@ -25268,7 +25341,7 @@ function shellQuote(value) {
 
 // packages/omo-codex/src/install/lazycodex-manual-update.ts
 import { spawn as spawn3, spawnSync as spawnSync2 } from "node:child_process";
-import { readFileSync as readFileSync7 } from "node:fs";
+import { readFileSync as readFileSync8 } from "node:fs";
 import { dirname as dirname13, join as join43 } from "node:path";
 import { createInterface as createInterface2 } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
@@ -25509,7 +25582,7 @@ function resolveInstalledVersionPath(env, pluginRoot) {
 }
 function readVersionManifest(path) {
   try {
-    const parsed = JSON.parse(readFileSync7(path, "utf8"));
+    const parsed = JSON.parse(readFileSync8(path, "utf8"));
     if (typeof parsed === "object" && parsed !== null && "version" in parsed && typeof parsed.version === "string") {
       return parsed.version;
     }

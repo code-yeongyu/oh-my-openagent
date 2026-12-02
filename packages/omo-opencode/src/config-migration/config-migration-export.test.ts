@@ -23,6 +23,7 @@ const SERVICE_AUTH_ENTRY_POINT = join(import.meta.dir, "..", "..", "..", "accoun
 const ACCOUNT_HOME_ENTRY_POINT = join(import.meta.dir, "..", "..", "..", "account-core", "src", "account-home.ts")
 const PACKAGES_PATH = join(import.meta.dir, "..", "..", "..", "..", "packages")
 const USER_HOME_RESOLVER = join(PACKAGES_PATH, "utils", "src", "home-directory.ts")
+const ACCOUNT_RECORD_HOME = join(PACKAGES_PATH, "utils", "src", "account-record-home.ts")
 const CONFIG_CORE_ENTRY_POINT = join(PACKAGES_PATH, "omo-config-core", "src", "index.ts")
 const NEGATIVE_FIXTURE_ENTRY_POINT = join(
   import.meta.dir,
@@ -399,9 +400,10 @@ describe("config-migration public subpath", () => {
     },
   )
 
-  test("#given the account-home entry point #when its local module graph is audited #then it is that module plus the leaf home resolver, importing only node builtins", () => {
-    // given: the subpath omo-senpi's source-build guard imports into the gateway store worker (#14622); its one
-    // non-builtin import is the leaf home resolver every production home lookup goes through (#15526)
+  test("#given the account-home entry point #when its local module graph is audited #then it is that module plus the leaf home resolvers, importing only node builtins", () => {
+    // given: the subpath omo-senpi's source-build guard imports into the gateway store worker (#14622); its non-builtin
+    // imports are the leaf home resolver every production home lookup goes through (#15526) and the leaf OS-record
+    // home lookup (#16117)
     const modules = moduleGraph(ACCOUNT_HOME_ENTRY_POINT)
 
     // when
@@ -409,9 +411,14 @@ describe("config-migration public subpath", () => {
       importSpecifiers(readFileSync(path, "utf-8")).filter((specifier) => !specifier.startsWith("node:"))
 
     // then
-    expect(modules).toEqual([ACCOUNT_HOME_ENTRY_POINT, USER_HOME_RESOLVER])
-    expect(nonBuiltin(ACCOUNT_HOME_ENTRY_POINT)).toEqual(["@oh-my-opencode/utils/home-directory"])
+    expect([...modules].sort()).toEqual([ACCOUNT_HOME_ENTRY_POINT, ACCOUNT_RECORD_HOME, USER_HOME_RESOLVER].sort())
+    expect(nonBuiltin(ACCOUNT_HOME_ENTRY_POINT).sort()).toEqual([
+      "@oh-my-opencode/utils/account-record-home",
+      "@oh-my-opencode/utils/account-record-home",
+      "@oh-my-opencode/utils/home-directory",
+    ])
     expect(nonBuiltin(USER_HOME_RESOLVER)).toEqual([])
+    expect(nonBuiltin(ACCOUNT_RECORD_HOME)).toEqual([])
   })
 
   test("#given the config-migration entry point #when its local module graph is audited #then it imports neither OpenCode SDK modules nor plugin runtime code", () => {
