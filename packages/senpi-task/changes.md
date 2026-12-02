@@ -1,3 +1,26 @@
+## 2026-11-30 - Move the unspecified-low Qwen rung to qwen3.8-max (#15919)
+
+senpi 2026.11.30-2 retired `qwen3.8-max-preview` for the GA `qwen3.8-max`, so the rung stopped resolving. The Qwen token plan accepts only low, medium and xhigh for the GA model, so the rung is split per lane: `qwen-token-plan|qwen-token-plan-cn` at `xhigh`, then `alibaba-token-plan|alibaba-token-plan-cn` at `high`. model-core keeps the preview id that models.dev still lists.
+
+## 2026-11-22 - Engine lifecycle rows do not hide an interrupted turn
+
+`packages/senpi-task/src/manager/interrupted-turn.ts` treats the engine's lifecycle ledger rows (`session-lifecycle`, `work-custody`, `child-lifecycle`) as bookkeeping. A graceful quit appends them after the aborted turn, so the continuation check stopped at them and the revived child never received its continuation prompt.
+
+## 2026-10-25 - Walk the model chain when the host refuses the requested model (#11343)
+
+`toOpenFailure` reads the model cause out of an `open_failed` refusal: senpi's start-minimum wording
+(`cannot start: context window N tokens is S tokens short of the R-token minimum`) or
+`errorData.reason: "model_unavailable"`. `openTaskHostSession` maps it to `model_unavailable`, the one
+start failure `#advanceStartFallback` walks the chain on; a start-minimum refusal carries the new closed
+reason `model_context_too_small` plus `context_window`, `start_minimum` and `shortfall`, which the start
+failure and the `task_model_fallback` event report. Every other `open_failed` refusal stays
+`session_unavailable` with reason `open_failed`.
+
+## 2026-11-22 - A message sent right after a slow launch steers the live child instead of queueing behind nothing (#10399)
+
+- `steering/pending-steering.ts`: `notifyStarted` registers no drain when the persisted queue has nothing to deliver. Every launch calls it; an empty drain still read as "draining" for a few ticks, and a `task_send` landing in that window was queued behind nothing by the #9861 ordering guard and reached the host only on a later background drain. A message enqueued afterwards still starts its own drain from `enqueuePending`.
+- `steering/pending-steering-empty-drain.test.ts`: after `notifyStarted` on an empty queue the task is not draining (fails without the fix). The slow-launch rows in `runners/rpc-host-input-identity.test.ts` use the existing `holdReply` fixture.
+
 ## 2026-11-28 - A DAG cancel aborts an in-process child's active turn (#15363)
 
 The DAG drain's stop of an attached child (`abort: "skip"`) no longer defers an in-process child's teardown to its outcome: `cancelTask` always awaits `destroyResidentTask(taskId, "cancel")`, and the lifecycle's `teardownHandle` aborts every in-process handle (bounded, best effort) before disposing it. The deferral (`destroyAfterSettlement`), the `cancel_without_abort` destroy cause and the manager's lane-slot exception for it are removed. The deferral guarded against an engine that floated a retry rejection when an active session was aborted or disposed; the pinned engine does not (abort then dispose of an active stream, of a turn in its retry backoff and of a running tool all end the turn `cancelled` with nothing unhandled), while a dispose alone leaves an active turn running. The skipped abort keeps its other meanings: steering sends no abort of its own, a finished resident is neither released nor counted for undelivered messages, and a recovering connection is cancelled at once. `runners/in-process/cancel-active-turn.integration.test.ts` drives the real engine in a fresh process per case and fails if an engine floats a rejection again.
