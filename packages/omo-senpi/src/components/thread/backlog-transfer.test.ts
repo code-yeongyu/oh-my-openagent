@@ -20,8 +20,12 @@ import type { ThreadHost, ThreadHostSession } from "./tools"
 const BUSY_SOCKET = "/tmp/t-15187busy0000000.sock"
 const directories: string[] = []
 const sdks: ThreadSdk[] = []
+const stores: GatewayStore[] = []
 afterEach(async () => {
   await Promise.all(sdks.splice(0).map((sdk) => sdk.dispose()))
+  // The SDK borrows the store it was given and never disposes it; an open store keeps its database files locked, so on
+  // Windows removing the directory failed EBUSY whenever its worker had not retired yet (#15187).
+  await Promise.all(stores.splice(0).map((store) => store.dispose()))
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true })
 })
 
@@ -69,6 +73,7 @@ function seats(files: Readonly<Record<string, string>>, live: readonly ThreadHos
     gateway: { wake: async () => ({ admitted: [] }), releaseSession: unused },
   }
   const store: GatewayStore = createGatewayStore({ agentDir })
+  stores.push(store)
   const sdk = createThreadSdk({ agentDir, cwd: process.cwd(), uid: 501, user: "qa-user", host, store })
   sdks.push(sdk)
   return { agentDir, sdk, store }
