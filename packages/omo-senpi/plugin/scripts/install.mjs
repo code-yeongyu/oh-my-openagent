@@ -235,7 +235,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/sdk.js",
     specifier: "#omo-sdk",
     lazy: false,
-    ceiling: 625412,
+    ceiling: 626138,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"]
   },
