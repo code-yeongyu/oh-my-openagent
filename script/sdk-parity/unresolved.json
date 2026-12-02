@@ -488,24 +488,6 @@
       "issue": "new"
     },
     {
-      "id": "threads.aliases.clear",
-      "gap": "partial: remote module `aliases.*`",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
-      "id": "threads.aliases.resolve",
-      "gap": "partial: remote module `aliases.*`",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
-      "id": "threads.aliases.set",
-      "gap": "partial: remote module `aliases.*`",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
       "id": "threads.archive",
       "gap": "no SDK call",
       "slice": "T1b",
@@ -560,12 +542,6 @@
       "issue": "new"
     },
     {
-      "id": "threads.follow",
-      "gap": "partial: remote module `sessions.follow`",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
       "id": "threads.get",
       "gap": "partial: remote module `sessions.get`",
       "slice": "T1b",
@@ -603,13 +579,7 @@
     },
     {
       "id": "threads.read",
-      "gap": "partial: no `idempotency_key`; `--limit` is sliced in the CLI (`N/bin/lib/thread.js:92-95`)",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
-      "id": "threads.readAfterWait",
-      "gap": "no SDK call",
+      "gap": "partial: no `idempotency_key`; `--limit` is sliced in the CLI (`N/bin/lib/thread.js:92-95`); `wait_ms` answered not_implemented until #14954",
       "slice": "T1b",
       "issue": "new"
     },

@@ -59,140 +59,6 @@
       "addressReason": "adopt ends in replacing a terminal process on this device through release, so on another device it answers unsupported (release_unsupported underneath; N/bin/lib/daemon-adopt.js:33-47)"
     },
     {
-      "id": "threads.aliases.clear",
-      "kind": "capability",
-      "sdk": "threads.aliases.clear",
-      "today": "partial",
-      "slices": [
-        "T1c"
-      ],
-      "input": {
-        "properties": {
-          "thread": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "required": [
-          "thread"
-        ]
-      },
-      "cli": [],
-      "tool": [],
-      "planned": {
-        "cli": "T3"
-      },
-      "omitted": {
-        "tool": "Tool omits a bare `resolve`: every tool input already takes an alias"
-      },
-      "projection": {},
-      "scenarios": {
-        "effect": [],
-        "refusal": []
-      },
-      "modules": []
-    },
-    {
-      "id": "threads.aliases.resolve",
-      "kind": "capability",
-      "sdk": "threads.aliases.resolve",
-      "today": "partial",
-      "slices": [
-        "T1c"
-      ],
-      "input": {
-        "properties": {
-          "alias": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          }
-        },
-        "required": [
-          "alias"
-        ]
-      },
-      "cli": [],
-      "tool": [],
-      "planned": {
-        "cli": "T3"
-      },
-      "omitted": {
-        "tool": "Tool omits a bare `resolve`: every tool input already takes an alias"
-      },
-      "projection": {},
-      "scenarios": {
-        "effect": [],
-        "refusal": []
-      },
-      "modules": []
-    },
-    {
-      "id": "threads.aliases.set",
-      "kind": "capability",
-      "sdk": "threads.aliases.set",
-      "today": "partial",
-      "slices": [
-        "T1c"
-      ],
-      "input": {
-        "properties": {
-          "thread": {
-            "type": "string",
-            "minLength": 1
-          },
-          "alias": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          }
-        },
-        "required": [
-          "alias"
-        ]
-      },
-      "cli": [],
-      "tool": [
-        {
-          "name": "thread_rename",
-          "branch": "alias",
-          "when": {
-            "present": [
-              "alias"
-            ],
-            "absent": []
-          },
-          "reads": [
-            "thread",
-            "alias"
-          ]
-        },
-        {
-          "name": "thread_create",
-          "branch": "alias",
-          "when": {
-            "present": [
-              "alias"
-            ],
-            "absent": []
-          },
-          "reads": [
-            "alias"
-          ]
-        }
-      ],
-      "planned": {
-        "cli": "T3"
-      },
-      "omitted": {},
-      "projection": {},
-      "scenarios": {
-        "effect": [],
-        "refusal": []
-      },
-      "modules": []
-    },
-    {
       "id": "threads.archive",
       "kind": "capability",
       "sdk": "threads.archive",
@@ -1187,61 +1053,6 @@
       "modules": []
     },
     {
-      "id": "threads.follow",
-      "kind": "capability",
-      "sdk": "threads.follow",
-      "today": "partial",
-      "slices": [
-        "T1c"
-      ],
-      "input": {
-        "properties": {
-          "thread": {
-            "type": "string"
-          },
-          "from": {
-            "type": "object",
-            "required": [
-              "thread",
-              "delivery_id"
-            ],
-            "properties": {
-              "thread": {
-                "type": "string",
-                "minLength": 1
-              },
-              "delivery_id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "turn_id": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "thread"
-        ]
-      },
-      "cli": [],
-      "tool": [],
-      "planned": {
-        "cli": "T3"
-      },
-      "omitted": {
-        "tool": "Tool omitted: a tool result is one bounded payload and nothing streams into a model call"
-      },
-      "projection": {},
-      "scenarios": {
-        "effect": [],
-        "refusal": []
-      },
-      "modules": []
-    },
-    {
       "id": "threads.get",
       "kind": "capability",
       "sdk": "threads.get",
@@ -1721,6 +1532,11 @@
           "thread": {
             "type": "string"
           },
+          "wait_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 600000
+          },
           "cursor": {
             "type": "string"
           },
@@ -1776,85 +1592,6 @@
           "when": {
             "present": [],
             "absent": [
-              "delivery_id",
-              "wait_ms"
-            ]
-          },
-          "reads": [
-            "thread",
-            "cursor",
-            "max_bytes",
-            "all_scope",
-            "idempotency_key",
-            "limit",
-            "from_start"
-          ]
-        }
-      ],
-      "planned": {},
-      "omitted": {},
-      "projection": {},
-      "scenarios": {
-        "effect": [],
-        "refusal": []
-      },
-      "modules": []
-    },
-    {
-      "id": "threads.readAfterWait",
-      "kind": "capability",
-      "sdk": "threads.readAfterWait",
-      "today": "no",
-      "slices": [
-        "T1b"
-      ],
-      "input": {
-        "properties": {
-          "thread": {
-            "type": "string"
-          },
-          "wait_ms": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 600000
-          },
-          "cursor": {
-            "type": "string"
-          },
-          "max_bytes": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 1048576
-          },
-          "all_scope": {
-            "type": "boolean"
-          },
-          "idempotency_key": {
-            "type": "string"
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "from_start": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "thread",
-          "wait_ms"
-        ]
-      },
-      "cli": [],
-      "tool": [
-        {
-          "name": "thread_read",
-          "branch": "wait",
-          "when": {
-            "present": [
-              "wait_ms"
-            ],
-            "absent": [
               "delivery_id"
             ]
           },
@@ -1870,9 +1607,7 @@
           ]
         }
       ],
-      "planned": {
-        "cli": "T3"
-      },
+      "planned": {},
       "omitted": {},
       "projection": {},
       "scenarios": {
@@ -3042,26 +2777,11 @@
         "threads.read"
       ],
       "cells": [
-        "`threads.read({ thread, cursor?, max_bytes?, all_scope?, idempotency_key?, limit?, from_start? })`: the bounded transcript projection",
+        "`threads.read({ thread, wait_ms?, cursor?, max_bytes?, all_scope?, idempotency_key?, limit?, from_start? })`: the bounded transcript projection; `wait_ms` waits for the turn to end first, with the `wait` block",
         "`omo thread read <t> [--all-scope] [--limit] [--from-start] [--max-bytes] [--cursor]`",
-        "`thread_read` (plain branch)",
-        "partial: no `idempotency_key`",
+        "`thread_read` (plain branch, `wait_ms` included)",
+        "partial: no `idempotency_key`; `wait_ms` is answered not_implemented until the tools reach the SDK (#14954)",
         "None",
-        "T1b"
-      ]
-    },
-    {
-      "table": "6.1",
-      "position": 4,
-      "ids": [
-        "threads.readAfterWait"
-      ],
-      "cells": [
-        "`threads.readAfterWait({ thread, wait_ms, cursor?, max_bytes?, all_scope?, idempotency_key? })`: wait for the turn to end, then read, with the `wait` block",
-        "none",
-        "`thread_read { wait_ms }` (wait branch)",
-        "**no**",
-        "CLI planned (T3): `omo thread read --wait-ms`",
         "T1b"
       ]
     },
@@ -3138,21 +2858,6 @@
         "partial: remote module `sessions.wait`; the local wait is inside the tool body",
         "CLI planned (T3): `omo thread wait`",
         "T1b"
-      ]
-    },
-    {
-      "table": "6.1",
-      "position": 10,
-      "ids": [
-        "threads.follow"
-      ],
-      "cells": [
-        "`threads.follow({ thread, from? })`: status changes, turn ends and the turn's stream",
-        "none by itself",
-        "none",
-        "partial: remote module `sessions.follow`",
-        "Tool omitted: a tool result is one bounded payload and nothing streams into a model call. CLI planned (T3): `omo thread follow`",
-        "T1c"
       ]
     },
     {
@@ -3347,23 +3052,6 @@
         "yes",
         "CLI planned (T3): `omo thread rename`",
         "shipped; key semantics T1b"
-      ]
-    },
-    {
-      "table": "6.2",
-      "position": 12,
-      "ids": [
-        "threads.aliases.resolve",
-        "threads.aliases.set",
-        "threads.aliases.clear"
-      ],
-      "cells": [
-        "`threads.aliases.resolve({ alias })`, `.set({ thread?, alias })` with `thread` optional as for close, because the tool lets a session omit it, `.clear({ thread })`",
-        "none",
-        "`thread_rename { alias }`, `thread_create { alias }`",
-        "partial: remote module `aliases.*`",
-        "CLI planned (T3) through `omo thread rename --alias`. Tool omits a bare `resolve`: every tool input already takes an alias",
-        "T1c"
       ]
     },
     {

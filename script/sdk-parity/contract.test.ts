@@ -121,7 +121,7 @@ const rootTypeChecks: readonly true[] = [
     Extract<OmoStreamEvent<never, FollowOutcome>, { readonly outcome: unknown }>
   >,
   // H4: every call takes the wait options of 4.4; a call whose input already names deadline_ms takes only the signal.
-  true satisfies Equal<Parameters<OmoSdkRoot["threads"]["readAfterWait"]>[1], CallOptions | undefined>,
+  true satisfies Equal<Parameters<OmoSdkRoot["threads"]["read"]>[1], CallOptions | undefined>,
   true satisfies Equal<Parameters<OmoSdkRoot["threads"]["wait"]>[1], Omit<CallOptions, "deadline_ms"> | undefined>,
   // A call that answers at once from this process takes no wait options.
   true satisfies Equal<Parameters<OmoSdkRoot["install"]["version"]>["length"], 0 | 1>,
