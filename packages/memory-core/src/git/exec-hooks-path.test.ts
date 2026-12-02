@@ -11,8 +11,9 @@ import { removeTreeSync } from "../../../../test-support/remove-tree"
 
 // A global core.hooksPath silently redirects hook lookup away from the hooks
 // memory installs, so a commit through the exec must pin the memory hooks dir
-// next to NO_FSMONITOR (omo #12367). The positive control proves the fixture
-// really skips hooks without the pin; the exec run proves the pin restores them.
+// (omo #12367). The pin travels as injected config in the environment, never in
+// argv (#15981). The positive control proves the fixture really skips hooks
+// without the pin; the exec run proves the pin restores them.
 const BAD_FRONTMATTER = "no frontmatter\n"
 
 interface HooksPathFixture {
@@ -58,7 +59,7 @@ async function makeSandboxedHomeFixture(): Promise<HooksPathFixture> {
   }
   const dir = await createRepo()
   const runGit = async (argv: readonly string[]): Promise<RunResult> => {
-    const result = spawnSync(argv[0] ?? "", argv.slice(1), { cwd: dir, env, encoding: "utf8" })
+    const result = spawnSync(argv[0] ?? "", argv.slice(1), { cwd: dir, env, encoding: "utf8", timeout: 30_000 })
     if (result.error !== undefined) throw result.error
     return { code: result.status ?? 1, stdout: result.stdout, stderr: result.stderr }
   }
@@ -66,22 +67,68 @@ async function makeSandboxedHomeFixture(): Promise<HooksPathFixture> {
 }
 
 describe("createNodeGitExec hooksPath", () => {
-  test("#given a repository cwd #when any git command runs #then argv pins core.hooksPath to the memory hooks dir", async () => {
+  test("#given a repository cwd #when any git command runs #then the environment pins core.hooksPath to the memory hooks dir and argv carries no path", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "omo-git-hookspath-"))
     onTestFinished(() => removeTreeSync(cwd, { maxRetries: 10, retryDelay: 200 }))
-    const seen: (readonly string[])[] = []
+    const seen: { argv: readonly string[]; environment: NodeJS.ProcessEnv }[] = []
     const exec = createNodeGitExec({
       platform: "linux",
-      runCommand: async (_executable, argv) => {
-        seen.push(argv)
+      runCommand: async (_executable, argv, _options, environment) => {
+        seen.push({ argv, environment })
         return { code: 0, stdout: "", stderr: "" }
       },
     })
 
-    await exec.run(["status", "--porcelain"], { cwd, timeoutMs: 5000 })
+    await exec.run(["status", "--porcelain"], { cwd, timeoutMs: 5000, env: { PATH: "/usr/bin" } })
 
     expect(seen).toEqual([
-      ["-c", "core.fsmonitor=false", "-c", `core.hooksPath=${resolveHooksDir(cwd)}`, "status", "--porcelain"],
+      {
+        argv: ["-c", "core.fsmonitor=false", "status", "--porcelain"],
+        environment: {
+          PATH: "/usr/bin",
+          GIT_CONFIG_COUNT: "1",
+          GIT_CONFIG_KEY_0: "core.hooksPath",
+          GIT_CONFIG_VALUE_0: resolveHooksDir(cwd),
+        },
+      },
+    ])
+  })
+
+  test("#given inherited injected config that unpins the hooks #when any git command runs #then the memory hooks pin is the only hooksPath left, after the kept pairs", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "omo-git-hookspath-"))
+    onTestFinished(() => removeTreeSync(cwd, { maxRetries: 10, retryDelay: 200 }))
+    const seen: NodeJS.ProcessEnv[] = []
+    const exec = createNodeGitExec({
+      platform: "linux",
+      runCommand: async (_executable, _argv, _options, environment) => {
+        seen.push(environment)
+        return { code: 0, stdout: "", stderr: "" }
+      },
+    })
+
+    // given: a hook-defeating pair beside a kept one, and the same through GIT_CONFIG_PARAMETERS, which git reads last
+    await exec.run(["commit", "-m", "m"], {
+      cwd,
+      timeoutMs: 5000,
+      env: {
+        GIT_CONFIG_COUNT: "2",
+        GIT_CONFIG_KEY_0: "core.hooksPath",
+        GIT_CONFIG_VALUE_0: "/dev/null",
+        GIT_CONFIG_KEY_1: "safe.directory",
+        GIT_CONFIG_VALUE_1: "*",
+        GIT_CONFIG_PARAMETERS: "'core.hookspath'='/dev/null'",
+      },
+    })
+
+    // then: the filter ran first, so it could not drop the pin appended after it
+    expect(seen).toEqual([
+      {
+        GIT_CONFIG_COUNT: "2",
+        GIT_CONFIG_KEY_0: "safe.directory",
+        GIT_CONFIG_VALUE_0: "*",
+        GIT_CONFIG_KEY_1: "core.hooksPath",
+        GIT_CONFIG_VALUE_1: resolveHooksDir(cwd),
+      },
     ])
   })
 
