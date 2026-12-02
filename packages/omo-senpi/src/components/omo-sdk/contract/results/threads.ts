@@ -13,8 +13,6 @@ import type {
   ThreadSetReasoningResult,
   ThreadWaitOutcome,
 } from "../../../thread/contracts/results"
-import type { DevicesResult } from "../../../thread/contracts/devices"
-import type { HarnessesResult } from "../../../thread/contracts/harnesses"
 import type { ResumeAnswer } from "../../../thread/control/resume-types"
 import type { ReleaseSessionReply } from "../../../thread/gateway/adapter"
 import type { GatewayDeliverySuccess } from "../../../thread/gateway/types"
@@ -50,12 +48,6 @@ export type ThreadSendAnswer =
       readonly endpoint_kind?: GatewayDeliverySuccess["endpoint_kind"]
     })
   | Exclude<ThreadSendResult, { readonly kind: "ok" }>
-
-/** threads.harnesses: FAP `harnesses`, the agents this device can start a thread on. */
-export type ThreadHarnessesResult = HarnessesResult
-
-/** threads.devices: FAP `devices`, the account's devices a thread can be created on, by name (no ids). */
-export type ThreadDevicesResult = DevicesResult
 
 /** threads.resume (contract row 30): the receipt of the guarded resume, or the hold that stands and who can lift it. */
 export type ThreadResumeResult = ResumeAnswer

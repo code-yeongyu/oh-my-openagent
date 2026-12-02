@@ -114,8 +114,6 @@ describe("B8: an unexpected exception on every thread surface", () => {
       thread_archive: { thread: "dur-local" },
       thread_handoff: { thread: "dur-local", message: "hi" },
       thread_create: { name: "every" },
-      harnesses: {},
-      devices: {},
     }
     expect(Object.keys(minimal).sort()).toEqual(Object.keys(threadToolParamSchemas).sort())
     const answers = []

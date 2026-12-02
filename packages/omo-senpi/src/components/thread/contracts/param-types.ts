@@ -121,13 +121,6 @@ export type ThreadArchiveInput = {
   idempotency_key?: string
 }
 
-export type HarnessesInput = {
-  account?: boolean
-}
-
-/** No input: the static type of `Type.Object({})`. */
-export type DevicesInput = object
-
 export type ThreadToolName =
   | "thread_create"
   | "thread_list"
@@ -140,5 +133,3 @@ export type ThreadToolName =
   | "thread_set_model"
   | "thread_set_reasoning"
   | "thread_archive"
-  | "harnesses"
-  | "devices"

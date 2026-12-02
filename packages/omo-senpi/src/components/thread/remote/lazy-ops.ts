@@ -9,7 +9,6 @@ import type * as Receipt from "./receipt"
 import type * as ReopenParked from "./reopen-parked"
 import type * as HolderRetire from "./holder-retire"
 import type * as CloseLocated from "../control/close-located"
-import type * as Devices from "../tools/devices"
 import type { SessionControl } from "../control/port"
 import type { DeliveryTransport } from "../gateway/transport"
 import type { HolderPort } from "../control/close-located"
@@ -25,7 +24,6 @@ type Runtime = Pick<
   Pick<typeof ReopenParked, "reopenParkedRow"> &
   Pick<typeof HolderRetire, "holderPort"> &
   Pick<typeof CloseLocated, "closeLocated"> &
-  Pick<typeof Devices, "omoDevices"> &
   Pick<typeof MonitorSource, "createRemoteMonitorSource" | "resolveMonitorTarget">
 
 // The cross-device half ships in the thread client sidecar (`#omo-thread-client-runtime`), which every thread
@@ -53,9 +51,6 @@ export const holderPort = (remote: RemoteThreadSurface): HolderPort => ({
 /** thread_close's one body (`control/close-located.ts`) loads with the sidecar too: a close is rare and `omo.js` stays small. */
 export const closeLocated = async (...args: Parameters<Runtime["closeLocated"]>) =>
   await (await runtime()).closeLocated(...args)
-/** FAP `devices` (`tools/devices.ts`) loads with the sidecar too: it reads the relay, which the sidecar holds. */
-export const omoDevices = async (...args: Parameters<Runtime["omoDevices"]>) =>
-  await (await runtime()).omoDevices(...args)
 export const resolveMonitorTarget = async (...args: Parameters<Runtime["resolveMonitorTarget"]>) =>
   await (await runtime()).resolveMonitorTarget(...args)
 

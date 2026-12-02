@@ -317,22 +317,6 @@ export function threadsNamespace(options: {
           }
         }),
       ),
-    // A host or relay read whose core takes no signal is raced (ROOT_RACED_CALLS); one that throws can carry what its
-    // connection held, so it answers fixed text (ruling B8).
-    "threads.harnesses": answeredInTime(async () => {
-      try {
-        return answered(await use(async (core) => onRoot((await core.harnesses()) as result.ThreadHarnessesResult)))
-      } catch {
-        return UNEXPECTED
-      }
-    }),
-    "threads.devices": answeredInTime(async () => {
-      try {
-        return answered(await use(async (core) => onRoot((await core.devices()) as result.ThreadDevicesResult)))
-      } catch {
-        return UNEXPECTED
-      }
-    }),
     "threads.create": async (input) => {
       if (typeof input?.prompt === "object") return notImplemented("threads.create")() as Promise<OmoFailure>
       const runtime = await runtimeOf()

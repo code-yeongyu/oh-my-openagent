@@ -18,8 +18,6 @@ export const ROOT_CALL_ANSWERS: { readonly [K in RootCallKey]: (typeof ROOT_CALL
   "threads.wait": "thread",
   "threads.follow": "stream",
   "threads.locate": "thread",
-  "threads.harnesses": "thread",
-  "threads.devices": "thread",
   "threads.send": "thread",
   "threads.sendAndFollow": "stream",
   "threads.create": "thread",
