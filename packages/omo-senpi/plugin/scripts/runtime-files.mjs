@@ -81,7 +81,9 @@ export const SDK_RUNTIME_FILES = [
     // 623,743 at omo train 2026-11-30 train 22 (measured; #15741, #15880, #15834 as LEAD-approved)
     // 623,799 at #15919 standalone (measured; the qwen3.8-max chain entry, +56)
     // 625,412 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14692 +4, #14785 +9, #14701 +272, #16086 +415, #16090 (#15073) +913; the other merges add 0 B
-    ceiling: 625_412,
+    // 626,138 with #15212 (#15881), measured at its merge of dev f987b61ff3 (625,412): +726, sync.recover's principal-matrix
+    // row and recovery membership reads on the root's sync path
+    ceiling: 626_138,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
