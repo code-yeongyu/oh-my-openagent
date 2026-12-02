@@ -9,6 +9,7 @@
     "threads.resume.resume": "the alias marker thread_create's resume branch passes: threads.resume({ thread }) and threads.resume({ thread, resume: true }) are one call, so no scenario can differ in it",
     "threads.list.query": "applied to the listed rows after the ports answer (tools/list-narrowing.ts, #15073): the port calls are the same with or without it; only the answer's rows narrow",
     "threads.list.limit": "applied to the listed rows after the ports answer (tools/list-narrowing.ts, #15073): the port calls are the same with or without it; the answer is cut and counts rows_omitted",
+    "threads.read.wait_ms": "answered not_implemented by the root until the thread tools reach the SDK (#14954): no port is called with it, so no effect scenario can differ in it; the wait itself is served by the thread_read tool today",
     "threads.create.all_scope": "a create already finds an existing thread in every workspace and on every device (#15073): true calls the same ports as no value, false is refused before any port"
   },
   "scenarios": [
