@@ -131,7 +131,8 @@ export const SDK_RUNTIME_FILES = [
     // 344,342 with #16109 (measured by CI with bun 1.4.4 and node 24.22.0): +250 B, thread/workspace-root.ts (the process-wide
     // git-root cache that replaces a per-call memo; thread_list spawns no git for all_scope, #16107).
     // 344,405 with #16056 (measured after merging dev 35c279d6de, bun 1.4.5): +63 B, a thread closed for good lists as retired.
-    // MODELS_THREADS_PENDING with #15878 (the `models` tool's contract and metadata rows, behind the lazy boundary).
+    // 344,532 with #15878 on dev b4984c15ce (measured with bun 1.4.4 and node 24.22.0): +127 B, the `models` tool's
+    // contract and metadata rows (thread/contracts, thread/metadata.ts), behind the lazy boundary.
     ceiling: 344_532,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
