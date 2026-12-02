@@ -69,6 +69,14 @@ describe("host exit record", () => {
     test(`#given a host whose engine handles ${signal} #when it is signalled #then one exit line names the signal, the code and its memory`, async () => {
       const dir = agentDir()
       const child = await startFixture(dir, "engine")
+      if (!SIGNALS_RUN_HANDLERS && signal === "SIGHUP") {
+        // Windows cannot deliver SIGHUP at all: the host keeps running, and its later end is still accounted for.
+        expect(() => child.kill("SIGHUP")).toThrow("ENOSYS")
+        expect(child.exitCode).toBeNull()
+        child.kill("SIGTERM")
+        await child.exited
+        return expectVanished(dir, child.pid)
+      }
       child.kill(signal)
       expect(await child.exited).toBe(code)
       if (!SIGNALS_RUN_HANDLERS) return expectVanished(dir, child.pid)
