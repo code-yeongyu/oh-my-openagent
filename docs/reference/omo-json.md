@@ -241,9 +241,12 @@ $task = Get-ScheduledTask -TaskPath '\OmO\' -TaskName 'RelayDaemon'
 $task | Disable-ScheduledTask | Out-Null
 $task | Stop-ScheduledTask
 (Get-ScheduledTask -TaskPath '\OmO\' -TaskName 'RelayDaemon').State
+@(Get-Process -Name 'omo-device-service' -ErrorAction SilentlyContinue).Count
 ```
 
-The last command should print `Disabled`. To restore the service, enable the same task with `Enable-ScheduledTask`, set `device_service.enabled` to `true`, and start OmO Native while signed in. OmO Desktop can manage the task separately. See [the Windows console issue](https://github.com/code-yeongyu/oh-my-openagent/issues/15200) for affected Desktop releases.
+The task state should be `Disabled`, which prevents future scheduled starts. The process count should be `0` once the running service has stopped. If the count is still positive, wait a moment and repeat the process check.
+
+To restore the service, enable the same task with `Enable-ScheduledTask`, set `device_service.enabled` to `true`, and start OmO Native while signed in. OmO Desktop can manage the task separately. See [the Windows console issue](https://github.com/code-yeongyu/oh-my-openagent/issues/15200) for affected Desktop releases.
 
 ### `operator_alerts` (Native harness)
 
