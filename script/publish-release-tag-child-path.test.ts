@@ -19,7 +19,7 @@ import {
 /**
  * Release contract: a publish run dispatched with prepared_release_sha (the provenance-safe child) owns its
  * release tag. The parent pushes the tag before it dispatches the child, but a child dispatched directly (a
- * branch ref, the ci_basis_receipt waiver) has none, and `gh release create` without --target would let GitHub
+ * branch ref) has none, and `gh release create` without --target would let GitHub
  * create the missing tag from the default branch head. Executes the shipped steps against a real git origin
  * with `gh` and `bun` stubbed as bash functions: the tag-prepared-source job, which every publishing job waits
  * for, tags the prepared SHA or refuses a tag that points elsewhere, and the release step targets the prepared

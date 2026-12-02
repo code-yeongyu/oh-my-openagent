@@ -14,12 +14,34 @@ import {
   writeFileSync,
 } from "node:fs"
 
+import { posix, win32 } from "node:path"
 import lockfile from "proper-lockfile"
 
 import type { ConfigFiles } from "./types"
 
-const kindOf = (stats: { isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }) =>
-  stats.isSymbolicLink() ? "symlink" : stats.isFile() ? "file" : stats.isDirectory() ? "directory" : "other"
+type EntryStats = { isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
+
+const samePath = (a: string, b: string, platform: NodeJS.Platform): boolean =>
+  platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b
+
+/**
+ * An entry's kind, a link wherever it leads elsewhere. A Windows junction (what a directory link can be created as) is
+ * not a symbolic link to `lstat`, yet an edit under it lands in another directory (#15784), so a directory whose real
+ * path is not its parent's real path plus its own name is a link too.
+ */
+export function entryKind(
+  stats: EntryStats,
+  path: string,
+  realpath: (path: string) => string,
+  platform: NodeJS.Platform = process.platform,
+): "symlink" | "file" | "directory" | "other" {
+  if (stats.isSymbolicLink()) return "symlink"
+  if (stats.isFile()) return "file"
+  if (!stats.isDirectory()) return "other"
+  const { basename, dirname, join } = platform === "win32" ? win32 : posix
+  const own = join(realpath(dirname(path)), basename(path))
+  return samePath(realpath(path), own, platform) ? "directory" : "symlink"
+}
 
 /**
  * The engine's settings-file lock: its settings manager takes `proper-lockfile` on the settings path with
@@ -47,7 +69,12 @@ export const NODE_CONFIG_FILES: Required<ConfigFiles> = {
     const stats = lstatSync(path, { bigint: true, throwIfNoEntry: false })
     return stats === undefined
       ? undefined
-      : { kind: kindOf(stats), mode: Number(stats.mode & 0o777n), dev: stats.dev.toString(), ino: stats.ino.toString() }
+      : {
+          kind: entryKind(stats, path, realpathSync.native),
+          mode: Number(stats.mode & 0o777n),
+          dev: stats.dev.toString(),
+          ino: stats.ino.toString(),
+        }
   },
   readBytes: (path) => readFileSync(path),
   makeDirectory: (path, mode) => {

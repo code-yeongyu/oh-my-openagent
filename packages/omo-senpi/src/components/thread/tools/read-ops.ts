@@ -13,6 +13,7 @@ import { threadLink } from "../thread-link"
 import { addressBook, degradedSummary, failure, rowNamed, sendAddressBook, summary } from "./internals"
 import { readItem } from "./read-item"
 import { readProof, withReadProof } from "./read-liveness"
+import { conflictingWindow, NOT_WAITED, readWindow, withReduced } from "./read-window"
 import { threadRow } from "./thread-row"
 import { listedStates } from "./thread-state"
 import { countHostAnswers } from "../remote/listing-liveness"
@@ -39,9 +40,13 @@ export function listThreads(
   const scanned =
     sessionsDirectory === undefined
       ? { sessions: [], unread: [] }
-      : listDiskSessions(sessionsDirectory, { all_scope: allScope, workspaceRoots: workspaceDirectories(root) })
+      : listDiskSessions(
+          sessionsDirectory,
+          // all_scope reads every workspace: the caller's workspace spellings (a git spawn) are not needed (#16107).
+          allScope === true ? { all_scope: true } : { all_scope: allScope, workspaceRoots: workspaceDirectories(root) },
+        )
   const book = addressBook(options, current, scanned.sessions)
-  const scoped = workspaceEntries(toThreadAddressEntries(book), root)
+  const scoped = allScope === true ? [] : workspaceEntries(toThreadAddressEntries(book), root)
   const inScope = (threadId: string) => allScope === true || scoped.some((entry) => entry.thread_id === threadId)
   const visible = current.sessions.filter((session) => inScope(session.durableSessionId ?? session.sessionId))
   const listed = new Set(visible.map((session) => session.durableSessionId ?? session.sessionId))
@@ -52,12 +57,17 @@ export function listThreads(
         entry.source_host === (session.socket ?? entry.source_host),
     )
   const scannedIds = new Set(scanned.sessions.map((session) => session.durable_id))
+  // A thread closed for good (thread_close, a takeover, the engine's own retirement) is not a thread to come back to, so
+  // it is not listed at all: listing it as inactive would read as resumable (#16053). thread_read still reads it by id.
+  const retired = (threadId: string): boolean =>
+    sessionsDirectory !== undefined && retirementOf(sessionsDirectory, threadId) !== undefined
   const inactive = book.filter(
     (entry) =>
       entry.status !== "live" &&
       (entry.error_note !== undefined || scannedIds.has(entry.thread_id)) &&
       !listed.has(entry.thread_id) &&
-      inScope(entry.thread_id),
+      inScope(entry.thread_id) &&
+      !retired(entry.thread_id),
   )
   const order = new Map(book.map((entry, index) => [entry.thread_id, index]))
   const shown = listedStates(states)
@@ -128,17 +138,23 @@ export async function withBacklog(
   }
 }
 
-/**
- * A first read takes the newest entries of the trailing window that fit the budget; a read that carries a cursor
- * pages from it (a first read's cursor names the older part of that window). Tail mode ignores the cursor, so following
- * next_cursor in tail mode returned the same slice again.
- */
-function readWindow(value: ThreadReadInput): { mode: "tail" | "page"; max_bytes?: number; cursor?: string } {
-  return { mode: value.cursor === undefined ? "tail" : "page", max_bytes: value.max_bytes, cursor: value.cursor }
-}
-
 /** `thread_read`: the live transcript through the thread's control, wherever it is held; else its JSONL when its endpoint here is dead. */
 export async function readThread(
+  options: ThreadToolSurfaceOptions,
+  current: ThreadHostView,
+  value: ThreadReadInput,
+  callerId: string,
+  signal?: AbortSignal,
+): Promise<ThreadToolResult> {
+  const refused = conflictingWindow(value)
+  if (refused !== undefined) return refused
+  if (value.wait_ms !== 0) return withReduced(await readLocated(options, current, value, callerId, signal), value)
+  const { wait_ms: _zero, ...now } = value
+  const read = withReduced(await readLocated(options, current, now, callerId, signal), value)
+  return read.kind === "ok" ? { ...read, wait: NOT_WAITED } : read
+}
+
+async function readLocated(
   options: ThreadToolSurfaceOptions,
   current: ThreadHostView,
   value: ThreadReadInput,
@@ -192,15 +208,19 @@ async function readLive(
  * no longer pages is stale.
  */
 async function pagedReadResult(control: SessionControl, value: ThreadReadInput): Promise<ThreadToolResult | undefined> {
+  // A read from the first message pages forward over the whole transcript, which the holder's tail cannot answer.
+  if (value.from_start === true) return undefined
   const entryCursor = value.cursor !== undefined && isEntryCursor(value.cursor)
   if (value.cursor !== undefined && !entryCursor) {
     // A file cursor cannot name a live position. Never load the entire live log to discover that.
     const cursor = decodeTranscriptCursor(value.cursor)
     return cursor?.direction === "file_scan" || cursor?.direction === "file_tail" ? staleEntryCursor() : undefined
   }
+  const { tail_items: window } = readWindow(value)
   const page = await control.readEntryPage?.({
     ...(value.max_bytes === undefined ? {} : { max_bytes: value.max_bytes }),
     ...(value.cursor === undefined ? {} : { cursor: value.cursor }),
+    ...(window === undefined ? {} : { window }),
   })
   if (page === undefined || page.kind === "unsupported") {
     if (!entryCursor) return undefined

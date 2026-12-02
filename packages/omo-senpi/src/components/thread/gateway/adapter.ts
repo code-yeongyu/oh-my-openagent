@@ -24,7 +24,7 @@ export type GatewayEndpointRef = {
  * message or a Resume starts answers it.
  */
 export type ExternalAdmissionKind =
-  "started" | "queued" | "steered" | "turn_conflict" | "held_draft" | "held" | "already_admitted"
+  "started" | "queued" | "steered" | "turn_conflict" | "held_draft" | "held" | "already_admitted" | "busy"
 
 export type GatewayAdmissionKind = ExternalAdmissionKind | "not_steerable" | "expired" | "sender_not_admitted"
 

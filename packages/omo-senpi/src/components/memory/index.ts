@@ -15,6 +15,7 @@ import { registerMemoryReadClassifier } from "./read-classifier-wiring"
 import { createSessionBinder, readSessionSurface, releaseSession, type SessionState } from "./session-binding"
 import { finalizeIdentityRun } from "./transient-identity"
 import type { DeviceAccountSource } from "./device-session/account-source"
+import type { BootstrapTimer } from "./desktop-sync/hostSelection"
 import { selectedDeviceAccountSource } from "./device-session/account-runtime-loader"
 import { joinedDeviceRepoCreator } from "./device-session/joined-repo"
 import { createDeviceSessionResolver } from "./device-session/resolver"
@@ -49,6 +50,8 @@ export interface MemoryComponentOptions {
   readonly syncRunner?: SyncRunner
   /** The host's signed-in device; the default reads the credentials `omo login` keeps. */
   readonly deviceAccount?: DeviceAccountSource
+  /** Seam for the memory-sync bootstrap bounds' clock (desktop-sync/hostSelection.ts, #16040). */
+  readonly memorySyncBootstrapTimer?: BootstrapTimer
 }
 
 export { MEMORY_BINDING_CUSTOM_TYPE } from "./binding"
@@ -85,7 +88,14 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
       const syncStatusChanged: { current?: (repo: string) => void } = {}
       const memoryRoot = resolveMemoryRoot(env, cwd)
       const pinDir = syncPinDir(memoryRoot)
-      const deviceAccount = options.deviceAccount ?? selectedDeviceAccountSource({ env, pinDir, logger: ctx.logger })
+      const deviceAccount =
+        options.deviceAccount ??
+        selectedDeviceAccountSource({
+          env,
+          pinDir,
+          logger: ctx.logger,
+          bootstrapTimer: options.memorySyncBootstrapTimer,
+        })
       const syncRunner =
         options.syncRunner ??
         createSyncRunner({

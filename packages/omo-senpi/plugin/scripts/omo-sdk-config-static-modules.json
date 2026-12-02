@@ -2,7 +2,6 @@
   "definition": "modules of runtime/omo-sdk/config.js that keep bytes in its output and are reached from the entry by static edges only, plus the node builtins a kept module imports; named by real path, layout-independent",
   "modules": [
     "node:assert",
-    "node:child_process",
     "node:constants",
     "node:crypto",
     "node:events",
@@ -78,6 +77,7 @@
     "packages/omo-config-core/src/schema/fallback-models.ts",
     "packages/omo-config-core/src/schema/format-on-mutation.ts",
     "packages/omo-config-core/src/schema/git-master.ts",
+    "packages/omo-config-core/src/schema/github-cli-reminder.ts",
     "packages/omo-config-core/src/schema/harness.ts",
     "packages/omo-config-core/src/schema/keyword-detector.ts",
     "packages/omo-config-core/src/schema/legacy-category-names.ts",

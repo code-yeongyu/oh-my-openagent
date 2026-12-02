@@ -173,6 +173,8 @@ export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
       recorder.record("host", "status")
       return { kind: "no_engine" }
     },
+    // The member read walks a chain from a real pin; parity scenarios carry neither, so every row's membership is unknown.
+    members: async () => null,
     ownership: ownership(recorder, join(home, ".omo", "memory")),
     cwd: home,
     // Retiring sets the account's pin aside (memory-core device-retire.ts, with its own tests): the pin leaves its place,
