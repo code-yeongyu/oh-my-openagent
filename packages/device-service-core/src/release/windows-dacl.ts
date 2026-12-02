@@ -1,7 +1,6 @@
 import { LocalApiError } from "../local-api/errors.ts"
 import type { SecureFile } from "../local-api/access.ts"
 import {
-  APPLY_DACL_SCRIPT,
   applyExactDacl,
   type DaclDescription,
   DESCRIBE_DACL_SCRIPT,
@@ -11,6 +10,7 @@ import {
   type PowerShellRunner,
   runPowerShell,
 } from "../local-api/dacl.ts"
+import { OWNER_ONLY_SID_SLOT, ownerOnlySddl } from "./owner-only-sddl.ts"
 
 // omo's Windows exact-DACL writer for the files it installs (#12023), over the vendored dacl.ts. The vendored verdict
 // compares against the literal SID only, but SDDL prints some users by an alias (the built-in Administrator, RID 500,
@@ -77,8 +77,10 @@ const SDDL_READER = DESCRIBE_DACL_SCRIPT.slice(0, DESCRIBE_DACL_SCRIPT.lastIndex
 
 // One PowerShell process for the whole pass (#15784): every start of Windows PowerShell costs about a second on a cold
 // machine, and a pass of separate scripts (SID, apply, read-back with its C# compile, alias) for each entry made each omo
-// command spend many of them. The apply is the vendored script, run per entry as a script block; the read-back is the
-// vendored Win32 reader; the verdict is judged here, as windowsSecureFile judges it. Inputs travel in the environment.
+// command spend many of them. Each entry gets the shared owner-only SDDL (owner-only-sddl.ts, the same string the
+// in-process pass writes): icacls sets the owner (it enables the restore privilege an elevated token holds disabled, so
+// the owner is the user's SID, never Administrators), then the DACL is set from the SDDL. The read-back is the vendored
+// Win32 reader; the verdict is judged here, as windowsSecureFile judges it. Inputs travel in the environment.
 // The entry list is parsed into a variable before the loop: Windows PowerShell 5.1 sends a JSON array down a pipeline
 // as ONE object, so `@($json | ConvertFrom-Json)` looped once over every path at once (#15784).
 const OWNER_ONLY_PASS_SCRIPT = String.raw`
@@ -87,14 +89,16 @@ $ProgressPreference = 'SilentlyContinue'
 ${SDDL_READER}
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $sid = $identity.User.Value
-$apply = [scriptblock]::Create($env:LA_APPLY)
 $read = @()
 $entries = ConvertFrom-Json -InputObject $env:LA_ENTRIES
 foreach ($entry in $entries) {
-  $env:LA_PATH = $entry.path
-  $env:LA_SID = $sid
-  $env:LA_KIND = $entry.kind
-  & $apply | Out-Null
+  $sddl = $entry.sddl.Replace($env:LA_SID_SLOT, $sid)
+  $ownerSet = & { $ErrorActionPreference = 'Continue'; & icacls.exe $entry.path /setowner "*$sid" 2>&1 | ForEach-Object { "$_" } }
+  if ($LASTEXITCODE -ne 0) { throw "setowner failed: $ownerSet" }
+  $item = Get-Item -LiteralPath $entry.path -Force
+  $security = $item.GetAccessControl('Access')
+  $security.SetSecurityDescriptorSddlForm($sddl, 'Access')
+  $item.SetAccessControl($security)
   $read += [pscustomobject]@{ path = $entry.path; kind = $entry.kind; sddl = [LaSddl]::Read($entry.path) }
 }
 $token = (New-Object System.Security.AccessControl.RawSecurityDescriptor("O:$sid")).GetSddlForm('Owner')
@@ -120,8 +124,10 @@ export const windowsOwnerOnlyPass = async (
   run: PowerShellRunner = runPowerShell,
 ): Promise<OwnerOnlyVerified> => {
   const { code, out } = await run(OWNER_ONLY_PASS_SCRIPT, {
-    LA_APPLY: APPLY_DACL_SCRIPT,
-    LA_ENTRIES: JSON.stringify(entries),
+    LA_SID_SLOT: OWNER_ONLY_SID_SLOT,
+    LA_ENTRIES: JSON.stringify(
+      entries.map((entry) => ({ ...entry, sddl: ownerOnlySddl(OWNER_ONLY_SID_SLOT, entry.kind) })),
+    ),
   })
   let parsed: PassOutput
   try {
