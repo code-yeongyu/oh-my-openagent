@@ -27,10 +27,6 @@ const VALID_SAMPLES: Record<keyof typeof threadToolParamSchemas, unknown> = {
   thread_set_model: { thread: "019233a1-7c2e-7bbb", model: "claude-opus-4" },
   thread_set_reasoning: { thread: "019233a1-7c2e-7bbb", level: "high" },
   thread_archive: { thread: "019233a1-7c2e-7bbb", archived: false },
-  thread_report: { kind: "milestone", text: "done step 1" },
-  thread_outbox: { binding_id: "bnd-1", after_cursor: 0 },
-  thread_outbox_ack: { binding_id: "bnd-1", cursor: 3, provider_message_id: "m-1" },
-  thread_answer: { binding_id: "bnd-1", reply_token: "rt1.x.y", answer: "yes" },
 }
 
 const NEGATED_USE = /do not use|don't use|never use/i
@@ -63,10 +59,6 @@ describe("thread tool param schemas", () => {
       "thread_set_model",
       "thread_set_reasoning",
       "thread_archive",
-      "thread_report",
-      "thread_outbox",
-      "thread_outbox_ack",
-      "thread_answer",
     ])
 
     const verbs = Object.keys(threadToolParamSchemas).map((name) => name.replace(/^thread_/, ""))
@@ -183,18 +175,6 @@ describe("thread_set_reasoning params", () => {
   })
 })
 
-describe("relay tool params", () => {
-  test("#given a report of an unknown kind #when parsed #then it returns invalid_arguments as data", () => {
-    const outcome = parseThreadParams(threadToolParamSchemas.thread_report, { kind: "broadcast", text: "hi" })
-    expect(outcome).toMatchObject({ kind: "error", error: { code: "invalid_arguments" } })
-  })
-
-  test("#given an answer with no binding it arrived through #when parsed #then it returns invalid_arguments as data", () => {
-    const outcome = parseThreadParams(threadToolParamSchemas.thread_answer, { reply_token: "rt1.x.y", answer: "yes" })
-    expect(outcome).toMatchObject({ kind: "error", error: { code: "invalid_arguments" } })
-  })
-})
-
 describe("parseThreadParams data-error contract", () => {
   test("#given a thread_send payload missing thread #when parsed #then it returns a DATA error object, never a throw", () => {
     let thrown: unknown
@@ -225,6 +205,156 @@ describe("parseThreadParams data-error contract", () => {
   })
 })
 
+// The wrong calls the fleet census (#15073) found agents making: each is still refused with the same code and message,
+// and the refusal now carries the corrected call as the agent writes it in an eval cell.
+const T = "019233a1-7c2e-7bbb"
+const CENSUS_REFUSALS: readonly {
+  readonly tool: keyof typeof threadToolParamSchemas
+  readonly call: Record<string, unknown>
+  readonly field: string
+  readonly suggestion?: string
+}[] = [
+  { tool: "thread_read", call: { thread: T, mode: "status" }, field: "mode" },
+  { tool: "thread_read", call: { thread: T, query: "review" }, field: "query" },
+  { tool: "thread_read", call: { thread: T, timeout: 5000 }, field: "timeout", suggestion: "wait_ms" },
+  { tool: "thread_send", call: { thread: T, message: "hi", timeout: 60 }, field: "timeout" },
+  { tool: "thread_send", call: { thread: T, text: "hi" }, field: "text", suggestion: "message" },
+  { tool: "thread_list", call: { message: "x" }, field: "message" },
+  { tool: "thread_create", call: { _p: 1 }, field: "_p" },
+  { tool: "thread_create", call: { bogus: 1 }, field: "bogus" },
+  { tool: "thread_set_reasoning", call: { thread: T, reasoning: "high" }, field: "reasoning", suggestion: "level" },
+]
+
+// The census's predicted names (#15073) that name a field the tool has: each maps to that field, on every caller.
+const CENSUS_MAPPED: readonly {
+  readonly tool: keyof typeof threadToolParamSchemas
+  readonly call: Record<string, unknown>
+  readonly value: Record<string, unknown>
+}[] = [
+  { tool: "thread_read", call: { thread: T, tail: 6 }, value: { thread: T, limit: 6 } },
+  { tool: "thread_read", call: { thread: T, lines: 6 }, value: { thread: T, limit: 6 } },
+  { tool: "thread_read", call: { thread: T, count: 6 }, value: { thread: T, limit: 6 } },
+  { tool: "thread_read", call: { thread: T, last: 6 }, value: { thread: T, limit: 6 } },
+  { tool: "thread_read", call: { thread: T, limit_bytes: 4096 }, value: { thread: T, max_bytes: 4096 } },
+  { tool: "thread_read", call: { thread: T, bytes: 4096 }, value: { thread: T, max_bytes: 4096 } },
+  { tool: "thread_read", call: { thread: T, wait_ms: 0 }, value: { thread: T, wait_ms: 0 } },
+  {
+    tool: "thread_send",
+    call: { thread: T, message: "hi", mode: "steer" },
+    value: { thread: T, message: "hi", delivery: "steer" },
+  },
+  {
+    tool: "thread_handoff",
+    call: { thread: T, message: "hi", mode: "follow_up" },
+    value: { thread: T, message: "hi", delivery: "follow_up" },
+  },
+  { tool: "thread_list", call: { limit: 5 }, value: { limit: 5 } },
+  { tool: "thread_list", call: { query: "gw-29" }, value: { query: "gw-29" } },
+  { tool: "thread_list", call: { search: "gw-29" }, value: { query: "gw-29" } },
+  { tool: "thread_create", call: { all_scope: true }, value: { all_scope: true } },
+  { tool: "thread_create", call: { title: "lane" }, value: { name: "lane" } },
+  { tool: "thread_create", call: { message: "build it" }, value: { prompt: "build it" } },
+  { tool: "thread_create", call: { mode: "steer" }, value: { delivery: "steer" } },
+  { tool: "thread_create", call: { thinking: "high" }, value: { reasoning: "high" } },
+  { tool: "thread_create", call: { thinking_level: "high" }, value: { reasoning: "high" } },
+  {
+    tool: "thread_set_model",
+    call: { thread: T, model: "openai/gpt-x", reasoning: "medium" },
+    value: { thread: T, model: "openai/gpt-x", reasoning: "medium" },
+  },
+  { tool: "thread_rename", call: { thread: T, title: "lane-2" }, value: { thread: T, name: "lane-2" } },
+]
+
+describe("the census's predicted names map to their fields (#15073)", () => {
+  test.each(CENSUS_MAPPED.map((c) => [c.tool, JSON.stringify(c.call), c] as const))(
+    "#given %s(%s) #when parsed by the tool or the SDK facade #then it is the call with the canonical field",
+    (_tool, _shown, c) => {
+      expect(parseThreadParams(threadToolParamSchemas[c.tool], c.call, { tool: c.tool })).toEqual({
+        kind: "ok",
+        value: c.value,
+      })
+      expect(parseThreadParams(threadToolParamSchemas[c.tool], c.call)).toEqual({ kind: "ok", value: c.value })
+    },
+  )
+
+  test("#given an alias and its field with different values #when parsed #then it is refused naming both, nothing dropped", () => {
+    const outcome = parseThreadParams(
+      threadToolParamSchemas.thread_read,
+      { thread: T, limit: 5, tail: 6 },
+      {
+        tool: "thread_read",
+      },
+    )
+    expect(outcome).toMatchObject({
+      kind: "error",
+      error: { code: "invalid_arguments", details: { field: "tail", canonical: "limit" } },
+    })
+  })
+
+  test("#given an alias and its field with the same value #when parsed #then it is the one field", () => {
+    expect(parseThreadParams(threadToolParamSchemas.thread_read, { thread: T, limit: 5, tail: 5 })).toEqual({
+      kind: "ok",
+      value: { thread: T, limit: 5 },
+    })
+  })
+})
+
+describe("the census's wrong calls are refused with the corrected call (#15073)", () => {
+  test.each(CENSUS_REFUSALS.map((c) => [c.tool, JSON.stringify(c.call), c] as const))(
+    "#given %s(%s) #when parsed #then it is refused naming the field and the call that works",
+    (_tool, _shown, c) => {
+      const outcome = parseThreadParams(threadToolParamSchemas[c.tool], c.call, { tool: c.tool })
+      if (outcome.kind !== "error") throw new Error(`${c.tool} accepted ${JSON.stringify(c.call)}`)
+      expect(outcome.error.code).toBe("invalid_arguments")
+      const details = outcome.error.details as Record<string, unknown>
+      expect(details["field"]).toBe(c.field)
+      expect(details["suggestion"]).toBe(c.suggestion)
+      expect(details).not.toHaveProperty("aliases")
+      const corrected = details["corrected_call"]
+      expect(corrected).toStartWith(`tool.${c.tool}(`)
+      expect(outcome.error.next_action).toContain(corrected as string)
+      // Following the refusal's advice never meets the same refusal again.
+      const args = JSON.parse((corrected as string).replace(/^tool\.\w+\(/, "").replace(/\)$/, "")) as unknown
+      const again = parseThreadParams(threadToolParamSchemas[c.tool], args, { tool: c.tool })
+      if (again.kind === "error")
+        expect((again.error.details as Record<string, unknown> | undefined)?.["field"]).not.toBe(c.field)
+    },
+  )
+
+  test("#given thread_send with timeout #when refused #then next_action says the send never waits for the reply", () => {
+    const outcome = parseThreadParams(
+      threadToolParamSchemas.thread_send,
+      { thread: T, message: "hi", timeout: 60 },
+      { tool: "thread_send" },
+    )
+    if (outcome.kind !== "error") throw new Error("accepted")
+    expect(outcome.error.next_action).toContain("never waits for the reply")
+  })
+
+  test("#given no tool names itself (the SDK facade) #when a field is unknown #then the refusal is the shipped one, with no corrected call", () => {
+    const outcome = parseThreadParams(threadToolParamSchemas.thread_read, { thread: T, timeout: 5000 })
+    if (outcome.kind !== "error") throw new Error("accepted")
+    expect(outcome.error.message).toBe('This tool takes no field "timeout" Nothing was done.')
+    expect(outcome.error.next_action).toBe(
+      'Call the tool again without "timeout"; it takes: thread, delivery_id, cursor, max_bytes, limit, from_start, wait_ms, all_scope, idempotency_key.',
+    )
+    expect(outcome.error.details).toEqual({
+      field: "timeout",
+      accepted: [
+        "thread",
+        "delivery_id",
+        "cursor",
+        "max_bytes",
+        "limit",
+        "from_start",
+        "wait_ms",
+        "all_scope",
+        "idempotency_key",
+      ],
+    })
+  })
+})
+
 describe("thread error taxonomy", () => {
   test("#given the taxonomy #when inspected #then it is exactly the spec's code list with no duplicates", () => {
     expect([...THREAD_ERROR_CODES]).toEqual([
@@ -236,6 +366,7 @@ describe("thread error taxonomy", () => {
       "scope_denied",
       "name_conflict",
       "not_resumable",
+      "target_retired",
       "orphaned",
       "foreign_live_owner",
       "no_active_turn",
@@ -265,17 +396,15 @@ describe("thread error taxonomy", () => {
       "loop_detected",
       "pair_loop_guard",
       "chain_count_limit",
-      "binding_conflict",
-      "binding_mismatch",
-      "binding_inactive",
-      "stale_revision",
-      "stale_token",
-      "already_answered",
-      "answer_in_progress",
       "device_offline",
       "relay_requires_paid_plan",
+      "device_service_unavailable",
+      "signed_out",
       "alias_taken",
       "gateway_schema_too_new",
+      "cancelled",
+      "not_creator",
+      "metadata_too_large",
     ])
     expect(new Set(THREAD_ERROR_CODES).size).toBe(THREAD_ERROR_CODES.length)
   })

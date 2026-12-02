@@ -3,14 +3,20 @@ import { workspaceDirectories, workspaceEntries } from "../addressing"
 import type { ThreadReadInput, ThreadState, ThreadToolResult, ThreadWaitOutcome } from "../contracts"
 import { listDiskSessions } from "../disk-list"
 import { locateControl } from "../control/locate"
+import { createRelayControl, reopenParkedRow } from "../remote/lazy-ops"
 import { controlIdentity, controlRefusalOf, type SessionControl } from "../control/port"
 import { isEntryCursor, staleEntryCursor } from "../paged-reader"
-import { readTranscript, type ThreadTranscriptEntry } from "../reader"
+import { decodeTranscriptCursor, readTranscript, type ThreadTranscriptEntry } from "../reader"
+import { retirementOf } from "../retired"
+import { retiredFailure } from "../retired-failure"
 import { threadLink } from "../thread-link"
 import { addressBook, degradedSummary, failure, rowNamed, sendAddressBook, summary } from "./internals"
 import { readItem } from "./read-item"
+import { readProof, withReadProof } from "./read-liveness"
+import { conflictingWindow, NOT_WAITED, readWindow, withReduced } from "./read-window"
 import { threadRow } from "./thread-row"
 import { listedStates } from "./thread-state"
+import { countHostAnswers } from "../remote/listing-liveness"
 import type { ThreadHostSession, ThreadHostView, ThreadToolSurfaceOptions } from "./ports"
 
 /**
@@ -34,9 +40,13 @@ export function listThreads(
   const scanned =
     sessionsDirectory === undefined
       ? { sessions: [], unread: [] }
-      : listDiskSessions(sessionsDirectory, { all_scope: allScope, workspaceRoots: workspaceDirectories(root) })
+      : listDiskSessions(
+          sessionsDirectory,
+          // all_scope reads every workspace: the caller's workspace spellings (a git spawn) are not needed (#16107).
+          allScope === true ? { all_scope: true } : { all_scope: allScope, workspaceRoots: workspaceDirectories(root) },
+        )
   const book = addressBook(options, current, scanned.sessions)
-  const scoped = workspaceEntries(toThreadAddressEntries(book), root)
+  const scoped = allScope === true ? [] : workspaceEntries(toThreadAddressEntries(book), root)
   const inScope = (threadId: string) => allScope === true || scoped.some((entry) => entry.thread_id === threadId)
   const visible = current.sessions.filter((session) => inScope(session.durableSessionId ?? session.sessionId))
   const listed = new Set(visible.map((session) => session.durableSessionId ?? session.sessionId))
@@ -47,12 +57,17 @@ export function listThreads(
         entry.source_host === (session.socket ?? entry.source_host),
     )
   const scannedIds = new Set(scanned.sessions.map((session) => session.durable_id))
+  // A thread closed for good (thread_close, a takeover, the engine's own retirement) is not a thread to come back to, so
+  // it is not listed at all: listing it as inactive would read as resumable (#16053). thread_read still reads it by id.
+  const retired = (threadId: string): boolean =>
+    sessionsDirectory !== undefined && retirementOf(sessionsDirectory, threadId) !== undefined
   const inactive = book.filter(
     (entry) =>
       entry.status !== "live" &&
       (entry.error_note !== undefined || scannedIds.has(entry.thread_id)) &&
       !listed.has(entry.thread_id) &&
-      inScope(entry.thread_id),
+      inScope(entry.thread_id) &&
+      !retired(entry.thread_id),
   )
   const order = new Map(book.map((entry, index) => [entry.thread_id, index]))
   const shown = listedStates(states)
@@ -85,6 +100,7 @@ export function listThreads(
     kind: "ok",
     threads,
     scope: allScope === true ? "all" : "workspace",
+    host_counts: countHostAnswers(current),
     ...(dropped > 0 ? { inactive_truncated: true as const, inactive_dropped: dropped } : {}),
     ...(unanswered > 0 ? { listing: "incomplete" as const, unanswered_endpoints: unanswered } : {}),
   }
@@ -122,15 +138,6 @@ export async function withBacklog(
   }
 }
 
-/**
- * A first read takes the newest entries of the trailing window that fit the budget; a read that carries a cursor
- * pages from it (a first read's cursor names the older part of that window). Tail mode ignores the cursor, so following
- * next_cursor in tail mode returned the same slice again.
- */
-function readWindow(value: ThreadReadInput): { mode: "tail" | "page"; max_bytes?: number; cursor?: string } {
-  return { mode: value.cursor === undefined ? "tail" : "page", max_bytes: value.max_bytes, cursor: value.cursor }
-}
-
 /** `thread_read`: the live transcript through the thread's control, wherever it is held; else its JSONL when its endpoint here is dead. */
 export async function readThread(
   options: ThreadToolSurfaceOptions,
@@ -139,10 +146,36 @@ export async function readThread(
   callerId: string,
   signal?: AbortSignal,
 ): Promise<ThreadToolResult> {
+  const refused = conflictingWindow(value)
+  if (refused !== undefined) return refused
+  if (value.wait_ms !== 0) return withReduced(await readLocated(options, current, value, callerId, signal), value)
+  const { wait_ms: _zero, ...now } = value
+  const read = withReduced(await readLocated(options, current, now, callerId, signal), value)
+  return read.kind === "ok" ? { ...read, wait: NOT_WAITED } : read
+}
+
+async function readLocated(
+  options: ThreadToolSurfaceOptions,
+  current: ThreadHostView,
+  value: ThreadReadInput,
+  callerId: string,
+  signal?: AbortSignal,
+): Promise<ThreadToolResult> {
   const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
   if (located.kind === "error") return located.result
-  if (located.kind === "not_live") return readDegraded(options, current, located.thread_id, value)
-  return readLive(located.control, value, signal)
+  const proof = readProof(options, current, located)
+  if (located.kind === "not_live" && located.row !== undefined && options.remote !== undefined) {
+    const sessions = options.sessionsDirectory?.()
+    const durableId = located.row.durable_id
+    const retired = sessions === undefined || durableId === undefined ? undefined : retirementOf(sessions, durableId)
+    if (retired !== undefined) return retiredFailure(located.thread_id, retired, located.row.device)
+    // omo#14799: a session another device parked is reopened there and read live, never answered not_resumable.
+    const reopened = await reopenParkedRow(options.remote, located.row)
+    if ("result" in reopened) return reopened.result
+    return readLive(createRelayControl(options.remote, reopened.row), value, signal)
+  }
+  if (located.kind === "not_live") return withReadProof(readDegraded(options, current, located.thread_id, value), proof)
+  return withReadProof(readLive(located.control, value, signal), proof)
 }
 
 /** `thread_read` of a live thread through its control: the optional wait, then one bounded slice. */
@@ -175,11 +208,19 @@ async function readLive(
  * no longer pages is stale.
  */
 async function pagedReadResult(control: SessionControl, value: ThreadReadInput): Promise<ThreadToolResult | undefined> {
+  // A read from the first message pages forward over the whole transcript, which the holder's tail cannot answer.
+  if (value.from_start === true) return undefined
   const entryCursor = value.cursor !== undefined && isEntryCursor(value.cursor)
-  if (value.cursor !== undefined && !entryCursor) return undefined
+  if (value.cursor !== undefined && !entryCursor) {
+    // A file cursor cannot name a live position. Never load the entire live log to discover that.
+    const cursor = decodeTranscriptCursor(value.cursor)
+    return cursor?.direction === "file_scan" || cursor?.direction === "file_tail" ? staleEntryCursor() : undefined
+  }
+  const { tail_items: window } = readWindow(value)
   const page = await control.readEntryPage?.({
     ...(value.max_bytes === undefined ? {} : { max_bytes: value.max_bytes }),
     ...(value.cursor === undefined ? {} : { cursor: value.cursor }),
+    ...(window === undefined ? {} : { window }),
   })
   if (page === undefined || page.kind === "unsupported") {
     if (!entryCursor) return undefined
@@ -237,23 +278,15 @@ function readDegraded(
   if (entry === undefined || entry.session_path === null)
     return failure("not_resumable", "The thread has no live owner.", "Retry when the target is live.")
   const durable = readTranscript(
-    { kind: "jsonl", path: entry.session_path, live_host_present: false },
+    { kind: "jsonl", path: entry.session_path, live_host_present: false, view: "messages" },
     readWindow(value),
   )
   if (durable.kind === "error") return { kind: "error", error: durable.error }
-  // A session file interleaves messages with bookkeeping (the session header, model and thinking
-  // changes, names): only message entries are transcript, rendered with the live path's roles.
-  const messages = durable.items.flatMap((item) => {
-    const message = item.message
-    if (item.type !== "message" || typeof message !== "object" || message === null || Array.isArray(message)) return []
-    return message.role === "user" || message.role === "assistant" || message.role === "toolResult" ? [message] : []
-  })
-  const items = messages.map(readItem)
   return {
     kind: "ok",
     thread: threadId,
     link: threadLink(threadId, entry.title),
-    items,
+    items: durable.items.map(readItem),
     truncated: durable.truncated,
     ...(durable.next_cursor === null ? {} : { next_cursor: durable.next_cursor }),
     source: durable.source,

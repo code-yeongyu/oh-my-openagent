@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "rows": {
+    "account.devices": "P1b",
+    "config.check": "config file-system port",
+    "config.explain": "config file-system port",
+    "config.modelSwaps": "config file-system port",
+    "config.edit": "config file-system port",
+    "config.revert": "config file-system port",
+    "devices.rename": "A1c",
+    "devices.resolve": "T1a",
+    "devices.enroll": "A1c",
+    "sync.disable": "A2b",
+    "sync.status": "A2b",
+    "sync.retirePin": "A2b",
+    "sync.ownership.list": "A2b",
+    "sync.ownership.setAside": "A2b",
+    "sync.ownership.use": "A2b",
+    "threads.resume": "T1b",
+    "sync.recover": "A2c",
+    "sync.enable": "A2b",
+    "devices.revoke": "A1c",
+    "account.signInCheck": "A1b",
+    "sync.approve": "A2b",
+    "sync.confirmApproval": "A2b"
+  }
+}

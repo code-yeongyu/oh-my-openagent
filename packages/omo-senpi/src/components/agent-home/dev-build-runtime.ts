@@ -1,8 +1,8 @@
 import { lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { basename, dirname, join, resolve } from "node:path"
 
-import { type PlatformFacts, systemPlatformFacts, userRecordHome } from "@oh-my-opencode/omo-opencode/account-home"
+import { type PlatformFacts, systemPlatformFacts, userRecordHome } from "@oh-my-opencode/account-core/account-home"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null
@@ -25,6 +25,17 @@ export function isDevBuildRuntime(env: NodeJS.ProcessEnv = process.env): boolean
   if (!isRecord(manifest)) return false
   const stamp = manifest["omoBuild"]
   return isRecord(stamp) && typeof stamp["command"] === "string" && stamp["command"].length > 0
+}
+
+/**
+ * True for an unreleased build no omo launcher started: the caller's module is running unbundled from TypeScript source
+ * (`bun test`, `bun <script>`) and no launcher pointed OMO_PACKAGE_DIR at a payload. Shipped code runs from generated
+ * `.js`/`.mjs` bundles, so it never matches; a release payload named by OMO_PACKAGE_DIR keeps its own answer.
+ */
+export function isUnlaunchedSourceRun(moduleUrl: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const packageDir = env.OMO_PACKAGE_DIR
+  if (packageDir !== undefined && packageDir.trim().length > 0) return false
+  return /\.[cm]?tsx?$/.test(new URL(moduleUrl).pathname)
 }
 
 /** The canonical spelling of a path, symlinks resolved even where their target does not exist yet. */
@@ -58,7 +69,7 @@ function canonical(path: string, depth = 0): string {
 function accountHomes(env: NodeJS.ProcessEnv, facts: PlatformFacts): readonly string[] | null {
   const record = userRecordHome(facts)
   if (record === undefined) return null
-  return [env.HOME, env.USERPROFILE, homedir(), record].filter(
+  return [env.HOME, env.USERPROFILE, userHomeDir(), record].filter(
     (home): home is string => home !== undefined && home.length > 0,
   )
 }

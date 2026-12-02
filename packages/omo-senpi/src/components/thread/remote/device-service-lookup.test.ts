@@ -15,8 +15,8 @@ function portFor(lookup: "timeout" | "closed" | "answers" | "no_primary") {
       if (type !== "session.endpoints") throw new Error(`unexpected request ${type}`)
       if (lookup === "timeout") throw new LocalApiError("request_timeout", "no answer")
       if (lookup === "closed") throw new LocalApiError("closed", "the connection closed")
-      if (lookup === "no_primary") return { endpoints: ["b3RoZXItYWdlbnQtZGlyLT", "c2hhcmQtZW5kcG9pbnQtMD"] }
-      return { endpoints: ["ZW5kcG9pbnQta2V5LTAwMD"] }
+      if (lookup === "no_primary") return { endpoints: ["FAKE_endpoint_key_tst2", "FAKE_endpoint_key_tst3"] }
+      return { endpoints: ["FAKE_endpoint_key_tst1"] }
     },
     commandTo: async (_target: unknown, _rpc: unknown, commandId: string) => {
       calls.endpointCommand += 1
@@ -63,6 +63,16 @@ describe("device-service adapter: endpoint lookup failures versus lost replies",
       reason: "reply_lost",
     })
     expect(calls.endpointCommand).toBe(1)
+  })
+
+  // #15393: the relay derives the engine-facing sessionId from the route only (decision H1), so an endpoint record that
+  // names a session is refused here, before anything is sent, instead of being refused malformed on the way.
+  test("#given the lookup answers #when an endpoint command names a session #then nothing is sent and it is refused invalid_record", async () => {
+    const { port, calls } = portFor("answers")
+    expect(
+      await port.endpointCommand("b", { type: "unload_session", sessionId: "rpc-9", force: true, children: "detach" }),
+    ).toEqual({ kind: "refused", reason: "invalid_record" })
+    expect(calls.endpointCommand).toBe(0)
   })
 
   test("#given b lists several engine endpoints and names none as its own #when create sends to b #then nothing was sent and it is refused no_primary_endpoint (omo#14195)", async () => {

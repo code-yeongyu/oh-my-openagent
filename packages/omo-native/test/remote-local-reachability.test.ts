@@ -1,6 +1,6 @@
 // Security/architecture contract (omo#13440, design v7 section 7): the modules an `omo remote` local-only verb runs
 // through - its entry (`remote-local.ts`: the account read, the session verbs, the thread adapter over the local API),
-// the gateway store worker, and the runtime pruning run after the verb - reach the network only through the local API
+// and the runtime pruning run after the verb - reach the network only through the local API
 // transport, and start processes only at the pinned sites. A new network import or call, a new spawn import, call site
 // or argv literal, or a second worker anywhere in that graph fails here, so the engine-trust stage can be skipped for
 // these verbs without a call slipping onto unfiltered trust. Each root's graph comes from Bun's own bundler metafile;
@@ -19,19 +19,16 @@ const TRANSPORT = "packages/device-service-core/src/local-api/transport.ts"
 // The vendored transport has no unref'd mode (omo#13475), so the delivery consumer's long-lived connection opens through
 // device-service-core's own copy of the same two loopback connects; both are pinned to CONNECT_CALLS below.
 const BACKGROUND_TRANSPORT = "packages/device-service-core/src/background-transport.ts"
-const STORE = "packages/omo-senpi/src/components/thread/gateway/store.ts"
-const STORE_WORKER = "packages/omo-senpi/src/components/thread/gateway/store-worker.ts"
 const ROOTS: Record<string, readonly string[]> = {
   "packages/omo-native/remote-local.ts": [
     "packages/omo-native/remote-local.ts",
     TRANSPORT,
     "packages/omo-native/remote-session-verbs.ts",
   ],
-  [STORE_WORKER]: [STORE_WORKER],
   "packages/omo-native/runtime-prune.ts": ["packages/omo-native/runtime-prune.ts"],
 }
 // Outside the roots, read as a fixture: the account service request module, whose fetch the matcher must see.
-const FETCH_FIXTURE = "packages/omo-opencode/src/cli/service-auth/protocol-request.ts"
+const FETCH_FIXTURE = "packages/account-core/src/protocol-request.ts"
 const NETWORK_MODULES = new Set(["tls", "https", "http", "http2", "dgram", "dns"])
 const SPAWN_SHIM = "packages/omo-opencode/src/shared/bun-spawn-shim.ts"
 const RUNTIME_WRAPPERS = "packages/utils/src/runtime/"
@@ -41,17 +38,16 @@ const SPAWN_IMPORTERS = [
   "packages/device-service-core/src/local-api/powershell.ts",
   "packages/memory-core/src/locks/process-identity.ts",
   "packages/omo-native/bin/lib/process-list.js",
-  "packages/omo-opencode/src/cli/service-auth/account-home.ts",
-  "packages/omo-opencode/src/cli/service-auth/keychain-helper/client.ts",
-  "packages/omo-opencode/src/cli/service-auth/keychain-helper/creator-handoff.ts",
-  "packages/omo-opencode/src/cli/service-auth/keychain-helper/owner-marker.ts",
-  "packages/omo-opencode/src/cli/service-auth/keychain-helper/signature.ts",
-  "packages/omo-opencode/src/cli/service-auth/secret-service-lock.ts",
-  "packages/omo-opencode/src/shared/bun-file-shim.ts",
-  "packages/omo-opencode/src/shared/bun-spawn-shim.ts",
-  "packages/omo-senpi/src/components/thread/addressing.ts",
-  "packages/omo-senpi/src/components/thread/gateway/process-identity.ts",
+  "packages/account-core/src/account-home.ts",
+  "packages/account-core/src/keychain-helper/client.ts",
+  "packages/account-core/src/keychain-helper/creator-handoff.ts",
+  "packages/account-core/src/keychain-helper/owner-marker.ts",
+  "packages/account-core/src/keychain-helper/signature.ts",
+  "packages/account-core/src/secret-service-lock.ts",
+  // Windows only: the process token's user SID through whoami (the account behind a principal, #15571).
+  "packages/omo-senpi/src/components/process-account.ts",
   "packages/omo-senpi/src/components/thread/gateway/provenance-resolver.ts",
+  "packages/omo-senpi/src/components/thread/workspace-root.ts",
   "packages/utils/src/runtime/spawn.ts",
 ]
 // Rule 2: `Bun.spawn`, `Bun.spawnSync` and `Bun.$` need no import; no reachable source names them.
@@ -66,92 +62,65 @@ const SPAWN_CALL_SITES = [
   "packages/device-service-core/src/local-api/secure-windows.ts: packages/device-service-core/src/local-api/dacl.ts#applyExactDacl(path; userSid)",
   "packages/device-service-core/src/local-api/secure-windows.ts: packages/device-service-core/src/local-api/dacl.ts#verifyExactDacl(path; userSid)",
   "packages/device-service-core/src/local-api/secure-windows.ts: run(sddlReaderWith(LEVEL_READ); {OMO_LEVEL_PATH})",
+  'packages/memory-core/src/locks/process-identity.ts: exec("/bin/ps"; ["-o", "lstart=", "-p", String(pid)])',
   'packages/memory-core/src/locks/process-identity.ts: execFileText("/bin/ps"; ["-o", "args=", "-p", String(pid)])',
-  'packages/memory-core/src/locks/process-identity.ts: execFileText("/bin/ps"; ["-o", "lstart=", "-p", String(pid)])',
-  'packages/memory-core/src/locks/process-identity.ts: execFileText("powershell.exe"; [ "-NoProfile", "-Command", `(Get-Process -Id ${pid} -ErrorAction SilentlyContinue).StartTime.ToUniversalTime().ToString(\'o\')`, ])',
+  'packages/memory-core/src/locks/process-identity.ts: execFileText(powershell; [ "-NoProfile", "-Command", `(Get-Process -Id ${pid} -ErrorAction SilentlyContinue).StartTime.ToUniversalTime().ToString(\'o\')`, ])',
   'packages/memory-core/src/locks/process-identity.ts: execFileText("tasklist.exe"; ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"])',
   "packages/memory-core/src/locks/process-identity.ts: node:child_process#execFile(command; args)",
+  "packages/memory-core/src/locks/process-identity.ts: readPsLstartIdentity(pid; -)",
   "packages/memory-core/src/locks/process-identity.ts: readWin32ImageName(pid; -)",
   "packages/memory-core/src/locks/process-identity.ts: readWin32StartIdentity(pid; -)",
-  "packages/omo-native/account-show.ts: packages/omo-opencode/src/cli/service-auth/keystore.ts#createCredentialStore(api; {wait})",
-  'packages/omo-native/bin/lib/process-list.js: node:child_process#spawnSync("ps"; ["-ww", "-axo", "pid=,ppid=,etime=,tty=,args="])',
-  "packages/omo-native/remote-local.ts: packages/omo-native/remote-session-verbs.ts#runSession(service; parsed.session)",
-  "packages/omo-native/remote-local.ts: runOn(service; parsed)",
-  "packages/omo-opencode/src/cli/service-auth/credential-lock.ts: credentialLockBusy(error; -)",
-  "packages/omo-opencode/src/cli/service-auth/credential-lock.ts: packages/memory-core/src/locks/process-identity.ts#getProcessCommandName(holder.ownerPid; -)",
-  // omo#13748: `open --prompt` hands the new session its first message through the same person pipeline as `send`.
-  "packages/omo-native/remote-session-verbs.ts: openOn(remote; args)",
-  "packages/omo-native/remote-session-verbs.ts: packages/omo-senpi/src/components/thread/gateway/provenance-resolver.ts#resolveProvenance({cwd,env}; -)",
+  "packages/omo-native/account-show.ts: packages/account-core/src/keystore.ts#createCredentialStore(api; {wait})",
+  'packages/omo-native/bin/lib/process-list.js: node:child_process#spawnSync("ps"; PS_ARGV)',
+  'packages/omo-native/bin/lib/process-list.js: port.spawn("ps"; PS_ARGV)',
+  "packages/account-core/src/credential-lock.ts: credentialLockBusy(error; -)",
+  "packages/account-core/src/credential-lock.ts: packages/memory-core/src/locks/process-identity.ts#getProcessCommandName(holder.ownerPid; -)",
+  // omo#13748: `open --prompt` hands the new session its first message through the person client's sessions.open.
   // The person client's sessions.open stamps this device's sender provenance (one git remote read), as the session verbs did.
   "packages/omo-senpi/src/components/remote/sessions.ts: packages/omo-senpi/src/components/thread/gateway/provenance-resolver.ts#resolveProvenance({cwd,env}; -)",
-  "packages/omo-native/remote-session-verbs.ts: personDelivery(remote; dependencies)",
-  "packages/omo-native/remote-session-verbs.ts: personDelivery(remote; dependencies)",
-  "packages/omo-native/remote-session-verbs.ts: personSenderProvenance(remote; -)",
-  "packages/omo-native/remote-session-verbs.ts: runSessionOn(remote; args)",
-  "packages/omo-native/remote-session-verbs.ts: sendTo(remote; row)",
-  'packages/omo-opencode/src/cli/service-auth/account-home.ts: facts.run("/usr/bin/id"; ["-P"])',
-  'packages/omo-opencode/src/cli/service-auth/account-home.ts: facts.run(reg; ["query", key, "/v", "ProfileImagePath"])',
-  'packages/omo-opencode/src/cli/service-auth/account-home.ts: facts.run(whoami; ["/user", "/fo", "csv", "/nh"])',
-  "packages/omo-opencode/src/cli/service-auth/account-home.ts: node:child_process#execFileSync(command; args)",
-  "packages/omo-opencode/src/cli/service-auth/account-home.ts: userRecordHome(systemPlatformFacts; -)",
-  "packages/omo-opencode/src/cli/service-auth/account-home.ts: windowsProfile(facts; -)",
-  "packages/omo-opencode/src/cli/service-auth/keychain-helper/access.ts: packages/omo-opencode/src/cli/service-auth/keychain-helper/client.ts#callHelper(pinned; call)",
-  "packages/omo-opencode/src/cli/service-auth/keychain-helper/client.ts: options.spawn(path; -)",
-  "packages/omo-opencode/src/cli/service-auth/keychain-helper/client.ts: packages/omo-opencode/src/shared/bun-spawn-shim.ts#spawn([path]; {stdin,stdout,stderr,detached,env})",
-  'packages/omo-opencode/src/cli/service-auth/keychain-helper/creator-handoff.ts: packages/omo-opencode/src/shared/bun-spawn-shim.ts#spawn(["/usr/bin/codesign", "--verify", "--deep", "--strict", `-R=${requirement}`, app]; {stdin,stdout,stderr})',
-  "packages/omo-opencode/src/cli/service-auth/keychain-helper/creator-handoff.ts: packages/omo-opencode/src/shared/bun-spawn-shim.ts#spawn([path, ...args]; {cwd,stdin,stdout,stderr,env})",
-  'packages/omo-opencode/src/cli/service-auth/keychain-helper/creator-handoff.ts: runBounded(runtime; ["account", "token"])',
-  "packages/omo-opencode/src/cli/service-auth/keychain-helper/darwin-backend.ts: probe(service; account)",
-  'packages/omo-opencode/src/cli/service-auth/keychain-helper/owner-marker.ts: packages/omo-opencode/src/shared/bun-spawn-shim.ts#spawn(["/usr/bin/security", ...args]; {stdout,stderr,env})',
-  "packages/omo-opencode/src/cli/service-auth/keychain-helper/signature.ts: check(path; requirement)",
-  "packages/omo-opencode/src/cli/service-auth/keychain-helper/signature.ts: createSignatureChecker(-; -)",
-  'packages/omo-opencode/src/cli/service-auth/keychain-helper/signature.ts: packages/omo-opencode/src/shared/bun-spawn-shim.ts#spawn(["/usr/bin/codesign", "--verify", "--strict", `-R=${requirement}`, path]; {stdout,stderr,env})',
-  "packages/omo-opencode/src/cli/service-auth/keychain-helper/signature.ts: verifyWithCodesign(path; requirement)",
-  "packages/omo-opencode/src/cli/service-auth/keychain-helper/store-binding.ts: packages/omo-opencode/src/cli/service-auth/keychain-helper/darwin-backend.ts#guardHelperlessRead(key.service; key.name)",
-  'packages/omo-opencode/src/cli/service-auth/keystore.ts: createSealedStore(api; "omo-cli")',
-  "packages/omo-opencode/src/cli/service-auth/keystore.ts: packages/omo-opencode/src/cli/service-auth/keychain-helper/store-binding.ts#bindKeychainHelper({platform,namespace,secrets,key,background,origin,notice,pending,...}; -)",
-  'packages/omo-opencode/src/cli/service-auth/secret-service-lock.ts: gdbus([ "--object-path", "/org/freedesktop/secrets", "--method", "org.freedesktop.Secret.Service.Unlock", `[\'${DEFAULT_COLLECTION}\']`, ]; UNLOCK_TIMEOUT_MS)',
-  'packages/omo-opencode/src/cli/service-auth/secret-service-lock.ts: gdbus([ "--object-path", DEFAULT_COLLECTION, "--method", "org.freedesktop.DBus.Properties.Get", "org.freedesktop.Secret.Collection", "Locked", ]; timeoutMs)',
-  "packages/omo-opencode/src/cli/service-auth/secret-service-lock.ts: readLocked(PROBE_TIMEOUT_MS; -)",
-  "packages/omo-opencode/src/cli/service-auth/secret-service-lock.ts: readLocked(UNLOCK_TIMEOUT_MS; -)",
-  'packages/omo-opencode/src/cli/service-auth/secret-service-lock.ts: node:child_process#spawn("gdbus"; ["call", "--session", "--dest", "org.freedesktop.secrets", ...args])',
-  "packages/omo-senpi/src/components/thread/addressing.ts: gitWorktreeRoot(dir; -)",
-  "packages/omo-senpi/src/components/thread/addressing.ts: gitWorktreeRoot(root; -)",
-  'packages/omo-senpi/src/components/thread/addressing.ts: node:child_process#execFileSync("git"; ["-C", dir, "rev-parse", "--show-toplevel"])',
-  "packages/omo-senpi/src/components/thread/gateway/engine.ts: packages/omo-senpi/src/components/thread/gateway/provenance-resolver.ts#resolveProvenance({cwd}; -)",
-  'packages/omo-senpi/src/components/thread/gateway/process-identity.ts: node:child_process#execFile("ps"; ["-o", "lstart=", "-p", String(pid)])',
-  "packages/omo-senpi/src/components/thread/gateway/process-identity.ts: processStartTime(identity.pid; -)",
+  'packages/account-core/src/account-home.ts: facts.run("/usr/bin/id"; ["-P"])',
+  'packages/account-core/src/account-home.ts: facts.run(reg; ["query", key, "/v", "ProfileImagePath"])',
+  'packages/account-core/src/account-home.ts: facts.run(whoami; ["/user", "/fo", "csv", "/nh"])',
+  "packages/account-core/src/account-home.ts: node:child_process#execFileSync(command; args)",
+  "packages/account-core/src/account-home.ts: userRecordHome(systemPlatformFacts; -)",
+  "packages/account-core/src/account-home.ts: windowsProfile(facts; -)",
+  "packages/account-core/src/keychain-helper/access.ts: packages/account-core/src/keychain-helper/client.ts#callHelper(pinned; call)",
+  "packages/account-core/src/keychain-helper/client.ts: options.spawn(path; -)",
+  "packages/account-core/src/keychain-helper/client.ts: packages/utils/src/runtime/index.ts#spawn([path]; {stdin,stdout,stderr,detached,env})",
+  'packages/account-core/src/keychain-helper/creator-handoff.ts: packages/utils/src/runtime/index.ts#spawn(["/usr/bin/codesign", "--verify", "--deep", "--strict", `-R=${requirement}`, app]; {stdin,stdout,stderr})',
+  "packages/account-core/src/keychain-helper/creator-handoff.ts: packages/utils/src/runtime/index.ts#spawn([path, ...args]; {cwd,stdin,stdout,stderr,env})",
+  'packages/account-core/src/keychain-helper/creator-handoff.ts: runBounded(runtime; ["account", "token"])',
+  "packages/account-core/src/keychain-helper/darwin-backend.ts: probe(service; account)",
+  'packages/account-core/src/keychain-helper/owner-marker.ts: packages/utils/src/runtime/index.ts#spawn(["/usr/bin/security", ...args]; {stdout,stderr,env})',
+  "packages/account-core/src/keychain-helper/signature.ts: check(path; requirement)",
+  "packages/account-core/src/keychain-helper/signature.ts: createSignatureChecker(-; -)",
+  'packages/account-core/src/keychain-helper/signature.ts: packages/utils/src/runtime/index.ts#spawn(["/usr/bin/codesign", "--verify", "--strict", `-R=${requirement}`, path]; {stdout,stderr,env})',
+  "packages/account-core/src/keychain-helper/signature.ts: verifyWithCodesign(path; requirement)",
+  "packages/account-core/src/keychain-helper/store-binding.ts: packages/account-core/src/keychain-helper/darwin-backend.ts#guardHelperlessRead(key.service; key.name)",
+  'packages/account-core/src/keystore.ts: createSealedStore(api; "omo-cli")',
+  "packages/account-core/src/keystore.ts: packages/account-core/src/keychain-helper/store-binding.ts#bindKeychainHelper({platform,namespace,secrets,key,background,origin,notice,pending,...}; -)",
+  'packages/account-core/src/secret-service-lock.ts: gdbus([ "--object-path", "/org/freedesktop/secrets", "--method", "org.freedesktop.Secret.Service.Unlock", `[\'${DEFAULT_COLLECTION}\']`, ]; UNLOCK_TIMEOUT_MS)',
+  'packages/account-core/src/secret-service-lock.ts: gdbus([ "--object-path", DEFAULT_COLLECTION, "--method", "org.freedesktop.DBus.Properties.Get", "org.freedesktop.Secret.Collection", "Locked", ]; timeoutMs)',
+  "packages/account-core/src/secret-service-lock.ts: readLocked(PROBE_TIMEOUT_MS; -)",
+  "packages/account-core/src/secret-service-lock.ts: readLocked(UNLOCK_TIMEOUT_MS; -)",
+  'packages/account-core/src/secret-service-lock.ts: node:child_process#spawn("gdbus"; ["call", "--session", "--dest", "org.freedesktop.secrets", ...args])',
+  "packages/omo-senpi/src/components/process-account.ts: node:child_process#execFileSync(file; args)",
+  "packages/omo-senpi/src/components/process-account.ts: readProcessAccount(systemSource(); -)",
+  'packages/omo-senpi/src/components/process-account.ts: source.run(whoami; ["/user", "/fo", "csv", "/nh"])',
+  "packages/omo-senpi/src/components/thread/addressing.ts: packages/omo-senpi/src/components/thread/workspace-root.ts#gitWorktreeRoot(dir; -)",
+  "packages/omo-senpi/src/components/thread/addressing.ts: packages/omo-senpi/src/components/thread/workspace-root.ts#gitWorktreeRoot(root; -)",
   'packages/omo-senpi/src/components/thread/gateway/provenance-resolver.ts: execGitFile(["remote", "get-url", "origin"]; {cwd,env,timeoutMs})',
   'packages/omo-senpi/src/components/thread/gateway/provenance-resolver.ts: node:child_process#execFile("git"; [...args])',
   "packages/omo-senpi/src/components/thread/gateway/provenance-resolver.ts: originRemote(cwd; env)",
-  "packages/omo-senpi/src/components/thread/gateway/store-ops.ts: packages/omo-senpi/src/components/thread/gateway/process-identity.ts#isClaimantDead(row.admitted_by; -)",
-  "packages/omo-senpi/src/components/thread/gateway/store-ops.ts: packages/omo-senpi/src/components/thread/gateway/process-identity.ts#isClaimantDead(row.admitted_by; -)",
-  "packages/omo-senpi/src/components/thread/gateway/store-worker.ts: dispatch(request.op; request.args)",
-  "packages/omo-senpi/src/components/thread/gateway/store-worker.ts: dispatchWoken(ctx; op)",
-  "packages/omo-senpi/src/components/thread/gateway/store-worker.ts: packages/omo-senpi/src/components/thread/gateway/process-identity.ts#isClaimantDead(claimant; -)",
-  "packages/omo-senpi/src/components/thread/gateway/store-worker.ts: packages/omo-senpi/src/components/thread/gateway/process-identity.ts#isClaimantDead(seen.lease_owner; -)",
-  "packages/omo-senpi/src/components/thread/gateway/store-worker.ts: packages/omo-senpi/src/components/thread/gateway/process-identity.ts#processStartTime(process.pid; -)",
-  'packages/omo-senpi/src/components/thread/gateway/store-worker.ts: takeOverWake(ctx; args as WokenRequest<"takeOver">)',
-  "packages/omo-senpi/src/components/thread/gateway/store.ts: packages/omo-senpi/src/components/thread/gateway/provenance-resolver.ts#resolveProvenance({cwd}; -)",
   "packages/omo-senpi/src/components/thread/tools/internals.ts: packages/omo-senpi/src/components/thread/addressing.ts#workspaceDirectories(root; -)",
   "packages/omo-senpi/src/components/thread/tools/internals.ts: sendAddressBook(options; view)",
+  "packages/omo-senpi/src/components/thread/workspace-root.ts: lookupWorktreeRoot(dir; -)",
+  "packages/omo-senpi/src/components/thread/workspace-root.ts: lookupWorktreeRoot(dir; -)",
+  'packages/omo-senpi/src/components/thread/workspace-root.ts: node:child_process#execFileSync("git"; ["-C", dir, "rev-parse", "--show-toplevel"])',
   "packages/utils/src/runtime/spawn.ts: bun.spawn(cmd; createBunSpawnOptions(options))",
   "packages/utils/src/runtime/spawn.ts: bun.spawnSync(cmd; createBunSpawnOptions(options))",
   "packages/utils/src/runtime/spawn.ts: node:child_process#spawn(bin; args)",
   "packages/utils/src/runtime/spawn.ts: node:child_process#spawnSync(bin; args)",
-  // #14622 review M4: a source build about to migrate the gateway store reads the OS user record's home through the
-  // pinned account-home helper (/etc/passwd, `/usr/bin/id -P`, System32 whoami/reg), never a tool found on PATH.
-  "packages/omo-senpi/src/components/agent-home/dev-build-runtime.ts: accountHomes(process.env; options.facts ?? systemPlatformFacts)",
-  "packages/omo-senpi/src/components/agent-home/dev-build-runtime.ts: packages/omo-opencode/src/cli/service-auth/account-home.ts#userRecordHome(facts; -)",
-  "packages/omo-senpi/src/components/thread/gateway/store-ops.ts: packages/omo-senpi/src/components/agent-home/dev-build-runtime.ts#isSharedAgentDir(ctx.config.agent_dir; {stores})",
-  // #14622 review M9: the guard also compares the database file the worker opened (links resolved) with each shared
-  // agent dir's database by identity; both checks list the shared agent dirs through sharedAgentDirs.
-  "packages/omo-senpi/src/components/thread/gateway/store-ops.ts: packages/omo-senpi/src/components/agent-home/dev-build-runtime.ts#isSharedStoreFile(ctx.databasePath; gatewayDatabasePath)",
-  "packages/omo-senpi/src/components/agent-home/dev-build-runtime.ts: sharedAgentDirs(options; -)",
-  "packages/omo-senpi/src/components/agent-home/dev-build-runtime.ts: sharedAgentDirs(options; -)",
-  "packages/omo-senpi/src/components/thread/gateway/store-ops.ts: sourceBuildMigrationRefusal(ctx; opened)",
-  "packages/omo-senpi/src/components/thread/gateway/store-worker.ts: dispatchOp(ctx; op)",
-  "packages/omo-senpi/src/components/thread/gateway/store-worker.ts: packages/omo-senpi/src/components/thread/gateway/store-ops.ts#migrate(context; -)",
 ]
 const CONNECT_CALLS = [
   'createConnection({ host: "127.0.0.1", port })',
@@ -248,7 +217,8 @@ describe("remote local-path reachability", () => {
     // then: the positive controls are seen, so an empty result below is not a blind detector
     expect(fixtureCalls.length).toBeGreaterThan(0)
     expect(importersOf(inputs, builtin("net"))).toEqual([BACKGROUND_TRANSPORT, TRANSPORT])
-    expect(workers).toEqual([STORE])
+    // No worker: the CLI reaches no thread gateway store (#13414 4c-2: send goes through the remote client).
+    expect(workers).toEqual([])
     // then: the network rules
     expect(importersOf(inputs, (path) => NETWORK_MODULES.has(path.replace(/^node:/, "")))).toEqual([])
     expect(calls).toEqual([])
@@ -263,9 +233,9 @@ describe("remote local-path reachability", () => {
     ).toEqual([...SPAWN_IMPORTERS].sort())
     expect(bunPrimitives).toEqual(BUN_PRIMITIVE_USES)
     expect(spawnCallSites(repoRoot, sources)).toEqual([...SPAWN_CALL_SITES].sort())
-    // then: worker_threads only for the store pair and the team lock registry (BroadcastChannel, no Worker built)
-    expect(importersOf(inputs, builtin("worker_threads"))).toEqual(
-      [STORE, STORE_WORKER, "packages/team-core/src/team-state-store/lock-worker-lifetime.ts"].sort(),
-    )
+    // then: worker_threads only for the team lock registry (BroadcastChannel, no Worker built)
+    expect(importersOf(inputs, builtin("worker_threads"))).toEqual([
+      "packages/team-core/src/team-state-store/lock-worker-lifetime.ts",
+    ])
   })
 })
