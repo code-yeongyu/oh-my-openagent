@@ -745,6 +745,25 @@ describe("held_draft_quiescence", () => {
   })
 })
 
+describe("busy_admission", () => {
+  // senpi#7890: `busy` means the engine enqueued nothing and the delivery stays with its sender; it is never admitted.
+  test("#given the receiver answers busy #when a delivery arrives #then it stays queued and nothing is enqueued, and it is admitted once the receiver accepts", async () => {
+    const h = open()
+    h.session("A")
+    const b = h.session("B")
+    b.runtime.answersBusy = true
+    const id = okId(await send(h, "A", "B", "later"))
+    await b.drain.drain({ reason: "inbox" })
+    expect({ state: (await b.store.deliveryView(id))?.row.state, enqueued: b.runtime.enqueueCalls }).toEqual({
+      state: "queued",
+      enqueued: [],
+    })
+    b.runtime.answersBusy = false
+    await b.drain.drain({ reason: "inbox" })
+    expect(b.runtime.enqueueCalls.map((call) => call.delivery_id)).toEqual([id])
+  })
+})
+
 describe("held_target", () => {
   // senpi#7014: an idle session under a hold that is not only `unattended` keeps a peer delivery as a held notice and
   // answers admission `held`. The sender is told the delivery waits on that hold; it is never answered started.

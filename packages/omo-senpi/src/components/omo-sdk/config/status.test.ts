@@ -61,7 +61,7 @@ describe("config.status engine", () => {
       },
       retry: {
         modelFallback: true,
-        fallbackRevertPolicy: "cooldown-expiry",
+        fallbackRevertPolicy: "turn",
         fallbackChains: ENGINE_DEFAULT_FALLBACK_CHAINS,
       },
       readAtEngineVersion: ENGINE_READ_AT_VERSION,

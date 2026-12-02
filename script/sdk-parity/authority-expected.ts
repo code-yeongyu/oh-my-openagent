@@ -208,8 +208,3 @@ export const SESSION_FIELDS: Readonly<Record<string, readonly string[]>> = {
     "accounts[].check",
   ],
 }
-
-/** The day omo's engine pin exports the engine's contract, delete the snapshot and import it (the engine pin's PR owns it). */
-export const AWAITING_ENGINE_PIN = {
-  why: "the engine exports AuthStatus, SessionAuthStatus and RESULT_FREE_FIELDS only at senpi#7463 (56cddc3b81), not at omo's pin",
-} as const
