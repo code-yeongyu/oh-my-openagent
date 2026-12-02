@@ -2136,6 +2136,7 @@
     "packages/omo-senpi/src/components/thread/wake/runtime.ts",
     "packages/omo-senpi/src/components/thread/wake/session-target.ts",
     "packages/omo-senpi/src/components/thread/wake/wake-runtime.ts",
+    "packages/omo-senpi/src/components/thread/workspace-root.ts",
     "packages/omo-senpi/src/components/thread/worktree/discard-worktree.ts",
     "packages/omo-senpi/src/components/thread/worktree/failures.ts",
     "packages/omo-senpi/src/components/thread/worktree/remote-worktree.ts",

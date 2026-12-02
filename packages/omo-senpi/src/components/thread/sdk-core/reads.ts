@@ -10,7 +10,7 @@ import { narrowListing } from "../tools/list-narrowing"
 import type { ThreadCoreContext } from "./context"
 import type { LocatedThread } from "./located-types"
 import { type Failure, fail, guarded } from "./failures"
-import { unknownKeys } from "../contracts"
+import { THREAD_LIST_KEYS as LIST_KEYS, THREAD_READ_KEYS as READ_KEYS, unknownKeys } from "../contracts"
 import { isReadCursor } from "../../../../../omo-native/bin/lib/thread-read-cursor.js"
 import { invalidReadCursor } from "../reader"
 
@@ -38,8 +38,6 @@ export type CoreResolveRequest = Scoped & { readonly address: string; readonly w
 export type CoreResolveResult =
   { readonly kind: "ok"; readonly thread: string; readonly id: string; readonly device: string | null } | Failure
 
-const LIST_KEYS = ["all_scope", "state", "children_of", "query", "limit"] as const
-const READ_KEYS = ["thread", "max_bytes", "cursor", "limit", "from_start", "all_scope"] as const
 const LOCATE_KEYS = ["thread", "all_scope"] as const
 const RESOLVE_KEYS = ["address", "all_scope", "workspace"] as const
 

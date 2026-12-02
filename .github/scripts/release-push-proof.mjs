@@ -231,6 +231,7 @@ export function verifyPushValidation(
   allowedSkips = ALLOWED_SKIPS,
   table = PLATFORM_ADVISORY,
   advisory = [],
+  digest = workflowSha256,
 ) {
   let declared
   try {
@@ -252,7 +253,7 @@ export function verifyPushValidation(
   }
   if (problems.length > 0) return problems
 
-  if (workflowDefinitionSha256(workflow) !== workflowSha256)
+  if (workflowDefinitionSha256(workflow) !== digest)
     return ["ci.yml executable definition differs from the reviewed release proof contract"]
 
   if (
@@ -308,13 +309,24 @@ async function main() {
   let problems
   const advisory = []
   try {
-    const { workflow, jobs } = JSON.parse(Buffer.concat(chunks).toString("utf8"))
-    problems = verifyPushValidation(workflow, jobs, RELEASE_PROOF_CONTRACT, ALLOWED_SKIPS, PLATFORM_ADVISORY, advisory)
+    const { workflow, jobs, sourceContract } = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+    // The source's own contract (release-push-proof.sh source_release_contract) when the dispatch history holds it;
+    // the advisory table is the dispatch commit's either way.
+    const judged = sourceContract ?? { jobs: RELEASE_PROOF_CONTRACT, allowedSkips: ALLOWED_SKIPS, workflowSha256 }
+    problems = verifyPushValidation(
+      workflow,
+      jobs,
+      judged.jobs,
+      judged.allowedSkips ?? [],
+      PLATFORM_ADVISORY,
+      advisory,
+      judged.workflowSha256,
+    )
   } catch (error) {
     problems = [`cannot read ci.yml and jobs: ${error instanceof Error ? error.message : String(error)}`]
   }
   if (problems.length === 0) {
-    // The caller records these: publish opens or updates one issue per failing test of each advisory job.
+    // Logged by the caller: the platform jobs whose red this release accepted as advisory.
     for (const name of advisory) console.log(`ADVISORY\t${name}`)
     return 0
   }
