@@ -193,7 +193,14 @@ describe("thread send with no live endpoint anywhere", () => {
     sessionFile(agentDir, "dur-gone", process.cwd())
     const sdk = sdkOver(agentDir)
     const sent = await sdk.send({ thread: "dur-gone", text: "kept for later" })
-    expect(sent).toMatchObject({ kind: "ok", delivery: { kind: "queued_offline" }, endpoint_kind: null })
+    expect(sent).toMatchObject({
+      kind: "ok",
+      delivery: {
+        kind: "queued_offline",
+        next_action: { resume: "reopen", tool: "thread_create", thread: "dur-gone" },
+      },
+      endpoint_kind: null,
+    })
     const store = storeAt(agentDir)
     expect((await store.list({ target_durable_id: "dur-gone" })).map((row) => row.state)).toEqual(["queued"])
   })

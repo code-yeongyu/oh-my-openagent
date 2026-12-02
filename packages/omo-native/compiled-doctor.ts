@@ -37,6 +37,8 @@ export type CompiledDoctorOptions = {
   readonly keychainHelperLines?: () => string[]
   readonly trustLines?: () => Promise<string[]>
   readonly memoryRuntimeLines?: () => Promise<string[]>
+  /** The daemon section's lines; absent, this binary's own engine is asked (`host status`), as in a real run. */
+  readonly daemonLines?: () => string[]
   readonly list?: () => { pid: number; ppid: number; elapsed: string; tty: string; command: string }[]
   readonly kill?: (pid: number, signal: NodeJS.Signals) => void
 }
@@ -125,10 +127,12 @@ export async function runCompiledDoctor(input: CompiledDoctorInput): Promise<voi
     })
     return
   }
+  const daemonLines = options.daemonLines
   process.exitCode = await printDoctorReport({
     ...options,
     inventory: input.inventory,
     ...(input.engine === undefined ? {} : { daemonEngine: input.engine }),
+    ...(daemonLines === undefined ? {} : { daemon: () => findingsFromLines("daemon", daemonLines()) }),
     install: {
       kind: "compiled",
       execDir: input.execDir,

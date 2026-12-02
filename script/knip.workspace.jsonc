@@ -3,6 +3,8 @@
   "workspaces": {
     ".": {
       "entry": [
+        // run by path by auto-revert.yml (#16077)
+        "script/auto-revert.ts",
         "script/beta-follows-latest.mjs",
         "script/build-binaries.ts",
         "script/build-brand-logo.ts",
@@ -30,9 +32,10 @@
         "script/ci-shard-coverage.ts",
         "script/desktop-engine-ci-proof.ts",
         "script/desktop-engine-release.ts",
-        "script/dev-pinned-platforms.mjs",
         "script/emergency.ts",
         "script/engine-trust-helper-smoke.ts",
+        // Compiled by path by script/compiled-engine-identity.test.ts.
+        "script/fixtures/compiled-engine-identity/entry.ts",
         "script/generate-changelog.ts",
         "script/install-codex-dev.ts",
         "script/installer/channel-maintenance.ts",
@@ -44,9 +47,6 @@
         // rule modules are its static imports and stay reachable (and flaggable) through this entry (#14208)
         "script/oxlint/testing.ts",
         "script/patch-node-require-shim.ts",
-        "script/platform-red-bisect.mjs",
-        // the dev post-merge watcher, run by a systemd user unit on a fleet host (#15542)
-        "script/postmerge/main.ts",
         "script/preflight-trust.mjs",
         "script/print-release-notes.ts",
         "script/published-install-smoke.mjs",
@@ -135,9 +135,6 @@
         "script/npm-pack-paths.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/npm-payload-required-paths.d.mts",
-        // type declarations for script/platform-red-bisect*.mjs, which dev-pinned-platforms.yml runs by path and only a test imports
-        "script/platform-red-bisect-plan.d.mts",
-        "script/platform-red-bisect.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/preflight-trust.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -222,8 +219,6 @@
         "script/release-state-paths.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/release-version.d.mts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/review-claim-gate.mjs",
         // #15559: loaded only by path, by script/sdk-parity/conformance-run.ts's import of every module under runs/ (the
         // other namespaces' runs are also imported by fakes/setup.test.ts, whose run count is P1b's own)
         "script/sdk-parity/fakes/sync.ts",
@@ -271,8 +266,6 @@
     "script/desktop-engine-ci-proof.ts": ["proveStagedDesktopEngine"],
     // pre-existing at origin dev 4686e425b5: unused export(s) citedPaths
     "script/docs-paths-exist.test.mjs": ["citedPaths"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) readSenpiPackageJson
-    "script/engine-build-defines.ts": ["readSenpiPackageJson"],
     // pre-existing at origin dev 4686e425b5: unused export(s) ENGINE_OPTIONAL_SIDECAR_PACKAGES
     "script/engine-sidecar-sources.ts": ["ENGINE_OPTIONAL_SIDECAR_PACKAGES"],
     // pre-existing at origin dev 4686e425b5: unused export(s) KEEP_BETAS

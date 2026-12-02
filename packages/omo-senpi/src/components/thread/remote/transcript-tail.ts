@@ -1,4 +1,4 @@
-import type { ContextTail } from "../paged-reader"
+import { CONTEXT_TAIL_MESSAGES, type ContextTail } from "../paged-reader"
 import { contextTail } from "./context-tail"
 import { replyData } from "./remote-ops"
 import type { JsonObject, RemoteCommandOutcome, RemoteSessionsPort, SessionProjector } from "./ports"
@@ -78,6 +78,7 @@ export async function readContextTail(
   device: string,
   sessionId: string,
   project: SessionProjector,
+  window: number = CONTEXT_TAIL_MESSAGES,
 ): Promise<ContextTailRead> {
   if (unpaged.get(port)?.has(device) === true) return { kind: "unsupported" }
   const sessions = kept.get(port) ?? new Map<string, Kept>()
@@ -135,7 +136,7 @@ export async function readContextTail(
   for (;;) {
     let status: ReturnType<typeof contextTail>
     try {
-      status = contextTail(entries, leaf, complete, project)
+      status = contextTail(entries, leaf, complete, project, window)
     } catch {
       // Entries this side's projector cannot read: the holder's own get_messages answers instead.
       sessions.delete(key)
