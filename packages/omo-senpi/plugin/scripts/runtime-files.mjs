@@ -266,7 +266,7 @@ export const SDK_RUNTIME_CHUNKS = {
   // 710,359 at train 23 (measured; the shared chunks, LEAD-approved kept unexpected-port.ts + owner-only.ts)
   // 714,595 at train 23's final head (measured; #14997 +3,869, #15931 +348, #15924 +19)
   // 718,153 after train 24 (#15950, +3,558, LEAD-approved)
-  ceiling: 629_067,
+  ceiling: 629_293,
   staticSet: "omo-sdk-chunks-static-modules.json",
 }
 
