@@ -25,7 +25,7 @@ import type { GatewayDeliveryMode, GatewayDeliveryResult, GatewayDeliverySuccess
 import type { ThreadCoreOptions } from "./sdk-core/context"
 import type { BacklogRequest, BacklogResult } from "./tools/backlog-ops"
 import type { Failure } from "./sdk-core/failures"
-import type { LocatedThread } from "./sdk-core/reads"
+import type { CoreListRequest, CoreReadRequest, LocatedThread } from "./sdk-core/reads"
 export type {
   StoreExtensionApi,
   StoreExtensionRegistration,
@@ -72,13 +72,9 @@ export type ThreadSdkSendResult =
 export type ThreadSdk = StoreExtensionApi & {
   /** `cli:<uid>`: the principal every receipt, budget and send of this SDK is keyed by. */
   readonly principal: string
-  /** `state`: the thread states to list; the default lists every state but archived. */
-  readonly list: (
-    request?: Scoped & { readonly state?: readonly ThreadState[]; readonly children_of?: string },
-  ) => Promise<ThreadToolResult>
-  readonly read: (
-    request: Scoped & { readonly thread: string; readonly max_bytes?: number; readonly cursor?: string },
-  ) => Promise<ThreadToolResult>
+  /** `state`: the thread states to list; the default lists every state but archived. The keys are the core's (#16103). */
+  readonly list: (request?: CoreListRequest) => Promise<ThreadToolResult>
+  readonly read: (request: CoreReadRequest) => Promise<ThreadToolResult>
   /** A send to a session by id, alias or name, as the `cli` sender, on the agent's `thread_send` road. */
   readonly send: (
     request: Scoped &

@@ -239,6 +239,19 @@ describe("thread SDK: sessions", () => {
     })
   })
 
+  // The facade takes the core's narrowing filters (#16103 shared key sets): workspace and query only narrow, and only
+  // all_scope widens past the caller's scope.
+  test("#given another workspace and a query naming this workspace's thread #when the facade lists without all_scope #then nothing outside that scope is listed", async () => {
+    const { sdk } = fixture()
+    const threads = (answer: unknown) =>
+      ((answer as { threads?: readonly { thread: string }[] }).threads ?? []).map((row) => row.thread)
+    expect(threads(await sdk.list({ query: "dur-host" }))).toEqual(["dur-host"])
+    expect(threads(await sdk.list({ workspace: "/nowhere/else", query: "dur-host" }))).toEqual([])
+    const scoped = threads(await sdk.list({ workspace: "/nowhere/else" }))
+    const queried = threads(await sdk.list({ workspace: "/nowhere/else", query: "dur" }))
+    expect(queried.every((thread) => scoped.includes(thread))).toBe(true)
+  })
+
   test("#given a terminal session #when the CLI sends to it #then the row is written by the cli principal with a cli origin and only a wake reaches the terminal", async () => {
     const { sdk, store, wakes } = fixture()
     const sent = await sdk.send({ thread: "my-tui", text: "ping" })
