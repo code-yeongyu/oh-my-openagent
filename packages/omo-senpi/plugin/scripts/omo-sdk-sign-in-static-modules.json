@@ -942,6 +942,7 @@
     "packages/omo-senpi/src/components/thread/tools/row-liveness.ts",
     "packages/omo-senpi/src/components/thread/tools/thread-row.ts",
     "packages/omo-senpi/src/components/thread/tools/thread-state.ts",
+    "packages/omo-senpi/src/components/thread/workspace-root.ts",
     "packages/omo-senpi/src/components/thread/worktree/failures.ts",
     "packages/omo-senpi/src/components/thread/worktree/remote-worktree.ts",
     "packages/team-core/src/team-state-store/lock-lease.ts",
