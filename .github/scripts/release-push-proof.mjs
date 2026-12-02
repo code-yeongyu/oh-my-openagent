@@ -326,7 +326,7 @@ async function main() {
     problems = [`cannot read ci.yml and jobs: ${error instanceof Error ? error.message : String(error)}`]
   }
   if (problems.length === 0) {
-    // The caller records these: publish opens or updates one issue per failing test of each advisory job.
+    // Logged by the caller: the platform jobs whose red this release accepted as advisory.
     for (const name of advisory) console.log(`ADVISORY\t${name}`)
     return 0
   }
