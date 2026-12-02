@@ -191,8 +191,6 @@ jobs:
       emergency_base_tag: ${{ steps.emergency.outputs.base_tag }}
       emergency_base_sha: ${{ steps.emergency.outputs.base_sha }}
       emergency_picks: ${{ steps.emergency.outputs.picks }}
-      platform_advisory: ${{ steps.source_ci.outputs.platform_advisory }}
-      platform_advisory_run: ${{ steps.source_ci.outputs.platform_advisory_run }}
     permissions:
       actions: read
       contents: read
@@ -503,13 +501,12 @@ jobs:
               # attempt) never decides it. It fails fast: a job that already concluded red decides the outcome now, not when
               # the run ends (the 5.1.84 cut's run went red at minute 11 of 66). A cancelled job is not a verdict.
               # A failed macOS/Windows test job is advisory (release-platform-advisory.mjs): it waits for the finished run,
-              # which the push proof accepts when every other job passed; publish then files one issue per failing test.
+              # which the push proof accepts when every other job passed (Q 12-01: platform reds are not tracked as issues).
               if [ -n "$owned" ]; then
                 if [ "$owned_status" = completed ]; then
                   if [ "$owned_conclusion" = failure ] && [ "$sha" = "$SOURCE_SHA" ]; then
                     push_run="$(printf '%s\t%s\t%s' "$owned_id" "$owned_attempt" "$owned_sha")"
-                    if accepted="$(require_push_validation "$REPOSITORY" "$push_run")"; then
-                      record_platform_advisory "$owned_id" "$accepted"
+                    if require_push_validation "$REPOSITORY" "$push_run"; then
                       echo "CI run ${owned} passed required validation for ${sha}; its macOS/Windows test reds are advisory."
                       return 0
                     fi
@@ -606,39 +603,6 @@ jobs:
             - An unpinned release requires green CI at the exact prepared SHA plus a verified release stamp over a base whose full-matrix push run proves the release validation contract.
             - Fails closed when CI fails, is cancelled, times out, or cannot be read.
           JOB_SUMMARY_NEXT: Rerun CI on the prepared SHA or fix its failed workflow before publishing.
-        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
-
-  # A macOS/Windows test red the gate accepted as advisory is tracked, not waived: one issue per failing test.
-  record-platform-advisory:
-    needs: [gate-reuse]
-    if: ${{ !cancelled() && inputs.prepared_release_sha == '' && needs.gate-reuse.outputs.platform_advisory != '' }}
-    runs-on: ubuntu-24.04
-    permissions:
-      actions: read
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@v7
-      - name: Open or update one issue per failing macOS/Windows test
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          ADVISORY_JOBS: ${{ needs.gate-reuse.outputs.platform_advisory }}
-          ADVISORY_RUN: ${{ needs.gate-reuse.outputs.platform_advisory_run }}
-          SOURCE_SHA: ${{ inputs.source_sha }}
-          VERSION: ${{ inputs.version }}
-        run: node .github/scripts/release-platform-advisory-issues.mjs
-
-      - name: Write job summary
-        if: always()
-        shell: bash
-        env:
-          JOB_SUMMARY_TITLE: Platform advisory reds tracked
-          JOB_SUMMARY_STATUS: ${{ job.status }}
-          JOB_SUMMARY_DETAILS: |
-            - The release's own CI failed only in macOS/Windows test steps, which do not block a release.
-            - One open issue labelled platform-advisory per failing test was opened or got a comment naming this release.
-          JOB_SUMMARY_NEXT: Fix the listed tests after the release; a failure here leaves the reds untracked, so rerun this job.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   # The release-ci ref only names the run's commit; the run and its record stay after the ref is gone. Runs on every

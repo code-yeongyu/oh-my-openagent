@@ -158,6 +158,7 @@
     "packages/senpi-task/src/model-chains/rungs.ts",
     "packages/senpi-task/src/model-exclusion.ts",
     "packages/thread-address-core/src/name.ts",
+    "packages/utils/src/account-record-home.ts",
     "packages/utils/src/home-directory.ts",
     "packages/utils/src/jsonc-parser.ts"
   ]

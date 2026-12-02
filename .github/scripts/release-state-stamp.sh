@@ -13,6 +13,9 @@ install_release_dependencies() {
 # bundle that embeds a version, and stages exactly those files. The release notes are not written here: only the stamp
 # on the release source assembles them.
 apply_release_stamp() {
+  local previous_root previous_native lock_helper
+  previous_root="$(jq -r .version package.json)"
+  previous_native="$(jq -r .version packages/omo-native/package.json)"
   jq --arg v "$VERSION" '.version = $v' package.json > tmp.json && mv tmp.json package.json
   jq --arg v "$OMO_AI_VERSION" '.version = $v' packages/omo-native/package.json > tmp.json && mv tmp.json packages/omo-native/package.json
 
@@ -32,7 +35,15 @@ apply_release_stamp() {
   node packages/omo-senpi/plugin/scripts/sync-version.mjs
   node packages/omo-codex/plugin/scripts/sync-hook-status-messages.mjs
   npm --prefix packages/omo-codex/plugin install --package-lock-only --ignore-scripts --no-audit --fund=false
-  bun install --lockfile-only
+  # bun.lock moves by text only (release-state-paths.mjs stampedLock, the dispatch commit's): `bun install --lockfile-only`
+  # re-resolves, and a lock refreshed after the previous release was on npm then loses that release's own platform
+  # entries in a way the stamp check cannot tell from any other change (5.1.91). --check-stamp accepts exactly this text.
+  lock_helper="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/release-stamp-lock.XXXXXXXXXX")"
+  lock_helper="$(cd "$lock_helper" && pwd -P)/release-state-paths.mjs"
+  git show "${GITHUB_SHA:-HEAD}:script/release-state-paths.mjs" > "$lock_helper"
+  node "$lock_helper" --stamp-lock "$previous_root" "$VERSION" "$previous_native" "$OMO_AI_VERSION" < bun.lock > bun.lock.stamped
+  mv bun.lock.stamped bun.lock
+  rm -rf "$(dirname "$lock_helper")"
 
   # The version bump restamps OMO_SENPI_PACKAGE_VERSION inside the committed Senpi
   # bundles; rebuild them so the release commit passes bundle-freshness CI.
