@@ -1,8 +1,9 @@
 import { z } from "zod"
 
 export const BrowserAutomationProviderSchema = z.enum(["playwright", "dev-browser", "playwright-cli"], {
-  error: (issue) =>
-    `Browser provider ${JSON.stringify(issue.input)} is no longer supported; use the built-in browser path: Bun.WebView / playwright-core scripts`,
+  // The rejected input is not echoed: a misplaced value can be a credential (#10975).
+  error: () =>
+    "This browser provider is no longer supported; use the built-in browser path: Bun.WebView / playwright-core scripts",
 })
 
 export const BrowserAutomationConfigSchema = z.object({

@@ -486,14 +486,15 @@ const ROWS: readonly Row[] = [
   },
   {
     // Dev's #15246: a session file alone may be a stale copy, so the account decides and B's live session is the target.
+    // #14910: an exact-address thread tool call is approved without a prompt from that file here, so it never reaches B.
     form: "a thread id held here (stale copy) and live on B",
     address: T.stale,
     answers: {
-      thread_send: "ok B/stale",
+      thread_send: "ambiguous_target(approved_for_this_device)",
       thread_handoff_fuzzy: "ok B/stale",
-      thread_interrupt: "ok B/stale interrupted=false",
-      thread_read: "ok B/stale",
-      thread_create_existing: "ok B/stale",
+      thread_interrupt: "ambiguous_target(approved_for_this_device)",
+      thread_read: "ambiguous_target(approved_for_this_device)",
+      thread_create_existing: "ambiguous_target(approved_for_this_device)",
       monitor_target: "ok B/stale",
       sdk_send: "ok B/stale",
       sdk_locate: "ok B/stale",

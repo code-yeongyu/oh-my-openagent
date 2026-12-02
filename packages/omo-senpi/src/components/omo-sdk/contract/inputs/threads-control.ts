@@ -35,7 +35,7 @@ const FirstPrompt = Type.Optional(
 
 // `resume` and `all_scope` select thread_create's resume branch, which reaches threads.resume (contract row 30).
 export const ThreadsCreate = Type.Object({
-  ...Type.Omit(ThreadCreateParams, ["resume", "all_scope"]).properties,
+  ...Type.Omit(ThreadCreateParams, ["resume"]).properties,
   prompt: FirstPrompt,
   launch_spec: LaunchSpec,
 })
