@@ -83,8 +83,8 @@ export const SDK_RUNTIME_FILES = [
     // 625,412 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14692 +4, #14785 +9, #14701 +272, #16086 +415, #16090 (#15073) +913; the other merges add 0 B
     // 626,138 with #15212 (#15881), measured at its merge of dev f987b61ff3 (625,412): +726, sync.recover's principal-matrix
     // row and recovery membership reads on the root's sync path
-    // 632,123 with #16159, measured on dev 7e3c77cb9a (626,138) + 5,985: restored #15950/#15853/#15834 (Windows owner-only custody log, config.edit records, invite keys) + the ~5 KB in-process Win32 owner-only pass (#16159, LEAD-approved, no margin)
-    ceiling: 632_123,
+    // 632,202 with #16159, measured on dev 7e3c77cb9a (626,138) + 6,064: restored #15950/#15853/#15834 (Windows owner-only custody log, config.edit records, invite keys) + the ~5 KB in-process Win32 owner-only pass (#16159, LEAD-approved, no margin); +77/+79 B at the PowerShell read-back matched by position (non-ASCII paths)
+    ceiling: 632_202,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -157,8 +157,8 @@ export const SDK_RUNTIME_FILES = [
     // proper-lockfile for the engine settings lock (with graceful-fs, retry and signal-exit).
     // 319,781 at train 22 (measured; #15853 owner-only config records, #15849 junction refusal, LEAD-approved)
     // 319,823 at #15919 standalone (measured; +42)
-    // 325,980 with #16159, measured on dev 7e3c77cb9a (319,823) + 6,157: restored #15950/#15853/#15834 (Windows owner-only custody log, config.edit records, invite keys) + the ~5 KB in-process Win32 owner-only pass (#16159, LEAD-approved, no margin)
-    ceiling: 325_980,
+    // 326,059 with #16159, measured on dev 7e3c77cb9a (319,823) + 6,236: restored #15950/#15853/#15834 (Windows owner-only custody log, config.edit records, invite keys) + the ~5 KB in-process Win32 owner-only pass (#16159, LEAD-approved, no margin); +77/+79 B at the PowerShell read-back matched by position (non-ASCII paths)
+    ceiling: 326_059,
     staticSet: "omo-sdk-config-static-modules.json",
     packages: ["graceful-fs", "jsonc-parser", "proper-lockfile", "retry", "signal-exit", "zod"],
   },
@@ -187,8 +187,8 @@ export const SDK_RUNTIME_FILES = [
     // 295,420 at train 22 (measured; #15834, #15880, LEAD-approved)
     // 295,476 at #15919 standalone (measured; +56)
     // 295,501 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14701 +27 (enroll was 295,474 measured under the 295,476 ceiling)
-    // 301,488 with #16159, measured on dev 7e3c77cb9a (295,501) + 5,987: restored #15950/#15853/#15834 (Windows owner-only custody log, config.edit records, invite keys) + the ~5 KB in-process Win32 owner-only pass (#16159, LEAD-approved, no margin)
-    ceiling: 301_488,
+    // 301,567 with #16159, measured on dev 7e3c77cb9a (295,501) + 6,066: restored #15950/#15853/#15834 (Windows owner-only custody log, config.edit records, invite keys) + the ~5 KB in-process Win32 owner-only pass (#16159, LEAD-approved, no margin); +77/+79 B at the PowerShell read-back matched by position (non-ASCII paths)
+    ceiling: 301_567,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
   },
@@ -211,8 +211,8 @@ export const SDK_RUNTIME_FILES = [
     // 343,266 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +601
     // 343,478 at train 21: 343,266 + #15816 +212 (LEAD-approved)
     // 344,244 at train 22 (measured; #15872 +659, #15880 +59, LEAD-approved)
-    // 352,337 with #16159, measured on dev 7e3c77cb9a (344,244) + 8,093: restored #15950/#15853/#15834 (Windows owner-only custody log, config.edit records, invite keys) + the ~5 KB in-process Win32 owner-only pass (#16159, LEAD-approved, no margin)
-    ceiling: 352_337,
+    // 352,416 with #16159, measured on dev 7e3c77cb9a (344,244) + 8,172: restored #15950/#15853/#15834 (Windows owner-only custody log, config.edit records, invite keys) + the ~5 KB in-process Win32 owner-only pass (#16159, LEAD-approved, no margin); +77/+79 B at the PowerShell read-back matched by position (non-ASCII paths)
+    ceiling: 352_416,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },
@@ -249,8 +249,8 @@ export const SDK_RUNTIME_FILES = [
     // 454,620 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +560
     // 454,766 at train 22 (measured; #15834, #15872, #15880, LEAD-approved)
     // 456,347 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14701 +24, #16086 +412, #16090 (#15073) +1,178 (signIn was 454,733 under the 454,766 ceiling)
-    // 462,433 with #16159, measured on dev 7e3c77cb9a (456,347) + 6,086: restored #15950/#15853/#15834 (Windows owner-only custody log, config.edit records, invite keys) + the ~5 KB in-process Win32 owner-only pass (#16159, LEAD-approved, no margin)
-    ceiling: 462_433,
+    // 462,512 with #16159, measured on dev 7e3c77cb9a (456,347) + 6,165: restored #15950/#15853/#15834 (Windows owner-only custody log, config.edit records, invite keys) + the ~5 KB in-process Win32 owner-only pass (#16159, LEAD-approved, no margin); +77/+79 B at the PowerShell read-back matched by position (non-ASCII paths)
+    ceiling: 462_512,
     staticSet: "omo-sdk-sign-in-static-modules.json",
     packages: ["typebox", "zod"],
   },

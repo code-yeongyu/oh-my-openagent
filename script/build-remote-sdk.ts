@@ -68,8 +68,8 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // new list, set_model and create inputs the omo SDK root carries; bun 1.4.5)
     // 877,169 with #15212 (#15881), measured: dev 35c279d6de at 876,373 + 796 (sync.recover's desktop surface: its
     // principal-matrix row +722 and the recovery membership reads +75 the omo SDK root carries; bun 1.4.5)
-    // 883,529 with #16159, measured on dev 7e3c77cb9a (877,169) + 6,360: restored #15950/#15853/#15834 (Windows owner-only custody log, config.edit records, invite keys) + the ~5 KB in-process Win32 owner-only pass (#16159, LEAD-approved, no margin)
-    ceiling: 883_529,
+    // 883,606 with #16159, measured on dev 7e3c77cb9a (877,169) + 6,437: restored #15950/#15853/#15834 (Windows owner-only custody log, config.edit records, invite keys) + the ~5 KB in-process Win32 owner-only pass (#16159, LEAD-approved, no margin); +77/+79 B at the PowerShell read-back matched by position (non-ASCII paths)
+    ceiling: 883_606,
     external: [
       "#omo-sdk-account-runtime",
       "#omo-sdk-config-runtime",
