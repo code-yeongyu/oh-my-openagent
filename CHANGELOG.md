@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.92] - 2026-12-02
+
+### Fixed
+
+- `thread_list` no longer lists a thread closed for good (by `thread_close`, a seat takeover, or the engine's own retirement) as a resumable inactive thread; it is not listed at all, so rosters stop growing with closed threads. `thread_read` still reads such a thread by its id. ([#16053](https://github.com/code-yeongyu/oh-my-openagent/issues/16053)) ([#16056](https://github.com/code-yeongyu/oh-my-openagent/pull/16056))
+
 ## [5.1.91] - 2026-12-02
 
 **`omo remote sessions` reads this device correctly when a host is gone.** A socket a stopped host left behind now counts as no sessions here instead of marking this device as not answering, and an endpoint that is actually broken behind a missing or stopped main socket keeps this device marked as not answering instead of hiding it as empty. (#14878) ([#14878](https://github.com/code-yeongyu/oh-my-openagent/pull/14878))
