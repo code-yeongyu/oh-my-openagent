@@ -25,6 +25,10 @@
       "types": "./src/home-directory.ts",
       "import": "./src/home-directory.ts"
     },
+    "./account-record-home": {
+      "types": "./src/account-record-home.ts",
+      "import": "./src/account-record-home.ts"
+    },
     "./path-containment": {
       "types": "./src/path-containment.ts",
       "import": "./src/path-containment.ts"

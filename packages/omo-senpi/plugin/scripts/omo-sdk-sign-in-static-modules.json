@@ -951,6 +951,7 @@
     "packages/team-core/src/team-state-store/lock-record.ts",
     "packages/team-core/src/team-state-store/lock-worker-lifetime.ts",
     "packages/team-core/src/team-state-store/locks.ts",
+    "packages/utils/src/account-record-home.ts",
     "packages/utils/src/bun-ffi.ts",
     "packages/utils/src/escape-for-display.ts",
     "packages/utils/src/home-directory.ts",

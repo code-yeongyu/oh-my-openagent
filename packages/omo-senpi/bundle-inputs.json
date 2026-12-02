@@ -2993,6 +2993,7 @@
     "packages/thread-address-core/tsconfig.json",
     "packages/utils/bunfig.toml",
     "packages/utils/package.json",
+    "packages/utils/src/account-record-home.ts",
     "packages/utils/src/archive-entry-validator.ts",
     "packages/utils/src/ast-grep/index.ts",
     "packages/utils/src/ast-grep/install-script.ts",

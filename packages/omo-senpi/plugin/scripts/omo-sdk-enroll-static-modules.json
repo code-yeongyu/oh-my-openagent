@@ -32,7 +32,6 @@
     "node_modules/zod/v4/core/util.js",
     "node_modules/zod/v4/core/versions.js",
     "node_modules/zod/v4/locales/en.js",
-    "packages/account-core/src/account-home.ts",
     "packages/account-core/src/credential-lock.ts",
     "packages/account-core/src/credential-owner.ts",
     "packages/account-core/src/device-invite-mint.ts",

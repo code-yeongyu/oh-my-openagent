@@ -1,5 +1,5 @@
-import { userInfo } from "node:os"
 import { dirname, join, posix, resolve } from "node:path"
+import { accountRecordHomeDir } from "@oh-my-opencode/utils/account-record-home"
 import { toPosixPath } from "../internal/posix-path"
 import { explicitAgentDir, resolveAgentDirOnly } from "./agent-dir-only"
 import { DEFAULT_READ_FILE_SYSTEM, type OmoConfigEnv, type OmoConfigReadFileSystem } from "./types"
@@ -17,8 +17,6 @@ export type ResolveOmoConfigPathsOptions = {
 }
 
 export const MAX_PROJECT_CONFIG_DIRECTORY_DEPTH = 256
-
-const ACCOUNT_HOME_DIR = userInfo().homedir
 
 export function resolveHomeDir(env: OmoConfigEnv = process.env): string {
   const homeDir = env.HOME ?? env.USERPROFILE ?? process.cwd()
@@ -84,7 +82,7 @@ export function findProjectConfigPathsFarthestFirst(
   cwd: string,
   homeDir: string,
   fileSystem: OmoConfigReadFileSystem,
-  accountHomeDir: string = homeDir,
+  accountHomeDir: string = accountRecordHomeDir(),
 ): readonly string[] {
   // process.cwd(), HOME, and the account home can disagree in symlink form
   // (/var vs /private/var), so compare real paths while returned candidates
@@ -117,7 +115,6 @@ export function resolveOmoConfigPaths(options: ResolveOmoConfigPathsOptions): re
     options.cwd,
     resolveHomeDir(env),
     fileSystem,
-    ACCOUNT_HOME_DIR,
   )
   return [
     { path: userPath, scope: "user" },

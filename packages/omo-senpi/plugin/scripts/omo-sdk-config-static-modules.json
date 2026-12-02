@@ -2,6 +2,7 @@
   "definition": "modules of runtime/omo-sdk/config.js that keep bytes in its output and are reached from the entry by static edges only, plus the node builtins a kept module imports; named by real path, layout-independent",
   "modules": [
     "node:assert",
+    "node:child_process",
     "node:constants",
     "node:crypto",
     "node:events",
@@ -157,6 +158,7 @@
     "packages/senpi-task/src/model-chains/rungs.ts",
     "packages/senpi-task/src/model-exclusion.ts",
     "packages/thread-address-core/src/name.ts",
+    "packages/utils/src/account-record-home.ts",
     "packages/utils/src/home-directory.ts",
     "packages/utils/src/jsonc-parser.ts"
   ]
