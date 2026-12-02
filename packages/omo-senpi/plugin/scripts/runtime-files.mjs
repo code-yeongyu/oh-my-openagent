@@ -128,7 +128,8 @@ export const SDK_RUNTIME_FILES = [
     // #16090 (#15073) +3,205, #16079 +88; the other merges add 0 B
     // 344,342 with #16109 (measured by CI with bun 1.4.4 and node 24.22.0): +250 B, thread/workspace-root.ts (the process-wide
     // git-root cache that replaces a per-call memo; thread_list spawns no git for all_scope, #16107).
-    ceiling: 344_342,
+    // 344,405 with #16056 (measured after merging dev 35c279d6de, bun 1.4.5): +63 B, a thread closed for good lists as retired.
+    ceiling: 344_405,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
