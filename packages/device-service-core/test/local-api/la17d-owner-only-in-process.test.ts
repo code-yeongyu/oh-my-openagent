@@ -110,13 +110,15 @@ describe("LA17d the owner-only pass in-process on Windows", () => {
       mkdirSync(work)
       await icacls(work, "/grant", `${SECOND_USER}:(OI)(CI)(F)`)
       const entry = join(work, "entry.ts")
-      const module = join(import.meta.dir, "..", "..", "src", "owner-only.ts").replaceAll("\\", "/")
+      const src = join(import.meta.dir, "..", "..", "src").replaceAll("\\", "/")
       writeFileSync(
         entry,
-        `import { windowsOwnerOnly } from ${JSON.stringify(module)}
+        `import { windowsOwnerOnly } from ${JSON.stringify(`${src}/owner-only.ts`)}
+import { ffiReadSddl, loadWindowsSecurityApi } from ${JSON.stringify(`${src}/release/windows-dacl-ffi.ts`)}
 const target = process.argv[2] ?? ""
 const verified = await windowsOwnerOnly?.([{ path: target, kind: "dir" }])
-console.log(JSON.stringify(verified))
+const api = await loadWindowsSecurityApi()
+console.log(JSON.stringify({ ...verified, sddl: api === undefined ? "" : ffiReadSddl(api, target) }))
 `,
       )
       const binary = join(work, "owner-only.exe")
@@ -138,13 +140,20 @@ Get-Content -LiteralPath $out
 `,
         { LA_USER: SECOND_USER, LA_PASSWORD: password, LA_WORK: work, LA_BINARY: binary, LA_TARGET: target },
       )
-      const verified = JSON.parse(ran.out.trim().split(/\r?\n/).at(-1) ?? "{}") as { sid?: string }
-      expect({ code: ran.code, exit: ran.out.includes("exit=0") }).toEqual({ code: 0, exit: true })
-      expect(verified.sid).toMatch(/^S-1-5-21-/)
-      expect(verified.sid).not.toBe(user.sid)
-      const standard = parseSddl(ffiReadSddl(win, target))
-      expect(standard?.owner).toBe(verified.sid)
-      expect(await verifyExactDacl(target, verified.sid ?? "", "dir")).toBe(true)
+      try {
+        // The target is readable by the standard user alone now, so its own run reports the DACL it read back.
+        const verified = JSON.parse(ran.out.trim().split(/\r?\n/).at(-1) ?? "{}") as { sid?: string; sddl?: string }
+        expect({ code: ran.code, exit: ran.out.includes("exit=0") }).toEqual({ code: 0, exit: true })
+        expect(verified.sid).toMatch(/^S-1-5-21-/)
+        expect(verified.sid).not.toBe(user.sid)
+        const standard = parseSddl(verified.sddl ?? "")
+        expect(standard?.owner).toBe(verified.sid)
+        expect(standard === undefined ? false : aliasedDaclVerdict(standard, verified.sid ?? "", "dir")).toBe(true)
+      } finally {
+        // Taken back for cleanup: an exact owner-only DACL for another user keeps even an elevated runner out.
+        Bun.spawnSync(["takeown", "/f", target, "/r", "/d", "y"], { stdout: "ignore", stderr: "ignore" })
+        Bun.spawnSync(["icacls", target, "/reset", "/t", "/c"], { stdout: "ignore", stderr: "ignore" })
+      }
     },
     SLOW_MS,
   )

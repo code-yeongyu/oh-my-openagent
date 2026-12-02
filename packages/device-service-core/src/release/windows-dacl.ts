@@ -138,10 +138,13 @@ export const windowsOwnerOnlyPass = async (
   const { sid, account, token } = parsed
   if (typeof sid !== "string" || !/^S-1-[0-9-]+$/.test(sid) || typeof account !== "string")
     throw insecure("the owner-only pass did not complete")
-  const read = Array.isArray(parsed.entries) ? (parsed.entries as { path?: unknown; sddl?: unknown }[]) : []
+  // Rows come back in the order the entries went in; they are matched by position, never by path text, because Windows
+  // PowerShell writes its output in the console code page, where a non-ASCII path no longer equals the one sent.
+  const read = Array.isArray(parsed.entries) ? (parsed.entries as { sddl?: unknown }[]) : []
+  if (read.length !== entries.length) throw insecure("the owner-only pass did not read every entry back")
   const alias = typeof token === "string" ? /^O:(S-1-\d+(?:-\d+)+|[A-Z]{2})$/.exec(token.trim())?.[1] : undefined
-  for (const entry of entries) {
-    const sddl = read.find((row) => row.path === entry.path)?.sddl
+  for (const [index, entry] of entries.entries()) {
+    const sddl = read[index]?.sddl
     const dacl = typeof sddl === "string" ? parseSddl(sddl.trim()) : undefined
     if (dacl === undefined || !aliasedDaclVerdict(dacl, sid, entry.kind, alias))
       throw insecure("the DACL is not exactly one ACE for the user")
