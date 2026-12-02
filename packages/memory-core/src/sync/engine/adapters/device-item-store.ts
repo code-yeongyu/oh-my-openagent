@@ -24,6 +24,7 @@ import {
   renderForDisk,
   renderItem,
 } from "../../item"
+import { applyStyle, styleOf } from "../../item/style"
 import { planAdoption } from "../../space/adopt"
 import { readJson, writeAtomic, writeJson } from "../atomic"
 import type { BatchPayload, ItemStore } from "../ports"
@@ -139,13 +140,14 @@ export function createDeviceItemStore(options: DeviceItemStoreOptions): ItemStor
           registers: activeRegisters(doc),
         })
         if (plan.action !== "capture") return null
+        // The plan's text is canonical; the content version is written in this device's own file style (#15913).
         return captureOnDevice(
           theDevice(),
           key,
           doc,
           current,
           itemFrontier(doc),
-          plan.workingText,
+          applyStyle(plan.workingText, styleOf(workingText)),
           plan.extraRegisterValues,
         )
       }
@@ -159,7 +161,7 @@ export function createDeviceItemStore(options: DeviceItemStoreOptions): ItemStor
     render(key, diskText) {
       const doc = docs.get(key)
       if (doc === undefined || !isLive(doc)) return null
-      return diskText === null ? renderItem(doc) : renderForDisk(doc, diskText)
+      return renderForDisk(doc, diskText)
     },
     async version(key) {
       const frontier = itemFrontier(await docOf(key))
