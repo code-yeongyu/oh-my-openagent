@@ -81,7 +81,9 @@ export const SDK_RUNTIME_FILES = [
     // 623,743 at omo train 2026-11-30 train 22 (measured; #15741, #15880, #15834 as LEAD-approved)
     // 623,799 at #15919 standalone (measured; the qwen3.8-max chain entry, +56)
     // 625,412 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14692 +4, #14785 +9, #14701 +272, #16086 +415, #16090 (#15073) +913; the other merges add 0 B
-    ceiling: 625_412,
+    // 625,548 with #15878 on dev 35c279d6de (measured with bun 1.4.4 and node 24.22.0): +136 B, the `models` thread tool's
+    // metadata row, params and result union (thread/contracts, thread/metadata.ts) that the root's thread facade declares.
+    ceiling: 625_548,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -128,7 +130,9 @@ export const SDK_RUNTIME_FILES = [
     // #16090 (#15073) +3,205, #16079 +88; the other merges add 0 B
     // 344,342 with #16109 (measured by CI with bun 1.4.4 and node 24.22.0): +250 B, thread/workspace-root.ts (the process-wide
     // git-root cache that replaces a per-call memo; thread_list spawns no git for all_scope, #16107).
-    ceiling: 344_342,
+    // 344,469 with #15878 on dev 35c279d6de (measured with bun 1.4.4 and node 24.22.0): +127 B, the `models` tool's
+    // contract and metadata rows (thread/contracts, thread/metadata.ts), behind the lazy boundary.
+    ceiling: 344_469,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
@@ -242,7 +246,9 @@ export const SDK_RUNTIME_FILES = [
     // 454,620 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +560
     // 454,766 at train 22 (measured; #15834, #15872, #15880, LEAD-approved)
     // 456,347 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14701 +24, #16086 +412, #16090 (#15073) +1,178 (signIn was 454,733 under the 454,766 ceiling)
-    ceiling: 456_347,
+    // 456,483 with #15878 on dev 35c279d6de (measured with bun 1.4.4 and node 24.22.0): +136 B, the `models` thread tool's
+    // contract rows the sign-in runtime shares with the root (thread/contracts, thread/metadata.ts).
+    ceiling: 456_483,
     staticSet: "omo-sdk-sign-in-static-modules.json",
     packages: ["typebox", "zod"],
   },

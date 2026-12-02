@@ -653,7 +653,7 @@ describe("thread component settle never touches the gateway store", () => {
   })
 })
 
-const ELEVEN = [
+const TWELVE = [
   "thread_create",
   "thread_list",
   "thread_read",
@@ -669,13 +669,13 @@ const ELEVEN = [
 ]
 
 describe("thread component production registration", () => {
-  test("registers all eleven tools when a test host is supplied", () => {
+  test("registers all twelve tools when a test host is supplied", () => {
     const f = api()
     createThreadComponent({ host: host(), stateDirectory: "/tmp/thread-test-state" }).register(
       f.pi as never,
       context([]) as never,
     )
-    expect(f.tools.map((tool) => tool.name)).toEqual(ELEVEN)
+    expect(f.tools.map((tool) => tool.name)).toEqual(TWELVE)
   })
 
   // Placement contract (engine `ToolDefinition.runs`): thread tools run on the loop side of a split session.
@@ -745,12 +745,12 @@ console.log("SHUT DOWN")
     }
   }, 30_000)
 
-  test("registers all eleven tools when a test host is supplied and no host flag exists", () => {
+  test("registers all twelve tools when a test host is supplied and no host flag exists", () => {
     const f = api()
     createThreadComponent({ host: host(), stateDirectory: "/tmp/thread-test-state" }).register(
       f.pi as never,
       context([]) as never,
     )
-    expect(f.tools).toHaveLength(11)
+    expect(f.tools.map((tool) => tool.name)).toEqual(TWELVE)
   })
 })

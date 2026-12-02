@@ -257,7 +257,7 @@ describe("thread tools are eval-only, like bash", () => {
     const called = await Promise.all(removedTools.map((name) => outcomeOf(session, name, {})))
 
     // then: the registry holds exactly the family, and a call by a removed name reaches no tool
-    expect(registered.filter((name) => name.startsWith("thread_"))).toEqual(THREAD_TOOL_NAMES)
+    expect(registered.filter((name) => name.startsWith("thread_") || name === "models")).toEqual(THREAD_TOOL_NAMES)
     expect(called).toEqual(removedTools.map((toolName) => ({ threw: { code: "unknown_tool", toolName } })))
     // then: neither the SDK nor the store exposes a binding verb
     expect(Object.keys(sdk).filter((key) => removedVerb.test(key))).toEqual([])

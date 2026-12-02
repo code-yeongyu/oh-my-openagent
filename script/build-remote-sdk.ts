@@ -43,7 +43,7 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // 391,221 at train 21: 389,173 measured (#15714 -835 minified) + 2 KB margin (LEAD)
     // 392,367 with #15073, measured = ruled: dev 815131891a at 390,872 + 1,495 (the thread argument alias table, list
     // query/limit, set_model reasoning, create all_scope and their schema text the remote SDK carries; bun 1.4.5)
-    ceiling: 392_367,
+    ceiling: 392_499,
   } /* train 19: 586,705 + #15519 +940 + #14490 +2,210 + #15735 +54 + 78 B from #15794/#15725/dev (LEAD tolerance <100 B) */,
   // 1,256,607 at train 18 (#15762 f40497b4b6), measured: +8,261 B all train-brought, mostly #15762 enrollment grant and
   // device invite (enrollment-grant.ts +1,682, invite-sign-in.ts +1,324, codes.ts +1,041); #15737 adds 0 B to it.
@@ -66,7 +66,7 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // 875,735 at train 21: 873,687 measured (#15729 + #15816 +7,336 minified) + 2 KB margin (LEAD)
     // 876,373 with #15073, measured = ruled: dev 815131891a at 875,439 + 934 (the thread argument alias table and the
     // new list, set_model and create inputs the omo SDK root carries; bun 1.4.5)
-    ceiling: 876_373,
+    ceiling: 876_509,
     external: [
       "#omo-sdk-account-runtime",
       "#omo-sdk-config-runtime",
