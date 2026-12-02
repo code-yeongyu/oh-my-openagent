@@ -2,21 +2,12 @@
 
 // Release contract: a macOS/Windows test red is advisory (Q, 2026-12-01: a red platform test is handled after the
 // release). The push proof accepts a run whose only reds are contract platform jobs failing in their test steps and the
-// status jobs aggregating them; a platform setup failure and every Linux red still refuse. Publish then files one issue
-// per failing test.
+// status jobs aggregating them; a platform setup failure and every Linux red still refuse.
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { ciJobs, ciWorkflow, proofHelper } from "./fixtures/publish-ci-validation"
 
 const { PLATFORM_ADVISORY, RELEASE_PROOF_CONTRACT, verifyPushValidation } = proofHelper
-const issues: {
-  failedTests(log: string): string[]
-  issueTitle(job: string, test: string): string
-} = await import(new URL("../.github/scripts/release-platform-advisory-log.mjs", import.meta.url).href)
-const { failedTests, issueTitle } = issues
 
 interface Step {
   name: string
@@ -125,45 +116,5 @@ describe("the running release CI's deciding reds", () => {
       env: { ...process.env, REDS: reds },
     })
     expect(run.stdout.trim()).toBe("test-linux (remainder-1)=failure, macos-combined-1=timed_out")
-  })
-
-  test.skipIf(!posix)("#given the proof's ADVISORY lines #then the step outputs name the jobs and the run", () => {
-    const dir = mkdtempSync(join(tmpdir(), "platform-advisory-"))
-    try {
-      const output = join(dir, "output")
-      writeFileSync(output, "")
-      const script = new URL("../.github/scripts/release-push-proof.sh", import.meta.url).pathname
-      spawnSync(
-        "bash",
-        ["-c", `source "${script}"\nrecord_platform_advisory 77 "$(printf 'ADVISORY\\ta (1)\\nADVISORY\\tb\\n')"`],
-        {
-          encoding: "utf8",
-          env: { ...process.env, GITHUB_OUTPUT: output },
-        },
-      )
-      const written = readFileSync(output, "utf8")
-      expect(written).toContain("\na (1)\nb\n")
-      expect(written).toContain("platform_advisory_run=77")
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
-})
-
-describe("advisory issue filing", () => {
-  test("#given a job log #then each failed test is named once, without the timestamp or its duration", () => {
-    const log = [
-      "2026-12-01T10:00:00.1Z (pass) a > b [1.00ms]",
-      "2026-12-01T10:00:00.2Z (fail) config.edit > #given x #then y [40.98ms]",
-      "2026-12-01T10:00:00.3Z (fail) config.edit > #given x #then y [41.00ms]",
-      "2026-12-01T10:00:00.4Z (fail) suite > slow one [2.5s]",
-    ].join("\n")
-    expect(failedTests(log)).toEqual(["config.edit > #given x #then y", "suite > slow one"])
-  })
-
-  test("#given a job and a test #then the title names the platform and the test, capped for GitHub", () => {
-    expect(issueTitle("test-windows-2 (b)", "x > y")).toBe("Platform red (Windows): x > y")
-    expect(issueTitle("macos-combined-1", "x")).toBe("Platform red (macOS): x")
-    expect(issueTitle("macos-combined-1", "z".repeat(400)).length).toBe(240)
   })
 })

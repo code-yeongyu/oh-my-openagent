@@ -158,6 +158,68 @@ describe("#given the release stamp's content check", () => {
     expect(run.status, run.stderr).toBe(0)
   })
 
+  // bun.lock in bun's layout: the root workspace pins its own platform packages, and a lock refreshed after the previous
+  // release was on npm also holds their resolved entries at that version.
+  const platformLock = (version: string, resolved: string[], other = true) =>
+    [
+      "{",
+      `  "workspaces": { "": { "version": "${version}", "optionalDependencies": { "oh-my-opencode-linux-x64": "${version}", "oh-my-opencode-darwin-arm64": "${version}" } } },`,
+      '  "packages": {',
+      ...resolved.map((entry) => `    "${entry.split("@")[0]}": ["${entry}", "", { "os": "linux" }, "sha512-x"],\n`),
+      ...(other ? ['    "zod": ["zod@4.0.0", "", {}, "sha512-y"],', ""] : []),
+      "  }",
+      "}",
+      "",
+    ].join("\n")
+  const ownAtPrevious = ["oh-my-opencode-linux-x64@1.0.0", "oh-my-opencode-darwin-arm64@1.0.0"]
+
+  test("#given a lock holding the previous release's own platform entries #then a stamp that drops exactly those passes", () => {
+    git("checkout", "-q", "--detach", base)
+    write("bun.lock", platformLock("1.0.0", ownAtPrevious))
+    git("add", "-A")
+    git("commit", "-qm", "lock refreshed after 1.0.0 was published")
+    const pin = git("rev-parse", "HEAD")
+    write("package.json", '{ "version": "1.0.1" }\n')
+    write("packages/omo-native/package.json", '{ "version": "1.0.1-0" }\n')
+    write("bun.lock", platformLock("1.0.1", []))
+    git("add", "-A")
+    git("commit", "-qm", "stamp")
+    const run = spawnSync("node", [checker, "--check-stamp", pin, "HEAD"], { cwd: repo, encoding: "utf8" })
+    expect(run.status, run.stderr).toBe(0)
+  })
+
+  test.each([
+    ["another package's entry", platformLock("1.0.1", [], false)],
+    ["an own platform entry at another version", platformLock("1.0.1", [])],
+  ])("#given a lock with the own platform entries #then a stamp that also drops %s is refused", (_name, stamped) => {
+    git("checkout", "-q", "--detach", base)
+    const resolved =
+      _name === "an own platform entry at another version"
+        ? ["oh-my-opencode-linux-x64@1.0.0", "oh-my-opencode-darwin-arm64@0.9.9"]
+        : ownAtPrevious
+    write("bun.lock", platformLock("1.0.0", resolved))
+    git("add", "-A")
+    git("commit", "-qm", "lock with platform entries")
+    const pin = git("rev-parse", "HEAD")
+    write("package.json", '{ "version": "1.0.1" }\n')
+    write("packages/omo-native/package.json", '{ "version": "1.0.1-0" }\n')
+    write("bun.lock", stamped)
+    git("add", "-A")
+    git("commit", "-qm", "stamp")
+    const run = spawnSync("node", [checker, "--check-stamp", pin, "HEAD"], { cwd: repo, encoding: "utf8" })
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain("bun.lock: changes more than the version")
+  })
+
+  test("#given the stamp procedure's lock helper #then it writes exactly the lock --check-stamp accepts", () => {
+    const run = spawnSync("node", [checker, "--stamp-lock", "1.0.0", "1.0.1", "1.0.0-0", "1.0.1-0"], {
+      input: platformLock("1.0.0", ownAtPrevious),
+      encoding: "utf8",
+    })
+    expect(run.status, run.stderr).toBe(0)
+    expect(run.stdout).toBe(platformLock("1.0.1", []))
+  })
+
   test.each([
     [
       "a stamped hooks file whose Windows launch line also changes",

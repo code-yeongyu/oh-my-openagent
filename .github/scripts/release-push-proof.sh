@@ -31,17 +31,6 @@ release_ci_deciding_reds() {
     | join(", ")' <<< "$1"
 }
 
-# Writes the advisory jobs the push proof accepted (its ADVISORY lines in $2) and the judged run ($1) as step outputs;
-# the record-platform-advisory job files one issue per failing test of each.
-record_platform_advisory() {
-  local delim jobs
-  [ -n "${GITHUB_OUTPUT:-}" ] || return 0
-  jobs="$(awk -F '\t' '$1 == "ADVISORY" { print $2 }' <<< "$2")"
-  [ -n "$jobs" ] || return 0
-  delim="ADVISORY_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
-  { echo "platform_advisory<<${delim}"; echo "$jobs"; echo "$delim"; echo "platform_advisory_run=$1"; } >> "$GITHUB_OUTPUT"
-}
-
 # The release proof contract the judged commit ($2) committed, printed only when that commit is the dispatch commit or
 # one of its ancestors and the file parses as a contract. A source cut before a ci.yml change is then judged against the
 # contract reviewed with its own ci.yml (5.1.91 from 4dd5a371 after #16077); anything else prints nothing, so the dispatch
