@@ -57,12 +57,17 @@ export function listThreads(
         entry.source_host === (session.socket ?? entry.source_host),
     )
   const scannedIds = new Set(scanned.sessions.map((session) => session.durable_id))
+  // A thread closed for good (thread_close, a takeover, the engine's own retirement) is not a thread to come back to, so
+  // it is not listed at all: listing it as inactive would read as resumable (#16053). thread_read still reads it by id.
+  const retired = (threadId: string): boolean =>
+    sessionsDirectory !== undefined && retirementOf(sessionsDirectory, threadId) !== undefined
   const inactive = book.filter(
     (entry) =>
       entry.status !== "live" &&
       (entry.error_note !== undefined || scannedIds.has(entry.thread_id)) &&
       !listed.has(entry.thread_id) &&
-      inScope(entry.thread_id),
+      inScope(entry.thread_id) &&
+      !retired(entry.thread_id),
   )
   const order = new Map(book.map((entry, index) => [entry.thread_id, index]))
   const shown = listedStates(states)
