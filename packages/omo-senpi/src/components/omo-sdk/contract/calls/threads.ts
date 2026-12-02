@@ -8,6 +8,7 @@ export const THREAD_CALLS = {
   "threads.list": threadCall<result.ThreadListResult>()(read.ThreadsList),
   "threads.resolve": threadCall<result.ThreadResolveResult>()(read.ThreadsResolve),
   "threads.read": threadCall<result.ThreadReadResult>()(read.ThreadsRead),
+  "threads.readAfterWait": threadCall<result.ThreadReadAfterWaitResult>()(read.ThreadsReadAfterWait),
   "threads.receipt": threadCall<result.ThreadReceiptResult>()(read.ThreadsReceipt),
   "threads.entries": threadCall<result.ThreadEntriesResult>()(read.ThreadsEntries),
   "threads.messages": threadCall<result.ThreadMessagesResult>()(read.ThreadsMessages),

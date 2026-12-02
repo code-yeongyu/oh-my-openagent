@@ -488,6 +488,278 @@
       "target": "this_device"
     },
     {
+      "id": "threads.readAfterWait/settles",
+      "row": "threads.readAfterWait",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "wait_idle",
+          "args": {
+            "thread": "t-1",
+            "wait_ms": 5000
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.readAfterWait/page",
+      "row": "threads.readAfterWait",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "cursor": "c1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "wait_idle",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1",
+            "cursor": "c1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.readAfterWait/budget",
+      "row": "threads.readAfterWait",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "max_bytes": 4096
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "wait_idle",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1",
+            "max_bytes": 4096
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.readAfterWait/limit",
+      "row": "threads.readAfterWait",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "limit": 5
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "wait_idle",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.readAfterWait/from-start",
+      "row": "threads.readAfterWait",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "from_start": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "wait_idle",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.readAfterWait/all-scope",
+      "row": "threads.readAfterWait",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "all_scope": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "args": {
+            "scope": "all"
+          }
+        },
+        {
+          "port": "host",
+          "op": "wait_idle",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.readAfterWait/idempotent-repeat",
+      "row": "threads.readAfterWait",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "idempotency_key": "k1"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "idempotency_get",
+          "args": {
+            "key": "k1"
+          },
+          "result": {
+            "stored": true
+          }
+        },
+        {
+          "port": "host",
+          "op": "wait_idle",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.readAfterWait/times-out",
+      "row": "threads.readAfterWait",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 10
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "wait_idle",
+          "args": {
+            "thread": "t-1",
+            "wait_ms": 10
+          },
+          "result": {
+            "outcome": "timeout"
+          }
+        },
+        {
+          "port": "clock",
+          "op": "sleep",
+          "args": {
+            "ms": 10
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.readAfterWait/missing",
+      "row": "threads.readAfterWait",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "thread": "nobody",
+        "wait_ms": 10
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "wait_idle",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.readAfterWait/no-wait",
+      "row": "threads.readAfterWait",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "invalid": true,
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "wait_idle",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
       "id": "threads.receipt/own-delivery",
       "row": "threads.receipt",
       "kind": "effect",
@@ -4941,6 +5213,33 @@
           "args": {
             "thread": "studio/t-2",
             "max_bytes": 131072
+          }
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.readAfterWait/on-other-device",
+      "row": "threads.readAfterWait",
+      "kind": "effect",
+      "input": {
+        "thread": "studio/t-2",
+        "wait_ms": 5000
+      },
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.wait",
+          "args": {
+            "thread": "studio/t-2",
+            "wait_ms": 5000
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.read",
+          "args": {
+            "thread": "studio/t-2"
           }
         }
       ],

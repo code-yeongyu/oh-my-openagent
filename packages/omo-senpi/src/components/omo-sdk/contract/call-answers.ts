@@ -10,6 +10,7 @@ export const ROOT_CALL_ANSWERS: { readonly [K in RootCallKey]: (typeof ROOT_CALL
   "threads.list": "thread",
   "threads.resolve": "thread",
   "threads.read": "thread",
+  "threads.readAfterWait": "thread",
   "threads.receipt": "thread",
   "threads.entries": "thread",
   "threads.messages": "thread",

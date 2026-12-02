@@ -3,8 +3,8 @@ import { Type } from "typebox"
 import { ThreadListParams, ThreadReadParams } from "../../../thread/contracts/params"
 import { DeadlineMs, PositiveInteger, SendAnchor, Thread } from "./thread-fields"
 
-// The reading calls of first-party design 6.1. thread_read is two calls: the read, which takes the tool's wait_ms as
-// FAP's thread_read({ wait_ms }) does, and the receipt, whose principal cells differ (security design 4.1).
+// The reading calls of first-party design 6.1. thread_read is three branches (7.2), each its own call taking the part
+// of the tool schema that branch reads.
 const AllScope = ThreadReadParams.properties.all_scope
 
 export const ThreadsList = Type.Object({
@@ -23,7 +23,12 @@ export const ThreadsResolve = Type.Object({
 })
 
 export const ThreadsRead = Type.Object({
-  ...Type.Omit(ThreadReadParams, ["delivery_id"]).properties,
+  ...Type.Omit(ThreadReadParams, ["delivery_id", "wait_ms"]).properties,
+})
+
+export const ThreadsReadAfterWait = Type.Object({
+  ...Type.Omit(ThreadReadParams, ["delivery_id", "wait_ms"]).properties,
+  ...Type.Required(Type.Pick(ThreadReadParams, ["wait_ms"])).properties,
 })
 
 export const ThreadsReceipt = Type.Object({

@@ -52,6 +52,10 @@ export type ThreadSendAnswer =
 /** threads.resume (contract row 30): the receipt of the guarded resume, or the hold that stands and who can lift it. */
 export type ThreadResumeResult = ResumeAnswer
 
+export type ThreadReadAfterWaitResult = Exclude<ThreadReadResult, { readonly kind: "error" }> & {
+  readonly wait: ThreadWaitOutcome
+}
+
 /** The canonical address and the row it resolved to; `thread` is the string every surface takes back (design 5). */
 export type ThreadResolveResult =
   Ok<{ readonly session: SessionRow; readonly device: string }> | ThreadResolveIdentifiers

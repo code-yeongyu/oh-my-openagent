@@ -3,6 +3,11 @@
   "rows": [
     {
       "section": "4.6",
+      "row": "threads.readAfterWait",
+      "slice": "T1b"
+    },
+    {
+      "section": "4.6",
       "row": "threads.messages",
       "slice": "T1b"
     },

@@ -1532,11 +1532,6 @@
           "thread": {
             "type": "string"
           },
-          "wait_ms": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 600000
-          },
           "cursor": {
             "type": "string"
           },
@@ -1592,6 +1587,85 @@
           "when": {
             "present": [],
             "absent": [
+              "delivery_id",
+              "wait_ms"
+            ]
+          },
+          "reads": [
+            "thread",
+            "cursor",
+            "max_bytes",
+            "all_scope",
+            "idempotency_key",
+            "limit",
+            "from_start"
+          ]
+        }
+      ],
+      "planned": {},
+      "omitted": {},
+      "projection": {},
+      "scenarios": {
+        "effect": [],
+        "refusal": []
+      },
+      "modules": []
+    },
+    {
+      "id": "threads.readAfterWait",
+      "kind": "capability",
+      "sdk": "threads.readAfterWait",
+      "today": "no",
+      "slices": [
+        "T1b"
+      ],
+      "input": {
+        "properties": {
+          "thread": {
+            "type": "string"
+          },
+          "wait_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 600000
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1048576
+          },
+          "all_scope": {
+            "type": "boolean"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from_start": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "thread",
+          "wait_ms"
+        ]
+      },
+      "cli": [],
+      "tool": [
+        {
+          "name": "thread_read",
+          "branch": "wait",
+          "when": {
+            "present": [
+              "wait_ms"
+            ],
+            "absent": [
               "delivery_id"
             ]
           },
@@ -1607,7 +1681,9 @@
           ]
         }
       ],
-      "planned": {},
+      "planned": {
+        "cli": "T3"
+      },
       "omitted": {},
       "projection": {},
       "scenarios": {
@@ -2777,11 +2853,26 @@
         "threads.read"
       ],
       "cells": [
-        "`threads.read({ thread, wait_ms?, cursor?, max_bytes?, all_scope?, idempotency_key?, limit?, from_start? })`: the bounded transcript projection; `wait_ms` waits for the turn to end first, with the `wait` block",
+        "`threads.read({ thread, cursor?, max_bytes?, all_scope?, idempotency_key?, limit?, from_start? })`: the bounded transcript projection",
         "`omo thread read <t> [--all-scope] [--limit] [--from-start] [--max-bytes] [--cursor]`",
-        "`thread_read` (plain branch, `wait_ms` included)",
-        "partial: no `idempotency_key`; `wait_ms` is answered not_implemented until the tools reach the SDK (#14954)",
+        "`thread_read` (plain branch)",
+        "partial: no `idempotency_key`",
         "None",
+        "T1b"
+      ]
+    },
+    {
+      "table": "6.1",
+      "position": 4,
+      "ids": [
+        "threads.readAfterWait"
+      ],
+      "cells": [
+        "`threads.readAfterWait({ thread, wait_ms, cursor?, max_bytes?, all_scope?, idempotency_key? })`: wait for the turn to end, then read, with the `wait` block",
+        "none",
+        "`thread_read { wait_ms }` (wait branch)",
+        "**no**",
+        "CLI planned (T3): `omo thread read --wait-ms`",
         "T1b"
       ]
     },
