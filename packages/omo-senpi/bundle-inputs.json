@@ -831,6 +831,7 @@
     "packages/omo-config-core/src/loader/paths.ts",
     "packages/omo-config-core/src/loader/prune-invalid-leaves.ts",
     "packages/omo-config-core/src/loader/resolution.ts",
+    "packages/omo-config-core/src/loader/telemetry-switch.ts",
     "packages/omo-config-core/src/loader/types.ts",
     "packages/omo-config-core/src/migration/backup-move.ts",
     "packages/omo-config-core/src/migration/batch.ts",
