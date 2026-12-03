@@ -1,9 +1,9 @@
 export const MEMORY_TOOL_NAME = "memory"
 
 export const MEMORY_TOOL_DESCRIPTION = [
-  "A convenience tool for memories stored in the omo memory repo that automatically commits changes.",
+  "Read an advertised pinned memory with read_projection (no commit), or edit the omo memory repo.",
   "",
-  "Supported operations: create, str_replace, insert, delete, rename, update_description, and apply_patch.",
+  "Writes auto-commit: create, str_replace, insert, delete, rename, update_description, and apply_patch.",
   "apply_patch accepts Codex-style multi-file or multi-hunk patches through the input field.",
   "",
   "Memory files are markdown documents with YAML frontmatter. Paths must remain inside the memory repo.",

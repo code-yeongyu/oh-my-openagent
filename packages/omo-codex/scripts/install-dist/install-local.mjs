@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:f220b03ec55ad26508c0899431121f616ef767fff42c9c1a3d2f4c2e6dae44fb:74f0aa86fb2260d729d9ed25dc2b01c802830ab57f9c4cb071b19e694bc34c3d
+// omo-codex-install:76f1008e51f36cde8de3d01a7e3605b134a54bd57eff31fcf07674a352cb7ecd:6b26ca2c0bd1ac2097e3eccf4deac86475d8c8291d8bcc3c6b91687e2cfc92ba
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -6466,7 +6466,7 @@ var init_memory_agreements = __esm(() => {
 });
 
 // packages/omo-config-core/src/schema/memory.ts
-var OmoMemoryReflectionTriggerSchema, OmoMemoryReflectionSchema, OmoMemorySyncSchema, OmoMemorySearchSchema, OmoMemoryRecallEventCapsSchema, OmoMemoryRecallSchema, OmoMemoryProjectScopeSchema, OmoMemoryProjectScopeLayerSchema, OmoMemoryNudgeSchema, OmoMemoryFactsSchema, OmoMemoryDreamSchema, OmoMemoryPeopleSchema, OmoMemorySoulSchema, OmoMemoryWriteNoticeSchema, OmoMemoryReflectionTriggerLayerSchema, OmoMemoryReflectionLayerSchema, OmoMemorySyncLayerSchema, OmoMemorySearchLayerSchema, OmoMemoryRecallEventCapsLayerSchema, OmoMemoryRecallLayerSchema, OmoMemoryNudgeLayerSchema, OmoMemoryFactsLayerSchema, OmoMemoryDreamLayerSchema, OmoMemoryPeopleLayerSchema, OmoMemorySoulLayerSchema, OmoMemoryWriteNoticeLayerSchema, OmoMemoryProjectionSchema, OmoMemoryProjectionLayerSchema, OmoMemoryRuntimeSchema, OmoMemoryRuntimeLayerSchema, OmoMemoryAgentOverridesSchema, OmoMemoryAutoIdentitySchema, OmoMemorySettingsSchema, OmoMemorySettingsLayerSchema;
+var OmoMemoryReflectionTriggerSchema, OmoMemoryReflectionSchema, OmoMemorySyncSchema, OmoMemorySearchSchema, OmoMemoryRecallEventCapsSchema, OmoMemoryRecallSchema, OmoMemoryProjectScopeSchema, OmoMemoryProjectScopeLayerSchema, OmoMemoryNudgeSchema, OmoMemoryFactsSchema, OmoMemoryDreamSchema, OmoMemoryPeopleSchema, OmoMemorySoulSchema, OmoMemoryWriteNoticeSchema, OmoMemoryReflectionTriggerLayerSchema, OmoMemoryReflectionLayerSchema, OmoMemorySyncLayerSchema, OmoMemorySearchLayerSchema, OmoMemoryRecallEventCapsLayerSchema, OmoMemoryRecallLayerSchema, OmoMemoryNudgeLayerSchema, OmoMemoryFactsLayerSchema, OmoMemoryDreamLayerSchema, OmoMemoryPeopleLayerSchema, OmoMemorySoulLayerSchema, OmoMemoryWriteNoticeLayerSchema, projectionLimit, optionalLimit, OmoMemoryProjectionLayerSchema, OmoMemoryProjectionSchema, OmoMemoryRuntimeSchema, OmoMemoryRuntimeLayerSchema, OmoMemoryAgentOverridesSchema, OmoMemoryAutoIdentitySchema, OmoMemorySettingsSchema, OmoMemorySettingsLayerSchema;
 var init_memory = __esm(() => {
   init_zod();
   init_memory_agreements();
@@ -6612,14 +6612,17 @@ var init_memory = __esm(() => {
   OmoMemoryWriteNoticeLayerSchema = object({
     enabled: boolean2().optional()
   }).strict();
-  OmoMemoryProjectionSchema = object({
-    max_entries_per_directory: number2().int().min(0).default(0),
-    max_bytes: number2().int().min(0).default(40960)
-  }).strict();
+  projectionLimit = number2().int().min(0);
+  optionalLimit = projectionLimit.optional();
   OmoMemoryProjectionLayerSchema = object({
-    max_entries_per_directory: number2().int().min(0).optional(),
-    max_bytes: number2().int().min(0).optional()
+    max_entries_per_directory: optionalLimit,
+    max_bytes: optionalLimit,
+    optional_system_max_bytes: optionalLimit
   }).strict();
+  OmoMemoryProjectionSchema = OmoMemoryProjectionLayerSchema.extend({
+    max_entries_per_directory: projectionLimit.default(0),
+    max_bytes: projectionLimit.default(40960)
+  });
   OmoMemoryRuntimeSchema = object({
     retention_days: number2().int().min(1).default(7),
     abandoned_journal_days: number2().int().min(1).default(14),

@@ -30,8 +30,15 @@ export interface ProjectionPinRecord {
   readonly noticedThrough: string | null
   readonly compactionId: string | null
   readonly pinnedAtMs: number
+  readonly advertised?: ProjectionAdvertisement
   /** Expiry instants up to this one were announced; absent means none since the pin (#11450). */
   readonly expiryNoticedThroughMs?: number
+}
+
+interface ProjectionAdvertisement {
+  readonly identity: string
+  readonly repoPathHash: string
+  readonly refs: readonly string[]
 }
 
 export type ProjectionRepinReason = "first-turn" | "compaction" | "refresh" | "missing-revision"
@@ -58,6 +65,10 @@ export interface ProjectionAdvanceInput {
 }
 
 export interface ProjectionPins {
+  advertise(
+    input: Pick<ProjectionAdvanceInput, "sessionId" | "branch" | "record">,
+    advertisement: ProjectionAdvertisement | undefined,
+  ): void
   advance(input: ProjectionAdvanceInput): Promise<ProjectionTurn>
   /**
    * The revision the next `advance` compiles at, without recording, caching or announcing anything:
@@ -102,6 +113,21 @@ export function createProjectionPins(options: ProjectionPinsOptions = {}): Proje
   }
 
   return {
+    advertise({ sessionId, branch, record }, advertisement) {
+      const cached = live.get(sessionId)
+      if (!cached) return
+      const branchPin = readPinRecord(branch, sessionId)
+      const refs = JSON.stringify(advertisement)
+      if (
+        JSON.stringify(cached.record.advertised) === refs &&
+        JSON.stringify(branchPin?.advertised) === refs &&
+        (!advertisement || (branchPin?.revision === cached.record.revision && branchPin?.pinnedAtMs === cached.record.pinnedAtMs))
+      ) return
+      const { advertised: _previous, ...pin } = cached.record
+      const updated = advertisement ? { ...pin, advertised: advertisement } : pin
+      record(updated)
+      live.set(sessionId, { ...cached, record: updated })
+    },
     requestRefresh(): void {
       refreshEpoch += 1
       refreshRequestedAtMs = now()
@@ -216,7 +242,7 @@ async function repinReason(
 }
 
 /** The newest record this session wrote; a fork's copied records name the parent session and are skipped. */
-function readPinRecord(branch: readonly unknown[], sessionId: string): ProjectionPinRecord | undefined {
+export function readPinRecord(branch: readonly unknown[], sessionId: string): ProjectionPinRecord | undefined {
   for (let index = branch.length - 1; index >= 0; index -= 1) {
     const entry = branch[index]
     if (!isRecord(entry) || entry.type !== "custom" || entry.customType !== PROJECTION_PIN_ENTRY_TYPE) continue
@@ -232,7 +258,16 @@ function parsePinRecord(value: unknown): ProjectionPinRecord | undefined {
   if (!isNullableString(revision) || !isNullableString(noticedThrough) || !isNullableString(compactionId))
     return undefined
   if (typeof pinnedAtMs !== "number" || !Number.isFinite(pinnedAtMs)) return undefined
-  const record = { version: 1 as const, sessionId: value.sessionId, revision, noticedThrough, compactionId, pinnedAtMs }
+  const a = value.advertised
+  const advertised =
+    isRecord(a) && typeof a.identity === "string" && typeof a.repoPathHash === "string" &&
+    Array.isArray(a.refs) && a.refs.every((ref): ref is string => typeof ref === "string" && /^[a-f0-9]{64}$/.test(ref))
+      ? { identity: a.identity, repoPathHash: a.repoPathHash, refs: a.refs }
+      : undefined
+  const record = {
+    version: 1 as const, sessionId: value.sessionId, revision, noticedThrough, compactionId, pinnedAtMs,
+    ...(advertised && { advertised }),
+  }
   const noticed = value.expiryNoticedThroughMs
   return typeof noticed === "number" && Number.isFinite(noticed)
     ? { ...record, expiryNoticedThroughMs: noticed }

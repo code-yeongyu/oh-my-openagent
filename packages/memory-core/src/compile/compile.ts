@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { AGREEMENTS_PATH } from "../agreements/types"
 import { renderAgreementsSection } from "../agreements/render"
 import type { GitMemoryRepo } from "../git"
@@ -19,6 +20,8 @@ export interface CompileMemoryBlockOptions {
   agentId: string
   /** Bounds `<external_projection>`; omitted means `DEFAULT_EXTERNAL_PROJECTION_LIMITS`. */
   projection?: ExternalProjectionLimits
+  /** Above this full-block UTF-8 size, keep only locators for `system/optional/`. Zero or absent disables it. */
+  readonly optionalSystemMaxBytes?: number
 }
 
 export async function compileMemoryBlock(repo: GitMemoryRepo, options: CompileMemoryBlockOptions): Promise<string> {
@@ -62,6 +65,7 @@ export async function compileMemoryBlockWithReads(
   readonly block: string
   readonly degraded: readonly string[]
   readonly expiries: readonly MemoryExpiry[]
+  readonly optionalRefs?: readonly string[]
 }> {
   const reads: CompileReads = { degraded: [] }
   const paths = revision ? await repo.lsTree(revision) : []
@@ -88,19 +92,57 @@ export async function compileMemoryBlockWithReads(
     externalPaths.length === 0
       ? ""
       : (await import("#memory-external-projection")).renderExternalProjection(externalPaths, external)
-  const projection = renderProjection(
-    live(persona),
-    live(identity),
-    live(agreements),
-    systemFiles.filter((file) => live(file) !== undefined),
-    listing,
-  )
+  const resident = systemFiles.filter((file) => live(file) !== undefined)
   const metadata = renderMetadata(options)
+  const renderBlock = (renderBody?: (file: CompiledSystemFile) => string): string => {
+    const projection = renderProjection(live(persona), live(identity), live(agreements), resident, listing, renderBody)
+    return projection ? `${projection}\n\n${metadata}` : metadata
+  }
+  let block = renderBlock()
+  const optionalRefs: string[] = []
+  const trigger = options.optionalSystemMaxBytes ?? 0
+  if (revision && trigger > 0 && Buffer.byteLength(block, "utf8") > trigger) {
+    block = renderBlock(file => {
+      const body = file.body.trimEnd()
+      if (!body || !optionalPath(file.relativePath)) return body
+      const ref = projectionRef(options.agentId, revision, file.relativePath)
+      const args = { command: "read_projection", file_path: ref, reason: "read pinned memory" }
+      const call = `Call memory with <memory_read>${JSON.stringify(args)}</memory_read>`
+      if (Buffer.byteLength(call) >= Buffer.byteLength(body)) return body
+      optionalRefs.push(ref)
+      return call
+    })
+  }
   return {
-    block: [projection, metadata].filter((part) => part.length > 0).join("\n\n"),
+    block,
     degraded: reads.degraded,
     expiries,
+    ...(optionalRefs.length ? { optionalRefs } : {}),
   }
+}
+
+function optionalPath(path: string): boolean {
+  return path.startsWith("system/optional/") && path.endsWith(".md")
+}
+
+function projectionRef(identity: string, revision: string, path: string): string {
+  return createHash("sha256").update(JSON.stringify([identity, revision, path])).digest("hex")
+}
+
+/** Resolve only against the optional subtree of an immutable commit, never against HEAD or a request path. */
+export async function readOptionalProjection(
+  repo: GitMemoryRepo,
+  revision: string,
+  asOfMs: number,
+  ref: string,
+): Promise<string | undefined> {
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision)) return undefined
+  const paths = await repo.lsTree(revision, "system/optional/")
+  const path = paths.find(path => optionalPath(path) && projectionRef(repo.agentId, revision, path) === ref)
+  if (!path) return undefined
+  const file = await readSystemFile(repo, revision, path, { degraded: [] })
+  if (!file || isMemoryExpired(file.expiresAtMs, asOfMs)) return undefined
+  return file.body.trimEnd()
 }
 
 /** What `<external_projection>` would show at `revision` under `limits`, without compiling the block. */
@@ -181,6 +223,7 @@ function renderProjection(
   agreements: CompiledSystemFile | undefined,
   systemFiles: readonly CompiledSystemFile[],
   externalListing: string,
+  renderBody?: (file: CompiledSystemFile) => string,
 ): string {
   const agreementsSection = agreements === undefined ? "" : renderAgreementsSection(agreements.body)
   if (!persona && !identity && !agreementsSection && systemFiles.length === 0 && externalListing.length === 0) return ""
@@ -198,7 +241,7 @@ function renderProjection(
   if (agreementsSection) lines.push("", agreementsSection)
   if (systemFiles.length > 0 || externalListing.length > 0) {
     lines.push("", "<memory>")
-    if (systemFiles.length > 0) lines.push(renderSystemTree(systemFiles))
+    if (systemFiles.length > 0) lines.push(renderSystemTree(systemFiles, renderBody))
     if (externalListing.length > 0) lines.push(externalListing)
     lines.push("</memory>")
   }

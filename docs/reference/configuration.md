@@ -671,6 +671,21 @@ and per agent under `agents.<name>.projection`. `/doctor` prints a `projection` 
 names shown and omitted and the byte size. The line is a warning when names are omitted or the
 budget is overflowed. `/doctor --json` carries the same line in `checks`.
 
+For Senpi, `memory.projection.optional_system_max_bytes` sets a separate, opt-in
+trigger on the compiled memory block (UTF-8 bytes). Omit it or set it to `0` to
+keep every resident body inline. At or below the trigger the block is unchanged.
+Above it, Senpi may omit the bodies of files placed under `system/optional/`,
+but only when the retrieval instruction takes fewer UTF-8 bytes than the body.
+For each omitted body, the prompt supplies arguments for the `memory` tool's
+`read_projection` command. Pass those arguments unchanged to read the screened
+body from the session's pinned revision, even if the file has since changed on
+disk. An ordinary filesystem `read` is not a substitute. If the retrieval tool
+is unavailable, the bodies stay inline. Keep rules that must always reach the
+model outside that directory. Other system files,
+including persona and agreements, remain inline even when they exceed the
+trigger by themselves. This is not a hard cap on the final prompt. Use
+`memory.agents.<name>.projection.optional_system_max_bytes` for a per-agent override.
+
 #### Secret screening
 
 Memory never stores or shows secret-like text. One scanner covers seven pattern classes: AWS

@@ -5,7 +5,8 @@ import { describe, expect, test } from "bun:test"
 import { mkdir, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { createMemoryTools, gatherMemoryWriteNotice } from "./tools"
+import { createMemoryTools } from "./tools"
+import { gatherMemoryWriteNotice } from "./gather-write-notice"
 import { boundFixture, git, textOf, type BoundFixture } from "./tools.test-support"
 
 const SESSION_ID = "session-write-notice"

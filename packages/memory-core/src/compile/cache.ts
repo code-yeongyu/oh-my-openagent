@@ -55,6 +55,7 @@ const DEFAULT_STORE_BUDGET_MS = 25
 export interface CompiledMemoryBlock {
   readonly block: string
   readonly expiries: readonly MemoryExpiry[]
+  readonly optionalRefs?: readonly string[]
 }
 
 /**
@@ -119,7 +120,10 @@ export class MemoryBlockCache {
     const revision = pinnedRevision === undefined ? await repo.head() : pinnedRevision
     const at = asOfMs ?? (this.options.now ?? Date.now)()
     const limits = options.projection ?? DEFAULT_EXTERNAL_PROJECTION_LIMITS
-    const key = `${hashMemoryTemplate(template)}:${options.agentId}:${limits.maxEntriesPerDirectory}:${limits.maxBytes}`
+    // Only a positive trigger changes the bytes. Keep the existing memory and disk keys for zero/absent.
+    const { optionalSystemMaxBytes = 0, ...baseOptions } = options
+    const suffix = optionalSystemMaxBytes > 0 ? `:optional-read-v1=${optionalSystemMaxBytes}` : ""
+    const key = `${hashMemoryTemplate(template)}:${options.agentId}:${limits.maxEntriesPerDirectory}:${limits.maxBytes}${suffix}`
     const entry = this.entryFor(key, revision ?? "no-head")
     if (entry.expiries === undefined && entry.first !== undefined) await entry.first.catch(() => undefined)
     const slot = entry.expiries === undefined ? undefined : expirySlot(entry.expiries, at)
@@ -129,7 +133,7 @@ export class MemoryBlockCache {
     const pending =
       revision === null
         ? compileMemoryBlockWithReads(repo, null, options, at)
-        : this.compileStored(repo, `block:${key}:${JSON.stringify(options)}`, revision, options, at)
+        : this.compileStored(repo, `block:${key}:${JSON.stringify(baseOptions)}`, revision, options, at)
     if (slot === undefined) entry.first = pending
     else entry.blocks.set(slot, pending)
     try {
@@ -168,12 +172,12 @@ export class MemoryBlockCache {
     const key = this.persistKey(revision, name)
     const stored = store === undefined ? undefined : await store.getBlock(key)
     if (stored !== undefined && stored.slot === expirySlot(stored.expiries, asOfMs)) {
-      return { block: stored.block, expiries: stored.expiries }
+      return stored
     }
-    const { block, degraded, expiries } = await compileMemoryBlockWithReads(repo, revision, options, asOfMs)
+    const { degraded, ...compiled } = await compileMemoryBlockWithReads(repo, revision, options, asOfMs)
     if (degraded.length > 0) this.options.onDegraded?.({ dir: repo.dir, revision, reasons: degraded })
-    else store?.putBlock(key, { block, expiries, slot: expirySlot(expiries, asOfMs) })
-    return { block, expiries }
+    else store?.putBlock(key, { ...compiled, slot: expirySlot(compiled.expiries, asOfMs) })
+    return compiled
   }
 
   private persistKey(revision: string, name: string): string {

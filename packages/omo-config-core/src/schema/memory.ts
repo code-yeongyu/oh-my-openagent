@@ -275,22 +275,23 @@ export const OmoMemoryWriteNoticeLayerSchema = z
   .strict()
 
 // ---------------------------------------------------------------------------
-// External projection limits (the <external_projection> name list); 0 disables a limit
+// External listing limits and opt-in folding of system/optional/ bodies; 0 disables a limit.
 // ---------------------------------------------------------------------------
 
-export const OmoMemoryProjectionSchema = z
+const projectionLimit = z.number().int().min(0)
+const optionalLimit = projectionLimit.optional()
+export const OmoMemoryProjectionLayerSchema = z
   .object({
-    max_entries_per_directory: z.number().int().min(0).default(0),
-    max_bytes: z.number().int().min(0).default(40960),
+    max_entries_per_directory: optionalLimit,
+    max_bytes: optionalLimit,
+    optional_system_max_bytes: optionalLimit,
   })
   .strict()
 
-export const OmoMemoryProjectionLayerSchema = z
-  .object({
-    max_entries_per_directory: z.number().int().min(0).optional(),
-    max_bytes: z.number().int().min(0).optional(),
-  })
-  .strict()
+export const OmoMemoryProjectionSchema = OmoMemoryProjectionLayerSchema.extend({
+  max_entries_per_directory: projectionLimit.default(0),
+  max_bytes: projectionLimit.default(40960),
+})
 
 // ---------------------------------------------------------------------------
 // Runtime retention (#10144): windows in days for the per-identity runtime/ stores.

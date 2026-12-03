@@ -7,14 +7,16 @@ import {
   replaceMemoryBlock,
   stripMemoryBlock,
   type AgreementItem,
-  type ExternalProjectionLimits,
+  type CompileMemoryBlockOptions,
 } from "@oh-my-opencode/memory-core"
 import { existsSync } from "@oh-my-opencode/memory-core/fs"
 
 import type { MemoryIdentityContext } from "./context"
 import { newlyExpired } from "./projection-expiry"
+import type { MemoryProjectionLimits } from "./projection-limits"
 import {
   createProjectionPins,
+  readPinRecord,
   type ProjectionPinRecord,
   type ProjectionPins,
   type ProjectionRepinReason,
@@ -49,7 +51,7 @@ export interface MemoryPromptInjectionOptions {
   readonly recordPin?: (record: ProjectionPinRecord) => void
   readonly onRepin?: (sessionId: string, reason: Exclude<ProjectionRepinReason, "first-turn">) => void
   readonly resolveCompileWarnTokens?: (identity: string) => number
-  readonly resolveProjectionLimits?: (identity: string) => ExternalProjectionLimits
+  readonly resolveProjectionLimits?: (identity: string) => MemoryProjectionLimits
   readonly resolveNudgeTurns?: (repo: GitMemoryRepo, sessionId: string, identity: string) => Promise<number | undefined>
   readonly resolveSoulNotice?: (
     repo: GitMemoryRepo,
@@ -81,6 +83,7 @@ export interface MemoryPromptHandler {
    * starting its own, so a prompt that arrives first is never slower than without the prebuild.
    */
   prebuild(context: MemoryIdentityContext): Promise<void>
+  readProjection(ref: string, eventCtx: unknown): Promise<string | undefined>
 }
 
 export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions): MemoryPromptHandler {
@@ -129,35 +132,75 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
       return undefined
     }
   }
-  const blockOptions = (context: MemoryIdentityContext) => {
-    const projection = options.resolveProjectionLimits?.(context.identity)
-    return { agentId: context.identity, ...(projection === undefined ? {} : { projection }) }
+  const blockOptions = (context: MemoryIdentityContext, readerAvailable: boolean): CompileMemoryBlockOptions => {
+    const limits = options.resolveProjectionLimits?.(context.identity)
+    if (limits === undefined) return { agentId: context.identity }
+    const { optionalSystemMaxBytes, ...projection } = limits
+    return {
+      agentId: context.identity,
+      projection,
+      ...(readerAvailable && options.recordPin && optionalSystemMaxBytes ? { optionalSystemMaxBytes } : {}),
+    }
   }
   async function project(
     repo: GitMemoryRepo,
     session: MemoryPromptSession,
     context: MemoryIdentityContext,
     preview: boolean,
+    readerAvailable: boolean,
+    eventCtx: unknown,
   ) {
     const head = await repo.head()
     // A not-yet-initialized identity is normal; a Git repository without HEAD is not.
     if (head === null && existsSync(join(repo.dir, ".git"))) return undefined
     const pinInput = { repo, sessionId: session.id, branch: session.branch, head }
-    const turn = preview ? await previewTurn(pins, pinInput) : await pins.advance({ ...pinInput, record: recordPin })
-    const { block, expiries } = await cache.compileWithExpiries(
-      repo,
-      `${MEMORY_PROMPT_TEMPLATE}:${context.identity}`,
-      blockOptions(context),
-      turn.revision,
-      turn.asOfMs,
-    )
+    const limits = blockOptions(context, readerAvailable)
+    let canFold = !!limits.optionalSystemMaxBytes
+    const record = (pin: ProjectionPinRecord) => {
+      try {
+        recordPin(pin)
+      } catch (error) {
+        // Withdrawing an earlier advertisement is bookkeeping, not a repository read failure.
+        if (!limits.optionalSystemMaxBytes && !readPinRecord(session.branch, session.id)?.advertised) throw error
+        canFold = false
+      }
+    }
+    const turn = preview ? await previewTurn(pins, pinInput) : await pins.advance({ ...pinInput, record })
+    const compile = (fold: boolean) =>
+      cache.compileWithExpiries(
+        repo,
+        `${MEMORY_PROMPT_TEMPLATE}:${context.identity}`,
+        fold ? limits : { ...limits, optionalSystemMaxBytes: 0 },
+        turn.revision,
+        turn.asOfMs,
+      )
+    let compiled = await compile(canFold)
+    if (!preview) {
+      const refs = compiled.optionalRefs
+      pins.advertise(
+        { sessionId: session.id, branch: session.branch, record },
+        refs?.length ? { identity: context.identity, repoPathHash: context.binding.repoPathHash, refs } : undefined,
+      )
+      // A locator is useful only if the branch can carry it across a restart.
+      if (refs?.length) {
+        const current = canFold ? await readPromptSession(eventCtx) : undefined
+        const pin = current?.id === session.id ? readPinRecord(current.branch, session.id) : undefined
+        if (
+          pin?.revision !== turn.revision || pin?.pinnedAtMs !== turn.asOfMs ||
+          pin.advertised?.identity !== context.identity ||
+          pin.advertised.repoPathHash !== context.binding.repoPathHash ||
+          JSON.stringify(pin.advertised.refs) !== JSON.stringify(refs)
+        ) compiled = await compile(false)
+      }
+    }
+    const { block, expiries } = compiled
     const pressureBlock = await addMemoryPressureMetadata(
       block,
       turn.revision,
       options.resolveCompileWarnTokens?.(context.identity),
       (revision) => estimatePressure(repo, revision),
     )
-    return { turn, expiries, pressureBlock }
+    return { turn, expiries, pressureBlock, record }
   }
   const handler = async (payload: unknown, eventCtx?: unknown): Promise<BeforeAgentStartEventResult | undefined> => {
     const preview = isRecord(payload) && payload.preview === true
@@ -173,7 +216,7 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
     const repo = withHeadReadOnce(createRepo(context))
     const ui = !preview && !repositoryNoticeSessions.has(session.id) ? readUi(eventCtx) : undefined
     // Like the nudge reads (#9667), projection failures must not cross the extension boundary.
-    const projection = await project(repo, session, context, preview).catch(() => undefined)
+    const projection = await project(repo, session, context, preview, hasSelectedMemory(payload), eventCtx).catch(() => undefined)
     if (projection === undefined) {
       if (ui !== undefined && !repositoryNoticeSessions.has(session.id)) {
         repositoryNoticeSessions.add(session.id)
@@ -207,7 +250,7 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
           noticedThroughMs: turn.expiryNoticedThroughMs,
           nowMs: turn.nowMs,
         })
-    if (expired.length > 0) pins.noticeExpiries({ sessionId: session.id, throughMs: turn.nowMs, record: recordPin })
+    if (expired.length > 0) pins.noticeExpiries({ sessionId: session.id, throughMs: turn.nowMs, record: projection.record })
     const notice = renderMemoryNotice({
       compactedMessageCount: session.compactedMessageCount,
       nudgeTurns,
@@ -228,17 +271,39 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
     }
   }
   return Object.assign(handler, {
+    async readProjection(ref: string, eventCtx: unknown): Promise<string | undefined> {
+      const session = await readPromptSession(eventCtx)
+      if (!session) return undefined
+      const context = options.resolveContext(session.id)
+      const pin = readPinRecord(session.branch, session.id)
+      if (
+        !context || !blockOptions(context, true).optionalSystemMaxBytes ||
+        !pin?.revision || !pin.advertised || pin.advertised.identity !== context.identity ||
+        pin.advertised.repoPathHash !== context.binding.repoPathHash || !pin.advertised.refs.includes(ref)
+      ) return undefined
+      const { readOptionalProjection } = await import("#omo-memory-memfs-runtime")
+      const body = await readOptionalProjection(createRepo(context), pin.revision, pin.pinnedAtMs, ref)
+      return options.resolveContext(session.id) === context && blockOptions(context, true).optionalSystemMaxBytes
+        ? body
+        : undefined
+    },
     prebuild(context: MemoryIdentityContext): Promise<void> {
       // Through the cache, so the shutdown drain's cache.settled() also waits for this HEAD read (#11135).
       return cache.track(async () => {
         const repo = createRepo(context)
         const head = await repo.head()
         if (head === null) return
-        await cache.compile(repo, `${MEMORY_PROMPT_TEMPLATE}:${context.identity}`, blockOptions(context), head)
+        await cache.compile(repo, `${MEMORY_PROMPT_TEMPLATE}:${context.identity}`, blockOptions(context, true), head)
         if (options.resolveCompileWarnTokens?.(context.identity) !== undefined) await estimatePressure(repo, head)
       })
     },
   })
+}
+
+function hasSelectedMemory(payload: unknown): boolean {
+  if (!isRecord(payload) || !isRecord(payload.systemPromptOptions)) return false
+  const selected = payload.systemPromptOptions.selectedTools
+  return Array.isArray(selected) && selected.includes("memory")
 }
 
 async function addMemoryPressureMetadata(
