@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.93] - 2026-12-03
+
+**One setting turns telemetry off in every OmO product.** `"telemetry": { "enabled": false }` at the top level of `~/.omo/omo.jsonc`, or the new `omo telemetry off`, now stops telemetry in OmO Native (the CLI and the engines OmO Desktop runs), the OpenCode plugin and its CLI, and the Codex adapter (installer and plugin). It is a hard off: a project's `.omo/omo.jsonc`, a profile (including Desktop's `omo-desktop` profile), a `[opencode]`/`[codex]` block or a consent answer no longer turn telemetry back on while it is `false`. The OpenCode plugin and its CLI honour the key for the first time; before, only `[opencode].telemetry` or an environment variable turned them off. `omo telemetry on` and `omo telemetry status` set it back and show it. The environment opt-outs are unchanged. ([#15911](https://github.com/code-yeongyu/oh-my-openagent/pull/15911))
+
+### Fixed
+
+- The account goldens no longer depend on whether the recording Mac has the desktop app, and read Windows paths inside JSON output correctly. (Test-only; [#15935](https://github.com/code-yeongyu/oh-my-openagent/pull/15935))
+- The session-host carrier test expects no persistent cold start on Windows, which has no session host unit. (Test-only; [#15934](https://github.com/code-yeongyu/oh-my-openagent/pull/15934))
+
 ## [5.1.92] - 2026-12-02
 
 ### Fixed
