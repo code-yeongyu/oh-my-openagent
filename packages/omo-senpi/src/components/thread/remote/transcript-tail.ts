@@ -1,4 +1,4 @@
-import type { ContextTail } from "../paged-reader"
+import { CONTEXT_TAIL_MESSAGES, type ContextTail } from "../paged-reader"
 import { contextTail } from "./context-tail"
 import { replyData } from "./remote-ops"
 import type { JsonObject, RemoteCommandOutcome, RemoteSessionsPort, SessionProjector } from "./ports"
@@ -43,11 +43,8 @@ type Kept = { readonly entries: JsonObject[]; readonly complete: boolean; readon
 type Page = { readonly entries: JsonObject[]; readonly leaf: string | null; readonly more: boolean }
 type Refusal = Exclude<RemoteCommandOutcome, { readonly kind: "ok" }>
 
-/** What a tail read sends: one `get_entries` command to the holder (another device's engine, or this device's). */
-export type EntryPagesPort = Pick<RemoteSessionsPort, "sessionCommand">
-
-const kept = new WeakMap<EntryPagesPort, Map<string, Kept>>()
-const unpaged = new WeakMap<EntryPagesPort, Set<string>>()
+const kept = new WeakMap<RemoteSessionsPort, Map<string, Kept>>()
+const unpaged = new WeakMap<RemoteSessionsPort, Set<string>>()
 
 const idOf = (entry: JsonObject | undefined): string | undefined =>
   typeof entry?.["id"] === "string" ? entry["id"] : undefined
@@ -77,10 +74,11 @@ function keep(sessions: Map<string, Kept>, key: string, entries: JsonObject[], c
 }
 
 export async function readContextTail(
-  port: EntryPagesPort,
+  port: RemoteSessionsPort,
   device: string,
   sessionId: string,
   project: SessionProjector,
+  window: number = CONTEXT_TAIL_MESSAGES,
 ): Promise<ContextTailRead> {
   if (unpaged.get(port)?.has(device) === true) return { kind: "unsupported" }
   const sessions = kept.get(port) ?? new Map<string, Kept>()
@@ -138,7 +136,7 @@ export async function readContextTail(
   for (;;) {
     let status: ReturnType<typeof contextTail>
     try {
-      status = contextTail(entries, leaf, complete, project)
+      status = contextTail(entries, leaf, complete, project, window)
     } catch {
       // Entries this side's projector cannot read: the holder's own get_messages answers instead.
       sessions.delete(key)

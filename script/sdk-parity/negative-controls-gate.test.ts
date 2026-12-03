@@ -266,12 +266,11 @@ describe("negative controls: the baseline (7.6)", () => {
 describe("the descriptor and its contract annotation (design 7.4 amendment 5, review 6061624223 H2)", () => {
   const typed = (change: (row: Row) => Row = (row) => row) =>
     rows.map((row): Row => {
-      // threads.list is a row still unresolved (unresolved.json), which is what these controls need.
-      if (row.id !== "threads.list") return row
+      if (row.id !== "threads.read") return row
       const properties = Object.fromEntries(
         Object.entries(row.input.properties).map(([name, schema]) => [
           name,
-          { ...schema, type: name === "all_scope" || name === "archived" ? "boolean" : "string" },
+          { ...schema, type: name === "limit" ? "integer" : "string" },
         ]),
       )
       return change({ ...row, input: { ...row.input, properties } })
@@ -281,7 +280,7 @@ describe("the descriptor and its contract annotation (design 7.4 amendment 5, re
   test("#given existing fields typed and nothing else (a P1a transition) #then it is a candidate, not a failure", () => {
     const result = report(typed())
     expect(result.failures).toEqual([])
-    expect(result.candidates).toEqual(["threads.list"])
+    expect(result.candidates).toEqual(["threads.read"])
   })
 
   test("#given the same plus one field added #then it fails", () => {
@@ -292,16 +291,16 @@ describe("the descriptor and its contract annotation (design 7.4 amendment 5, re
       })),
     )
     expect(result.failures).toEqual([
-      "threads.list: its descriptor changed under an unresolved gap; add the SDK call threads.list and its scenarios in this pull request",
+      "threads.read: its descriptor changed under an unresolved gap; add the SDK call threads.read and its scenarios in this pull request",
     ])
   })
 
   test("#given the same plus required flipped on a field #then it fails", () => {
     const result = report(
-      typed((row) => ({ ...row, input: { ...row.input, required: [...row.input.required, "all_scope"] } })),
+      typed((row) => ({ ...row, input: { ...row.input, required: [...row.input.required, "limit"] } })),
     )
     expect(result.failures).toContainEqual(
-      expect.stringContaining("threads.list: its descriptor changed under an unresolved gap"),
+      expect.stringContaining("threads.read: its descriptor changed under an unresolved gap"),
     )
   })
 
@@ -310,14 +309,14 @@ describe("the descriptor and its contract annotation (design 7.4 amendment 5, re
       typed((row) => ({
         ...row,
         cli: row.cli.map((entry) =>
-          entry.route.join(" ") === "thread list"
-            ? { ...entry, flags: { ...entry.flags, "--all-scope": "state" } }
+          entry.route.join(" ") === "thread read"
+            ? { ...entry, flags: { ...entry.flags, "--limit": "max_bytes" } }
             : entry,
         ),
       })),
     )
     expect(result.failures).toContainEqual(
-      expect.stringContaining("threads.list: its descriptor changed under an unresolved gap"),
+      expect.stringContaining("threads.read: its descriptor changed under an unresolved gap"),
     )
   })
 })

@@ -11,8 +11,8 @@ import { tmpdir } from "node:os"
 import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { buildRuntimeFile, buildSdkRuntimeFiles, omoSenpiBuildDefines } from "./build-extension-core.mjs"
-import { SDK_RUNTIME_CHUNKS, SDK_RUNTIME_FILES, sdkRuntimeOutputPaths } from "./runtime-files.mjs"
+import { buildRuntimeFile, omoSenpiBuildDefines } from "./build-extension-core.mjs"
+import { SDK_RUNTIME_FILES } from "./runtime-files.mjs"
 
 const scriptsDir = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolvePath(scriptsDir, "../../../..")
@@ -182,33 +182,10 @@ export const difference = (actual, pinned) => ({
   removed: pinned.filter((path) => !actual.includes(path)),
 })
 
-export const sharedChunkSetDefinition =
-  "modules that keep bytes in the chunks the SDK runtime files share (one bun --splitting build); named by real path, layout-independent"
-
-/** The shared-chunks row's kept list from the build's chunk inputs (build-extension-core.mjs buildSdkRuntimeFiles). */
-export const sharedChunkModuleSet = (chunkInputs, options = {}) => {
-  const workspaces = workspacePackages(options.repoRoot)
-  return [
-    ...new Set(chunkInputs.map((input) => normalizeModulePath(input, { base: REPO_ROOT, ...options, workspaces }))),
-  ].sort()
-}
-
-if (import.meta.main && process.argv.includes("--write")) {
+if (import.meta.main && process.argv.includes("--write"))
   for (const row of SDK_RUNTIME_FILES) {
     const { set } = await staticModuleSet(undefined, { row })
     const path = staticSetPath(row)
     writeFileSync(path, `${JSON.stringify({ definition: staticSetDefinition(row), modules: set }, null, 2)}\n`)
     console.log(`${set.length} modules -> ${relative(REPO_ROOT, path)}`)
   }
-  const { version } = JSON.parse(readFileSync(join(REPO_ROOT, "packages", "omo-senpi", "package.json"), "utf8"))
-  const dir = mkdtempSync(join(tmpdir(), "omo-sdk-chunks-set-"))
-  try {
-    const inputs = await buildSdkRuntimeFiles(sdkRuntimeOutputPaths(dir), omoSenpiBuildDefines(version))
-    const set = sharedChunkModuleSet(inputs[SDK_RUNTIME_CHUNKS.name])
-    const path = staticSetPath(SDK_RUNTIME_CHUNKS)
-    writeFileSync(path, `${JSON.stringify({ definition: sharedChunkSetDefinition, modules: set }, null, 2)}\n`)
-    console.log(`${set.length} modules -> ${relative(REPO_ROOT, path)}`)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-}

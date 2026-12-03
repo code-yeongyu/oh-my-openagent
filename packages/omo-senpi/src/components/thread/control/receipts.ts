@@ -1,121 +1,98 @@
-import type { ThreadToolAnswer, ThreadToolName, ThreadToolResult } from "../contracts"
+import type { ThreadToolName, ThreadToolResult } from "../contracts"
 import { gatewaySchemaRefusal } from "../errors"
 import { GATEWAY_RECEIPT_RETENTION_MS } from "../gateway/constants"
 import { hashArgs } from "../gateway/hash-args"
 import { isLockWaitExceeded } from "../gateway/lock-wait"
 import type { GatewayStore } from "../gateway/store"
-import { thrown } from "../sdk-core/failures"
-import { reportUnexpected, type UnexpectedPort } from "../../omo-sdk/unexpected-port"
-import { uncertainFailure } from "../tools/internals"
-import { decodeNote, decodeResult, encodeNote, encodeResult, rerunsOnRepeat, storedKey } from "./receipt-record"
+import { failure, uncertainFailure, uncertainNote } from "../tools/internals"
 import { currentResult } from "../tools/thread-row"
 import { controlRefusalOf } from "./port"
 import { isUnacted } from "./unacted"
 
-import { createRecoverySlots, RECEIPT_RECOVERY_MAX_KEYS } from "./receipt-recovery"
-import { KEY_CONFLICT, keyBusy, recoveryFullRefusal, STORE_FAILED, STORE_LOCKED } from "./receipt-refusals"
-import { CANCELLED_BEFORE_START } from "./receipt-book"
+/** How many keys a surface keeps for recovering receipts whose admission reply was lost. */
+export const RECEIPT_RECOVERY_MAX_KEYS = 4_096
 
-// The book itself ships in the thread client sidecar (#15955); every surface holds it through receipt-book.ts.
+/** #13426: the caller cancelled the call before it started; nothing ran. */
+export const CANCELLED_BEFORE_START = failure(
+  "cancelled",
+  "The call was cancelled before it started; nothing ran.",
+  "Call it again if it is still wanted.",
+)
+/** #13426: the note a reserved create recovery keeps when it is cancelled before it started and had no first cause. */
+const CANCELLED_NOTE = "the recovery was cancelled before it started"
 
-/**
- * The repeat horizon of a control call's idempotency key (#14951): for this long after a keyed call is admitted, a repeat
- * under the same key answers that call's first outcome and acts no second time; a repeat with other arguments is
- * `idempotency_conflict`. Receipts leave the store by time only, at this horizon. For a CONTROL, a key reused after it is
- * a new call (no holder keeps a book for it). For a SEND (B9, #15021) the horizon only bounds this device's cache: the
- * holder still knows the key for the life of the thread, so a reuse past the horizon is answered as a repeat (the same
- * message) or `idempotency_conflict` (another message), never delivered a second time; reusing a send key for another
- * message is misuse.
- */
-export const RECEIPT_HORIZON_MS = GATEWAY_RECEIPT_RETENTION_MS
-
-/** #13426: the closed note a reserved create recovery keeps when it is cancelled before it started and had no first cause. */
-const CANCELLED_NOTE = encodeNote({ code: "cancelled" }, undefined)
-
-/**
- * The calls that may run again under a key whose earlier run is uncertain, because the repeat cannot act twice:
- * thread_create finds the thread its first run made (#14060), and thread_set_model's switch carries an effect id the
- * holder answers from its ledger (#14939).
- */
-const RETRIES_UNCERTAIN: ReadonlySet<ReceiptOperation> = new Set(["thread_create", "thread_set_model"])
-
-/** Every keyed thread call: the tools', and the SDK's unload, which no tool takes (`ThreadUnloadParams`). */
-export type ReceiptOperation = ThreadToolName | "thread_unload"
+/** The calls that may run again under a key whose earlier run is uncertain: the call itself finds what the first run did. */
+const RETRIES_UNCERTAIN: ReadonlySet<ThreadToolName> = new Set(["thread_create"])
 
 /** A thread_create in its resume form (#15280) resumes a run, so an uncertain earlier create is not its to retry. */
 const isResume = (value: unknown): boolean =>
   typeof value === "object" && value !== null && "resume" in value && value.resume === true
 
-/** A retry of an uncertain call: the first run's note, kept as it was stored. */
-export type Retrying = { readonly error_note: string | null } | undefined
-
 export type ReceiptScope = {
   readonly principal: string
-  readonly operation: ReceiptOperation
+  readonly operation: ThreadToolName
   readonly idempotency_key: string
 }
 
+export type Retrying = { readonly error_note: string | null } | undefined
+
 export type Admission =
-  | {
-      readonly kind: "run"
-      readonly retrying?: { readonly error_note: string | null }
-      /** When this call's receipt leaves the store: admission time plus the horizon. */
-      readonly expires_at: number
-    }
-  | { readonly kind: "answer"; readonly result: ThreadToolResult }
+  { readonly kind: "run"; readonly retrying: Retrying } | { readonly kind: "answer"; readonly result: ThreadToolResult }
 
 /**
  * `inspect` only reads the key (#13426): a mutation looks its key up before any work and is admitted at its first write,
  * so a call cancelled in between holds nothing. `cancelled` turns a store failure into the cancellation it raced.
  */
-export type AdmitOptions = {
-  readonly inspect?: boolean
-  readonly cancelled?: () => boolean
-}
+export type AdmitOptions = { readonly inspect?: boolean; readonly cancelled?: () => boolean }
 
 /**
- * The one receipt protocol of a thread control call (#14951): a call under a key is admitted through the gateway store's
+ * The one receipt protocol of a keyed thread control call (#14995): a call is admitted through the gateway store's
  * receipts, a repeat under the same key answers the first outcome and runs nothing, and the outcome is settled under the
- * key once the call ran. The thread tools and the thread SDK each hold one instance and run every control through it, so a
- * key means the same on every surface.
+ * key once the call ran. A refusal the call answered before it acted anywhere (`unacted`, #14323) releases the receipt
+ * instead, so the retry its refusal asks for runs again under the same key. The thread tools and the thread SDK each
+ * hold one instance and run every control through it, so a key means the same on every surface.
  */
-/**
- * What a receipt records of a failed call, and so what a retry under its key replays (B8): an expected refusal's own
- * text (a schema refusal, `host_unavailable:`, `unsupported:`), never an unexpected exception's message.
- */
-function failureNote(error: unknown): string {
-  return JSON.stringify({ message: thrown(error).error.code })
-}
-
 export function createReceipts(
   store: Pick<GatewayStore, "toolReceiptBegin" | "toolReceiptSettle" | "toolReceiptRelease">,
   now: () => number,
-  /** Where a store exception no rule expected goes (security ruling B8); absent, nowhere. Never into an answer. */
-  onUnexpected?: UnexpectedPort,
 ) {
-  // Receipts this process began but could not settle (the store gave up at its lock-wait bound): the row stays `prepared`
-  // under this instance, which would answer `idempotency_in_progress` forever. A retry of such a key is
+  // Receipts this instance began but could not settle (the store gave up at its lock-wait bound): the row stays
+  // `prepared` under this instance, which would answer `idempotency_in_progress` forever. A retry of such a key is
   // `idempotency_uncertain` with the note instead.
   const unsettled = new Map<string, string>()
-  const slots = createRecoverySlots()
-  // Keys a call of this instance runs: a committed reservation under such a key is that call's, not a lost one.
+  // Keys whose receipt admission failed without a reply: the store may still have committed the prepared row (its worker
+  // exited after the commit), which a retry would read as `in_progress` forever. Nothing ran for such a call, so a retry
+  // that finds that row while no call of this instance runs the key takes it up and runs the call. Each key is kept until
+  // the receipt it may have left expires, at most `RECEIPT_RECOVERY_MAX_KEYS` at once: when full, a call under a new key is
+  // refused before its admission, so no key that may still need recovering is ever dropped.
+  const unanswered = new Map<string, number>()
+  // Keys whose admission is awaiting the store, with how many calls await it: each holds a slot until the store answers.
+  const admitting = new Map<string, number>()
   const running = new Set<string>()
-  // The store sees the key only as its hash over the book's scope, so a lookup and the stored value agree and the store
-  // cannot list anyone's keys (receipt-record.ts).
-  const storedScope = (scope: ReceiptScope): ReceiptScope => ({
-    ...scope,
-    idempotency_key: storedKey(scope.principal, scope.operation, scope.idempotency_key),
-  })
-  const keyOf = (scope: ReceiptScope) => storedScope(scope).idempotency_key
-  // The input of each call this instance runs, for its record (references, never text) and a re-run read's settle.
-  const inputs = new Map<string, unknown>()
-  const rerunning = new Set<string>()
-  // The stored note of each uncertain call this instance retries: the retry's own answer reads it with its references
-  // filled, and its receipt keeps it as stored (references, never the input).
-  const firstNotes = new Map<string, string | null>()
-  const unrecorded = (scope: ReceiptScope, what: string) => (settleError: unknown) => {
-    reportUnexpected(onUnexpected, settleError)
-    unsettled.set(keyOf(scope), `${what}, and its receipt could not be recorded.`)
+  const heldSlots = (): number => {
+    let held = unanswered.size
+    for (const key of admitting.keys()) if (!unanswered.has(key)) held++
+    return held
+  }
+  const recoverable = (key: string, at: number): boolean => {
+    const until = unanswered.get(key)
+    if (until !== undefined && until <= at) unanswered.delete(key)
+    return unanswered.has(key)
+  }
+  const recoveryFull = (at: number): boolean => {
+    if (heldSlots() < RECEIPT_RECOVERY_MAX_KEYS) return false
+    for (const [key, until] of unanswered) if (until <= at) unanswered.delete(key)
+    return heldSlots() >= RECEIPT_RECOVERY_MAX_KEYS
+  }
+  const releaseAdmitting = (key: string): void => {
+    const calls = admitting.get(key) ?? 0
+    if (calls <= 1) admitting.delete(key)
+    else admitting.set(key, calls - 1)
+  }
+  const keyOf = (scope: ReceiptScope) => `${scope.principal}\u0000${scope.operation}\u0000${scope.idempotency_key}`
+  // The note is replayed to a retry, so it names what happened and never the store's error text (non-disclosure, #14995).
+  const unrecorded = (scope: ReceiptScope, what: string) => () => {
+    unsettled.set(keyOf(scope), `${what}, and its receipt could not be recorded`)
   }
 
   async function admit(scope: ReceiptScope, value: unknown, options: AdmitOptions = {}): Promise<Admission> {
@@ -125,16 +102,21 @@ export function createReceipts(
     const key = keyOf(scope)
     const at = now()
     // The slot is taken before the admission is awaited, so overlapping calls cannot all pass the check.
-    if (!slots.recoverable(key, at) && !slots.admitting(key) && slots.full(at))
+    if (!recoverable(key, at) && !admitting.has(key) && recoveryFull(at))
       return {
         kind: "answer",
-        result: recoveryFullRefusal(),
+        result: failure(
+          "overloaded",
+          `${RECEIPT_RECOVERY_MAX_KEYS} earlier calls on this surface failed before the gateway store answered and may still need recovering; nothing ran.`,
+          "Retry those calls under their own idempotency keys, then retry this one.",
+          { budget: "receipt_recovery", max_keys: RECEIPT_RECOVERY_MAX_KEYS },
+        ),
       }
     let admission: Awaited<ReturnType<typeof store.toolReceiptBegin>>
-    if (!inspect) slots.take(key)
+    if (!inspect) admitting.set(key, (admitting.get(key) ?? 0) + 1)
     try {
       admission = await store.toolReceiptBegin({
-        ...storedScope(scope),
+        ...scope,
         now: at,
         args_hash: hashArgs(value),
         ...(inspect
@@ -144,102 +126,113 @@ export function createReceipts(
     } catch (error) {
       const locked = isLockWaitExceeded(error)
       const schema = gatewaySchemaRefusal(error)
-      if (!inspect && !locked && schema === undefined) slots.remember(key, at + GATEWAY_RECEIPT_RETENTION_MS)
+      if (!inspect && !locked && schema === undefined) unanswered.set(key, at + GATEWAY_RECEIPT_RETENTION_MS)
       if (options.cancelled?.() === true) return { kind: "answer", result: CANCELLED_BEFORE_START }
-      if (locked) return { kind: "answer", result: STORE_LOCKED }
+      if (locked)
+        return {
+          kind: "answer",
+          result: failure(
+            "overloaded",
+            "The gateway store is locked by another process; nothing ran.",
+            "Wait a few seconds, then retry the call.",
+          ),
+        }
       if (schema !== undefined) return { kind: "answer", result: { kind: "error", error: schema } }
-      reportUnexpected(onUnexpected, error)
-      return { kind: "answer", result: STORE_FAILED }
+      return {
+        kind: "answer",
+        result: failure(
+          "internal_error",
+          "The gateway store could not record the call; nothing ran.",
+          "Retry the call; if it keeps failing, check the gateway store.",
+        ),
+      }
     } finally {
       // The slot passes to the key's recovery entry when the failure left one; otherwise it is free again.
-      if (!inspect) slots.release(key)
+      if (!inspect) releaseAdmitting(key)
     }
     // The store committed this key's reservation for a call whose reply was lost, so nothing ran under it: the call resumes
     // as the reservation it found, a recovery keeping its first cause (#14623 review round 2 H1).
-    if (admission.kind === "in_progress" && slots.recoverable(key, at) && !running.has(key) && !unsettled.has(key))
+    if (admission.kind === "in_progress" && recoverable(key, at) && !running.has(key) && !unsettled.has(key))
       admission =
         admission.recovery === undefined
-          ? { kind: "accepted", expires_at: admission.expires_at }
-          : { kind: "retry", error_note: admission.recovery.error_note, expires_at: admission.expires_at }
-    if (!inspect || admission.kind === "replay" || admission.kind === "uncertain") slots.forget(key)
-    if (admission.kind === "replay" && rerunsOnRepeat(scope.operation, admission.result) && !inspect) {
-      // A keyed read records no content: a repeat with the same fingerprint runs the read again (#14951).
-      rerunning.add(key)
-      return { kind: "run", expires_at: admission.expires_at }
-    }
+          ? { kind: "accepted" }
+          : { kind: "retry", error_note: admission.recovery.error_note }
+    if (!inspect || admission.kind === "replay" || admission.kind === "uncertain") unanswered.delete(key)
     if (admission.kind === "replay") {
-      const result = currentResult(decodeResult(admission.result, value))
-      const replayed =
-        scope.operation === "thread_create" && result.kind === "ok" ? { ...result, deduplicated: true } : result
-      return { kind: "answer", result: replayed }
+      const result = currentResult(admission.result as ThreadToolResult)
+      return {
+        kind: "answer",
+        result:
+          scope.operation === "thread_create" && result.kind === "ok" ? { ...result, deduplicated: true } : result,
+      }
     }
-    if (admission.kind === "conflict") return { kind: "answer", result: KEY_CONFLICT }
-    if (admission.kind === "in_progress") return { kind: "answer", result: keyBusy(unsettled.get(key)) }
-    // #14060: a call that failed after it may have acted recovers by running again; the call itself refuses unless it finds
-    // what the first run did. The lookup only notes the recovery; the store reserved the receipt for this retry alone
+    if (admission.kind === "conflict")
+      return {
+        kind: "answer",
+        result: failure(
+          "idempotency_conflict",
+          "The idempotency key was already used with different arguments.",
+          "Retry with a new idempotency_key.",
+        ),
+      }
+    if (admission.kind === "in_progress") {
+      const note = unsettled.get(key)
+      return {
+        kind: "answer",
+        result:
+          note !== undefined
+            ? failure(
+                "idempotency_uncertain",
+                "The earlier operation may have been delivered.",
+                "Read the target transcript before deciding whether to retry.",
+                { error_note: note },
+              )
+            : failure(
+                "idempotency_in_progress",
+                "The same operation is already in progress.",
+                "Wait for the earlier call to settle, then retry.",
+              ),
+      }
+    }
+    // #14060: a create that failed after it may have made its thread recovers by running again; the create itself refuses
+    // unless it finds that thread. The lookup only notes the recovery; the store reserved the receipt for this retry alone
     // (#14623 H1), so its answer settles it like a new call's.
     if (admission.kind === "uncertain") {
       if (!inspect || !RETRIES_UNCERTAIN.has(scope.operation))
-        return { kind: "answer", result: uncertainFailure(decodeNote(admission.error_note, value)) }
-      return {
-        kind: "run",
-        retrying: { error_note: decodeNote(admission.error_note, value) },
-        expires_at: at + RECEIPT_HORIZON_MS,
-      }
+        return { kind: "answer", result: uncertainFailure(admission.error_note) }
+      return { kind: "run", retrying: { error_note: admission.error_note } }
     }
-    // A lookup that found a recovery (a retry) hands it to the call now: the call's body runs before its admission (#13426).
-    if (inspect)
-      return admission.kind === "retry"
-        ? {
-            kind: "run",
-            retrying: { error_note: decodeNote(admission.error_note, value) },
-            expires_at: admission.expires_at,
-          }
-        : { kind: "run", expires_at: admission.expires_at }
-    running.add(key)
-    inputs.set(key, value)
-    if (admission.kind !== "retry") return { kind: "run", expires_at: admission.expires_at }
-    firstNotes.set(key, admission.error_note)
-    return {
-      kind: "run",
-      retrying: { error_note: decodeNote(admission.error_note, value) },
-      expires_at: admission.expires_at,
-    }
+    const retrying = admission.kind === "retry" ? { error_note: admission.error_note } : undefined
+    if (!inspect) running.add(key)
+    return { kind: "run", retrying }
   }
 
-  /** The call answered `result`; a call that may have acted without an answer stays uncertain under its note. */
-  async function settle(scope: ReceiptScope, result: ThreadToolAnswer, retrying: Retrying): Promise<void> {
-    // A call that may have acted (its reply was lost) has no answer yet: its receipt stays uncertain, so a retry under the
-    // key runs it again, which finds what it did or answers uncertain again (#14060). The note keeps the first uncertain
-    // answer's cause (#14569); a retry that fails in any way has not settled what the first run did, so its receipt stays
-    // uncertain under that same note and its error is never replayed as final.
+  /** The call answered `result`; a create that may have acted without an answer stays uncertain under its note. */
+  async function settle(scope: ReceiptScope, result: ThreadToolResult, retrying: Retrying): Promise<void> {
+    // A create that may have made its thread (its open's reply was lost) has no answer yet: its receipt stays uncertain,
+    // so a retry under the key runs the create again, which finds that thread or answers uncertain again (#14060). The
+    // note keeps the first uncertain answer's cause (#14569); a retry that fails in any way has not settled what the
+    // first run made, so its receipt stays uncertain under that same note and its error is never replayed as final.
     const undecided =
       RETRIES_UNCERTAIN.has(scope.operation) &&
       result.kind === "error" &&
       (result.error.code === "idempotency_uncertain" || retrying !== undefined)
-        ? ((retrying === undefined ? undefined : firstNotes.get(keyOf(scope))) ??
-          encodeNote(result.error, inputs.get(keyOf(scope))))
+        ? (retrying?.error_note ?? uncertainNote(result.error))
         : undefined
-    firstNotes.delete(keyOf(scope))
-    if (rerunning.delete(keyOf(scope))) return
-    const record = encodeResult(scope.operation, result, inputs.get(keyOf(scope)))
-    inputs.delete(keyOf(scope))
     // #14323: nothing was sent or changed, so the refusal is no outcome of the key; a receipt the store does not drop (one
     // a recovery holds under its first cause, or a failed release) is settled as before.
     const released =
-      undecided === undefined &&
-      isUnacted(result) &&
-      (await store.toolReceiptRelease(storedScope(scope)).catch(() => false))
+      undecided === undefined && isUnacted(result) && (await store.toolReceiptRelease(scope).catch(() => false))
     if (!released)
       await store
         .toolReceiptSettle({
-          ...storedScope(scope),
+          ...scope,
           now: now(),
-          ...(undecided === undefined ? { result: record } : { error_note: undecided }),
+          ...(undecided === undefined ? { result } : { error_note: undecided }),
         })
         .then(
           (settled) => {
-            if (!settled) unrecorded(scope, "the call ran")(new Error("this call no longer held its receipt"))
+            if (!settled) unrecorded(scope, "the call ran")()
           },
           unrecorded(scope, "the call ran"),
         )
@@ -247,14 +240,10 @@ export function createReceipts(
   }
 
   /** The call threw after it was admitted: it may have acted, so its receipt records the failure as uncertain. */
-  async function fail(scope: ReceiptScope, error: unknown): Promise<void> {
-    const note = failureNote(error)
-    inputs.delete(keyOf(scope))
-    firstNotes.delete(keyOf(scope))
-    if (rerunning.delete(keyOf(scope))) return
+  async function fail(scope: ReceiptScope, message: string): Promise<void> {
     await store
-      .toolReceiptSettle({ ...storedScope(scope), now: now(), error_note: note })
-      .catch(unrecorded(scope, `the call failed (${note})`))
+      .toolReceiptSettle({ ...scope, now: now(), error_note: message })
+      .catch(unrecorded(scope, "the call failed"))
     running.delete(keyOf(scope))
   }
 
@@ -263,17 +252,14 @@ export function createReceipts(
    * dropped and the same key runs again; a release the store cannot record leaves the key recoverable instead of
    * uncertain. A reserved recovery that ran nothing hands the receipt back as it was: uncertain under its first cause.
    */
-  async function abandon(scope: ReceiptScope, retrying: { readonly error_note: string | null } | undefined) {
+  async function abandon(scope: ReceiptScope, retrying: Retrying): Promise<void> {
     const key = keyOf(scope)
-    const first = firstNotes.get(key)
-    inputs.delete(key)
-    firstNotes.delete(key)
     if (retrying === undefined) {
-      const released = await store.toolReceiptRelease(storedScope(scope)).catch(() => false)
-      if (!released) slots.remember(key, now() + GATEWAY_RECEIPT_RETENTION_MS)
+      const released = await store.toolReceiptRelease(scope).catch(() => false)
+      if (!released) unanswered.set(key, now() + GATEWAY_RECEIPT_RETENTION_MS)
     } else
       await store
-        .toolReceiptSettle({ ...storedScope(scope), now: now(), error_note: first ?? CANCELLED_NOTE })
+        .toolReceiptSettle({ ...scope, now: now(), error_note: retrying.error_note ?? CANCELLED_NOTE })
         .catch(unrecorded(scope, "the recovery was cancelled before it started"))
     running.delete(key)
   }
@@ -282,18 +268,19 @@ export function createReceipts(
    * #13426: the call was cancelled after its command left this device. The key stays held until the run itself settles
    * and then records what it actually did, so a same-key retry waits (in progress) or replays the real outcome.
    */
-  function settleLate(scope: ReceiptScope, run: Promise<ThreadToolAnswer>, retrying: Retrying): void {
+  function settleLate(scope: ReceiptScope, run: Promise<ThreadToolResult>, retrying: Retrying): void {
     void run.then(
       (late) => settle(scope, late, retrying),
       async (error: unknown) => {
-        const refused = controlRefusalOf(error)
-        if (refused !== undefined) return await settle(scope, { kind: "error", error: refused }, retrying)
-        await fail(scope, error)
+        const refusal = controlRefusalOf(error)
+        if (refusal !== undefined) return await settle(scope, { kind: "error", error: refusal }, retrying)
+        const message = error instanceof Error ? error.message : String(error)
+        await fail(scope, `the call failed after it was cancelled (${message})`)
       },
     )
   }
 
-  return { admit, settle, fail, abandon, settleLate, dispose: () => slots.clear() }
+  return { admit, settle, fail, abandon, settleLate, dispose: () => unanswered.clear() }
 }
 
 export type Receipts = ReturnType<typeof createReceipts>

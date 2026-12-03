@@ -42,7 +42,6 @@ import { runDoctor } from "./bin/lib/doctor.js"
 import { isSelfUpdate, updateUsageAnswer } from "./bin/lib/update-args.js"
 import { detectHarnesses } from "./bin/lib/setup-detect.js"
 import { runSetup } from "./bin/lib/setup-import.js"
-import { runTelemetryCommand } from "./bin/lib/telemetry-command.js"
 import { runCompiledDoctor, type CompiledDoctorOptions } from "./compiled-doctor"
 import {
   compiledDiagnosticRuntimeLoader,
@@ -51,6 +50,7 @@ import {
 } from "./compiled-diagnostic-runtime"
 import { isInternalSupervisorLaunch, runInternalSupervisor } from "./supervisor-fast-path"
 import { enterOwnHostScope } from "./host-scope"
+import { hostProcessRole, recordHostExits } from "./host-exit-record"
 import { registerEngineRuntimeModules } from "./engine-runtime-modules"
 import { applyCachedClaudeCode } from "../omo-senpi/src/components/claude-code/index"
 import { buildSenpiArgs, shouldPrintCompiledBanner, trustLaunchKind } from "./compile-args"
@@ -194,10 +194,6 @@ export async function runCompiledLauncher(
   }
   if (args[0] === "sync") {
     await runSyncCommand(args)
-    return true
-  }
-  if (args[0] === "telemetry") {
-    process.exitCode = runTelemetryCommand(args.slice(1))
     return true
   }
   if (args[0] === "account") {
@@ -375,7 +371,7 @@ function setTrustExitCode(action: "static" | "import-exec" | "ensure" | "usage" 
 const STATIC_HELP = `Usage: omo [options] [message...]
        omo <command> [args]
 
-Commands: setup, doctor, update, daemon, thread, remote, login, logout, whoami, sync, account, telemetry
+Commands: setup, doctor, update, daemon, thread, remote, login, logout, whoami, sync, account
 Options: --version, -v, --help, -p, --print, --mode <json|rpc>, --session <file>`
 
 const HELP_WITHOUT_ENGINE = `Usage: omo [options] [message...]
@@ -594,8 +590,12 @@ async function main(): Promise<void> {
     for (const line of compiledBannerLines(manifest)) process.stderr.write(`${line}\n`)
   }
   process.argv.splice(2, process.argv.length - 2, ...buildSenpiArgs(process.argv.slice(2), execDir))
-  Object.assign(process.env, remapSenpiEnvironment(process.env, execDir))
+  Object.assign(process.env, remapSenpiEnvironment(process.env, execDir, launch.launcher))
   applyCachedClaudeCode(process.env, execDir)
+  const hostRole = hostProcessRole(process.argv.slice(2))
+  const agentDir = process.env.OMO_CODING_AGENT_DIR
+  if (hostRole !== undefined && agentDir !== undefined)
+    recordHostExits({ role: hostRole, args: process.argv.slice(2), agentDir, version: manifest.omoAiVersion })
   if (isInternalSupervisorLaunch(process.argv.slice(2))) {
     // #14341: before the supervisor spawns its host, so the host and its tool children are born in the scope.
     await enterOwnHostScope(process.argv.slice(2))

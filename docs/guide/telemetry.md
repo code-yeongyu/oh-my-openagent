@@ -35,13 +35,9 @@ The first time you start OmO Native in a terminal, it asks whether it may send t
 
 ## Turn it off
 
-One setting turns telemetry off in every OmO product: the command line, OmO Desktop and the engines it runs, the OpenCode plugin and the Codex adapter. Run:
+In OmO Desktop, choose **Turn telemetry off** in the telemetry notice, or switch telemetry off in General settings.
 
-```bash
-omo telemetry off
-```
-
-or add this to `~/.omo/omo.jsonc` yourself:
+For OmO Native (the CLI and the Desktop runtime) and the Codex adapter, add this to `~/.omo/omo.jsonc`:
 
 ```jsonc
 {
@@ -49,9 +45,7 @@ or add this to `~/.omo/omo.jsonc` yourself:
 }
 ```
 
-While it is `false`, nothing turns telemetry back on: not a project's own `.omo/omo.jsonc`, not a profile, and not a yes to either question. `omo telemetry on` reverses it and `omo telemetry status` shows it.
-
-Narrower switches still work: in OmO Desktop, choose **Turn telemetry off** in the telemetry notice or switch it off in General settings; for the OpenCode plugin alone, add `"[opencode]": { "telemetry": false }` to the same file.
+For the OpenCode plugin, add `"[opencode]": { "telemetry": false }` to the same file.
 
 To change your answer to the command line's question later, use the setting above, or delete `~/.omo/agent/omo-senpi/omo-native/consent-answer` to be asked again.
 

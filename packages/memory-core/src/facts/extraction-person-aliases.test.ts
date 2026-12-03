@@ -84,6 +84,119 @@ async function readExplicitEntries(dir: string, slug: string): Promise<readonly 
   return card.observations?.find((group) => group.section === "Explicit")?.entries ?? []
 }
 
+const ALEX_KIM_BODY = "IDENTITY: Alex Kim\nATTRIBUTE: Platform engineer\n"
+const ALEX_KIM_FACT = "Alex Kim leads the platform team."
+
+async function commitAlexKim(repo: GitMemoryRepo): Promise<string> {
+  await commitPersonCard(repo, "alex-kim", "Alex Kim", ["AK"])
+  const card = renderMemoryFile({ description: "Person - Alex Kim", kind: "person", aliases: ["AK"] }, ALEX_KIM_BODY)
+  await writeFile(join(repo.dir, "people/alex-kim/card.md"), card, "utf8")
+  await repo.commitWrite(["people/alex-kim/card.md"], "test: seed alex-kim identity", AUTHOR)
+  await commitObservations(repo, "alex-kim", "Alex Kim", `## Explicit\n\n- [2026-08-01] ${ALEX_KIM_FACT}\n`)
+  return card
+}
+
+describe("person alias merges need an explicit connection", () => {
+  test("#given an existing Alex Kim card #when a batch names Alex Kim without a connected alias #then the card's aliases and body stay byte-identical and no card is merged", async () => {
+    // given
+    const { dir, repo } = await fixture()
+    const card = await commitAlexKim(repo)
+
+    // when
+    const result = await applyFactsBatch(
+      repo,
+      {
+        batchId: "88888888-8888-4888-8888-888888888881",
+        records: [
+          personRecord("Alex Kim", [], "Alex Kim joined the design guild."),
+          personRecord("ALEX KIM", [], "ALEX KIM reviewed the roadmap."),
+        ],
+      },
+      AUTHOR,
+      { people: PEOPLE },
+    )
+
+    // then
+    expect(result.outcome).toBe("committed")
+    if (result.outcome === "committed") {
+      expect(result.affectedPaths).toEqual(["people/alex-kim/observations.md"])
+    }
+    expect(await readFile(join(dir, "people/alex-kim/card.md"), "utf8")).toBe(card)
+    expect(await readdir(join(dir, "people"))).toEqual(["alex-kim"])
+    expect((await readExplicitEntries(dir, "alex-kim")).map((entry) => entry.content)).toEqual([
+      ALEX_KIM_FACT,
+      "Alex Kim joined the design guild.",
+      "ALEX KIM reviewed the roadmap.",
+    ])
+  })
+
+  test("#given an existing Alex Kim card #when a batch names a near match without a connected alias #then separate cards are minted and the existing card and ledger stay byte-identical", async () => {
+    // given
+    const { dir, repo } = await fixture()
+    const card = await commitAlexKim(repo)
+    const ledger = await readFile(join(dir, "people/alex-kim/observations.md"), "utf8")
+
+    // when
+    await applyFactsBatch(
+      repo,
+      {
+        batchId: "88888888-8888-4888-8888-888888888882",
+        records: [
+          personRecord("Alex K.", [], "Alex K. joined the sales team."),
+          personRecord("Alex  Kim", [], "Alex  Kim moved to Busan."),
+        ],
+      },
+      AUTHOR,
+      { people: PEOPLE },
+    )
+
+    // then
+    expect(await readFile(join(dir, "people/alex-kim/card.md"), "utf8")).toBe(card)
+    expect(await readFile(join(dir, "people/alex-kim/observations.md"), "utf8")).toBe(ledger)
+    const others = (await readdir(join(dir, "people"))).filter((slug) => slug !== "alex-kim").sort()
+    expect(others).toHaveLength(2)
+    const contents = await Promise.all(
+      others.map(async (slug) => (await readExplicitEntries(dir, slug)).map((entry) => entry.content)),
+    )
+    expect(contents.flat().sort()).toEqual(["Alex  Kim moved to Busan.", "Alex K. joined the sales team."])
+    for (const slug of others) {
+      const saved = parseMemoryFile(await readFile(join(dir, "people", slug, "card.md"), "utf8"))
+      expect(saved.frontmatter.aliases ?? []).toEqual([])
+    }
+  })
+
+  test("#given an existing Alex Kim card #when a batch connects Alex K. to Alex Kim explicitly #then the alias lands on the existing card and later mentions route there", async () => {
+    // given
+    const { dir, repo } = await fixture()
+    await commitAlexKim(repo)
+
+    // when
+    await applyFactsBatch(
+      repo,
+      {
+        batchId: "88888888-8888-4888-8888-888888888883",
+        records: [
+          personRecord("Alex Kim", ["Alex K."], "Alex Kim is also called Alex K."),
+          personRecord("Alex K.", [], "Alex K. joined the sales team."),
+        ],
+      },
+      AUTHOR,
+      { people: PEOPLE },
+    )
+
+    // then
+    expect(await readdir(join(dir, "people"))).toEqual(["alex-kim"])
+    const saved = parseMemoryFile(await readFile(join(dir, "people/alex-kim/card.md"), "utf8"))
+    expect(saved.frontmatter.aliases).toEqual(["AK", "Alex K."])
+    expect(saved.body).toBe(ALEX_KIM_BODY)
+    expect((await readExplicitEntries(dir, "alex-kim")).map((entry) => entry.content)).toEqual([
+      ALEX_KIM_FACT,
+      "Alex Kim is also called Alex K.",
+      "Alex K. joined the sales team.",
+    ])
+  })
+})
+
 describe("person routing alias resolution", () => {
   test("never creates an empty card for a genuinely new supported identity", async () => {
     const { dir, repo } = await fixture()

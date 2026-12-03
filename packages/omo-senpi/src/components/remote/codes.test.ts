@@ -20,8 +20,7 @@ describe("the remote code list", () => {
     // close limited to the caller's own threads) and metadata_too_large (over 4 KB); #15211 added target_retired: a retired
     // thread takes no delivery.
     // #15689 added device_service_unavailable and signed_out: another device refused by its cause; both exit unavailable.
-    // #14939 added not_applied, a control the holder acknowledged and did not apply.
-    expect(THREAD_ERROR_CODES).toHaveLength(48)
+    expect(THREAD_ERROR_CODES).toHaveLength(47)
     expect(exitCodeOf(remoteFailure("device_service_unavailable", "no service", "start it"))).toBe(3)
     expect(exitCodeOf(remoteFailure("signed_out", "signed out", "sign in"))).toBe(3)
     expect(exitCodeOf(remoteFailure("gateway_schema_too_new", "refused", "update omo"))).toBe(1)

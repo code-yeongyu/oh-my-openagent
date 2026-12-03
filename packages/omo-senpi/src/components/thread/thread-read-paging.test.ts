@@ -4,7 +4,6 @@ import type { JsonObject, RemoteThreadSurface } from "./remote/ports"
 import type { ThreadTranscriptEntry } from "./reader"
 import { ENGINE, comparable, createRemoteThreadFixture } from "./thread-remote-fixture"
 import { senpiContext, sessionEntries, stamp, type FakeEntryLog } from "./thread-remote-entries-fixture"
-import { refusal } from "./refusal-texts"
 import type { ThreadHostSession } from "./tools"
 
 const fixture = createRemoteThreadFixture()
@@ -65,22 +64,23 @@ function pagingAccount(entries: ThreadTranscriptEntry[], leaf?: string) {
       },
     },
   }
-  const run = (args: JsonObject) => fixture.surface(remote, {}).run("thread_read", { thread: "dur-on-b", ...args })
-  // `pages: false`: this device's engine answers get_messages only (its items carry no id). One surface per leaf, as
-  // one engine host serves every read of a session, so a walk's pages reuse the entries the first read kept.
-  const locals = new Map<string, ReturnType<typeof fixture.surface>>()
-  const localAt = (at: string | null, args: JsonObject, pages = true) => {
-    const key = `${at}\u0000${pages}`
-    const local =
-      locals.get(key) ??
-      fixture.surface(remote, {
+  // One surface per reader, built once: a surface per page set up a fresh fixture each time, so a page walk cost a
+  // fixture per page and timed out under load (#15037; surface reuse first proposed in #15309).
+  const remoteSurface = fixture.surface(remote, {})
+  const run = (args: JsonObject) => remoteSurface.run("thread_read", { thread: "dur-on-b", ...args })
+  // Keyed by the transcript's length too, so a test that appends to b's session reads the grown one.
+  const localSurfaces = new Map<string, ReturnType<typeof fixture.surface>>()
+  const localAt = (at: string | null, args: JsonObject) => {
+    const key = `${at}:${log.entries.length}`
+    let surface = localSurfaces.get(key)
+    if (surface === undefined) {
+      surface = fixture.surface(remote, {
         sessions: [LOCAL],
         engine: { ...ENGINE, messages: senpiContext(log.entries, at) },
-        // This device's engine pages the same session file: the same entries, the same leaf.
-        ...(pages ? { entries: { entries: log.entries, pages: 0, leaf: at } } : {}),
       })
-    locals.set(key, local)
-    return local.run("thread_read", { thread: "dur-local", ...args })
+      localSurfaces.set(key, surface)
+    }
+    return surface.run("thread_read", { thread: "dur-local", ...args })
   }
   const reads = () =>
     replies.filter((reply) => reply.rpc["type"] === "get_entries" || reply.rpc["type"] === "get_messages")
@@ -228,7 +228,7 @@ describe("#14047: thread_read of a thread on another device costs its slice, not
       log.refuse = reason
       const refused = await run({ max_bytes: 800 })
       expect(comparable(refused)).toEqual(
-        comparable(await localAt(String(log.entries.at(-1)?.["id"]), { max_bytes: 800 }, false)),
+        comparable(await localAt(String(log.entries.at(-1)?.["id"]), { max_bytes: 800 })),
       )
       delete log.refuse
       await run({ max_bytes: 800 })
@@ -275,6 +275,70 @@ describe("#14047: thread_read of a thread on another device costs its slice, not
     expect(await run({ cursor, max_bytes: 800 })).toMatchObject({ kind: "error", error: { code: "cursor_stale" } })
   })
 
+  // #15146: a transcript longer than the 60-message window, read from its first message to its last on both legs.
+  const LONG = chain("e", null, 150, "long turn")
+  const walkFrom = async (read: (args: JsonObject) => Promise<ThreadToolResult>, first: JsonObject) => {
+    const items: unknown[] = []
+    for (let args = first, page = 0; page < 100; page += 1) {
+      const result = await read(args)
+      if (result.kind !== "ok") throw new Error(JSON.stringify(result))
+      items.push(...itemsOf(result).map((item) => item.content))
+      const cursor = cursorOf(result)
+      if (cursor === undefined) return items
+      args = { max_bytes: 4000, cursor }
+    }
+    throw new Error("the walk did not end")
+  }
+  const contentsOf = (entries: readonly ThreadTranscriptEntry[]) =>
+    senpiContext([...entries], "e149").map((message) => JSON.stringify(message["content"]))
+
+  test("#given a transcript longer than the window on b and on this device #when thread_read starts at its first message and follows next_cursor #then every message is read once, in order (#15146)", async () => {
+    const { run, localAt } = pagingAccount([...LONG], "e149")
+    const expected = contentsOf(LONG)
+    expect(expected).toHaveLength(150)
+    expect(await walkFrom(run, { from_start: true, max_bytes: 4000 })).toEqual(expected)
+    expect(await walkFrom((args) => localAt("e149", args), { from_start: true, max_bytes: 4000 })).toEqual(expected)
+  })
+
+  test("#given a transcript longer than the window #when thread_read asks for limit 150 #then the newest 150 messages are the window on b and on this device, and its cursor pages within it (#15146, #15073)", async () => {
+    const { run, localAt } = pagingAccount([...LONG], "e149")
+    const expected = contentsOf(LONG)
+    expect(await walkFrom(run, { limit: 150, max_bytes: 4000 })).toEqual(expect.arrayContaining(expected))
+    for (const read of [run, (args: JsonObject) => localAt("e149", args)]) {
+      const whole = await read({ limit: 150, max_bytes: 1_000_000 })
+      expect(itemsOf(whole).map((item) => item.content)).toEqual(expected)
+      const window = await read({ limit: 100, max_bytes: 1_000_000 })
+      expect(itemsOf(window).map((item) => item.content)).toEqual(expected.slice(-100))
+    }
+  })
+
+  test("#given a limit over the 200-message cap #when thread_read runs #then it reads 200 and says the limit was reduced (#15146)", async () => {
+    const { localAt } = pagingAccount(chain("e", null, 250, "many"), "e249")
+    const result = await localAt("e249", { limit: 500, max_bytes: 1_000_000 })
+    expect(result).toMatchObject({ kind: "ok", reduced: { limit: { requested: 500, used: 200 } } })
+    expect(itemsOf(result)).toHaveLength(200)
+  })
+
+  // `cursor: true` stands for a cursor a first read issued.
+  const CONFLICTS: readonly (readonly [{ readonly cursor?: true } & JsonObject, string])[] = [
+    [{ limit: 10, cursor: true }, "limit"],
+    [{ from_start: true, cursor: true }, "from_start"],
+    [{ from_start: true, limit: 10 }, "from_start"],
+  ]
+  test.each(CONFLICTS)(
+    "#given %j #when thread_read runs #then it is refused by name, nothing read (#15146)",
+    async ({ cursor, ...rest }, field) => {
+      const { localAt } = pagingAccount([...LONG], "e149")
+      const issued = cursor === true ? cursorOf(await localAt("e149", { max_bytes: 2000 })) : undefined
+      expect(issued === undefined).toBe(cursor !== true)
+      const args = { ...rest, ...(issued === undefined ? {} : { cursor: issued }) }
+      expect(await localAt("e149", args)).toMatchObject({
+        kind: "error",
+        error: { code: "invalid_arguments", details: { field } },
+      })
+    },
+  )
+
   test("#given an entry cursor in the t2 shape an earlier build issued #when it pages b's thread #then it is cursor_stale, never cursor_invalid from the whole-transcript reader (#14180)", async () => {
     const { run } = pagingAccount(sessionEntries(MESSAGES))
     // The revision a current read binds its cursors to, with the t2 layout (revision, one entry id) around it.
@@ -285,96 +349,5 @@ describe("#14047: thread_read of a thread on another device costs its slice, not
       kind: "error",
       error: { code: "cursor_stale" },
     })
-  })
-})
-
-type Item = { readonly seq: number; readonly id?: string; readonly content: string }
-const idsOf = (result: ThreadToolResult) => (itemsOf(result) as readonly Item[]).map((item) => item.id)
-const errorOf = (result: ThreadToolResult) => (result.kind === "error" ? result.error : undefined)
-const sameRefusal = (id: Parameters<typeof refusal>[0], slots: Readonly<Record<string, string>>) => {
-  const { code, message, next_action } = refusal(id, slots)
-  return { code, message, next_action }
-}
-
-describe("#14951: a read item's id is durable across reads and legs, and after reads only the newer items", () => {
-  // 40 messages of ~2 KiB: a 9000-byte read takes the newest four, a 3000-byte read the newest one.
-  const ENTRIES = sessionEntries(MESSAGES.slice(0, 40))
-  const NEWEST = String(ENTRIES.at(-1)?.["id"])
-  const legs = [
-    ["another device (b's paging engine)", (args: JsonObject) => pagingAccount(ENTRIES).run(args), "dur-on-b"],
-    [
-      "this device (its engine's own get_entries)",
-      (args: JsonObject) => pagingAccount(ENTRIES).localAt(NEWEST, args),
-      "dur-local",
-    ],
-  ] as const
-
-  test("#given one thread read here and on b with two budgets #when the items are compared #then each message has the same id in every read and on both legs, and only seq moves", async () => {
-    const { run, localAt } = pagingAccount(ENTRIES)
-    const wide = await run({ max_bytes: 9000 })
-    const narrow = await run({ max_bytes: 3000 })
-    const here = await localAt(NEWEST, { max_bytes: 9000 })
-    const wideIds = idsOf(wide)
-    expect(wideIds.length).toBeGreaterThan(idsOf(narrow).length)
-    expect(wideIds.every((id) => typeof id === "string" && /^.+:\d+$/.test(id))).toBe(true)
-    expect(idsOf(here)).toEqual(wideIds)
-    // The narrow read's newest item is the wide read's newest: the same id and content, another seq.
-    const last = (result: ThreadToolResult) => (itemsOf(result) as readonly Item[]).at(-1)
-    expect(last(narrow)?.id).toBe(last(wide)?.id)
-    expect(last(narrow)?.content).toBe(last(wide)?.content)
-    expect(last(narrow)?.seq).not.toBe(last(wide)?.seq)
-  })
-
-  test.each(legs)(
-    "#given a read of a thread on %s #when it is read after an item id, then after each answer's last id with a small budget #then it answers exactly the newer items, oldest first, and the continued pages add up to them",
-    async (_leg, read) => {
-      const first = await read({ max_bytes: 9000 })
-      const ids = idsOf(first)
-      const [oldest] = ids
-      expect(oldest).toBeDefined()
-      const after = await read({ after: oldest, max_bytes: 9000 })
-      expect(idsOf(after)).toEqual(ids.slice(1))
-      expect(after).toMatchObject({ truncated: false })
-      expect(cursorOf(after)).toBeUndefined()
-      // A 2500-byte budget takes one ~2 KiB message per page: each page continues from the last id it returned.
-      const pages: (string | undefined)[] = []
-      let from = oldest
-      for (let page = 0; page < ids.length; page += 1) {
-        const next = await read({ after: from, max_bytes: 2500 })
-        pages.push(...idsOf(next))
-        from = idsOf(next).at(-1) ?? from
-        if ((next as { truncated?: boolean }).truncated !== true) break
-      }
-      expect(pages).toEqual(ids.slice(1))
-      expect(idsOf(await read({ after: ids.at(-1), max_bytes: 9000 }))).toEqual([])
-    },
-  )
-
-  test.each(legs)(
-    "#given a read of a thread on %s #when after names no item it holds, or comes with a cursor #then read_after_not_found or read_after_with_cursor, never an empty page",
-    async (_leg, read, thread) => {
-      expect(errorOf(await read({ after: "no-such-entry:0" }))).toMatchObject(
-        sameRefusal("control.read_after_not_found", { after: "no-such-entry:0", thread }),
-      )
-      const cursor = cursorOf(await read({ max_bytes: 3000 }))
-      expect(cursor).toBeDefined()
-      expect(errorOf(await read({ after: "no-such-entry:0", cursor }))).toMatchObject(
-        sameRefusal("control.read_after_with_cursor", {}),
-      )
-    },
-  )
-
-  test("#given this device's engine pages no entries (get_messages only) #when its thread is read, then read after an id #then its items carry no id and after is read_after_unsupported", async () => {
-    const a = fixture.account({ engine: { ...ENGINE, messages: senpiContext(ENTRIES, NEWEST) } })
-    const { run } = fixture.surface(a.remote, {
-      sessions: [LOCAL],
-      engine: { ...ENGINE, messages: senpiContext(ENTRIES, NEWEST) },
-    })
-    const plain = await run("thread_read", { thread: "dur-local", max_bytes: 9000 })
-    expect(idsOf(plain).length).toBeGreaterThan(0)
-    expect(idsOf(plain).every((id) => id === undefined)).toBe(true)
-    expect(errorOf(await run("thread_read", { thread: "dur-local", after: "e1:0" }))).toMatchObject(
-      sameRefusal("control.read_after_unsupported", { thread: "dur-local" }),
-    )
   })
 })

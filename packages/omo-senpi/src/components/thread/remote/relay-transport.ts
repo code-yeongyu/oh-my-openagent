@@ -24,7 +24,7 @@ import { UNKNOWN_CALLER } from "../tools/ports"
 import type { JsonObject, RemoteCommandOutcome, RemoteSessionRow, RemoteThreadSurface } from "./ports"
 import { replyData } from "./remote-ops"
 import { resolveTypedDevice } from "../address/device"
-import { chainCountLimitFailure, engineLacksRecord, engineNotReady, LOST_ANSWER, outcomeFailure } from "./outcome"
+import { BUSY_DEVICE, chainCountLimitFailure, engineNotReady, LOST_ANSWER, outcomeFailure } from "./outcome"
 import { holderLookup } from "./find-session"
 import { promptDeliveryId } from "./prompt-delivery-id"
 import { reopenParkedRow } from "./reopen-parked"
@@ -69,21 +69,35 @@ const fail = (
   details?: Readonly<Record<string, unknown>>,
 ): Failure => ({ kind: "error", error: refusal(id, slots, details) })
 
+// The refusals that mean the other side has no `admit_external_message` record (senpi#6240): the device service refuses a
+// record the engine's method classes do not name before it leaves the device (`method_unclassified`), senpi's delegated
+// connection refuses an unclassified type (`delegation_unclassified`), and an older engine refuses an unknown command.
+const ADMIT_UNSUPPORTED: ReadonlySet<string> = new Set([
+  "method_unclassified",
+  "delegation_unclassified",
+  "unknown_command",
+  "engine_capability_missing",
+  "unsupported_command",
+  "method_unknown",
+])
+
 const ROUTE_UNLISTED = "route_unlisted"
 
 // #15004: the device service's own refusals of a send before any engine there took it: its host routed no key to the
 // session, or did not answer within its bound (local-api.md: `host_not_answering` may be sent again). Neither changed
-// anything on that device.
+// anything on that device. A busy device answers `overloaded` (#14938).
 const UNDISPATCHED: ReadonlySet<string> = new Set([ROUTE_UNLISTED, "host_not_answering"])
 
 const undispatched = (result: SendOutcome): boolean =>
   result.kind === "error" &&
-  (result.error.code === "host_unavailable" || result.error.code === "not_resumable") &&
+  (result.error.code === "overloaded" ||
+    result.error.code === "host_unavailable" ||
+    result.error.code === "not_resumable") &&
   UNDISPATCHED.has(String(result.error.details?.["reason"]))
 
 /** #15004: a thread b's engine may still run, which b's host did not route just now (a host too busy to route it). */
 const busyHost = (device: string, thread: string): Failure =>
-  fail("relay.busy_host", { device, thread }, { device, thread, reason: ROUTE_UNLISTED })
+  fail("relay.busy_host", { device, thread }, { device, thread, reason: ROUTE_UNLISTED, ...BUSY_DEVICE })
 
 // About half an hour of background re-sends while the receiver's user keeps a draft open (the engine admits nothing then);
 // the same delivery id each time, so the engine answers already_admitted once it took one.
@@ -186,8 +200,9 @@ function wakeRefusal(received: string, device: string, data: JsonObject = {}): F
     case "ambiguous_session":
       return fail("relay.wake_ambiguous_session", { device }, details)
     case "not_wakeable":
-    case "sender_not_admitted":
       return fail("relay.wake_not_wakeable", { device, reason }, details)
+    case "sender_not_admitted":
+      return fail("relay.wake_sender_not_admitted", { device, reason }, details)
     case "queue_full":
       return fail("relay.wake_queue_full", { device }, details)
     case "overloaded": {
@@ -639,7 +654,11 @@ export function createRelayTransport(
       const recovered = retryUnlisted(sent, ids)
       if (recovered !== undefined) return recovered
     }
-    if (sent.kind === "refused" && engineNotReady(sent) === undefined && engineLacksRecord(sent.reason))
+    if (
+      sent.kind === "refused" &&
+      engineNotReady(sent) === undefined &&
+      (ADMIT_UNSUPPORTED.has(sent.reason) || sent.reason.startsWith("Unknown command"))
+    )
       return fail(
         "relay.admit_unsupported",
         { device: row.device, reason: escapeForDisplay(sent.reason) },

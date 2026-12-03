@@ -35,8 +35,6 @@ await ensureVendoredLspDaemonBuilt({
 const { loadPiTui } = await import("./packages/senpi-task/src/lazy/pi-tui")
 const { loadSenpiBarrel } = await import("./packages/senpi-task/src/lazy/senpi-barrel")
 await Promise.all([loadPiTui(), loadSenpiBarrel()])
-// The thread refusal templates load from the thread client sidecar before each call in production (#15812).
-await import("./packages/omo-senpi/test-support/refusal-texts.preload")
 
 // This raises the floor for the FIRST test file of a sequential run only: Bun (1.4.0/1.4.1) resets
 // the default to its built-in 5000ms for every later file, and only the CLI flag reaches all of them

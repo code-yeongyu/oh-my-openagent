@@ -260,16 +260,12 @@ test("application evidence wins after the deadline; admission alone is not appli
     await x.drain.drain({ reason: "command" })
     const ledgerId = `device:a/${first.delivery_id}`
     expect(x.runtime.transcriptEntries(ledgerId)).toBe(0)
-    // The live holder keeps its follow-up in order for its own turn (#15871): each pass it runs keeps the row from expiring.
-    x.h.clock.now += 43_200_000
-    await x.drain.drain({ reason: "command" })
-    x.h.clock.now += 43_200_000
+    x.h.clock.now += 86_400_000
     setSystemTime(x.h.clock.now)
-    expect(await x.sender.run("thread_send", args)).toMatchObject({ outcome: { kind: "pending" } })
+    expect(await x.sender.run("thread_send", args)).toMatchObject({ outcome: { kind: "admitted" } })
     await x.consumer.reportDrained()
     expect(x.counts.reverse).toBe(0)
     x.runtime.endTurn()
-    await x.drain.drain({ reason: "idle" })
     expect(x.runtime.transcriptEntries(ledgerId)).toBe(1)
     // No drain after emission: the lookup itself must find durable proof.
     expect(await x.sender.run("thread_send", args)).toMatchObject({
@@ -651,8 +647,6 @@ test("a holder that wakes the session late but before the deadline delivers once
     setSystemTime(x.h.clock.now)
     await x.drain.drain({ reason: "command" })
     x.runtime.endTurn()
-    // The idle edge starts the follow-up the holder kept for its own turn (#15871).
-    await x.drain.drain({ reason: "idle" })
     x.h.clock.now += 1
     setSystemTime(x.h.clock.now)
     await x.consumer.reportDrained()

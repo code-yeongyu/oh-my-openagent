@@ -235,7 +235,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/sdk.js",
     specifier: "#omo-sdk",
     lazy: false,
-    ceiling: 81014,
+    ceiling: 626138,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"]
   },
@@ -245,7 +245,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/threads.js",
     specifier: "#omo-sdk-threads-runtime",
     lazy: true,
-    ceiling: 115210,
+    ceiling: 344405,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"]
   },
@@ -255,7 +255,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/config.js",
     specifier: "#omo-sdk-config-runtime",
     lazy: true,
-    ceiling: 140403,
+    ceiling: 319823,
     staticSet: "omo-sdk-config-static-modules.json",
     packages: ["graceful-fs", "jsonc-parser", "proper-lockfile", "retry", "signal-exit", "zod"]
   },
@@ -265,7 +265,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/enroll.js",
     specifier: "#omo-sdk-enroll-runtime",
     lazy: true,
-    ceiling: 24884,
+    ceiling: 295501,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"]
   },
@@ -275,7 +275,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/account.js",
     specifier: "#omo-sdk-account-runtime",
     lazy: true,
-    ceiling: 9622,
+    ceiling: 344244,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"]
   },
@@ -285,7 +285,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/custody.js",
     specifier: "#omo-sdk-custody-runtime",
     lazy: true,
-    ceiling: 35010,
+    ceiling: 54572,
     staticSet: "omo-sdk-custody-static-modules.json",
     packages: []
   },
@@ -295,25 +295,13 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/sign-in.js",
     specifier: "#omo-sdk-sign-in-runtime",
     lazy: true,
-    ceiling: 27292,
+    ceiling: 456347,
     staticSet: "omo-sdk-sign-in-static-modules.json",
     packages: ["typebox", "zod"]
   }
 ];
 var runtimeArtifactPaths = (table = SDK_RUNTIME_FILES) => table.map((row) => join3(...row.output.split("/")));
 var RUNTIME_IMPORT_MAP = "package.json";
-var SDK_RUNTIME_CHUNK_FILE = /^chunk-[a-z0-9]+-[A-Za-z0-9_-]{16}\.js$/;
-var SDK_RUNTIME_STAMP = join3("runtime", "omo-sdk", "stamp.json");
-function sdkRuntimeChunkPaths(stampText, pathJoin = join3) {
-  const { chunks } = JSON.parse(stampText);
-  if (!Array.isArray(chunks))
-    throw new Error("stamp.json lists no chunks");
-  return chunks.map((name) => {
-    if (typeof name !== "string" || !SDK_RUNTIME_CHUNK_FILE.test(name))
-      throw new Error(`stamp.json names ${String(name)}`);
-    return pathJoin("runtime", "omo-sdk", name);
-  });
-}
 
 // packages/omo-senpi/src/install/senpi-settings.ts
 import { constants } from "node:fs";
@@ -487,7 +475,6 @@ var REQUIRED_PLUGIN_ARTIFACTS = [
   join5("runtime", "agent-toolkit-sdk", "sdk.js"),
   join5("runtime", "bunshin-ts", "sdk.js"),
   ...runtimeArtifactPaths(),
-  SDK_RUNTIME_STAMP,
   RUNTIME_IMPORT_MAP,
   join5("runtime", "thread-sdk", "sdk.js"),
   join5("runtime", "ast-grep-mcp", "cli.js"),
@@ -533,15 +520,6 @@ async function hasMissingPluginArtifact(pluginPath) {
     if (!await fileExists2(join5(pluginPath, artifact)))
       return true;
   }
-  let chunks;
-  try {
-    chunks = sdkRuntimeChunkPaths(await readFile2(join5(pluginPath, SDK_RUNTIME_STAMP), "utf8"));
-  } catch {
-    return true;
-  }
-  for (const chunk of chunks)
-    if (!await fileExists2(join5(pluginPath, chunk)))
-      return true;
   return false;
 }
 async function verifyAstGrepRuntimeIntegrity(pluginPath, platform) {

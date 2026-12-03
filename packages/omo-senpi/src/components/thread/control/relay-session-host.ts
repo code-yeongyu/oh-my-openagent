@@ -4,7 +4,6 @@ import { rowKey, rowName } from "@oh-my-opencode/thread-address-core"
 import { rowCreatedAt, rowFolder, rowStatus } from "../remote/ports"
 import { threadToolFailure, type ThreadToolFailure } from "../errors"
 import { openContext } from "../opened-by"
-import { refusal } from "../refusal-texts"
 import type { JsonObject, RemoteCommandOutcome, RemoteSessionRow, RemoteThreadSurface } from "../remote/ports"
 import { notSignedInFailure, outcomeFailure } from "../remote/outcome"
 import { replyData } from "../remote/remote-ops"
@@ -89,7 +88,12 @@ export function createRelaySessionHost(
   device: string,
   listed?: RemoteSessionRow,
 ): SessionHost {
-  const refused = (error: ThreadToolFailure): SessionOpenOutcome => ({ kind: "error", error })
+  const fail = (
+    code: Parameters<typeof threadToolFailure>[0],
+    message: string,
+    next: string,
+    details?: Readonly<Record<string, unknown>>,
+  ): SessionOpenOutcome => ({ kind: "error", error: threadToolFailure(code, message, next, details) })
   /**
    * A create whose new session b's route does not reach (#14394): refused typed, naming what is left on b. Nothing on
    * this device can end that session (#15393): a record naming a session travels only on that session's route, which
@@ -98,21 +102,19 @@ export function createRelaySessionHost(
    */
   const unreachable = (reason: string, thread: string, worktree: ThreadWorktree | undefined): SessionOpenOutcome => {
     const shown = escapeForDisplay(reason)
-    // #15714: a thread the device made but no route reaches is named as left there, with no live owner; one template per
-    // shape (with or without the worktree it kept), so a receipt records the template and its slots (#14951).
-    return refused(
-      refusal(
-        worktree === undefined ? "control.relay_made_no_route" : "control.relay_made_no_route_worktree",
-        { device, thread, reason: shown, ...(worktree === undefined ? {} : { worktree: worktree.path }) },
-        {
-          device,
-          reason: shown,
-          created: true,
-          thread,
-          unload: "no_route",
-          ...(worktree === undefined ? {} : { worktree }),
-        },
-      ),
+    const kept = worktree === undefined ? "" : ` The worktree ${worktree.path} made for it is still on that device.`
+    return fail(
+      "host_unavailable",
+      `Device ${device} made thread ${thread}, but its route does not reach it (${shown}), and no command from this device can reach it to end it: it is left there with no live owner.${kept}`,
+      `Close thread ${thread} on that device itself, then start omo there (an omo session, or omo daemon run), or create the thread on another device.`,
+      {
+        device,
+        reason: shown,
+        created: true,
+        thread,
+        unload: "no_route",
+        ...(worktree === undefined ? {} : { worktree }),
+      },
     )
   }
   type Finish = {
@@ -141,18 +143,23 @@ export function createRelaySessionHost(
           ? ({ kind: "refused", reason: "unnamed_session" } as const)
           : await remote.sessions.locate(device, engineId, step.located)
       if (located.kind !== "ok")
-        return refused(
-          refusal(
-            "control.relay_reopen_unreachable",
-            { device, reason: escapeForDisplay(located.reason) },
-            { device, reason: escapeForDisplay(located.reason) },
-          ),
+        return fail(
+          "not_resumable",
+          `Device ${device} opened the thread's file, but the reopened session cannot be reached there (${escapeForDisplay(located.reason)}).`,
+          "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell), then open the thread by the id it lists.",
+          { device, reason: escapeForDisplay(located.reason) },
         )
       threadId = located.sessionId
       if (listed !== undefined) remote.sessions.reopened?.(listed, located.sessionId)
     } else {
       const engineId = openedEngineId(data, state)
-      if (engineId === undefined) return refused(refusal("control.relay_open_unnamed", { device }, { device }))
+      if (engineId === undefined)
+        return fail(
+          "internal_error",
+          `Device ${device} opened a session but did not name it.`,
+          "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to find the new thread.",
+          { device },
+        )
       // The session exists on b from here on: a later step that fails is a warning on the created thread, never an
       // error, so a retry under the same key replays the thread and a new key cannot make a second session.
       const located = await remote.sessions.locate(device, engineId, step.located)
@@ -160,9 +167,10 @@ export function createRelaySessionHost(
       if (located.kind !== "ok")
         warnings.push(
           notSignedInFailure(located.reason, device)?.error ??
-            refusal(
-              "control.relay_key_unnamed",
-              { device, reason: escapeForDisplay(located.reason) },
+            threadToolFailure(
+              "unsupported",
+              `Device ${device} created the thread but did not name its relay key (${escapeForDisplay(located.reason)}).`,
+              "Address it by its thread value once thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) lists it, or update omo on that device.",
               { device, reason: escapeForDisplay(located.reason) },
             ),
         )
@@ -316,7 +324,13 @@ export function createRelaySessionHost(
       const resolved = await resolveTypedDevice(remote.client, device)
       if (resolved.kind === "error") return resolved
       // The host is for the device with this id: a name or id prefix that matched another device names no device here.
-      if (resolved.device !== device) return refused(refusal("control.relay_no_device", { device }, { device }))
+      if (resolved.device !== device)
+        return fail(
+          "not_found",
+          `No device named ${device} is signed in to this account.`,
+          "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to see the account's devices and threads.",
+          { device },
+        )
       const {
         name,
         initialSkills,

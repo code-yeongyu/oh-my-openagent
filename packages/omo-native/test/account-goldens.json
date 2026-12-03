@@ -1369,7 +1369,7 @@
       {
         "code": 0,
         "stdout": "{\"store\":\"omo\",\"created\":true,\"moved\":\"none\",\"loginLeftover\":false}\n",
-        "stderr": "omo: OmO's own keychain keeps this Mac's sign-in readable while the login keychain is locked. Its key sits beside it with owner-only permissions, so other macOS users cannot read it, but anything running as you can, and a backup or disk image taken without FileVault exposes it. A restored Mac needs omo login again.\nomo: the OmO desktop app on this Mac must also be a version that knows OmO's own keychain. An older desktop app keeps using the login keychain and can store a second sign-in there while someone is signed in at the screen.\n",
+        "stderr": "omo: OmO's own keychain keeps this Mac's sign-in readable while the login keychain is locked. Its key sits beside it with owner-only permissions, so other macOS users cannot read it, but anything running as you can, and a backup or disk image taken without FileVault exposes it. A restored Mac needs omo login again.\n",
         "requests": [],
         "storedDevices": [
           "seeded-device"
@@ -1433,7 +1433,7 @@
       {
         "code": 0,
         "stdout": "{\"store\":\"omo\",\"created\":true,\"moved\":\"none\",\"loginLeftover\":false}\n",
-        "stderr": "omo: OmO's own keychain keeps this Mac's sign-in readable while the login keychain is locked. Its key sits beside it with owner-only permissions, so other macOS users cannot read it, but anything running as you can, and a backup or disk image taken without FileVault exposes it. A restored Mac needs omo login again.\nomo: the OmO desktop app on this Mac must also be a version that knows OmO's own keychain. An older desktop app keeps using the login keychain and can store a second sign-in there while someone is signed in at the screen.\n",
+        "stderr": "omo: OmO's own keychain keeps this Mac's sign-in readable while the login keychain is locked. Its key sits beside it with owner-only permissions, so other macOS users cannot read it, but anything running as you can, and a backup or disk image taken without FileVault exposes it. A restored Mac needs omo login again.\n",
         "requests": [],
         "storedDevices": [
           "seeded-device"
@@ -1493,7 +1493,7 @@
       {
         "code": 0,
         "stdout": "{\"store\":\"omo\",\"created\":true,\"moved\":\"none\",\"loginLeftover\":false}\n",
-        "stderr": "omo: OmO's own keychain keeps this Mac's sign-in readable while the login keychain is locked. Its key sits beside it with owner-only permissions, so other macOS users cannot read it, but anything running as you can, and a backup or disk image taken without FileVault exposes it. A restored Mac needs omo login again.\nomo: the OmO desktop app on this Mac must also be a version that knows OmO's own keychain. An older desktop app keeps using the login keychain and can store a second sign-in there while someone is signed in at the screen.\n",
+        "stderr": "omo: OmO's own keychain keeps this Mac's sign-in readable while the login keychain is locked. Its key sits beside it with owner-only permissions, so other macOS users cannot read it, but anything running as you can, and a backup or disk image taken without FileVault exposes it. A restored Mac needs omo login again.\n",
         "requests": [],
         "storedDevices": [
           "seeded-device"

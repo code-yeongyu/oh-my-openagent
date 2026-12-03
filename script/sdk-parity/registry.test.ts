@@ -88,8 +88,6 @@ describe("SDK parity registry (#14947)", () => {
   test("#given a test engine session's tool registry #then every tool branch's schema equals its SDK call's input", async () => {
     const tools = await discoverOmoTools()
     expect(tools.map((tool) => tool.name).toSorted()).toEqual([
-      "devices",
-      "harnesses",
       "thread_archive",
       "thread_close",
       "thread_create",
@@ -98,7 +96,6 @@ describe("SDK parity registry (#14947)", () => {
       "thread_list",
       "thread_read",
       "thread_rename",
-      "thread_retract",
       "thread_send",
       "thread_set_model",
       "thread_set_reasoning",

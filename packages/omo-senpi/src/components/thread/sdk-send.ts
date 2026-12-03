@@ -1,5 +1,3 @@
-import { senderPrincipal } from "./gateway/envelope"
-import { throughSendBook } from "./sdk-core/send-book"
 import { toThreadAddressEntries } from "./address-book"
 import type { resolve as Resolve } from "./address/contract"
 import type { ResolvePrincipal } from "./address/principal"
@@ -7,7 +5,6 @@ import { replySender, replyTargetMismatch, thisDeviceOf } from "./address/reply"
 import type { Failed } from "./errors"
 import { DEFAULT_THREAD_DELIVERY, type ThreadSendInput, type ThreadHandoffInput } from "./contracts"
 import { threadToolFailure, type ThreadToolFailure } from "./errors"
-import { refusal } from "./refusal-texts"
 import type { DeliveryPipeline } from "./gateway/pipeline"
 import type { DeliveryTarget, DeliveryOutcome } from "./gateway/transport"
 import { REFUSAL_CODES } from "./gateway/result"
@@ -146,7 +143,7 @@ export async function sendToTarget(
       ? sessionSender(options, principal.id)
       : { kind: target.kind === "remote" ? "person" : "cli", uid: principal.uid, user: principal.user }
   const inboundHop = principal.kind === "session" ? options.callerChainHop?.() : undefined
-  const delivery = {
+  return pipeline.deliver({
     sender,
     caller_id: principal.kind === "session" ? principal.id : `${sender.kind}:${principal.uid}`,
     target,
@@ -172,26 +169,7 @@ export async function sendToTarget(
           ),
         }
       : {}),
-  }
-  // A key the caller named admits through the one send book before any transport (#15021).
-  const named = value.idempotency_key?.trim()
-  if (named === undefined || named === "") return pipeline.deliver(delivery)
-  const hashed = {
-    message: value.message,
-    delivery: delivery.mode,
-    expected_turn_id: value.expected_turn_id,
-    ...("collapse_key" in value ? { collapse_key: value.collapse_key } : {}),
-  }
-  // A repeat reports the delivery's current outcome as the gateway's replay does, read as this sender (another
-  // principal's delivery answers outcome_unavailable).
-  const outcomeOf = (sent: { readonly delivery_id: string; readonly thread_id: string }) =>
-    options.store.receiptOutcome({
-      now: options.store.now(),
-      principal: senderPrincipal(sender),
-      delivery_id: sent.delivery_id,
-      target_durable_id: sent.thread_id,
-    })
-  return throughSendBook(options.store, target, named, "local", hashed, () => pipeline.deliver(delivery), outcomeOf)
+  })
 }
 
 function sessionSender(options: ThreadToolSurfaceOptions, id: string): GatewaySender {
@@ -260,6 +238,7 @@ export async function locate(
       here,
       probe: true,
       id_prefix: { exclude: callerId },
+      ...(options.sessionFileApprovesHere === true && match === "exact" ? { file_here: "local" as const } : {}),
     },
   )
   if (resolved.kind === "error") return refuse(resolved)

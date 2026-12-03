@@ -116,8 +116,6 @@ export type AdmitExternalMessageInput = {
   /** Ignored by a senpi from before delivery senders; the header in `text` still names the sender. */
   readonly sender?: DeliverySender
   readonly display_text?: string
-  /** The turn id this follow-up was promised (#15871): it opens its own turn at it, or senpi answers `busy`. */
-  readonly start_turn_epoch?: number
 }
 
 /**
@@ -158,10 +156,6 @@ export type SessionRuntimePort = {
   readonly admissionGate: () => SessionAdmissionGate
   readonly admitExternalMessage: (input: AdmitExternalMessageInput) => AdmitExternalMessageResult
   readonly listAdmittedDeliveries: () => { readonly pending: readonly string[]; readonly emitted: readonly string[] }
-  /** Turn ids up to `epoch` are promised to queued follow-ups (#15871); absent on a senpi without reserved turns. */
-  readonly reserveTurnsThrough?: (epoch: number) => void
-  /** The session issued turn ids up to `epoch` before this engine started; absent on a senpi without reserved turns. */
-  readonly restoreTurnEpoch?: (epoch: number) => void
 }
 
 /** senpi's `SessionControlWakeReason` plus the drain-internal `start` (first pass after registration). */

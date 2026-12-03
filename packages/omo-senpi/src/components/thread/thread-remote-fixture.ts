@@ -436,10 +436,6 @@ export function createRemoteThreadFixture() {
       admitThrows?: string
       /** Every get_state after b admitted a delivery is refused with this reason (the read after the admission fails). */
       stateRefusedAfterAdmit?: string
-      /** b's engine holds every model switch until its next compaction (senpi `pendingModelSwitch`, #14939). */
-      parksModelSwitch?: boolean
-      /** The replies to b's first N set_model records are lost after b's engine took them (uncertain reply_lost). */
-      setModelLosesReply?: number
     } = {},
   ) {
     const engine = options.engine ?? ENGINE
@@ -463,16 +459,6 @@ export function createRemoteThreadFixture() {
     let heldDraft = options.heldDraft ?? 0
     // How b's next get_state calls end before its engine answers them (a lost reply, a restarted hand), one per call.
     const stateOutcomes = [...(options.stateOutcomes ?? [])]
-    // The model, level and held switch b's engine reports in every get_state, as senpi's rpc-session-state does.
-    const modelState: { model: JsonObject; thinkingLevel: string; pending: JsonObject | null } = {
-      model: { provider: "openai", id: "gpt-6" },
-      thinkingLevel: "off",
-      pending: null,
-    }
-    // b's engine's effect ledger for set_model (senpi `runSetModel`): a repeated effect id switches nothing again.
-    const modelEffects = new Set<string>()
-    let modelSwitches = 0
-    let lostSetModelReplies = options.setModelLosesReply ?? 0
     // The session's records a prompt makes it write, held until the follower first reads after the answer: the
     // engine's turn records follow its reply out over the wire, and the CLI's read is the first observable hop after
     // its own bookkeeping for that reply.
@@ -790,9 +776,6 @@ export function createRemoteThreadFixture() {
           ...(engine.currentTurnId === undefined ? {} : { currentTurnId: engine.currentTurnId }),
           ...(engine.pendingQuestions === undefined ? {} : { pendingQuestions: [...engine.pendingQuestions] }),
           ...(engine.pendingDialogs === undefined ? {} : { pendingDialogs: [...engine.pendingDialogs] }),
-          model: { ...modelState.model },
-          thinkingLevel: modelState.thinkingLevel,
-          pendingModelSwitch: modelState.pending === null ? null : { ...modelState.pending },
           ...options.liveState,
         })
       if (rpc["type"] === "get_messages") return ok({ messages: [...engine.messages] })
@@ -848,21 +831,7 @@ export function createRemoteThreadFixture() {
             { provider: "openai", id: "gpt-6" },
           ],
         })
-      if (rpc["type"] === "set_model") {
-        const effectId = typeof rpc["effectId"] === "string" ? rpc["effectId"] : undefined
-        if (effectId === undefined || !modelEffects.has(effectId)) {
-          if (effectId !== undefined) modelEffects.add(effectId)
-          modelSwitches += 1
-          const switched = { provider: String(rpc["provider"]), id: String(rpc["modelId"]) }
-          if (options.parksModelSwitch === true) modelState.pending = switched
-          else modelState.model = switched
-        }
-        if (lostSetModelReplies > 0) {
-          lostSetModelReplies -= 1
-          return { kind: "uncertain", reason: "reply_lost" }
-        }
-        return ok({ provider: rpc["provider"] ?? null, id: rpc["modelId"] ?? null })
-      }
+      if (rpc["type"] === "set_model") return ok({ provider: rpc["provider"] ?? null, id: rpc["modelId"] ?? null })
       if (rpc["type"] === "get_available_thinking_levels") return ok({ levels: [...THINKING_LEVELS] })
       // The engine refuses a level the active model cannot run with its text as the error (device-service.ts: errorCode, else error).
       if (rpc["type"] === "set_thinking_level")
@@ -1202,8 +1171,6 @@ export function createRemoteThreadFixture() {
       remote,
       setOnline,
       sent,
-      /** How many model switches b's engine took (a replayed effect id is not one). */
-      modelSwitches: () => modelSwitches,
       hops,
       aliases,
       live,
@@ -1235,8 +1202,6 @@ export function createRemoteThreadFixture() {
       env?: Readonly<Record<string, string | undefined>>
       sessions?: ThreadHostSession[]
       engine?: Engine
-      /** This device's session entries, which its engine pages through `get_entries`; absent: it answers only get_messages. */
-      entries?: FakeEntryLog
       caller?: string
       diskSessions?: readonly string[]
       /** #14274: the name a disk session's thread had (by durable id); absent ids have none. */
@@ -1290,8 +1255,6 @@ export function createRemoteThreadFixture() {
       closeUnlists?: boolean
       /** This process's same-device wake (its carrier), which answers a send to a session no endpoint drains. */
       sameDeviceWake?: SameDeviceWake
-      /** Where an unexpected exception goes (B8), for the tools and the SDK alike. */
-      onUnexpected?: (error: unknown) => unknown
     } = {},
   ) {
     const engine = extra.engine ?? ENGINE
@@ -1364,10 +1327,6 @@ export function createRemoteThreadFixture() {
     let localListings = 0
     // How often a session on this device was prompted directly (a delivery never prompts; this counts any leak).
     let localPrompts = 0
-    const localModel: { model: { provider: string; id: string }; thinkingLevel: string } = {
-      model: { provider: "openai", id: "gpt-6" },
-      thinkingLevel: "off",
-    }
     // The session watches open on this device's endpoint, as b's are in `watchers`; `watching` settles at the first.
     const watchers = new Set<SessionWatchHandlers>()
     const ends = new Set<(reason: string) => void>()
@@ -1404,22 +1363,7 @@ export function createRemoteThreadFixture() {
             },
           }),
       getMessages: async () => [...engine.messages],
-      ...(extra.entries === undefined
-        ? {}
-        : {
-            getEntries: async (_sessionId: string, page: Readonly<Record<string, unknown>>) => {
-              const answer = answerGetEntries(extra.entries as FakeEntryLog, page as JsonObject)
-              // As live-surface throws an engine refusal.
-              if ("refused" in answer) throw new Error(`thread RPC request failed: ${JSON.stringify(answer.refused)}`)
-              return answer.data
-            },
-          }),
-      // The model and level this device's engine reports, as senpi's rpc-session-state does (#14939).
-      getState: async () => ({
-        isStreaming: false,
-        model: { ...localModel.model },
-        thinkingLevel: localModel.thinkingLevel,
-      }),
+      getState: async () => ({ isStreaming: false }),
       prompt: async () => {
         localPrompts += 1
         return { turnId: "turn-local" }
@@ -1429,15 +1373,11 @@ export function createRemoteThreadFixture() {
         return engine.interrupt
       },
       setSessionName,
-      setModel: async (_s, provider, id) => {
-        localModel.model = { provider, id }
-        return { provider, id }
-      },
+      setModel: async (_s, provider, id) => ({ provider, id }),
       getAvailableModels: async () => [],
       setThinkingLevel: async (_s, level) => {
         if (!THINKING_LEVELS.includes(level))
           throw new Error(`thinking_level_unsupported:Thinking level ${level} is not supported by the active model.`)
-        localModel.thinkingLevel = level
       },
       getAvailableThinkingLevels: async () => [...THINKING_LEVELS],
       closeSession: async (sessionId, durableId, options) => {
@@ -1554,7 +1494,6 @@ export function createRemoteThreadFixture() {
       ...(extra.env === undefined ? {} : { env: extra.env }),
       firstPromptWaitMs: extra.firstPromptWaitMs ?? 0,
       ...(extra.sameDeviceWake === undefined ? {} : { sameDeviceWake: extra.sameDeviceWake }),
-      ...(extra.onUnexpected === undefined ? {} : { onUnexpected: extra.onUnexpected }),
     }
     const tools = createThreadTools(toolOptions)
     const resolveMonitorTarget = createMonitorTargetResolver(toolOptions)
@@ -1584,7 +1523,6 @@ export function createRemoteThreadFixture() {
         store: countedStore,
         ...(remote === undefined ? {} : { remote }),
         firstPromptWaitMs: toolOptions.firstPromptWaitMs ?? 0,
-        ...(extra.onUnexpected === undefined ? {} : { onUnexpected: extra.onUnexpected }),
       })
     return {
       run,

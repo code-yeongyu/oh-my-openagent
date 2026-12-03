@@ -266,11 +266,7 @@ export class FactsExtractorRunner {
         },
       })
       if (cancelled) {
-        try {
-          return await this.abandonCancelledRun(runDir, runId)
-        } finally {
-          await this.queue.releaseClaim(batch, claimId)
-        }
+        return await this.abandonCancelledRun(runDir, runId)
       }
     } catch (error) {
       const reason: FactsFailureReason = "child_exit"

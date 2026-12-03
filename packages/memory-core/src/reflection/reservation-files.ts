@@ -72,29 +72,26 @@ export async function writeOptionalRun(path: string, run: ReservedRun | undefine
 }
 
 /**
- * Moves a reservation file aside as `<file>.<label>-<time>`, bytes unchanged, never deleting it: a torn
- * `active.lock` (#11976 case E) or a `pending.json` queued behind a stale holder (#15917). The caller holds the
- * scheduler lock and has decided the file must never run. Returns the new name, or undefined when the file is
- * gone or no longer the bytes the caller decided on.
+ * Moves a torn `active.lock` aside as `active.lock.torn-<time>`, bytes unchanged, never deleting it
+ * (#11976 case E). The caller holds the scheduler lock and has proven no run is live. Returns the
+ * new name, or undefined when the lock is gone or no longer the bytes the caller decided on.
  */
-export async function moveReservationFileAside(
+export async function moveTornReservationAside(
   reflectionDir: string,
-  file: "active.lock" | "pending.json",
-  label: "torn" | "stale",
   expected: string,
   at: Date,
 ): Promise<string | undefined> {
-  const path = join(reflectionDir, file)
+  const activePath = join(reflectionDir, "active.lock")
   let current: string
   try {
-    current = await readFile(path, "utf8")
+    current = await readFile(activePath, "utf8")
   } catch (error) {
     if (errorCode(error) === "ENOENT") return undefined
     throw error
   }
   if (current !== expected) return undefined
-  const name = `${file}.${label}-${at.toISOString().replace(/[:.]/g, "-")}`
-  await rename(path, join(reflectionDir, name))
+  const name = `active.lock.torn-${at.toISOString().replace(/[:.]/g, "-")}`
+  await rename(activePath, join(reflectionDir, name))
   return name
 }
 

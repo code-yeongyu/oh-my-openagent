@@ -4,19 +4,6 @@ import type { CommandLocated, CommandRpc, CommandStateEvent, ControlAttachState,
 import type { PermissionPreset } from "../thread/contracts/permission-presets.js";
 import type { AliasRegistry } from "../thread/remote/alias-port.js";
 import type { RemoteCode } from "./codes.js";
-/** What `sessions.setModel` answers (#14939). Absent `model_switch`: a session on this device, which reports no state. */
-export type RemoteModelSet = {
-    readonly model: string;
-    readonly model_switch?: "applied" | "after_compaction";
-    readonly in_effect?: {
-        readonly model: string;
-        readonly thinking_level: string;
-    };
-    readonly pending?: {
-        readonly model: string;
-        readonly thinking_level?: string;
-    };
-};
 /** The human a connector authenticated: the thread gateway's `ExternalAuthor` (thread/gateway/types.ts), same shape. */
 export type Author = {
     readonly platform_user_id: string;
@@ -533,12 +520,10 @@ export type RemoteClient = {
         readonly follow: (thread: ThreadHandle, opts?: FollowOpts) => RemoteStream<FollowEvent>;
         readonly wait: (thread: ThreadHandle, opts?: FollowOpts) => R<WaitResult>;
         readonly interrupt: (thread: ThreadHandle, opts?: Opts) => R<InterruptResult>;
-        /**
-         * The session's own model ("provider/id"); never a device default. `model_switch` says whether it is in effect or held
-         * until the session's next compaction (#14939), with `in_effect` ("provider/id" and thinking level, read after the
-         * switch) and, when held, `pending` (the model it switches to and a thinking level it did not send).
-         */
-        readonly setModel: (thread: ThreadHandle, model: string, opts?: Opts) => R<RemoteModelSet>;
+        /** The session's own model ("provider/id"); never a device default. */
+        readonly setModel: (thread: ThreadHandle, model: string, opts?: Opts) => R<{
+            readonly model: string;
+        }>;
         /** The session's own thinking level; never a device default. */
         readonly setReasoning: (thread: ThreadHandle, level: string, opts?: Opts) => R<{
             readonly reasoning: string;

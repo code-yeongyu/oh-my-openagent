@@ -13,7 +13,18 @@
  * committed delivery always has its marker and a rolled-back one never keeps it.
  */
 import { createHash, randomUUID } from "node:crypto"
-import { closeSync, constants, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeSync } from "node:fs"
+import {
+  closeSync,
+  constants,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs"
 import { userInfo } from "node:os"
 import { join } from "node:path"
 
@@ -38,7 +49,6 @@ import { isClaimantDead, sameProcess } from "./process-identity"
 import { deleteExpiredReceipt, sweepRetentionIfDue } from "./store-retention"
 import { resultFromRow } from "./result"
 import { isProvenance } from "./provenance-record"
-import { NOTE_TURN_ISSUED_SQL, reserveTurn, turnFloor } from "./turn-reservation"
 import {
   isDevBuildRuntime,
   isSharedAgentDir,
@@ -121,7 +131,6 @@ const DELIVERY_COLUMNS = [
   "verbatim_text",
   "verbatim_display_text",
   "collapse_key",
-  "reserved_turn_epoch",
 ] as const
 
 const DURABLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
@@ -167,7 +176,6 @@ function rowFrom(record: SqlRow): DeliveryRow {
     verbatim_text: nullableString(record.verbatim_text),
     verbatim_display_text: nullableString(record.verbatim_display_text),
     collapse_key: nullableString(record.collapse_key),
-    reserved_turn_epoch: nullableNumber(record.reserved_turn_epoch),
   }
 }
 
@@ -350,6 +358,25 @@ export function createMarker(
   return path
 }
 
+/**
+ * Publishes the inbox markers of a session's queued rows again (#15297), each renamed over its own name, so the
+ * session's inbox watch runs its drain. A carrier's wake that leaves `opening` without opening the session lifted the
+ * gate under which that session's own drain admitted nothing (A3.1.5); without a new edge the rows would wait for the
+ * next send. A marker is only ever early, so a spurious one costs a drain pass that finds nothing.
+ */
+export function republishQueuedMarkers(ctx: StoreContext, targetDurableId: string): void {
+  const directory = gatewayInboxDirectory(ctx.config.agent_dir, targetDurableId)
+  const staging = gatewayRootDirectory(ctx.config.agent_dir)
+  for (const row of selectRows(ctx, "target_durable_id = ? AND state = 'queued'", [targetDurableId], "seq")) {
+    mkdirSync(directory, { recursive: true, mode: 0o700 })
+    const temporary = join(staging, `.marker-${row.delivery_id}.${randomUUID()}.tmp`)
+    writeFileSync(temporary, JSON.stringify({ pid: ctx.self.pid, process_start_time: ctx.self.process_start_time }), {
+      mode: 0o600,
+    })
+    renameSync(temporary, join(directory, row.delivery_id))
+  }
+}
+
 export function unlinkMarker(ctx: StoreContext, targetDurableId: string, deliveryId: string): void {
   if (ctx.afterCommit !== undefined) {
     ctx.afterCommit.push(() => unlinkMarker({ ...ctx, afterCommit: undefined }, targetDurableId, deliveryId))
@@ -426,7 +453,6 @@ export function insertDelivery(ctx: StoreContext, row: DeliveryRow): void {
       row.verbatim_text ?? null,
       row.verbatim_display_text ?? null,
       row.collapse_key ?? null,
-      row.reserved_turn_epoch ?? null,
     ],
   )
 }
@@ -606,13 +632,7 @@ function classifyReceipt(ctx: StoreContext, request: ReceiptRetry, receipt: Rece
   // The row is read before the owner: a decided row proves the outcome whoever began the receipt,
   // including this process when both of its receipt writes failed (the receipt then stays prepared).
   const row = receipt.delivery_id === null ? undefined : selectRow(ctx, receipt.delivery_id)
-  // A follow-up a live receiver holds behind the question it waits on is decided too: the receiver named the wait (#15871).
-  const decided =
-    row !== undefined &&
-    (row.state === "admitted" ||
-      row.state === "applied" ||
-      row.state === "refused" ||
-      (row.state === "queued" && row.wait_kind != null))
+  const decided = row !== undefined && (row.state === "admitted" || row.state === "applied" || row.state === "refused")
   if (receipt.status === "prepared" && !decided && receipt.owner_instance === ctx.config.instance_id) {
     return refused("idempotency_in_progress", "The same delivery is already in progress.")
   }
@@ -890,7 +910,6 @@ export async function enqueue(
       verbatim_text: intakeFields?.verbatim_text ?? null,
       verbatim_display_text: intakeFields?.verbatim_display_text ?? null,
       collapse_key: request.collapse_key ?? null,
-      reserved_turn_epoch: request.mode === "follow_up" ? reserveTurn(ctx, request.target_durable_id) : null,
     }
     insertDelivery(ctx, row)
     const position = queuePosition(ctx, row)
@@ -1098,6 +1117,29 @@ export function refuseExpiredQueued(
       [now, row.delivery_id],
     )
   return rows
+}
+
+/**
+ * The claims a sweep tends (#14558): whether any delivery is claimed at all, and the targets (at most a batch) holding
+ * a claim past its TTL. A claim its runtime died holding settles only through the target's `reconcile`, and nothing
+ * runs that for a target nobody opens, so the carrier's sweep runs it for these targets.
+ */
+export function openClaims(
+  ctx: StoreContext,
+  now: number,
+): { readonly open: boolean; readonly expired_targets: readonly string[] } {
+  const open =
+    ctx.sql.one(["n"], "SELECT 1 AS n FROM deliveries WHERE state IN ('admitting', 'admitted') LIMIT 1", []) !==
+    undefined
+  if (!open) return { open, expired_targets: [] }
+  const expired = ctx.sql
+    .all(
+      ["target_durable_id"],
+      "SELECT DISTINCT target_durable_id FROM deliveries WHERE state IN ('admitting', 'admitted') AND admitted_by IS NOT NULL AND expires_at <= ? LIMIT ?",
+      [now, RETENTION_SWEEP_BATCH],
+    )
+    .map((row) => String(row.target_durable_id))
+  return { open, expired_targets: expired }
 }
 
 export function claimFingerprint(row: DeliveryRow): string {
@@ -1443,9 +1485,8 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
       const state = ctx.sql.one(["state"], "SELECT state FROM deliveries WHERE delivery_id = ?", [name])?.state
       if (state !== "queued") unlinkMarker(ctx, target, name)
     }
-    if ((request.turn_epoch ?? 0) > 0) write(ctx, NOTE_TURN_ISSUED_SQL, [target, target, request.turn_epoch ?? 0])
     const queued = selectRows(ctx, "target_durable_id = ? AND state = 'queued'", [target], "seq")
-    return { queued, transitions, dual_runtime: dual, ...turnFloor(ctx, target) }
+    return { queued, transitions, dual_runtime: dual }
   })
 }
 

@@ -11,13 +11,9 @@ import {
   TranscriptJournal,
   buildIdentityPaths,
   createLockRecord,
-  createReflectionWorktree,
-  finalizeReflectionWorktree,
   memoryMaintenanceLockPath,
-  readMaintenanceStamp,
   reflectionSchedulerLockPath,
   withLock,
-  writeMaintenanceStamp,
 } from "@oh-my-opencode/memory-core"
 
 import { OmoMemorySettingsSchema } from "@oh-my-opencode/omo-config-core"
@@ -392,7 +388,7 @@ describe("runtime retention inside the maintenance pass (A23)", () => {
 
   test("#given a fresh retention stamp #when a pass is scheduled #then retention does not run", async () => {
     const { context, repo, runDir } = await identityWithOldRun()
-    await writeMaintenanceStamp(context.identityPaths.runtime, "retentionAt", NOW - 60_000)
+    await repo.configSet("omo.retentionAt", String(NOW - 60_000))
     const log = recorder()
     const maintenance = createMemoryMaintenance({ logger: log.logger, delayMs: 0, now: () => NOW })
 
@@ -421,37 +417,11 @@ describe("runtime retention inside the maintenance pass (A23)", () => {
   }, 60_000)
 })
 
-describe("maintenance beside an open dream worktree (#15914)", () => {
-  test("#given a dream worktree opened before maintenance #when the pass packs, runs retention and stamps #then the dream still passes the completion gate and merges", async () => {
-    const { context, repo } = await identityWithHistory(20)
-    const worktree = await createReflectionWorktree(repo, "dream-run-1", context.identityPaths.worktrees)
-    await writeFile(join(worktree.dir, "dreamed.md"), "dreamed\n")
-    const child = new GitMemoryRepo({ dir: worktree.dir, agentId: context.identity })
-    await child.commitWrite(["dreamed.md"], "dream", { agentId: context.identity, authorName: "Reflection Agent" })
-    const log = recorder()
-    const maintenance = createMemoryMaintenance({ logger: log.logger, delayMs: 0, minLooseObjects: 10 })
-
-    maintenance.schedule(context)
-    await maintenance.settled()
-    expect(log.info).toContain("omo-senpi memory repo packed")
-    expect(log.warn).toEqual([])
-
-    const result = await finalizeReflectionWorktree(worktree, {
-      mode: "auto",
-      summary: "dream",
-      withWriterLock: async (operation) => operation(),
-    })
-    expect(result.detail).toBeUndefined()
-    expect(result.status).toBe("merged")
-    expect(await repo.show("HEAD", "dreamed.md")).toBe("dreamed\n")
-  })
-})
-
 describe("retention stamp and resume (A33 maintenance half)", () => {
   const NOW = Date.parse("2026-11-05T00:00:00.000Z")
   const DAY = 24 * 60 * 60 * 1000
 
-  test("#given a cursor file and a fresh maintenanceAt #when maintenance is scheduled #then retention still runs, finishes, stamps retentionAt and deletes the cursor; a later pass within 12 h writes nothing", async () => {
+  test("#given a cursor file and a fresh omo.maintenanceAt #when maintenance is scheduled #then retention still runs, finishes, stamps omo.retentionAt and deletes the cursor; a later pass within 12 h writes nothing", async () => {
     const { context, repo } = await identityWithHistory(0)
     const runs = join(context.identityPaths.reflection, "runs")
     for (const runId of ["reflection-run-1", "reflection-run-2"]) {
@@ -468,7 +438,7 @@ describe("retention stamp and resume (A33 maintenance half)", () => {
       join(runs, "reflection-run-3", "final.json"),
       JSON.stringify({ runId: "reflection-run-3", outcome: "merged", finishedAt: new Date(NOW - DAY).toISOString() }),
     )
-    await writeMaintenanceStamp(context.identityPaths.runtime, "maintenanceAt", NOW - 60_000)
+    await repo.configSet("omo.maintenanceAt", String(NOW - 60_000))
     await writeFile(
       join(context.identityPaths.runtime, "retention.json"),
       JSON.stringify({ version: 1, cursor: { store: "runs", lastName: "reflection-run-1" } }),
@@ -481,8 +451,8 @@ describe("retention stamp and resume (A33 maintenance half)", () => {
     expect(existsSync(join(runs, "reflection-run-1"))).toBe(true)
     expect(existsSync(join(runs, "reflection-run-2"))).toBe(false)
     expect(existsSync(join(context.identityPaths.runtime, "retention.json"))).toBe(false)
-    expect(await readMaintenanceStamp(context.identityPaths.runtime, "retentionAt")).toBe(NOW)
-    expect(await readMaintenanceStamp(context.identityPaths.runtime, "maintenanceAt")).toBe(NOW - 60_000)
+    expect(await repo.configGet("omo.retentionAt")).toBe(String(NOW))
+    expect(await repo.configGet("omo.maintenanceAt")).toBe(String(NOW - 60_000))
 
     const runtimeMtime = (await stat(context.identityPaths.runtime)).mtimeMs
     const reflectionMtime = (await stat(context.identityPaths.reflection)).mtimeMs
@@ -506,7 +476,7 @@ describe("a cap that cannot measure inside the budget is throttled to the interv
     resolveMaxBytes: () => 1,
   }
 
-  test("#given a stored cap resume point and a size walk that always overruns #when the pass runs #then it stamps retentionAt and the next bind inside the interval does not run retention", async () => {
+  test("#given a stored cap resume point and a size walk that always overruns #when the pass runs #then it stamps omo.retentionAt and the next bind inside the interval does not run retention", async () => {
     const { context, repo } = await identityWithHistory(0)
     const cursorFile = join(context.identityPaths.runtime, "retention.json")
     await mkdir(context.identityPaths.runtime, { recursive: true })
@@ -518,7 +488,7 @@ describe("a cap that cannot measure inside the budget is throttled to the interv
     await stalled.settled()
 
     expect(first.info).toContain("omo-senpi memory runtime retention")
-    expect(await readMaintenanceStamp(context.identityPaths.runtime, "retentionAt")).toBe(NOW)
+    expect(await repo.configGet("omo.retentionAt")).toBe(String(NOW))
     const kept = await readFile(cursorFile, "utf8")
     expect((JSON.parse(kept) as { cap?: unknown }).cap).toEqual(resume)
 
@@ -528,23 +498,23 @@ describe("a cap that cannot measure inside the budget is throttled to the interv
     await later.settled()
 
     expect(second.info.filter((message) => message === "omo-senpi memory runtime retention")).toEqual([])
-    expect(await readMaintenanceStamp(context.identityPaths.runtime, "retentionAt")).toBe(NOW)
+    expect(await repo.configGet("omo.retentionAt")).toBe(String(NOW))
     expect(await readFile(cursorFile, "utf8")).toBe(kept)
   }, 60_000)
 
-  test("#given a fresh retentionAt and a cap resume point left by a pass that made progress #when the next bind runs #then retention resumes the cap and completes", async () => {
+  test("#given a fresh omo.retentionAt and a cap resume point left by a pass that made progress #when the next bind runs #then retention resumes the cap and completes", async () => {
     const { context, repo } = await identityWithHistory(0)
     const cursorFile = join(context.identityPaths.runtime, "retention.json")
     await mkdir(context.identityPaths.runtime, { recursive: true })
     await writeFile(cursorFile, JSON.stringify({ version: 1, cap: resume }))
-    await writeMaintenanceStamp(context.identityPaths.runtime, "retentionAt", NOW - HOUR)
+    await repo.configSet("omo.retentionAt", String(NOW - HOUR))
 
     const maintenance = createMemoryMaintenance({ delayMs: 0, now: () => NOW, resolveMaxBytes: () => 1 })
     maintenance.schedule(context)
     await maintenance.settled()
 
     expect(existsSync(cursorFile)).toBe(false)
-    expect(await readMaintenanceStamp(context.identityPaths.runtime, "retentionAt")).toBe(NOW)
+    expect(await repo.configGet("omo.retentionAt")).toBe(String(NOW))
   }, 60_000)
 })
 

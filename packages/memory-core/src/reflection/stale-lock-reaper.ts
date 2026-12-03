@@ -20,7 +20,7 @@ import { REFLECTION_ORPHAN_GRACE_MS } from "./orphan-sweep"
 import { RESERVATION_EVIDENCE_FILENAME, writeQuarantine, type QuarantineReason } from "./quarantine"
 import { claimRunTerminal, readRunTerminalPublication, runTerminalClaimMatches } from "./terminal-claim"
 import { releaseReservationWithoutPromotion } from "./release-without-promotion"
-import { isReservedRun, moveReservationFileAside } from "./reservation-files"
+import { isReservedRun, moveTornReservationAside } from "./reservation-files"
 import { recordReflectionRunIdMark, scanReflectionRunHighWater } from "./run-id-high-water"
 import { parseReservationRunLedger } from "./run-ledger"
 import { classifyRecordedProcess, classifyRecordedProcessLenient, type RecordedProcessClassifier } from "./run-process"
@@ -700,7 +700,7 @@ async function reapTornLock(
     const highWater = Math.max(scanned, ...named)
     if (highWater > 0) await recordReflectionRunIdMark(context.reflectionDir, highWater)
     const at = new Date(context.now())
-    const name = await moveReservationFileAside(context.reflectionDir, "active.lock", "torn", bytes, at)
+    const name = await moveTornReservationAside(context.reflectionDir, bytes, at)
     if (name === undefined) return false
     const tornRun = named.length === 0 ? "unknown" : `reflection-run-${Math.max(...named)}`
     await emitReceipt(context, {

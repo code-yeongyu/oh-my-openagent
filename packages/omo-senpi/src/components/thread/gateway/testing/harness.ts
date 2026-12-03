@@ -181,8 +181,6 @@ export function createGatewayHarness(
     }
     runtime.onEmitted(() => void track(drain.drain({ reason: "emitted" })))
     runtime.onIdle(() => void track(drain.drain({ reason: "idle" })))
-    // As the thread component at `agent_start` (`noteTurnStarted`): a pass records the turn the run took.
-    runtime.onTurnBegan(() => void track(drain.drain({ reason: "inbox" })))
     if (sessionOptions.name !== undefined) names.set(id, sessionOptions.name)
     sessions.set(id, created)
     return created

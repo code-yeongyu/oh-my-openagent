@@ -1,4 +1,5 @@
 import { join } from "node:path"
+import { randomUUID } from "node:crypto"
 
 import {
   parseThreadParams,
@@ -7,7 +8,6 @@ import {
   type ThreadCreateInput,
   type ThreadInterruptInput,
   type ThreadRenameInput,
-  type ThreadRetractInput,
   type ThreadSetModelInput,
   type ThreadToolResult,
   unknownKeys,
@@ -17,26 +17,26 @@ import { createThread } from "../control/create"
 import { handOverThreadOp, setThreadMetadataOp } from "../control/ledger-ops"
 import { locateControl } from "../control/locate"
 import { answered, interruptThread, NOT_LIVE, setModelOn } from "../control/operations"
-import { RetractStopped, retractThread } from "../control/retract"
 import { closeLocated, holderPort } from "../remote/lazy-ops"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../control/prompt-start"
-import type { Retrying } from "../control/receipts"
+import { createReceipts, type Retrying } from "../control/receipts"
 import { renameThread } from "../control/rename"
 import { resumeAddress, ResumeStopped } from "../control/resume"
 import { threadToolFailure } from "../errors"
 import { locate, sendToTarget } from "../sdk-send"
 import { BACKLOG_KEYS, transferBacklog, type BacklogRequest } from "../tools/backlog-ops"
 import { hostView } from "../tools/internals"
+import { createScopeRefusal } from "../control/create-scope"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { waitWithinCallBudget } from "../../call-budget/call-deadline"
 import type { ThreadCoreContext } from "./context"
-import { type Failure, fail } from "./failures"
+import { type Failure, fail, guarded } from "./failures"
 
 type Scoped = { readonly all_scope?: boolean }
 
 /** A resume its caller stopped before resume_session was written; only the omo SDK root passes a stop. */
-type StoppedAnswer = { readonly kind: "stopped" }
-const STOPPED: StoppedAnswer = { kind: "stopped" }
+type ResumeStoppedAnswer = { readonly kind: "stopped" }
+const RESUME_STOPPED: ResumeStoppedAnswer = { kind: "stopped" }
 
 const MINE_WITHOUT_SESSION: ThreadToolResult = {
   kind: "error",
@@ -58,8 +58,7 @@ function missingText(request: Readonly<Record<string, unknown>>, fields: readonl
     : fail("invalid_arguments", `${missing} must be a non-empty string.`, `Pass ${missing}.`, { field: missing })
 }
 
-type ControlName =
-  "thread_create" | "thread_interrupt" | "thread_retract" | "thread_close" | "thread_rename" | "thread_set_model"
+type ControlName = "thread_create" | "thread_interrupt" | "thread_close" | "thread_rename" | "thread_set_model"
 
 /**
  * The session controls of the agent tools (thread_create, thread_interrupt, thread_close, thread_rename,
@@ -68,18 +67,36 @@ type ControlName =
  */
 export function createControls(context: ThreadCoreContext) {
   const { options, principal, store, surface, pipeline, controls, view, host } = context
-  // One session control as its tool runs it: the tool's parameter schema, the core's receipt book for its key (#14995,
-  // sdk-core/keyed.ts), then its body, a control's typed refusal as data.
+  // The key is honoured here, by the receipt protocol the tools run (#14995), so the SDK, the root and omo thread act once.
+  const receipts = createReceipts(store, controls.now ?? store.now)
+  // One session control as its tool runs it: the tool's parameter schema, its receipt, then its body, a control's typed
+  // refusal as data.
   function control<I extends { readonly idempotency_key?: string }>(
     name: ControlName,
     request: I,
     body: (value: I, key: string, retrying: Retrying) => Promise<ThreadToolResult>,
   ): Promise<ThreadToolResult> {
-    return context.guard(async () => {
+    return guarded(async () => {
       const parsed = parseThreadParams(threadToolParamSchemas[name], request)
       if (parsed.kind === "error") return parsed as ThreadToolResult
       const value = parsed.value as I
-      return await context.keyed(name, value, value.idempotency_key, (key, retrying) => body(value, key, retrying))
+      const key = value.idempotency_key?.trim()
+      const scope = {
+        principal,
+        operation: name,
+        idempotency_key: key !== undefined && key.length > 0 ? key : `call:${randomUUID()}`,
+      }
+      const admission = await receipts.admit(scope, value)
+      if (admission.kind === "answer") return admission.result
+      let result: ThreadToolResult
+      try {
+        result = await answered(() => body(value, scope.idempotency_key, admission.retrying))
+      } catch (error) {
+        await receipts.fail(scope, error instanceof Error ? error.message : String(error))
+        throw error
+      }
+      await receipts.settle(scope, result, admission.retrying)
+      return result
     })
   }
   async function located(address: string, allScope: boolean | undefined) {
@@ -114,26 +131,27 @@ export function createControls(context: ThreadCoreContext) {
     resume: (
       request: Scoped & { readonly thread: string; readonly resume?: true },
       stop?: AbortSignal,
-    ): Promise<ThreadToolResult | StoppedAnswer> =>
-      context.guard(async () => {
+    ): Promise<ThreadToolResult | ResumeStoppedAnswer> =>
+      guarded(async () => {
         const parsed = parseThreadParams(threadToolParamSchemas.thread_create, { ...request, resume: true as const })
         if (parsed.kind === "error") return parsed as ThreadToolResult
         try {
           return await answered(() => resume(parsed.value as ThreadCreateInput, stop))
         } catch (error) {
-          if (error instanceof ResumeStopped) return STOPPED
+          if (error instanceof ResumeStopped) return RESUME_STOPPED
           throw error
         }
       }),
     create: (request: ThreadCreateInput) =>
       control("thread_create", request, async (value, key, retrying) => {
         // The root's create takes no resume; the thread facade routes thread_create's resume form to `resume`.
-        if (value.resume !== undefined || value.all_scope !== undefined)
+        if (value.resume !== undefined)
           return fail(
             "invalid_arguments",
-            "resume and all_scope apply only to a resume.",
-            "Resume through the thread SDK's resume({ thread }), or create without them.",
+            "resume applies only to a resume.",
+            "Resume through the thread SDK's resume({ thread }), or create without it.",
           )
+        if (value.all_scope === false) return createScopeRefusal()
         return createThread(controls, await view(), value, {
           operationId: key,
           callerId: UNKNOWN_CALLER,
@@ -175,18 +193,6 @@ export function createControls(context: ThreadCoreContext) {
         if (found.kind === "not_live") return NOT_LIVE
         return await interruptThread(found.control, value.turn_id)
       }),
-    // FAP thread_retract (#15871): the tool's body, so the SDK and the tool withdraw the same queued follow-up the same way.
-    // `stop` is the omo SDK root's signal and deadline: one that fires before the refusal is written answers `stopped`.
-    retract: async (request: ThreadRetractInput, stop?: AbortSignal): Promise<ThreadToolResult | StoppedAnswer> => {
-      try {
-        return await control("thread_retract", request, async (value) =>
-          retractThread(controls, await view(), value, UNKNOWN_CALLER, principal, stop),
-        )
-      } catch (error) {
-        if (error instanceof RetractStopped) return STOPPED
-        throw error
-      }
-    },
     close: (request: ThreadCloseInput) =>
       control("thread_close", request, async (value) => {
         // mine limits a close to the caller's own threads; a script acts as itself, opened none, and has no such set.
@@ -207,7 +213,7 @@ export function createControls(context: ThreadCoreContext) {
         )
       }),
     handOver: (request: Scoped & { readonly thread: string; readonly to: string }): Promise<ThreadToolResult> =>
-      context.guard(
+      guarded(
         async () =>
           unknownKeys(request, HAND_OVER_KEYS) ??
           missingText(request, ["thread", "to"]) ??
@@ -215,11 +221,11 @@ export function createControls(context: ThreadCoreContext) {
       ),
     // omo#15187: cancels or moves an unloaded session's pending deliveries in the gateway store, never loading it.
     backlog: (request: BacklogRequest) =>
-      context.guard(
+      guarded(
         async () => unknownKeys(request, BACKLOG_KEYS) ?? transferBacklog(controls, await view(), principal, request),
       ),
     setMetadata: (request: Scoped & { readonly thread: string; readonly value: unknown }): Promise<ThreadToolResult> =>
-      context.guard(
+      guarded(
         async () =>
           unknownKeys(request, METADATA_KEYS) ??
           missingText(request, ["thread"]) ??
@@ -236,13 +242,7 @@ export function createControls(context: ThreadCoreContext) {
         const found = await located(value.thread, value.all_scope)
         if (found.kind === "error") return found.result
         if (found.kind === "not_live") return NOT_LIVE
-        // #14939: the key is the switch's effect id, so a repeat under it is answered from the holder's effect ledger.
-        return await setModelOn(
-          found.control,
-          value.model,
-          value.provider,
-          value.idempotency_key === undefined ? {} : { effectKey: { principal, key: value.idempotency_key } },
-        )
+        return await setModelOn(found.control, value.model, value.provider, value.reasoning)
       }),
   }
 }

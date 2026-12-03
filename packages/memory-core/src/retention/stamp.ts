@@ -2,7 +2,7 @@
 // store walk's cursor and, in its own `cap` field, the size cap's resume point; it is written only
 // when one of them stopped early and deleted when neither did. The cap's resume point is read only by
 // the cap, so it never makes the store walk skip a store (#12538 review r4 M). The completion stamp
-// lives in `runtime/maintenance.json` (see `writeMaintenanceStamp`), written by the caller. A cap resume point
+// lives in the memory repo's git config (`omo.retentionAt`), written by the caller. A cap resume point
 // whose pass could not even measure runtime/ inside the budget is marked `capStalled`: it waits for the
 // next interval instead of the next bind (#12538 review r5 L1).
 
@@ -13,40 +13,8 @@ import { readFile, rename, rm, writeFile } from "../fs/resilient"
 import type { RetentionCursor } from "./budget"
 import type { RuntimeCapCursor } from "./cap"
 
+export const RETENTION_STAMP_CONFIG_KEY = "omo.retentionAt"
 const CURSOR_FILE = "retention.json"
-const STAMPS_FILE = "maintenance.json"
-
-/**
- * When the identity's repo maintenance (`maintenanceAt`) and runtime retention (`retentionAt`) last completed.
- * They live in `runtime/maintenance.json`, never in the memory repo's git config: a reflection or dream worktree
- * shares that config, and its completion gate rejects any change to it made while the worktree is open (#15914).
- */
-export type MaintenanceStamp = "maintenanceAt" | "retentionAt"
-
-export async function readMaintenanceStamp(runtimeDir: string, stamp: MaintenanceStamp): Promise<number | undefined> {
-  const value = (await readMaintenanceStamps(runtimeDir))[stamp]
-  return value !== undefined && Number.isFinite(value) ? value : undefined
-}
-
-/** Every writer holds the identity's maintenance lock, so this read-modify-write never loses the other stamp. */
-export async function writeMaintenanceStamp(runtimeDir: string, stamp: MaintenanceStamp, at: number): Promise<void> {
-  const stamps = await readMaintenanceStamps(runtimeDir)
-  await writeJsonAtomically(join(runtimeDir, STAMPS_FILE), { version: 1, ...stamps, [stamp]: at })
-}
-
-async function readMaintenanceStamps(runtimeDir: string): Promise<Partial<Record<MaintenanceStamp, number>>> {
-  let parsed: { readonly maintenanceAt?: unknown; readonly retentionAt?: unknown }
-  try {
-    parsed = JSON.parse(await readFile(join(runtimeDir, STAMPS_FILE), "utf8")) as typeof parsed
-  } catch {
-    // Missing or unreadable: never stamped, so the next pass is due.
-    return {}
-  }
-  return {
-    ...(typeof parsed?.maintenanceAt === "number" ? { maintenanceAt: parsed.maintenanceAt } : {}),
-    ...(typeof parsed?.retentionAt === "number" ? { retentionAt: parsed.retentionAt } : {}),
-  }
-}
 
 export function retentionCursorPath(runtimeDir: string): string {
   return join(runtimeDir, CURSOR_FILE)
@@ -104,13 +72,10 @@ export async function retentionResumePending(runtimeDir: string): Promise<boolea
 }
 
 export async function writeRetentionResumePoints(runtimeDir: string, points: RetentionResumePoints): Promise<void> {
-  await writeJsonAtomically(retentionCursorPath(runtimeDir), { version: 1, ...points })
-}
-
-async function writeJsonAtomically(target: string, value: object): Promise<void> {
+  const target = retentionCursorPath(runtimeDir)
   const temporary = `${target}.tmp-${randomUUID()}`
   try {
-    await writeFile(temporary, `${JSON.stringify(value)}\n`, { encoding: "utf8", mode: 0o600 })
+    await writeFile(temporary, `${JSON.stringify({ version: 1, ...points })}\n`, { encoding: "utf8", mode: 0o600 })
     await rename(temporary, target)
   } catch (error) {
     await rm(temporary, { force: true })

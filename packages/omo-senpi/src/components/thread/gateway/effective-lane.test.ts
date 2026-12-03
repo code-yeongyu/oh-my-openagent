@@ -34,11 +34,6 @@ test.each([
       mode,
     })
     await h.quiesce()
-    // A follow-up waits for its own turn (#15871): it is written once the running turn ends.
-    if (state === "mid_turn" && mode === "follow_up") {
-      b.runtime.endTurn()
-      await h.quiesce()
-    }
     if (result.kind !== "ok") throw new Error(`expected ok, got ${JSON.stringify(result)}`)
     expect({ delivery: result.delivery.kind, effective_mode: result.effective_mode }).toEqual({
       delivery: outcome,

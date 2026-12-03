@@ -198,6 +198,9 @@ const builtExtensionPath = join(packageRoot, "plugin", "extensions", "omo.js")
 // omo-telemetry-otlp.js +325 B, with the projection module kept sidecar-only. With isOtlpEvent back on the lean otlp-events module (the split-telemetry audit), this branch's canonical build
 // measures 1,581,552 B (the same-head dev base rebuilds to 1,581,209 B; darwin/arm64, bun 1.4.5, re-measured on linux
 // by CI); budget = measured + 4 KiB (lead rule) = 1,585,760.
+// senpi 2026.12.1-6 pin (#16078) on dev 21ec339186 (dev omo.js 1,601,331 B, ceiling 1,601,331): the regen measures
+// 1,601,411 B (+80: the gateway's busy-admission requeue and the `turn` revert policy; linux/amd64, node 24.22 + bun
+// 1.4.4); the budget moves by the pin's own bytes: 1,601,331 + 80 = 1,601,411.
 const BUDGET_BYTES = bundleBudget.omoJsBytes
 
 describe("omo-senpi bundle size budget", () => {
@@ -224,19 +227,6 @@ describe("omo-senpi thread SDK runtime size budget", () => {
   it("#given the built thread SDK runtime #when its byte size is measured #then it stays within its ceiling", () => {
     expect(existsSync(builtThreadSdkPath), `missing built thread SDK at ${builtThreadSdkPath}`).toBe(true)
     expect(statSync(builtThreadSdkPath).size).toBeLessThanOrEqual(bundleBudget.threadSdkBytes)
-  })
-})
-
-// The gateway store worker (extensions/gateway-store-worker.mjs) holds every gateway store statement and grows with
-// each schema step; #15871 (follow-up turn ids, schema v19) measured it at 125,289 B (+2,297 over its dev base 122,992,
-// linux/amd64, bun 1.4.5; LEAD-ruled) and set its first ceiling at that measurement + 2,048 B, so the next growth is
-// ruled instead of passing unseen. A trip here means a measured table and a ruling, never a raise to the failing value.
-const builtGatewayStoreWorkerPath = join(packageRoot, "plugin", "extensions", "gateway-store-worker.mjs")
-
-describe("omo-senpi gateway store worker size budget", () => {
-  it("#given the built gateway store worker #when its byte size is measured #then it stays within its ceiling", () => {
-    expect(existsSync(builtGatewayStoreWorkerPath), `missing built worker at ${builtGatewayStoreWorkerPath}`).toBe(true)
-    expect(statSync(builtGatewayStoreWorkerPath).size).toBeLessThanOrEqual(bundleBudget.gatewayStoreWorkerBytes)
   })
 })
 

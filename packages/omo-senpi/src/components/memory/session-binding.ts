@@ -16,8 +16,9 @@ import type { SenpiOmoConfigResult } from "../config-resolution"
 import {
   MEMORY_BINDING_CUSTOM_TYPE,
   createMemoryBinding,
-  findLatestMemoryBinding,
-  type SessionEntryLike,
+  isMemorySessionBinding,
+  latestMemoryBinding,
+  type MemorySessionBinding,
 } from "./binding"
 import { logBindReconcileFailure } from "./bind-reconcile-log"
 import type { MemoryExtensionAPI } from "./capabilities"
@@ -32,12 +33,11 @@ import type { createMemoryWiring } from "./wiring"
 export type SessionUi = { notify(message: string, level: "error" | "warning"): void }
 export type SessionSurface = {
   /**
-   * The session's full history, read only when a bind needs its recorded binding. On a reopened
-   * compacted session `getEntries()` re-parses the whole transcript file and keeps it until the session
-   * settles idle, so reading it eagerly on every `before_agent_start` pinned about four times the
-   * transcript for each run (senpi#3110).
+   * The session's recorded binding. Read through the engine's memoized history fold: a bind that fails
+   * closed retries on every `before_agent_start`, and a full-history read there re-parsed the whole
+   * transcript each turn (senpi#3110, #15434).
    */
-  readonly readEntries: () => Promise<readonly SessionEntryLike[]>
+  readonly readLatestBinding: () => Promise<MemorySessionBinding | undefined>
   readonly id: string
   readonly ui?: SessionUi
   readonly hasUI?: boolean
@@ -81,7 +81,6 @@ export type SessionBinder = (
 
 export function createSessionBinder(deps: SessionBinderDeps): SessionBinder {
   const { pi, ctx, env, now, cwd, loadConfig, sessions, wiring, syncRunner } = deps
-  const warnedSplits = new Set<string>()
   return async (
     surface: SessionSurface,
     eventCtx: unknown,
@@ -105,16 +104,7 @@ export function createSessionBinder(deps: SessionBinderDeps): SessionBinder {
     const resolved = isAutoAgentValue(sessionConfig.agent)
       ? resolveAutoIdentity(sessionCwd, env, sessionConfig.auto_identity)
       : resolveMemoryIdentity(sessionConfig.agent, sessionCwd, env)
-    // #15916: this host kept the identity its physical (symlink-resolved) path named, while other
-    // hosts of the account bind the canonical id for the same workspace; say so once instead of silently splitting.
-    if (resolved.canonicalId !== undefined && !warnedSplits.has(resolved.id)) {
-      warnedSplits.add(resolved.id)
-      ctx.logger.warn("omo-senpi memory kept a physical-path identity; other devices bind the canonical id", {
-        bound: resolved.id,
-        canonical: resolved.canonicalId,
-      })
-    }
-    const previous = findLatestMemoryBinding(await surface.readEntries())
+    const previous = await surface.readLatestBinding()
     const adoption = adoptSessionIdentity({
       recorded: previous,
       resolved,
@@ -194,18 +184,19 @@ export function releaseSession(state: SessionState | undefined, syncRunner?: Syn
 }
 
 export function readSessionSurface(value: unknown): SessionSurface {
-  if (!isRecord(value)) return { readEntries: async () => [], id: "unknown-session" }
+  if (!isRecord(value)) return { readLatestBinding: async () => undefined, id: "unknown-session" }
   const manager = isRecord(value.sessionManager) ? value.sessionManager : undefined
   const getSessionId = manager?.getSessionId
-  const getEntries = manager?.getEntries
+  const reduceHistory = manager?.reduceHistory
   const id = typeof getSessionId === "function" ? Reflect.apply(getSessionId, manager, []) : "unknown-session"
-  const readEntries = async (): Promise<readonly SessionEntryLike[]> => {
-    const entries: unknown = typeof getEntries === "function" ? await Reflect.apply(getEntries, manager, []) : []
-    return Array.isArray(entries) ? entries : []
+  const readLatestBinding = async (): Promise<MemorySessionBinding | undefined> => {
+    if (typeof reduceHistory !== "function") return undefined
+    const latest: unknown = await Reflect.apply(reduceHistory, manager, [latestMemoryBinding])
+    return isMemorySessionBinding(latest) ? latest : undefined
   }
   const ui = isSessionUi(value.ui) ? value.ui : undefined
   return {
-    readEntries,
+    readLatestBinding,
     id: typeof id === "string" && id.length > 0 ? id : "unknown-session",
     ...(ui === undefined ? {} : { ui }),
     ...(typeof value.hasUI === "boolean" ? { hasUI: value.hasUI } : {}),

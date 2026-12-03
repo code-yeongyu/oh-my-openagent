@@ -15,7 +15,6 @@ interface MergeOutcome {
   readonly outcome: "merged" | "merge_conflict" | "failed"
   readonly integrationSha?: string
   readonly detail?: string
-  readonly conflictPaths?: readonly string[]
 }
 
 interface MergeRequest {
@@ -65,8 +64,7 @@ export async function mergeValidatedTip(worktree: ReflectionWorktree, request: M
     }
     const detail = merge.stderr.trim() || "Reflection merge failed"
     const landedMergeHead = await optionalRevision(exec, dir, "MERGE_HEAD")
-    // git prints the conflicting files on stdout, not stderr (#12330): read them before the restore clears them.
-    const unmerged = await runGit(exec, dir, ["diff", "--name-only", "--diff-filter=U", "-z"])
+    const unmerged = await runGit(exec, dir, ["diff", "--name-only", "--diff-filter=U"])
     const restored = await restoreParent(worktree, startHead, request.retry)
     if (!restored.ok) {
       await recordStrandedMerge(worktree, { head: startHead, tipSha: request.tipSha, runId: request.runId })
@@ -79,23 +77,7 @@ export async function mergeValidatedTip(worktree: ReflectionWorktree, request: M
       await request.retry.sleep(request.retry.delayMs * attempt)
       continue
     }
-    if (landedMergeHead === request.tipSha || unmerged.stdout.length > 0) {
-      const paths = unmerged.stdout.split("\0").filter(Boolean)
-      return paths.length === 0
-        ? { outcome: "merge_conflict", detail }
-        : { outcome: "merge_conflict", conflictPaths: paths, detail: summarizeConflictPaths(paths) }
-    }
+    if (landedMergeHead === request.tipSha || unmerged.stdout.trim()) return { outcome: "merge_conflict", detail }
     return { outcome: "failed", detail }
   }
-}
-
-const CONFLICT_PATHS_SHOWN = 3
-
-/** Keep a text detail for consumers that don't read the typed paths. */
-function summarizeConflictPaths(paths: readonly string[]): string {
-  const shown = paths
-    .slice(0, CONFLICT_PATHS_SHOWN)
-    .map((path) => path.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, "�"))
-    .join(", ")
-  return paths.length > CONFLICT_PATHS_SHOWN ? `${shown} (+${paths.length - CONFLICT_PATHS_SHOWN} more)` : shown
 }

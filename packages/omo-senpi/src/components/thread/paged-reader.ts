@@ -29,16 +29,12 @@ export type EntryPageRead =
   | {
       readonly kind: "ok"
       readonly messages: readonly ThreadTranscriptEntry[]
-      /** Each message's durable id (`<entryId>:<index>`), aligned with `messages`. */
-      readonly ids: readonly string[]
       readonly truncated: boolean
       readonly next_cursor: string | null
     }
   | { readonly kind: "error"; readonly error: ThreadToolFailure }
-  /** `after` named an id the tail does not hold. */
-  | { readonly kind: "after_not_found" }
 
-/** How many newest messages a tail must hold (unless the session has fewer) to answer every read. */
+/** How many newest messages a tail must hold (unless the session has fewer) to answer a read with no `limit`. */
 export const CONTEXT_TAIL_MESSAGES = THREAD_TAIL_DEFAULT_ITEMS
 
 /** Whether the current or a previous entry reader issued this cursor. */
@@ -56,33 +52,20 @@ export const staleEntryCursor = (): Extract<EntryPageRead, { readonly kind: "err
   ),
 })
 
-/**
- * One bounded slice of the tail; `cursor` must be undefined or an entry cursor (`isEntryCursor`). `after` names a message
- * by its id and takes the messages newer than it, oldest first, until the budget is spent: a truncated page continues
- * with `after` set to its last id (no cursor). An id the tail does not hold is `after_not_found`.
- */
-export function selectEntryPage(
-  tail: ContextTail,
-  read: { readonly max_bytes?: number; readonly cursor?: string; readonly after?: string },
-): EntryPageRead {
+type EntryRead = { readonly max_bytes?: number; readonly cursor?: string; readonly window?: number }
+
+/** The window a read pages: a first read's `limit`, else the one its cursor carries (undefined: the default 60). */
+export function entryReadWindow(read: EntryRead): number | undefined {
+  if (read.window !== undefined) return read.window
+  const cursor = read.cursor === undefined ? null : decodeEntryCursor(read.cursor)
+  return cursor === null || cursor === "retired" ? undefined : cursor.window
+}
+
+/** One bounded slice of the tail; `cursor` must be undefined or an entry cursor (`isEntryCursor`). */
+export function selectEntryPage(tail: ContextTail, read: EntryRead): EntryPageRead {
   const { messages, revision } = tail
-  if (read.after !== undefined) {
-    const from = messages.findIndex((entry) => entry.id === read.after) + 1
-    if (from === 0) return { kind: "after_not_found" }
-    const newer = messages.slice(from)
-    const { selected } = takeWithinBudget(
-      newer.map((entry) => entry.message),
-      read.max_bytes ?? THREAD_READ_DEFAULT_BYTES,
-    )
-    return {
-      kind: "ok",
-      messages: selected,
-      ids: newer.slice(0, selected.length).map((entry) => entry.id),
-      truncated: selected.length < newer.length,
-      next_cursor: null,
-    }
-  }
-  let floor = Math.max(0, messages.length - CONTEXT_TAIL_MESSAGES)
+  const window = entryReadWindow(read)
+  let floor = Math.max(0, messages.length - (window ?? CONTEXT_TAIL_MESSAGES))
   let end = messages.length
   if (read.cursor !== undefined) {
     const cursor = decodeEntryCursor(read.cursor)
@@ -103,11 +86,10 @@ export function selectEntryPage(
   return {
     kind: "ok",
     messages: selected,
-    ids: messages.slice(start, end).map((entry) => entry.id),
     truncated,
     next_cursor:
       truncated && before !== undefined && first !== undefined
-        ? encodeEntryCursor({ revision, before, floor: first })
+        ? encodeEntryCursor({ revision, before, floor: first, ...(window === undefined ? {} : { window }) })
         : null,
   }
 }

@@ -15,8 +15,7 @@
       "err": [],
       "sent": [
         "get_available_models",
-        "set_model",
-        "get_state"
+        "set_model"
       ]
     },
     {
@@ -28,13 +27,12 @@
       ],
       "code": 0,
       "out": [
-        "{\"thread\":\"dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ\",\"model\":\"anthropic/claude\",\"model_switch\":\"applied\",\"in_effect\":{\"model\":\"anthropic/claude\",\"thinking_level\":\"high\"}}"
+        "{\"thread\":\"dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ\",\"model\":\"anthropic/claude\"}"
       ],
       "err": [],
       "sent": [
         "get_available_models",
-        "set_model",
-        "get_state"
+        "set_model"
       ]
     },
     {

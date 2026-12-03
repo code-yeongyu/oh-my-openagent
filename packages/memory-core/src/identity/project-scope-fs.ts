@@ -7,15 +7,9 @@
 // runs the logic again. Answers are pure functions of the filesystem, so a rerun reaches the same
 // point with one more answer known, and a directory already resolved costs no filesystem call.
 
-import { isAbsolute, relative, sep } from "node:path"
 import { lstat, readFile, readdir, realpath, stat } from "../fs/resilient"
 import type { GitEntryKind, GitLayoutProbe } from "./git-layout"
 import type { DirectoryProbe } from "./resolve"
-
-export function isInsideOrEqual(dir: string, root: string): boolean {
-  const rel = relative(root, dir)
-  return rel === "" || (!rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel))
-}
 
 interface EntryStats {
   isDirectory(): boolean

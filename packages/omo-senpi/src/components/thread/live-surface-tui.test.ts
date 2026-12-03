@@ -109,15 +109,7 @@ async function tuiEndpoint(
         case "get_messages":
           return reply({ success: true, data: { messages: [{ role: "assistant", content: "from the terminal" }] } })
         case "get_state":
-          // senpi rpc-session-state.ts: a terminal with session controls reports its model and thinking level.
-          return reply({
-            success: true,
-            data: {
-              isStreaming: false,
-              turn_epoch: 3,
-              ...(controls === undefined ? {} : { model: controls.model, thinkingLevel: controls.level }),
-            },
-          })
+          return reply({ success: true, data: { isStreaming: false, turn_epoch: 3 } })
         case "set_session_name":
           return reply({ success: true })
         case "wake":

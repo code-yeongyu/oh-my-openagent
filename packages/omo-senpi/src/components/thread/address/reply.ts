@@ -1,7 +1,6 @@
 import { withinCallBudget } from "../../call-budget/call-deadline"
 import type { ThreadAddressEntry } from "../addressing"
 import { threadToolFailure, type ThreadToolFailure } from "../errors"
-import { refusal } from "../refusal-texts"
 import type { RemoteThreadSurface } from "../remote/ports"
 import { accountDevices } from "./account"
 
@@ -86,9 +85,10 @@ export function replySender(
   }
   const found = [...distinct.values()]
   if (found.length <= 1) return found[0]
-  return refusal(
-    "control.reply_sender_ambiguous",
-    { address },
+  return threadToolFailure(
+    "ambiguous_target",
+    `"${address}" names more than one sender of this run's deliveries; none was picked.`,
+    "Send to the intended thread as a normal send, by its id.",
     {
       candidates: found.map((sender) => ({
         thread: sender.session_id,

@@ -271,15 +271,6 @@ describe("device-service adapter of the thread tools' account surface", () => {
         { state: "engine_applied" },
         { type: "response", command: "set_model", success: true, data: { provider: "a", id: "m1" } },
       ),
-      state(
-        { state: "engine_applied" },
-        {
-          type: "response",
-          command: "get_state",
-          success: true,
-          data: { model: { provider: "a", id: "m1" }, thinkingLevel: "off", pendingModelSwitch: null },
-        },
-      ),
     ]
     const attach = {
       command: async () => {
@@ -331,14 +322,7 @@ describe("device-service adapter of the thread tools' account surface", () => {
         { model: "a/m1" },
       ),
       // A row whose device publishes no thread id is addressed as <device id>/<listing key> (#14305 U6), never "".
-    ).toEqual({
-      kind: "ok",
-      thread: "b/s1",
-      device: "b",
-      model: { provider: "a", id: "m1" },
-      model_switch: "applied",
-      in_effect: { model: { provider: "a", id: "m1" }, thinking_level: "off" },
-    })
+    ).toEqual({ kind: "ok", thread: "b/s1", device: "b", model: { provider: "a", id: "m1" } })
     expect(closed).toBe(false)
   })
 
@@ -751,8 +735,6 @@ describe("device-service adapter: relay round trips per thread op", () => {
           return {
             isStreaming: engine.streaming,
             model: engine.model,
-            thinkingLevel: "off",
-            pendingModelSwitch: null,
             pendingMessageCount: 0,
             ...(engine.currentTurnId === undefined ? {} : { currentTurnId: engine.currentTurnId }),
           }
@@ -1271,10 +1253,9 @@ describe("device-service adapter: relay round trips per thread op", () => {
       ["view", ["session.command"]],
       ["send", ["session.command"]],
       ["status after send", ["session.command"]],
-      // #14939: every switch ends with one fresh get_state, which tells an applied switch from one held for compaction.
-      ["model (cold catalog)", ["session.command", "session.command", "session.command"]],
-      ["model (exact provider/id)", ["session.command", "session.command"]],
-      ["model (by id)", ["session.command", "session.command", "session.command"]],
+      ["model (cold catalog)", ["session.command", "session.command"]],
+      ["model (exact provider/id)", ["session.command"]],
+      ["model (by id)", ["session.command", "session.command"]],
       ["interrupt", ["session.command"]],
       ["close", ["session.command"]],
     ])
@@ -1321,13 +1302,12 @@ describe("device-service adapter: relay round trips per thread op", () => {
     w.snapshot()
     w.take()
     w.inFlight(w.snapshot)
-    // Each switch ends with its #14939 state read: catalog + set_model + get_state, or set_model + get_state when held.
-    await setModelRemote(w.surface, row, { model: "a/m1" })
-    expect(w.take()).toEqual(["session.command", "session.command", "session.command"])
-    await setModelRemote(w.surface, row, { model: "a/m2" })
-    expect(w.take()).toEqual(["session.command", "session.command", "session.command"])
     await setModelRemote(w.surface, row, { model: "a/m1" })
     expect(w.take()).toEqual(["session.command", "session.command"])
+    await setModelRemote(w.surface, row, { model: "a/m2" })
+    expect(w.take()).toEqual(["session.command", "session.command"])
+    await setModelRemote(w.surface, row, { model: "a/m1" })
+    expect(w.take()).toEqual(["session.command"])
   })
 
   test("#given a held catalog #when the exact set may have run (its reply lost) and the channel then refuses the catalog read #then the answer is idempotency_uncertain, as on dev, and nothing is re-read", async () => {
@@ -1348,8 +1328,7 @@ describe("device-service adapter: relay round trips per thread op", () => {
     w.addModel({ provider: "x", id: "a/m1-v2" })
     const result = await setModelRemote(w.surface, row, { model: "a/m1" })
     expect(result.kind === "ok" && "model" in result ? result.model : result).toEqual({ provider: "x", id: "a/m1-v2" })
-    // The refused set, the fresh catalog, the rematched set, and the #14939 state read after it.
-    expect(w.take()).toEqual(["session.command", "session.command", "session.command", "session.command"])
+    expect(w.take()).toEqual(["session.command", "session.command", "session.command"])
   })
 
   test.each([

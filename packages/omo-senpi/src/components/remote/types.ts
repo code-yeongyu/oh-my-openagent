@@ -14,14 +14,6 @@ import type { PermissionPreset } from "../thread/contracts/permission-presets"
 import type { AliasRegistry } from "../thread/remote/alias-port"
 import type { RemoteCode } from "./codes"
 
-/** What `sessions.setModel` answers (#14939). Absent `model_switch`: a session on this device, which reports no state. */
-export type RemoteModelSet = {
-  readonly model: string
-  readonly model_switch?: "applied" | "after_compaction"
-  readonly in_effect?: { readonly model: string; readonly thinking_level: string }
-  readonly pending?: { readonly model: string; readonly thinking_level?: string }
-}
-
 // The types of the one remote module (design one-remote-module v8-core r2, section B1 and Appendix B, as confirmed).
 // They reach only leaf files (types-closure.test.ts): the local API's protocol vocabulary, never the device service SDK
 // or the thread gateway, so the published declarations carry no private module graph. A type the layer below declares
@@ -456,12 +448,8 @@ export type RemoteClient = {
     readonly follow: (thread: ThreadHandle, opts?: FollowOpts) => RemoteStream<FollowEvent>
     readonly wait: (thread: ThreadHandle, opts?: FollowOpts) => R<WaitResult>
     readonly interrupt: (thread: ThreadHandle, opts?: Opts) => R<InterruptResult>
-    /**
-     * The session's own model ("provider/id"); never a device default. `model_switch` says whether it is in effect or held
-     * until the session's next compaction (#14939), with `in_effect` ("provider/id" and thinking level, read after the
-     * switch) and, when held, `pending` (the model it switches to and a thinking level it did not send).
-     */
-    readonly setModel: (thread: ThreadHandle, model: string, opts?: Opts) => R<RemoteModelSet>
+    /** The session's own model ("provider/id"); never a device default. */
+    readonly setModel: (thread: ThreadHandle, model: string, opts?: Opts) => R<{ readonly model: string }>
     /** The session's own thinking level; never a device default. */
     readonly setReasoning: (thread: ThreadHandle, level: string, opts?: Opts) => R<{ readonly reasoning: string }>
     /** `dropped_deliveries`: messages the session had not read that the close handed back to their senders (omo#14234). */

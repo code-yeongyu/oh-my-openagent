@@ -89,9 +89,8 @@ test("#given a v14 session whose worker opened before this binary migrated the s
   const first = await collapse("alert 1")
   const second = await collapse("alert 2")
   if (first.kind !== "ok" || second.kind !== "ok") throw new Error(JSON.stringify({ first, second }))
-  // The busy lead holds the first alert in the store for its own turn (#15871), so the second replaces it.
-  expect(second.delivery_id).not.toBe(first.delivery_id)
-  expect((await notifier.store.deliveryView(first.delivery_id))?.row.state).toBe("refused")
+  expect(second.collapsed).toBe(true)
+  expect(second.delivery_id).toBe(first.delivery_id)
   // Held for lead: the v14 row and the one collapsed alert. Without the v14 row counted it would be heldBefore + 1.
   const backlog = (await notifier.store.backlogs(["lead"]))["lead"]
   expect(backlog?.held).toBe(heldBefore + 2)

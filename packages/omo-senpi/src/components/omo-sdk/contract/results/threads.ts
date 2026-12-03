@@ -8,14 +8,11 @@ import type {
   ThreadReadResult,
   ThreadReceiptResult,
   ThreadRenameResult,
-  ThreadRetractResult,
   ThreadSendResult,
   ThreadSetModelResult,
   ThreadSetReasoningResult,
   ThreadWaitOutcome,
 } from "../../../thread/contracts/results"
-import type { DevicesResult } from "../../../thread/contracts/devices"
-import type { HarnessesResult } from "../../../thread/contracts/harnesses"
 import type { ResumeAnswer } from "../../../thread/control/resume-types"
 import type { ReleaseSessionReply } from "../../../thread/gateway/adapter"
 import type { GatewayDeliverySuccess } from "../../../thread/gateway/types"
@@ -37,7 +34,6 @@ export type {
   ThreadReadResult,
   ThreadReceiptResult,
   ThreadRenameResult,
-  ThreadRetractResult,
   ThreadSendResult,
   ThreadSetModelResult,
   ThreadSetReasoningResult,
@@ -52,12 +48,6 @@ export type ThreadSendAnswer =
       readonly endpoint_kind?: GatewayDeliverySuccess["endpoint_kind"]
     })
   | Exclude<ThreadSendResult, { readonly kind: "ok" }>
-
-/** threads.harnesses: FAP `harnesses`, the agents this device can start a thread on. */
-export type ThreadHarnessesResult = HarnessesResult
-
-/** threads.devices: FAP `devices`, the account's devices a thread can be created on, by name (no ids). */
-export type ThreadDevicesResult = DevicesResult
 
 /** threads.resume (contract row 30): the receipt of the guarded resume, or the hold that stands and who can lift it. */
 export type ThreadResumeResult = ResumeAnswer
@@ -83,15 +73,7 @@ export type ThreadLocateResult = Ok<{ readonly located: LocatedThread | SessionL
 
 export type ThreadEntriesResult = Ok<{ readonly page: ReadPage }>
 
-/** The engine's message list cut to the budget from the newest message back, oldest first; `truncated` when older ones did not fit. */
-export type ThreadMessagesResult = Ok<{
-  readonly messages: readonly JsonObject[]
-  readonly truncated: boolean
-  readonly total_items: number
-  readonly max_bytes: number
-  /** The asked max_bytes passed the 1 MiB cap: `max_bytes` is the cap the read took (never a refusal). */
-  readonly clamped?: true
-}>
+export type ThreadMessagesResult = Ok<{ readonly messages: readonly JsonObject[] }>
 
 export type ThreadGetResult = Ok<{ readonly session: SessionDetail }>
 

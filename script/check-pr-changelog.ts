@@ -52,6 +52,14 @@ function run(): number {
   }
   const baseHead = baseBranchHead ?? git("rev-parse", "--verify", "--end-of-options", `${base}^{commit}`).trim()
   const mergeBase = git("merge-base", baseHead, head).trim()
+  const reverted = exactRevertOf(branch, mergeBase, head, git)
+  if (reverted !== null) {
+    // auto-revert.yml's PR (#16077) undoes one merge exactly, its fragment and package-log blocks included: what the
+    // reverted PR owed the changelog leaves with it, so there is nothing to add and nothing hand-edited to refuse.
+    console.log(`changelog-gate: PASS - exact revert of ${reverted}`)
+    console.log("changelog-gate: package logs PASS - exact revert")
+    return 0
+  }
   const [, baseSide, prSide, ...extraParents] = git("rev-list", "--parents", "-n", "1", head).trim().split(" ")
   // #14818: a PR that lands an open release-state PR's unchanged stamp is judged as that release PR. The facts about
   // the landed PR come from the workflow; every git fact is re-derived here, and any gap means "not a landing".
@@ -183,6 +191,30 @@ function run(): number {
   })
   console.log(`changelog-gate: package logs ${packageLogs.pass ? "PASS" : "FAIL"} - ${packageLogs.reason}`)
   return result.pass && packageLogs.pass ? 0 : 1
+}
+
+// An auto-revert/<sha> branch whose diff is exactly the inverse of merge <sha> against its first parent. patch-id
+// ignores line numbers, so a revert applied on a base that moved still matches, while any extra or missing hunk does
+// not. Returns the reverted sha, or null.
+function exactRevertOf(
+  branch: string,
+  mergeBase: string,
+  head: string,
+  git: (...args: string[]) => string,
+): string | null {
+  const reverted = /^auto-revert\/([0-9a-f]{40})$/.exec(branch)?.[1]
+  if (reverted === undefined) return null
+  const patchId = (diff: string) =>
+    diff.length === 0
+      ? ""
+      : (execFileSync("git", ["patch-id", "--stable"], { input: diff, encoding: "utf-8" }).split(" ")[0] ?? "")
+  try {
+    const inverse = patchId(git("diff", "--no-renames", "--full-index", "--binary", reverted, `${reverted}^1`))
+    const own = patchId(git("diff", "--no-renames", "--full-index", "--binary", mergeBase, head))
+    return inverse !== "" && inverse === own ? reverted : null
+  } catch {
+    return null
+  }
 }
 
 function isAncestor(ancestor: string, descendant: string): boolean {

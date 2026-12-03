@@ -37,6 +37,7 @@ import { createRunAlerts, type RunAlertsOptions } from "./run-alerts/run-alerts"
 import type { IntakeAdmission } from "./gateway/intake-admission"
 import { lazySameDeviceWake } from "./wake/lazy-same-device-wake"
 import type { ThreadWakeOptions } from "./wake/runtime"
+import type { HostEnsure } from "./wake/host-ensure"
 import { ledgerDevice } from "./delivery-ledger"
 
 /**
@@ -394,10 +395,10 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       // omo#15650: the tools' host ensure is the running wake's (the carrier's engine ensure), so a terminal session's first
       // thread_create starts the operator host instead of answering host_unavailable. A sidecar that fails to load
       // ensures nothing, and the call answers as it would without a host.
-      let hostEnsureBuilt: Promise<() => Promise<void>> | undefined
-      const ensureOperatorHost = async (): Promise<void> => {
+      let hostEnsureBuilt: Promise<HostEnsure> | undefined
+      const ensureOperatorHost: HostEnsure = async () => {
         hostEnsureBuilt ??= wakeRuntime().then((module) => module.operatorHostEnsure(wakeOptions, agentDir))
-        await hostEnsureBuilt.then(
+        return await hostEnsureBuilt.then(
           (ensure) => ensure(),
           () => undefined,
         )
@@ -413,11 +414,6 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
           env: options.env,
           loadProvenanceWorkspaces,
           onProvenanceWarning,
-          // B8: an unexpected exception's text goes to this engine's local log only, never into a tool answer.
-          onUnexpected: (error: unknown) =>
-            ctx.logger.warn(
-              `thread: unexpected failure: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
-            ),
           diskSessions: options.diskSessions,
           sessionsDirectory,
           ensureHost: options.ensureHost ?? ensureOperatorHost,
@@ -500,7 +496,6 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       })
       pi.on("agent_start", () => {
         run.turn++
-        registrant?.noteTurnStarted()
       })
       // #15221 row 25: a sub-session notice admitted into this session goes on to its openers, once per delivery id. An
       // engine without the event never emits it, and the notice then stops here.

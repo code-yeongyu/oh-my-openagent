@@ -1,8 +1,4 @@
-import {
-  isOmoTelemetryEnabled,
-  isTelemetrySwitchedOffInUserConfig,
-  loadOmoConfig,
-} from "@oh-my-opencode/omo-config-core"
+import { isOmoTelemetryEnabled, loadOmoConfig } from "@oh-my-opencode/omo-config-core"
 
 /**
  * The config half of the one opt-out (#14920): `telemetry.enabled: false` in omo.json stops the
@@ -10,7 +6,6 @@ import {
  * the env opt-outs still apply independently.
  */
 export function isOmoConfigTelemetryEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (isTelemetrySwitchedOffInUserConfig(env)) return false
   try {
     return isOmoTelemetryEnabled(loadOmoConfig({ env, harness: "codex" }).config)
   } catch {

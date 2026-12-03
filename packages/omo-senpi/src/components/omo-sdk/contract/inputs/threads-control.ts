@@ -6,7 +6,6 @@ import {
   ThreadHandoffParams,
   ThreadInterruptParams,
   ThreadRenameParams,
-  ThreadRetractParams,
   ThreadSendParams,
   ThreadSetModelParams,
   ThreadSetReasoningParams,
@@ -36,7 +35,7 @@ const FirstPrompt = Type.Optional(
 
 // `resume` and `all_scope` select thread_create's resume branch, which reaches threads.resume (contract row 30).
 export const ThreadsCreate = Type.Object({
-  ...Type.Omit(ThreadCreateParams, ["resume", "all_scope"]).properties,
+  ...Type.Omit(ThreadCreateParams, ["resume"]).properties,
   prompt: FirstPrompt,
   launch_spec: LaunchSpec,
 })
@@ -48,8 +47,6 @@ export const ThreadsResume = Type.Object({
 })
 
 export const ThreadsInterrupt = ThreadInterruptParams
-
-export const ThreadsRetract = ThreadRetractParams
 
 export const ThreadsClose = threadToolParamSchemas.thread_close
 

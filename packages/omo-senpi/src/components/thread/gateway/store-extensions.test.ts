@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite"
 import { afterEach, describe, expect, test } from "bun:test"
 import { gatewayDatabasePath } from "./paths"
-import { GATEWAY_MIGRATIONS, TURN_RESERVATION_COLUMNS } from "./schema"
+import { GATEWAY_MIGRATIONS } from "./schema"
 import type { StoreExtensionRegistration } from "./store-extensions"
 import { createGatewayHarness, type GatewayHarness } from "./testing/harness"
 
@@ -31,11 +31,6 @@ function rewindSubsessionLedger(db: Database): void {
     db.exec(`ALTER TABLE thread_creations DROP COLUMN ${column}`)
 }
 
-/** Undoes v19 (#15871) by hand: the promised turn id of a follow-up and each session's issued turn id. */
-function rewindTurnReservations(db: Database): void {
-  for (const [table, column] of TURN_RESERVATION_COLUMNS) db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`)
-}
-
 describe("store extension migrations", () => {
   test("#given a mixed-case extension table registered on a v6 store #when the store upgrades to the current schema #then the extension registers again and owns its one table row", async () => {
     const h = (harness = createGatewayHarness())
@@ -54,7 +49,6 @@ describe("store extension migrations", () => {
       db.exec("DROP TABLE extension_registrations")
       db.exec("DROP TABLE toolkit_replay_receipts")
       rewindSubsessionLedger(db)
-      rewindTurnReservations(db)
       db.exec("ALTER TABLE deliveries DROP COLUMN wait_kind")
       db.exec("DROP INDEX deliveries_ledger")
       db.exec("ALTER TABLE deliveries DROP COLUMN ledger_id")
@@ -113,7 +107,6 @@ describe("store extension migrations", () => {
         )
         db.exec(rewind as string)
         rewindSubsessionLedger(db)
-        rewindTurnReservations(db)
         db.exec("ALTER TABLE deliveries DROP COLUMN wait_kind")
         db.exec("DROP INDEX deliveries_ledger")
         db.exec("ALTER TABLE deliveries DROP COLUMN ledger_id")

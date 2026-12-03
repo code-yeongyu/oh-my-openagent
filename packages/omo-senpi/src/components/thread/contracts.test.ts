@@ -16,7 +16,6 @@ const VALID_SAMPLES: Record<keyof typeof threadToolParamSchemas, unknown> = {
   thread_read: { thread: "019233a1-7c2e-7bbb", cursor: "rev12:seq40", max_bytes: 65536 },
   thread_send: { thread: "019233a1-7c2e-7bbb", message: "Continue the payments migration.", delivery: "auto" },
   thread_interrupt: { thread: "019233a1-7c2e-7bbb", turn_id: "turn-7" },
-  thread_retract: { thread: "019233a1-7c2e-7bbb", turn_id: "8", idempotency_key: "retract-1" },
   thread_close: { thread: "019233a1-7c2e-7bbb", idempotency_key: "close-1" },
   thread_handoff: {
     thread: "payments",
@@ -28,8 +27,6 @@ const VALID_SAMPLES: Record<keyof typeof threadToolParamSchemas, unknown> = {
   thread_set_model: { thread: "019233a1-7c2e-7bbb", model: "claude-opus-4" },
   thread_set_reasoning: { thread: "019233a1-7c2e-7bbb", level: "high" },
   thread_archive: { thread: "019233a1-7c2e-7bbb", archived: false },
-  harnesses: { account: true },
-  devices: {},
 }
 
 const NEGATED_USE = /do not use|don't use|never use/i
@@ -56,15 +53,12 @@ describe("thread tool param schemas", () => {
       "thread_read",
       "thread_send",
       "thread_interrupt",
-      "thread_retract",
       "thread_close",
       "thread_handoff",
       "thread_rename",
       "thread_set_model",
       "thread_set_reasoning",
       "thread_archive",
-      "harnesses",
-      "devices",
     ])
 
     const verbs = Object.keys(threadToolParamSchemas).map((name) => name.replace(/^thread_/, ""))
@@ -220,15 +214,90 @@ const CENSUS_REFUSALS: readonly {
   readonly field: string
   readonly suggestion?: string
 }[] = [
-  { tool: "thread_read", call: { thread: T, limit: 20 }, field: "limit" },
+  { tool: "thread_read", call: { thread: T, mode: "status" }, field: "mode" },
+  { tool: "thread_read", call: { thread: T, query: "review" }, field: "query" },
   { tool: "thread_read", call: { thread: T, timeout: 5000 }, field: "timeout", suggestion: "wait_ms" },
   { tool: "thread_send", call: { thread: T, message: "hi", timeout: 60 }, field: "timeout" },
   { tool: "thread_send", call: { thread: T, text: "hi" }, field: "text", suggestion: "message" },
   { tool: "thread_list", call: { message: "x" }, field: "message" },
-  { tool: "thread_create", call: { message: "build it" }, field: "message", suggestion: "prompt" },
+  { tool: "thread_create", call: { _p: 1 }, field: "_p" },
   { tool: "thread_create", call: { bogus: 1 }, field: "bogus" },
   { tool: "thread_set_reasoning", call: { thread: T, reasoning: "high" }, field: "reasoning", suggestion: "level" },
 ]
+
+// The census's predicted names (#15073) that name a field the tool has: each maps to that field, on every caller.
+const CENSUS_MAPPED: readonly {
+  readonly tool: keyof typeof threadToolParamSchemas
+  readonly call: Record<string, unknown>
+  readonly value: Record<string, unknown>
+}[] = [
+  { tool: "thread_read", call: { thread: T, tail: 6 }, value: { thread: T, limit: 6 } },
+  { tool: "thread_read", call: { thread: T, lines: 6 }, value: { thread: T, limit: 6 } },
+  { tool: "thread_read", call: { thread: T, count: 6 }, value: { thread: T, limit: 6 } },
+  { tool: "thread_read", call: { thread: T, last: 6 }, value: { thread: T, limit: 6 } },
+  { tool: "thread_read", call: { thread: T, limit_bytes: 4096 }, value: { thread: T, max_bytes: 4096 } },
+  { tool: "thread_read", call: { thread: T, bytes: 4096 }, value: { thread: T, max_bytes: 4096 } },
+  { tool: "thread_read", call: { thread: T, wait_ms: 0 }, value: { thread: T, wait_ms: 0 } },
+  {
+    tool: "thread_send",
+    call: { thread: T, message: "hi", mode: "steer" },
+    value: { thread: T, message: "hi", delivery: "steer" },
+  },
+  {
+    tool: "thread_handoff",
+    call: { thread: T, message: "hi", mode: "follow_up" },
+    value: { thread: T, message: "hi", delivery: "follow_up" },
+  },
+  { tool: "thread_list", call: { limit: 5 }, value: { limit: 5 } },
+  { tool: "thread_list", call: { query: "gw-29" }, value: { query: "gw-29" } },
+  { tool: "thread_list", call: { search: "gw-29" }, value: { query: "gw-29" } },
+  { tool: "thread_create", call: { all_scope: true }, value: { all_scope: true } },
+  { tool: "thread_create", call: { title: "lane" }, value: { name: "lane" } },
+  { tool: "thread_create", call: { message: "build it" }, value: { prompt: "build it" } },
+  { tool: "thread_create", call: { mode: "steer" }, value: { delivery: "steer" } },
+  { tool: "thread_create", call: { thinking: "high" }, value: { reasoning: "high" } },
+  { tool: "thread_create", call: { thinking_level: "high" }, value: { reasoning: "high" } },
+  {
+    tool: "thread_set_model",
+    call: { thread: T, model: "openai/gpt-x", reasoning: "medium" },
+    value: { thread: T, model: "openai/gpt-x", reasoning: "medium" },
+  },
+  { tool: "thread_rename", call: { thread: T, title: "lane-2" }, value: { thread: T, name: "lane-2" } },
+]
+
+describe("the census's predicted names map to their fields (#15073)", () => {
+  test.each(CENSUS_MAPPED.map((c) => [c.tool, JSON.stringify(c.call), c] as const))(
+    "#given %s(%s) #when parsed by the tool or the SDK facade #then it is the call with the canonical field",
+    (_tool, _shown, c) => {
+      expect(parseThreadParams(threadToolParamSchemas[c.tool], c.call, { tool: c.tool })).toEqual({
+        kind: "ok",
+        value: c.value,
+      })
+      expect(parseThreadParams(threadToolParamSchemas[c.tool], c.call)).toEqual({ kind: "ok", value: c.value })
+    },
+  )
+
+  test("#given an alias and its field with different values #when parsed #then it is refused naming both, nothing dropped", () => {
+    const outcome = parseThreadParams(
+      threadToolParamSchemas.thread_read,
+      { thread: T, limit: 5, tail: 6 },
+      {
+        tool: "thread_read",
+      },
+    )
+    expect(outcome).toMatchObject({
+      kind: "error",
+      error: { code: "invalid_arguments", details: { field: "tail", canonical: "limit" } },
+    })
+  })
+
+  test("#given an alias and its field with the same value #when parsed #then it is the one field", () => {
+    expect(parseThreadParams(threadToolParamSchemas.thread_read, { thread: T, limit: 5, tail: 5 })).toEqual({
+      kind: "ok",
+      value: { thread: T, limit: 5 },
+    })
+  })
+})
 
 describe("the census's wrong calls are refused with the corrected call (#15073)", () => {
   test.each(CENSUS_REFUSALS.map((c) => [c.tool, JSON.stringify(c.call), c] as const))(
@@ -267,11 +336,21 @@ describe("the census's wrong calls are refused with the corrected call (#15073)"
     if (outcome.kind !== "error") throw new Error("accepted")
     expect(outcome.error.message).toBe('This tool takes no field "timeout" Nothing was done.')
     expect(outcome.error.next_action).toBe(
-      'Call the tool again without "timeout"; it takes: thread, delivery_id, cursor, after, max_bytes, wait_ms, all_scope, idempotency_key.',
+      'Call the tool again without "timeout"; it takes: thread, delivery_id, cursor, max_bytes, limit, from_start, wait_ms, all_scope, idempotency_key.',
     )
     expect(outcome.error.details).toEqual({
       field: "timeout",
-      accepted: ["thread", "delivery_id", "cursor", "after", "max_bytes", "wait_ms", "all_scope", "idempotency_key"],
+      accepted: [
+        "thread",
+        "delivery_id",
+        "cursor",
+        "max_bytes",
+        "limit",
+        "from_start",
+        "wait_ms",
+        "all_scope",
+        "idempotency_key",
+      ],
     })
   })
 })
@@ -326,7 +405,6 @@ describe("thread error taxonomy", () => {
       "cancelled",
       "not_creator",
       "metadata_too_large",
-      "not_applied",
     ])
     expect(new Set(THREAD_ERROR_CODES).size).toBe(THREAD_ERROR_CODES.length)
   })

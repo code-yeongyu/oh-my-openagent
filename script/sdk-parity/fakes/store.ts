@@ -1,13 +1,10 @@
 import type { GatewayStore } from "../../../packages/omo-senpi/src/components/thread/gateway/store"
 import type { StoreExtensionResult } from "../../../packages/omo-senpi/src/components/thread/gateway/store-extensions"
-import type { DeliveryRow } from "../../../packages/omo-senpi/src/components/thread/gateway/types"
-import { storedKey } from "../../../packages/omo-senpi/src/components/thread/control/receipt-record"
 import type { Recorder } from "./recorder"
 
 // The gateway store port over one recorder. Only the members the P1b cores reach are faked: the extension channel
 // (store.register_extension {name, migrations: <count>, wakeDir?, sessionCallable?}, store.extension_call {name, op,
-// args}), the receipt book, the delivery rows a retract reads and refuses (store.list_deliveries, store.delivery_view,
-// store.refuse_queued, over the `deliveries` of the store's given state) and the lifetime members. Any other member throws, naming itself, so a core that starts using one shows up as a
+// args}), the receipt book and the lifetime members. Any other member throws, naming itself, so a core that starts using one shows up as a
 // failed run instead of a silent pass. A stated `{ code }` is the store's refusal with that code.
 
 const answer = (result: unknown, fallback: unknown): StoreExtensionResult<never> => {
@@ -17,9 +14,8 @@ const answer = (result: unknown, fallback: unknown): StoreExtensionResult<never>
 }
 
 // The receipt book every keyed thread control admits through (thread/control/receipts.ts, #14995): kept in memory with the
-// real store's answers, because bookkeeping is no scenario's effect; a repeated key then acts once, as on the real store
-// (gateway/store-tool-receipts.ts). Only a replay is recorded, as the read store.idempotency_get { key }: it is the one
-// observable trace of a repeat that acted once.
+// real store's answers and never recorded, because bookkeeping is no scenario's effect; a repeated key then acts once, as
+// on the real store (gateway/store-tool-receipts.ts).
 type Receipt = {
   readonly hash: string
   status: "prepared" | "completed" | "uncertain"
@@ -27,42 +23,23 @@ type Receipt = {
   note?: string
 }
 
-// #14951 B1: the store only ever holds a hash of (principal, operation, key), never the caller's key. A recorded read names
-// it back as the scenario's own key: the scenarios' keys are short names (k0..k99), so the one that hashes to it is found.
-const SCENARIO_KEYS = Array.from({ length: 100 }, (_, index) => `k${index}`)
-const scenarioKey = (request: {
-  readonly principal: string
-  readonly operation: string
-  readonly idempotency_key: string
-}) =>
-  SCENARIO_KEYS.find((key) => storedKey(request.principal, request.operation, key) === request.idempotency_key) ??
-  request.idempotency_key
-
-function receiptBook(
-  now: () => number,
-  recorder: Recorder,
-): Pick<GatewayStore, "toolReceiptBegin" | "toolReceiptSettle" | "toolReceiptRelease"> {
+function receiptBook(): Pick<GatewayStore, "toolReceiptBegin" | "toolReceiptSettle" | "toolReceiptRelease"> {
   const held = new Map<string, Receipt>()
-  const expires_at = () => now() + 30 * 24 * 60 * 60 * 1000
   const keyOf = (scope: { readonly principal: string; readonly operation: string; readonly idempotency_key: string }) =>
     `${scope.principal}\u0000${scope.operation}\u0000${scope.idempotency_key}`
   return {
     toolReceiptBegin: async (request) => {
       const known = held.get(keyOf(request))
       if (known === undefined) {
-        // A lookup (#13426) only reads, as the real store's does.
-        if (request.inspect !== true) held.set(keyOf(request), { hash: request.args_hash, status: "prepared" })
-        return { kind: "accepted", expires_at: expires_at() }
+        held.set(keyOf(request), { hash: request.args_hash, status: "prepared" })
+        return { kind: "accepted" }
       }
       if (known.hash !== request.args_hash) return { kind: "conflict" }
-      if (known.status === "completed") {
-        recorder.record("store", "idempotency_get", { key: scenarioKey(request) })
-        return { kind: "replay", result: known.result, expires_at: expires_at() }
-      }
-      if (known.status === "prepared") return { kind: "in_progress", expires_at: expires_at() }
+      if (known.status === "completed") return { kind: "replay", result: known.result }
+      if (known.status === "prepared") return { kind: "in_progress" }
       if (request.retry_uncertain !== true) return { kind: "uncertain", error_note: known.note ?? null }
       known.status = "prepared"
-      return { kind: "retry", error_note: known.note ?? null, expires_at: expires_at() }
+      return { kind: "retry", error_note: known.note ?? null }
     },
     toolReceiptSettle: async (request) => {
       const known = held.get(keyOf(request))
@@ -78,44 +55,11 @@ function receiptBook(
   }
 }
 
-// The delivery rows of the store's given state, kept per setup so a step sees what the call before it left. A refusal
-// takes a row only while it is queued, as the real store's (store-ops.ts refuseQueued), so a row a step already refused
-// answers false.
-function deliveryBook(recorder: Recorder): Pick<GatewayStore, "list" | "deliveryView" | "refuseQueued"> {
-  const rows = new Map<string, DeliveryRow>(
-    ((recorder.given("store")["deliveries"] as readonly DeliveryRow[] | undefined) ?? []).map((row) => [
-      row.delivery_id,
-      { ...row },
-    ]),
-  )
-  return {
-    list: async (filter = {}) => {
-      recorder.record("store", "list_deliveries", { ...filter })
-      return [...rows.values()].filter(
-        (row) => filter.target_durable_id === undefined || row.target_durable_id === filter.target_durable_id,
-      )
-    },
-    deliveryView: async (deliveryId) => {
-      recorder.record("store", "delivery_view", { delivery_id: deliveryId })
-      const row = rows.get(deliveryId)
-      return row === undefined ? null : { row, queue_position: 0 }
-    },
-    refuseQueued: async ({ delivery_id, reason }) => {
-      recorder.record("store", "refuse_queued", { delivery_id, reason })
-      const row = rows.get(delivery_id)
-      if (row?.state !== "queued") return false
-      rows.set(delivery_id, { ...row, state: "refused", reason })
-      return true
-    },
-  }
-}
-
 export function storePort(recorder: Recorder, now: () => number): GatewayStore {
   const faked: Partial<GatewayStore> = {
     busyTimeoutMs: 0,
     now,
-    ...receiptBook(now, recorder),
-    ...deliveryBook(recorder),
+    ...receiptBook(),
     registerStoreExtension: async (extension) => {
       const { result } = recorder.record("store", "register_extension", {
         name: extension.name,

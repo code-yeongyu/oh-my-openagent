@@ -15,11 +15,11 @@ const GOLDEN: Record<
     id: "relay.busy_host",
     slots: { device: "dev-b", thread: "dur-b" },
     want: {
-      code: "host_unavailable",
+      code: "overloaded",
       message:
-        "Device dev-b did not route dur-b just now (route_unlisted), and nothing shows it stopped there; nothing was sent.",
+        "Device dev-b did not route dur-b just now (route_unlisted), and nothing shows it stopped there: the device is busy, not gone. Nothing was sent.",
       next_action:
-        "Retry in a few seconds under the same idempotency_key: the device may be too busy to route its threads now.",
+        "Retry after details.retry_after_ms under the same idempotency_key, or give up on that device for now: nothing was sent, so a retry delivers once.",
     },
   },
   // Dev's wording since #14937 (4187d8e2dd): a lost answer to the state read is uncertain, and the call sent no record.
@@ -60,13 +60,14 @@ const GOLDEN: Record<
       next_action: "Address another thread.",
     },
   },
+  // #15276: a refused sender is pointed at the holder machine, never at another thread on the same device.
   wake_sender_not_admitted: {
-    id: "relay.wake_not_wakeable",
+    id: "relay.wake_sender_not_admitted",
     slots: { device: "dev-b", reason: "sender_not_admitted" },
     want: {
       code: "not_resumable",
       message: "Device dev-b cannot wake that session (sender_not_admitted).",
-      next_action: "Address another thread.",
+      next_action: "Send from the machine that holds the thread, or ask the owner of dev-b to admit this one.",
     },
   },
   wake_queue_full: {
@@ -472,36 +473,6 @@ const GOLDEN: Record<
       code: "invalid_arguments",
       message: "A steer needs expected_turn_id (the target's current turn_epoch).",
       next_action: "Fix the arguments and send again.",
-    },
-  },
-  // #15887: dev's catch-all sentence, kept for the reasons that name an older build on the other device.
-  engine_outdated: {
-    id: "relay.engine_outdated",
-    slots: { device: "dev-b", reason: "method_unclassified" },
-    want: {
-      code: "unsupported",
-      message: "Device dev-b refused the command (method_unclassified).",
-      next_action: "Update omo on that device, or address a thread on this device.",
-    },
-  },
-  engine_no_credentials: {
-    id: "relay.engine_no_credentials",
-    slots: { device: "dev-b", reason: "provider_credentials_missing" },
-    want: {
-      code: "prompt_not_started",
-      message:
-        "Device dev-b refused the command (provider_credentials_missing): the session there has no model credential it can use, so nothing ran.",
-      next_action:
-        "Sign in to a model provider on device dev-b, or set that session's model to one whose provider is signed in there, then send again; or address another thread.",
-    },
-  },
-  engine_refused: {
-    id: "relay.engine_refused",
-    slots: { device: "dev-b", reason: "x-reason" },
-    want: {
-      code: "unsupported",
-      message: "Device dev-b refused the command (x-reason).",
-      next_action: "Act on that reason on device dev-b, or address another thread.",
     },
   },
   caller_context_missing: {

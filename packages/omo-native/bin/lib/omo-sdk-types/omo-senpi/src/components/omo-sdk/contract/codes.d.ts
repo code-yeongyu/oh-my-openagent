@@ -205,10 +205,6 @@ export declare const OMO_CODE_REGISTRY: {
         readonly namespaces: readonly ["account", "boulder", "daemon", "devices", "diagnostics", "engine", "sync", "threads", "worktrees"];
         readonly next_action: "Call threads.list or devices.list for the current ids, then call it again; for the account, sign this device in again.";
     };
-    readonly not_applied: {
-        readonly namespaces: readonly ["threads"];
-        readonly next_action: "The request is not in effect; it is safe to repeat the call, or pick another model.";
-    };
     readonly not_online_before_deadline: {
         readonly namespaces: readonly ["devices"];
         readonly next_action: "The new device did not come online in time; check its device service (details.sessionBound), then call devices.enroll again.";

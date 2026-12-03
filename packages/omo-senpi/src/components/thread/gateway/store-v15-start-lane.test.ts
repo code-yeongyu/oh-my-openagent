@@ -16,17 +16,11 @@ import { settled } from "./testing/settled"
  */
 const V14 = 14
 
-/**
- * What the steps after v15 add to `deliveries`: v16's collapse key column and its index (#14428), and v19's promised turn
- * id of a follow-up (#15871).
- */
+/** What the steps after v15 add to `deliveries`: v16's collapse key column and its index (#14428). */
 const SINCE_V15 = {
-  columns: [
-    { name: "collapse_key", type: "TEXT", notnull: 0, dflt_value: null, pk: 0 },
-    { name: "reserved_turn_epoch", type: "INTEGER", notnull: 0, dflt_value: null, pk: 0 },
-  ],
+  column: { name: "collapse_key", type: "TEXT", notnull: 0, dflt_value: null, pk: 0 },
   object: { type: "index", name: "deliveries_collapse" },
-  row: { collapse_key: null, reserved_turn_epoch: null },
+  row: { collapse_key: null },
 }
 
 const byTypeAndName = (left: { type: string; name: string }, right: { type: string; name: string }) =>
@@ -124,7 +118,7 @@ test("#given a v14 store holding deliveries in every lane #when the current buil
   const after = snapshot(path)
   expect(after.version).toBe(GATEWAY_MIGRATIONS.length)
   expect(after.rows).toEqual(before.rows.map((row) => ({ ...(row as object), ...SINCE_V15.row })))
-  expect(after.columns).toEqual([...before.columns, ...SINCE_V15.columns])
+  expect(after.columns).toEqual([...before.columns, SINCE_V15.column])
   expect(after.objects).toEqual(
     [...(before.objects as { type: string; name: string }[]), SINCE_V15.object].toSorted(byTypeAndName),
   )

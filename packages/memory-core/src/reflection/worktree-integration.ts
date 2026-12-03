@@ -42,7 +42,6 @@ export interface ReflectionIntegrationResult {
   readonly outcome: "merged" | "parent_dirty" | "merge_conflict" | "failed"
   readonly integrationSha?: string
   readonly detail?: string
-  readonly conflictPaths?: readonly string[]
 }
 
 export type WriterLock = <T>(operation: () => Promise<T>) => Promise<T>
@@ -133,17 +132,6 @@ export async function integrateValidatedReflection(
       retry,
     })
   })
-}
-
-const CONFLICT_PATHS_SHOWN = 3
-
-/** Keep the existing text detail for consumers that don't use the typed paths. */
-function summarizeConflictPaths(paths: readonly string[]): string {
-  const shown = paths
-    .slice(0, CONFLICT_PATHS_SHOWN)
-    .map((path) => path.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, "�"))
-    .join(", ")
-  return paths.length > CONFLICT_PATHS_SHOWN ? `${shown} (+${paths.length - CONFLICT_PATHS_SHOWN} more)` : shown
 }
 
 export async function cleanupReflectionWorktree(worktree: ReflectionWorktree): Promise<ReflectionCleanupReceipt> {

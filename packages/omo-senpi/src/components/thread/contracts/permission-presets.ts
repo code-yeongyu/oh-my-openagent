@@ -2,14 +2,6 @@
 export const PERMISSION_PRESETS = ["full-access", "workspace", "accept-edits", "auto", "read-only", "ask"] as const
 export type PermissionPreset = (typeof PERMISSION_PRESETS)[number]
 
-/** The presets FAP names, in the order its host table picks a default from (`full-access` first). */
-export const FAP_PRESETS = [
-  "full-access",
-  "auto",
-  "accept-edits",
-  "read-only",
-] as const satisfies readonly PermissionPreset[]
-
 export const isPermissionPreset = (value: string): value is PermissionPreset =>
   PERMISSION_PRESETS.some((preset) => preset === value)
 

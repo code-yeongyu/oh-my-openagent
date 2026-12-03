@@ -180,27 +180,12 @@
           "edits"
         ]
       },
-      "cli": [
-        {
-          "edition": "native",
-          "via": "launcher",
-          "route": [
-            "telemetry"
-          ],
-          "flags": {},
-          "positionals": {
-            "state": "edits"
-          },
-          "values": [
-            "off",
-            "on"
-          ]
-        }
-      ],
+      "cli": [],
       "tool": [],
       "planned": {},
       "omitted": {
-        "tool": "Tool, and a general CLI verb, planned only if #14366 asks for them"
+        "tool": "CLI and tool planned only if #14366 asks for a verb or a tool",
+        "cli": "CLI omitted: no verb edits these files today"
       },
       "projection": {},
       "scenarios": {
@@ -554,7 +539,7 @@
       "tool": [],
       "planned": {},
       "omitted": {
-        "tool": "Tool, and a general CLI verb, planned only if #14366 asks for them",
+        "tool": "CLI and tool planned only if #14366 asks for a verb or a tool",
         "cli": "CLI omitted: no verb edits these files today"
       },
       "projection": {},
@@ -672,10 +657,10 @@
       ],
       "cells": [
         "`config.edit({ file, edits, acknowledge? })`, `config.revert({ receipt })`: allowlisted keys of one omo or engine settings file the SDK resolves, with a backup and a private edit record; a revert restores the file byte for byte while it is still as the edit left it",
-        "`omo telemetry off|on` (the one key `telemetry.enabled` in the user file, #15899)",
+        "none",
         "none",
         "yes",
-        "Tool, and a general CLI verb, planned only if #14366 asks for them",
+        "CLI and tool planned only if #14366 asks for a verb or a tool",
         "shipped"
       ]
     }

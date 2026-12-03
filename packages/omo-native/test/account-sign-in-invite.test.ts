@@ -3,8 +3,6 @@ import { createHash, createPublicKey, verify } from "node:crypto"
 import { readdir, stat } from "node:fs/promises"
 import { join } from "node:path"
 import { createSession } from "../../account-core/src/session"
-import { currentUserSid } from "../../device-service-core/src/local-api/dacl"
-import { verifyExactDacl } from "../../device-service-core/src/release/windows-dacl"
 import { fakeApi, grant, memorySecrets, refusal, temporaryHome } from "../../account-core/src/test-support"
 import { ACCOUNT_EXIT } from "../account-cli"
 import { runSignInVerb, type SignInEvent } from "../account-sign-in"
@@ -103,13 +101,6 @@ async function machine(api: string) {
   return { home, store, output, errors, setups, run }
 }
 
-// What the pending private keys carry on this platform (#15784): an exact protected DACL for this user on Windows, where
-// mode bits restrict nothing, and mode 0600 elsewhere.
-const ownerOnly = async (path: string): Promise<boolean> =>
-  process.platform === "win32"
-    ? verifyExactDacl(path, await currentUserSid(), "file")
-    : ((await stat(path)).mode & 0o777) === 0o600
-
 const keysStep = { via: "invite", step: "keys", deviceName: "box" }
 const redeemStep = { via: "invite", invite: INVITE, issuer: ISSUER }
 
@@ -123,7 +114,8 @@ describe("omo account sign-in via invite", () => {
     expect(reported).toMatchObject({ event: "invite_keys", name: "box" })
     const pending = await readdir(join(box.home, ".omo", "device-invite"))
     expect(pending).toHaveLength(1)
-    expect(await ownerOnly(join(box.home, ".omo", "device-invite", pending[0] ?? ""))).toBe(true)
+    const mode = (await stat(join(box.home, ".omo", "device-invite", pending[0] ?? ""))).mode & 0o777
+    expect(mode).toBe(0o600)
     const redeemed = await box.run(redeemStep)
     expect(redeemed.code).toBe(ACCOUNT_EXIT.ok)
     expect(redeemed.events).toEqual([

@@ -2,11 +2,11 @@
   "native-thread-usage": {
     "exit": 2,
     "stdout": "",
-    "stderr": "omo thread: expects a subcommand\nusage: omo thread <list|send|read|close|resume> [options] [--json]\n\n  list      [--all-scope] [--state opening|running|idle|inactive|archived[,...]]  (repeatable; default: all but archived)\n  send      <target> <text> [--mode auto|steer|follow_up] [--expected-turn <n>] [--idempotency-key <k>] [--collapse-key <k>]\n  read      <target> [--limit <items>] [--max-bytes <n>] [--cursor <c>]\n  close     <target> [--force | --graceful [--wait-ms <n>]] [--idempotency-key <k>]\n  resume    <target>  (interrupted runs only)\n\n  <target>/<session> takes a thread id, session id, alias, exact name, unique id prefix,\n                or <device>/<thread> (device: id, here, name or unique device id prefix)\n\n  --all-scope  resolve sessions in every workspace, not only this directory's\n  --json       print the result as one JSON value\n"
+    "stderr": "omo thread: expects a subcommand\nusage: omo thread <list|send|read|close|resume> [options] [--json]\n\n  list      [--all-scope] [--state opening|running|idle|inactive|archived[,...]]  (repeatable; default: all but archived)\n  send      <target> <text> [--mode auto|steer|follow_up] [--expected-turn <n>] [--idempotency-key <k>] [--collapse-key <k>]\n  read      <target> [--limit <items>] [--from-start] [--max-bytes <n>] [--cursor <c>]\n  close     <target> [--force | --graceful [--wait-ms <n>]] [--idempotency-key <k>]\n  resume    <target>  (interrupted runs only)\n\n  <target>/<session> takes a thread id, session id, alias, exact name, unique id prefix,\n                or <device>/<thread> (device: id, here, name or unique device id prefix)\n\n  --all-scope  resolve sessions in every workspace, not only this directory's\n  --json       print the result as one JSON value\n"
   },
   "native-thread-help": {
     "exit": 0,
-    "stdout": "usage: omo thread <list|send|read|close|resume> [options] [--json]\n\n  list      [--all-scope] [--state opening|running|idle|inactive|archived[,...]]  (repeatable; default: all but archived)\n  send      <target> <text> [--mode auto|steer|follow_up] [--expected-turn <n>] [--idempotency-key <k>] [--collapse-key <k>]\n  read      <target> [--limit <items>] [--max-bytes <n>] [--cursor <c>]\n  close     <target> [--force | --graceful [--wait-ms <n>]] [--idempotency-key <k>]\n  resume    <target>  (interrupted runs only)\n\n  <target>/<session> takes a thread id, session id, alias, exact name, unique id prefix,\n                or <device>/<thread> (device: id, here, name or unique device id prefix)\n\n  --all-scope  resolve sessions in every workspace, not only this directory's\n  --json       print the result as one JSON value\n",
+    "stdout": "usage: omo thread <list|send|read|close|resume> [options] [--json]\n\n  list      [--all-scope] [--state opening|running|idle|inactive|archived[,...]]  (repeatable; default: all but archived)\n  send      <target> <text> [--mode auto|steer|follow_up] [--expected-turn <n>] [--idempotency-key <k>] [--collapse-key <k>]\n  read      <target> [--limit <items>] [--from-start] [--max-bytes <n>] [--cursor <c>]\n  close     <target> [--force | --graceful [--wait-ms <n>]] [--idempotency-key <k>]\n  resume    <target>  (interrupted runs only)\n\n  <target>/<session> takes a thread id, session id, alias, exact name, unique id prefix,\n                or <device>/<thread> (device: id, here, name or unique device id prefix)\n\n  --all-scope  resolve sessions in every workspace, not only this directory's\n  --json       print the result as one JSON value\n",
     "stderr": ""
   },
   "native-thread-list-bad-state": {
@@ -320,13 +320,15 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_list({}). It takes: all_scope, state, children_of, idempotency_key.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_list({}). It takes: all_scope, state, children_of, query, limit, idempotency_key.",
         "details": {
           "field": "unknown_field",
           "accepted": [
             "all_scope",
             "state",
             "children_of",
+            "query",
+            "limit",
             "idempotency_key"
           ],
           "corrected_call": "tool.thread_list({})"
@@ -477,41 +479,22 @@
       }
     }
   },
-  "unknown-field-thread_retract": {
-    "result": {
-      "kind": "error",
-      "error": {
-        "code": "invalid_arguments",
-        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_retract({\"thread\":\"missing-thread\",\"turn_id\":\"1\"}). It takes: thread, turn_id, all_scope, idempotency_key.",
-        "details": {
-          "field": "unknown_field",
-          "accepted": [
-            "thread",
-            "turn_id",
-            "all_scope",
-            "idempotency_key"
-          ],
-          "corrected_call": "tool.thread_retract({\"thread\":\"missing-thread\",\"turn_id\":\"1\"})"
-        }
-      }
-    }
-  },
   "unknown-field-thread_read": {
     "result": {
       "kind": "error",
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_read({\"thread\":\"missing-thread\"}). It takes: thread, delivery_id, cursor, after, max_bytes, wait_ms, all_scope, idempotency_key.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_read({\"thread\":\"missing-thread\"}). It takes: thread, delivery_id, cursor, max_bytes, limit, from_start, wait_ms, all_scope, idempotency_key.",
         "details": {
           "field": "unknown_field",
           "accepted": [
             "thread",
             "delivery_id",
             "cursor",
-            "after",
             "max_bytes",
+            "limit",
+            "from_start",
             "wait_ms",
             "all_scope",
             "idempotency_key"
@@ -551,13 +534,14 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_set_model({\"thread\":\"missing-thread\",\"model\":\"m\"}). It takes: thread, model, provider, all_scope, idempotency_key.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_set_model({\"thread\":\"missing-thread\",\"model\":\"m\"}). It takes: thread, model, provider, reasoning, all_scope, idempotency_key.",
         "details": {
           "field": "unknown_field",
           "accepted": [
             "thread",
             "model",
             "provider",
+            "reasoning",
             "all_scope",
             "idempotency_key"
           ],
@@ -793,7 +777,7 @@
           },
           "retry": {
             "modelFallback": true,
-            "fallbackRevertPolicy": "cooldown-expiry",
+            "fallbackRevertPolicy": "turn",
             "fallbackChains": {
               "claude-fable-5-2": [
                 "claude-opus-5-5",

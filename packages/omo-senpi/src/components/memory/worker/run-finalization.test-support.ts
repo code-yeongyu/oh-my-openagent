@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 
 import {
   GitMemoryRepo,
@@ -31,11 +31,7 @@ export interface TargetedDreamSetup {
 }
 
 /** A settled reflection run: committed worktree, published outcome, and (by default) a landed merge. */
-export async function finalizationFixture(
-  integrate = true,
-  dream?: TargetedDreamSetup,
-  reflectionPath = "system/learned.md",
-) {
+export async function finalizationFixture(integrate = true, dream?: TargetedDreamSetup) {
   const root = await mkdtemp(join(tmpdir(), "run-finalization-"))
   roots.push(root)
   const identity: MemoryIdentity = {
@@ -68,11 +64,10 @@ export async function finalizationFixture(
   if (reserved.status === "parked") throw new Error("fixture reservation was parked")
   const worktree = await createReflectionWorktree(repo, reserved.run.runId, identity.paths.worktrees)
   if (dream === undefined) {
-    const file = join(worktree.dir, reflectionPath)
-    await mkdir(dirname(file), { recursive: true })
-    await writeFile(file, "---\ndescription: Learned\n---\nlearned\n")
+    await mkdir(join(worktree.dir, "system"), { recursive: true })
+    await writeFile(join(worktree.dir, "system", "learned.md"), "---\ndescription: Learned\n---\nlearned\n")
     const childRepo = new GitMemoryRepo({ dir: worktree.dir, agentId: identity.id })
-    await childRepo.commitWrite([reflectionPath], "reflection learned", {
+    await childRepo.commitWrite(["system/learned.md"], "reflection learned", {
       agentId: identity.id,
       authorName: "Reflection Agent",
     })

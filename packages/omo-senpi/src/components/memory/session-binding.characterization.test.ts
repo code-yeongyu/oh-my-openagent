@@ -3,11 +3,11 @@
 // the session's own cwd and a repeated session_start shape that bind. They pin the behaviour as it
 // is; they do not propose changes.
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs"
+import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { buildIdentityPaths, resolveMemoryIdentity, shortHash } from "@oh-my-opencode/memory-core"
+import { resolveMemoryIdentity } from "@oh-my-opencode/memory-core"
 import { createMemoryBinding } from "./binding"
 import { MEMORY_BINDING_CUSTOM_TYPE, createMemoryComponent, memoryModuleSupervisor } from "./index"
 import {
@@ -20,6 +20,7 @@ import {
 } from "./memory.test-support"
 import type { SyncRunner } from "./sync-runner"
 import { rmSyncEfaultTolerant } from "./teardown.test-support"
+import { SessionManager } from "../../senpi-test-runtime"
 
 const roots: string[] = []
 const started: Array<{ readonly pi: MemoryFakeExtensionAPI; readonly ctx: ReturnType<typeof componentContext> }> = []
@@ -86,11 +87,9 @@ function boundEntry(identity: string, repoPath: string, boundAt = 1): SessionEnt
   }
 }
 
-function harness(
-  options: { readonly agent?: string; readonly now?: number; readonly env?: Record<string, string> } = {},
-) {
+function harness(options: { readonly agent?: string; readonly now?: number } = {}) {
   const hostCwd = join(tempDir("omo-x8c-host-"), "host")
-  const env = { OMO_MEMORY_HOME: join(tempDir("omo-x8c-home-"), "memory"), ...options.env }
+  const env = { OMO_MEMORY_HOME: join(tempDir("omo-x8c-home-"), "memory") }
   const pi = new MemoryFakeExtensionAPI()
   const ctx = componentContext()
   const syncCalls: SyncCall[] = []
@@ -108,7 +107,7 @@ function harness(
   started.push({ pi, ctx })
   const identityFor = (cwd: string) => resolveMemoryIdentity(settings.agent, cwd, env)
   const workspace = (): string => join(tempDir("omo-x8c-ws-"), "project")
-  return { pi, ctx, env, hostCwd, syncCalls, identityFor, workspace }
+  return { pi, ctx, hostCwd, syncCalls, identityFor, workspace }
 }
 
 function supervisorDelta(before: number): number {
@@ -315,6 +314,44 @@ describe("X8c memory binding at session_start (characterization)", () => {
     expect(supervisorDelta(before)).toBe(0)
   })
 
+  // #15434: a bind that fails closed retries on every before_agent_start; reading the whole history there re-parsed
+  // the full transcript each turn of a shared host.
+  test("#given a real session whose recorded binding conflicts #when before_agent_start retries the bind every turn #then the conflict holds and the whole history is never read", async () => {
+    // given
+    const h = harness({ agent: "explicit-agent" })
+    const sessionCwd = h.workspace()
+    const manager = SessionManager.inMemory(sessionCwd)
+    const recorded = boundEntry("different-identity", "/elsewhere/repo")
+    manager.appendCustomEntry(MEMORY_BINDING_CUSTOM_TYPE, recorded.data)
+    let wholeHistoryReads = 0
+    const getEntries = manager.getEntries.bind(manager)
+    const entries = manager.entries.bind(manager)
+    manager.getEntries = (...args) => {
+      wholeHistoryReads++
+      return getEntries(...args)
+    }
+    manager.entries = (...args) => {
+      wholeHistoryReads++
+      return entries(...args)
+    }
+    const notifications: Array<{ message: string; level: string }> = []
+    const event = {
+      sessionManager: manager,
+      ui: { notify: (message: string, level: string) => notifications.push({ message, level }) },
+      cwd: sessionCwd,
+    }
+
+    // when
+    await h.pi.dispatch("session_start", {}, event)
+    wholeHistoryReads = 0
+    for (let turn = 0; turn < 10; turn++) await h.pi.dispatch("before_agent_start", {}, event)
+
+    // then
+    expect(notifications).toEqual([{ message: expect.stringContaining("memory identity conflict"), level: "error" }])
+    expect(h.pi.entries).toEqual([])
+    expect(wholeHistoryReads).toBe(0)
+  })
+
   test("#given a bound session #when before_agent_start fires #then it is not bound again", async () => {
     // given
     const h = harness({ now: 1240 })
@@ -376,39 +413,5 @@ describe("X8c memory binding at session_start (characterization)", () => {
     ])
     expect(h.syncCalls).toEqual([])
     expect(supervisorDelta(before)).toBe(1)
-  })
-
-  test("#given a symlinked HOME whose old physical-path identity holds the memory repo #when two sessions bind from the physical path #then the old identity is bound and one warning names it and the canonical id", async () => {
-    // given
-    const base = realpathSync(tempDir("omo-x8c-symhome-"))
-    const realHome = join(base, "data", "home")
-    const physicalCwd = join(realHome, "project")
-    mkdirSync(physicalCwd, { recursive: true })
-    const home = join(base, "home")
-    symlinkSync(realHome, home, "junction")
-    const h = harness({ now: 1242, env: { HOME: home, USERPROFILE: home } })
-    const oldId = `project-${shortHash(physicalCwd)}`
-    mkdirSync(buildIdentityPaths(h.env.OMO_MEMORY_HOME, oldId).repo, { recursive: true })
-    const kept = h.identityFor(physicalCwd)
-    const canonical = h.identityFor(join(home, "project"))
-    expect(kept.id).toBe(oldId)
-    expect(kept.canonicalId).toBe(canonical.id)
-
-    // when
-    await h.pi.dispatch("session_start", {}, sessionContext({ cwd: physicalCwd, sessionId: "session-1" }))
-    await h.pi.dispatch("session_start", {}, sessionContext({ cwd: physicalCwd, sessionId: "session-2" }))
-
-    // then
-    expect(h.syncCalls.filter((call) => call.kind === "acquire").map((call) => call.identity)).toEqual([
-      kept.id,
-      kept.id,
-    ])
-    expect(h.ctx.logs.filter((entry) => entry.level === "warn")).toEqual([
-      {
-        level: "warn",
-        message: "omo-senpi memory kept a physical-path identity; other devices bind the canonical id",
-        details: { bound: kept.id, canonical: canonical.id },
-      },
-    ])
   })
 })

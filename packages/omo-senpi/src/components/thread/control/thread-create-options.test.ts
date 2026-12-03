@@ -123,51 +123,6 @@ describe("thread_create with an approval mode (#13409): the creator may keep or 
       }
     })
 
-  // FAP host table (#15871 coverage ruling): with no preset named, full-access when the creator's mode allows it, else
-  // the first of auto, accept-edits, read-only it allows; a creator allowing none of them keeps its own mode.
-  const defaults: Array<[creator: string | undefined, opened: string | undefined]> = [
-    ["full-access", "full-access"],
-    ["workspace", "accept-edits"],
-    ["accept-edits", "accept-edits"],
-    ["auto", "auto"],
-    ["read-only", "read-only"],
-    ["ask", "ask"],
-    [undefined, undefined],
-  ]
-  for (const [creator, opened] of defaults)
-    test(`#given a creator in ${creator ?? "an unknown mode"} #when it creates a thread on b naming no preset #then the frame ${opened === undefined ? "names none" : `names ${opened}`}`, async () => {
-      const a = account()
-      const { run } = surface(creator === undefined ? a.remote : { ...a.remote, permissionPreset: () => creator })
-      expect(await run("thread_create", { name: "thread-create-options-default", device: "studio" })).toMatchObject({
-        kind: "ok",
-      })
-      const [frame] = openFrames(a.sent) as Array<Record<string, unknown>>
-      expect(frame?.["permissionPreset"]).toBe(opened)
-    })
-
-  test("#given a preset this host does not run #when a creator asks for it #then unsupported names the supported modes and nothing is opened", async () => {
-    const a = account()
-    const { run } = surface({ ...a.remote, permissionPreset: () => "full-access" })
-    expect(
-      await run("thread_create", {
-        name: "thread-create-options-unknown",
-        device: "studio",
-        permission_preset: "yolo",
-      }),
-    ).toMatchObject({
-      kind: "error",
-      error: {
-        code: "unsupported",
-        details: {
-          reason: "preset_unsupported",
-          requested: "yolo",
-          supported: ["full-access", "workspace", "accept-edits", "auto", "read-only", "ask"],
-        },
-      },
-    })
-    expect(a.sent).toEqual([])
-  })
-
   test("#given a creator in workspace #when it asks for read-only here #then this device's open names read-only", async () => {
     const a = account()
     const { run, openSession } = surface({ ...a.remote, permissionPreset: () => "workspace" })
@@ -703,20 +658,18 @@ describe("thread_create naming a thread that is live already, with a prompt", ()
 })
 
 // The owner's live lost-prompt case: thread_create({ ..., message: "<brief>" }) answered ok with no prompt and no error,
-// because an unknown field was dropped silently. A field a tool does not take is refused, naming it and the field meant.
+// because an unknown field was dropped silently. `message` is now thread_create's alias of `prompt` (#15073), so the
+// brief runs; a field a tool does not take is still refused, naming it and the field meant.
 describe("thread tool fields the tool does not take", () => {
-  test("#given a create that passes its brief as message #when created #then invalid_arguments names message, suggests prompt, and nothing is created", async () => {
+  test("#given a create that passes its brief as message #when created here and on another device #then the brief is delivered as the prompt, never dropped", async () => {
     const a = account()
-    const { run, openSession } = surface(a.remote)
+    const { run } = surface(a.remote)
     const here = await run("thread_create", { name: "misnamed-here", message: "build it" })
     const there = await run("thread_create", { name: "misnamed-there", device: "studio", message: "build it" })
-    for (const result of [here, there])
-      expect(result).toMatchObject({
-        kind: "error",
-        error: { code: "invalid_arguments", details: { field: "message", suggestion: "prompt" } },
-      })
-    expect(openSession).not.toHaveBeenCalled()
-    expect(a.sent).toEqual([])
+    for (const result of [here, there]) {
+      expect(result).toMatchObject({ kind: "ok" })
+      expect((result as { prompt?: unknown }).prompt).not.toBeNull()
+    }
   })
 
   test("#given a create with a name and no prompt #when created #then the result says prompt null: nothing was sent", async () => {
