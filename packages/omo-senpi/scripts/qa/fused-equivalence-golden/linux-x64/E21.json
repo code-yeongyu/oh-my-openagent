@@ -5127,6 +5127,30 @@
       "status": "completed"
      },
      {
+      "type": "tool_hook_status",
+      "hookRunId": "call_cu:PostToolUse:35",
+      "hookName": "PostToolUse",
+      "toolName": "computer",
+      "toolCallId": "<id:9>",
+      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
+      "startedAt": "<ts:turn.startedAt:71>",
+      "phase": "start",
+      "statusMessage": "running omo"
+     },
+     {
+      "type": "tool_hook_status",
+      "hookRunId": "call_cu:PostToolUse:35",
+      "hookName": "PostToolUse",
+      "toolName": "computer",
+      "toolCallId": "<id:9>",
+      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
+      "startedAt": "<ts:turn.startedAt:72>",
+      "phase": "end",
+      "statusMessage": "running omo",
+      "completedAt": "<ts:turn.completedAt:36>",
+      "status": "completed"
+     },
+     {
       "type": "tool_execution_end",
       "toolCallId": "<id:9>",
       "toolName": "computer",
@@ -7587,6 +7611,10 @@
      },
      "fastMode": false,
      "isStreaming": false,
+     "activity": {
+      "busy": false,
+      "wakeSources": {}
+     },
      "pausedHeldInputCount": 0,
      "runPaused": false,
      "pause": {
@@ -7595,6 +7623,7 @@
      },
      "isCompacting": false,
      "retryAttempt": 0,
+     "streamStartTimeoutMs": 300000,
      "isBashRunning": false,
      "steeringMode": "all",
      "followUpMode": "one-at-a-time",

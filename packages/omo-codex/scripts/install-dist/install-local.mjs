@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:6a77f933f8b1610d168110d1dbcd19ab21bfc3b26aee76de6db64f0415555057:04a636ee233dd33d66a923738ae809ea6757851b80d0ded9ddd3fdec318028b1
+// omo-codex-install:440bea0d63583a4f73613f5dab180f64766e54a5c5ea30b4d4d29f0222db1f66:1a2ffe2bf83d640c7fd1646f96acce5d19e8e5b655ce973f29b11cbe679732f0
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -6428,6 +6428,15 @@ var init_keyword_detector = __esm(() => {
   });
 });
 
+// packages/omo-config-core/src/schema/github-cli-reminder.ts
+var OmoGithubCliReminderSettingsSchema;
+var init_github_cli_reminder = __esm(() => {
+  init_zod();
+  OmoGithubCliReminderSettingsSchema = object({
+    enabled: boolean2().optional()
+  }).strict();
+});
+
 // packages/omo-config-core/src/schema/harness.ts
 var HARNESS_IDS, OMO_CONFIG_HARNESS_IDS, OmoHarnessIdSchema, OMO_CONFIG_LEGACY_HARNESS_ALIASES, OMO_CONFIG_LEGACY_HARNESS_IDS;
 var init_harness = __esm(() => {
@@ -7117,6 +7126,7 @@ var init_config = __esm(() => {
   init_computer();
   init_git_master();
   init_keyword_detector();
+  init_github_cli_reminder();
   init_memory();
   init_model_catalog();
   init_model_pad();
@@ -7156,6 +7166,7 @@ var init_config = __esm(() => {
     disabled_skills: OmoDisabledSkillsSchema.optional(),
     enabled_skills: OmoEnabledSkillsSchema.optional(),
     keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
+    github_cli_reminder: OmoGithubCliReminderSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional()
   }).strict();
   OmoConfigProfileSchema = object({
@@ -7180,6 +7191,7 @@ var init_config = __esm(() => {
     disabled_skills: OmoDisabledSkillsSchema.optional(),
     enabled_skills: OmoEnabledSkillsSchema.optional(),
     keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
+    github_cli_reminder: OmoGithubCliReminderSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional(),
     "[opencode]": OmoOpenCodeHarnessConfigSchema.optional(),
     "[native]": OmoTypedHarnessConfigSchema.optional(),
@@ -7209,6 +7221,7 @@ var init_config = __esm(() => {
     disabled_skills: OmoDisabledSkillsSchema.optional(),
     enabled_skills: OmoEnabledSkillsSchema.optional(),
     keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
+    github_cli_reminder: OmoGithubCliReminderSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional(),
     "[opencode]": OmoOpenCodeHarnessConfigSchema.optional(),
     "[native]": OmoTypedHarnessConfigSchema.optional(),
@@ -7241,6 +7254,7 @@ var init_config = __esm(() => {
     disabled_skills: OmoDisabledSkillsSchema.optional(),
     enabled_skills: OmoEnabledSkillsSchema.optional(),
     keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
+    github_cli_reminder: OmoGithubCliReminderSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional(),
     "[opencode]": OmoOpenCodeHarnessConfigSchema.optional(),
     "[native]": OmoTypedHarnessConfigSchema.optional(),
@@ -7372,6 +7386,7 @@ var init_schema = __esm(() => {
   init_git_master();
   init_harness();
   init_keyword_detector();
+  init_github_cli_reminder();
   init_legacy_category_names();
   init_legacy_harness_names();
   init_memory();
@@ -19165,6 +19180,9 @@ var init_telemetry_delivery_error = __esm(() => {
       this.status = status;
       this.permanent = status !== undefined && PERMANENT_STATUSES.has(status);
     }
+    static isPermanent(error) {
+      return error instanceof Error && error.name === "TelemetryDeliveryError" && Reflect.get(error, "permanent") === true;
+    }
   };
 });
 
@@ -19350,7 +19368,7 @@ var package_default;
 var init_package = __esm(() => {
   package_default = {
     name: "@oh-my-opencode/omo-codex",
-    version: "5.1.90",
+    version: "5.1.92",
     type: "module",
     private: true,
     description: "Codex harness adapter for oh-my-openagent. Vendored Codex plugin namespace (omo) + TypeScript installer + telemetry.",

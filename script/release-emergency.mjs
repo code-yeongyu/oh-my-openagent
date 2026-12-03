@@ -128,7 +128,7 @@ export function buildEmergencySource({ baseSha, picks, dispatchSha, branch, git,
       if (unmerged.length === 0 || !unmerged.every(isRegeneratedOnStamp)) {
         git(["cherry-pick", "--abort"])
         throw new Error(
-          `#${number} (${sha.slice(0, 12)}) does not apply to the base${unmerged.length ? ` (conflicts: ${unmerged.join(", ")})` : ""}. Add the merged PRs it builds on to emergency_prs, or cut a normal release (source_sha with ci_basis_receipt for a green dev commit)`,
+          `#${number} (${sha.slice(0, 12)}) does not apply to the base${unmerged.length ? ` (conflicts: ${unmerged.join(", ")})` : ""}. Add the merged PRs it builds on to emergency_prs, or cut a normal release (source_sha for a green dev commit)`,
         )
       }
       git(["checkout", "--theirs", "--", ...unmerged])

@@ -34,7 +34,7 @@ export type EntryPageRead =
     }
   | { readonly kind: "error"; readonly error: ThreadToolFailure }
 
-/** How many newest messages a tail must hold (unless the session has fewer) to answer every read. */
+/** How many newest messages a tail must hold (unless the session has fewer) to answer a read with no `limit`. */
 export const CONTEXT_TAIL_MESSAGES = THREAD_TAIL_DEFAULT_ITEMS
 
 /** Whether the current or a previous entry reader issued this cursor. */
@@ -52,13 +52,20 @@ export const staleEntryCursor = (): Extract<EntryPageRead, { readonly kind: "err
   ),
 })
 
+type EntryRead = { readonly max_bytes?: number; readonly cursor?: string; readonly window?: number }
+
+/** The window a read pages: a first read's `limit`, else the one its cursor carries (undefined: the default 60). */
+export function entryReadWindow(read: EntryRead): number | undefined {
+  if (read.window !== undefined) return read.window
+  const cursor = read.cursor === undefined ? null : decodeEntryCursor(read.cursor)
+  return cursor === null || cursor === "retired" ? undefined : cursor.window
+}
+
 /** One bounded slice of the tail; `cursor` must be undefined or an entry cursor (`isEntryCursor`). */
-export function selectEntryPage(
-  tail: ContextTail,
-  read: { readonly max_bytes?: number; readonly cursor?: string },
-): EntryPageRead {
+export function selectEntryPage(tail: ContextTail, read: EntryRead): EntryPageRead {
   const { messages, revision } = tail
-  let floor = Math.max(0, messages.length - CONTEXT_TAIL_MESSAGES)
+  const window = entryReadWindow(read)
+  let floor = Math.max(0, messages.length - (window ?? CONTEXT_TAIL_MESSAGES))
   let end = messages.length
   if (read.cursor !== undefined) {
     const cursor = decodeEntryCursor(read.cursor)
@@ -82,7 +89,7 @@ export function selectEntryPage(
     truncated,
     next_cursor:
       truncated && before !== undefined && first !== undefined
-        ? encodeEntryCursor({ revision, before, floor: first })
+        ? encodeEntryCursor({ revision, before, floor: first, ...(window === undefined ? {} : { window }) })
         : null,
   }
 }

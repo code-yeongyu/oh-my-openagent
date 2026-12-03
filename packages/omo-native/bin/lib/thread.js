@@ -22,7 +22,7 @@ const USAGE = [
   "",
   "  list      [--all-scope] [--state opening|running|idle|inactive|archived[,...]]  (repeatable; default: all but archived)",
   "  send      <target> <text> [--mode auto|steer|follow_up] [--expected-turn <n>] [--idempotency-key <k>] [--collapse-key <k>]",
-  "  read      <target> [--limit <items>] [--max-bytes <n>] [--cursor <c>]",
+  "  read      <target> [--limit <items>] [--from-start] [--max-bytes <n>] [--cursor <c>]",
   "  close     <target> [--force | --graceful [--wait-ms <n>]] [--idempotency-key <k>]",
   "  resume    <target>  (interrupted runs only)",
   "",
@@ -69,13 +69,18 @@ const COMMANDS = {
   },
   read: {
     values: ["--limit", "--max-bytes", "--cursor"],
-    booleans: [],
+    booleans: ["--from-start"],
     arity: [1, 1],
-    call: async (sdk, p, o, scope) =>
-      lastItems(
-        await sdk.read({ ...scope, thread: p[0], max_bytes: integerOption(o, "--max-bytes"), cursor: o["--cursor"] }),
-        integerOption(o, "--limit"),
-      ),
+    // #15146: the window is the reader's, so --limit widens it past 60 and --from-start reads from the first message.
+    call: (sdk, p, o, scope, flags) =>
+      sdk.read({
+        ...scope,
+        thread: p[0],
+        max_bytes: integerOption(o, "--max-bytes"),
+        cursor: o["--cursor"],
+        limit: integerOption(o, "--limit"),
+        ...(flags.has("--from-start") ? { from_start: true } : {}),
+      }),
   },
   close: {
     values: ["--wait-ms", "--idempotency-key"],
@@ -96,11 +101,6 @@ const COMMANDS = {
 
 const INTEGER_FLAGS = ["--expected-turn", "--limit", "--max-bytes"]
 const CHOICE_FLAGS = { "--mode": ["auto", "steer", "follow_up"] }
-
-function lastItems(result, limit) {
-  if (limit === undefined || result.kind !== "ok") return result
-  return { ...result, items: result.items.slice(Math.max(0, result.items.length - limit)) }
-}
 
 function validate(name, parsed) {
   const [min, max] = COMMANDS[name].arity

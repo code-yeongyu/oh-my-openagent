@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto"
 import { chmodSync, existsSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { makeDir, posixSecureFile, type SecureFile } from "../local-api/access.ts"
 import { refuseIfLocalOnly } from "../local-only.ts"
-import { makeDir, platformSecure, type SecureFile } from "../owner-only.ts"
+import { currentUserSid } from "../local-api/dacl.ts"
 import { realTimers, type Timers } from "../timers.ts"
+import { windowsSecureFile } from "./windows-dacl.ts"
 import {
   BINARY_MAX_BYTES,
   CHECKSUMS,
@@ -74,6 +76,11 @@ const VERIFY_FAILED =
 
 const refuse = (refusal: AcquireRefusal, action = VERIFY_FAILED): AcquireResult => ({ ok: false, refusal, action })
 const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex")
+
+const platformSecure: SecureFile =
+  process.platform === "win32"
+    ? async (path, kind, origin) => windowsSecureFile(await currentUserSid())(path, kind, origin)
+    : posixSecureFile
 
 // "not_found" is an HTTP 404; "missing" is every other failed transfer (a throw or a timeout, before or during the
 // body, a body short of its content-length, a 5xx, another status).
