@@ -80,7 +80,7 @@ export const projectItemOps = (gh: GitHub) => ({
     annotations: reads,
     run: async ({ owner, number, query, limit }) => {
       let login = owner;
-      const raw = await collect(limit ?? 30, async (first, after) => {
+      const { raw, truncated } = await collect(limit ?? 30, async (first, after) => {
         const r = await projectQuery(
           gh,
           owner,
@@ -94,7 +94,7 @@ export const projectItemOps = (gh: GitHub) => ({
         login = r.login;
         return at(r.project, "items");
       });
-      return { owner: login, number, items: raw.map(item) };
+      return { owner: login, number, items: raw.map(item), truncated };
     },
   }),
   itemAdd: op({

@@ -519,7 +519,7 @@ describe("thread_list follows the account's device list (#13505)", () => {
 })
 
 describe("a thread its engine closed (t2pp, measured on omo 5.1.69: it vanished from thread_list)", () => {
-  test("#given a listed thread #when thread_close ends it #then thread_list keeps it as inactive from its session file, thread_read reads that file, and a control answers not_resumable instead of not_found", async () => {
+  test("#given a listed thread #when thread_close ends it #then thread_list no longer lists it under any state (#16053), thread_read reads that file, and a control answers not_resumable instead of not_found", async () => {
     const root = realpathSync(scratch())
     const sessionsDir = join(scratch(), "sessions")
     const projectDir = join(sessionsDir, `--${root.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`)
@@ -585,12 +585,17 @@ describe("a thread its engine closed (t2pp, measured on omo 5.1.69: it vanished 
     sessions[0] = open
     expect(table(await run("thread_list", {}))).toEqual({ "dur-a": { state: "idle", status: "live", model: null } })
     expect(await run("thread_close", { thread: "dur-a" })).toMatchObject({ kind: "ok", closed: true })
-    for (const scope of [{}, { all_scope: true }])
-      expect(rows(await run("thread_list", scope))).toEqual([
-        expect.objectContaining({ thread: "dur-a", state: "inactive", status: "resumable", name: "plan the move" }),
-      ])
+    for (const scope of [{}, { all_scope: true }]) {
+      expect(rows(await run("thread_list", scope))).toEqual([])
+      expect(rows(await run("thread_list", { ...scope, state: ["inactive", "archived"] }))).toEqual([])
+    }
     const read = await run("thread_read", { thread: "dur-a" })
     expect(read).toMatchObject({ kind: "ok", thread: "dur-a", source: "session_jsonl" })
+    expect(await run("thread_read", { thread: "dur-a", wait_ms: 0 })).toMatchObject({
+      kind: "ok",
+      source: "session_jsonl",
+      wait: { outcome: "not_waited", waited_ms: 0 },
+    })
     expect(read.kind === "ok" && "items" in read ? read.items.map((item) => item.role) : []).toEqual([
       "user",
       "assistant",

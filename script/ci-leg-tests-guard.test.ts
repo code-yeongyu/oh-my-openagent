@@ -132,8 +132,7 @@ describe("a leg that skipped tests the change needed", () => {
 })
 
 describe("a leg that skipped tests on purpose", () => {
-  // Pull requests run macOS and Windows only with the ci:full-matrix label (#13802); every other
-  // change is proven there by the post-merge dev push, which always runs the full matrix.
+  // Pull requests run Linux only; the post-merge dev push runs macOS and Windows (#16077).
   test("#given a pull request outside the full matrix on a Windows leg #then the leg passes and says tests were intentionally not run", () => {
     const result = runLeg({
       outcomes: ["skipped", "skipped", "skipped"],

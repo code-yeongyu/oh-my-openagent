@@ -252,7 +252,17 @@ describe("wake_reached_no_drain", () => {
     h.session("A")
     const target = h.session("T", { drainRegistered: false })
     for (const mode of ["auto", "follow_up"] as const) {
-      expect(summary(await send(h, "A", "T", `brief ${mode}`, { mode }))).toBe("queued_offline")
+      const result = await send(h, "A", "T", `brief ${mode}`, { mode })
+      expect(summary(result)).toBe("queued_offline")
+      // The offline answer names the reopen that drains the queue (#15249): nothing wakes this
+      // target on its own, so the next action is the explicit thread_create reopen.
+      expect(
+        result.kind === "ok" && result.delivery.kind === "queued_offline" ? result.delivery.next_action : undefined,
+      ).toEqual({
+        resume: "reopen",
+        tool: "thread_create",
+        thread: "T",
+      })
     }
     await h.quiesce()
     expect(h.wakes.filter((wake) => wake.target === "T")).toHaveLength(2)
@@ -732,6 +742,25 @@ describe("held_draft_quiescence", () => {
       marker: existsSync(marker),
       entries: b.runtime.transcriptEntries(id),
     }).toEqual({ state: "applied", marker: false, entries: 1 })
+  })
+})
+
+describe("busy_admission", () => {
+  // senpi#7890: `busy` means the engine enqueued nothing and the delivery stays with its sender; it is never admitted.
+  test("#given the receiver answers busy #when a delivery arrives #then it stays queued and nothing is enqueued, and it is admitted once the receiver accepts", async () => {
+    const h = open()
+    h.session("A")
+    const b = h.session("B")
+    b.runtime.answersBusy = true
+    const id = okId(await send(h, "A", "B", "later"))
+    await b.drain.drain({ reason: "inbox" })
+    expect({ state: (await b.store.deliveryView(id))?.row.state, enqueued: b.runtime.enqueueCalls }).toEqual({
+      state: "queued",
+      enqueued: [],
+    })
+    b.runtime.answersBusy = false
+    await b.drain.drain({ reason: "inbox" })
+    expect(b.runtime.enqueueCalls.map((call) => call.delivery_id)).toEqual([id])
   })
 })
 

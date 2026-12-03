@@ -40,12 +40,7 @@ import {
 import { inputProblems } from "./contract-check"
 import { TYPED_AHEAD_INPUTS, typedAheadProblems } from "./typed-ahead"
 import { custodyResultProblems, gatedProblems, principalInputProblems } from "./custody-check"
-import {
-  freeFieldMappingProblems,
-  loadSnapshot,
-  pinnedEngineExportsContract,
-  sessionShapeProblems,
-} from "./engine-snapshot-check"
+import { engineContract, freeFieldMappingProblems, sessionShapeProblems } from "./engine-contract-check"
 import type { ScenarioTableFile, TableScenario } from "./scenario-table"
 
 // Negative controls of slice P1a-s's checks (#14949): each breaks one thing the real tree holds and expects the check to
@@ -196,9 +191,9 @@ describe("negative controls of custody and the held table (#14949)", () => {
   })
 
   test("#given an engine entry with no omo field, or an omo field with no engine entry #then the mapping names it", () => {
-    const snapshot = loadSnapshot()
+    const contract = engineContract()
     const engineExtra = [
-      ...snapshot.free_fields,
+      ...contract.free_fields,
       { call: "auth.check", field: "value.accounts.[].leaked", origin: "provider" as const, may_embed: true },
     ]
     expect(freeFieldMappingProblems(engineExtra, AUTH_CHECK_FREE_FIELDS).join("\n")).toContain(
@@ -208,34 +203,27 @@ describe("negative controls of custody and the held table (#14949)", () => {
       ...AUTH_CHECK_FREE_FIELDS,
       { field: "accounts[].extra", origin: "provider" as const, may_embed: true },
     ]
-    expect(freeFieldMappingProblems(snapshot.free_fields, omoExtra).join("\n")).toContain(
+    expect(freeFieldMappingProblems(contract.free_fields, omoExtra).join("\n")).toContain(
       "omo accounts[].extra: no entry of the engine's table maps to it",
     )
     const relabelled = AUTH_CHECK_FREE_FIELDS.map((entry) =>
       entry.field === "accounts[].email" ? { ...entry, origin: "configuration" as const } : entry,
     )
-    expect(freeFieldMappingProblems(snapshot.free_fields, relabelled).join("\n")).toContain(
+    expect(freeFieldMappingProblems(contract.free_fields, relabelled).join("\n")).toContain(
       "omo accounts[].email is configuration",
     )
   })
 
   test("#given a required field of the session answer dropped on either side #then the shape check names it", () => {
-    const snapshot = loadSnapshot()
+    const contract = engineContract()
     const session = json(SESSION_RESULTS["engine.auth.check"])
     const looser = { ...session, required: (session.required ?? []).filter((field) => field !== "accounts") }
-    expect(sessionShapeProblems(snapshot, looser).join("\n")).toContain("session required fields")
+    expect(sessionShapeProblems(contract, looser).join("\n")).toContain("session required fields")
     const engineLooser = {
-      ...snapshot,
-      session_required: snapshot.session_required.filter((field) => field !== "provider"),
+      ...contract,
+      session_required: contract.session_required.filter((field) => field !== "provider"),
     }
     expect(sessionShapeProblems(engineLooser, session).join("\n")).toContain("session required fields")
-  })
-
-  test("#given an engine entry with only its command exports, then one that adds a contract export #then only the second counts", () => {
-    // senpi 2026.11.27's ./engine entry exports exactly these three names and none of the contract.
-    const commandsOnly = { ENGINE_COMMANDS: [], GATED_SLICE: "gated", engine: {} }
-    expect(pinnedEngineExportsContract(commandsOnly)).toBe(false)
-    expect(pinnedEngineExportsContract({ ...commandsOnly, RESULT_FREE_FIELDS: [] })).toBe(true)
   })
 
   test("#given a typed-ahead input with no entry, or an entry that is stale or names nothing #then each is named", () => {

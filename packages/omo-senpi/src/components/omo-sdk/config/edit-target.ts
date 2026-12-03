@@ -24,7 +24,6 @@ const PORT_MEMBERS = {
   readBytes: true,
   makeDirectory: true,
   setMode: true,
-  secure: true,
   createDurably: true,
   rename: true,
   remove: true,
@@ -94,13 +93,13 @@ export function crossesSymlink(files: EditFiles, path: string, root: string): bo
 export async function underTargetLock<T>(
   files: EditFiles,
   target: Pick<EditTarget, "path" | "engine">,
-  write: () => T | Promise<T>,
+  write: () => T,
 ): Promise<T> {
   if (!target.engine) return write()
   files.makeDirectory(dirname(target.path))
   const release = await files.lockSettings(target.path)
   try {
-    return await write()
+    return write()
   } finally {
     await release()
   }
