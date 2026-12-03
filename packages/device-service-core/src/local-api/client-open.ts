@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/client-open.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@137cf5563d8c14c9dcb4c0133c08b5953cac492f packages/local-api/src/client-open.ts
 import {
   EventAssembler,
   type ListingResult,
@@ -89,6 +89,8 @@ export type LocalApiClient = {
      * service before either answers invalid_request.
      */
     rows?: 2 | 3 | 4 | 5 | 6 | 7,
+    /** #1602: the round names each device's unlisted count (a service at 0.1.57 or older refuses it). */
+    unlisted?: true,
   ) => Promise<ListingResult>;
   readonly read: (attach: string, options?: ReadOptions) => Promise<ReadPage>;
   readonly oversizedLines: () => number;
@@ -244,11 +246,12 @@ export const openLocalApiClient = async (
     command: (attach, rpc, command_id) => sendCommand(connection, { attach }, rpc, command_id),
     commandTo: (target, rpc, command_id, route, mark) =>
       sendCommand(connection, target, rpc, command_id, route, mark),
-    list: (filter, onRevision, rows) =>
+    list: (filter, onRevision, rows, unlisted) =>
       new Promise<ListingResult>((resolve, reject) => {
         const params = {
           ...(filter === undefined ? {} : { filter }),
           ...(rows === undefined ? {} : { rows }),
+          ...(unlisted === undefined ? {} : { unlisted }),
         };
         const watch = (data: { readonly query_id: string }): void =>
           assembler.watchListing(data.query_id, { resolve, reject }, onRevision);

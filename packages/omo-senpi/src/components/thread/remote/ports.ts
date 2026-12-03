@@ -55,6 +55,8 @@ export type RemoteListing = {
   readonly incomplete: readonly string[]
   /** Each device's round state as the device service names it (`answered`, `timed_out`, `page_cap`, ...), when it does. */
   readonly states?: Readonly<Record<string, string>>
+  /** #15119: per device, the sessions it keeps on disk that its listing does not carry, when the service names them. */
+  readonly unlisted?: Readonly<Record<string, number>>
   readonly host_counts?: Readonly<Record<string, unknown>>
 }
 
@@ -63,6 +65,11 @@ export type RemoteListing = {
  * (`capability_missing` without a grant, `host_detached` when the device is not attached to the relay);
  * `uncertain` means it may have run (the relay lost the evidence), so it is never retried blindly.
  */
+/** One stored page: its entries oldest first, and the entry id the next older page reads before (null at the oldest). */
+export type StoredReadOutcome =
+  | { readonly kind: "ok"; readonly entries: readonly JsonObject[]; readonly next_before: string | null }
+  | { readonly kind: "refused"; readonly reason: string }
+
 export type RemoteCommandOutcome =
   /**
    * `local`: answered from the session's mirror on this device, with no round trip. `located`: the listing key of the
@@ -218,6 +225,16 @@ export type RemoteSessionsPort = {
     options?: { readonly fresh?: boolean; readonly direct?: boolean },
   ) => Promise<RemoteCommandOutcome>
   readonly read: (device: string, sessionId: string, tail: number) => Promise<RemoteCommandOutcome>
+  /**
+   * #15119: the newest `tail` entries (before `before`) of a session `device` keeps only on disk, by its listing key,
+   * read-only and with no attach (relay-daemon#1602). Absent, or refused `unsupported` by an older device service: the
+   * read takes the reopen path instead.
+   */
+  readonly readStored?: (
+    device: string,
+    sessionId: string,
+    page: { readonly tail: number; readonly before?: string },
+  ) => Promise<StoredReadOutcome>
   /** omo#13037 A4.2/A4.3: one single-probe locate of `durableId` on `device`. Absent: no lookup is ever made. */
   readonly lookup?: (device: string, durableId: string) => Promise<RemoteLookupOutcome>
   /**

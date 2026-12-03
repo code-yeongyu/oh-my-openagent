@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/client-listing.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@137cf5563d8c14c9dcb4c0133c08b5953cac492f packages/local-api/src/client-listing.ts
 import { type LocalApiError, protocolViolation } from "./errors.ts";
 import type { ListingRow, LocalEvent, RoundDeviceState } from "./protocol.ts";
 import { assertNever } from "./validate-fields.ts";
@@ -11,6 +11,8 @@ export type ListingRevision = {
 };
 export type ListingResult = ListingRevision & {
   readonly devices: { readonly [device: string]: RoundDeviceState };
+  /** #1602: only for a list that asked `unlisted`; per device, the sessions it keeps on disk and does not list. */
+  readonly unlisted?: { readonly [device: string]: number };
 };
 export type Settle<T> = {
   readonly resolve: (value: T) => void;
@@ -61,6 +63,7 @@ export class ListingTracker {
           rows: last?.rows ?? [],
           incomplete: last?.incomplete ?? [],
           devices: event.devices,
+          ...(event.unlisted === undefined ? {} : { unlisted: event.unlisted }),
         });
       }
       case "sessions.listing_begin":

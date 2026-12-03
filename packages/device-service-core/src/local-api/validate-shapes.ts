@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/validate-shapes.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@137cf5563d8c14c9dcb4c0133c08b5953cac492f packages/local-api/src/validate-shapes.ts
 import { SESSION_DEVICE_MAX_CHARS, SESSION_ID_MAX_CHARS } from "./spec-proto.ts";
 import type {
   DeviceRef,
@@ -12,6 +12,7 @@ import type {
   Status,
 } from "./protocol.ts";
 import { SNAPSHOT_OPTIONAL_FIELDS, snapshotFromOf } from "./validate-snapshot-from.ts";
+import { engineHealthRowsOf } from "./validate-engine-health.ts";
 import {
   absolutePath,
   bool,
@@ -113,10 +114,10 @@ export const statusOf = (v: unknown): Status => {
   const m = known(
     v,
     ["state", "since_ms", "device", "origin_configured", "enabled"],
-    ["detail", "policy", "update", "exe"],
+    ["detail", "policy", "update", "exe", "engines"],
     "status",
   );
-  const { detail, policy, update, exe } = m;
+  const { detail, policy, update, exe, engines } = m;
   return {
     state: oneOf(STATUS_STATES, m["state"], "status.state"),
     since_ms: millis(m["since_ms"], "status.since_ms"),
@@ -127,6 +128,7 @@ export const statusOf = (v: unknown): Status => {
     ...(policy === undefined ? {} : { policy: policyOf(policy) }),
     ...(update === undefined ? {} : { update: statusUpdateOf(update) }),
     ...(exe === undefined ? {} : { exe: absolutePath(exe, "status.exe") }),
+    ...(engines === undefined ? {} : { engines: engineHealthRowsOf(engines) }),
   };
 };
 

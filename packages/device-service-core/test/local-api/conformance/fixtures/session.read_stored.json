@@ -1,0 +1,114 @@
+{
+  "request": "session.read_stored",
+  "cases": [
+    {
+      "name": "a page of a stored session answers its entries in the response; an entry over the size limit stays an entry_ref",
+      "outcome": "ok",
+      "steps": [
+        {
+          "send": {
+            "id": "1",
+            "type": "session.read_stored",
+            "device": "dev-peer-1",
+            "session": "c2Vzc2lvbi1rZXktMDAwMQ",
+            "before_entry_id": "e-3"
+          }
+        },
+        {
+          "expect": {
+            "id": "1",
+            "type": "response",
+            "ok": true,
+            "data": {
+              "next_before": null,
+              "entries": [
+                {
+                  "kind": "entry",
+                  "entry_id": "e-1"
+                },
+                {
+                  "kind": "entry_ref",
+                  "entry_id": "e-2",
+                  "bytes": 20000000
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a tail over 200 is refused",
+      "outcome": "refusal",
+      "steps": [
+        {
+          "send": {
+            "id": "1",
+            "type": "session.read_stored",
+            "device": "dev-peer-1",
+            "session": "c2Vzc2lvbi1rZXktMDAwMQ",
+            "tail": 201
+          }
+        },
+        {
+          "expect": {
+            "id": "1",
+            "type": "response",
+            "ok": false,
+            "error": {
+              "code": "invalid_request"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a session that is not a stream session key is refused",
+      "outcome": "refusal",
+      "steps": [
+        {
+          "send": {
+            "id": "1",
+            "type": "session.read_stored",
+            "device": "dev-peer-1",
+            "session": "../sessions/x.jsonl"
+          }
+        },
+        {
+          "expect": {
+            "id": "1",
+            "type": "response",
+            "ok": false,
+            "error": {
+              "code": "invalid_request"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a device outside the account is refused peer_not_found",
+      "outcome": "refusal",
+      "steps": [
+        {
+          "send": {
+            "id": "1",
+            "type": "session.read_stored",
+            "device": "dev-nobody",
+            "session": "c2Vzc2lvbi1rZXktMDAwMQ"
+          }
+        },
+        {
+          "expect": {
+            "id": "1",
+            "type": "response",
+            "ok": false,
+            "error": {
+              "code": "peer_not_found"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

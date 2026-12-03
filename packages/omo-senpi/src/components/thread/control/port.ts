@@ -118,6 +118,12 @@ export function controlRefusalOf(error: unknown): ThreadToolFailure | undefined 
 }
 
 /** The thread a result names: `thread`, the address to pass back, and its device when it is on another one. */
+/** What a read needs of a control (`thread_read`): a live one, or a stored one that reads a session file (#15119). */
+export type ReadableControl = Pick<
+  SessionControl,
+  "thread_id" | "device" | "title" | "waitSettled" | "readEntryPage" | "getMessages"
+>
+
 export function controlIdentity(control: Pick<SessionControl, "thread_id" | "device">): {
   readonly thread: string
   readonly device?: string

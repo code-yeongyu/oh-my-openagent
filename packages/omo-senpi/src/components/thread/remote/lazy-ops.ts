@@ -7,9 +7,10 @@ import type * as RelayTransport from "./relay-transport"
 import type * as RelayControl from "../control/relay-control"
 import type * as Receipt from "./receipt"
 import type * as ReopenParked from "./reopen-parked"
+import type * as StoredRead from "./stored-read"
 import type * as HolderRetire from "./holder-retire"
 import type * as CloseLocated from "../control/close-located"
-import type { SessionControl } from "../control/port"
+import type { ReadableControl, SessionControl } from "../control/port"
 import type { DeliveryTransport } from "../gateway/transport"
 import type { HolderPort } from "../control/close-located"
 import type { RemoteSessionRow, RemoteThreadSurface } from "./ports"
@@ -22,6 +23,7 @@ type Runtime = Pick<
   Pick<typeof RelayControl, "createRelayControl"> &
   Pick<typeof Receipt, "readReceipt"> &
   Pick<typeof ReopenParked, "reopenParkedRow"> &
+  Pick<typeof StoredRead, "readStoredThread"> &
   Pick<typeof HolderRetire, "holderPort"> &
   Pick<typeof CloseLocated, "closeLocated"> &
   Pick<typeof MonitorSource, "createRemoteMonitorSource" | "resolveMonitorTarget">
@@ -43,6 +45,12 @@ export const claimCreatedAlias = async (...args: Parameters<Runtime["claimCreate
   await (await runtime()).claimCreatedAlias(...args)
 export const reopenParkedRow = async (...args: Parameters<Runtime["reopenParkedRow"]>) =>
   await (await runtime()).reopenParkedRow(...args)
+/** #15119: a read of a row its device keeps only on disk, through that device's stored read (`remote/stored-read.ts`). */
+export const readStoredThread = async <R>(
+  remote: RemoteThreadSurface,
+  row: RemoteSessionRow,
+  read: (control: ReadableControl) => Promise<R>,
+): Promise<R | undefined> => await (await runtime()).readStoredThread(remote, row, read)
 /** The holder port a close uses (`closeLocated`); each call loads the sidecar's port, which holds no state. */
 export const holderPort = (remote: RemoteThreadSurface): HolderPort => ({
   retire: async (device, durableId) => (await runtime()).holderPort(remote).retire(device, durableId),

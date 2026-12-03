@@ -174,6 +174,8 @@ const LISTING_NEXT_ACTIONS: Readonly<Record<ListingCause, string>> = {
     "The listing request never reached the device; call thread_list again (tool.thread_list({ all_scope: true }) in an eval cell), and if it repeats check this device's relay connection (omo remote status).",
   skipped:
     "The relay did not ask the device this round (it is away); any rows shown are the relay's last snapshot. Once it is back, call thread_list again (tool.thread_list({ all_scope: true }) in an eval cell).",
+  kept_on_disk:
+    "The device keeps more threads on disk than it lists (`dropped` counts them: ended threads no engine there runs), so retrying lists the same part; read or address one directly as <device>/<thread id> (tool.thread_read({ thread: '<device>/<thread id>' }) in an eval cell).",
 }
 
 // `threads` counts the threads THIS result lists on the device, so it reads the same for every row: this device's are
@@ -184,6 +186,7 @@ function deviceRows(
   self: { readonly id: string | null; readonly name: string | null },
   listingOf: (device: string) => DeviceListing,
   listingCauseOf: (device: string) => ListingCause | undefined,
+  unlistedOf: (device: string) => number | undefined,
   threads: readonly { readonly device?: string }[],
   local: {
     readonly dropped?: number
@@ -209,6 +212,7 @@ function deviceRows(
   return devices.map((row) => {
     const thisDevice = row.device === self.id
     const cause = thisDevice ? undefined : listingCauseOf(row.device)
+    const unlisted = thisDevice ? undefined : unlistedOf(row.device)
     return {
       device: row.device,
       name: row.label,
@@ -224,6 +228,8 @@ function deviceRows(
       host_counts: thisDevice ? (local.host_counts ?? null) : hostCountsFor(remoteCounts, row.device),
       threads: threads.filter((thread) => (thread.device ?? self.id) === row.device).length,
       ...(thisDevice && local.dropped !== undefined ? { dropped: local.dropped } : {}),
+      // #15119: another device's threads kept only on disk, which its listing does not carry.
+      ...(unlisted !== undefined && unlisted > 0 ? { dropped: unlisted } : {}),
     }
   })
 }
@@ -300,6 +306,7 @@ export async function listAcross(
             { id: here, name: hereName },
             account.listingOf,
             account.listingCauseOf,
+            account.unlistedOf,
             threads,
             {
               dropped: local.inactive_dropped,

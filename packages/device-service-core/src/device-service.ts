@@ -23,6 +23,7 @@ import { REFUSED_BEFORE_SENDING } from "./refused-before-sending.ts"
 import { newestRowsListing } from "./listing-rows.ts"
 import type { CommandRpc } from "./local-api/protocol.ts"
 import type { SessionCandidate } from "./local-api/protocol-command.ts"
+import type { StoredReadPage } from "./local-api/protocol-stored-read.ts"
 import { randomBytes } from "node:crypto"
 import { minimumInEffect, type MinimumsOption } from "./minimum-in-effect.ts"
 import { compareVersions } from "./release/version.ts"
@@ -279,6 +280,15 @@ export type DeviceService = {
     options?: { readonly single?: boolean },
   ) => Promise<SessionCandidate>
   /**
+   * #15119 (relay-daemon#1602): a page of a session `device` keeps only as a session file, by the key it answered (a
+   * listing row or `locate`), read-only and without an attach. A service that predates it rejects `unknown_type`.
+   */
+  readonly readStored: (
+    device: string,
+    session: string,
+    options: { readonly tail: number; readonly before_entry_id?: string },
+  ) => Promise<StoredReadPage>
+  /**
    * omo#13037: `session.command {wake: {device, durable_id}, rpc}` for a session of `device` that no listing maps; the
    * device service answers it with the receiving consumer's reply or its own refusal (wake_unavailable, session_gone,
    * ambiguous_session) in the outcome's receipt. Rejects `unsupported` before sending toward a device that lacks the
@@ -345,6 +355,11 @@ export const LOCATE_SINGLE_MIN_SERVICE_VERSION: string | null = "0.1.13"
  * when a status.get asks for it. Older services refuse the unknown field, so below it status.get keeps today's bytes.
  */
 export const SIGN_IN_REASON_MIN_SERVICE_VERSION = "0.1.31"
+/**
+ * #15119: the first device service that answers `sessions.list {unlisted: true}` and `session.read_stored`
+ * (omo-relay-daemon #1602), the release after device-service-v0.1.57. Below it neither is sent.
+ */
+export const STORED_SESSIONS_MIN_SERVICE_VERSION = "0.1.58"
 
 const serviceAtLeast = (serviceVersion: string, minimum: string | null): boolean =>
   minimum !== null && compareVersions(serviceVersion, minimum) >= 0
@@ -448,7 +463,10 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
     },
     thisDevice: async () => (await client.request("device.info", {})).device,
     devices: async () => (await client.request("devices.list", {})).devices,
-    sessions: newestRowsListing(client),
+    sessions: newestRowsListing(
+      client,
+      serviceAtLeast(client.welcome.service_version, STORED_SESSIONS_MIN_SERVICE_VERSION),
+    ),
     // The mark rides only to a service that carries it; below that, every command keeps today's bytes.
     attach: async (device, sessionId) => {
       const attached = await openAttach(client, device, sessionId, timers)
@@ -528,6 +546,14 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
         engine_id: engineId,
         ...(options?.single === true && takesSingleLocate ? { single: true as const } : {}),
       }),
+    readStored: async (device, session, options) => {
+      if (!serviceAtLeast(client.welcome.service_version, STORED_SESSIONS_MIN_SERVICE_VERSION))
+        throw new NotSentError(
+          "unsupported",
+          `device service ${client.welcome.service_version} is older than ${STORED_SESSIONS_MIN_SERVICE_VERSION}, which reads stored sessions`,
+        )
+      return await client.request("session.read_stored", { device, session, ...options })
+    },
     wakeCommand: async (device, durableId, rpc, options) => {
       if (!carriesWakeMark) throw olderThanWakeMinimum(client.welcome.service_version, wakeMarkMinimum)
       return await followDelegatedCommand(

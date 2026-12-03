@@ -6,6 +6,13 @@ import type { RemoteSessionRow } from "./remote/ports"
 import { gatewayDatabasePath } from "./gateway/paths"
 import { type ThreadHostSession } from "./tools"
 import { B_FILE, B_ROW, comparable, createRemoteThreadFixture } from "./thread-remote-fixture"
+import { sessionEntries } from "./thread-remote-entries-fixture"
+
+// #15119: a short conversation b keeps only on disk.
+const STORED_MESSAGES = [1, 2, 3].flatMap((turn) => [
+  { role: "user", content: `stored question ${turn}`, timestamp: turn * 2 },
+  { role: "assistant", content: [{ type: "text", text: `stored answer ${turn}` }], timestamp: turn * 2 + 1 },
+])
 
 const { account, surface, cleanup } = createRemoteThreadFixture()
 afterEach(cleanup)
@@ -267,6 +274,24 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     const actions = ["slow", "silent", "big"].map((device) => row(device)?.listing_next_action)
     for (const action of actions) expect(typeof action === "string" && action.length > 0).toBe(true)
     expect(new Set(actions).size).toBe(3)
+  })
+
+  test("#given b answers its listing in full but keeps 1295 ended threads only on disk #when thread_list runs #then b's row is incomplete, kept_on_disk, with dropped 1295 and a next action, never listed as complete (#15119)", async () => {
+    const a = account({ states: { b: "answered" }, unlisted: { b: 1295 } })
+    const { run } = surface(a.remote)
+    const listed = await run("thread_list", { all_scope: true })
+    const devices = listed.kind === "ok" && "devices" in listed ? (listed.devices ?? []) : []
+    const b = devices.find((entry) => entry.device === "b")
+    expect(b).toMatchObject({ listing: "incomplete", listing_cause: "kept_on_disk", dropped: 1295, threads: 1 })
+    expect(typeof b?.listing_next_action === "string" && b.listing_next_action.includes("<device>/<thread id>")).toBe(
+      true,
+    )
+    const none = account({ states: { b: "answered" }, unlisted: { b: 0 } })
+    const plain = await surface(none.remote).run("thread_list", { all_scope: true })
+    const listedB =
+      plain.kind === "ok" && "devices" in plain ? plain.devices?.find((entry) => entry.device === "b") : undefined
+    expect(listedB).toMatchObject({ listing: "listed" })
+    expect(listedB).not.toHaveProperty("dropped")
   })
 
   test("#given an ended thread on b this device never held #when thread_create names it by id #then b names the session file for its id and opens that file, never the listed folder; no device is passed or needed (#14170)", async () => {
@@ -539,6 +564,25 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     ).toEqual([B_FILE])
     expect(a.sent.filter((entry) => entry.rpc?.["type"] === "admit_external_message")).toHaveLength(1)
     expect(a.sent.filter((entry) => entry.via === "wake")).toEqual([])
+  })
+
+  // #15119: b keeps the thread only on disk (an ended row) and its device service reads stored sessions. The read comes
+  // from b's session file through that stored read: nothing reopens the thread on b, and nothing reaches b's engine.
+  test("#given b keeps an ended thread only on disk and its device service reads stored sessions #when thread_read names it #then the transcript comes from b's stored read, and nothing is reopened or sent to b's engine (#15119)", async () => {
+    const stored = { entries: sessionEntries(STORED_MESSAGES), pages: 0 }
+    const a = account({ rows: [{ ...B_ROW, state: "ended" }], live: [], stored })
+    const { run } = surface(a.remote)
+    const read = await run("thread_read", { thread: "dur-on-b" })
+    expect(read).toMatchObject({ kind: "ok", thread: "dur-on-b", device: "b" })
+    const items = read.kind === "ok" && "items" in read ? read.items : []
+    expect(JSON.stringify(items)).toContain("stored answer 3")
+    expect(stored.pages).toBeGreaterThan(0)
+    expect(a.sent.filter((entry) => entry.via === "read_stored").map((entry) => entry.session)).toContain(
+      B_ROW.session_id,
+    )
+    expect(
+      a.sent.filter((entry) => entry.via === "endpoint" || entry.via === "session" || entry.via === "wake"),
+    ).toEqual([])
   })
 
   // 2026-11-27: a thread this device closed was read minutes later, and the read reopened it on its holder (find_session,

@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/validate-events.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@137cf5563d8c14c9dcb4c0133c08b5953cac492f packages/local-api/src/validate-events.ts
 import { SESSION_READ_TAIL_MAX } from "./spec-proto.ts";
 import type { CommandStateEvent, EventKind, LocalEvent, RoundDeviceState } from "./protocol.ts";
 import {
@@ -57,6 +57,20 @@ const devicesOf = (v: unknown): { readonly [device: string]: RoundDeviceState } 
   return out;
 };
 
+// #1602: per device, how many sessions it keeps on disk and does not list.
+const unlistedOf = (v: unknown): { readonly [device: string]: number } => {
+  if (!isRecord(v)) return fail("round unlisted");
+  const out: Record<string, number> = {};
+  for (const [device, count] of Object.entries(v))
+    out[safeKey(deviceId(device), "unlisted device")] = uint(
+      count,
+      0,
+      Number.MAX_SAFE_INTEGER,
+      "unlisted",
+    );
+  return out;
+};
+
 // The evidence rule: a reason only for a refusal or an uncertain outcome, retryable exactly for the two states in
 // which the recipient provably cannot hold the command.
 const commandStateOf = (v: Fields): CommandStateEvent => {
@@ -110,7 +124,7 @@ const VALIDATORS: EventValidators<EventKind> = {
     status: statusOf(eventFields(v, ["status"])["status"]),
   }),
   "sessions.round": (v) => {
-    const m = eventFields(v, ["query_id", "state", "devices"]);
+    const m = eventFields(v, ["query_id", "state", "devices"], ["unlisted"]);
     const state = oneOf(ROUND_STATES, m["state"], "round state");
     return {
       type: "event",
@@ -118,6 +132,7 @@ const VALIDATORS: EventValidators<EventKind> = {
       query_id: queryOf(m),
       state,
       devices: devicesOf(m["devices"]),
+      ...(m["unlisted"] === undefined ? {} : { unlisted: unlistedOf(m["unlisted"]) }),
     };
   },
   "sessions.listing_begin": (v) => {

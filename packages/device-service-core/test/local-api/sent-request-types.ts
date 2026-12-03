@@ -35,6 +35,7 @@ export const OMO_SENT_REQUEST_TYPES = [
   "session.endpoints",
   "session.locate",
   "session.read",
+  "session.read_stored",
   "sessions.list",
   "status.get",
   "status.subscribe",

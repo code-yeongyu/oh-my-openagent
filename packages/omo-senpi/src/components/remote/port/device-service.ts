@@ -336,6 +336,8 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
       ],
       // Kept as named, so a device's row can say why its listing did not finish (#15258).
       ...(listed.devices === undefined ? {} : { states: listed.devices }),
+      // #15119: a device may answer in full and still keep sessions on disk its listing leaves out.
+      ...(listed.unlisted === undefined ? {} : { unlisted: listed.unlisted }),
     }
   }
   // Only the unfiltered account listing waits on every device, so only it is shared; a one-device listing goes out as asked.
@@ -476,6 +478,24 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
           : [],
       )
       return { kind: "ok", response: { entries } }
+    },
+    readStored: async (device, sessionId, page) => {
+      try {
+        const read = await (
+          await svc()
+        ).readStored(device, sessionId, {
+          tail: page.tail,
+          ...(page.before === undefined ? {} : { before_entry_id: page.before }),
+        })
+        const entries: JsonObject[] = read.entries.flatMap((item) =>
+          item.kind === "entry" && typeof item.entry === "object" && item.entry !== null && !Array.isArray(item.entry)
+            ? [item.entry as JsonObject]
+            : [],
+        )
+        return { kind: "ok", entries, next_before: read.next_before }
+      } catch (error) {
+        return { kind: "refused", reason: sessionReason(notSentReason(error)) }
+      }
     },
     watch: async (device, sessionId, handlers, watchOptions) =>
       await openSessionWatch(

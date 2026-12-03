@@ -43,8 +43,9 @@ type Kept = { readonly entries: JsonObject[]; readonly complete: boolean; readon
 type Page = { readonly entries: JsonObject[]; readonly leaf: string | null; readonly more: boolean }
 type Refusal = Exclude<RemoteCommandOutcome, { readonly kind: "ok" }>
 
-const kept = new WeakMap<RemoteSessionsPort, Map<string, Kept>>()
-const unpaged = new WeakMap<RemoteSessionsPort, Set<string>>()
+type EntriesPort = Pick<RemoteSessionsPort, "sessionCommand">
+const kept = new WeakMap<EntriesPort, Map<string, Kept>>()
+const unpaged = new WeakMap<EntriesPort, Set<string>>()
 
 const idOf = (entry: JsonObject | undefined): string | undefined =>
   typeof entry?.["id"] === "string" ? entry["id"] : undefined
@@ -74,7 +75,7 @@ function keep(sessions: Map<string, Kept>, key: string, entries: JsonObject[], c
 }
 
 export async function readContextTail(
-  port: RemoteSessionsPort,
+  port: EntriesPort,
   device: string,
   sessionId: string,
   project: SessionProjector,

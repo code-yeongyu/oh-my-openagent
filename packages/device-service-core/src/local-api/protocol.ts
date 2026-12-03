@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/protocol.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@137cf5563d8c14c9dcb4c0133c08b5953cac492f packages/local-api/src/protocol.ts
 import type {
   Capability,
   ClientName,
@@ -18,6 +18,7 @@ export type * from "./protocol-delegated.ts";
 export * from "./protocol-presenter.ts";
 export * from "./protocol-deliveries.ts";
 import type { DeliveriesRequest, DeliveriesResponseData } from "./protocol-deliveries.ts";
+import type { SessionReadStored, StoredReadResponseData } from "./protocol-stored-read.ts";
 import type { AttachFeatures, ControlRequest, ControlResponseData } from "./protocol-control.ts";
 import type { MachineRequest, MachineResponseData } from "./protocol-machine.ts";
 import type { DelegatedRequest, DelegatedResponseData } from "./protocol-delegated.ts";
@@ -141,6 +142,8 @@ export type SessionsList = {
    * those and `engine_version` (#1447); absent, they never do.
    */
   readonly rows?: 2 | 3 | 4 | 5 | 6 | 7;
+  /** #1602: each sessions.round names, per device, how many sessions it keeps on disk and does not list. */
+  readonly unlisted?: true;
 };
 // #1066: opt in, on this connection, to sessions.listing_changed. Send it only to a service at or above the release
 // that ships it (docs/local-api.md); an older service refuses the request type.
@@ -199,6 +202,7 @@ export type LocalRequest =
   | SessionCommand
   | SessionCommandPart
   | SessionRead
+  | SessionReadStored
   | EnforcementReport
   | ShutdownForUpgrade
   | ControlRequest
@@ -242,7 +246,8 @@ export type ResponseData = {
 } & ControlResponseData &
   DelegatedResponseData &
   MachineResponseData &
-  DeliveriesResponseData;
+  DeliveriesResponseData &
+  StoredReadResponseData;
 export type PathRefusal = { readonly component: string; readonly problem: PathRefusalProblem };
 export type ErrorBody = {
   readonly code: ErrorCode;

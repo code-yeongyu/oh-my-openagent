@@ -95,6 +95,8 @@ export type Account = {
   readonly listingOf: (device: string) => DeviceListing
   /** Why the device's listing is `incomplete` this round (#15258); undefined for a device listed in full or offline. */
   readonly listingCauseOf: (device: string) => ListingCause | undefined
+  /** #15119: how many sessions the device keeps on disk that its listing does not carry, when the service names it. */
+  readonly unlistedOf: (device: string) => number | undefined
   /** The device an earlier round listed `id` on (a thread id or listing key), when that device missed this round. */
   readonly missedHolder: (id: string) => string | undefined
   /**
@@ -199,6 +201,7 @@ export function rosterAccount(here: string | null, roster: readonly RemoteDevice
     incomplete: [],
     listingOf: (device) => deviceListing(device, listing, online),
     listingCauseOf: () => undefined,
+    unlistedOf: () => undefined,
     missedHolder: () => undefined,
     lastHolder: () => undefined,
   }
@@ -251,6 +254,7 @@ export async function readAccount(remote: RemoteThreadSurface, given: AccountRea
               listing.rows.filter((row) => row.device === device && row.source !== "cache").length,
             )
           : undefined,
+      unlistedOf: (device) => ("unlisted" in listing ? listing.unlisted?.[device] : undefined),
       missedHolder: (id) => {
         const device = earlier(id)
         return device !== undefined && device !== here && missing.has(device) ? device : undefined
