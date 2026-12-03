@@ -38,6 +38,9 @@ export type RefusalReason =
   | "target_retired"
   /** A newer delivery from the same sender under the same collapse key replaced it before the target took it (#14428). */
   | "superseded"
+  /** Dropped or re-queued on another session by the SDK's backlog call before the target took it (#15187). */
+  | "cancelled"
+  | "moved"
 
 export type ProcessIdentity = {
   readonly pid: number
@@ -256,7 +259,8 @@ export type AdmissionLedger = {
 export type ReconcileRequest = {
   readonly now: number
   readonly target_durable_id: string
-  readonly self: ProcessIdentity
+  /** The runtime reconciling its own claims; null for a caller that runs none for the target (it holds no claim). */
+  readonly self: ProcessIdentity | null
   readonly ledger: AdmissionLedger
   readonly session_path: string | null
 }
@@ -314,7 +318,12 @@ export type GatewayDeliveryDelivery =
   | { readonly kind: "started" | "steered"; readonly turn_id: string }
   | { readonly kind: "queued"; readonly queue_position: number; readonly waiting_on?: DeliveryWait }
   /** `reason: wake_unavailable`: the same-device switch is on and the target was asked to wake, but no carrier runs (#13037). */
-  | { readonly kind: "queued_offline"; readonly queue_position: number; readonly reason?: "wake_unavailable" }
+  | {
+      readonly kind: "queued_offline"
+      readonly queue_position: number
+      readonly reason?: "wake_unavailable"
+      readonly next_action?: { readonly resume: "reopen"; readonly tool: "thread_create"; readonly thread: string }
+    }
 
 /**
  * What the receiver is parked on while the delivery waits (omo#13037 5.1): an approval (a tool permission or question) a
@@ -323,8 +332,13 @@ export type GatewayDeliveryDelivery =
  * lifts it). `device` is the account device it waits on; absent when this install has no device identity (#13014).
  */
 export type DeliveryWait =
-  | { readonly kind: "approval" | "hold" | "wake" | "host_identity_unproven"; readonly device?: string }
-  | ({ readonly kind: "engine_turn_cap"; readonly device?: string } & EngineTurnCap)
+  | {
+      readonly kind: "approval" | "hold" | "wake" | "host_identity_unproven"
+      readonly device?: string
+      /** On a `hold`: how the message can move, the guarded resume of an interrupted run (contract row 30). */
+      readonly next_action?: string
+    }
+  | ({ readonly kind: "engine_turn_cap"; readonly device?: string; readonly next_action?: string } & EngineTurnCap)
 
 export type GatewayDeliverySuccess = {
   readonly kind: "ok"

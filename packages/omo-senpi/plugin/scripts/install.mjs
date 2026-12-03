@@ -116,7 +116,7 @@ function releaseChannel(version) {
 }
 function renderLocalLauncher(options) {
   const channel = releaseChannel(options.version);
-  const updateCommand = channel === "beta" ? "bun add -g omo-ai@beta" : "bun add -g omo-ai";
+  const updateCommand = channel === "beta" ? "bun add -g --trust omo-ai@beta" : "bun add -g --trust omo-ai";
   const brand = {
     name: "OmO",
     logo: OMO_BRAND_LOGO,
@@ -235,9 +235,9 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/sdk.js",
     specifier: "#omo-sdk",
     lazy: false,
-    ceiling: 647413,
+    ceiling: 626138,
     staticSet: "omo-sdk-static-modules.json",
-    packages: ["jsonc-parser", "typebox", "zod"]
+    packages: ["typebox", "zod"]
   },
   {
     name: "threads",
@@ -245,9 +245,19 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/threads.js",
     specifier: "#omo-sdk-threads-runtime",
     lazy: true,
-    ceiling: 316699,
+    ceiling: 344405,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"]
+  },
+  {
+    name: "config",
+    entry: "src/components/omo-sdk/config/runtime-entry.ts",
+    output: "runtime/omo-sdk/config.js",
+    specifier: "#omo-sdk-config-runtime",
+    lazy: true,
+    ceiling: 319823,
+    staticSet: "omo-sdk-config-static-modules.json",
+    packages: ["graceful-fs", "jsonc-parser", "proper-lockfile", "retry", "signal-exit", "zod"]
   },
   {
     name: "enroll",
@@ -255,9 +265,39 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/enroll.js",
     specifier: "#omo-sdk-enroll-runtime",
     lazy: true,
-    ceiling: 276768,
+    ceiling: 295501,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"]
+  },
+  {
+    name: "account",
+    entry: "src/components/omo-sdk/account/runtime-entry.ts",
+    output: "runtime/omo-sdk/account.js",
+    specifier: "#omo-sdk-account-runtime",
+    lazy: true,
+    ceiling: 344244,
+    staticSet: "omo-sdk-account-static-modules.json",
+    packages: ["zod"]
+  },
+  {
+    name: "custody",
+    entry: "src/components/omo-sdk/custody/runtime-entry.ts",
+    output: "runtime/omo-sdk/custody.js",
+    specifier: "#omo-sdk-custody-runtime",
+    lazy: true,
+    ceiling: 54572,
+    staticSet: "omo-sdk-custody-static-modules.json",
+    packages: []
+  },
+  {
+    name: "signIn",
+    entry: "src/components/omo-sdk/account/sign-in-runtime-entry.ts",
+    output: "runtime/omo-sdk/sign-in.js",
+    specifier: "#omo-sdk-sign-in-runtime",
+    lazy: true,
+    ceiling: 456347,
+    staticSet: "omo-sdk-sign-in-static-modules.json",
+    packages: ["typebox", "zod"]
   }
 ];
 var runtimeArtifactPaths = (table = SDK_RUNTIME_FILES) => table.map((row) => join3(...row.output.split("/")));

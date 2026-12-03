@@ -35,22 +35,22 @@ import { isReadCursor } from "../../../../omo-native/bin/lib/thread-read-cursor.
 import { invalidReadCursor } from "./reader"
 import { sentThreadLink } from "./tools/send-link"
 export type { ThreadTranscriptEntry } from "./reader"
-import { hashArgs } from "./gateway/hash-args"
-import { GATEWAY_RECEIPT_RETENTION_MS } from "./gateway/constants"
-import { isLockWaitExceeded } from "./gateway/lock-wait"
 import { resolve } from "./address/lazy"
-import { sendThread, sendToTarget, viewForSend, type DeliveryEnvelopeMarks } from "./sdk-send"
+import { locate, sendThread, sendToTarget, viewForSend, type DeliveryEnvelopeMarks } from "./sdk-send"
 import { accountDevices } from "./address/account"
 import type { DeliveryOutcome, DeliveryTarget } from "./gateway/transport"
 import { createGatewayServices } from "./tools/gateway-services"
 import { listThreads, readThread, withBacklog } from "./tools/read-ops"
+import { receiptWindowRefusal } from "./tools/read-window"
+import { createScopeRefusal } from "./control/create-scope"
+import { narrowListing } from "./tools/list-narrowing"
 import { withParentage, withReadParentage } from "./tools/parentage"
 import { archiveThread } from "./tools/archive-ops"
 import { rowState, threadModel } from "./tools/thread-state"
 import { threadToolPermission } from "./tools/local-permission"
 import { withThreadRenderers } from "./tools/render"
 import { threadSendPermission } from "./tools/reply-permission"
-import { closeLocated, listAcross, readReceipt } from "./remote/lazy-ops"
+import { closeLocated, holderPort, listAcross, readReceipt } from "./remote/lazy-ops"
 import { type RemoteThreadSurface, rowCreatedAt, rowFolder } from "./remote/ports"
 import { locateControl } from "./control/locate"
 import { notLiveAnswer } from "./control/not-live"
@@ -58,8 +58,10 @@ import { createThread } from "./control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "./control/prompt-start"
 import { interruptThread, NOT_LIVE, setModelOn, setThinkingLevelOn } from "./control/operations"
 import { renameThread } from "./control/rename"
-import { sessionErrorText } from "./tools/session-error"
+import { isHostTimeout, sessionErrorText } from "./tools/session-error"
+import type { HostEnsureFailure } from "./wake/host-ensure"
 import { controlIdentity, controlRefusalOf } from "./control/port"
+import { CANCELLED_BEFORE_START, createReceipts, type Retrying } from "./control/receipts"
 import { registerExtensionTools, resolveCallerDurableId, type ExtensionToolHost } from "./tools/extension-tools"
 import { originateSubsessionNotice, type SubsessionNoticeDeps } from "./subsession-notice"
 import { createMonitorTargetResolver, installMonitorTargetResolution } from "./tools/monitor-target"
@@ -82,27 +84,16 @@ import {
   targetSession,
   type AnyTool,
   type ToolOutput,
-  uncertainFailure,
-  uncertainNote,
 } from "./tools/internals"
-import { currentResult, threadRow } from "./tools/thread-row"
+import { threadRow } from "./tools/thread-row"
 
-/** How many keys a tool surface keeps for recovering receipts whose admission reply was lost. */
-export const RECEIPT_RECOVERY_MAX_KEYS = 4_096
+export { RECEIPT_RECOVERY_MAX_KEYS } from "./control/receipts"
 /** #13426: read through a call, so a check after an await is not narrowed away by an earlier one. */
 const isCancelled = (signal: AbortSignal | undefined): boolean => signal?.aborted === true
 
 /** #13426: thrown inside a call that was cancelled before its side effect started. */
 const NOT_STARTED = Symbol("thread-tool-not-started")
 
-/** #13426: the caller cancelled the call before it started; nothing ran. */
-const CANCELLED_BEFORE_START = failure(
-  "cancelled",
-  "The call was cancelled before it started; nothing ran.",
-  "Call it again if it is still wanted.",
-)
-/** #13426: the note a reserved create recovery keeps when it is cancelled before it started and had no first cause. */
-const CANCELLED_NOTE = "the recovery was cancelled before it started"
 /** #13426: the caller cancelled the call while it ran; what it already sent may have reached the thread. */
 const CANCELLED_WHILE_RUNNING = failure(
   "cancelled",
@@ -165,57 +156,27 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
   readonly dispose: () => void
 } {
   // One ledger of the threads these tools closed on other devices, read by every tool through the remote surface (#14170).
-  const options =
-    surface.remote === undefined ? surface : { ...surface, remote: releasedOnAbort(withClosedRows(surface.remote)) }
+  // #14910: these tools carry the local-file permission shortcut, so an id approved from a session file here stays here.
+  const options = {
+    ...surface,
+    sessionFileApprovesHere: true as const,
+    ...(surface.remote === undefined ? {} : { remote: releasedOnAbort(withClosedRows(surface.remote)) }),
+  }
   const { store, pipeline } = createGatewayServices(options, () => view({ offline: true }))
   const now = options.now ?? store.now
-  async function view(request?: ThreadHostViewRequest): Promise<ThreadHostView> {
+  async function view(
+    request?: ThreadHostViewRequest,
+    notStarted?: (failure: HostEnsureFailure) => void,
+  ): Promise<ThreadHostView> {
     // An offline view reads nothing live, so it needs no host (omo#15650: only a live view ensures one).
-    if (request?.offline !== true) await options.ensureHost?.()
+    if (request?.offline !== true) {
+      const failure = await options.ensureHost?.()
+      if (failure !== undefined) notStarted?.(failure)
+    }
     return hostView(options, request)
   }
-  // Receipts this process began but could not settle (the store gave up at its lock-wait bound):
-  // the row stays `prepared` under this instance, which would answer `idempotency_in_progress`
-  // forever. A retry of such a key is `idempotency_uncertain` with the note instead.
-  const unsettled = new Map<string, string>()
-  // Keys whose receipt admission failed without a reply: the store may still have committed the
-  // prepared row (its worker exited after the commit), which this instance's retry would read as
-  // `in_progress` forever. Nothing ran for such a call, so a retry that finds that row while no
-  // invocation of this facade is running the key takes it up and runs the call. Each key is kept
-  // until the receipt it may have left expires (admission time + the receipt retention), at most
-  // `RECEIPT_RECOVERY_MAX_KEYS` at once: when full, a call under a new key is refused before its
-  // admission, so no key that may still need recovering is ever dropped. Disposal clears them.
-  const unanswered = new Map<string, number>()
-  // Keys whose admission is awaiting the store, with how many calls await it: each may become a
-  // recovery key, so it holds a slot from before its admission until the store answers (or the
-  // failure leaves it in `unanswered`). Overlapping calls under one key share one slot.
-  const admitting = new Map<string, number>()
-  const heldSlots = (): number => {
-    let held = unanswered.size
-    for (const key of admitting.keys()) if (!unanswered.has(key)) held++
-    return held
-  }
-  const recoverable = (key: string, at: number): boolean => {
-    const until = unanswered.get(key)
-    if (until !== undefined && until <= at) unanswered.delete(key)
-    return unanswered.has(key)
-  }
-  const recoveryFull = (at: number): boolean => {
-    if (heldSlots() < RECEIPT_RECOVERY_MAX_KEYS) return false
-    for (const [key, until] of unanswered) if (until <= at) unanswered.delete(key)
-    return heldSlots() >= RECEIPT_RECOVERY_MAX_KEYS
-  }
-  const releaseAdmitting = (key: string): void => {
-    const calls = admitting.get(key) ?? 0
-    if (calls <= 1) admitting.delete(key)
-    else admitting.set(key, calls - 1)
-  }
-  const running = new Set<string>()
-  const receiptKey = (scope: {
-    readonly principal: string
-    readonly operation: string
-    readonly idempotency_key: string
-  }) => `${scope.principal}\u0000${scope.operation}\u0000${scope.idempotency_key}`
+  // Every receipted call is admitted, replayed and settled by the thread core's one receipt protocol (#14995).
+  const receipts = createReceipts(store, now)
   async function execute<T extends ThreadToolName>(
     name: T,
     callId: string,
@@ -248,6 +209,8 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       typeof value.thread === "string"
     ) {
       // This branch precedes view()/ensureHost and the read tool's own receipt admission.
+      const refused = receiptWindowRefusal(value)
+      if (refused !== undefined) return output(refused)
       return output(await readReceipt(store, options.remote, callerId, value.thread, value.delivery_id, now()))
     }
     const explicitKey =
@@ -261,112 +224,16 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
     // transaction and answers a lost ACK with `idempotency_uncertain` + the row state.
     const receipted = !(name === "thread_send" || name === "thread_handoff")
     // An earlier run under this key failed after it may have acted: only thread_create may run again, and it decides (#14060).
-    let retrying: { readonly error_note: string | null } | undefined
+    let retrying: Retrying
     let admitted = false
     let dispatched = false
     let pending: Promise<ToolOutput | undefined> | undefined
+    // The lookup only reads; the admission itself reserves an uncertain create for this retry (#14623 H1).
     const begin = async (inspect: boolean): Promise<ToolOutput | undefined> => {
-      // Nothing has run yet, so a store that cannot admit the receipt fails the call as data: the store
-      // lock held past its wait bound is `overloaded`, any other store failure `internal_error`.
-      const key = receiptKey(scope)
-      const at = now()
-      // The slot is taken before the admission is awaited, so overlapping calls cannot all pass the check.
-      if (!recoverable(key, at) && !admitting.has(key) && recoveryFull(at)) {
-        return output(
-          failure(
-            "overloaded",
-            `${RECEIPT_RECOVERY_MAX_KEYS} earlier calls on this surface failed before the gateway store answered and may still need recovering; nothing ran.`,
-            "Retry those calls under their own idempotency keys, then retry this one.",
-            { budget: "receipt_recovery", max_keys: RECEIPT_RECOVERY_MAX_KEYS },
-          ),
-        )
-      }
-      let admission: Awaited<ReturnType<typeof store.toolReceiptBegin>>
-      if (!inspect) admitting.set(key, (admitting.get(key) ?? 0) + 1)
-      try {
-        // The lookup only reads; the admission itself reserves an uncertain create for this retry (#14623 H1).
-        admission = await store.toolReceiptBegin({
-          ...scope,
-          now: at,
-          args_hash: hashArgs(value),
-          ...(inspect ? { inspect: true } : { retry_uncertain: name === "thread_create" }),
-        })
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        const locked = isLockWaitExceeded(error)
-        const schema = gatewaySchemaRefusal(error)
-        if (!inspect && !locked && schema === undefined) unanswered.set(key, at + GATEWAY_RECEIPT_RETENTION_MS)
-        if (isCancelled(signal)) return output(CANCELLED_BEFORE_START)
-        if (locked)
-          return output(
-            failure(
-              "overloaded",
-              `The gateway store is locked by another process; nothing ran: ${message}`,
-              "Wait a few seconds, then retry the call.",
-            ),
-          )
-        if (schema !== undefined) return output({ kind: "error", error: schema })
-        return output(
-          failure(
-            "internal_error",
-            `The gateway store could not record the call; nothing ran: ${message}`,
-            "Retry the call; if it keeps failing, check the gateway store.",
-          ),
-        )
-      } finally {
-        // The slot passes to the key's recovery entry when the failure left one; otherwise it is free again.
-        if (!inspect) releaseAdmitting(key)
-      }
-      // The store committed this key's reservation for a call whose reply was lost, so nothing ran under it: the call
-      // resumes as the reservation it found, a recovery keeping its first cause (#14623 review round 2 H1).
-      if (admission.kind === "in_progress" && recoverable(key, at) && !running.has(key) && !unsettled.has(key))
-        admission =
-          admission.recovery === undefined
-            ? { kind: "accepted" }
-            : { kind: "retry", error_note: admission.recovery.error_note }
-      if (admission.kind === "conflict")
-        return output(
-          failure(
-            "idempotency_conflict",
-            "The idempotency key was already used with different arguments.",
-            "Retry with a new idempotency_key.",
-          ),
-        )
-      if (!inspect || admission.kind === "replay" || admission.kind === "uncertain") unanswered.delete(key)
-      if (admission.kind === "replay") {
-        const result = currentResult(admission.result as ThreadToolResult)
-        return output(name === "thread_create" && result.kind === "ok" ? { ...result, deduplicated: true } : result)
-      }
-      if (admission.kind === "in_progress") {
-        const note = unsettled.get(receiptKey(scope))
-        if (note !== undefined)
-          return output(
-            failure(
-              "idempotency_uncertain",
-              "The earlier operation may have been delivered.",
-              "Read the target transcript before deciding whether to retry.",
-              { error_note: note },
-            ),
-          )
-        return output(
-          failure(
-            "idempotency_in_progress",
-            "The same operation is already in progress.",
-            "Wait for the earlier call to settle, then retry.",
-          ),
-        )
-      }
-      // #14060: a thread_create that failed after the host made its thread may recover by re-running it; the create
-      // itself refuses unless it finds that thread (see thread_create). The lookup only notes the recovery; the admission
-      // reserves the receipt for this retry alone (#14623 H1), so its answer settles it like a new call's.
-      if (admission.kind === "uncertain") {
-        if (name !== "thread_create" || !inspect) return output(uncertainFailure(admission.error_note))
-        retrying = { error_note: admission.error_note }
-      }
-      if (admission.kind === "retry") retrying = { error_note: admission.error_note }
-      if (inspect) return undefined
-      admitted = true
-      running.add(key)
+      const admission = await receipts.admit(scope, value, { inspect, cancelled: () => isCancelled(signal) })
+      if (admission.kind === "answer") return output(admission.result)
+      if (admission.retrying !== undefined) retrying = admission.retrying
+      if (!inspect) admitted = true
       return undefined
     }
     const admit = () => (pending ??= begin(false))
@@ -375,42 +242,47 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       if (isCancelled(signal)) throw NOT_STARTED
       if (receipted && !admitted && (await admit()) !== undefined) throw NOT_STARTED
     }
-    // A create that may have made its thread (its open's reply was lost) has no answer yet: its receipt stays uncertain,
-    // so a retry under the key runs the create again, which finds that thread or answers uncertain again (#14060). The
-    // note keeps the first uncertain answer's cause (#14569); a retry that fails in any way has not settled what the
-    // first run made, so its receipt stays uncertain under that same note and its error is never replayed as final.
-    const settlement = (
-      result: ThreadToolResult,
-    ): { readonly result: ThreadToolResult } | { readonly error_note: string } => {
-      const undecided =
-        name === "thread_create" &&
-        result.kind === "error" &&
-        (result.error.code === "idempotency_uncertain" || retrying !== undefined)
-          ? (retrying?.error_note ?? uncertainNote(result.error))
-          : undefined
-      return undecided === undefined ? { result } : { error_note: undecided }
-    }
-    const unrecorded = (what: string) => (settleError: unknown) => {
-      unsettled.set(
-        receiptKey(scope),
-        `${what}, and its receipt could not be recorded: ${settleError instanceof Error ? settleError.message : String(settleError)}`,
-      )
-    }
+    // omo#14376: why the host ensure this call ran started no host; a host_unavailable that follows is answered with it.
+    let ensureFailure: HostEnsureFailure | undefined
     const failed = async (error: unknown): Promise<ToolOutput> => {
       const message = sessionErrorText(error)
-      if (admitted)
-        await store
-          .toolReceiptSettle({ ...scope, now: now(), error_note: message })
-          .catch(unrecorded(`the call failed (${message})`))
-      if (admitted) running.delete(receiptKey(scope))
+      if (admitted) await receipts.fail(scope, message)
       const schema = gatewaySchemaRefusal(error)
       if (schema !== undefined) return output({ kind: "error", error: schema })
+      if (ensureFailure !== undefined && message.startsWith("host_unavailable:")) {
+        return output(
+          failure(
+            "host_unavailable",
+            "No thread host runs on this device, and the engine could not start one.",
+            "Run omo host ensure --json on this device and read its answer, then retry.",
+            {
+              reason: "host_not_started",
+              ensure: ensureFailure.reason,
+              ...(ensureFailure.exit === undefined ? {} : { exit: ensureFailure.exit }),
+            },
+          ),
+        )
+      }
       if (message.startsWith("host_unavailable:")) {
         return output(
           failure(
             "host_unavailable",
             `The thread host is unavailable at ${message.slice("host_unavailable:".length)}.`,
             "Retry when the shared Senpi host is running.",
+          ),
+        )
+      }
+      // #15636: a host that did not answer is a host refusal, never an internal error. A create's receipt already keeps
+      // what the open may have done (settled above), so a same-key retry finds that thread instead of opening another.
+      if (isHostTimeout(error)) {
+        return output(
+          failure(
+            "host_unavailable",
+            "The thread host on this device took the connection but did not answer within the call's time.",
+            scope.idempotency_key.startsWith("call:")
+              ? "Retry when the shared Senpi host answers again; check it with thread_list (tool.thread_list() in an eval cell) first."
+              : `Retry with the same idempotency_key (${scope.idempotency_key}) when the shared Senpi host answers again.`,
+            { reason: "request_timeout" },
           ),
         )
       }
@@ -436,45 +308,8 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
     // key runs again; a release the store cannot record leaves the key recoverable instead of uncertain.
     const notStarted = async (): Promise<ToolOutput> => {
       if (pending !== undefined) await pending
-      if (admitted && retrying === undefined) {
-        const key = receiptKey(scope)
-        const released = await store.toolReceiptRelease(scope).catch(() => false)
-        if (!released) unanswered.set(key, now() + GATEWAY_RECEIPT_RETENTION_MS)
-      } else if (admitted) {
-        // A reserved recovery that ran nothing hands the receipt back as it was: uncertain under its first cause.
-        await store
-          .toolReceiptSettle({ ...scope, now: now(), error_note: retrying?.error_note ?? CANCELLED_NOTE })
-          .catch(unrecorded("the recovery was cancelled before it started"))
-      }
-      if (admitted) running.delete(receiptKey(scope))
+      if (admitted) await receipts.abandon(scope, retrying)
       return output(CANCELLED_BEFORE_START)
-    }
-    // #13426: cancelled after the command left this device. The caller gets its answer now; the key stays held until the
-    // run itself settles and then records what it actually did, so a same-key retry waits (in progress) or replays the
-    // real outcome. Nothing pretends the sent command was undone.
-    const settleAfterCancel = (run: Promise<ThreadToolResult>): void => {
-      void run
-        .then(
-          async (late) => {
-            if (receipted)
-              await store
-                .toolReceiptSettle({ ...scope, now: now(), ...settlement(late) })
-                .catch(unrecorded("the call ran after it was cancelled"))
-          },
-          async (error: unknown) => {
-            const refusal = controlRefusalOf(error)
-            const message = error instanceof Error ? error.message : String(error)
-            if (receipted)
-              await store
-                .toolReceiptSettle(
-                  refusal === undefined
-                    ? { ...scope, now: now(), error_note: `the call failed after it was cancelled (${message})` }
-                    : { ...scope, now: now(), result: { kind: "error", error: refusal } },
-                )
-                .catch(unrecorded(`the call failed after it was cancelled (${message})`))
-          },
-        )
-        .finally(() => running.delete(receiptKey(scope)))
     }
     // #13426: the caller may cancel while the receipt is admitted (an await after the first check); nothing has run yet.
     if (isCancelled(signal)) return await notStarted()
@@ -504,7 +339,9 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
           const current =
             sendTo !== ""
               ? await viewForSend(options, sendTo, () => view({ offline: true }))
-              : await view(receipted ? undefined : { offline: true })
+              : await view(receipted ? undefined : { offline: true }, (failure) => {
+                  ensureFailure = failure
+                })
           // Reads own their result once started; mutators claim dispatch at the first write instead.
           if (signal?.aborted === true) throw NOT_STARTED
           if (name === "thread_read" || name === "thread_list") dispatched = true
@@ -522,7 +359,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         const settled = await unlessAborted(work, signal)
         if (settled === undefined) {
           if (!dispatched) return await notStarted()
-          settleAfterCancel(work)
+          if (receipted) receipts.settleLate(scope, work, retrying)
           return output(CANCELLED_WHILE_RUNNING)
         }
         result = settled.value
@@ -544,11 +381,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
       if (prior !== undefined) return prior
       if (isCancelled(signal)) return await notStarted()
     }
-    if (receipted)
-      await store.toolReceiptSettle({ ...scope, now: now(), ...settlement(result) }).then((settled) => {
-        if (!settled) unrecorded("the call ran")(new Error("this call no longer held its receipt"))
-      }, unrecorded("the call ran"))
-    running.delete(receiptKey(scope))
+    if (receipted) await receipts.settle(scope, result, retrying)
     return output(result)
   }
 
@@ -561,6 +394,9 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
    */
   const create: AnyTool = {
     ...metadata("thread_create"),
+    // A resume can start a turn in another session: its own permission, never a reply allowance or a thread_send rule.
+    permissionParser: (input) =>
+      threadToolPermission(input.resume === true ? "thread_resume" : "thread_create", options)(input),
     parameters: threadToolParamSchemas.thread_create,
     promptGuidelines: [THREAD_FAMILY_PROMPT_GUIDELINES],
     execute: (id: string, args: ThreadCreateInput, signal, _onUpdate, ectx) =>
@@ -569,8 +405,27 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         id,
         args,
         ectx,
-        async (current, value, operationId, callerId, retrying) =>
-          createThread(options, current, value, {
+        async (current, value, operationId, callerId, retrying) => {
+          if (value.resume)
+            return options.loadResume === undefined
+              ? failure(
+                  "unsupported",
+                  "This host offers no resume.",
+                  "Resume from a session whose host runs the thread client.",
+                )
+              : (await options.loadResume())(options, current, value, callerId, () =>
+                  locate(
+                    options,
+                    resolve,
+                    current,
+                    value.thread ?? "",
+                    value.all_scope,
+                    { kind: "session", id: callerId },
+                    "exact",
+                  ),
+                )
+          if (value.all_scope === false) return createScopeRefusal()
+          return createThread(options, current, value, {
             operationId,
             callerId,
             retrying,
@@ -601,7 +456,8 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
                   FIRST_PROMPT_START_RESERVE_MS,
                 ),
               ),
-          }),
+          })
+        },
         signal,
       ),
   }
@@ -615,15 +471,19 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
         args,
         ectx,
         async (current, value) =>
-          await withParentage(
-            options.store,
-            await listAcross(
-              options.remote,
-              await withBacklog(options.store, listThreads(options, current, value.all_scope, value.state)),
-              value.all_scope === true,
-              value.state,
+          narrowListing(
+            await withParentage(
+              options.store,
+              await listAcross(
+                options.remote,
+                await withBacklog(options.store, listThreads(options, current, value.all_scope, value.state)),
+                value.all_scope === true,
+                value.state,
+              ),
+              value.children_of,
             ),
-            value.children_of,
+            value.query,
+            value.limit,
           ),
         signal,
       ),
@@ -726,12 +586,18 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
             const refused = await notOpenedBy(options, current, callerId, target)
             if (refused !== undefined) return refused
           }
-          // A close retires the thread (dev's #15211); what this device's gateway holds for one nothing live holds is
-          // answered first (#14648).
+          // A close retires the thread (dev's #15211) here, on the device that holds it (omo#15268) and in this device's
+          // engine; what this device's gateway holds for one nothing live holds is answered first (#14648).
+          const remote = options.remote
           return await closeLocated(
             located,
             value,
-            { sessions: options.sessionsDirectory?.(), now: () => options.store.now() },
+            {
+              sessions: options.sessionsDirectory?.(),
+              now: () => options.store.now(),
+              ...(remote === undefined ? {} : { holder: holderPort(remote) }),
+              ...(options.host.retireSession === undefined ? {} : { engine: options.host.retireSession }),
+            },
             store,
           )
         },
@@ -778,7 +644,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
           const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
           if (located.kind === "error") return located.result
           if (located.kind === "not_live") return NOT_LIVE
-          return await setModelOn(located.control, value.model, value.provider)
+          return await setModelOn(located.control, value.model, value.provider, value.reasoning)
         },
         signal,
       ),
@@ -816,7 +682,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
   }
   const dispose = () => {
     pipeline.dispose()
-    unanswered.clear()
+    receipts.dispose()
   }
   return {
     tools: [create, list, read, send, interrupt, close, handoff, rename, setModel, setReasoning, archive].map((tool) =>

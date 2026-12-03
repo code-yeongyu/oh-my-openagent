@@ -681,7 +681,10 @@
             "type": "string",
             "minLength": 1
           },
-          "metadata": {}
+          "metadata": {},
+          "all_scope": {
+            "type": "boolean"
+          }
         },
         "required": []
       },
@@ -753,7 +756,8 @@
             "prompt",
             "delivery",
             "idempotency_key",
-            "metadata"
+            "metadata",
+            "all_scope"
           ]
         }
       ],
@@ -767,6 +771,88 @@
         "refusal": []
       },
       "modules": []
+    },
+    {
+      "id": "threads.resume",
+      "kind": "capability",
+      "sdk": "threads.resume",
+      "today": "yes",
+      "slices": [
+        "T1b"
+      ],
+      "input": {
+        "properties": {
+          "thread": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resume": {
+            "type": "boolean",
+            "const": true
+          },
+          "all_scope": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "thread"
+        ]
+      },
+      "cli": [
+        {
+          "edition": "native",
+          "via": "launcher",
+          "route": [
+            "thread",
+            "resume"
+          ],
+          "flags": {
+            "--all-scope": "all_scope=true",
+            "--json": "render"
+          },
+          "positionals": {
+            "t": "thread"
+          },
+          "values": []
+        }
+      ],
+      "tool": [
+        {
+          "name": "thread_create",
+          "branch": "resume",
+          "when": {
+            "present": [
+              "thread"
+            ],
+            "absent": []
+          },
+          "reads": [
+            "thread",
+            "resume",
+            "all_scope"
+          ]
+        }
+      ],
+      "planned": {},
+      "omitted": {},
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "threads.resume/interrupted-run",
+          "threads.resume/all-scope"
+        ],
+        "refusal": [
+          "threads.resume/out-of-workspace",
+          "threads.resume/missing",
+          "threads.resume/on-other-device",
+          "threads.resume/control-refuses-connector",
+          "threads.resume/control-refuses-service"
+        ]
+      },
+      "modules": [],
+      "note": "contract row 30 (#15221): thread_create({ thread, resume: true }) is the alias form. tool-check ties when.present to the call's required inputs, so the branch names thread and resume stays an optional marker",
+      "addressScope": "this_device",
+      "addressReason": "a resume lifts an interrupted run's hold on the engine that holds it. On another device it is refused unsupported (guard_support_unproven) until the relay proves the receiving engine enforces the guard (#15274)"
     },
     {
       "id": "threads.entries",
@@ -1455,6 +1541,14 @@
           "children_of": {
             "type": "string",
             "minLength": 1
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": []
@@ -1516,7 +1610,9 @@
             "all_scope",
             "state",
             "idempotency_key",
-            "children_of"
+            "children_of",
+            "query",
+            "limit"
           ]
         }
       ],
@@ -1642,6 +1738,9 @@
           "limit": {
             "type": "integer",
             "minimum": 1
+          },
+          "from_start": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -1661,7 +1760,8 @@
             "--max-bytes": "max_bytes",
             "--cursor": "cursor",
             "--all-scope": "all_scope=true",
-            "--json": "render"
+            "--json": "render",
+            "--from-start": "from_start=true"
           },
           "positionals": {
             "t": "thread"
@@ -1685,7 +1785,9 @@
             "cursor",
             "max_bytes",
             "all_scope",
-            "idempotency_key"
+            "idempotency_key",
+            "limit",
+            "from_start"
           ]
         }
       ],
@@ -1713,7 +1815,7 @@
           },
           "wait_ms": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 0,
             "maximum": 600000
           },
           "cursor": {
@@ -1729,6 +1831,13 @@
           },
           "idempotency_key": {
             "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from_start": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -1755,7 +1864,9 @@
             "cursor",
             "max_bytes",
             "all_scope",
-            "idempotency_key"
+            "idempotency_key",
+            "limit",
+            "from_start"
           ]
         }
       ],
@@ -2534,6 +2645,38 @@
           },
           "idempotency_key": {
             "type": "string"
+          },
+          "reasoning": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "off"
+              },
+              {
+                "type": "string",
+                "const": "minimal"
+              },
+              {
+                "type": "string",
+                "const": "low"
+              },
+              {
+                "type": "string",
+                "const": "medium"
+              },
+              {
+                "type": "string",
+                "const": "high"
+              },
+              {
+                "type": "string",
+                "const": "xhigh"
+              },
+              {
+                "type": "string",
+                "const": "max"
+              }
+            ]
           }
         },
         "required": [
@@ -2587,7 +2730,8 @@
             "model",
             "provider",
             "all_scope",
-            "idempotency_key"
+            "idempotency_key",
+            "reasoning"
           ]
         }
       ],
@@ -2898,10 +3042,10 @@
         "threads.read"
       ],
       "cells": [
-        "`threads.read({ thread, cursor?, max_bytes?, all_scope?, idempotency_key?, limit? })`: the bounded transcript projection",
-        "`omo thread read <t> [--all-scope] [--limit] [--max-bytes] [--cursor]`",
+        "`threads.read({ thread, cursor?, max_bytes?, all_scope?, idempotency_key?, limit?, from_start? })`: the bounded transcript projection",
+        "`omo thread read <t> [--all-scope] [--limit] [--from-start] [--max-bytes] [--cursor]`",
         "`thread_read` (plain branch)",
-        "partial: no `idempotency_key`; `--limit` is sliced in the CLI (`N/bin/lib/thread.js:92-95`)",
+        "partial: no `idempotency_key`",
         "None",
         "T1b"
       ]

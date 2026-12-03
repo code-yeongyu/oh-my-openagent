@@ -1,11 +1,9 @@
 import type { AgentToolResult, ToolDefinition } from "@code-yeongyu/senpi"
 import {
+  MemoryStaleReadError,
   MemoryToolError,
   MEMORY_AUTHORITY_RULE,
-  parseClaimReceipt,
-  runMemoryTool,
   type MemoryToolCommit,
-  type MemoryToolProvenance,
   USER_QUOTE_RULE,
 } from "@oh-my-opencode/memory-core"
 import { Type, type Static, type TSchema } from "typebox"
@@ -18,6 +16,7 @@ import type { MemoryIdentityContext } from "./context"
 
 import { MEMORY_CALL_TIMEOUT_MS, boundMemoryCall, type MemoryCallStage, type MemoryCallState } from "./tool-call-bound"
 import { MEMORY_TOOL_DESCRIPTION, MEMORY_TOOL_NAME } from "./tool-metadata"
+import { sessionIdFrom } from "./wiring-context"
 
 export { MEMORY_TOOL_NAME }
 
@@ -101,6 +100,7 @@ export interface MemoryWriteNotice {
 
 export interface MemoryToolResultDetails {
   readonly message: string
+  readonly errorCode?: "stale_read"
   /** Present only after a successful commit while the write-notice gate is on. */
   readonly writeNotice?: MemoryWriteNotice
 }
@@ -118,7 +118,7 @@ export type MemoryToolDefinition<TParams extends TSchema> = Omit<
     params: Static<TParams>,
     signal?: AbortSignal,
     onUpdate?: unknown,
-    eventCtx?: unknown,
+    ctx?: unknown,
   ) => Promise<MemoryToolExecutionResult>
 }
 
@@ -143,7 +143,7 @@ export interface MemoryToolsOptions {
   readonly writeNotice?: MemoryToolWriteNoticeOptions
 }
 
-export type MemoryContextResolver = () => MemoryIdentityContext | undefined
+export type MemoryContextResolver = (sessionId?: string) => MemoryIdentityContext | undefined
 
 export function createMemoryTools(
   resolveContext: MemoryContextResolver,
@@ -190,27 +190,38 @@ function createMemoryTool(
     parameters: MemoryToolParams,
     executionMode: "sequential",
     renderShell: "self",
-    execute: async (_toolCallId, params, signal, _onUpdate, eventCtx) => {
+    execute: async (_toolCallId, params, signal, _onUpdate, ctx) => {
       if (params.command === "read_projection") {
         const ref = params.file_path
-        const body = ref && /^[a-f0-9]{64}$/.test(ref) ? await options.readProjection?.(ref, eventCtx) : undefined
-        return body === undefined ? errorResult("No such pinned memory projection for this session.") : okResult(`${MEMORY_AUTHORITY_RULE}\n\n${body}`)
+        const body = ref && /^[a-f0-9]{64}$/.test(ref) ? await options.readProjection?.(ref, ctx) : undefined
+        return body === undefined
+          ? errorResult("No such pinned memory projection for this session.")
+          : okResult(`${MEMORY_AUTHORITY_RULE}\n\n${body}`)
       }
       const writeParams = { ...params, command: params.command }
-      const context = resolveContext()
+      const context = resolveContext(sessionIdFrom(ctx))
       if (context === undefined) return errorResult(`${MEMORY_TOOL_NAME}: ${UNBOUND_IDENTITY_MESSAGE}`)
+      // The versions this session read, snapshotted at call time: a write against a block that changed since is refused (#13278).
+      const expectedVersions = context.observedVersions && new Map(context.observedVersions)
+      const observedAliases = context.observedAliases?.size ? new Map(context.observedAliases) : undefined
       let stage: MemoryCallStage = "prepare"
       const runWrite = async (call: MemoryCallState): Promise<MemoryToolExecutionResult> => {
-        const { repo, lock, author } = await prepareEngine(context, options)
-        const provenance = readToolProvenance(params)
-        const result = await runMemoryTool({
-          repo,
+        const { runMemoryWrite } = await import("#omo-memory-memfs-runtime")
+        // Keep preparation in the entry so it shares the repository creation latch with device sync.
+        const { repo, lock, author } = await prepareMemoryEngineSession(context.identity, context.identityPaths, options)
+        const write = await runMemoryWrite({
+          repoDir: repo.dir,
           lock,
-          params: { ...writeParams, author, ...(provenance === undefined ? {} : { provenance }) },
+          ...(expectedVersions === undefined ? {} : { expectedVersions }),
+          ...(observedAliases === undefined ? {} : { observedAliases }),
+          params: { ...writeParams, author },
+          provenanceInput: params,
           onStage: (next) => {
             stage = next
           },
         })
+        if (write.kind === "failed") return errorResult(write.message, write.errorCode)
+        const result = write.result
         stage = "report"
         // A write that lands after its call was answered as cancelled or timed out must not announce itself as an edit.
         if (call.stopped) return okResult(result.message)
@@ -226,6 +237,7 @@ function createMemoryTool(
       })
       if (outcome.kind === "stopped") return errorResult(outcome.message)
       if (outcome.kind === "failed") {
+        if (outcome.error instanceof MemoryStaleReadError) return errorResult(outcome.error.message, "stale_read")
         if (outcome.error instanceof MemoryToolError) return errorResult(outcome.error.message)
         throw outcome.error
       }
@@ -271,30 +283,6 @@ async function writeNoticeFor(
 /** Whole-gather budget; the row is decoration, so it yields to the result long before git does. */
 const WRITE_NOTICE_BUDGET_MS = 3_000
 
-
-async function prepareEngine(context: MemoryIdentityContext, options: MemoryToolsOptions) {
-  return prepareMemoryEngineSession(context.identity, context.identityPaths, options)
-}
-
-function readToolProvenance(value: unknown): MemoryToolProvenance | undefined {
-  if (!isRecord(value) || !isRecord(value.provenance)) return undefined
-  const provenance = value.provenance
-  if (
-    typeof provenance.sessionId !== "string" ||
-    provenance.sessionId.length === 0 ||
-    typeof provenance.userTurns !== "number" ||
-    !Number.isSafeInteger(provenance.userTurns) ||
-    provenance.userTurns < 0
-  )
-    return undefined
-  const claim = parseClaimReceipt(provenance.claim)
-  return { sessionId: provenance.sessionId, userTurns: provenance.userTurns, ...(claim === undefined ? {} : { claim }) }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-}
-
 function okResult(message: string, writeNotice?: MemoryWriteNotice): MemoryToolExecutionResult {
   return {
     content: [{ type: "text", text: message }],
@@ -302,6 +290,10 @@ function okResult(message: string, writeNotice?: MemoryWriteNotice): MemoryToolE
   }
 }
 
-function errorResult(message: string): MemoryToolExecutionResult {
-  return { content: [{ type: "text", text: message }], details: { message }, isError: true }
+function errorResult(message: string, errorCode?: "stale_read"): MemoryToolExecutionResult {
+  return {
+    content: [{ type: "text", text: message }],
+    details: { message, ...(errorCode === undefined ? {} : { errorCode }) },
+    isError: true,
+  }
 }

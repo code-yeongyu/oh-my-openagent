@@ -9,6 +9,7 @@ import type { ThreadHostView, ThreadToolSurfaceOptions } from "../tools/ports"
 import { createLocalControl } from "./local-control"
 import { notLiveRow, type NotLive } from "./not-live"
 import type { SessionControl } from "./port"
+import { unacted } from "./unacted"
 
 export type LocatedControl =
   | { readonly kind: "control"; readonly control: SessionControl; readonly row?: RemoteSessionRow }
@@ -42,9 +43,11 @@ export async function locateControl(
       scope: { all_scope: allScope },
       probe: true,
       need: "online",
+      ...(options.sessionFileApprovesHere === true ? { file_here: "local" as const } : {}),
     },
   )
-  if (resolved.kind === "error") return { kind: "error", result: { kind: "error", error: resolved } }
+  // Every refusal here comes before any check that would change something, so none is the outcome of a key (#14323).
+  if (resolved.kind === "error") return { kind: "error", result: unacted({ kind: "error", error: resolved }) }
   if (resolved.holder.kind === "device" && options.remote !== undefined) {
     const row = resolved.holder.row
     return notLiveRow(row) ?? { kind: "control", control: createRelayControl(options.remote, row), row }
@@ -59,11 +62,13 @@ export async function locateControl(
   if (session.status === "opening")
     return {
       kind: "error",
-      result: failure(
-        "host_unavailable",
-        `Thread ${resolved.id} is opening on its host and cannot accept controls yet.`,
-        "Retry once the thread is open.",
-        { thread: resolved.id, reason: "session_opening" },
+      result: unacted(
+        failure(
+          "host_unavailable",
+          `Thread ${resolved.id} is opening on its host and cannot accept controls yet.`,
+          "Retry once the thread is open.",
+          { thread: resolved.id, reason: "session_opening" },
+        ),
       ),
     }
   return {

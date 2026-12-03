@@ -37,6 +37,7 @@ import { createRunAlerts, type RunAlertsOptions } from "./run-alerts/run-alerts"
 import type { IntakeAdmission } from "./gateway/intake-admission"
 import { lazySameDeviceWake } from "./wake/lazy-same-device-wake"
 import type { ThreadWakeOptions } from "./wake/runtime"
+import type { HostEnsure } from "./wake/host-ensure"
 import { ledgerDevice } from "./delivery-ledger"
 
 /**
@@ -394,10 +395,10 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       // omo#15650: the tools' host ensure is the running wake's (the carrier's engine ensure), so a terminal session's first
       // thread_create starts the operator host instead of answering host_unavailable. A sidecar that fails to load
       // ensures nothing, and the call answers as it would without a host.
-      let hostEnsureBuilt: Promise<() => Promise<void>> | undefined
-      const ensureOperatorHost = async (): Promise<void> => {
+      let hostEnsureBuilt: Promise<HostEnsure> | undefined
+      const ensureOperatorHost: HostEnsure = async () => {
         hostEnsureBuilt ??= wakeRuntime().then((module) => module.operatorHostEnsure(wakeOptions, agentDir))
-        await hostEnsureBuilt.then(
+        return await hostEnsureBuilt.then(
           (ensure) => ensure(),
           () => undefined,
         )
@@ -406,6 +407,8 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
         pi,
         {
           host,
+          // The resume control loads from the thread client sidecar on first use, like the socket client it drives.
+          loadResume: async () => (await import("#omo-thread-client-runtime")).resumeAddress,
           stateDirectory,
           store,
           env: options.env,

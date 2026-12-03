@@ -5,7 +5,11 @@
     "threads.close.role": "recorded only in the retirement mark (retired.ts, #15211): the close's port calls are the same with or without it; a later send's target_retired refusal names it (threads.send/retired)",
     "threads.close.successor": "recorded only in the retirement mark (retired.ts, #15211): the close's port calls are the same with or without it; a later send's target_retired refusal points at it (threads.send/retired)",
     "threads.list.children_of": "a filter over the listed rows: it changes which rows answer, not which ports are called (the store is read for created_by on every listing, with or without it); tools/parentage.test.ts pins the filtering",
-    "threads.close.mine": "it only refuses: with it a close goes ahead exactly as without it, or is refused not_creator (another session's thread) or caller_context_missing (a script) and nothing is closed; scenarios threads.close/mine-not-creator and threads.close/mine-from-script pin both"
+    "threads.close.mine": "it only refuses: with it a close goes ahead exactly as without it, or is refused not_creator (another session's thread) or caller_context_missing (a script) and nothing is closed; scenarios threads.close/mine-not-creator and threads.close/mine-from-script pin both",
+    "threads.resume.resume": "the alias marker thread_create's resume branch passes: threads.resume({ thread }) and threads.resume({ thread, resume: true }) are one call, so no scenario can differ in it",
+    "threads.list.query": "applied to the listed rows after the ports answer (tools/list-narrowing.ts, #15073): the port calls are the same with or without it; only the answer's rows narrow",
+    "threads.list.limit": "applied to the listed rows after the ports answer (tools/list-narrowing.ts, #15073): the port calls are the same with or without it; the answer is cut and counts rows_omitted",
+    "threads.create.all_scope": "a create already finds an existing thread in every workspace and on every device (#15073): true calls the same ports as no value, false is refused before any port"
   },
   "scenarios": [
     {
@@ -389,6 +393,26 @@
       "target": "this_device"
     },
     {
+      "id": "threads.read/from-start",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "from_start": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1",
+            "from_start": true
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
       "id": "threads.read/missing",
       "row": "threads.read",
       "kind": "refusal",
@@ -541,6 +565,60 @@
           "args": {
             "thread": "t-1",
             "max_bytes": 4096
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.readAfterWait/limit",
+      "row": "threads.readAfterWait",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "limit": 5
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "wait_idle",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.readAfterWait/from-start",
+      "row": "threads.readAfterWait",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "from_start": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "wait_idle",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
           }
         }
       ],
@@ -4667,6 +4745,153 @@
       "target": "this_device"
     },
     {
+      "id": "threads.setModel/reasoning-off",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1",
+        "reasoning": "off"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1:off"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/reasoning-minimal",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1",
+        "reasoning": "minimal"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1:minimal"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/reasoning-low",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1",
+        "reasoning": "low"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1:low"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/reasoning-medium",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1",
+        "reasoning": "medium"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1:medium"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/reasoning-high",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1",
+        "reasoning": "high"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1:high"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/reasoning-xhigh",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1",
+        "reasoning": "xhigh"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1:xhigh"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/reasoning-max",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1",
+        "reasoning": "max"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1:max"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
       "id": "threads.wait/until-idle-value",
       "row": "threads.wait",
       "kind": "effect",
@@ -6085,6 +6310,64 @@
       "target": "other_device"
     },
     {
+      "id": "threads.create/device-service-unreachable",
+      "row": "threads.create",
+      "kind": "refusal",
+      "refusal": "device_service_unavailable",
+      "input": {
+        "device": "studio",
+        "cwd": "/w/app"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "service": "unreachable"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.open",
+          "args": {
+            "device": "studio"
+          },
+          "count": 0
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.create/signed-out",
+      "row": "threads.create",
+      "kind": "refusal",
+      "refusal": "signed_out",
+      "input": {
+        "device": "studio",
+        "cwd": "/w/app"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "service": "signed_out"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.open",
+          "args": {
+            "device": "studio"
+          },
+          "count": 0
+        }
+      ],
+      "target": "other_device"
+    },
+    {
       "id": "threads.create/lost-ack-then-retry",
       "row": "threads.create",
       "kind": "refusal",
@@ -7052,6 +7335,116 @@
           }
         }
       ]
+    },
+    {
+      "id": "threads.resume/interrupted-run",
+      "row": "threads.resume",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "resume_session",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.resume/all-scope",
+      "row": "threads.resume",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "all_scope": true
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "host",
+          "op": "resume_session",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.resume/out-of-workspace",
+      "row": "threads.resume",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "resume_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.resume/missing",
+      "row": "threads.resume",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "thread": "nobody"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "resume_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.resume/on-other-device",
+      "row": "threads.resume",
+      "kind": "refusal",
+      "refusal": "unsupported",
+      "input": {
+        "thread": "studio/t-2"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "resume_session",
+          "count": 0
+        }
+      ],
+      "target": "other_device"
     },
     {
       "id": "threads.resolve/on-other-device",

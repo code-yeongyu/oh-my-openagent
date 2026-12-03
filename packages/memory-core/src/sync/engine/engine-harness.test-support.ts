@@ -44,6 +44,12 @@ async function gitWith(cwd: string, env: Record<string, string>, ...args: string
   }
 }
 
+/** Commits every working-tree change, as a memory tool's write does. */
+export async function commitAll(root: string, message: string): Promise<void> {
+  await git(root, "add", "-A")
+  await git(root, "commit", "-q", "-m", message)
+}
+
 export async function gitRepo(root: string, existing = false): Promise<SyncRepo> {
   if (!existing) {
     await git(root, "init", "-q", "-b", "main")
@@ -191,6 +197,7 @@ export interface DeviceOptions {
   /** Use the production item store over the #10203 device (Loro) instead of the line-set fake. */
   readonly realStore?: boolean
   readonly onStatusChange?: () => void
+  readonly onServiceRefused?: () => void
   readonly log?: SyncLog
   /** The account session's freeze settler (rotation on revoke). */
   readonly freeze?: FreezeSettler
@@ -258,6 +265,7 @@ async function setupDevice(
       random: () => 0,
       ...(options.batchBytes === undefined ? {} : { batchBytes: options.batchBytes }),
       ...(options.onStatusChange === undefined ? {} : { onStatusChange: options.onStatusChange }),
+      ...(options.onServiceRefused === undefined ? {} : { onServiceRefused: options.onServiceRefused }),
       ...(options.log === undefined ? {} : { log: options.log }),
       ...(options.freeze === undefined ? {} : { freeze: options.freeze }),
       ...(f === undefined ? {} : { fault: f }),

@@ -1,8 +1,9 @@
-import { ApiRefusal, type LiveDevice, renameDevice } from "@oh-my-opencode/omo-opencode/service-auth"
+import { ApiRefusal, type LiveDevice, renameDevice } from "@oh-my-opencode/account-core"
 import type { DeviceRow, RemoteClientDeps, RemoteFailure } from "../../remote"
 import { createDeviceConnection } from "../../remote/device-connection"
 import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import type { AccountAccess } from "../access"
+import { stoppedBy } from "../root/wait-signal"
 import { noDeviceServiceHome } from "../device-service"
 import { ok, type OmoResult, refused } from "../result"
 import type { DeviceListing, DevicesApi, ListedDevice } from "./types"
@@ -53,6 +54,15 @@ function listingFailure(failure: RemoteFailure): OmoResult<never> {
   return refused("internal_error", "the device listing failed unexpectedly", "retry; report it if it repeats", details)
 }
 
+// A signal that fired ends the call with the root's own answer for it (stoppedBy): its deadline (timeout) or the
+// caller's cancel. The rename may have reached the service before it fired, so the answer says the call stopped, not that
+// nothing changed.
+function stopped<T>(signal: AbortSignal | undefined): OmoResult<T> | undefined {
+  if (signal?.aborted !== true) return undefined
+  const { error } = stoppedBy(signal)
+  return refused(error.code === "timeout" ? "timeout" : "cancelled", error.message, error.next_action)
+}
+
 export function createDevicesApi(access: AccountAccess, listing: DeviceListing): DevicesApi {
   return {
     list: async () => {
@@ -82,12 +92,16 @@ export function createDevicesApi(access: AccountAccess, listing: DeviceListing):
         connection.close()
       }
     },
-    rename: ({ id, name }) =>
-      access.signedIn(async ({ session }) => {
-        const renamed = await renameDevice(session, id, name)
+    rename: async ({ id, name }, { signal } = {}) => {
+      const early = stopped<LiveDevice>(signal)
+      if (early !== undefined) return early
+      const answer = await access.signedIn(async ({ session }) => {
+        const renamed = await renameDevice(session, id, name.trim(), signal)
         // A device revoked between the rename and the read-back is gone from the account, as a 404 would have said.
-        if (renamed === undefined) throw new ApiRefusal("not_found", 404)
+        if (renamed === undefined) throw new ApiRefusal("not_found", 404, undefined, null, { resource: "device" })
         return renamed
-      }),
+      })
+      return answer.kind === "error" ? (stopped<LiveDevice>(signal) ?? answer) : answer
+    },
   }
 }

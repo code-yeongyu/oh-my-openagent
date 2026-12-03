@@ -1,10 +1,11 @@
 import { syncPinFiles } from "../memory-core/src/sync/account/device-switch.ts"
+import { retireSyncDevice, syncPinDir } from "../memory-core/src/sync/device-retire.ts"
 import { AccountHttpError, disableSync } from "../memory-core/src/sync/account/index.ts"
 import type { CoreContext, NamespaceCore } from "../omo-senpi/src/components/omo-sdk/index.ts"
 import { OMO_CODE_REGISTRY } from "../omo-senpi/src/components/omo-sdk/contract/codes.ts"
 import type { OmoFailure } from "../omo-senpi/src/components/omo-sdk/contract/failure.ts"
 import type { CallOptions } from "../omo-senpi/src/components/omo-sdk/contract/root.ts"
-import { ApiRefusal, RequestFailure, SignInError } from "../omo-opencode/src/cli/service-auth/protocol"
+import { ApiRefusal, RequestFailure, SignInError } from "../account-core/src/protocol"
 import { lstat, readdir, realpath } from "node:fs/promises"
 import path, { join, resolve } from "node:path"
 
@@ -24,8 +25,16 @@ import { TERMINAL_HOSTS } from "../omo-senpi/src/components/omo-sdk/terminal-che
 import { realTerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal-check/os/index"
 import { deviceEnable, type EnablePort, type EnableRun, systemClock } from "./sdk-sync-enable"
 import { deviceRecovery, type RecoveryPort, type RecoveryResult } from "./sdk-sync-recover"
+import {
+  approvalInProgress,
+  type Approving,
+  createApprovalBook,
+  deviceApprove,
+  pendingTarget,
+} from "./sdk-sync-approve"
 import { runItInAnAdmittedTerminal } from "./admitted-terminals"
 import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
+import { type AccountMembers, accountMembers, type RowSync, rowSync } from "./sync-status-membership"
 
 // The sync namespace of the omo SDK root (first-party design 6.6, slice A2b): one body per call, which `omo sync`
 // renders. Every failure message is this core's, the sign-in's or the account service's own product text; a lower
@@ -52,6 +61,8 @@ export interface SyncCorePorts {
   readonly ownership: OwnershipPort
   /** The root's working directory, against which a relative repo resolves. */
   readonly cwd: string
+  /** Sets this device's sync trust pin for an account aside (memory-core device-retire.ts, #12280); a missing pin is a no-op. */
+  readonly retiring: (account: string) => Promise<void>
   /**
    * The terminal check of security design 5.2, steps 1 to 3, for this process (terminal-check/check.ts). The CLI's port
    * applies the rollout hold of section 10 (terminal-hold.ts) on top; an SDK root's port is the check alone.
@@ -59,6 +70,9 @@ export interface SyncCorePorts {
   readonly terminal: () => Promise<TerminalAdmission>
   readonly recovery: RecoveryPort
   readonly enabling: EnablePort
+  readonly approving: Approving
+  /** The account's members as this device's verified chain names them (#15647); the chain walk from its pin by default. */
+  readonly members?: AccountMembers
 }
 
 export const memoryRepoAt = async (memoryRoot: string, path: string): Promise<string | null> => {
@@ -134,6 +148,11 @@ async function placedOrMoved(memoryRoot: string, repo: string) {
   return placed
 }
 
+export const deviceRetiring =
+  (env: Readonly<Record<string, string | undefined>>, cwd: string): SyncCorePorts["retiring"] =>
+  (account) =>
+    retireSyncDevice({ pinDir: syncPinDir(resolveMemoryRoot({ ...env }, cwd)), account })
+
 export const deviceOwnership = (memoryRoot: string): OwnershipPort => ({
   repoAt: async (path) => (await placedRepo(memoryRoot, path))?.repo ?? null,
   // Every answer names a repository by the one spelling `repoAt` gives it, so the scan's own `<memory root>/agents/<id>/repo`
@@ -160,7 +179,9 @@ type Section<T> = ({ readonly ok: true } & T) | { readonly ok: false; readonly r
 interface StatusDevice {
   readonly id: string
   readonly name: string
-  /** Absent when the service is older than the field. */
+  /** Whether the device takes part in the account's memory sync, as this device can prove it (#15647). */
+  readonly sync: RowSync
+  /** True only for `sync: "syncing"`, false for `off` and `not_member`; absent when `unknown`. */
   readonly syncing?: boolean
   readonly lastSeenAt?: string
   readonly current: boolean
@@ -187,23 +208,37 @@ const failed = (error: unknown): { readonly ok: false; readonly reason: string }
 async function readDevice(context: SyncContext): Promise<SyncStatusReport["device"]> {
   const files = context.files ?? syncPinFiles(context.pinDir)
   try {
-    const [joined, off] = await Promise.all([files.joined(context.account), files.isOff(context.account)])
+    const [joined, off] = await Promise.all([
+      files.joined(context.account),
+      files.isOff(context.account, context.serviceDeviceId),
+    ])
     return { ok: true, joined, switch: off ? "off" : "on" }
   } catch (error) {
     return failed(error)
   }
 }
 
-async function readDevices(context: SyncContext): Promise<SyncStatusReport["devices"]> {
+async function readDevices(
+  context: SyncContext,
+  own: Promise<SyncStatusReport["device"]>,
+  members: AccountMembers,
+): Promise<SyncStatusReport["devices"]> {
   if (context.listDevices === undefined) return { ok: false, reason: "this sign-in cannot list devices" }
   try {
-    const list = (await context.listDevices()).map((device) => ({
-      id: device.id,
-      name: device.name,
-      ...(device.syncing === undefined ? {} : { syncing: device.syncing }),
-      ...(device.lastSeenAt === undefined ? {} : { lastSeenAt: device.lastSeenAt }),
-      current: device.current === true || device.id === context.serviceDeviceId,
-    }))
+    const [listed, device, memberIds] = await Promise.all([context.listDevices(), own, members(context)])
+    const ownState = device.ok ? { joined: device.joined, switch: device.switch } : undefined
+    const list = listed.map((row): StatusDevice => {
+      const current = row.current === true || row.id === context.serviceDeviceId
+      const sync = rowSync({ ...row, current }, ownState, memberIds)
+      return {
+        id: row.id,
+        name: row.name,
+        sync,
+        ...(sync === "unknown" ? {} : { syncing: sync === "syncing" }),
+        ...(row.lastSeenAt === undefined ? {} : { lastSeenAt: row.lastSeenAt }),
+        current,
+      }
+    })
     return { ok: true, list }
   } catch (error) {
     return failed(error)
@@ -223,17 +258,22 @@ async function readPending(context: SyncContext): Promise<SyncStatusReport["pend
   }
 }
 
-async function collectSyncStatus(
-  context: SyncContext,
-  engine: () => Promise<EngineSyncRead>,
-): Promise<SyncStatusReport> {
+async function collectSyncStatus(context: SyncContext, ports: SyncCorePorts): Promise<SyncStatusReport> {
+  const own = readDevice(context)
   const [device, devices, pending, engineRead] = await Promise.all([
-    readDevice(context),
-    readDevices(context),
+    own,
+    readDevices(context, own, ports.members ?? accountMembers),
     readPending(context),
-    engine(),
+    ports.engineStatus(),
   ])
-  return { account: context.account, deviceId: context.serviceDeviceId, device, devices, pending, engine: engineRead }
+  return {
+    account: context.account,
+    deviceId: context.serviceDeviceId,
+    device,
+    devices,
+    pending,
+    engine: engineRead,
+  }
 }
 
 const UNEXPECTED = "omo sync: the operation failed"
@@ -592,12 +632,54 @@ async function decided(
 export type SyncCore = Required<
   Pick<
     NamespaceCore<"sync">,
-    "status" | "disable" | "recover" | "enable" | "ownership.list" | "ownership.setAside" | "ownership.use"
+    | "status"
+    | "disable"
+    | "recover"
+    | "enable"
+    | "approve"
+    | "confirmApproval"
+    | "retirePin"
+    | "ownership.list"
+    | "ownership.setAside"
+    | "ownership.use"
   >
 >
 
 export function createSyncCore(ports: SyncCorePorts): SyncCore {
+  const approvals = createApprovalBook(ports.approving)
   return {
+    // The approving half of the pairing ceremony, split where the person compares the codes (sync-approve.ts).
+    approve: async (input, options) => {
+      const signal = waitSignal(options)
+      const context = await answered(signal, async () => ok(await ports.context()))
+      if (context.kind === "error") return context
+      return answered(signal, async () => {
+        const pending = await context.value.pairing.listPending()
+        const chosen = pendingTarget(pending, input?.id)
+        if (!("kind" in chosen)) return approvals.start(context.value, chosen.id, chosen.expires_at, signal)
+        // A device whose approval this root holds is answered on the service, so it no longer reads as waiting: name it
+        // where the refusal would otherwise say nothing waits, and keep every other refusal (ambiguous_target) as it is.
+        const held = pending.find(
+          (row) => approvals.holding(row.id) && (input?.id === undefined || row.id === input.id),
+        )
+        return held !== undefined && chosen.error.code === "not_found" ? approvalInProgress(held.id) : chosen
+      })
+    },
+    // Accepting is the person's code comparison, the only guard against a pairing in the middle, so it needs the 5.2
+    // terminal check (as enable, recover and ownership.use do), taken before the token is spent; a decline needs none.
+    confirmApproval: async ({ token, accept }, options) => {
+      if (accept) {
+        const refused = await admitted(ports)
+        if (refused !== null) return refused
+      }
+      const signal = waitSignal(options)
+      if (signal?.aborted === true) return stopped(signal)
+      try {
+        return await approvals.confirm(token, accept)
+      } catch (error) {
+        return failure(error, undefined)
+      }
+    },
     // Security design 5.1 and 5.2: the terminal check runs before the signed-in context, confirm, the join request or
     // any phrase prompt; the phrase and its void notice stay on the terminal (the enabling port's), never the caller.
     enable: async ({ onCode, confirm }, options) => {
@@ -639,7 +721,7 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
     },
     status: (_input, options) => {
       const signal = waitSignal(options)
-      return answered(signal, async () => ok(await collectSyncStatus(await ports.context(), ports.engineStatus)))
+      return answered(signal, async () => ok(await collectSyncStatus(await ports.context(), ports)))
     },
     disable: async (_input, options) => {
       const signal = waitSignal(options)
@@ -673,6 +755,18 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
         return ok({ waiting: named === null ? [] : candidatesOf([named]) })
       })
     },
+    // The desktop's discard of its own sealed session (#12280): no signed-in context is read, a missing pin answers retired
+    // as well, and once the pin is being set aside the call runs to its real outcome.
+    retirePin: async ({ account }, options) => {
+      const signal = waitSignal(options)
+      if (signal?.aborted === true) return stopped(signal)
+      try {
+        await ports.retiring(account)
+        return ok({ retired: true as const })
+      } catch (error) {
+        return failure(error, undefined)
+      }
+    },
     "ownership.setAside": (input, options) => decided(ports, waitSignal(options), input?.repo, "set_aside", 0),
     "ownership.use": async ({ repo, files }, options) => {
       // Using this memory uploads it across an account boundary: the principal line admits a person only on an admitted
@@ -697,7 +791,9 @@ export const deviceSyncCore = (root: CoreContext): SyncCore =>
     engineStatus: () => readEngineSyncStatus(root.env),
     ownership: deviceOwnership(resolveMemoryRoot({ ...root.env }, root.cwd)),
     cwd: root.cwd,
+    retiring: deviceRetiring(root.env, root.cwd),
     terminal: async () => classifyTerminal(await realTerminalPorts(root.env), TERMINAL_HOSTS),
     recovery: deviceRecovery(),
     enabling: deviceEnable({ clock: systemClock }),
+    approving: deviceApprove(systemClock),
   })

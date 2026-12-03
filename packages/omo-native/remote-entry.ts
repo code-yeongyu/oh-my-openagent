@@ -1,5 +1,5 @@
 import { deviceServiceStateDir } from "../omo-senpi/src/components/remote/index"
-import { createCredentialStore, SESSION_READ_WAIT } from "../omo-opencode/src/cli/service-auth/keystore"
+import { createCredentialStore, SESSION_READ_WAIT } from "../account-core/src/keystore"
 import { accountServiceApi } from "./account-show"
 import { canonicalAgentDir } from "./bin/lib/agent-dir.js"
 import { cliDeviceServiceHandoff } from "./device-service-handoff"
@@ -76,13 +76,11 @@ export async function setUpRemoteAfterLogin(): Promise<void> {
  * The same setup for `omo account sign-in`, whose stdout carries JSON lines only: the setup's human lines go to stderr
  * and its outcome is returned for the `signed_in` event.
  */
-export async function setUpRemoteAfterSignIn(): Promise<"on" | "kept_off" | "not_on" | "background"> {
+export async function setUpRemoteAfterSignIn(
+  output: (line: string) => void = (line) => process.stderr.write(`${line}\n`),
+): Promise<"on" | "kept_off" | "not_on" | "background"> {
   if ((globalThis as Record<symbol, unknown>)[testSkipKey] === true) return "not_on"
-  const dependencies = {
-    ...remoteDependencies(),
-    // The sign-in setup's output can be JSON (remote-bootstrap --json): it passes through unchanged.
-    output: (line: string) => process.stderr.write(`${line}\n`),
-  }
+  const dependencies = { ...remoteDependencies(), output }
   return runLoginSetup(dependencies, dependencies.bootstrap, dependencies, backgroundRemote(omoBinaryPath()))
 }
 

@@ -147,250 +147,6 @@
       ]
     },
     {
-      "id": "sync.approve/approves-the-one-waiting-device",
-      "row": "sync.approve",
-      "kind": "effect",
-      "input": {
-        "confirmCode": "123456"
-      },
-      "expect": [
-        {
-          "port": "session",
-          "op": "sync.status",
-          "count": 1,
-          "result": {
-            "pending": [
-              {
-                "id": "p-1",
-                "answer": null
-              }
-            ]
-          }
-        },
-        {
-          "port": "session",
-          "op": "sync.approve",
-          "args": {
-            "id": "p-1",
-            "confirmCode": "123456"
-          }
-        }
-      ]
-    },
-    {
-      "id": "sync.approve/approves-the-named-device",
-      "row": "sync.approve",
-      "kind": "effect",
-      "input": {
-        "id": "p-2",
-        "confirmCode": "123456"
-      },
-      "expect": [
-        {
-          "port": "session",
-          "op": "sync.status",
-          "count": 1,
-          "result": {
-            "pending": [
-              {
-                "id": "p-1",
-                "answer": null
-              },
-              {
-                "id": "p-2",
-                "answer": null
-              }
-            ]
-          }
-        },
-        {
-          "port": "session",
-          "op": "sync.approve",
-          "args": {
-            "id": "p-2",
-            "confirmCode": "123456"
-          }
-        }
-      ]
-    },
-    {
-      "id": "sync.approve/none-waiting",
-      "row": "sync.approve",
-      "kind": "refusal",
-      "refusal": "not_found",
-      "input": {
-        "confirmCode": "123456"
-      },
-      "expect": [
-        {
-          "port": "session",
-          "op": "sync.status",
-          "count": 1,
-          "result": {
-            "pending": []
-          }
-        },
-        {
-          "port": "session",
-          "op": "sync.approve",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "sync.approve/several-waiting-no-id",
-      "row": "sync.approve",
-      "kind": "refusal",
-      "refusal": "ambiguous_target",
-      "input": {
-        "confirmCode": "123456"
-      },
-      "expect": [
-        {
-          "port": "session",
-          "op": "sync.status",
-          "count": 1,
-          "result": {
-            "pending": [
-              {
-                "id": "p-1",
-                "answer": null
-              },
-              {
-                "id": "p-2",
-                "answer": null
-              }
-            ]
-          }
-        },
-        {
-          "port": "session",
-          "op": "sync.approve",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "sync.approve/code-differs",
-      "row": "sync.approve",
-      "kind": "refusal",
-      "refusal": "approval_denied",
-      "input": {
-        "id": "p-1",
-        "confirmCode": "000000"
-      },
-      "expect": [
-        {
-          "port": "session",
-          "op": "sync.status",
-          "count": 1,
-          "result": {
-            "pending": [
-              {
-                "id": "p-1",
-                "answer": null
-              }
-            ]
-          }
-        },
-        {
-          "port": "session",
-          "op": "sync.approve",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "sync.approve/request-expired",
-      "row": "sync.approve",
-      "kind": "refusal",
-      "refusal": "approval_expired",
-      "input": {
-        "id": "p-1",
-        "confirmCode": "123456"
-      },
-      "expect": [
-        {
-          "port": "session",
-          "op": "sync.status",
-          "count": 1,
-          "result": {
-            "pending": [
-              {
-                "id": "p-1",
-                "answer": null
-              }
-            ]
-          }
-        },
-        {
-          "port": "clock",
-          "op": "now"
-        },
-        {
-          "port": "session",
-          "op": "sync.approve",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "sync.approve/not-a-member",
-      "row": "sync.approve",
-      "kind": "refusal",
-      "refusal": "service_refused",
-      "input": {
-        "id": "p-1",
-        "confirmCode": "123456"
-      },
-      "expect": [
-        {
-          "port": "session",
-          "op": "sync.status",
-          "count": 1,
-          "result": {
-            "pending": [
-              {
-                "id": "p-1",
-                "answer": null
-              }
-            ]
-          }
-        },
-        {
-          "port": "fs",
-          "op": "read",
-          "args": {
-            "path": "<memory-root>/sync-pin/trust-anchor"
-          },
-          "count": 1,
-          "result": null
-        },
-        {
-          "port": "session",
-          "op": "sync.approve",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "sync.approve/missing-confirm-code",
-      "row": "sync.approve",
-      "kind": "refusal",
-      "invalid": true,
-      "refusal": "invalid_arguments",
-      "input": {
-        "id": "p-1"
-      },
-      "expect": [
-        {
-          "port": "session",
-          "op": "sync.approve",
-          "count": 0
-        }
-      ]
-    },
-    {
       "id": "sync.ownership.list/lists-this-accounts-waiting-memory",
       "row": "sync.ownership.list",
       "kind": "effect",
@@ -1126,7 +882,7 @@
           "port": "fs",
           "op": "remove",
           "args": {
-            "path": "<memory-root>/sync-pin/trust-anchor/<sha256(acct-1)>"
+            "path": "<memory-root>/sync-device/trust-anchor/<account-key>"
           }
         }
       ]
@@ -1705,6 +1461,359 @@
               }
             }
           }
+        }
+      ]
+    },
+    {
+      "id": "sync.approve/answers-the-code-and-appends-nothing",
+      "row": "sync.approve",
+      "kind": "effect",
+      "input": {},
+      "expect": [
+        {
+          "port": "session",
+          "op": "sync.status",
+          "result": {
+            "pending": [
+              {
+                "id": "p-1"
+              }
+            ]
+          }
+        },
+        {
+          "port": "session",
+          "op": "sync.approve",
+          "args": {
+            "id": "p-1"
+          }
+        },
+        {
+          "port": "session",
+          "op": "sync.confirmApproval",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.approve/answers-the-named-device",
+      "row": "sync.approve",
+      "kind": "effect",
+      "input": {
+        "id": "p-2"
+      },
+      "expect": [
+        {
+          "port": "session",
+          "op": "sync.status",
+          "result": {
+            "pending": [
+              {
+                "id": "p-1"
+              },
+              {
+                "id": "p-2"
+              }
+            ]
+          }
+        },
+        {
+          "port": "session",
+          "op": "sync.approve",
+          "args": {
+            "id": "p-2"
+          }
+        },
+        {
+          "port": "session",
+          "op": "sync.confirmApproval",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.approve/none-waiting",
+      "row": "sync.approve",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {},
+      "expect": [
+        {
+          "port": "session",
+          "op": "sync.status",
+          "result": {
+            "pending": []
+          }
+        },
+        {
+          "port": "session",
+          "op": "sync.approve",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.approve/several-waiting-no-id",
+      "row": "sync.approve",
+      "kind": "refusal",
+      "refusal": "ambiguous_target",
+      "input": {},
+      "expect": [
+        {
+          "port": "session",
+          "op": "sync.status",
+          "result": {
+            "pending": [
+              {
+                "id": "p-1"
+              },
+              {
+                "id": "p-2"
+              }
+            ]
+          }
+        },
+        {
+          "port": "session",
+          "op": "sync.approve",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.approve/request-expired",
+      "row": "sync.approve",
+      "kind": "refusal",
+      "refusal": "approval_expired",
+      "input": {},
+      "expect": [
+        {
+          "port": "session",
+          "op": "sync.status",
+          "result": {
+            "pending": [
+              {
+                "id": "p-1"
+              }
+            ]
+          }
+        },
+        {
+          "port": "session",
+          "op": "sync.approve",
+          "count": 1,
+          "result": {
+            "kind": "expired"
+          }
+        },
+        {
+          "port": "session",
+          "op": "sync.confirmApproval",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.approve/signed-out",
+      "row": "sync.approve",
+      "kind": "refusal",
+      "refusal": "signed_out",
+      "input": {},
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1,
+          "result": null
+        },
+        {
+          "port": "session",
+          "op": "sync.approve",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.confirmApproval/accepts-and-appends-once",
+      "row": "sync.confirmApproval",
+      "kind": "effect",
+      "input": {
+        "token": "$held",
+        "accept": true
+      },
+      "expect": [
+        {
+          "port": "session",
+          "op": "sync.status",
+          "result": {
+            "pending": [
+              {
+                "id": "p-1"
+              }
+            ]
+          }
+        },
+        {
+          "port": "session",
+          "op": "sync.approve",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.confirmApproval",
+          "count": 1,
+          "args": {
+            "id": "p-1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sync.confirmApproval/declines-and-appends-nothing",
+      "row": "sync.confirmApproval",
+      "kind": "refusal",
+      "refusal": "approval_denied",
+      "input": {
+        "token": "$held",
+        "accept": false
+      },
+      "expect": [
+        {
+          "port": "session",
+          "op": "sync.status",
+          "result": {
+            "pending": [
+              {
+                "id": "p-1"
+              }
+            ]
+          }
+        },
+        {
+          "port": "session",
+          "op": "sync.approve",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.confirmApproval",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.confirmApproval/unknown-token",
+      "row": "sync.confirmApproval",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "token": "not-issued-here",
+        "accept": true
+      },
+      "expect": [
+        {
+          "port": "session",
+          "op": "sync.confirmApproval",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.confirmApproval/expired-token",
+      "row": "sync.confirmApproval",
+      "kind": "refusal",
+      "refusal": "approval_expired",
+      "input": {
+        "token": "$held",
+        "accept": true
+      },
+      "given": [
+        {
+          "port": "session",
+          "state": {
+            "now": 4070908800000
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "session",
+          "op": "sync.status",
+          "result": {
+            "pending": [
+              {
+                "id": "p-1"
+              }
+            ]
+          }
+        },
+        {
+          "port": "session",
+          "op": "sync.approve",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.confirmApproval",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.confirmApproval/missing-accept",
+      "row": "sync.confirmApproval",
+      "kind": "refusal",
+      "invalid": true,
+      "refusal": "invalid_arguments",
+      "input": {
+        "token": "$held"
+      },
+      "expect": [
+        {
+          "port": "session",
+          "op": "sync.confirmApproval",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "sync.confirmApproval/accept-refused-at-a-non-admitted-terminal",
+      "row": "sync.confirmApproval",
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": {
+        "token": "$held",
+        "accept": true
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "terminal": "no_controlling_terminal"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "session",
+          "op": "sync.status",
+          "result": {
+            "pending": [
+              {
+                "id": "p-1"
+              }
+            ]
+          }
+        },
+        {
+          "port": "session",
+          "op": "sync.approve",
+          "count": 1
+        },
+        {
+          "port": "session",
+          "op": "sync.confirmApproval",
+          "count": 0
         }
       ]
     }

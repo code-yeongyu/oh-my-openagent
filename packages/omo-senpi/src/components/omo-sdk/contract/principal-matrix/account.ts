@@ -87,14 +87,56 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
       "`devices.revoke` (never this device; an ambiguous name or prefix revokes nothing; the name as confirmation)",
     slug: "revoke",
     rows: ["devices.revoke"],
-    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+    cells: columns({
+      people: allow("refused under an agent-session marker (5.1), before anything is read"),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
   },
+  // devices.enroll per route: an agent-session marker (5.1) refuses the code route and an invite without a grant before
+  // anything is read (root/agent-gate.ts conditions each line on its route). The first line, with no input, also holds
+  // every principal's cell for every route at the boundary; the invite and grant lines state their own. An invite that
+  // spends a person's enrollment grant is admitted under the marker (the r3 LEAD's ruling, agent-skills#309).
   {
     section: "4.2",
     capability: "`devices.enroll` (signs another machine into this account; its codes reach a callback a person reads)",
     slug: "enroll",
     rows: ["devices.enroll"],
-    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+    cells: columns({
+      people: allow("via code (the default): refused under an agent-session marker (5.1), before anything is read"),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
+  },
+  {
+    section: "4.2",
+    capability: '`devices.enroll` with `via: "invite"`',
+    docRow: "`devices.enroll` (signs another machine into this account; its codes reach a callback a person reads)",
+    slug: "enroll-invite",
+    rows: ["devices.enroll"],
+    input: { via: "invite" },
+    cells: columns({
+      people: allow("via invite: refused under an agent-session marker (5.1), before anything is read"),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
+  },
+  {
+    section: "4.2",
+    capability: "`devices.enroll` via invite spending a person's bounded enrollment grant (agent-skills#309)",
+    docRow: "`devices.enroll` (signs another machine into this account; its codes reach a callback a person reads)",
+    slug: "enroll-grant",
+    rows: ["devices.enroll"],
+    input: { via: "invite", grant: "grant-1" },
+    cells: columns({
+      people: allow("admitted under an agent-session marker (5.1): the grant is the authorization (r3 LEAD)"),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
   },
   {
     section: "4.2",
@@ -159,12 +201,28 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.2",
-    capability: "`sync.enable`, `sync.recover`",
+    capability: "`sync.enable`",
+    docRow: "`sync.enable`, `sync.recover`",
     slug: "phrase",
-    rows: ["sync.enable", "sync.recover"],
+    rows: ["sync.enable"],
     cells: columns({
       people: allow(
         "only where the terminal check of 5.2 admits the terminal; otherwise refused before anything secret exists",
+      ),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
+  },
+  {
+    section: "4.2",
+    capability: "`sync.recover` (typed phrase; terminal or the desktop app's own window)",
+    docRow: "`sync.enable`, `sync.recover`",
+    slug: "phrase-recover",
+    rows: ["sync.recover"],
+    cells: columns({
+      people: allow(
+        "only where the terminal check of 5.2 admits the terminal, or through the desktop app's own window (5.1): the engine verb omo.memory.sync.recover runs only when this engine's sync account is the desktop account from the private memory-sync channel claimed at launch, and desktop main shows the window only for a recovery the person started inside the app (a one-shot in-app intent); the engine never receives the phrase; otherwise refused before anything secret exists",
       ),
       session: refuse(),
       connector: refuse(),
@@ -177,6 +235,21 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
     slug: "sync-change",
     rows: ["sync.approve", "sync.disable", "sync.retirePin", "sync.ownership.setAside"],
     cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+  },
+  {
+    section: "4.2",
+    capability:
+      "`sync.confirmApproval` (the person's answer to the code comparison that admits a device to the account's memory)",
+    slug: "confirm-approval",
+    rows: ["sync.confirmApproval"],
+    cells: columns({
+      people: allow(
+        "accept only where the terminal check of 5.2 admits the terminal, checked before the token is spent; a decline from any person or script",
+      ),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
   },
   {
     section: "4.2",

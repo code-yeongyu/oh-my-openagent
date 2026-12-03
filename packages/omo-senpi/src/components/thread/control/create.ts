@@ -40,11 +40,12 @@ import { createLaunch } from "./create-launch"
 import { createLocalSessionHost, workspaceNote } from "./local-session-host"
 import { locateControl } from "./locate"
 import { closeThread } from "./operations"
+import { unacted } from "./unacted"
 import type { PromptStart } from "./prompt-start"
 import { controlRefusalOf } from "./port"
 import type { ThreadWorktree } from "../worktree/thread-worktree"
 import { createdThreadId, type HostedThread, type SessionHost, type SessionOpenOutcome } from "./session-host"
-import { recordReopen } from "../retired"
+import { recordReopen, retirementOf } from "../retired"
 
 /** The longest untyped rename error kept as `local_name_unavailable_reason`, in code points; longer ones end in an ellipsis. */
 const RENAME_REASON_MAX_CHARS = 300
@@ -156,6 +157,7 @@ export async function createThread(
           principal: principalOf(callerId),
           scope: { all_scope: true },
           probe: true,
+          ...(options.sessionFileApprovesHere === true ? { file_here: "local" as const } : {}),
         })
         if (found.kind === "error") return { kind: "error", result: { kind: "error", error: found } }
         // A row with no file path (a probe's ended row, a snapshot, a session listed before its file existed) has its
@@ -169,6 +171,8 @@ export async function createThread(
     if (retriesElsewhere && (plan.kind === "done" || !plan.creates || plan.host.adopt === undefined))
       return stillUncertain()
     if (plan.kind === "done") {
+      // Placement only reads: its refusal (a device offline, a thread no device lists) opened and claimed nothing (#14323).
+      if (plan.result.kind === "error") return unacted(plan.result)
       // A thread live already answers from placement (deduplicated); its prompt, if any, still goes to it (#14335).
       if (plan.thread !== undefined && plan.result.kind === "ok") opened = plan.thread
       return await withAlias(options.remote, value.alias, plan.result, plan.device)
@@ -797,9 +801,13 @@ async function existingHere(
       ),
     }
   const name = entry.name?.trim()
+  const sessions = options.sessionsDirectory?.()
   return {
     kind: "file",
     thread: resolved.thread,
+    ...(sessions !== undefined && retirementOf(sessions, resolved.thread) !== undefined
+      ? { retired: true as const }
+      : {}),
     sessionPath: entry.session_path,
     ...(name === undefined || name === "" ? {} : { name }),
     ...(isAbsolute(entry.cwd) ? { cwd: entry.cwd } : {}),
@@ -814,6 +822,7 @@ const fileOpen = (file: Extract<LocalExisting, { readonly kind: "file" }>) => ({
   sessionPath: file.sessionPath,
   refuseApprovals: true,
   ...(file.cwd === undefined ? {} : { cwd: file.cwd }),
+  ...(file.retired === true ? { reopenRetired: true as const } : {}),
 })
 
 /** The worktree an uncertain create's first answer kept (its receipt note, `uncertainNote`), when it names a whole one. */

@@ -5,7 +5,7 @@
       "id": "sync.approve",
       "kind": "capability",
       "sdk": "sync.approve",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "A2b"
       ],
@@ -14,15 +14,9 @@
           "id": {
             "type": "string",
             "minLength": 1
-          },
-          "confirmCode": {
-            "type": "string",
-            "minLength": 1
           }
         },
-        "required": [
-          "confirmCode"
-        ]
+        "required": []
       },
       "cli": [
         {
@@ -44,8 +38,67 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "sync.approve/answers-the-code-and-appends-nothing",
+          "sync.approve/answers-the-named-device"
+        ],
+        "refusal": [
+          "sync.approve/none-waiting",
+          "sync.approve/several-waiting-no-id",
+          "sync.approve/request-expired",
+          "sync.approve/signed-out",
+          "sync.approve/sync-change-refuses-connector",
+          "sync.approve/sync-change-refuses-session",
+          "sync.approve/sync-change-refuses-service"
+        ]
+      },
+      "modules": []
+    },
+    {
+      "id": "sync.confirmApproval",
+      "kind": "capability",
+      "sdk": "sync.confirmApproval",
+      "today": "yes",
+      "slices": [
+        "A2b"
+      ],
+      "input": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "accept": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "token",
+          "accept"
+        ]
+      },
+      "cli": [],
+      "tool": [],
+      "planned": {},
+      "omitted": {
+        "cli": "CLI omitted: omo sync approve asks the person and sends the answer (sync.approve)",
+        "tool": "Tool omitted: the approval is the comparison a person makes"
+      },
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "sync.confirmApproval/accepts-and-appends-once"
+        ],
+        "refusal": [
+          "sync.confirmApproval/declines-and-appends-nothing",
+          "sync.confirmApproval/unknown-token",
+          "sync.confirmApproval/expired-token",
+          "sync.confirmApproval/confirm-approval-refuses-connector",
+          "sync.confirmApproval/confirm-approval-refuses-session",
+          "sync.confirmApproval/confirm-approval-refuses-service",
+          "sync.confirmApproval/missing-accept",
+          "sync.confirmApproval/accept-refused-at-a-non-admitted-terminal"
+        ]
       },
       "modules": []
     },
@@ -214,7 +267,7 @@
       "tool": [],
       "planned": {},
       "omitted": {
-        "tool": "Tool omitted: read from the SDK in an eval cell"
+        "tool": "Tool omitted: read from a script through `omo-ai/sdk` on an npm install, or `omo sync ownership` on a binary install until `omo sdk root` ships"
       },
       "projection": {},
       "scenarios": {
@@ -428,7 +481,7 @@
       "id": "sync.retirePin",
       "kind": "capability",
       "sdk": "sync.retirePin",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "A2b"
       ],
@@ -465,8 +518,12 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "sync.retirePin/retires-the-accounts-pin"
+        ],
+        "refusal": [
+          "sync.retirePin/empty-account"
+        ]
       },
       "modules": []
     },
@@ -500,7 +557,7 @@
       "tool": [],
       "planned": {},
       "omitted": {
-        "tool": "Tool omitted: read from the SDK in an eval cell"
+        "tool": "Tool omitted: read from a script through `omo-ai/sdk` on an npm install, or `omo sync status --json` on a binary install until `omo sdk root` ships"
       },
       "projection": {},
       "scenarios": {
@@ -558,7 +615,7 @@
         "`omo sync status [--json]`",
         "none",
         "yes",
-        "Tool omitted: read from the SDK in an eval cell",
+        "Tool omitted: read from a script through `omo-ai/sdk` on an npm install, or `omo sync status --json` on a binary install until `omo sdk root` ships",
         "A2b"
       ]
     },
@@ -566,13 +623,14 @@
       "table": "6.6",
       "position": 4,
       "ids": [
-        "sync.approve"
+        "sync.approve",
+        "sync.confirmApproval"
       ],
       "cells": [
-        "`sync.approve({ id?, confirmCode })`",
+        "`sync.approve({ id? })` answers the code to compare and a single-use token; `sync.confirmApproval({ token, accept })` appends the approval only on accept",
         "`omo sync approve [id]`",
         "none",
-        "**no**",
+        "yes",
         "Tool omitted: the approval is the comparison a person makes",
         "A2b"
       ]
@@ -602,7 +660,7 @@
         "`sync.retirePin({ account })`",
         "`omo account retire-sync --account <id>`",
         "none",
-        "**no**",
+        "yes",
         "Tool omitted: called by the desktop app when it discards its own sealed session",
         "A2b"
       ]
@@ -618,7 +676,7 @@
         "`omo sync ownership`",
         "none",
         "yes",
-        "Tool omitted: read from the SDK in an eval cell",
+        "Tool omitted: read from a script through `omo-ai/sdk` on an npm install, or `omo sync ownership` on a binary install until `omo sdk root` ships",
         "A2b"
       ]
     },

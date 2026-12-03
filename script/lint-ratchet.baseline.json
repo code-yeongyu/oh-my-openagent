@@ -2,6 +2,21 @@
   "bun-test.d.ts": {
     "typescript/no-explicit-any": 2
   },
+  "packages/account-core/src/credential-lock-held.test.ts": {
+    "omo-testing/no-flake-masking": 1
+  },
+  "packages/account-core/src/credential-lock-torn.test.ts": {
+    "omo-testing/no-flake-masking": 1
+  },
+  "packages/account-core/src/refresh-process.test.ts": {
+    "omo-testing/no-flake-masking": 3
+  },
+  "packages/account-core/src/session-machine-reconcile.test.ts": {
+    "omo-testing/no-flake-masking": 2
+  },
+  "packages/account-core/src/versioned-keystore.test.ts": {
+    "omo-testing/no-flake-masking": 1
+  },
   "packages/ast-grep-mcp/src/sg-runner.test.ts": {
     "omo-testing/no-flake-masking": 8
   },
@@ -671,23 +686,8 @@
   "packages/omo-opencode/src/cli/service-auth/commands-review.test.ts": {
     "omo-testing/no-flake-masking": 1
   },
-  "packages/omo-opencode/src/cli/service-auth/credential-lock-held.test.ts": {
-    "omo-testing/no-flake-masking": 1
-  },
-  "packages/omo-opencode/src/cli/service-auth/credential-lock-torn.test.ts": {
-    "omo-testing/no-flake-masking": 1
-  },
   "packages/omo-opencode/src/cli/service-auth/logout-outcomes.test.ts": {
     "omo-testing/no-flake-masking": 3
-  },
-  "packages/omo-opencode/src/cli/service-auth/refresh-process.test.ts": {
-    "omo-testing/no-flake-masking": 3
-  },
-  "packages/omo-opencode/src/cli/service-auth/session-machine-reconcile.test.ts": {
-    "omo-testing/no-flake-masking": 2
-  },
-  "packages/omo-opencode/src/cli/service-auth/versioned-keystore.test.ts": {
-    "omo-testing/no-flake-masking": 1
   },
   "packages/omo-opencode/src/cli/worktree-sweep/worktree-sweep.test.ts": {
     "omo-testing/no-flake-masking": 9,
@@ -1661,9 +1661,6 @@
   "packages/omo-senpi/src/components/task/task-inprocess-ancestry.test.ts": {
     "omo-testing/no-flake-masking": 3
   },
-  "packages/omo-senpi/src/components/telemetry/ingest-key.test.ts": {
-    "omo-testing/no-flake-masking": 1
-  },
   "packages/omo-senpi/src/components/telemetry/omo-native-disabled-load.test.ts": {
     "omo-testing/no-flake-masking": 4
   },
@@ -2220,9 +2217,6 @@
   },
   "script/package-registration-audit.test.ts": {
     "omo-testing/no-flake-masking": 1
-  },
-  "script/publish-gate-reuse-ci-basis-waiver.test.ts": {
-    "omo-testing/no-flake-masking": 5
   },
   "script/publish-readiness-budget.test.ts": {
     "omo-testing/no-flake-masking": 5

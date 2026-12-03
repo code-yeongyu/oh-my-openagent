@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } fro
 import { createConnection } from "node:net"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
-import { systemAccountFacts, useAccountFacts } from "./packages/omo-opencode/src/cli/service-auth/account-home"
+import { systemAccountFacts, useAccountFacts } from "@oh-my-opencode/account-core/account-home"
 import { markTestInfrastructureDir, runTestTempRootTeardown } from "./test-temp-root"
 
 const AGENT_DIR_ENV_NAMES = ["OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"] as const
@@ -80,6 +80,9 @@ function installHermeticSecrets(): void {
       [Symbol.for("omo.test.injectedSecrets")]: true,
     },
   })
+  // A process a test starts with this environment carries the mark, so the keychain helper guard refuses there too
+  // (account-core keychain-helper/test-preload.ts TEST_RUN_MARK; its test spawns children to prove both agree).
+  process.env.OMO_TEST_RUN = "1"
 }
 
 // git >= 2.47 follows a commit, merge, fetch or push with a detached `git maintenance run --auto`. No test started

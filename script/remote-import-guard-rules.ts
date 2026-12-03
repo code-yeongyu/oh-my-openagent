@@ -1,3 +1,4 @@
+import { ACCOUNT_CORE } from "./remote-import-guard-account-rules"
 import type { AdapterRules } from "./remote-import-guard-adapter"
 import type { GuardRules } from "./remote-import-guard-check"
 import adapterOffenders from "./remote-import-guard-adapter-offenders.json"
@@ -111,6 +112,7 @@ export const ADAPTER_RULES: AdapterRules = {
     BUNSHIN_TS_RELAY,
     `${OPENCODE_CLI}service-auth/`,
     `${OPENCODE_CLI}account-keys/`,
+    ACCOUNT_CORE,
     `${NATIVE}device-service-handoff.ts`,
   ],
   forbiddenBuiltins: ["net", "tls", "http", "https", "http2", "dgram", "ws"],
@@ -170,6 +172,12 @@ export const NON_LITERAL_IMPORT_OFFENDERS: Readonly<Record<string, number>> = {
   // omo PR 4c-3 removes these three.
   "packages/omo-native/bin/lib/thread.js": 3,
   "packages/omo-native/compiled-diagnostic-runtime.ts": 1,
+  // omo-ai/sdk loads the config core (#15737), the account calls (A1b), the in-process sign-in and the credential hand-over
+  // (A1d) from the plugin/ it ships: one loader imports the import-map aliases #omo-sdk-config-runtime,
+  // #omo-sdk-account-runtime, #omo-sdk-sign-in-runtime and #omo-sdk-custody-runtime from a fixed row table, runtime files
+  // of the installed plugin kept external by the script bundle, so the type checker cannot resolve them as literals; the
+  // loader takes a file only under the plugin build's own stamp.
+  "packages/omo-native/sdk-config-runtime.ts": 1,
   "packages/omo-opencode/src/hooks/compaction-todo-preserver/hook.ts": 1,
   "packages/omo-opencode/src/tools/task/todo-sync.ts": 1,
   "packages/omo-senpi/plugin/scripts/build-extension-runtimes.test.mjs": 1,
@@ -188,7 +196,7 @@ export const NON_LITERAL_IMPORT_OFFENDERS: Readonly<Record<string, number>> = {
   "packages/omo-senpi/scripts/qa/task-rpc-e2e.mjs": 3,
   "packages/omo-senpi/scripts/qa/task-rpc-reconcile-batch.mjs": 1,
   "packages/omo-senpi/scripts/qa/task-terminal-provider-error-qa.mjs": 4,
-  "packages/omo-senpi/scripts/qa/thread-tools/lib/gateway.mjs": 2,
+  "packages/omo-senpi/scripts/qa/thread-tools/lib/gateway.mjs": 1,
   "packages/omo-senpi/scripts/qa/thread-tools/lib/harness.mjs": 7,
   "packages/omo-senpi/scripts/qa/todo-fanout-reminder-e2e.mjs": 1,
   "packages/omo-senpi/src/components/computer-use/permission-registry.test-fixture.ts": 1,

@@ -81,8 +81,10 @@ const PROVIDER_DELIVERED = ["delivered", "provider", "expires_at", ...DELIVERED_
 
 export const CUSTODY_FIELDS: Readonly<Record<string, readonly string[]>> = {
   "account.credentials.handOver": ["delivered", ...DEVICE, "expires_at", "owner", ...DELIVERED_TO],
-  "account.adopt": [...DEVICE, "storage"],
-  "account.signIn": ["api", ...DEVICE, "replaced_device", "device_service"],
+  // audit_unavailable: as on account.signIn, the literal true when a custody record could not be written, never text.
+  "account.adopt": [...DEVICE, "storage", "audit_unavailable"],
+  // audit_unavailable: the literal true when a custody record could not be written (security design 8.2), never text.
+  "account.signIn": ["api", ...DEVICE, "replaced_device", "device_service", "audit_unavailable"],
   "account.keys.init": KEYRING,
   "account.keys.status": KEYRING,
   "sync.enable": ["enabled", "history", "check_reason"],
@@ -206,8 +208,3 @@ export const SESSION_FIELDS: Readonly<Record<string, readonly string[]>> = {
     "accounts[].check",
   ],
 }
-
-/** The day omo's engine pin exports the engine's contract, delete the snapshot and import it (the engine pin's PR owns it). */
-export const AWAITING_ENGINE_PIN = {
-  why: "the engine exports AuthStatus, SessionAuthStatus and RESULT_FREE_FIELDS only at senpi#7463 (56cddc3b81), not at omo's pin",
-} as const

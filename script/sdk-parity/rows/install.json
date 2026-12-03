@@ -709,7 +709,7 @@
     },
     {
       "table": "6.7",
-      "position": 14,
+      "position": 15,
       "ids": [
         "install.setup.detect",
         "install.setup.plan",
@@ -726,7 +726,7 @@
     },
     {
       "table": "6.7",
-      "position": 15,
+      "position": 16,
       "ids": [
         "install.update"
       ],
@@ -741,7 +741,7 @@
     },
     {
       "table": "6.7",
-      "position": 16,
+      "position": 17,
       "ids": [
         "install.version",
         "install.sdkRoot"

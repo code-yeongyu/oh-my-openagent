@@ -12,7 +12,6 @@ import {
 } from "./sync-phrase-tty"
 import type { Command } from "commander"
 
-import { SignInError } from "../omo-opencode/src/cli/service-auth/protocol"
 import { type SyncContext, signedInSyncContext } from "./sync-context"
 import { approve, spacedCode } from "./sync-approve-cli"
 import {
@@ -24,6 +23,7 @@ import {
 import { readEngineSyncStatus, type EngineSyncRead } from "./sync-engine-status"
 import { recover, recoverRefused } from "./sync-recover-cli"
 import { syncStatusLines } from "./sync-status-cli"
+import type { AccountMembers } from "./sync-status-membership"
 import { listOwnership, setAsideOwnership, useOwnership } from "./sync-ownership-cli"
 import { resolveMemoryRoot } from "../memory-core/src/identity/layout.ts"
 import { classifyTerminal, type Refused } from "../omo-senpi/src/components/omo-sdk/terminal-check/check"
@@ -33,6 +33,7 @@ import type { TerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal
 import { heldForShippedVerb } from "./terminal-hold"
 import {
   createSyncCore,
+  deviceRetiring,
   deviceOwnership,
   type OwnershipPort,
   type SyncCorePorts,
@@ -40,6 +41,7 @@ import {
 } from "./sdk-sync-core"
 import { deviceEnable, systemClock } from "./sdk-sync-enable"
 import { deviceRecovery } from "./sdk-sync-recover"
+import { deviceApprove } from "./sdk-sync-approve"
 
 export const EXIT_UNSUPPORTED_HERE = 2
 
@@ -68,6 +70,8 @@ export interface SyncCommandDependencies {
   readonly engineStatus?: () => Promise<EngineSyncRead>
   /** The memories waiting for an account choice; this device's memory root by default. */
   readonly ownership?: OwnershipPort
+  /** The account's members for `omo sync status` (#15647); the chain walk from this device's pin by default. */
+  readonly members?: AccountMembers
 }
 
 const CANCELLED = "Turning on memory sync was cancelled. Nothing was saved."
@@ -75,20 +79,6 @@ const CANCELLED = "Turning on memory sync was cancelled. Nothing was saved."
 // Review L9: an enrollment or rotation also holds this lock, so the line must not say "turning on sync".
 const RECOVERY_CEREMONY_RUNNING =
   "Another OmO window or terminal on this device is in the middle of a recovery setup. Finish or cancel it there, then run `omo sync enable` again."
-
-async function run(
-  dependencies: SyncCommandDependencies,
-  action: (context: SyncContext) => Promise<number>,
-): Promise<void> {
-  try {
-    process.exitCode = await action(await dependencies.context())
-  } catch (error) {
-    dependencies.error(
-      error instanceof SignInError || error instanceof Error ? error.message : "omo sync: the operation failed",
-    )
-    process.exitCode = 1
-  }
-}
 
 // A ceremony pinned a different memory root than this device held before its keys were discarded (#12280).
 const ROOT_CHANGED_JOINED =
@@ -206,13 +196,14 @@ const heldTerminal =
     return { admitted: true }
   }
 
-const syncCore = (dependencies: SyncCommandDependencies) => {
+const syncPorts = (dependencies: SyncCommandDependencies): SyncCorePorts => {
   const env = dependencies.env ?? process.env
-  const ports: SyncCorePorts = {
+  return {
     context: dependencies.context,
     engineStatus: dependencies.engineStatus ?? (() => readEngineSyncStatus(dependencies.env)),
     ownership: dependencies.ownership ?? deviceOwnership(resolveMemoryRoot({ ...env }, process.cwd())),
     cwd: process.cwd(),
+    retiring: deviceRetiring(env, process.cwd()),
     terminal: heldTerminal(
       dependencies.terminalPorts ?? (() => realTerminalPorts(env)),
       env,
@@ -220,15 +211,18 @@ const syncCore = (dependencies: SyncCommandDependencies) => {
       dependencies.platform ?? process.platform,
     ),
     recovery: deviceRecovery(dependencies.terminal ?? openControllingTerminal),
+    ...(dependencies.members === undefined ? {} : { members: dependencies.members }),
     enabling: deviceEnable({
       clock: dependencies.clock,
       open: dependencies.terminal ?? openControllingTerminal,
       notice: dependencies.error,
       ...(dependencies.phraseFloor === undefined ? {} : { phraseFloor: dependencies.phraseFloor }),
     }),
+    approving: deviceApprove(dependencies.clock),
   }
-  return createSyncCore(ports)
 }
+
+const syncCore = (dependencies: SyncCommandDependencies) => createSyncCore(syncPorts(dependencies))
 
 /** Renders one sync call's answer: a failure is its message on stderr and exit 1. */
 async function rendered<T>(
@@ -300,7 +294,10 @@ export function configureSyncCommands(
   sync
     .command("approve [id]")
     .description("Approve a device that is waiting to join, after comparing the code on both screens")
-    .action((id: string | undefined) => run(dependencies, (context) => approve(dependencies, context, id)))
+    .action(async (id: string | undefined) => {
+      const ports = syncPorts(dependencies)
+      process.exitCode = await approve(dependencies, createSyncCore(ports), id, ports.terminal)
+    })
   const ownership = sync
     .command("ownership")
     .description("Choose what happens to memory sync cannot place in an account")
