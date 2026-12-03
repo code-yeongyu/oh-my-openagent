@@ -144,10 +144,10 @@ describe("getCodexOmoConfig", () => {
     // when
     const result = getCodexOmoConfig({ cwd, homeDir, env: {} })
 
-    // then
-    expect(result.telemetry).toBeUndefined()
+    // then: the invalid [codex] value is dropped; the root switch codex now honours (#15899) stays
+    expect(result.telemetry).toEqual({ enabled: true })
     expect(result.warnings).toContain(
-      `Invalid omo config at ${join(homeDir, ".omo", "omo.jsonc")}: [codex].telemetry.enabled`,
+      `Ignored invalid value in ${join(homeDir, ".omo", "omo.jsonc")}: [codex].telemetry.enabled: Invalid input: expected boolean, received string`,
     )
   })
 
