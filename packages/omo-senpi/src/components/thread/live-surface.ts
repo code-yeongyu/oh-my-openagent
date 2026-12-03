@@ -1110,7 +1110,7 @@ export function createLiveThreadSurface(
       // goes straight to `closing` and every later call answers `session_closing`.
       // `initialSkills` rides on the open_session context (`initial-skills.ts`), never as a wire field; `cwd`,
       // `sessionPath`, `forkFrom` and `permissionPreset` (the mode the session starts in, #12884) are wire fields.
-      const { initialSkills, refuseApprovals, openedBy, metadata, name, ...openParams } = params
+      const { initialSkills, refuseApprovals, openedBy, metadata, jsonSchema, name, ...openParams } = params
       const result = dataRecord(
         await callFrame(
           legacy,
@@ -1118,7 +1118,7 @@ export function createLiveThreadSurface(
           {
             ...openParams,
             retain_on_disconnect: true,
-            ...openContext(initialSkills, openedBy, metadata, refuseApprovals),
+            ...openContext(initialSkills, openedBy, metadata, refuseApprovals, jsonSchema),
           },
           undefined,
           undefined,

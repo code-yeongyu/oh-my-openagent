@@ -83,7 +83,8 @@ export const SDK_RUNTIME_FILES = [
     // 625,412 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14692 +4, #14785 +9, #14701 +272, #16086 +415, #16090 (#15073) +913; the other merges add 0 B
     // 626,138 with #15212 (#15881), measured at its merge of dev f987b61ff3 (625,412): +726, sync.recover's principal-matrix
     // row and recovery membership reads on the root's sync path
-    ceiling: 626_138,
+    // +204 B with #15879 (json_schema on thread_create), measured with bun 1.4.4 against dev 7e3c77cb9a; LEAD-approved 2026-11-30
+    ceiling: 626_342,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -131,7 +132,8 @@ export const SDK_RUNTIME_FILES = [
     // 344,342 with #16109 (measured by CI with bun 1.4.4 and node 24.22.0): +250 B, thread/workspace-root.ts (the process-wide
     // git-root cache that replaces a per-call memo; thread_list spawns no git for all_scope, #16107).
     // 344,405 with #16056 (measured after merging dev 35c279d6de, bun 1.4.5): +63 B, a thread closed for good lists as retired.
-    ceiling: 344_405,
+    // +1,676 B (structured-turn.ts and structured-output-entries.ts kept) with #15879 (json_schema on thread_create), measured with bun 1.4.4 against dev 7e3c77cb9a; LEAD-approved 2026-11-30
+    ceiling: 346_081,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
@@ -245,7 +247,8 @@ export const SDK_RUNTIME_FILES = [
     // 454,620 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +560
     // 454,766 at train 22 (measured; #15834, #15872, #15880, LEAD-approved)
     // 456,347 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14701 +24, #16086 +412, #16090 (#15073) +1,178 (signIn was 454,733 under the 454,766 ceiling)
-    ceiling: 456_347,
+    // +204 B with #15879 (json_schema on thread_create), measured with bun 1.4.4 against dev 7e3c77cb9a; LEAD-approved 2026-11-30
+    ceiling: 456_551,
     staticSet: "omo-sdk-sign-in-static-modules.json",
     packages: ["typebox", "zod"],
   },

@@ -5,6 +5,7 @@ import { listAcross } from "../remote/cross-device"
 import { addressBook } from "../tools/internals"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { withParentage, withReadParentage } from "../tools/parentage"
+import { withStructuredTurn } from "../tools/structured-turn"
 import { listThreads, readThread, withBacklog } from "../tools/read-ops"
 import { narrowListing } from "../tools/list-narrowing"
 import type { ThreadCoreContext } from "./context"
@@ -67,11 +68,12 @@ export function createReads(context: ThreadCoreContext) {
       async () =>
         unknownKeys(request, READ_KEYS) ??
         (request.cursor !== undefined && !isReadCursor(request.cursor) ? invalidReadCursor() : undefined) ??
-        withReadParentage(
-          surface.store,
-          await readThread(
-            { ...surface, ...(options.remote === undefined ? {} : { remote: options.remote }) },
-            await view(),
+        (await (async () => {
+          const readSurface = { ...surface, ...(options.remote === undefined ? {} : { remote: options.remote }) }
+          const current = await view()
+          const read = await readThread(
+            readSurface,
+            current,
             {
               thread: request.thread,
               max_bytes: request.max_bytes,
@@ -81,8 +83,9 @@ export function createReads(context: ThreadCoreContext) {
               all_scope: request.all_scope,
             },
             UNKNOWN_CALLER,
-          ),
-        ),
+          )
+          return withReadParentage(surface.store, withStructuredTurn(readSurface, current, read, request.cursor))
+        })()),
     )
   const locate = (
     request: Scoped & { readonly thread: string },

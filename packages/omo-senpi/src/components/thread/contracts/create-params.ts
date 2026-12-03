@@ -121,6 +121,12 @@ export const ThreadCreateParams = Type.Object({
       },
     ),
   ),
+  json_schema: Type.Optional(
+    Type.Record(Type.String(), Type.Unknown(), {
+      description:
+        "JSON Schema each turn's final answer must satisfy; tool.thread_read() shows turn.structured_output or turn.structured_error. New thread only, at most 32 KiB.",
+    }),
+  ),
   prompt: Type.Optional(
     Type.String({
       minLength: 1,
