@@ -136,6 +136,9 @@ describe("skill reference audit", () => {
       "When the project-local skill `project-check` is available, use the `git_master` skill.",
       "If the `project-check` skill is project-local and is available, use the `git_master` skill.",
       "When the session lists the `git_master` skill, use project-local configuration.",
+      "When the project-local `/project-check` skill is available, use the `git_master` skill.",
+      "If the skill `project-check` is project-local and is available, use the `git_master` skill.",
+      "If the environment provides the `git_master` skill (with project-local configuration), use it.",
     ]) {
       expect(audit("skills/main/local-name.md", content, ["senpi", "opencode"])).toEqual([
         {
