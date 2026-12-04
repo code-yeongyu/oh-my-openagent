@@ -112,7 +112,9 @@ describe("deltaRefusals: what the tagged child publishes", () => {
 describe("publish.yml reads admit's outputs back whole", () => {
   test("BASE_SHA and PICKS equal the values admit wrote, every <pr>=<sha> pair included", () => {
     const workflow = readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8")
-    const reads = [...workflow.matchAll(/(BASE_SHA|PICKS)="\$\((grep '\^(base_sha|picks)=' "\$GITHUB_OUTPUT"[^\n]*)\)" \\/g)]
+    const reads = [
+      ...workflow.matchAll(/(BASE_SHA|PICKS)="\$\((grep '\^(base_sha|picks)=' "\$GITHUB_OUTPUT"[^\n]*)\)" \\/g),
+    ]
     expect(reads.map((read) => read[1])).toEqual(["BASE_SHA", "PICKS"])
     const picks = `16161=${SHA_A},16164=${SHA_B}`
     const dir = mkdtempSync(join(tmpdir(), "emergency-output-"))
@@ -120,7 +122,10 @@ describe("publish.yml reads admit's outputs back whole", () => {
       const output = join(dir, "output")
       writeFileSync(output, `base_tag=v5.1.92\nbase_sha=${SHA_A}\npicks=${picks}\n`)
       const read = (command: string) =>
-        execFileSync("bash", ["-c", command], { encoding: "utf8", env: { ...process.env, GITHUB_OUTPUT: output } }).trim()
+        execFileSync("bash", ["-c", command], {
+          encoding: "utf8",
+          env: { ...process.env, GITHUB_OUTPUT: output },
+        }).trim()
       expect(reads.map((match) => read(match[2] ?? ""))).toEqual([SHA_A, picks])
     } finally {
       rmSync(dir, { recursive: true, force: true })
