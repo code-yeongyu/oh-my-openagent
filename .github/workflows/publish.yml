@@ -61,6 +61,16 @@ on:
         required: false
         type: string
         default: ""
+      emergency_parent_run:
+        description: "Internal: maintainer-started parent run issuing the tagged child's authority receipt."
+        required: false
+        type: string
+        default: ""
+      emergency_parent_attempt:
+        description: "Internal: exact parent attempt issuing the authority receipt."
+        required: false
+        type: string
+        default: ""
       emergency_base_tag:
         description: "EMERGENCY: the published release tag to start from (e.g. v5.1.89). Empty = the npm latest omo-ai version."
         required: false
@@ -220,6 +230,11 @@ jobs:
           PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
           ACTOR: ${{ github.actor }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          EMERGENCY_PARENT_RUN: ${{ inputs.emergency_parent_run }}
+          EMERGENCY_PARENT_ATTEMPT: ${{ inputs.emergency_parent_attempt }}
+          VERSION: ${{ inputs.version }}
+          SKIP_PLATFORM: ${{ inputs.skip_platform }}
+          PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
         run: |
           set -uo pipefail
           refused=0
@@ -231,6 +246,11 @@ jobs:
           [ -z "$SOURCE_SHA" ] || refuse "emergency_prs cannot be combined with source_sha: an emergency release's source is its base tag plus the picks"
           [ "$LAZYCODEX_ONLY" != true ] || refuse "emergency_prs cannot be combined with lazycodex_only"
           [ -z "$OPERATOR_DARWIN_ARTIFACTS" ] || refuse "emergency_prs cannot be combined with operator_darwin_artifacts"
+          if [ "$ACTOR" = 'github-actions[bot]' ]; then
+            [ "$refused" = 0 ] || exit 1
+            authority="$(node script/release-parent-authority.mjs verify)" || exit 1
+            read -r ACTOR TRIGGERING_ACTOR <<< "$authority"
+          fi
           for login in "$ACTOR" "$TRIGGERING_ACTOR"; do
             if ! [[ "$login" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}(\[bot\])?$ ]]; then
               refuse "actor '${login}' is not a GitHub login"
@@ -1676,6 +1696,29 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      - name: Bind emergency child authority to this parent attempt
+        id: emergency_authority
+        if: inputs.emergency_prs != ''
+        env:
+          RELEASE_SHA: ${{ needs.prepare-release-state.outputs.release_sha }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          EMERGENCY_PRS: ${{ inputs.emergency_prs }}
+          EMERGENCY_BASE_TAG: ${{ needs.gate-reuse.outputs.emergency_base_tag }}
+          EMERGENCY_REASON: ${{ inputs.emergency_reason }}
+          EMERGENCY_INCIDENT: ${{ inputs.emergency_incident }}
+          SKIP_PLATFORM: ${{ inputs.skip_platform }}
+          PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
+        run: node script/release-parent-authority.mjs receipt
+
+      - name: Upload emergency child authority
+        if: inputs.emergency_prs != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ steps.emergency_authority.outputs.name }}
+          path: ${{ runner.temp }}/emergency-authority.txt
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Tag prepared source and dispatch provenance-safe publish
         env:
           INDEPENDENT_CI_REQUIRED: ${{ needs.verify-exact-pinned-stamp.outputs.independent_ci_required }}
@@ -1704,7 +1747,8 @@ jobs:
           # #15779: the child repeats the emergency admission on the resolved base and proves its tree (check-delta).
           if [ -n "${EMERGENCY_PRS:-}" ]; then
             source_args+=(-f "emergency_prs=${EMERGENCY_PRS}" -f "emergency_base_tag=${EMERGENCY_BASE_TAG}" \
-              -f "emergency_reason=${EMERGENCY_REASON}" -f "emergency_incident=${EMERGENCY_INCIDENT}")
+              -f "emergency_reason=${EMERGENCY_REASON}" -f "emergency_incident=${EMERGENCY_INCIDENT}" \
+              -f "emergency_parent_run=${GITHUB_RUN_ID}" -f "emergency_parent_attempt=${GITHUB_RUN_ATTEMPT}")
           fi
           if [ -n "$SOURCE_SHA" ]; then
             pin="$(git rev-parse --verify "$SOURCE_SHA")"
