@@ -235,11 +235,6 @@
     "kind": "object"
   },
   {
-    "key": "install.setup.apply",
-    "name": "plan",
-    "kind": "object"
-  },
-  {
     "key": "mcp.oauth.login",
     "name": "scopes",
     "kind": "array"

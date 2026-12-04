@@ -23,7 +23,7 @@ test("the same host call can produce different declared read windows only under 
     { ...limited, answer: undefined },
     { ...limited, answer: sample.answer },
     { ...limited, given: [{ port: "host", state: { other: true } }] },
-    { ...limited, before: [{ call: "setup" }] },
+    { ...limited, before: [{ row: "threads.list", input: {} }] },
     { ...limited, callbacks: { x: [] } },
     { ...limited, expect: [{ ...sample.expect[0], result: { rows: 1 } }] },
   ])
