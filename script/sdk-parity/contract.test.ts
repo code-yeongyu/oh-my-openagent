@@ -1,5 +1,6 @@
 import type { ThreadPublicInput } from "../../packages/omo-senpi/src/components/thread/contracts/aliases"
 import { describe, expect, test } from "bun:test"
+import { scenarioInputAccepts } from "../../packages/omo-senpi/test-support/scenario-input-accepts"
 
 import type { SetupPlan } from "../../packages/omo-senpi/src/components/omo-sdk/contract/results/host"
 import type { ReleaseSessionReply } from "../../packages/omo-senpi/src/components/thread/gateway/adapter"
@@ -54,7 +55,7 @@ const contract: Contract = {
   registry: OMO_CODE_REGISTRY,
   heldCodes: HELD_CODES,
   sourceCodes: SOURCE_CODES,
-  accepts: (call, input, exempt) => inputAccepts(call, input, exempt),
+  accepts: (call, input, exempt) => scenarioInputAccepts(call, input, exempt),
   ahead: TYPED_AHEAD_INPUTS,
 }
 

@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { scenarioInputAccepts } from "../../packages/omo-senpi/test-support/scenario-input-accepts"
 
 import {
   GATED,
-  inputAccepts,
   OMO_CODE_REGISTRY,
   PORT_OPERATIONS,
   ROOT_CALLS,
@@ -65,7 +65,7 @@ export const sliceContract: Contract = {
   registry: OMO_CODE_REGISTRY,
   heldCodes: {},
   sourceCodes: SOURCE_CODES,
-  accepts: (call, input, exempt) => inputAccepts(call, input, exempt),
+  accepts: (call, input, exempt) => scenarioInputAccepts(call, input, exempt),
   ahead: TYPED_AHEAD_INPUTS,
 }
 export const sliceInputContract: Contract = { ...sliceContract, calls: fullCalls }

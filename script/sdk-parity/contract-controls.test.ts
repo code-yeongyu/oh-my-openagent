@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
+import { scenarioInputAccepts } from "../../packages/omo-senpi/test-support/scenario-input-accepts"
 
 import {
   GATED,
   HELD_CODES,
-  inputAccepts,
   OMO_CODE_REGISTRY,
   PORT_OPERATIONS,
   ROOT_CALLS,
@@ -31,7 +31,7 @@ const contract: Contract = {
   registry: OMO_CODE_REGISTRY,
   heldCodes: HELD_CODES,
   sourceCodes: SOURCE_CODES,
-  accepts: (call, input, exempt) => inputAccepts(call, input, exempt),
+  accepts: (call, input, exempt) => scenarioInputAccepts(call, input, exempt),
 }
 const rows = allRows(loadDomainFiles())
 const scenarios = loadScenarioTable()

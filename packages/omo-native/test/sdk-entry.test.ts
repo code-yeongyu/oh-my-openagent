@@ -47,6 +47,9 @@ describe("omo-ai/sdk", () => {
 
   test("#given two roots #when one applies the plan the other answered #then it refuses invalid_arguments and writes nothing", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "omo-c1c-roots-")))
+    // The root reads the agent session markers from the process environment (CI sets one); this caller is a person's script.
+    const markers = Object.fromEntries(["PI_CODING_AGENT", "AI_AGENT", "CI"].map((name) => [name, process.env[name]]))
+    for (const name of Object.keys(markers)) delete process.env[name]
     try {
       const home = join(root, "home")
       mkdirSync(join(root, "xdg", "opencode"), { recursive: true })
@@ -73,6 +76,7 @@ describe("omo-ai/sdk", () => {
       expect(await first.install.setup.apply({ plan: planned.value, consent: "all" })).toMatchObject({ kind: "ok" })
       expect(existsSync(join(root, "agent", "auth.json"))).toBe(true)
     } finally {
+      for (const [name, value] of Object.entries(markers)) if (value !== undefined) process.env[name] = value
       rmSync(root, { recursive: true, force: true })
     }
   })

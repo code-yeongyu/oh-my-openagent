@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
+import { scenarioInputAccepts } from "../../packages/omo-senpi/test-support/scenario-input-accepts"
 import { join } from "node:path"
 
 import { ROOT_CALLS, type RootCallKey } from "../../packages/omo-senpi/src/components/omo-sdk/contract"
@@ -22,7 +23,7 @@ function refusedAtBoundary(scenario: Scenario): string | undefined {
   const problems: string[] = []
   const input = boundaryInput(scenario.input ?? {}, problems, scenario.id)
   if (problems.length > 0) return problems.join("; ")
-  if (!inputAccepts(key, input, answerFields(scenario.input ?? {}))) return "outside the call's schema"
+  if (!scenarioInputAccepts(key, input, answerFields(scenario.input ?? {}))) return "outside the call's schema"
   const fields = typeof input === "object" && input !== null ? Object.entries(input) : []
   const bad = fields.filter(
     ([field, value]) => FORMAT_CHECKED[field] !== undefined && !FORMAT_CHECKED[field].accepts(value),

@@ -23,14 +23,14 @@ import { abortedAnswer, stopIfAborted, untilAborted, waitOn } from "./install-ab
 import { failure } from "./install-result.js"
 
 /**
- * @typedef {import("../../../omo-senpi/src/components/omo-sdk/contract/failure.ts").OmoFailure} Failure
+ * @typedef {import("./install-contract").OmoFailure} Failure
  */
 /**
  * @template T
- * @typedef {import("../../../omo-senpi/src/components/omo-sdk/contract/failure.ts").OmoValue<T>} Result
+ * @typedef {import("./install-contract").OmoValue<T>} Result
  */
 
-/** @typedef {import("../../../omo-senpi/src/components/omo-sdk/contract/results/host.ts").InstallVersion} InstallVersion */
+/** @typedef {import("./install-contract").InstallVersion} InstallVersion */
 
 /** The npm edition's answer: this package's version and the engine it resolved; "unknown" when the engine tree cannot be read. */
 export function readInstalledVersion() {
@@ -69,7 +69,7 @@ export function version(_input = {}, ports = {}) {
  *   | { kind: "retrying", file: string | undefined, delay_ms: number, attempt: number, attempts: number }
  *   | { kind: "held", file: string | undefined, attempts: number, holders: Holder[] }
  *   | { kind: "switched", current: string, target: string }} UpdateProgress
- * @typedef {import("../../../omo-senpi/src/components/omo-sdk/contract/results/host.ts").InstallUpdate} InstallUpdate
+ * @typedef {import("./install-contract").InstallUpdate} InstallUpdate
  * @typedef {{
  *   resolveUpdate?: (targetVersion?: string) => UpdateTarget,
  *   fetchDistTags?: () => Record<string, unknown> | null,
@@ -90,7 +90,7 @@ export function version(_input = {}, ports = {}) {
 const INSTALL_NEXT = "Read details.reason, fix what it names, then call install.update again."
 
 /**
- * @typedef {import("../../../omo-senpi/src/components/omo-sdk/contract/results/host.ts").InstallFailedDetails} InstallFailedDetails
+ * @typedef {import("./install-contract").InstallFailedDetails} InstallFailedDetails
  * @typedef {InstallFailedDetails["reason"]} InstallFailedReason
  */
 

@@ -143,7 +143,7 @@ export declare const OMO_CODE_REGISTRY: {
     readonly install_failed: {
         readonly namespaces: readonly ["devices", "install"];
         readonly reasons: readonly ["engine_missing", "manager_not_started", "manager_failed", "not_moved", "file_held", "versioned", "binary_install"];
-        readonly next_action: "omo could not be installed: for install.update read details.reason, fix what it names and call it again; for devices.enroll install omo on the target, then enroll again.";
+        readonly next_action: "Fix what details.reason names, or install omo on the target, then call it again.";
     };
     readonly internal_error: {
         readonly namespaces: readonly ["account", "devices", "diagnostics", "install", "threads"];

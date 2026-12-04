@@ -171,8 +171,7 @@ export const OMO_CODE_REGISTRY = {
       "versioned",
       "binary_install",
     ],
-    next_action:
-      "omo could not be installed: for install.update read details.reason, fix what it names and call it again; for devices.enroll install omo on the target, then enroll again.",
+    next_action: "Fix what details.reason names, or install omo on the target, then call it again.",
   },
   internal_error: {
     namespaces: ["account", "devices", "diagnostics", "install", "threads"],

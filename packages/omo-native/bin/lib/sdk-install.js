@@ -43,9 +43,9 @@ export async function sdkRoot(
  * The install namespace's calls, keyed as the root names them after `install.`. They run on the root's own environment
  * and home; the root's call options are not ports. `overrides` replaces ports per call (the SDK's scenario drivers pass
  * their fakes); the `omo-ai/sdk` entry passes none.
- * @param {import("../../../omo-senpi/src/components/omo-sdk/root/members.ts").CoreContext} context
+ * @param {import("./install-contract").CoreContext} context
  * @param {{ update?: Record<string, unknown>, setup?: Record<string, unknown>, version?: Record<string, unknown>, sdkRoot?: Parameters<typeof sdkRoot>[1] }} [overrides]
- * @returns {Promise<import("../../../omo-senpi/src/components/omo-sdk/root/members.ts").NamespaceCore<"install">>}
+ * @returns {Promise<import("./install-contract").NamespaceCore<"install">>}
  */
 export async function installCore(context, overrides = {}) {
   const base = { env: { ...context.env }, ...(context.home === undefined ? {} : { home: context.home }) }

@@ -2,9 +2,8 @@
 // The setup calls of the omo SDK's install namespace (slice C1c, #14960): detect, plan and apply, each resolving to
 // { kind: "ok", value } or a typed failure. Nothing here prints, exits or reads a terminal; `omo setup` renders them.
 
-import { homedir } from "node:os"
 import { dirname, relative } from "node:path"
-import { canonicalAgentDir } from "./agent-dir.js"
+import { canonicalAgentDir, runtimeHome } from "./agent-dir.js"
 import { setupCoverage } from "./category-coverage.js"
 import {
   applySetupStages,
@@ -19,20 +18,20 @@ import { abortedAnswer, stopIfAborted, untilAborted, waitOn } from "./install-ab
 import { failure } from "./install-result.js"
 
 /**
- * @typedef {import("../../../omo-senpi/src/components/omo-sdk/contract/failure.ts").OmoFailure} Failure
+ * @typedef {import("./install-contract").OmoFailure} Failure
  */
 /**
  * @template T
- * @typedef {import("../../../omo-senpi/src/components/omo-sdk/contract/failure.ts").OmoValue<T>} Result
+ * @typedef {import("./install-contract").OmoValue<T>} Result
  */
 
 /**
- * @typedef {import("../../../omo-senpi/src/components/omo-sdk/contract/results/host.ts").SetupStageId} SetupStageId
+ * @typedef {import("./install-contract").SetupStageId} SetupStageId
  * @typedef {import("./setup-stream.js").SetupPlanEntry & { readonly text: string }} InstallSetupPlanEntry
  * @typedef {import("./setup-stream.js").SetupCountEntry & { readonly text: string }} InstallSetupCountEntry
- * @typedef {import("../../../omo-senpi/src/components/omo-sdk/contract/results/host.ts").SetupInventory} InstallSetupInventory
- * @typedef {import("../../../omo-senpi/src/components/omo-sdk/contract/results/host.ts").SetupPlan} InstallSetupPlan
- * @typedef {import("../../../omo-senpi/src/components/omo-sdk/contract/results/host.ts").SetupApplied} InstallSetupApplied
+ * @typedef {import("./install-contract").SetupInventory} InstallSetupInventory
+ * @typedef {import("./install-contract").SetupPlan} InstallSetupPlan
+ * @typedef {import("./install-contract").SetupApplied} InstallSetupApplied
  * @typedef {{ home?: string, env?: NodeJS.ProcessEnv, loadCoverageRuntime?: () => Promise<any>,
  *   loadCoverageEngine?: () => Promise<any>, loadModelCatalog?: () => Promise<any>, pluginRoot?: string,
  *   onProgress?: (event: { kind: "notice", text: string }) => void,
@@ -44,8 +43,8 @@ const FIX_INPUT = "Fix the named input and call it again."
 
 /** @param {SetupPorts} ports */
 function setupRuntime(ports) {
-  const home = ports.home ?? homedir()
   const env = ports.env ?? process.env
+  const home = ports.home ?? runtimeHome(env)
   return { ...ports, home, env, agentDir: canonicalAgentDir(env, home) }
 }
 
@@ -189,7 +188,7 @@ export function createSetup() {
     /**
      * install.setup.apply({ plan, consent, decide? }): writes what the plan holds. consent "all" applies every pending
      * stage; "each" calls decide once per pending stage, in plan order, before that stage's write.
-     * @param {import("../../../omo-senpi/src/components/omo-sdk/contract/root.ts").RootCallInput<"install.setup.apply">} input
+     * @param {import("./install-contract").RootCallInput<"install.setup.apply">} input
      * A stop (cancelled, timeout) is checked before each stage's write and while decide is pending: the stages already
      * applied stay, each whole; no stage is left half-written, and the next apply plans from what is on disk.
      * @param {SetupPorts} [ports] @param {WaitOptions} [options]
