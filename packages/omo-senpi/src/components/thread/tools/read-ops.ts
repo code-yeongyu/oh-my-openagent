@@ -1,16 +1,15 @@
-import { toThreadAddressEntries } from "../address-book"
-import { workspaceDirectories, workspaceEntries } from "../addressing"
+import { workspaceDirectories } from "../addressing"
 import type { ThreadReadInput, ThreadState, ThreadToolResult, ThreadWaitOutcome } from "../contracts"
 import { listDiskSessions } from "../disk-list"
 import { locateControl } from "../control/locate"
-import { createRelayControl, publishedClaims, reopenParkedRow } from "../remote/lazy-ops"
+import { createRelayControl, listCandidates, reopenParkedRow } from "../remote/lazy-ops"
 import { controlIdentity, controlRefusalOf, type SessionControl } from "../control/port"
 import { isEntryCursor, staleEntryCursor } from "../paged-reader"
 import { decodeTranscriptCursor, readTranscript, type ThreadTranscriptEntry } from "../reader"
 import { retirementOf } from "../retired"
 import { retiredFailure } from "../retired-failure"
 import { threadLink } from "../thread-link"
-import { addressBook, degradedSummary, failure, rowNamed, sendAddressBook, summary } from "./internals"
+import { degradedSummary, failure, rowNamed, sendAddressBook, summary } from "./internals"
 import { readItem } from "./read-item"
 import { readProof, withReadProof } from "./read-liveness"
 import { conflictingWindow, NOT_WAITED, readWindow, withReduced } from "./read-window"
@@ -45,33 +44,20 @@ export async function listThreads(
           // all_scope reads every workspace: the caller's workspace spellings (a git spawn) are not needed (#16107).
           allScope === true ? { all_scope: true } : { all_scope: allScope, workspaceRoots: workspaceDirectories(root) },
         )
-  const book = addressBook(options, current, [
-    ...scanned.sessions,
-    ...(sessionsDirectory === undefined ? [] : await publishedClaims(options, current, sessionsDirectory)),
-  ])
-  const scoped = allScope === true ? [] : workspaceEntries(toThreadAddressEntries(book), root)
-  const inScope = (threadId: string) => allScope === true || scoped.some((entry) => entry.thread_id === threadId)
-  const visible = current.sessions.filter((session) => inScope(session.durableSessionId ?? session.sessionId))
-  const listed = new Set(visible.map((session) => session.durableSessionId ?? session.sessionId))
+  const { book, visible, listed, inactive, unanswered } = await listCandidates(
+    options,
+    current,
+    scanned,
+    root,
+    sessionsDirectory,
+    allScope,
+  )
   const entryOf = (session: ThreadHostSession) =>
     book.find(
       (entry) =>
         entry.thread_id === (session.durableSessionId ?? session.sessionId) &&
         entry.source_host === (session.socket ?? entry.source_host),
     )
-  const scannedIds = new Set(scanned.sessions.map((session) => session.durable_id))
-  // A thread closed for good (thread_close, a takeover, the engine's own retirement) is not a thread to come back to, so
-  // it is not listed at all: listing it as inactive would read as resumable (#16053). thread_read still reads it by id.
-  const retired = (threadId: string): boolean =>
-    sessionsDirectory !== undefined && retirementOf(sessionsDirectory, threadId) !== undefined
-  const inactive = book.filter(
-    (entry) =>
-      entry.status !== "live" &&
-      (entry.error_note !== undefined || scannedIds.has(entry.thread_id)) &&
-      !listed.has(entry.thread_id) &&
-      inScope(entry.thread_id) &&
-      !retired(entry.thread_id),
-  )
   const order = new Map(book.map((entry, index) => [entry.thread_id, index]))
   const shown = listedStates(states)
   const threads = [
@@ -94,11 +80,6 @@ export async function listThreads(
     shown.has("inactive") || shown.has("archived")
       ? scanned.unread.filter((id) => !listed.has(id) && !rowIds.has(id)).length
       : 0
-  // An endpoint that did not answer (timed out, an auth or protocol failure) may hold threads this listing reads from their
-  // files as inactive; one known dead (its socket gone or refusing) holds none, so only the former makes it partial (#14308).
-  const unanswered = current.hosts.filter(
-    (host) => (host.error !== undefined || host.alive === false) && host.reason !== "dead",
-  ).length
   return {
     kind: "ok",
     threads,

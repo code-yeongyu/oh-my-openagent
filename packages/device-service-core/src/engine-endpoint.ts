@@ -33,11 +33,10 @@ export async function engineEndpointOf(client: LocalApiClient, device: string): 
   const asksPrimary = compareVersions(client.welcome.service_version, ENDPOINT_PRIMARY_MIN_SERVICE_VERSION) >= 0
   const listed = await client.request("session.endpoints", asksPrimary ? { device, primary: true } : { device })
   if (listed.primary !== undefined) return listed.primary
-  if (asksPrimary) throw new NoPrimaryEndpointError(device, listed.endpoints.length)
-  const [only, ...rest] = listed.endpoints
+  if (asksPrimary || listed.endpoints.length > 1) throw new NoPrimaryEndpointError(device, listed.endpoints.length)
+  const [only] = listed.endpoints
   if (only === undefined) throw new NotSentError("unsupported", "the device lists no engine endpoint")
-  if (rest.length === 0) return only
-  throw new NoPrimaryEndpointError(device, listed.endpoints.length)
+  return only
 }
 
 /**
