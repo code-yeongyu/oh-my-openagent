@@ -6,7 +6,7 @@ import {
   type ApplicationTopicRegistration,
   applicationTopicInboxPath,
   registerApplicationTopic,
-} from "../../src/index.ts"
+} from "../../src/application-topic/index.ts"
 import { inboxLine, stateDirFixture, within } from "./topic-test-support.ts"
 
 // #16192: one registration per (state dir, topic) consumes the service-owned inbox: every message after the caller's

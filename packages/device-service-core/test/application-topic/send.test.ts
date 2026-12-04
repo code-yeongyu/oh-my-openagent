@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { type ApplicationTopicPort, LocalApiError, sendApplicationTopicMessage } from "../../src/index.ts"
+import { type ApplicationTopicPort, sendApplicationTopicMessage } from "../../src/application-topic/index.ts"
+import { LocalApiError } from "../../src/index.ts"
 import type { RequestParams } from "../../src/local-api/client-connection.ts"
 import type { LocalEvent, RequestType, ResponseData } from "../../src/local-api/protocol.ts"
 import { validateResponse } from "../../src/local-api/validate.ts"

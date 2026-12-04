@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { appendFileSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
-import { applicationTopicInboxPath, isApplicationTopic, readApplicationTopicInbox } from "../../src/index.ts"
+import { applicationTopicInboxPath, isApplicationTopic, readApplicationTopicInbox } from "../../src/application-topic/index.ts"
 import { inboxLine, stateDirFixture } from "./topic-test-support.ts"
 
 // #16192: the inbox file the device service appends for mesh.message is read as typed, ordered messages, complete lines
