@@ -16,9 +16,9 @@ const builtFile = (entry) =>
 /**
  * The directory of the built `omo-ai/sdk` entry of this install, what `omo sdk root` prints: read from the package's
  * own manifest, so it is wherever the export points. A manifest without the export answers not_implemented.
- * @param {object} [_input]
- * @param {{ packageDir: string, fs: { readFile: (path: string) => Promise<string> } }} [ports]
- * @returns {Promise<{ kind: "ok", value: { path: string } } | { kind: "error", error: { code: "not_implemented", message: string, next_action: string, details: { entry: string } } }>}
+ * @param {unknown} [_input]
+ * @param {{ readonly packageDir: string, readonly fs: { readonly readFile: (path: string) => Promise<string> } }} [ports]
+ * @returns {Promise<{ readonly kind: "ok", readonly value: { readonly path: string } } | { readonly kind: "error", readonly error: { readonly code: "not_implemented", readonly message: string, readonly next_action: string, readonly details: { readonly entry: string } } }>}
  */
 export async function sdkRoot(
   _input = {},

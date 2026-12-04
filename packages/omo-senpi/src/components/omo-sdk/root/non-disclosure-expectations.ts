@@ -145,6 +145,16 @@ export const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     port: "ports.deviceServiceStatus",
     scanned: true,
   },
+  "deviceService.endpoints": {
+    kinds: { script: ["ok"], person: ["ok"], session: ["ok"], connector: ["ok"], service: ["ok"] },
+    port: "deviceService",
+    scanned: true,
+  },
+  "deviceService.unregisterEndpoint": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    port: "deviceService",
+    scanned: true,
+  },
   "devices.enroll": {
     // The input with only the required fields takes the code route with no onUserCode: the root refuses it (#14368).
     kinds: { script: ["invalid_arguments", "ok"], person: ["invalid_arguments", "ok"] },

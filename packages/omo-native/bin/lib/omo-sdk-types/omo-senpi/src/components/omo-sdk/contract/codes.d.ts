@@ -15,35 +15,11 @@ export declare const OMO_CODE_REGISTRY: {
     readonly account_mismatch: {
         readonly next_action: "This memory waits for the account in details.account; sign in to that account to choose for it.";
     };
-    readonly alias_taken: {
-        readonly next_action: "Choose another alias, or clear it from its holder (details.holder) first.";
-    };
-    readonly ambiguous_target: {
-        readonly next_action: "Pick one candidate from details.candidates and call it again with its exact address.";
-    };
     readonly approval_denied: {
         readonly next_action: "The person declined; nothing changed.";
     };
     readonly approval_expired: {
         readonly next_action: "Start again; the approval window passed.";
-    };
-    readonly backup_mismatch: {
-        readonly next_action: "restore the file by hand from your own copy";
-    };
-    readonly backup_missing: {
-        readonly next_action: "restore the file by hand from your own copy";
-    };
-    readonly caller_context_missing: {
-        readonly next_action: "Name the thread: self is an address only a session can use.";
-    };
-    readonly cancelled: {
-        readonly next_action: "Call it again if it is still wanted.";
-    };
-    readonly chain_count_limit: {
-        readonly next_action: "End the chain; it is longer than the delivery chain limit.";
-    };
-    readonly changed_since_edit: {
-        readonly next_action: "read the file's current state; edit it again instead of reverting";
     };
     readonly conflict: {
         readonly next_action: "The device's or the account's state does not allow this; details.reason says which, and the message what to do.";
@@ -57,15 +33,6 @@ export declare const OMO_CODE_REGISTRY: {
     readonly credential_store_unavailable: {
         readonly next_action: "Call account.store.status to see where credentials live, then retry.";
     };
-    readonly cursor_invalid: {
-        readonly next_action: "Read again without a cursor, or with the next_cursor a read answered.";
-    };
-    readonly cursor_stale: {
-        readonly next_action: "Read again without a cursor; the transcript moved past it.";
-    };
-    readonly delivered_unconfirmed: {
-        readonly next_action: "It may have run or may still run; call threads.read with delivery_id before sending again.";
-    };
     readonly desktop_sign_in: {
         readonly next_action: "This machine is signed in through the desktop app; act there.";
     };
@@ -75,8 +42,47 @@ export declare const OMO_CODE_REGISTRY: {
     readonly device_service_off: {
         readonly next_action: "The target signed in but its device service is not on; turn it on there, then call devices.enroll again.";
     };
-    readonly device_offline: {
-        readonly next_action: "Call devices.list; retry once the device is online.";
+    readonly install_failed: {
+        readonly next_action: "Fix what details.reason names, or install omo on the target, then call it again.";
+    };
+    readonly not_online_before_deadline: {
+        readonly next_action: "The new device did not come online in time; check its device service (details.sessionBound), then call devices.enroll again.";
+    };
+    readonly service_refused: {
+        readonly next_action: "Read details for the account service's reason.";
+    };
+    readonly session_ended: {
+        readonly next_action: "The session ended; open it again with threads.create.";
+    };
+    readonly signed_in_elsewhere: {
+        readonly next_action: "The target is signed in to another account; sign it out there, then call devices.enroll again.";
+    };
+    readonly target_auth_failed: {
+        readonly next_action: "The target refused this caller's credentials; give it a key or login it accepts, then call devices.enroll again.";
+    };
+    readonly target_host_unverified: {
+        readonly next_action: "The target's host key is unknown or changed; check it out of band and trust it, then call devices.enroll again.";
+    };
+    readonly target_unreachable: {
+        readonly next_action: "The target could not be reached; check the machine and its network, then call devices.enroll again.";
+    };
+    readonly unsupported_platform: {
+        readonly next_action: "The device service does not run on the target's platform (details.os, details.arch); enroll a supported machine.";
+    };
+    readonly ambiguous_target: {
+        readonly next_action: "Pick one candidate from details.candidates and call it again with its exact address.";
+    };
+    readonly backup_mismatch: {
+        readonly next_action: "restore the file by hand from your own copy";
+    };
+    readonly backup_missing: {
+        readonly next_action: "restore the file by hand from your own copy";
+    };
+    readonly cancelled: {
+        readonly next_action: "Call it again if it is still wanted.";
+    };
+    readonly changed_since_edit: {
+        readonly next_action: "read the file's current state; edit it again instead of reverting";
     };
     readonly device_service_unavailable: {
         readonly next_action: "Call deviceService.status, then retry.";
@@ -84,29 +90,11 @@ export declare const OMO_CODE_REGISTRY: {
     readonly foreign_live_owner: {
         readonly next_action: "Call threads.locate; the thread is live under another owner, so act through that owner.";
     };
-    readonly gateway_schema_too_new: {
-        readonly next_action: "Update omo (install.update), restart this session, then retry.";
-    };
-    readonly host_error: {
-        readonly next_action: "It may have run; read the session's current state before resending.";
-    };
-    readonly host_not_answering: {
-        readonly next_action: "Call devices.list to see whether the device is online, then retry.";
-    };
     readonly host_unavailable: {
         readonly next_action: "Call deviceService.status or daemon.status to see why, then retry.";
     };
     readonly idempotency_conflict: {
         readonly next_action: "Retry with a new idempotency_key, or repeat the original arguments.";
-    };
-    readonly idempotency_in_progress: {
-        readonly next_action: "Wait, then repeat the call with the same idempotency_key for its stored result.";
-    };
-    readonly idempotency_uncertain: {
-        readonly next_action: "Read the target's current state before repeating; it may have run.";
-    };
-    readonly install_failed: {
-        readonly next_action: "Fix what details.reason names, or install omo on the target, then call it again.";
     };
     readonly internal_error: {
         readonly next_action: "Retry; if it fails again, report it with the details.";
@@ -119,6 +107,90 @@ export declare const OMO_CODE_REGISTRY: {
     };
     readonly invalid_value: {
         readonly next_action: "pass a model id, a list of model ids, a reasoning token, or a value of the engine setting's type";
+    };
+    readonly not_editable_here: {
+        readonly next_action: "edit omo_user, omo_project, engine_global or engine_project; under a desktop launch, change the engine's settings in the desktop app";
+    };
+    readonly not_found: {
+        readonly next_action: "Call threads.list or devices.list for the current ids, then call it again; for the account, sign this device in again.";
+    };
+    readonly path_not_allowed: {
+        readonly next_action: "use a model-routing key or a typed engine setting";
+    };
+    readonly policy_blocked: {
+        readonly next_action: "ask the user; pass the confirmed rules in acknowledge, or change the edit";
+    };
+    readonly receipt_mismatch: {
+        readonly next_action: "pass the receipt config.edit answered, unchanged";
+    };
+    readonly receipt_not_found: {
+        readonly next_action: "pass the receipt config.edit answered, unchanged";
+    };
+    readonly relay_requires_paid_plan: {
+        readonly next_action: "The account's plan has no relay; upgrade it, then call deviceService.status.";
+    };
+    readonly scope_denied: {
+        readonly next_action: "Call it again with all_scope, or with an input this caller may pass.";
+    };
+    readonly sender_not_allowed: {
+        readonly next_action: "This caller may not send there; send as the principal that may.";
+    };
+    readonly service_unreachable: {
+        readonly next_action: "Check the network, then retry.";
+    };
+    readonly session_not_found: {
+        readonly next_action: "pass { session } as a session file path or id, or run inside a session";
+    };
+    readonly signed_out: {
+        readonly next_action: "Sign in (omo login), then retry.";
+    };
+    readonly symlink_refused: {
+        readonly next_action: "replace the symlink with the real file, or edit the file it points to by hand";
+    };
+    readonly timeout: {
+        readonly next_action: "Retry the call; if it changes something, read the current state first.";
+    };
+    readonly unchanged: {
+        readonly next_action: "nothing to do; no backup or record was written";
+    };
+    readonly unsupported: {
+        readonly next_action: "Update omo and the device service, or use the alternative details.reason names.";
+    };
+    readonly alias_taken: {
+        readonly next_action: "Choose another alias, or clear it from its holder (details.holder) first.";
+    };
+    readonly caller_context_missing: {
+        readonly next_action: "Name the thread: self is an address only a session can use.";
+    };
+    readonly chain_count_limit: {
+        readonly next_action: "End the chain; it is longer than the delivery chain limit.";
+    };
+    readonly cursor_invalid: {
+        readonly next_action: "Read again without a cursor, or with the next_cursor a read answered.";
+    };
+    readonly cursor_stale: {
+        readonly next_action: "Read again without a cursor; the transcript moved past it.";
+    };
+    readonly delivered_unconfirmed: {
+        readonly next_action: "It may have run or may still run; call threads.read with delivery_id before sending again.";
+    };
+    readonly device_offline: {
+        readonly next_action: "Call devices.list; retry once the device is online.";
+    };
+    readonly gateway_schema_too_new: {
+        readonly next_action: "Update omo (install.update), restart this session, then retry.";
+    };
+    readonly host_error: {
+        readonly next_action: "It may have run; read the session's current state before resending.";
+    };
+    readonly host_not_answering: {
+        readonly next_action: "Call devices.list to see whether the device is online, then retry.";
+    };
+    readonly idempotency_in_progress: {
+        readonly next_action: "Wait, then repeat the call with the same idempotency_key for its stored result.";
+    };
+    readonly idempotency_uncertain: {
+        readonly next_action: "Read the target's current state before repeating; it may have run.";
     };
     readonly loop_detected: {
         readonly next_action: "Stop the exchange; the same delivery is circling between threads.";
@@ -144,15 +216,6 @@ export declare const OMO_CODE_REGISTRY: {
     readonly not_creator: {
         readonly next_action: "Only the thread's opener (its created_by in threads.list) can do this; act without mine, or from the thread that opened it.";
     };
-    readonly not_editable_here: {
-        readonly next_action: "edit omo_user, omo_project, engine_global or engine_project; under a desktop launch, change the engine's settings in the desktop app";
-    };
-    readonly not_found: {
-        readonly next_action: "Call threads.list or devices.list for the current ids, then call it again; for the account, sign this device in again.";
-    };
-    readonly not_online_before_deadline: {
-        readonly next_action: "The new device did not come online in time; check its device service (details.sessionBound), then call devices.enroll again.";
-    };
     readonly not_resumable: {
         readonly next_action: "Call threads.get for the thread's state; open it again with threads.create before controlling it.";
     };
@@ -171,65 +234,11 @@ export declare const OMO_CODE_REGISTRY: {
     readonly partial_commit: {
         readonly next_action: "Read details.partial for what was done, then call it again for the rest.";
     };
-    readonly path_not_allowed: {
-        readonly next_action: "use a model-routing key or a typed engine setting";
-    };
-    readonly policy_blocked: {
-        readonly next_action: "ask the user; pass the confirmed rules in acknowledge, or change the edit";
-    };
     readonly queue_full: {
         readonly next_action: "Wait for the target to read its queue (threads.wait), then send again.";
     };
-    readonly receipt_mismatch: {
-        readonly next_action: "pass the receipt config.edit answered, unchanged";
-    };
-    readonly receipt_not_found: {
-        readonly next_action: "pass the receipt config.edit answered, unchanged";
-    };
-    readonly relay_requires_paid_plan: {
-        readonly next_action: "The account's plan has no relay; upgrade it, then call deviceService.status.";
-    };
-    readonly scope_denied: {
-        readonly next_action: "Call it again with all_scope, or with an input this caller may pass.";
-    };
-    readonly sender_not_allowed: {
-        readonly next_action: "This caller may not send there; send as the principal that may.";
-    };
-    readonly service_refused: {
-        readonly next_action: "Read details for the account service's reason.";
-    };
-    readonly service_unreachable: {
-        readonly next_action: "Check the network, then retry.";
-    };
-    readonly session_ended: {
-        readonly next_action: "The session ended; open it again with threads.create.";
-    };
-    readonly session_not_found: {
-        readonly next_action: "pass { session } as a session file path or id, or run inside a session";
-    };
-    readonly signed_in_elsewhere: {
-        readonly next_action: "The target is signed in to another account; sign it out there, then call devices.enroll again.";
-    };
-    readonly signed_out: {
-        readonly next_action: "Sign in (omo login), then retry.";
-    };
-    readonly symlink_refused: {
-        readonly next_action: "replace the symlink with the real file, or edit the file it points to by hand";
-    };
-    readonly target_auth_failed: {
-        readonly next_action: "The target refused this caller's credentials; give it a key or login it accepts, then call devices.enroll again.";
-    };
-    readonly target_host_unverified: {
-        readonly next_action: "The target's host key is unknown or changed; check it out of band and trust it, then call devices.enroll again.";
-    };
-    readonly target_unreachable: {
-        readonly next_action: "The target could not be reached; check the machine and its network, then call devices.enroll again.";
-    };
     readonly thinking_level_unsupported: {
         readonly next_action: "Pick a level from details.supported.";
-    };
-    readonly timeout: {
-        readonly next_action: "Retry the call; if it changes something, read the current state first.";
     };
     readonly transport_expired: {
         readonly next_action: "It may have run; read the session's current state before resending.";
@@ -240,20 +249,11 @@ export declare const OMO_CODE_REGISTRY: {
     readonly turn_conflict: {
         readonly next_action: "Call threads.get for the active turn, then retry with that expected_turn_id.";
     };
-    readonly unchanged: {
-        readonly next_action: "nothing to do; no backup or record was written";
-    };
     readonly unconfirmed: {
         readonly next_action: "It may have run; read the session's current state before resending.";
     };
     readonly undelivered: {
         readonly next_action: "Nothing ran; resend with a new idempotency_key.";
-    };
-    readonly unsupported_platform: {
-        readonly next_action: "The device service does not run on the target's platform (details.os, details.arch); enroll a supported machine.";
-    };
-    readonly unsupported: {
-        readonly next_action: "Update omo and the device service, or use the alternative details.reason names.";
     };
     readonly access_not_open: {
         readonly next_action: "The account's access to OmO is not open yet; call devices.enroll again once it is.";

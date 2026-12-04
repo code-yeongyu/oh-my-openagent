@@ -13,6 +13,10 @@ const USAGE_ENTRIES: readonly { readonly verbs: readonly string[]; readonly text
     text: "  devices                                  the devices on this account",
   },
   {
+    verbs: ["endpoints"],
+    text: "  endpoints [forget <agent-dir> [--force]]   list registered agent dirs or withdraw one without deleting it",
+  },
+  {
     verbs: ["sessions"],
     text: `  sessions [--device D] [--project P] [--state running|idle|ended]
                                            sessions across the account's devices`,

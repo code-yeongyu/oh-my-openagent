@@ -51,14 +51,13 @@ export function deviceServicePort(recorder: Recorder, needed: boolean): DeviceSe
         stateDir,
         world: withStatus(defaultWorld(), recorder.given("deviceService")["status"]),
         now: clock.now,
-        ...(service === "signed_out"
-          ? {
-              intercept: (_state, _conn, request) =>
-                request.type === "devices.list"
-                  ? refuse("signed_out", "this device service holds no sign-in")
-                  : undefined,
-            }
-          : {}),
+        intercept: (_state, _conn, request) => {
+          if (request.type === "endpoints.unregister" && "agent_dir" in request)
+            recorder.record("deviceService", request.type, { agentDir: request.agent_dir })
+          return service === "signed_out" && request.type === "devices.list"
+            ? refuse("signed_out", "this device service holds no sign-in")
+            : undefined
+        },
         ...(service === "silent"
           ? {
               mode: "silent-handshake" as const,
@@ -68,9 +67,14 @@ export function deviceServicePort(recorder: Recorder, needed: boolean): DeviceSe
           : {}),
         // Reads of the connection's own state (device.info, status) carry no operation of the table and pass unrecorded.
         onRequest: (type) => {
-          if (type === "devices.list") recorder.record("deviceService", type)
+          if (type === "devices.list" || type === "endpoints.list") recorder.record("deviceService", type)
+          const elapsed = recorder.given("deviceService")["advance_on_request_ms"]
+          if (type === "endpoints.list" && typeof elapsed === "number") clock.advance(elapsed)
         },
       })
+      const endpoints = recorder.given("deviceService")["endpoints"]
+      if (Array.isArray(endpoints))
+        for (const endpoint of endpoints) if (typeof endpoint === "string") owner.state.endpoints.add(endpoint)
       if (owner.connections() !== 0) throw new Error("the device service fake started with a connection open")
     },
     stop: async () => {

@@ -2,6 +2,7 @@
 // #15641).
 import type { BackgroundSetup, Status } from "@oh-my-opencode/device-service-core/device-service"
 import type { OmoResult } from "../result"
+import type { OmoValue } from "../contract/failure"
 
 export type DeviceServiceStatusPort = (options: {
   readonly stateDir: string
@@ -23,4 +24,12 @@ export type DeviceServiceStatus = {
 export type DeviceServiceApi = {
   /** `signal` stops the wait: the answer is then `no_answer`. */
   readonly status: (options?: { readonly signal?: AbortSignal }) => Promise<OmoResult<DeviceServiceStatus>>
+  readonly endpoints: (
+    input?: Readonly<Record<string, never>>,
+    options?: { readonly signal?: AbortSignal; readonly deadline_ms?: number },
+  ) => Promise<OmoValue<readonly string[]>>
+  readonly unregisterEndpoint: (
+    input: { readonly agentDir: string; readonly force?: boolean },
+    options?: { readonly signal?: AbortSignal; readonly deadline_ms?: number },
+  ) => Promise<OmoValue<{ readonly unregistered: true; readonly agentDir: string }>>
 }

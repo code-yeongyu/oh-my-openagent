@@ -12,6 +12,8 @@
     "devices.rename": "A1c",
     "devices.resolve": "T1a",
     "devices.revoke": "A1c",
+    "deviceService.endpoints": "A2a endpoint registration",
+    "deviceService.unregisterEndpoint": "A2a endpoint registration",
     "install.setup.apply": "C1c",
     "install.setup.detect": "C1c",
     "install.setup.plan": "C1c",

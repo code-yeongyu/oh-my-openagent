@@ -100,6 +100,7 @@ const handedOverCredential = () =>
 // devices.enroll runs the invite route with every optional field (so it spends a grant) and with the required ones only
 // (a plain invite), and the code route once with its callback and once without.
 export const LIVE_INPUTS: Partial<Record<RootCallKey, Readonly<Record<string, unknown>>>> = {
+  "deviceService.unregisterEndpoint": { agentDir: `/${INPUT_CANARY}` },
   "devices.enroll": { target: canaryTarget, via: "invite" },
   "account.adopt": {
     get credential() {
