@@ -1,4 +1,4 @@
-import { instantCall, valueCall } from "../call-spec"
+import { instantCall, streamCall, valueCall } from "../call-spec"
 import * as input from "../inputs/account"
 import type * as result from "../results/account"
 
@@ -27,6 +27,10 @@ export const ACCOUNT_CALLS = {
   "deviceService.wake": valueCall<result.WakeState>()(input.DeviceServiceWake),
   "deviceService.setWake": valueCall<result.WakeState>()(input.DeviceServiceSetWake),
   "deviceService.bootstrap": valueCall<result.BootstrapResult>()(input.DeviceServiceBootstrap),
+  "deviceService.topics.send": valueCall<result.TopicSent>()(input.DeviceServiceTopicsSend),
+  "deviceService.topics.subscribe": streamCall<result.TopicMessage, result.TopicSubscriptionEnded>()(
+    input.DeviceServiceTopicsSubscribe,
+  ),
   "sync.status": valueCall<result.SyncStatusReport>()(input.SyncStatus),
   "sync.disable": valueCall<result.SyncDisabled>()(input.SyncDisable),
   "sync.approve": valueCall<result.SyncApprovalReady>()(input.SyncApprove),

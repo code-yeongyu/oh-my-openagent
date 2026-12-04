@@ -80,6 +80,8 @@ export const PORT_OPERATIONS = {
     "service.wake",
     "service.setWake",
     "service.bootstrap",
+    "service.topics.send",
+    "service.topics.subscribe",
   ],
   session: [
     "me",

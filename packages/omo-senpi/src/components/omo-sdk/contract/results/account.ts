@@ -27,6 +27,9 @@ export type {
 }
 export type { DeviceServiceStatus, ListedDevice }
 export type { ControlSessionWakeState as WakeState } from "../../../../../../device-service-core/src/wire"
+export type { TopicMessage, TopicSent } from "../../../remote/topics"
+/** How a topic subscription ended: the last seq it delivered, the caller's next `afterSeq` (#16192). */
+export type TopicSubscriptionEnded = { readonly topic: string; readonly lastSeq: number }
 
 /** A session's devices.resolve answer (security design 4.6, revision 22): the device id only, never a row. */
 export type DeviceIdentifiers = { readonly id: string }

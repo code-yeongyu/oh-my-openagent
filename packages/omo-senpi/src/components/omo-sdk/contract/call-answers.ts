@@ -53,6 +53,8 @@ export const ROOT_CALL_ANSWERS: { readonly [K in RootCallKey]: (typeof ROOT_CALL
   "deviceService.wake": "value",
   "deviceService.setWake": "value",
   "deviceService.bootstrap": "value",
+  "deviceService.topics.send": "value",
+  "deviceService.topics.subscribe": "stream",
   "sync.status": "value",
   "sync.disable": "value",
   "sync.approve": "value",

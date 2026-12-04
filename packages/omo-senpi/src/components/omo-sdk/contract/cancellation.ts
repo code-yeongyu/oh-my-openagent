@@ -47,6 +47,8 @@ const HONOURED = new Set<string>([
   "deviceService.wake",
   "deviceService.setWake",
   "deviceService.bootstrap",
+  "deviceService.topics.send",
+  "deviceService.topics.subscribe",
   "sync.status",
   "sync.disable",
   "sync.approve",

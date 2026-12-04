@@ -194,7 +194,11 @@ function gated(key: RootCallKey, gate: CallGate, call: Call, servings: readonly 
           ? call(...args)
           : call(input, ...args.slice(1))
     const checked = gate(input ?? {})
-    return checked instanceof Promise ? checked.then(answer) : answer(checked)
+    if (!(checked instanceof Promise)) return answer(checked)
+    // A stream answers its stream synchronously, so a gate that decides later is awaited inside it (design 4.4).
+    if (ROOT_CALL_ANSWERS[key] === "stream")
+      return lazyStream(async () => (await checked.then(answer)) as OmoStream<unknown, unknown>)
+    return checked.then(answer)
   }
 }
 

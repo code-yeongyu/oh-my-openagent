@@ -6,6 +6,7 @@ import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { deviceServiceStateDir, deviceServiceStateDirIn } from "@oh-my-opencode/device-service-core/state-dir"
 import type { CallOptions, OmoFailure } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
+import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import { createDeviceServiceApi, type DeviceServiceApi, type DeviceServiceStatusPort } from "../device-service"
 import { createDevicesApi, type DeviceListing } from "../devices"
 import type { EnrollPorts } from "../enroll"
@@ -16,6 +17,7 @@ import type { MemberOf } from "./members"
 import type { OmoPrincipal } from "../contract"
 import { accountSignIn, type InProcessSignIn } from "./account-sign-in"
 import { configNamespace } from "./config"
+import { deviceServiceTopics } from "./device-service-topics"
 import type { NamespaceServing } from "./members"
 import type { CustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
 import type { RuntimeFileLoaders } from "./runtime-file"
@@ -179,6 +181,10 @@ export function shippedNamespaces(options: {
     stateDir,
     ...(options.deviceServiceStatus === undefined ? {} : { status: options.deviceServiceStatus }),
   })
+  const topics = deviceServiceTopics({
+    stateDir,
+    version: createOmoNativeProductConfig().packageVersion,
+  })
   let enrollPorts: EnrollPorts | undefined
   // One loader for the enroll row: devices.enroll and devices.revoke both take their body from it.
   const loadEnroll = enrollRuntime(options.loadEnrollRuntime, options.onUnexpected)
@@ -231,6 +237,8 @@ export function shippedNamespaces(options: {
         return { kind: "error", error: { ...error, next_action: OMO_CODE_REGISTRY[error.code].next_action } }
       },
       "deviceService.status": serviceStatus(deviceService),
+      "deviceService.topics.send": topics.send,
+      "deviceService.topics.subscribe": topics.subscribe,
       "config.status": config.status,
       "config.explain": config.explain,
       "config.check": config.check,
@@ -239,6 +247,9 @@ export function shippedNamespaces(options: {
       "config.revert": config.revert,
     },
     legacy: ["account.signIn"],
-    close: options.access.close,
+    close: () => {
+      options.access.close()
+      topics.close()
+    },
   }
 }

@@ -396,6 +396,7 @@ Both editions register `login`, `logout` and `whoami` over the same core (`C/cli
 | `deviceService.control()`, `.setControl(on)` | `omo remote control [on\|off]` | none | partial: remote module | Same reason | A2a |
 | `deviceService.wake()`, `.setWake(on \| null)`, person only | `omo remote wake [on\|off\|default]` | none | partial: remote module | Same reason | A2a |
 | `deviceService.bootstrap({ account?, install?, adopt? })` (`R/types.ts:218-222`) | `omo remote bootstrap` | none | partial: remote module, `admin.ts` | Tool omitted: it downloads and installs a service | A2a |
+| `deviceService.topics.send({ device, topic, body })`, `.topics.subscribe({ topic, afterSeq? })` (application topics on the device service's inbox, #16192), person and script only | `omo remote topic send <device> <topic> <json\|->`; `omo remote topic watch <topic> [--after SEQ] [--count N]` | none | yes | Tool omitted: an agent session has thread_send and no raw application-topic path | A2a |
 
 ### 6.6 Sync
 

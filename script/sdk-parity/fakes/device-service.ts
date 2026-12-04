@@ -37,7 +37,16 @@ const withStatus = (world: ReturnType<typeof defaultWorld>, state: unknown): Ret
     ? { ...world, status: { ...world.status, state: state as typeof world.status.state } }
     : world
 
-export function deviceServicePort(recorder: Recorder, needed: boolean): DeviceServiceFake {
+// #16192: the topic rows' own requests, recorded as their operations: a send's machine.batch, and the device.info a
+// subscription proves the service with (on the subscribe row only, where no other call reads it).
+const topicOp = (row: string, type: string): string | undefined =>
+  row === "deviceService.topics.send" && type === "machine.batch"
+    ? "service.topics.send"
+    : row === "deviceService.topics.subscribe" && type === "device.info"
+      ? "service.topics.subscribe"
+      : undefined
+
+export function deviceServicePort(recorder: Recorder, needed: boolean, row = ""): DeviceServiceFake {
   const stateDir = mkdtempSync(join(tmpdir(), "la-"))
   const clock = fakeClock()
   const service = (recorder.given("deviceService")["service"] ?? "running") as DeviceServiceState
@@ -49,7 +58,7 @@ export function deviceServicePort(recorder: Recorder, needed: boolean): DeviceSe
       if (!needed || service === "absent" || owner !== undefined) return
       owner = await startFakeOwner({
         stateDir,
-        world: withStatus(defaultWorld(), recorder.given("deviceService")["status"]),
+        world: { ...withStatus(defaultWorld(), recorder.given("deviceService")["status"]), machine: { devices: ["dev-peer-1"] } },
         now: clock.now,
         ...(service === "signed_out"
           ? {
@@ -69,6 +78,11 @@ export function deviceServicePort(recorder: Recorder, needed: boolean): DeviceSe
         // Reads of the connection's own state (device.info, status) carry no operation of the table and pass unrecorded.
         onRequest: (type) => {
           if (type === "devices.list") recorder.record("deviceService", type)
+          const op = topicOp(row, type)
+          if (op !== undefined) recorder.record("deviceService", op)
+          // A subscription runs until its caller stops it: once the service is proven, the clock moves so a scenario's
+          // abort (its after_ms) reaches the caller's signal.
+          if (op === "service.topics.subscribe") clock.advance(1)
         },
       })
       if (owner.connections() !== 0) throw new Error("the device service fake started with a connection open")

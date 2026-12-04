@@ -633,6 +633,9 @@ const PORT_GAPS: readonly {
   readonly principals: readonly string[]
   readonly owner: string
 }[] = [
+  // The topic calls reach the device service through the threads runtime file's own local API connection, not a root port.
+  { call: "deviceService.topics.send", principals: ["script", "person"], owner: "#16192" },
+  { call: "deviceService.topics.subscribe", principals: ["script", "person"], owner: "#16192" },
   { call: "config.explain", principals: ["script", "person"], owner: "config file-system port" },
   { call: "config.edit", principals: ["script", "person"], owner: "config file-system port" },
   { call: "config.revert", principals: ["script", "person"], owner: "config file-system port" },
@@ -744,6 +747,18 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     port: "ports.deviceServiceStatus",
     scanned: true,
   },
+  "deviceService.topics.send": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "#16192",
+    reason: "the scan's fake roster holds no device with the sample id, so nothing is sent",
+  },
+  "deviceService.topics.subscribe": {
+    kinds: { script: ["timeout"], person: ["timeout"] },
+    scanned: false,
+    owner: "#16192",
+    reason: "the scan's inbox holds no message for the sample topic, so the subscription ends at its deadline unanswered",
+  },
   "devices.enroll": {
     // The input with only the required fields takes the code route with no onUserCode: the root refuses it (#14368).
     kinds: { script: ["invalid_arguments", "ok"], person: ["invalid_arguments", "ok"] },
@@ -793,6 +808,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "devices.rename",
       "devices.resolve",
       "devices.revoke",
+      "deviceService.topics.send",
     ],
     person: [
       "threads.resolve",
@@ -812,6 +828,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "devices.rename",
       "devices.resolve",
       "devices.revoke",
+      "deviceService.topics.send",
     ],
     session: [
       "threads.resolve",
@@ -831,7 +848,8 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.extensions.sessionCall",
     ],
   },
-  fault: {},
+  // A send names the caller's device back in the not_found refusal of the device resolver, as devices.resolve does.
+  fault: { script: ["deviceService.topics.send"], person: ["deviceService.topics.send"] },
 }
 
 describe("the non-disclosure scan over the whole root", () => {

@@ -346,6 +346,13 @@ describe("nested input at the root's boundary", async () => {
       at: (own) => (own["context"] as Record<string, unknown>)["field"],
     },
     {
+      key: "deviceService.topics.send",
+      path: "body",
+      mode: "copy",
+      input: (value) => ({ device: "dev-1", topic: "chat", body: value }),
+      at: (own) => own["body"],
+    },
+    {
       key: "toolkit.steer",
       path: "proposals",
       mode: "copy",
@@ -477,6 +484,7 @@ describe("nested input at the root's boundary", async () => {
         "config.edit:edits[].value",
         "config.revert:receipt.findings[].details.*",
         "daemon.warm:context.*",
+        "deviceService.topics.send:body",
         "devices.enroll:onUserCode",
         "devices.enroll:target",
         "engine.schedule.run:signal",
