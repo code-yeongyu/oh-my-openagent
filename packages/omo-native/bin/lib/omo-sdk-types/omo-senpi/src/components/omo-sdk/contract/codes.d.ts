@@ -86,7 +86,7 @@ export declare const OMO_CODE_REGISTRY: {
     };
     readonly delivered_unconfirmed: {
         readonly namespaces: readonly ["threads"];
-        readonly next_action: "It may have run or may still run; call threads.read or threads.receipt before sending again.";
+        readonly next_action: "It may have run or may still run; call threads.read with delivery_id before sending again.";
     };
     readonly desktop_sign_in: {
         readonly namespaces: readonly ["account", "devices"];
@@ -159,11 +159,6 @@ export declare const OMO_CODE_REGISTRY: {
     readonly invalid_value: {
         readonly namespaces: readonly ["config"];
         readonly next_action: "pass a model id, a list of model ids, a reasoning token, or a value of the engine setting's type";
-    };
-    readonly local_only: {
-        readonly namespaces: readonly ["threads"];
-        readonly next_action: "Call it on the device that holds the thread.";
-        readonly retires_with: "T1d";
     };
     readonly loop_detected: {
         readonly namespaces: readonly ["threads"];
