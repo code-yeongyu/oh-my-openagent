@@ -129,19 +129,14 @@
     "packages/omo-native/bin/lib/launcher.js": ["rollbackMigrateCall"],
     // pre-existing at origin dev 4686e425b5: unused export(s) formatModelChainLines
     "packages/omo-native/bin/lib/model-chains.js": ["formatModelChainLines"],
-    // #15641: omo-ai/sdk's export, which a consumer imports through package.json "./sdk"; test/sdk-script.test.ts runs it
-    "packages/omo-native/bin/lib/omo-sdk.generated.js": ["createOmoSdk"],
     // added by #15718: the declaration of the sibling pinned-session-host.js, which every importer resolves to
     "packages/omo-native/bin/lib/pinned-session-host.d.ts": ["withPinnedColdStart"],
     // added by #15247: the declaration of the sibling read-failure.js, which every importer resolves to
     "packages/omo-native/bin/lib/read-failure.d.ts": ["describeReadFailure"],
-    // sdk-install.d.ts, setup-fs.d.ts: hand-written declarations of .js modules (#14960); their importers (sdk.ts, the SDK
+    // setup-fs.d.ts: hand-written declarations of .js modules (#14960); their importers (sdk.ts, the SDK
     // scenario drivers and tests) reach them through the .js path, which knip does not credit to the .d.ts
-    "packages/omo-native/bin/lib/sdk-install.d.ts": ["installCore", "sdkRoot"],
     // pre-existing at origin dev 4686e425b5: unused export(s) readInstalledVersion
     "packages/omo-native/bin/lib/self-update.js": ["readInstalledVersion"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) default
-    "packages/omo-native/bin/lib/service-auth.generated.js": ["default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) API_KEY_TYPE_ACCEPTLIST
     "packages/omo-native/bin/lib/setup-credentials.js": ["API_KEY_TYPE_ACCEPTLIST"],
     // pre-existing at origin dev 4686e425b5: unused export(s) KNOWN_AUTH_SCHEMA_VERSIONS

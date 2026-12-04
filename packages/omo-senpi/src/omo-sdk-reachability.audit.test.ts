@@ -20,6 +20,8 @@ const SANCTIONED: ReadonlySet<string> = new Set([
   // the omo-ai/sdk script entry (script/build-remote-sdk.ts): the owner's own in-process import, same audience as
   // omo-sdk.ts (#15737); LEAD security sign-off on train 18b
   "packages/omo-native/bin/lib/omo-sdk.generated.js",
+  // The local launcher CLI bundles the same source entry for endpoint registration commands.
+  "packages/omo-native/bin/lib/service-auth.generated.js",
 ])
 
 async function sourcesReferencingTheSdk(): Promise<readonly string[]> {
@@ -52,7 +54,7 @@ describe("omo SDK reachability", () => {
     expect(caught).toEqual(reaches)
   })
 
-  test("#given the repository's sources #when they are scanned for the omo SDK #then only the local entry and its provisioning reference it", async () => {
+  test("#given the repository's sources #when they are scanned for the omo SDK #then only the approved local entries reference it", async () => {
     // given
     const sanctioned = [...SANCTIONED].sort()
 

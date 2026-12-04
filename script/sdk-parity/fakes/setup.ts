@@ -99,6 +99,8 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
   const agentDir = join(home, ".omo", "agent")
   const remote = remotePort(recorder)
   const usesDeviceService =
+    scenario.row === "deviceService.endpoints" ||
+    scenario.row === "deviceService.unregisterEndpoint" ||
     scenario.row === "devices.list" ||
     scenario.row === "devices.enroll" ||
     scenario.row.startsWith("deviceService.topics.") ||
@@ -184,7 +186,9 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
     calls: recorder.calls,
     sandbox: scenarioRoot,
     live: { target: targetPort(recorder) },
-    after: usesDeviceService ? (ms: number, fire: () => void) => deviceService.clock.after(ms, fire) : noClock,
+    after: usesDeviceService
+      ? (ms: number, fire: () => void) => (ms === 0 ? fire() : deviceService.clock.after(ms, fire))
+      : noClock,
   }
 }
 

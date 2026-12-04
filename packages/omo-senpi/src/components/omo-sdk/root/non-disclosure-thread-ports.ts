@@ -26,8 +26,8 @@ export async function rosterService(
     } as never,
     // The device service is reached through its state dir, not a port object: its roster request is the call's touch.
     onRequest: (type) => {
-      if (type === "devices.list" && running !== undefined)
-        touches.push({ key: running, port: "deviceService.devices.list" })
+      if ((type === "devices.list" || type === "endpoints.list") && running !== undefined)
+        touches.push({ key: running, port: `deviceService.${type}` })
     },
   })
   return {

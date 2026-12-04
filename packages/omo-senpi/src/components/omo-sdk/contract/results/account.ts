@@ -74,6 +74,8 @@ export type Enrolled = {
 
 export type Enabled = { readonly enabled: boolean }
 
+export type EndpointUnregistered = { readonly unregistered: true; readonly agentDir: string }
+
 export type {
   OwnershipRecorded,
   OwnershipWaiting,

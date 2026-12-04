@@ -1,7 +1,9 @@
 import { allow, columns, type MatrixLine, NA, refuse } from "./types"
 
 // Section 4.2 of the security design (#14945): devices, account, device service, sync.
-const CREDENTIAL_CHECK = "once its output is shown to hold no credential"
+import { CREDENTIAL_CHECK } from "./account-labels"
+import { SERVICE_READ_LINE, SERVICE_SWITCH_LINE } from "./account-service"
+import { DEVICE_LIFECYCLE_LINES } from "./account-device-lifecycle"
 
 /** Revision 22's row for the account-service device read, which the remote SDK keeps apart from `devices.list`. */
 export const ACCOUNT_DEVICES_ROW =
@@ -22,15 +24,7 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
       service: refuse("sender_not_allowed", { note: "the service column allows the service reads only" }),
     }),
   },
-  {
-    section: "4.2",
-    capability: "`deviceService.status`, `control()`, `wake()` (reads)",
-    docRow:
-      "`devices.list`, `account.whoami`, `deviceService.status`, `control()`, `wake()`, `sync.status`, `sync.ownership.list` (reads)",
-    slug: "service-read",
-    rows: ["deviceService.status", "deviceService.info", "deviceService.control", "deviceService.wake"],
-    cells: columns({ people: allow(), session: allow(CREDENTIAL_CHECK), connector: allow(), service: allow() }),
-  },
+  SERVICE_READ_LINE,
   {
     section: "4.2",
     capability: ACCOUNT_DEVICES_ROW,
@@ -55,18 +49,7 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
       service: refuse("sender_not_allowed", { note: "new, decided by the security owner of record" }),
     }),
   },
-  {
-    section: "4.2",
-    capability: "`deviceService.setEnabled`, `setControl`, `setWake`",
-    slug: "service-switch",
-    rows: ["deviceService.enable", "deviceService.disable", "deviceService.setControl", "deviceService.setWake"],
-    cells: columns({
-      people: allow("a script through the person client (section 3); R/client.ts refuses a cli sender on the wire"),
-      session: refuse("sender_not_allowed", { note: "not a person" }),
-      connector: refuse(),
-      service: refuse(),
-    }),
-  },
+  SERVICE_SWITCH_LINE,
   {
     section: "4.2",
     capability:
@@ -89,70 +72,7 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
     rows: ["deviceService.bootstrap"],
     cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: allow() }),
   },
-  {
-    section: "4.2",
-    capability: "`devices.rename`",
-    slug: "rename",
-    rows: ["devices.rename"],
-    cells: columns({ people: allow(), session: allow("as shipped"), connector: refuse(), service: refuse() }),
-  },
-  {
-    section: "4.2",
-    capability:
-      "`devices.revoke` (never this device; an ambiguous name or prefix revokes nothing; the name as confirmation)",
-    slug: "revoke",
-    rows: ["devices.revoke"],
-    cells: columns({
-      people: allow("refused under an agent-session marker (5.1), before anything is read"),
-      session: refuse(),
-      connector: refuse(),
-      service: refuse(),
-    }),
-  },
-  // devices.enroll per route: an agent-session marker (5.1) refuses the code route and an invite without a grant before
-  // anything is read (root/agent-gate.ts conditions each line on its route). The first line, with no input, also holds
-  // every principal's cell for every route at the boundary; the invite and grant lines state their own. An invite that
-  // spends a person's enrollment grant is admitted under the marker (the r3 LEAD's ruling, agent-skills#309).
-  {
-    section: "4.2",
-    capability: "`devices.enroll` (signs another machine into this account; its codes reach a callback a person reads)",
-    slug: "enroll",
-    rows: ["devices.enroll"],
-    cells: columns({
-      people: allow("via code (the default): refused under an agent-session marker (5.1), before anything is read"),
-      session: refuse(),
-      connector: refuse(),
-      service: refuse(),
-    }),
-  },
-  {
-    section: "4.2",
-    capability: '`devices.enroll` with `via: "invite"`',
-    docRow: "`devices.enroll` (signs another machine into this account; its codes reach a callback a person reads)",
-    slug: "enroll-invite",
-    rows: ["devices.enroll"],
-    input: { via: "invite" },
-    cells: columns({
-      people: allow("via invite: refused under an agent-session marker (5.1), before anything is read"),
-      session: refuse(),
-      connector: refuse(),
-      service: refuse(),
-    }),
-  },
-  {
-    section: "4.2",
-    capability: "`devices.enroll` via invite spending a person's bounded enrollment grant (agent-skills#309)",
-    docRow: "`devices.enroll` (signs another machine into this account; its codes reach a callback a person reads)",
-    slug: "enroll-grant",
-    rows: ["devices.enroll"],
-    input: { via: "invite", grant: "grant-1" },
-    cells: columns({
-      people: allow("admitted under an agent-session marker (5.1): the grant is the authorization (r3 LEAD)"),
-      session: refuse(),
-      connector: refuse(),
-      service: refuse(),
-    }),
-  },
+  ...DEVICE_LIFECYCLE_LINES,
   {
     section: "4.2",
     capability: "`account.signIn`",

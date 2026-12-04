@@ -60,7 +60,8 @@ async function driveOnce(
   try {
     const answer = (member as (input: unknown, options: unknown) => unknown)(
       input,
-      bounded ? { deadline_ms: Reflect.get(Object(input), "deadline_ms") ?? 5 } : undefined,
+      // This bounds the content scan; it is not a latency requirement on real fake-owner IPC.
+      bounded ? { deadline_ms: Reflect.get(Object(input), "deadline_ms") ?? 5_000 } : undefined,
     )
     if (typeof answer === "object" && answer !== null && Symbol.asyncIterator in answer) {
       for await (const event of answer as AsyncIterable<unknown>) captured.push({ key, answer: event })

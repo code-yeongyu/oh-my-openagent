@@ -45,6 +45,8 @@ export const ROOT_CALL_ANSWERS: { readonly [K in RootCallKey]: (typeof ROOT_CALL
   "devices.resolve": "value",
   "devices.revoke": "value",
   "deviceService.status": "value",
+  "deviceService.endpoints": "value",
+  "deviceService.unregisterEndpoint": "value",
   "deviceService.info": "value",
   "deviceService.enable": "value",
   "deviceService.disable": "value",

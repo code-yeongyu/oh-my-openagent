@@ -121,6 +121,7 @@ function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreSe
     stateDir,
     cwd,
     ...(options.home === undefined ? {} : { home: options.home }),
+    ...(options.agentDir === undefined ? {} : { agentDir: options.agentDir }),
     ...(ports.signInProcess === undefined ? {} : { signInProcess: ports.signInProcess }),
     ...(ports.deviceServiceStatus === undefined ? {} : { deviceServiceStatus: ports.deviceServiceStatus }),
     ...(ports.remoteTimers === undefined ? {} : { remoteTimers: ports.remoteTimers }),
