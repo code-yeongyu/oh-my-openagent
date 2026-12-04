@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { HEALTHY_THREADS, type HealthyRow } from "./thread-scan.test-support"
 import type { RootCallKey } from "../contract"
 
@@ -11,7 +12,7 @@ export const PRINCIPALS = [
   { kind: "service" },
 ] as const
 // The pure calls (the registry's closed list): they touch no port.
-const ROWS_DIR = join(import.meta.dir, "../../../../../../script/sdk-parity/rows")
+const ROWS_DIR = join(dirname(fileURLToPath(import.meta.url)), "../../../../../../script/sdk-parity/rows")
 export const PURE_CALLS = new Set(
   readdirSync(ROWS_DIR)
     .filter((name) => name.endsWith(".json"))
