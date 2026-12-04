@@ -49,7 +49,7 @@ export function conflictingWindow(value: ThreadReadInput): ThreadToolResult | un
 
 /** A receipt read (delivery_id) has no messages, so a window field on it is refused rather than dropped (#15073). */
 export function receiptWindowRefusal(value: object): ThreadToolResult | undefined {
-  const field = (["limit", "from_start", "cursor", "wait_ms"] as const).find(
+  const field = (["limit", "from_start", "cursor", "wait_ms", "max_bytes"] as const).find(
     (name) => (value as Record<string, unknown>)[name] !== undefined,
   )
   if (field === undefined) return undefined
