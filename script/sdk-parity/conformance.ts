@@ -69,7 +69,7 @@ function recordProblems(row: Row, record: EffectEvidence, context: ConformanceCo
   return [record, ...(record.steps ?? [])].flatMap((call) => callProblems(row, call, context))
 }
 
-function callProblems(row: Row, record: EffectEvidence, context: ConformanceContext): string[] {
+export function callProblems(row: Row, record: EffectEvidence, context: ConformanceContext): string[] {
   const where = `row ${row.id}: scenario ${record.scenario}`
   if (record.code === "not_implemented") return [`${where} answered not_implemented; ${row.sdk} is a stub, build it`]
   if (record.threw !== undefined) return [`${where} threw ${record.threw}`]
