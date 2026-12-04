@@ -10,6 +10,8 @@ type CodeEntry = {
   readonly retires_with?: string
 }
 
+const THREADS_ONLY = /* @__PURE__ */ Object.freeze(["threads"] as const)
+
 export const OMO_CODE_REGISTRY = {
   accounts_unreachable: {
     namespaces: ["account", "devices"],
@@ -34,7 +36,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "This memory waits for the account in details.account; sign in to that account to choose for it.",
   },
   alias_taken: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Choose another alias, or clear it from its holder (details.holder) first.",
   },
   ambiguous_target: {
@@ -58,7 +60,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "restore the file by hand from your own copy",
   },
   caller_context_missing: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Name the thread: self is an address only a session can use.",
   },
   cancelled: {
@@ -66,7 +68,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Call it again if it is still wanted.",
   },
   chain_count_limit: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "End the chain; it is longer than the delivery chain limit.",
   },
   changed_since_edit: {
@@ -91,15 +93,15 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Call account.store.status to see where credentials live, then retry.",
   },
   cursor_invalid: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Read again without a cursor, or with the next_cursor a read answered.",
   },
   cursor_stale: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Read again without a cursor; the transcript moved past it.",
   },
   delivered_unconfirmed: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "It may have run or may still run; call threads.read or threads.receipt before sending again.",
   },
   desktop_sign_in: {
@@ -117,7 +119,7 @@ export const OMO_CODE_REGISTRY = {
       "The target signed in but its device service is not on; turn it on there, then call devices.enroll again.",
   },
   device_offline: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Call devices.list; retry once the device is online.",
   },
   device_service_unavailable: {
@@ -129,15 +131,15 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Call threads.locate; the thread is live under another owner, so act through that owner.",
   },
   gateway_schema_too_new: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Update omo (install.update), restart this session, then retry.",
   },
   host_error: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "It may have run; read the session's current state before resending.",
   },
   host_not_answering: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Call devices.list to see whether the device is online, then retry.",
   },
   host_unavailable: {
@@ -153,11 +155,11 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Retry with a new idempotency_key, or repeat the original arguments.",
   },
   idempotency_in_progress: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Wait, then repeat the call with the same idempotency_key for its stored result.",
   },
   idempotency_uncertain: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Read the target's current state before repeating; it may have run.",
   },
   internal_error: {
@@ -190,41 +192,41 @@ export const OMO_CODE_REGISTRY = {
     next_action: "pass a model id, a list of model ids, a reasoning token, or a value of the engine setting's type",
   },
   local_only: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Call it on the device that holds the thread.",
     retires_with: "T1d",
   },
   loop_detected: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Stop the exchange; the same delivery is circling between threads.",
   },
   message_too_large: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Send less in one call.",
   },
   metadata_too_large: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action:
       "Store a value of at most 4096 bytes as JSON (details.limit) and keep the rest in a file the thread can read; nothing was created or changed.",
   },
   model_ambiguous: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Pick one model from details.candidates, or pass provider.",
   },
   model_not_found: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Pick a model from details.available and call it again.",
   },
   name_conflict: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Choose another name, or address the thread that holds it.",
   },
   no_transport: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Call deviceService.status to see why this device has no relay transport, then retry.",
   },
   not_creator: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action:
       "Only the thread's opener (its created_by in threads.list) can do this; act without mine, or from the thread that opened it.",
   },
@@ -244,28 +246,28 @@ export const OMO_CODE_REGISTRY = {
       "The new device did not come online in time; check its device service (details.sessionBound), then call devices.enroll again.",
   },
   not_resumable: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Call threads.get for the thread's state; open it again with threads.create before controlling it.",
   },
   target_retired: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action:
       "Send to the session that holds its role now (details.successor); reopen it with threads.create({ thread }) only if it must run again.",
   },
   not_steerable: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Send with delivery auto or follow_up instead of steer.",
   },
   overloaded: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Retry after a short wait.",
   },
   pair_loop_guard: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "This is a send loop; send to this target again after details.retry_after_ms.",
   },
   partial_commit: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Read details.partial for what was done, then call it again for the rest.",
   },
   path_not_allowed: {
@@ -277,7 +279,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "ask the user; pass the confirmed rules in acknowledge, or change the edit",
   },
   queue_full: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Wait for the target to read its queue (threads.wait), then send again.",
   },
   receipt_mismatch: {
@@ -358,23 +360,23 @@ export const OMO_CODE_REGISTRY = {
     next_action: "The target could not be reached; check the machine and its network, then call devices.enroll again.",
   },
   thinking_level_unsupported: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Pick a level from details.supported.",
   },
   timeout: {
-    namespaces: ["daemon", "devices"],
+    namespaces: ["daemon", "devices", "threads"],
     next_action: "Retry the call; if it changes something, read the current state first.",
   },
   transport_expired: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "It may have run; read the session's current state before resending.",
   },
   turn_active: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Wait for the turn with threads.wait, or pass the input that interrupts it, then retry.",
   },
   turn_conflict: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Call threads.get for the active turn, then retry with that expected_turn_id.",
   },
   unchanged: {
@@ -382,11 +384,11 @@ export const OMO_CODE_REGISTRY = {
     next_action: "nothing to do; no backup or record was written",
   },
   unconfirmed: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "It may have run; read the session's current state before resending.",
   },
   undelivered: {
-    namespaces: ["threads"],
+    namespaces: THREADS_ONLY,
     next_action: "Nothing ran; resend with a new idempotency_key.",
   },
   unsupported_platform: {

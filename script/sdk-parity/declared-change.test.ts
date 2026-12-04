@@ -500,7 +500,7 @@ describe("the declared form: tool_added, a thread tool added on a new row (LEAD 
     ],
     [
       "the capability is a row on the merge base",
-      added(MISSING, { rows }, { ...T1, capability: "threads.archive" }),
+      added(MISSING, { rows }, { ...T1, capability: "threads.get" }),
       /is a row on the merge base/,
     ],
   ] as const)("#given %s #then tool_added refuses it", (_name, gate, expected) => {

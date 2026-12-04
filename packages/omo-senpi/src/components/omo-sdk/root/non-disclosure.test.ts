@@ -1,3 +1,4 @@
+import { HEALTHY_THREADS, SESSION_THREAD_INPUT_FIELDS, scanTimers, type HealthyRow } from "./thread-scan.test-support"
 import { afterEach, describe, expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
@@ -196,6 +197,7 @@ const PORT_NAMES = {
   store: true,
   remote: true,
   now: true,
+  caller: true,
   onUnexpected: true,
   deviceServiceStatus: true,
   signInProcess: true,
@@ -221,7 +223,16 @@ function notFake(ports: OmoSdkPorts): string[] {
 function fakeRemote(fault: boolean): unknown {
   const node = (): unknown =>
     new Proxy(function () {}, {
-      get: (_target, name) => (name === "then" ? undefined : name === "close" ? async () => undefined : node()),
+      get: (_target, name) =>
+        name === "then"
+          ? undefined
+          : name === "close"
+            ? async () => undefined
+            : name === "permissionPreset"
+              ? fault
+                ? failingSync(CANARIES.socketSecret)
+                : () => undefined
+              : node(),
       apply: () => (fault ? failing(CANARIES.socketSecret)() : Promise.resolve(undefined)),
     })
   return node()
@@ -412,6 +423,11 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
     remote: fault ? (fakeRemote(true) as RemoteThreadSurface) : listingRemote(),
     now: () => 1_764_000_000_000,
     // The owner's own local sink (security ruling B8): what reaches it is not an answer, so the scan only needs it quiet.
+    // A session root's run context: faulting, each read throws a canary; healthy, the run consumed no delivery.
+    caller: {
+      callerTurnId: fault ? failingSync(CANARIES.providerKey) : () => undefined,
+      callerReplySenders: fault ? failingSync(CANARIES.providerKey) : () => [],
+    },
     onUnexpected: () => undefined,
     // The config reads' engine version and calling session: faulting, each throws a canary; healthy, no session is current.
     engineVersion: fault
@@ -457,14 +473,7 @@ function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
       grantNamePrefix: fault ? failing(CANARIES.providerKey) : async () => "agent-",
       clock: { now: () => 1_764_000_000_000, sleep: async () => undefined },
     },
-    // devices.list's clock: real deadlines, so a device service that never answers still settles.
-    remoteTimers: {
-      after: (ms: number, fn: () => void) => {
-        const timer = setTimeout(fn, ms)
-        return () => clearTimeout(timer)
-      },
-      now: () => Date.now(),
-    },
+    remoteTimers: scanTimers(() => running),
   })
 }
 
@@ -579,24 +588,8 @@ async function driveOnce(key: RootCallKey, member: unknown, captured: Captured[]
 const EXPECTED_B8_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<string, readonly string[]>>>> = {
   ok: {},
   fault: {
-    script: [
-      "threads.list",
-      "threads.resolve",
-      "threads.read",
-      "threads.locate",
-      "threads.send",
-      "threads.resume",
-      "threads.release",
-    ],
-    person: [
-      "threads.list",
-      "threads.resolve",
-      "threads.read",
-      "threads.locate",
-      "threads.send",
-      "threads.resume",
-      "threads.release",
-    ],
+    script: ["threads.resolve", "threads.locate", "threads.send", "threads.resume", "threads.release"],
+    person: ["threads.resolve", "threads.locate", "threads.send", "threads.resume", "threads.release"],
   },
 }
 
@@ -629,16 +622,6 @@ const ANSWERED_WITHOUT_A_PORT: Readonly<Record<string, readonly string[]>> = Obj
 // answer is a typed refusal only because the fixture holds nothing to answer with, or the call has no member yet, so no
 // data-carrying answer of it passed the scan. Each such row names the slice that clears it and is self-retiring: a
 // `scanned: false` row whose call answers ok is stale and fails. A boundary refusal or an unbuilt call is judged above.
-const NO_THREAD = "the scan's fake host holds no thread (and no extension) with the sample ids"
-type HealthyRow = {
-  readonly kinds: Readonly<Partial<Record<string, readonly string[]>>>
-  readonly port?: string
-  readonly scanned: boolean
-  readonly owner?: string
-  readonly reason?: string
-  /** Principals the boundary refuses this call to on a ruling: the cell pins the refusal, and no content is produced to scan. */
-  readonly notServed?: Readonly<Partial<Record<string, string>>>
-}
 const NOT_SERVED_CONFIG =
   "not served to a session or a service until its output is shown to carry nothing from the files it reads"
 const HEALTHY: Readonly<Record<string, HealthyRow>> = {
@@ -757,85 +740,7 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     owner: "A1c",
     reason: "the scan's fake account lists no device the sample reference names, so nothing is revoked",
   },
-  "threads.close": {
-    kinds: { script: ["caller_context_missing", "not_found"], person: ["caller_context_missing", "not_found"] },
-    scanned: false,
-    owner: "T1a",
-    reason: NO_THREAD,
-  },
-  "threads.create": {
-    kinds: { script: ["invalid_arguments", "not_implemented"], person: ["invalid_arguments", "not_implemented"] },
-    scanned: false,
-    owner: "T1b",
-    reason: NO_THREAD,
-  },
-  "threads.extensions.call": {
-    kinds: { script: ["not_found"], person: ["not_found"] },
-    scanned: false,
-    owner: "T1a",
-    reason: NO_THREAD,
-  },
-  "threads.extensions.register": {
-    kinds: { script: ["invalid_arguments"], person: ["invalid_arguments"] },
-    scanned: false,
-    owner: "T1a",
-    reason: NO_THREAD,
-  },
-  "threads.interrupt": {
-    kinds: { script: ["not_found"], person: ["not_found"] },
-    scanned: false,
-    owner: "T1a",
-    reason: NO_THREAD,
-  },
-  "threads.list": { kinds: { script: ["not_implemented", "ok"], person: ["not_implemented", "ok"] }, scanned: true },
-  "threads.locate": {
-    kinds: { script: ["not_found"], person: ["not_found"], session: ["not_found"] },
-    scanned: false,
-    owner: "T1a",
-    reason: NO_THREAD,
-  },
-  "threads.read": {
-    kinds: { script: ["not_found", "not_implemented"], person: ["not_found", "not_implemented"] },
-    scanned: false,
-    owner: "T1a",
-    reason: NO_THREAD,
-  },
-  "threads.release": {
-    kinds: { script: ["not_found", "not_implemented"], person: ["not_found", "not_implemented"] },
-    scanned: false,
-    owner: "T1a",
-    reason: NO_THREAD,
-  },
-  "threads.rename": {
-    kinds: { script: ["invalid_arguments", "not_found"], person: ["invalid_arguments", "not_found"] },
-    scanned: false,
-    owner: "T1a",
-    reason: NO_THREAD,
-  },
-  "threads.resume": {
-    kinds: { script: ["not_found"], person: ["not_found"] },
-    scanned: false,
-    owner: "T1a",
-    reason: NO_THREAD,
-  },
-  "threads.resolve": {
-    kinds: { script: ["not_found"], person: ["not_found"], session: ["not_found"] },
-    scanned: false,
-    owner: "T1a",
-    reason: NO_THREAD,
-  },
-  "threads.send": {
-    kinds: { script: ["invalid_arguments", "not_found"], person: ["invalid_arguments", "not_found"] },
-    scanned: false,
-    owner: "T1a",
-    reason: NO_THREAD,
-  },
-  "threads.setModel": {
-    kinds: { script: ["not_found"], person: ["not_found"] },
-    scanned: false,
-    owner: "T1a",
-    reason: NO_THREAD,
-  },
+  ...HEALTHY_THREADS,
 }
 
 // Where a caller's own input comes back in the answer to that caller, as observed (reported to the design lane).
@@ -844,6 +749,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
     script: [
       "threads.resolve",
       "threads.read",
+      "threads.receipt",
       "threads.locate",
       "threads.send",
       "threads.resume",
@@ -851,7 +757,10 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.close",
       "threads.release",
       "threads.setModel",
+      "threads.setReasoning",
       "threads.rename",
+      "threads.archive",
+      "threads.handoff",
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
@@ -860,6 +769,7 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
     person: [
       "threads.resolve",
       "threads.read",
+      "threads.receipt",
       "threads.locate",
       "threads.send",
       "threads.resume",
@@ -867,16 +777,34 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
       "threads.close",
       "threads.release",
       "threads.setModel",
+      "threads.setReasoning",
       "threads.rename",
+      "threads.archive",
+      "threads.handoff",
       "threads.extensions.call",
       "devices.rename",
       "devices.resolve",
       "devices.revoke",
     ],
-    // A session's resolution calls name the address or device the session itself sent in their refusal (security design 4.6).
-    // The rename answers the device it renamed, whose id is the caller's own input; a revoke that names no device or
-    // more than one answers the reference the caller typed (the resolver's details), likewise the caller's own input.
-    session: ["threads.resolve", "threads.locate", "devices.rename", "devices.resolve"],
+    session: [
+      "threads.resolve",
+      "threads.read",
+      "threads.readAfterWait",
+      "threads.receipt",
+      "threads.locate",
+      "threads.send",
+      "threads.resume",
+      "threads.interrupt",
+      "threads.close",
+      "threads.setModel",
+      "threads.setReasoning",
+      "threads.rename",
+      "threads.archive",
+      "threads.handoff",
+      "devices.rename",
+      "devices.resolve",
+      "threads.extensions.sessionCall",
+    ],
   },
   fault: {},
 }
@@ -1028,6 +956,30 @@ describe("the non-disclosure scan over the whole root", () => {
             .flatMap((path) => storeColumnsHolding(path, [INPUT_CANARY]))
             .filter((column) => !(INPUT_ALLOWED_IN_STORE as readonly string[]).includes(column)),
         ).toEqual([])
+        if (!fault && principal?.kind === "session") {
+          const actual: typeof SESSION_THREAD_INPUT_FIELDS = Object.fromEntries(
+            [...new Set(captured.map((entry) => entry.key).filter((key) => key.startsWith("threads.")))]
+              .map(
+                (key) =>
+                  [
+                    key,
+                    [
+                      ...new Set(
+                        captured
+                          .filter((entry) => entry.key === key)
+                          .flatMap((entry) =>
+                            canariesIn(entry.answer, "$", new Set(), [INPUT_CANARY]).map((path) =>
+                              path.slice(0, -(INPUT_CANARY.length + 2)),
+                            ),
+                          ),
+                      ),
+                    ].sort(),
+                  ] as const,
+              )
+              .filter(([, fields]) => fields.length),
+          )
+          expect(actual).toEqual(SESSION_THREAD_INPUT_FIELDS)
+        }
         const echoed = captured.filter((entry) => isB8Echo(entry) && canariesIn(entry.answer).length > 0)
         const strict = captured.filter((entry) => !echoed.includes(entry))
         const everyCanary = [...CANARY_VALUES, INPUT_CANARY]

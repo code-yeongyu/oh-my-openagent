@@ -119,3 +119,14 @@ test("#given the served rows #when their CLI entries are listed #then each has a
   if (pending.length > 0) console.info(`exit surfaces still to add for unresolved rows: ${pending.join(", ")}`)
   expect([...new Set(withoutSurface(true))]).toEqual([])
 })
+
+test.each(["host session list", "host session abort", "host session close", "host session model"])(
+  "%s propagates a recorded engine status; unknown failures use the launcher fallback",
+  (route) => {
+    const proj = SURFACE_EXITS[route]
+    if (!proj) throw Error("missing host session exit surface")
+    expect(exitOf(proj, { kind: "ok" })).toBe(0)
+    expect(exitOf(proj, { kind: "error", error: { code: "internal_error", details: { status: 17 } } })).toBe(17)
+    expect(exitOf(proj, { kind: "error", error: { code: "internal_error", details: { status: 0 } } })).toBe(1)
+  },
+)

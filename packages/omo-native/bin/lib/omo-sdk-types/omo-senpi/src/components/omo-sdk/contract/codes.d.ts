@@ -310,7 +310,7 @@ export declare const OMO_CODE_REGISTRY: {
         readonly next_action: "Pick a level from details.supported.";
     };
     readonly timeout: {
-        readonly namespaces: readonly ["daemon", "devices"];
+        readonly namespaces: readonly ["daemon", "devices", "threads"];
         readonly next_action: "Retry the call; if it changes something, read the current state first.";
     };
     readonly transport_expired: {

@@ -256,11 +256,11 @@ describe("negative controls: descriptors and the published table (7.6)", () => {
     const edited = files.map((file) => ({
       ...file,
       rows: file.rows.map((candidate) =>
-        candidate.id === "threads.archive" ? { ...candidate, today: "yes" as const } : candidate,
+        candidate.id === "threads.archive" ? { ...candidate, today: "no" as const } : candidate,
       ),
     }))
     expect(cellProblems(template, edited)).toContainEqual(
-      expect.stringContaining('threads.archive is "yes" today, the cell says "no"'),
+      expect.stringContaining('threads.archive is "no" today, the cell says "yes"'),
     )
   })
 })

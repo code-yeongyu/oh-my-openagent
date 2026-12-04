@@ -22,6 +22,18 @@
     "devices.revoke": "A1c",
     "account.signInCheck": "A1b",
     "sync.approve": "A2b",
-    "sync.confirmApproval": "A2b"
+    "sync.confirmApproval": "A2b",
+    "threads.extensions.sessionCall": "T1e",
+    "threads.extensions.sessionOps": "T1e",
+    "threads.list": "T2",
+    "threads.read": "T2",
+    "threads.readAfterWait": "T2",
+    "threads.interrupt": "T2",
+    "threads.rename": "T2",
+    "threads.handoff": "T2",
+    "threads.setModel": "T2",
+    "threads.setReasoning": "T2",
+    "threads.archive": "T2",
+    "threads.close": "T2"
   }
 }

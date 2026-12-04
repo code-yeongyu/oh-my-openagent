@@ -74,6 +74,7 @@ export const OUTPUTS: readonly SdkOutput[] = [
       "#omo-sdk-config-runtime",
       "#omo-sdk-custody-runtime",
       "#omo-sdk-sign-in-runtime",
+      "#omo-thread-session-runtime",
     ],
     define: { OMO_SDK_SCRIPT_BUNDLE: "true" },
   },

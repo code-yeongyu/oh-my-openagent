@@ -20,7 +20,8 @@ import { createdDeviceRow } from "../remote/address-book"
 import type { LocalExisting } from "../remote/cross-device"
 import { claimCreatedAlias, planCreate, withAlias } from "../remote/lazy-ops"
 import { threadLink } from "../thread-link"
-import { recordThreadCreator, resolveCallerDurableId } from "../tools/extension-tools"
+import { resolveCallerDurableId } from "../sdk-core/resolution"
+import { recordThreadCreator } from "./ledger-ops"
 import { thisDeviceId } from "../remote/this-device"
 import { principalOf } from "../address/principal"
 import { resolve } from "../address/lazy"
@@ -54,12 +55,14 @@ const RENAME_REASON_MAX_CHARS = 300
 export type CreatePromptSend = {
   readonly thread: string
   readonly message: string
+  readonly expected_turn_id?: string
   readonly delivery?: ThreadCreateInput["delivery"]
 }
 
 /** What a create needs from the surface that runs it (the agent tools or the thread SDK). */
 export type CreateContext = {
   /** The call's idempotency key: a new thread on this device is created under an id derived from it (#14060). */
+  readonly first?: import("../sdk-core/session/first-prompt").FirstPromptFields | undefined
   readonly operationId: string
   readonly callerId: string
   /** Set when an earlier run under this key failed after it may have made a thread (#14060). */
@@ -651,6 +654,7 @@ async function firstPrompt(
   const send = {
     thread: thread.thread_id,
     message: value.prompt ?? "",
+    ...context.first,
     ...(value.delivery === undefined ? {} : { delivery: value.delivery }),
   }
   // The thread exists from here on: a delivery that throws (a store or connection failure, not a typed refusal) is the
@@ -686,10 +690,14 @@ async function firstPrompt(
     }
   }
   if (sent.kind === "error") return { error: sent.error }
-  const { delivery, deduplicated, delivery_id, effective_mode } = sent as Extract<ThreadSendResult, { kind: "ok" }>
+  const { delivery, deduplicated, delivery_id, effective_mode, not_carried } = sent as Extract<
+    ThreadSendResult,
+    { kind: "ok" }
+  >
   return {
     delivery,
     deduplicated,
+    ...(not_carried === undefined ? {} : { not_carried }),
     ...(delivery_id === undefined ? {} : { delivery_id }),
     ...(effective_mode === undefined ? {} : { effective_mode }),
   }
