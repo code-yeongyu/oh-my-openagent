@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { namespaceOf, p1aRows, type Contract } from "./contract-check"
 import { answerFields, boundaryInput, isCallbackAnswer } from "./bytes-fixtures"
+import { CODE_REASONS } from "../../packages/omo-senpi/src/components/omo-sdk/contract/code-reasons"
 import type { Row } from "./schema"
 import type { Expectation, ScenarioTableFile, TableScenario } from "./scenario-table"
 
@@ -64,13 +65,15 @@ export function scenarioShapeProblems(scenario: TableScenario, row: Row, domain:
   return problems
 }
 
-// refusal_details is a subset of a refusal's failure details; where the code's registry entry lists closed reasons,
+// refusal_details is a subset of a refusal's failure details; where the code has a closed reason set (CODE_REASONS),
 // the reason it names is one of them.
 function refusalDetailsProblems(at: string, scenario: TableScenario, contract: Contract): string[] {
   const details = scenario.refusal_details
   if (details === undefined) return []
   if (scenario.kind !== "refusal") return [`${at}: refusal_details belongs to a refusal`]
-  const reasons = contract.registry[scenario.refusal ?? ""]?.reasons
+  const reasons = Object.hasOwn(contract.registry, scenario.refusal ?? "")
+    ? CODE_REASONS[scenario.refusal as keyof typeof CODE_REASONS]
+    : undefined
   if (reasons === undefined) return []
   const reason = details["reason"]
   return typeof reason === "string" && reasons.includes(reason)

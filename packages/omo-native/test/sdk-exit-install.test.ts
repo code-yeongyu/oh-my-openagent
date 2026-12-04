@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 
+import { CODE_REASONS } from "../../omo-senpi/src/components/omo-sdk/contract/code-reasons.ts"
 import { OMO_CODE_REGISTRY } from "../../omo-senpi/src/components/omo-sdk/contract/index.ts"
 import { exitOf } from "../../omo-senpi/src/components/omo-sdk/exit/index.ts"
 import { SURFACE_EXITS } from "../../omo-senpi/src/components/omo-sdk/exit/surfaces.ts"
@@ -13,7 +14,7 @@ test("#given omo update's surface #when every code and reason is projected #then
   expect(exitOf(surface, { kind: "ok" })).toBe(renderedExit(INSTALL_UPDATE_EXITS, undefined))
   const failures = [
     ...[...Object.keys(OMO_CODE_REGISTRY), "not_implemented"].map((code) => ({ code })),
-    ...(OMO_CODE_REGISTRY.install_failed.reasons ?? []).flatMap((reason) =>
+    ...(CODE_REASONS.install_failed ?? []).flatMap((reason) =>
       [undefined, 0, 1, 3, 255, 256, 2.5].map((exit_status) => ({
         code: "install_failed",
         details: exit_status === undefined ? { reason } : { reason, exit_status },

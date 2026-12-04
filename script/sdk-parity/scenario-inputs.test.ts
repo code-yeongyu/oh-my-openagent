@@ -4,7 +4,6 @@ import { scenarioInputAccepts } from "../../packages/omo-senpi/test-support/scen
 import { join } from "node:path"
 
 import { ROOT_CALLS, type RootCallKey } from "../../packages/omo-senpi/src/components/omo-sdk/contract"
-import { inputAccepts } from "../../packages/omo-senpi/src/components/omo-sdk/contract/validate"
 import { FORMAT_CHECKED } from "../../packages/omo-senpi/test-support/omo-sdk-sample-input"
 import { answerFields, boundaryInput } from "./bytes-fixtures"
 

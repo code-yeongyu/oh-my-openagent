@@ -174,10 +174,8 @@ const SetupInventorySchema = Type.Object({
 })
 
 /** What `omo setup --dry-run` prints and install.setup.apply takes back: the stages a person consents to. */
-const SetupPlanSchema = Type.Object({
-  inventory: SetupInventorySchema,
-  stages: Type.Array(Type.Object({ id: Type.String({ minLength: 1 }), description: Type.String() })),
-})
+const SetupStageSchema = Type.Object({ id: Type.String({ minLength: 1 }), description: Type.String() })
+const SetupPlanSchema = Type.Object({ inventory: SetupInventorySchema, stages: Type.Array(SetupStageSchema) })
 export type SetupPlan = Static<typeof SetupPlanSchema>
 export type SetupInventory = Static<typeof SetupInventorySchema>
 
@@ -197,17 +195,8 @@ export const InstallSetupApply = Type.Object({
         readonly description: string
       }) => "apply" | "skip" | Promise<"apply" | "skip">
     >({
-      args: [
-        Type.Object({
-          id: Type.Union([
-            Type.Literal("credentials"),
-            Type.Literal("assets"),
-            Type.Literal("providers"),
-            Type.Literal("model-choices"),
-          ]),
-          description: Type.String(),
-        }),
-      ],
+      // One of the plan's stages, as install.setup.plan answered it.
+      args: [SetupStageSchema],
       answer: Type.Union([Type.Literal("apply"), Type.Literal("skip")]),
     }),
   ),

@@ -228,7 +228,7 @@ export async function runEffectScenarios(
 // The scenario's other fixture forms (calls run before it, a scripted callback): part of where it starts, so two records
 // that differ in them never pair as proof of an input's effect.
 const SETUP_FIELDS = ["before", "callbacks", "wait"] as const
-const fixtureSetup = (scenario: TableScenario): { readonly setup?: Readonly<Record<string, unknown>> } => {
+export const fixtureSetup = (scenario: TableScenario): { readonly setup?: Readonly<Record<string, unknown>> } => {
   const setup = Object.fromEntries(
     SETUP_FIELDS.flatMap((field) => {
       const value: unknown = Reflect.get(scenario, field)

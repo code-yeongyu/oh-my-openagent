@@ -1,10 +1,10 @@
+import { CODE_REGISTRY } from "../../packages/omo-senpi/src/components/omo-sdk/contract/code-namespaces"
 import { describe, expect, test } from "bun:test"
 import { scenarioInputAccepts } from "../../packages/omo-senpi/test-support/scenario-input-accepts"
 
 import {
   GATED,
   HELD_CODES,
-  OMO_CODE_REGISTRY,
   PORT_OPERATIONS,
   ROOT_CALLS,
   ROOT_OPTION_NAMES,
@@ -31,7 +31,7 @@ const contract: Contract = {
   ports: PORT_OPERATIONS,
   sections: SECURITY_SECTIONS,
   rootOptions: ROOT_OPTION_NAMES,
-  registry: OMO_CODE_REGISTRY,
+  registry: CODE_REGISTRY,
   heldCodes: HELD_CODES,
   sourceCodes: SOURCE_CODES,
   accepts: (call, input, exempt) => scenarioInputAccepts(call, input, exempt),

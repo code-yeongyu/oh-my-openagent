@@ -33,12 +33,7 @@ export type Contract = {
   readonly ports: Readonly<Record<string, readonly string[]>>
   readonly sections: readonly string[]
   readonly rootOptions: readonly string[]
-  readonly registry: Readonly<
-    Record<
-      string,
-      { readonly namespaces: readonly string[]; readonly next_action: string; readonly reasons?: readonly string[] }
-    >
-  >
+  readonly registry: Readonly<Record<string, { readonly namespaces: readonly string[]; readonly next_action: string }>>
   readonly heldCodes: Readonly<Record<string, HeldReason>>
   readonly sourceCodes: readonly string[]
   readonly accepts: (call: string, input: unknown, exempt?: readonly string[]) => boolean

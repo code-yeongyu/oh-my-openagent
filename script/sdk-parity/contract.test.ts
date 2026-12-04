@@ -1,3 +1,7 @@
+import {
+  CODE_NAMESPACES,
+  CODE_REGISTRY,
+} from "../../packages/omo-senpi/src/components/omo-sdk/contract/code-namespaces"
 import type { ThreadPublicInput } from "../../packages/omo-senpi/src/components/thread/contracts/aliases"
 import { describe, expect, test } from "bun:test"
 import { scenarioInputAccepts } from "../../packages/omo-senpi/test-support/scenario-input-accepts"
@@ -22,7 +26,6 @@ import {
   HONOURED_CALLS,
   HELD_CODES,
   inputAccepts,
-  OMO_CODE_REGISTRY,
   PORT_OPERATIONS,
   ROOT_CALLS,
   ROOT_OPTION_NAMES,
@@ -52,7 +55,7 @@ const contract: Contract = {
   ports: PORT_OPERATIONS,
   sections: SECURITY_SECTIONS,
   rootOptions: ROOT_OPTION_NAMES,
-  registry: OMO_CODE_REGISTRY,
+  registry: CODE_REGISTRY,
   heldCodes: HELD_CODES,
   sourceCodes: SOURCE_CODES,
   accepts: (call, input, exempt) => scenarioInputAccepts(call, input, exempt),
@@ -245,7 +248,7 @@ describe("producers and sequences (review 6062113819)", () => {
   test("#given internal_error #then the registry names threads, whose create answers it in a shipped test", () => {
     // thread/control/thread-create-remote-lost-reply.test.ts:218-229: a remote create whose recovery admission reply is
     // lost answers internal_error, so threads returns the code today.
-    expect(OMO_CODE_REGISTRY.internal_error.namespaces).toContain("threads")
+    expect(CODE_NAMESPACES.internal_error).toContain("threads")
   })
 
   test("#given the lost-acknowledgement create retry #then its last step answers the original thread and device", () => {

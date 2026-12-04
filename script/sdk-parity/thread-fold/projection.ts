@@ -3,7 +3,9 @@ import rules from "./projections.json"
 import { caseDigest } from "./proof"
 import type { Row } from "../schema"
 import type { DiscoveredTool } from "../tool-check"
-import type { EffectEvidence } from "../conformance"
+import { callProblems, type EffectEvidence } from "../conformance"
+import { fixtureSetup, PORT_CONTEXT } from "../conformance-run"
+import { loadScenarioTable } from "../scenario-table"
 
 type Rule = {
   tool: string
@@ -71,6 +73,42 @@ export function projectionRule(
   const records = ["baseline", "before", "enough"].map((k) =>
     evidence.find((e) => e.row === id && e.scenario === id + "/deadline-" + k),
   )
+  const scenarios = loadScenarioTable().flatMap((table) => table.scenarios)
+  for (const record of records) {
+    if (!record) continue
+    const declared = scenarios.find((scenario) => scenario.id === record.scenario)
+    if (
+      !declared ||
+      !same(
+        {
+          kind: record.kind,
+          input: record.input,
+          given: record.given,
+          setup: record.setup,
+          expect: record.expect,
+          target: record.target,
+          refusal: record.refusal,
+          refusalFrom: record.refusalFrom,
+          answer: record.answer,
+        },
+        {
+          kind: declared.kind,
+          input: declared.input,
+          given: declared.given ?? [],
+          setup: fixtureSetup(declared).setup,
+          expect: declared.expect,
+          target: declared.target,
+          refusal: declared.refusal,
+          refusalFrom: declared.refusal_from,
+          answer: declared.answer,
+        },
+      ) ||
+      record.steps?.length
+    )
+      errors.push(record.scenario + ": evidence differs from the declared scenario")
+    // Deadline probes bind to their table declarations, outside the row's clearing-scenario set.
+    errors.push(...callProblems(head, record, PORT_CONTEXT))
+  }
   const [baseline, short, long] = records
   const op = id === "threads.create" ? "open_session" : id === "threads.send" ? "insert_delivery" : "get_messages"
   const called = (e: EffectEvidence | undefined) => e?.observed.filter((c) => c.op === op).length

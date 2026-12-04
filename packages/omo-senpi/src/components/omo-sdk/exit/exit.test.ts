@@ -4,6 +4,7 @@ import { join } from "node:path"
 
 import { exitCodeOf, REMOTE_CODES } from "../../remote/codes"
 import { OMO_CODE_REGISTRY } from "../contract"
+import { CODE_REASONS } from "../contract/code-reasons"
 import { decidedCodes, exitOf, type SurfaceExits } from "."
 import { SURFACE_EXITS } from "./surfaces"
 
@@ -31,7 +32,7 @@ describe("the exit projection keyed by surface", () => {
       const decided = decidedCodes(surface)
       return Object.entries(OMO_CODE_REGISTRY).flatMap(([code, entry]) => {
         if (!decided.has(code)) return [code]
-        const reasons = (entry as { readonly reasons?: readonly string[] }).reasons ?? []
+        const reasons = CODE_REASONS[code as keyof typeof CODE_REASONS] ?? []
         if (surface.refused.codes.includes(code)) return []
         const ruled = new Set(
           surface.rules.filter((rule) => rule.code === code).map((rule) => rule.details?.["reason"]),

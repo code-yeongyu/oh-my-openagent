@@ -1,10 +1,10 @@
+import { CODE_REGISTRY } from "../../packages/omo-senpi/src/components/omo-sdk/contract/code-namespaces"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { scenarioInputAccepts } from "../../packages/omo-senpi/test-support/scenario-input-accepts"
 
 import {
   GATED,
-  OMO_CODE_REGISTRY,
   PORT_OPERATIONS,
   ROOT_CALLS,
   SOURCE_CODES,
@@ -62,7 +62,7 @@ export const sliceContract: Contract = {
   ports: PORT_OPERATIONS,
   sections: [],
   rootOptions: [],
-  registry: OMO_CODE_REGISTRY,
+  registry: CODE_REGISTRY,
   heldCodes: {},
   sourceCodes: SOURCE_CODES,
   accepts: (call, input, exempt) => scenarioInputAccepts(call, input, exempt),
