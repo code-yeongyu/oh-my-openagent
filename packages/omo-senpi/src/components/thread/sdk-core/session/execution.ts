@@ -74,7 +74,11 @@ export function createSessionExecution(
   ): Promise<ThreadToolResult> {
     // #13426: a call its caller already cancelled runs nothing, not even its receipt.
     if (signal?.aborted === true) return CANCELLED_BEFORE_START
-    const parsed = parseThreadParams(threadToolParamSchemas[name], args, { tool: name })
+    const parsed = parseThreadParams(
+      threadToolParamSchemas[name],
+      args,
+      operator === undefined ? { tool: name } : undefined,
+    )
     if (parsed.kind === "error") return parsed as ThreadToolResult
     const value = parsed.value as Static<(typeof threadToolParamSchemas)[T]>
     if (name === "thread_read" && "cursor" in value && typeof value.cursor === "string" && !isReadCursor(value.cursor))
