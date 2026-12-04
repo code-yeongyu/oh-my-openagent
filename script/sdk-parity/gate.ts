@@ -11,6 +11,7 @@ import { type DeclaredVersions, equalUnderVersionMask } from "./version-mask"
 import type { Outcome } from "./scenario-run"
 import { callPart, type Scenario } from "./scenarios"
 import type { Row } from "./schema"
+import { declaredRemovals, removalMark, type RowRemoval } from "./row-removal"
 import { readFields, schemaDifferences, type DiscoveredTool } from "./tool-check"
 
 // The changed-capability gate of design 7.4 (amendments 2 and 3). A demonstrated change fails it: a descriptor or tool-schema
@@ -61,6 +62,7 @@ export type GateReport = {
   readonly liveSchema: readonly string[]
   /** Rows the body names as cleared here (SDK-Parity-Row-Cleared): each has left unresolved.json with its run evidence. */
   readonly rowCleared: readonly string[]
+  readonly rowRemoved: readonly RowRemoval[]
   /** Per cleared row: how many of its scenarios were compared on both trees and which of them differ (information only). */
   readonly rowOutcomes: Readonly<
     Record<string, { readonly compared: number; readonly differ: readonly string[]; readonly added: boolean }>
@@ -378,7 +380,8 @@ export function gateReport(
   for (const id of [...rowIds, ...input.scenarios.map((scenario) => scenario.id)])
     if (id.includes("#")) failures.push(`${id}: an id may not carry '#', which separates the printed marks`)
   const parsedRows = parseRowDeclarations(input.body, rowIds)
-  failures.push(...parsedRows.problems)
+  const { accepted: rowRemoved, problems: removalProblems } = declaredRemovals(input)
+  failures.push(...parsedRows.problems, ...removalProblems)
   for (const id of parsedRows.rows)
     if (unresolved.has(id))
       failures.push(
@@ -395,7 +398,7 @@ export function gateReport(
         failures.push(`${id} is a new row resolved in this pull request; name it on an SDK-Parity-Row-Cleared line`)
   // A row unresolved at the merge base and resolved at the head is no longer compared like an unresolved capability, and
   // its clearing evidence never compares its outcomes with the base's, so every row that leaves is named on a Row-Cleared
-  // line, which the digest binds; a row may not leave the registry together with its entry (gate owner's ruling).
+  // line if retained, or a checked Row-Removed mapping if it leaves the registry as well.
   // The base's registry and its unresolved list are read separately; rows that read beside a list that did not would turn
   // every rule below off, so that read is itself a failure (security review of the merge of #15208).
   if (!initialization && input.base.unresolved === undefined)
@@ -405,6 +408,7 @@ export function gateReport(
   if (!initialization)
     for (const entry of input.base.unresolved ?? []) {
       if (unresolved.has(entry.id) || parsedRows.rows.includes(entry.id)) continue
+      if (rowRemoved.some(({ removed }) => removed === entry.id)) continue
       failures.push(
         rowIds.has(entry.id)
           ? `${entry.id} leaves unresolved.json in this pull request; name it on an SDK-Parity-Row-Cleared line`
@@ -434,17 +438,24 @@ export function gateReport(
   // The author's Unchanged line covers only what is neither a declared scenario, a cleared row nor a gate change; the review tool holds
   // the same condition (verify-review.ts), so the two never disagree about a body.
   const rest = candidates.length + liveSchema.length + presentationRows.length + versionMasked.length
-  if (unchangedLine && rest === 0 && (declaredChanges.length > 0 || rowCleared.length > 0 || gateChanges.length > 0))
+  if (
+    unchangedLine &&
+    rest === 0 &&
+    declaredChanges.length + rowCleared.length + rowRemoved.length + gateChanges.length > 0
+  )
     failures.push(
       declaredChanges.length > 0
         ? "SDK-Parity-Unchanged: yes covers no candidate: every capability with a moved closure is declared changed"
-        : "SDK-Parity-Unchanged: yes covers no candidate: the printed ids are cleared rows or gate changes",
+        : rowRemoved.length > 0
+          ? "SDK-Parity-Unchanged: yes covers no candidate: a removed row is a declared change"
+          : "SDK-Parity-Unchanged: yes covers no candidate: the printed ids are cleared rows or gate changes",
     )
   return {
     failures,
     candidates,
     liveSchema,
     rowCleared,
+    rowRemoved,
     rowOutcomes,
     presentation: presentation.toSorted(),
     presentationRows: presentationRows.toSorted(),
@@ -464,6 +475,7 @@ export function gateReport(
       ...presentationRows,
       ...versionMasked,
       ...gateChanges,
+      ...rowRemoved.map(removalMark),
     ]),
     unchangedLine,
     initialization,
@@ -480,6 +492,7 @@ const reviewed = (report: GateReport): string[] => [
   ...report.presentationRows,
   ...report.versionMasked,
   ...report.gateChanges,
+  ...report.rowRemoved.map(removalMark),
 ]
 
 export function renderReport(report: GateReport): string {
@@ -513,6 +526,12 @@ export function renderReport(report: GateReport): string {
         .join(
           ", ",
         )}: rows that leave unresolved.json in this pull request, or are added already resolved; the reviewer confirms each is cleared by its run evidence and that any change of behaviour is the one intended before CLEAR.`,
+      "",
+    )
+  if (report.rowRemoved.length > 0)
+    lines.push(
+      "REMOVED ROWS:",
+      ...report.rowRemoved.map(({ removed, replacement }) => `- ${removed} -> ${replacement}`),
       "",
     )
   if (report.presentation.length > 0)
