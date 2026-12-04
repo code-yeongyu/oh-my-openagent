@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:f220b03ec55ad26508c0899431121f616ef767fff42c9c1a3d2f4c2e6dae44fb:74f0aa86fb2260d729d9ed25dc2b01c802830ab57f9c4cb071b19e694bc34c3d
+// omo-codex-install:fd174b6fa82f8ec2450f089113bbb7d5244ab2f4fa7ba4a237e354b2d3734ee3:af43126bd654769c3ae91ca4f167f39f9d33fffae53657e56ab7d449d9391c07
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -20220,20 +20220,19 @@ function windowsRuntimeWrapper(binName, cliPath, codexHome, binDir, nodeCliPath)
     'set "OMO_EDITION=codex"',
     ...windowsNodeDiscoveryLines(),
     `if "%~1"=="ulw-loop" if exist "${ulwLoopBin}" (`,
-    "  shift /1",
-    `  "${ulwLoopBin}" ulw-loop %*`,
-    "  exit /b %ERRORLEVEL%",
+    `  "${ulwLoopBin}" %*`,
+    "  exit /b !ERRORLEVEL!",
     ")",
     `if "%OMO_RUNTIME%"=="node" if defined OMO_NODE_BINARY if exist "${nodeCliPath}" (`,
     `  "%OMO_NODE_BINARY%" "${nodeCliPath}" %*`,
-    "  exit /b %ERRORLEVEL%",
+    "  exit /b !ERRORLEVEL!",
     ")",
     'if not defined BUN_BINARY where bun >nul 2>nul && set "BUN_BINARY=bun"',
     'if not defined BUN_BINARY if exist "%USERPROFILE%\\.bun\\bin\\bun.exe" set "BUN_BINARY=%USERPROFILE%\\.bun\\bin\\bun.exe"',
     "if not defined BUN_BINARY (",
     `  if defined OMO_NODE_BINARY if exist "${nodeCliPath}" (`,
     `    "%OMO_NODE_BINARY%" "${nodeCliPath}" %*`,
-    "    exit /b %ERRORLEVEL%",
+    "    exit /b !ERRORLEVEL!",
     "  )",
     `  echo ${binName}: bun runtime not found, no Node runtime was discovered from NODE_REPL_NODE_PATH or PATH, or the node fallback CLI is missing at ${nodeCliPath}; install bun from https://bun.sh or rerun LazyCodex install from Codex Desktop 1>&2`,
     "  exit /b 127",

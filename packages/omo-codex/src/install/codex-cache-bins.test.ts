@@ -261,7 +261,7 @@ describe("linkRootRuntimeBin runtime wrapper parity", () => {
     expect(wrapper).toContain("reinstall with: npx --yes lazycodex-ai@latest install --no-tui")
   })
 
-  it("#given win32 ulw-loop command #when writing omo.cmd #then preserves the ulw-loop token", async () => {
+  it("#given win32 ulw-loop command #when writing omo.cmd #then passes the ulw-loop token once", async () => {
     // given
     const fixture = await createRepoFixture()
 
@@ -271,7 +271,9 @@ describe("linkRootRuntimeBin runtime wrapper parity", () => {
     // then
     if (link === null) throw new Error("expected runtime wrapper link")
     const wrapper = await readFile(link.path, "utf8")
-    expect(wrapper).toMatch(/"[^"\r\n]*omo-ulw-loop\.cmd" ulw-loop %\*/)
+    // cmd's %* ignores shift, so %* already starts with ulw-loop: omo-ulw-loop gets `ulw-loop <args>`, as on POSIX.
+    expect(wrapper).toMatch(/"[^"\r\n]*omo-ulw-loop\.cmd" %\*/)
+    expect(wrapper).not.toMatch(/omo-ulw-loop\.cmd" ulw-loop/)
   })
 })
 
