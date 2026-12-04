@@ -10,6 +10,7 @@ export async function buildServiceAuth(check = false, out?: string): Promise<voi
     target: "node",
     format: "esm",
     minify: { whitespace: true, syntax: true },
+    external: ["#omo-sdk"],
   })
   if (!result.success) throw new Error("Service auth bundle failed", { cause: result.logs })
   const output = result.outputs[0]

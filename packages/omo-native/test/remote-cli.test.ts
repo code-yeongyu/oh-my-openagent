@@ -79,11 +79,11 @@ describe("omo remote", () => {
   })
 
   test.each([
-    ["endpoints", "forget"],
-    ["endpoints", "forget", "/tmp/a", "extra"],
-    ["endpoints", "--force"],
-    ["endpoints", "--unknown"],
-  ])("invalid endpoint arguments %j change no registration", async (...args) => {
+    { args: ["endpoints", "forget"] },
+    { args: ["endpoints", "forget", "/tmp/a", "extra"] },
+    { args: ["endpoints", "--force"] },
+    { args: ["endpoints", "--unknown"] },
+  ])("invalid endpoint arguments %j change no registration", async ({ args }) => {
     const owner = await startFakeOwner({ stateDir: privateDir(), world: defaultWorld() })
     owners.push(owner)
 

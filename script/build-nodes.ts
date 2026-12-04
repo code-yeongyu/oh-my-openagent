@@ -75,6 +75,8 @@ export const BUILD_NODES: BuildNode[] = [
       "bun",
       "--format",
       "esm",
+      "--external",
+      "#omo-sdk",
     ],
     deps: [],
   },

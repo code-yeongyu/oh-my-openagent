@@ -13,6 +13,7 @@ const result = await Bun.build({
   outdir: `${repoRoot}dist/cli-node`,
   target: "node",
   format: "esm",
+  external: ["#omo-sdk"],
   plugins: [
     {
       name: "jsonc-parser-esm",
