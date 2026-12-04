@@ -1,7 +1,7 @@
 import { allow, columns, type MatrixLine, NA, refuse } from "./types"
 
 // Section 4.1 of the security design (#14945): threads.
-const READS = ["threads.list", "threads.read", "threads.entries", "threads.get", "threads.wait", "threads.follow"]
+const READS = ["threads.list", "threads.read", "threads.entries", "threads.get", "threads.wait"]
 const CONTROL = [
   "threads.resume",
   "threads.interrupt",
@@ -20,9 +20,9 @@ export const THREAD_LINES: readonly MatrixLine[] = [
   {
     section: "4.6",
     capability:
-      "`threads.resolve`, `threads.locate`, `devices.resolve`, `threads.aliases.resolve`: turning an address, an alias or a device name into the row it names",
+      "`threads.resolve`, `threads.locate`, `devices.resolve`: turning an address, an alias or a device name into the row it names",
     slug: "resolve",
-    rows: ["threads.resolve", "threads.locate", "devices.resolve", "threads.aliases.resolve"],
+    rows: ["threads.resolve", "threads.locate", "devices.resolve"],
     cells: columns({
       people: allow(),
       session: allow(
@@ -34,7 +34,7 @@ export const THREAD_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.1",
-    capability: "List, read, entries, get, wait, follow",
+    capability: "List, read, entries, get, wait",
     slug: "read",
     rows: READS,
     cells: columns({

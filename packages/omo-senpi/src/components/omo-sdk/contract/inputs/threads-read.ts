@@ -56,6 +56,4 @@ export const ThreadsWait = Type.Object({
   deadline_ms: DeadlineMs,
 })
 
-export const ThreadsFollow = Type.Object({ thread: Thread, from: SendAnchor })
-
 export const ThreadsLocate = Type.Object({ thread: Thread, all_scope: AllScope })

@@ -681,46 +681,6 @@
       ]
     },
     {
-      "id": "threads.follow/read-refuses-connector",
-      "row": "threads.follow",
-      "input": {
-        "thread": "studio"
-      },
-      "principal": {
-        "kind": "connector",
-        "binding": "binding-1"
-      },
-      "kind": "refusal",
-      "refusal": "sender_not_allowed",
-      "change": "B5",
-      "expect": [
-        {
-          "port": "host",
-          "op": "get_entries",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "threads.follow/read-refuses-service",
-      "row": "threads.follow",
-      "input": {
-        "thread": "studio"
-      },
-      "principal": {
-        "kind": "service"
-      },
-      "kind": "refusal",
-      "refusal": "sender_not_allowed",
-      "expect": [
-        {
-          "port": "host",
-          "op": "get_entries",
-          "count": 0
-        }
-      ]
-    },
-    {
       "id": "threads.read/self-address-refuses-person",
       "row": "threads.read",
       "input": {
@@ -2179,26 +2139,6 @@
       ]
     },
     {
-      "id": "threads.aliases.resolve/resolve-refuses-connector",
-      "row": "threads.aliases.resolve",
-      "input": {
-        "alias": "rev"
-      },
-      "principal": {
-        "kind": "connector",
-        "binding": "binding-1"
-      },
-      "kind": "refusal",
-      "refusal": "sender_not_allowed",
-      "expect": [
-        {
-          "port": "remote",
-          "op": "aliases.resolve",
-          "count": 0
-        }
-      ]
-    },
-    {
       "id": "threads.resolve/resolve-refuses-service",
       "row": "threads.resolve",
       "input": {
@@ -2232,25 +2172,6 @@
         {
           "port": "host",
           "op": "list_sessions",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "threads.aliases.resolve/resolve-refuses-service",
-      "row": "threads.aliases.resolve",
-      "input": {
-        "alias": "rev"
-      },
-      "principal": {
-        "kind": "service"
-      },
-      "kind": "refusal",
-      "refusal": "sender_not_allowed",
-      "expect": [
-        {
-          "port": "remote",
-          "op": "aliases.resolve",
           "count": 0
         }
       ]

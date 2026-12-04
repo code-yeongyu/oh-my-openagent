@@ -59,140 +59,6 @@
       "addressReason": "adopt ends in replacing a terminal process on this device through release, so on another device it answers unsupported (release_unsupported underneath; N/bin/lib/daemon-adopt.js:33-47)"
     },
     {
-      "id": "threads.aliases.clear",
-      "kind": "capability",
-      "sdk": "threads.aliases.clear",
-      "today": "partial",
-      "slices": [
-        "T1c"
-      ],
-      "input": {
-        "properties": {
-          "thread": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "required": [
-          "thread"
-        ]
-      },
-      "cli": [],
-      "tool": [],
-      "planned": {
-        "cli": "T3"
-      },
-      "omitted": {
-        "tool": "Tool omits a bare `resolve`: every tool input already takes an alias"
-      },
-      "projection": {},
-      "scenarios": {
-        "effect": [],
-        "refusal": []
-      },
-      "modules": []
-    },
-    {
-      "id": "threads.aliases.resolve",
-      "kind": "capability",
-      "sdk": "threads.aliases.resolve",
-      "today": "partial",
-      "slices": [
-        "T1c"
-      ],
-      "input": {
-        "properties": {
-          "alias": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          }
-        },
-        "required": [
-          "alias"
-        ]
-      },
-      "cli": [],
-      "tool": [],
-      "planned": {
-        "cli": "T3"
-      },
-      "omitted": {
-        "tool": "Tool omits a bare `resolve`: every tool input already takes an alias"
-      },
-      "projection": {},
-      "scenarios": {
-        "effect": [],
-        "refusal": []
-      },
-      "modules": []
-    },
-    {
-      "id": "threads.aliases.set",
-      "kind": "capability",
-      "sdk": "threads.aliases.set",
-      "today": "partial",
-      "slices": [
-        "T1c"
-      ],
-      "input": {
-        "properties": {
-          "thread": {
-            "type": "string",
-            "minLength": 1
-          },
-          "alias": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          }
-        },
-        "required": [
-          "alias"
-        ]
-      },
-      "cli": [],
-      "tool": [
-        {
-          "name": "thread_rename",
-          "branch": "alias",
-          "when": {
-            "present": [
-              "alias"
-            ],
-            "absent": []
-          },
-          "reads": [
-            "thread",
-            "alias"
-          ]
-        },
-        {
-          "name": "thread_create",
-          "branch": "alias",
-          "when": {
-            "present": [
-              "alias"
-            ],
-            "absent": []
-          },
-          "reads": [
-            "alias"
-          ]
-        }
-      ],
-      "planned": {
-        "cli": "T3"
-      },
-      "omitted": {},
-      "projection": {},
-      "scenarios": {
-        "effect": [],
-        "refusal": []
-      },
-      "modules": []
-    },
-    {
       "id": "threads.archive",
       "kind": "capability",
       "sdk": "threads.archive",
@@ -1178,61 +1044,6 @@
       "omitted": {
         "tool": "CLI omitted: a session operation has no caller outside a session",
         "cli": "CLI omitted: a session operation has no caller outside a session"
-      },
-      "projection": {},
-      "scenarios": {
-        "effect": [],
-        "refusal": []
-      },
-      "modules": []
-    },
-    {
-      "id": "threads.follow",
-      "kind": "capability",
-      "sdk": "threads.follow",
-      "today": "partial",
-      "slices": [
-        "T1c"
-      ],
-      "input": {
-        "properties": {
-          "thread": {
-            "type": "string"
-          },
-          "from": {
-            "type": "object",
-            "required": [
-              "thread",
-              "delivery_id"
-            ],
-            "properties": {
-              "thread": {
-                "type": "string",
-                "minLength": 1
-              },
-              "delivery_id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "turn_id": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "thread"
-        ]
-      },
-      "cli": [],
-      "tool": [],
-      "planned": {
-        "cli": "T3"
-      },
-      "omitted": {
-        "tool": "Tool omitted: a tool result is one bounded payload and nothing streams into a model call"
       },
       "projection": {},
       "scenarios": {
@@ -3142,21 +2953,6 @@
     },
     {
       "table": "6.1",
-      "position": 10,
-      "ids": [
-        "threads.follow"
-      ],
-      "cells": [
-        "`threads.follow({ thread, from? })`: status changes, turn ends and the turn's stream",
-        "none by itself",
-        "none",
-        "partial: remote module `sessions.follow`",
-        "Tool omitted: a tool result is one bounded payload and nothing streams into a model call. CLI planned (T3): `omo thread follow`",
-        "T1c"
-      ]
-    },
-    {
-      "table": "6.1",
       "position": 11,
       "ids": [
         "threads.locate"
@@ -3347,23 +3143,6 @@
         "yes",
         "CLI planned (T3): `omo thread rename`",
         "shipped; key semantics T1b"
-      ]
-    },
-    {
-      "table": "6.2",
-      "position": 12,
-      "ids": [
-        "threads.aliases.resolve",
-        "threads.aliases.set",
-        "threads.aliases.clear"
-      ],
-      "cells": [
-        "`threads.aliases.resolve({ alias })`, `.set({ thread?, alias })` with `thread` optional as for close, because the tool lets a session omit it, `.clear({ thread })`",
-        "none",
-        "`thread_rename { alias }`, `thread_create { alias }`",
-        "partial: remote module `aliases.*`",
-        "CLI planned (T3) through `omo thread rename --alias`. Tool omits a bare `resolve`: every tool input already takes an alias",
-        "T1c"
       ]
     },
     {

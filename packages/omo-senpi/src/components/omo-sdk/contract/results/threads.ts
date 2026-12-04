@@ -100,9 +100,3 @@ export type ThreadAdoptResult = Ok<{
   readonly replay: readonly string[]
   readonly release: ReleaseSessionReply
 }>
-
-export type ThreadAliasResolveResult = Ok<{ readonly alias: string; readonly device?: string }>
-
-export type ThreadAliasSetResult = Ok<{ readonly alias: string }>
-
-export type ThreadAliasClearResult = Ok<{ readonly alias: string | null }>

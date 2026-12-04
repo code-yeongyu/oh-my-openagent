@@ -11,7 +11,7 @@ import {
   ThreadSetReasoningParams,
   threadToolParamSchemas,
 } from "../../../thread/contracts/params"
-import { AliasName, Attachments, DeadlineMs, Thread } from "./thread-fields"
+import { Attachments, DeadlineMs, Thread } from "./thread-fields"
 import { Author, LaunchSpec, SessionCallable } from "./threads-authority"
 
 // The writing and control calls of first-party design 6.2, over the tool schemas themselves. The inputs that carry a
@@ -81,15 +81,6 @@ export const ThreadsSetModel = ThreadSetModelParams
 export const ThreadsSetReasoning = ThreadSetReasoningParams
 
 export const ThreadsRename = ThreadRenameParams
-
-export const ThreadsAliasesResolve = Type.Object({ alias: AliasName })
-
-export const ThreadsAliasesSet = Type.Object({
-  ...Type.Pick(ThreadRenameParams, ["thread"]).properties,
-  ...Type.Required(Type.Pick(ThreadRenameParams, ["alias"])).properties,
-})
-
-export const ThreadsAliasesClear = Type.Object({ thread: Type.String({ minLength: 1 }) })
 
 export const ThreadsArchive = threadToolParamSchemas.thread_archive
 

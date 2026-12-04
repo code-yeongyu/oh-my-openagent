@@ -67,7 +67,7 @@ type Leaves<T, Prefix extends string = ""> = {
 }[keyof T & string]
 type FollowEventOf<Stream> =
   Stream extends OmoStream<unknown, unknown> ? (Stream extends AsyncIterable<infer E> ? E : never) : never
-type FollowStep = FollowEventOf<ReturnType<OmoSdkRoot["threads"]["follow"]>>
+type FollowStep = FollowEventOf<ReturnType<OmoSdkRoot["threads"]["sendAndFollow"]>>
 type AttachmentBytes = Extract<
   NonNullable<RootCallInput<"threads.send">["attachments"]>[number],
   { readonly bytes: unknown }
@@ -111,7 +111,7 @@ const rootTypeChecks: readonly true[] = [
     Extract<Awaited<ReturnType<OmoSdkRoot["devices"]["rename"]>>, OmoFailure>,
     OmoFailure & Extract<OmoValue<never>, OmoFailure>
   >,
-  true satisfies ReturnType<OmoSdkRoot["threads"]["follow"]> extends OmoStream<unknown, unknown> ? true : false,
+  true satisfies ReturnType<OmoSdkRoot["threads"]["sendAndFollow"]> extends OmoStream<unknown, unknown> ? true : false,
   // Review 6061342489 H2: threads.release answers the engine's own reply as its value (design 4.4).
   true satisfies Equal<Awaited<ReturnType<OmoSdkRoot["threads"]["release"]>>, OmoValue<ReleaseSessionReply>>,
   // H3: one terminal event ends a follow; no nonterminal event carries the remote stream's own end or failure.
@@ -121,7 +121,7 @@ const rootTypeChecks: readonly true[] = [
     Extract<OmoStreamEvent<never, FollowOutcome>, { readonly outcome: unknown }>
   >,
   // H4: every call takes the wait options of 4.4; a call whose input already names deadline_ms takes only the signal.
-  true satisfies Equal<Parameters<OmoSdkRoot["threads"]["readAfterWait"]>[1], CallOptions | undefined>,
+  true satisfies Equal<Parameters<OmoSdkRoot["threads"]["read"]>[1], CallOptions | undefined>,
   true satisfies Equal<Parameters<OmoSdkRoot["threads"]["wait"]>[1], Omit<CallOptions, "deadline_ms"> | undefined>,
   // A call that answers at once from this process takes no wait options.
   true satisfies Equal<Parameters<OmoSdkRoot["install"]["version"]>["length"], 0 | 1>,
