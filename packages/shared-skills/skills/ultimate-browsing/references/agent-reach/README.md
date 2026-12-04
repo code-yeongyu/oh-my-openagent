@@ -12,11 +12,11 @@
 | 用户意图 | 分类 | 详细文档 |
 |---------|------|---------|
 | 网页搜索/代码搜索 | search | [search.md](search.md) |
-| 小红书/抖音/微博/推特/B站/V2EX/Reddit | social | [social.md](social.md) |
+| 小红书/抖音/微博/推特/V2EX/Reddit | social | [social.md](social.md) |
 | 招聘/职位/LinkedIn | career | [career.md](career.md) |
 | GitHub/代码 | dev | [dev.md](dev.md) |
 | 网页/文章/公众号/RSS | web | [web.md](web.md) |
-| YouTube/B站/播客字幕 | video | [video.md](video.md) |
+| YouTube/播客字幕 | video | [video.md](video.md) |
 
 ## 零配置快速命令
 
@@ -33,7 +33,7 @@ gh search repos "query" --sort stars --limit 10
 # Twitter 搜索
 twitter search "query" -n 10
 
-# YouTube/B站字幕
+# YouTube 字幕
 yt-dlp --write-sub --skip-download -o "/tmp/%(id)s" "URL"
 
 # Reddit 搜索
@@ -65,11 +65,11 @@ mcporter_list_servers()
 根据用户需求，阅读对应的详细文档：
 
 - [搜索工具](search.md) — Exa AI 搜索
-- [社交媒体](social.md) — 小红书, 抖音, Twitter, B站, V2EX, Reddit
+- [社交媒体](social.md) — 小红书, 抖音, Twitter, V2EX, Reddit
 - [职场招聘](career.md) — LinkedIn
 - [开发工具](dev.md) — GitHub CLI
 - [网页阅读](web.md) — Jina Reader, 微信公众号, RSS
-- [视频播客](video.md) — YouTube, B站, 小宇宙
+- [视频播客](video.md) — YouTube, 小宇宙
 
 ## 配置渠道
 
