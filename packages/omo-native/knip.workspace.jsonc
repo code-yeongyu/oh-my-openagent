@@ -3,6 +3,7 @@
   "workspaces": {
     "packages/omo-native": {
       "includeEntryExports": true,
+      "paths": { "#omo-thread-session-runtime": ["../omo-senpi/plugin/extensions/omo-thread-client.js"] },
       // omo-ai/sdk's bundle leaves the config core's, the account calls', the in-process sign-in's and the hand-over's
       // imports to the package's own import map: they resolve to the plugin/runtime/omo-sdk/config.js (#15737),
       // account.js (A1b), sign-in.js and custody.js (A1d) the published package ships, never in a checkout
