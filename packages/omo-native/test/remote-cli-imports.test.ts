@@ -39,6 +39,7 @@ const DISPLAY_ESCAPE: ReadonlySet<string> = new Set(["./display-escape.js", "@oh
 const allowed = (specifier: string): boolean =>
   specifier.startsWith("node:") ||
   DISPLAY_ESCAPE.has(specifier) ||
+  specifier === "#omo-sdk" ||
   /^\.\/(remote-[\w-]+|thread-[\w-]+\.js)$/.test(specifier) ||
   /^\.\.\/omo-senpi\/src\/components\/remote\/(index|types|admin)$/.test(specifier)
 

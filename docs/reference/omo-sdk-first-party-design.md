@@ -396,6 +396,7 @@ Both editions register `login`, `logout` and `whoami` over the same core (`C/cli
 | `deviceService.control()`, `.setControl(on)` | `omo remote control [on\|off]` | none | partial: remote module | Same reason | A2a |
 | `deviceService.wake()`, `.setWake(on \| null)`, person only | `omo remote wake [on\|off\|default]` | none | partial: remote module | Same reason | A2a |
 | `deviceService.bootstrap({ account?, install?, adopt? })` (`R/types.ts:218-222`) | `omo remote bootstrap` | none | partial: remote module, `admin.ts` | Tool omitted: it downloads and installs a service | A2a |
+| `deviceService.endpoints()`, `.unregisterEndpoint({ agentDir, force? })` | `omo remote endpoints [forget <agent-dir> [--force]]` | none | yes: service registration inventory and exact withdrawal | SDK read available in eval; withdrawal is person or script only | A2a |
 
 ### 6.6 Sync
 

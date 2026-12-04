@@ -56,8 +56,8 @@ async function rosterService(
     } as never,
     // The device service is reached through its state dir, not a port object: its roster request is the call's touch.
     onRequest: (type) => {
-      if (type === "devices.list" && running !== undefined)
-        touches.push({ key: running, port: "deviceService.devices.list" })
+      if ((type === "devices.list" || type === "endpoints.list") && running !== undefined)
+        touches.push({ key: running, port: `deviceService.${type}` })
     },
   })
   return {
@@ -343,6 +343,7 @@ const handedOverCredential = () =>
 // devices.enroll runs the invite route with every optional field (so it spends a grant) and with the required ones only
 // (a plain invite), and the code route once with its callback and once without.
 const LIVE_INPUTS: Partial<Record<RootCallKey, Readonly<Record<string, unknown>>>> = {
+  "deviceService.unregisterEndpoint": { agentDir: `/${INPUT_CANARY}` },
   "devices.enroll": { target: canaryTarget, via: "invite" },
   "account.adopt": {
     get credential() {
@@ -742,6 +743,16 @@ const HEALTHY: Readonly<Record<string, HealthyRow>> = {
   "deviceService.status": {
     kinds: { script: ["ok"], person: ["ok"], session: ["ok"], connector: ["ok"], service: ["ok"] },
     port: "ports.deviceServiceStatus",
+    scanned: true,
+  },
+  "deviceService.endpoints": {
+    kinds: { script: ["ok"], person: ["ok"], session: ["ok"], connector: ["ok"], service: ["ok"] },
+    port: "deviceService",
+    scanned: true,
+  },
+  "deviceService.unregisterEndpoint": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    port: "deviceService",
     scanned: true,
   },
   "devices.enroll": {

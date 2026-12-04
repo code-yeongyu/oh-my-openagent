@@ -198,6 +198,11 @@ const SDK_REMOTE_VALUE_REACHES = [
   // The listing opens the device connection alone (#15576): never the barrel's session client, whose members carry the
   // cross-device send path that only threads.js needs.
   {
+    file: "packages/omo-senpi/src/components/omo-sdk/device-service/endpoints.ts",
+    target: "packages/omo-senpi/src/components/remote/device-connection.ts",
+    values: ["createDeviceConnection"],
+  },
+  {
     file: "packages/omo-senpi/src/components/omo-sdk/devices/index.ts",
     target: "packages/omo-senpi/src/components/remote/device-connection.ts",
     values: ["createDeviceConnection"],
@@ -244,6 +249,10 @@ describe("the omo SDK's one device listing", () => {
       put(`${remote}/types.ts`, "export type RemoteRow = { id: string }\n")
       put(`${remote}/sessions.ts`, "export const openSessions = () => 1\n")
       put(`${sdk}/devices/index.ts`, 'import { createDeviceConnection } from "../../remote/device-connection.ts"\n')
+      put(
+        `${sdk}/device-service/endpoints.ts`,
+        'import { createDeviceConnection } from "../../remote/device-connection.ts"\n',
+      )
       put(`${sdk}/contract/code-sources.ts`, 'import { REMOTE_CODES } from "../../remote/codes.ts"\n')
       put(`${sdk}/contract/results/rows.ts`, 'import type { RemoteRow } from "../../../remote/types.ts"\n')
       const scan = (): ReturnType<typeof sdkRemoteValueReaches> => {

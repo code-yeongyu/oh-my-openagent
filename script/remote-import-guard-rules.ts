@@ -101,6 +101,7 @@ export const ADAPTER_RULES: AdapterRules = {
     TOOL_ADAPTER.test(file),
   testFile: isTestFile,
   sdkEntries: [
+    "packages/omo-native/bin/lib/omo-sdk.generated.js",
     "packages/omo-senpi/src/components/omo-sdk/session-entry.ts",
     `${THREAD}sdk.ts`,
     "packages/omo-senpi/src/components/omo-sdk/index.ts",

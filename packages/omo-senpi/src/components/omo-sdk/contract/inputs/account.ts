@@ -61,6 +61,11 @@ export const DevicesRevoke = Type.Object({
 })
 
 export const DeviceServiceStatus = None
+export const DeviceServiceEndpoints = None
+export const DeviceServiceUnregisterEndpoint = Type.Object({
+  agentDir: Id,
+  force: Type.Optional(Type.Boolean()),
+})
 export const DeviceServiceInfo = None
 export const DeviceServiceEnable = None
 export const DeviceServiceDisable = None

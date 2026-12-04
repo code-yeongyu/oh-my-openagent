@@ -64,7 +64,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Name the thread: self is an address only a session can use.",
   },
   cancelled: {
-    namespaces: ["devices", "sync", "threads"],
+    namespaces: ["deviceService", "devices", "sync", "threads"],
     next_action: "Call it again if it is still wanted.",
   },
   chain_count_limit: {
@@ -231,7 +231,18 @@ export const OMO_CODE_REGISTRY = {
       "edit omo_user, omo_project, engine_global or engine_project; under a desktop launch, change the engine's settings in the desktop app",
   },
   not_found: {
-    namespaces: ["account", "boulder", "daemon", "devices", "diagnostics", "engine", "sync", "threads", "worktrees"],
+    namespaces: [
+      "account",
+      "boulder",
+      "daemon",
+      "deviceService",
+      "devices",
+      "diagnostics",
+      "engine",
+      "sync",
+      "threads",
+      "worktrees",
+    ],
     next_action:
       "Call threads.list or devices.list for the current ids, then call it again; for the account, sign this device in again.",
   },
@@ -359,7 +370,7 @@ export const OMO_CODE_REGISTRY = {
     next_action: "Pick a level from details.supported.",
   },
   timeout: {
-    namespaces: ["daemon", "devices", "threads"],
+    namespaces: ["daemon", "deviceService", "devices", "threads"],
     next_action: "Retry the call; if it changes something, read the current state first.",
   },
   transport_expired: {

@@ -162,6 +162,12 @@ A connector root and a service root are narrow by construction. A program that h
 
 A session can run any `omo` command through a shell today, including the ones marked R **new** above. That path is unchanged by this design: the refusals above mean the migration adds no second, importable path for a session. Whether the existing shell path should be narrowed is section 11, not this migration.
 
+`deviceService.endpoints()` uses the service-read cells above.
+`deviceService.unregisterEndpoint({ agentDir, force? })` uses the service-switch
+cells: only a person or script can withdraw a registration. It accepts only a
+listed directory, preserves the directory's files, and requires `force` for the
+current agent directory.
+
 ### 4.3 Daemon, diagnostics, install, engine, MCP
 
 | Capability | person / script | session | connector | service | Today |

@@ -71,6 +71,8 @@ export const PORT_OPERATIONS = {
     "sessions.answer",
   ],
   deviceService: [
+    "endpoints.list",
+    "endpoints.unregister",
     "devices.list",
     "service.info",
     "service.status",
@@ -204,7 +206,13 @@ export const PORT_EFFECTS: { readonly [P in Port]: readonly (typeof PORT_OPERATI
     "aliases.clear",
     "sessions.answer",
   ],
-  deviceService: ["service.setEnabled", "service.setControl", "service.setWake", "service.bootstrap"],
+  deviceService: [
+    "endpoints.unregister",
+    "service.setEnabled",
+    "service.setControl",
+    "service.setWake",
+    "service.bootstrap",
+  ],
   session: [
     "devices.rename",
     "devices.revoke",

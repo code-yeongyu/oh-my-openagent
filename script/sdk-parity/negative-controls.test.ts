@@ -14,6 +14,7 @@ import { allRows, loadDomainFiles, REPO_ROOT, TEMPLATE_PATH } from "./registry"
 import { registryProblems, rowProblems, type Row } from "./schema"
 import { toolProblems } from "./tool-check"
 import { discoverOmoTools } from "./tool-registry"
+import { reachableModules } from "./reachable"
 
 // Negative controls of design 7.6 for the registry and its inventories, and the regressions of review H1 and M1-M4 on
 // #14970: each one breaks one thing and expects the check to fail with a message naming what to fix.
@@ -32,6 +33,17 @@ const replaced = (next: Row): Row[] => rows.map((candidate) => (candidate.id ===
 const LAUNCHER = "packages/omo-native/bin/lib/launcher.js"
 
 describe("negative controls: routes and flags (7.6)", () => {
+  test("#given a CLI calling the SDK root #then argv inventory ends there while capability reachability still follows the core", () => {
+    const entry = ["packages/omo-native/remote-endpoints.ts"]
+
+    expect(reachableModules(REPO_ROOT, entry)).toContain(
+      "packages/omo-senpi/src/components/omo-sdk/device-service/endpoints.ts",
+    )
+    const argv = nativeArgvInventory(REPO_ROOT, entry)
+    expect(argv.some((finding) => finding.token === "--force")).toBe(true)
+    expect(argv.some((finding) => finding.file.startsWith("packages/omo-senpi/"))).toBe(false)
+  })
+
   test("#given a verb with no row #then the native inventory names it", () => {
     const findings = scanArgvComparisons(
       LAUNCHER,

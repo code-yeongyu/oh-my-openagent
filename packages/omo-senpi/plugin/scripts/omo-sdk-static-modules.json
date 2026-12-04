@@ -651,6 +651,7 @@
     "packages/omo-senpi/src/components/omo-sdk/contract/principal-matrix/threads.ts",
     "packages/omo-senpi/src/components/omo-sdk/contract/principal-matrix/types.ts",
     "packages/omo-senpi/src/components/omo-sdk/contract/principal.ts",
+    "packages/omo-senpi/src/components/omo-sdk/device-service/endpoints.ts",
     "packages/omo-senpi/src/components/omo-sdk/device-service/index.ts",
     "packages/omo-senpi/src/components/omo-sdk/devices/index.ts",
     "packages/omo-senpi/src/components/omo-sdk/index.ts",

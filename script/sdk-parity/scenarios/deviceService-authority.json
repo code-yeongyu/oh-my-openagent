@@ -3,6 +3,33 @@
   "inert": {},
   "scenarios": [
     {
+      "id": "deviceService.unregisterEndpoint/service-switch-refuses-connector",
+      "row": "deviceService.unregisterEndpoint",
+      "input": { "agentDir": "/fixture/profile" },
+      "principal": { "kind": "connector", "binding": "binding-1" },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [{ "port": "deviceService", "op": "endpoints.unregister", "count": 0 }]
+    },
+    {
+      "id": "deviceService.unregisterEndpoint/service-switch-refuses-session",
+      "row": "deviceService.unregisterEndpoint",
+      "input": { "agentDir": "/fixture/profile" },
+      "principal": { "kind": "session", "session_id": "session-1" },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [{ "port": "deviceService", "op": "endpoints.unregister", "count": 0 }]
+    },
+    {
+      "id": "deviceService.unregisterEndpoint/service-switch-refuses-service",
+      "row": "deviceService.unregisterEndpoint",
+      "input": { "agentDir": "/fixture/profile" },
+      "principal": { "kind": "service" },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [{ "port": "deviceService", "op": "endpoints.unregister", "count": 0 }]
+    },
+    {
       "id": "deviceService.enable/service-switch-refuses-connector",
       "row": "deviceService.enable",
       "input": {},

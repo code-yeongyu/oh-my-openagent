@@ -16,6 +16,8 @@ type WaitingCallKey = {
 export const ROOT_RACED_CALLS = ["account.devices"] as const
 
 const HONOURED = new Set<string>([
+  "deviceService.endpoints",
+  "deviceService.unregisterEndpoint",
   ...ROOT_RACED_CALLS,
   "threads.resolve",
   "threads.list",

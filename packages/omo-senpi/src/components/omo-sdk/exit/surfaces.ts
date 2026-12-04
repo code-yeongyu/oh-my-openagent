@@ -248,6 +248,12 @@ const TELEMETRY: SurfaceExits = {
   rules: [{ code: "invalid_arguments", exit: 2 }],
 }
 
+const ENDPOINTS: SurfaceExits = {
+  ok: 0,
+  refused: { exit: 1, codes: Object.keys(OMO_CODE_REGISTRY) },
+  rules: [{ code: "device_service_unavailable", exit: 3 }],
+}
+
 /* The native host session verbs forward Senpi's status: an unavailable/usage refusal is nonzero, and a recorded engine status is passed through when present. */
 const HOST_SESSION: SurfaceExits = {
   ok: 0,
@@ -256,6 +262,8 @@ const HOST_SESSION: SurfaceExits = {
 }
 
 export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
+  "remote endpoints": ENDPOINTS,
+  "remote endpoints forget": ENDPOINTS,
   doctor: DOCTOR,
   "host session list": HOST_SESSION,
   "host session abort": HOST_SESSION,
