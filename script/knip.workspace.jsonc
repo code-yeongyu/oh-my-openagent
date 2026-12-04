@@ -83,6 +83,8 @@
         "script/release-announce.ts",
         "script/release-desktop-engine-target.ts",
         "script/release-latest-flag.ts",
+        // publish.yml runs both authority receipt creation and verification by path.
+        "script/release-parent-authority.mjs",
         "script/release-stamp-strict.mjs",
         "script/release-state-paths.mjs",
         "script/release-version.mjs",
