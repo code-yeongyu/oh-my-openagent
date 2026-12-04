@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url"
+import { resolve } from "node:path"
 import { assertReleaseKeySet } from "./service-auth-release-key"
 
 const root = fileURLToPath(new URL("..", import.meta.url))
@@ -10,6 +11,19 @@ export async function buildServiceAuth(check = false, out?: string): Promise<voi
     target: "node",
     format: "esm",
     minify: { whitespace: true, syntax: true, identifiers: true },
+    plugins: [
+      {
+        name: "public-omo-sdk",
+        setup(build) {
+          build.onResolve({ filter: /sdk\.ts$/ }, (args) => {
+            // The npm launcher shares its shipped SDK; standalone compiles still bundle the source entry.
+            if (resolve(args.resolveDir, args.path) === resolve(root, "packages/omo-native/sdk.ts")) {
+              return { path: "omo-ai/sdk", external: true }
+            }
+          })
+        },
+      },
+    ],
   })
   if (!result.success) throw new Error("Service auth bundle failed", { cause: result.logs })
   const output = result.outputs[0]

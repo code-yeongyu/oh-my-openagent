@@ -179,7 +179,6 @@
     "docs/reference/omo-sdk-first-party-design.md: omo ulw-loop",
     "packages/omo-native/bin/lib/diagnostics-contract.d.ts: omo doctor x3",
     "packages/omo-native/bin/lib/reap-exit.js: omo doctor x2",
-    "packages/omo-native/bin/lib/service-auth.generated.js: omo doctor x3",
     "packages/omo-native/test/diagnostics-root-report.test.ts: omo doctor x2",
     "packages/omo-native/test/reap-exit.test.ts: omo doctor x2",
     "packages/omo-native/test/sdk-exit-doctor.test.ts: omo doctor x3",
