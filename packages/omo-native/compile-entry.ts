@@ -8,14 +8,13 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
   embeddedText,
-  materializeProvisionedExecutable,
-  provisionEmbeddedRuntime,
   runningExecutablePath,
   selectRuntimeManifest,
   type EmbeddedFile,
   type EmbeddedManifest,
 } from "./compile-runtime"
 import { handOffToProvisionedRuntime, planProvisionedLaunch, type ProvisionedLaunch } from "./provisioned-handoff"
+import { provisionLauncher } from "./launcher-provision"
 import { pruneProvisionedRuntimes, removeReplacedLauncher, type RuntimePruneResult } from "./runtime-prune"
 import { parseBuildInfo, parseEngineBuildStamp, versionLines } from "./build-info"
 import {
@@ -525,14 +524,11 @@ async function main(): Promise<void> {
     process.platform === "win32" ? "omo.exe" : "omo",
   )
   const launch = planProvisionedLaunch(runningExecutable, expected)
-  // Materialize the provisioned runtime BEFORE answering the informational fast-path.
-  // First-run provisioning must happen even for `--version`/`-v`: the release smoke test
-  // asserts the provisioned binary exists after `--version`, and provisioning used to be a
-  // side effect of the (now-skipped) re-exec. Only the re-exec (relocate) is deferred here,
-  // so an already-provisioned install keeps the fast-path's no-re-exec speed.
+  // Provision BEFORE answering the informational fast-path (launcher-provision.ts says why). Provisioning used to
+  // be a side effect of the (now-skipped) re-exec; only the re-exec (relocate) is deferred here, so an
+  // already-provisioned install keeps the fast-path's no-re-exec speed.
   if (launch.provision) {
-    await provisionEmbeddedRuntime(manifest, embedded, dirname(expected))
-    materializeProvisionedExecutable(runningExecutable, expected)
+    await provisionLauncher({ manifest, embedded, launcher: runningExecutable, runtime: expected, home: userHomeDir() })
   }
   const args = process.argv.slice(2)
   if (args.length === 1 && args[0] === "--help") {
