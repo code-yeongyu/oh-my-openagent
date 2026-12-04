@@ -190,6 +190,18 @@ export const SDK_RUNTIME_FILES = [
     packages: ["zod"],
   },
   {
+    name: "topics",
+    entry: "src/components/omo-sdk/topics/runtime-entry.ts",
+    output: "runtime/omo-sdk/topics.js",
+    specifier: "#omo-sdk-topics-runtime",
+    lazy: true,
+    // 98,040 at its introduction (#16192, measured with bun 1.4.4 on dev a0317eff; LEAD-approved lazy file): the application-topic core on its own device-service connection, which
+    // the root loads on the first deviceService.topics call; the car that introduces a file sets its pin.
+    ceiling: 98_040,
+    staticSet: "omo-sdk-topics-static-modules.json",
+    packages: [],
+  },
+  {
     name: "account",
     entry: "src/components/omo-sdk/account/runtime-entry.ts",
     output: "runtime/omo-sdk/account.js",

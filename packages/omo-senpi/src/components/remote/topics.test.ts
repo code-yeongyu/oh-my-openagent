@@ -96,9 +96,7 @@ describe("service.topics", () => {
   test("#given a device the roster does not name #when a person sends #then not_found and nothing is sent", async () => {
     const owner = await startOwner(machineWorld())
     const client = topicsOn(owner.stateDir)
-    expect(failureOf(await client.send({ device: "nowhere", topic: "chat", body: 1 })).code).toBe(
-      "not_found",
-    )
+    expect(failureOf(await client.send({ device: "nowhere", topic: "chat", body: 1 })).code).toBe("not_found")
     expect(owner.state.log).not.toContain("machine.batch")
   })
 

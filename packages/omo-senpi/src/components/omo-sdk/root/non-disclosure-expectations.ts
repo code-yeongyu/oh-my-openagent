@@ -158,7 +158,8 @@ export const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     kinds: { script: ["timeout"], person: ["timeout"] },
     scanned: false,
     owner: "#16192",
-    reason: "the scan's inbox holds no message for the sample topic, so the subscription ends at its deadline unanswered",
+    reason:
+      "the scan's inbox holds no message for the sample topic, so the subscription ends at its deadline unanswered",
   },
   "devices.enroll": {
     // The input with only the required fields takes the code route with no onUserCode: the root refuses it (#14368).

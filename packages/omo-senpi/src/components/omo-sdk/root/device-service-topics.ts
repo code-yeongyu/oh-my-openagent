@@ -1,18 +1,19 @@
 import type { JsonValue } from "../../../../../device-service-core/src/wire"
-import { createDeviceConnection } from "../../remote/device-connection"
-import { createTopics, type TopicMessage, type TopicSubscription } from "../../remote/topics"
+import type { TopicMessage, TopicSubscription } from "../../remote/topics"
+import type { UnexpectedPort } from "../unexpected-port"
+import { type RuntimeFileExports, type RuntimeFileLoaders, runtimeFileAccess } from "./runtime-file"
 import type { CallOptions, OmoFailure, OmoStream, OmoStreamEvent } from "../contract"
 import type { TopicSent, TopicSubscriptionEnded } from "../contract/results/account"
 import { noDeviceServiceHome } from "../device-service"
 import { remoteFailure } from "./remote-failures"
 import { stoppedBy, waitSignal } from "./wait-signal"
 
-// #16192: the root's application-topic calls over the remote module's topic core, on a device connection of their own as
-// devices.list reads (never the remote client, whose session members only a thread call needs). The root's boundary has
-// already refused every principal but a person or a script (security design 4.2): the OS user a local app, service or
-// CLI runs as.
+// #16192: the root's application-topic calls. Their core (the remote module's topic core on a device-service connection
+// of its own) is the topics runtime file, loaded on the first call, so the root keeps only these calls. The root's
+// boundary has already refused every principal but a person or a script (security design 4.2): the OS user a local
+// app, service or CLI runs as.
 
-type Topics = { readonly members: ReturnType<typeof createTopics>; readonly close: () => void }
+type Topics = ReturnType<RuntimeFileExports["topics"]["personTopics"]>
 type Event = OmoStreamEvent<TopicMessage, TopicSubscriptionEnded>
 type SendInput = { readonly device: string; readonly topic: string; readonly body: unknown }
 type SubscribeInput = { readonly topic: string; readonly afterSeq?: number }
@@ -33,7 +34,10 @@ function noHome(): OmoFailure["error"] {
 }
 
 export type DeviceServiceTopics = {
-  readonly send: (input: SendInput, options?: CallOptions) => Promise<{ readonly kind: "ok"; readonly value: TopicSent } | OmoFailure>
+  readonly send: (
+    input: SendInput,
+    options?: CallOptions,
+  ) => Promise<{ readonly kind: "ok"; readonly value: TopicSent } | OmoFailure>
   readonly subscribe: (input: SubscribeInput, options?: CallOptions) => OmoStream<TopicMessage, TopicSubscriptionEnded>
   readonly close: () => void
 }
@@ -41,28 +45,35 @@ export type DeviceServiceTopics = {
 export function deviceServiceTopics(options: {
   readonly stateDir: () => string | undefined
   readonly version: string
+  readonly loadTopicsRuntime?: RuntimeFileLoaders["loadTopicsRuntime"]
+  readonly onUnexpected?: UnexpectedPort
 }): DeviceServiceTopics {
+  const [load] = runtimeFileAccess(
+    "topics",
+    "topics",
+    options.loadTopicsRuntime ?? (() => import("#omo-sdk-topics-runtime")),
+    (file) =>
+      typeof file.personTopics === "function"
+        ? { personTopics: file.personTopics as RuntimeFileExports["topics"]["personTopics"] }
+        : "it has no personTopics function",
+    options.onUnexpected,
+  )
   let topics: Topics | undefined
   let closed = false
-  const open = (stateDir: string): Topics | OmoFailure => {
+  const open = async (stateDir: string): Promise<Topics | OmoFailure> => {
     if (closed) return { kind: "error", error: CLOSED }
     if (topics !== undefined) return topics
-    const connection = createDeviceConnection({ version: options.version, stateDir })
-    const members = createTopics(connection, { version: options.version, stateDir })
-    topics = {
-      members,
-      close: () => {
-        members.close()
-        connection.close()
-      },
-    }
+    const loaded = await load()
+    if (isFailure(loaded)) return loaded
+    if (closed) return { kind: "error", error: CLOSED }
+    topics ??= loaded.personTopics({ version: options.version, stateDir })
     return topics
   }
   return {
     send: async (input, callOptions = {}) => {
       const stateDir = options.stateDir()
       if (stateDir === undefined) return { kind: "error", error: noHome() }
-      const opened = open(stateDir)
+      const opened = await open(stateDir)
       if (isFailure(opened)) return opened
       const signal = waitSignal(callOptions)
       // The input schema takes any JSON value; one round trip hands the core plain JSON whatever the caller passed.
@@ -85,7 +96,7 @@ export function deviceServiceTopics(options: {
         async *[Symbol.asyncIterator](): AsyncGenerator<Event> {
           const stateDir = options.stateDir()
           if (stateDir === undefined) return yield { kind: "end", failure: noHome() }
-          const opened = open(stateDir)
+          const opened = await open(stateDir)
           if (isFailure(opened)) return yield { kind: "end", failure: opened.error }
           const answer = await opened.members.subscribe({
             topic: input.topic,

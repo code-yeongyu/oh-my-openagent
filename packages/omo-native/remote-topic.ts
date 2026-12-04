@@ -1,11 +1,15 @@
 import type { JsonValue } from "../device-service-core/src/wire"
 import { exitCodeOf, type RemoteFailure } from "../omo-senpi/src/components/remote/index"
-import { createDeviceConnection } from "../omo-senpi/src/components/remote/device-connection"
-import { createTopics, type TopicMembers, type TopicMessage } from "../omo-senpi/src/components/remote/topics"
-import packageJson from "./package.json" with { type: "json" }
+import { personTopics, type TopicMembers, type TopicMessage } from "../omo-senpi/src/components/remote/admin"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { REMOTE_EXIT, UsageError } from "./remote-exit"
-import { accountNotice, connectVerb, localRemoteDependencies, type RemoteCommandDependencies, reportFailure } from "./remote-local"
+import {
+  accountNotice,
+  connectVerb,
+  localRemoteDependencies,
+  type RemoteCommandDependencies,
+  reportFailure,
+} from "./remote-local"
 import { refusalLines } from "./remote-render"
 import { readProcessStdin } from "./remote-session-verbs"
 
@@ -14,10 +18,23 @@ import { readProcessStdin } from "./remote-session-verbs"
 // [--count N]` prints each message as it arrives until N arrived or the person stops it (Ctrl-C), then the resume seq.
 
 export type TopicArgs =
-  | { readonly verb: "send"; readonly device: string; readonly topic: string; readonly body: string; readonly json: boolean }
-  | { readonly verb: "watch"; readonly topic: string; readonly after?: number; readonly count?: number; readonly json: boolean }
+  | {
+      readonly verb: "send"
+      readonly device: string
+      readonly topic: string
+      readonly body: string
+      readonly json: boolean
+    }
+  | {
+      readonly verb: "watch"
+      readonly topic: string
+      readonly after?: number
+      readonly count?: number
+      readonly json: boolean
+    }
 
-const USAGE = "usage: omo remote topic send <device> <topic> <json|-> [--json] | omo remote topic watch <topic> [--after SEQ] [--count N] [--json]"
+const USAGE =
+  "usage: omo remote topic send <device> <topic> <json|-> [--json] | omo remote topic watch <topic> [--after SEQ] [--count N] [--json]"
 
 const count = (flag: string, value: string | undefined, min: number): number => {
   const parsed = Number(value)
@@ -26,13 +43,14 @@ const count = (flag: string, value: string | undefined, min: number): number => 
   return parsed
 }
 
-export function parseTopic(args: readonly string[]): TopicArgs {
+function parseTopic(args: readonly string[]): TopicArgs {
   const [verb, ...rest] = args
   const json = rest.includes("--json")
   const words = rest.filter((arg) => arg !== "--json")
   if (verb === "send") {
     const [device, topic, body, ...extra] = words
-    if (device === undefined || topic === undefined || body === undefined || extra.length > 0) throw new UsageError(USAGE)
+    if (device === undefined || topic === undefined || body === undefined || extra.length > 0)
+      throw new UsageError(USAGE)
     return { verb, device, topic, body, json }
   }
   if (verb === "watch") {
@@ -46,7 +64,13 @@ export function parseTopic(args: readonly string[]): TopicArgs {
       else if (flag === "--count") limit = count(flag, flags[index + 1], 1)
       else throw new UsageError(`omo remote topic watch: unknown argument ${flag}`)
     }
-    return { verb, topic, json, ...(after === undefined ? {} : { after }), ...(limit === undefined ? {} : { count: limit }) }
+    return {
+      verb,
+      topic,
+      json,
+      ...(after === undefined ? {} : { after }),
+      ...(limit === undefined ? {} : { count: limit }),
+    }
   }
   throw new UsageError(USAGE)
 }
@@ -57,7 +81,11 @@ function failed(dependencies: RemoteCommandDependencies, failure: RemoteFailure,
   return exitCodeOf(failure)
 }
 
-async function send(topics: TopicMembers, args: Extract<TopicArgs, { verb: "send" }>, dependencies: RemoteCommandDependencies) {
+async function send(
+  topics: TopicMembers,
+  args: Extract<TopicArgs, { verb: "send" }>,
+  dependencies: RemoteCommandDependencies,
+) {
   const text = args.body === "-" ? await (dependencies.readStdin ?? readProcessStdin)() : args.body
   let body: JsonValue
   try {
@@ -69,15 +97,25 @@ async function send(topics: TopicMembers, args: Extract<TopicArgs, { verb: "send
   const sent = await topics.send({ device: args.device, topic: args.topic, body })
   if (sent.kind === "error") return failed(dependencies, sent, args.json)
   if (args.json) dependencies.output(JSON.stringify(sent.value))
-  else dependencies.output(escapeForDisplay(`Sent to ${sent.value.device} on ${sent.value.topic} as seq ${sent.value.seq}.`))
+  else
+    dependencies.output(
+      escapeForDisplay(`Sent to ${sent.value.device} on ${sent.value.topic} as seq ${sent.value.seq}.`),
+    )
   return REMOTE_EXIT.ok
 }
 
 const line = (message: TopicMessage): string =>
   escapeForDisplay(`${message.seq} ${new Date(message.atMs).toISOString()} ${JSON.stringify(message.body)}`)
 
-async function watch(topics: TopicMembers, args: Extract<TopicArgs, { verb: "watch" }>, dependencies: RemoteCommandDependencies) {
-  const subscribed = await topics.subscribe({ topic: args.topic, ...(args.after === undefined ? {} : { afterSeq: args.after }) })
+async function watch(
+  topics: TopicMembers,
+  args: Extract<TopicArgs, { verb: "watch" }>,
+  dependencies: RemoteCommandDependencies,
+) {
+  const subscribed = await topics.subscribe({
+    topic: args.topic,
+    ...(args.after === undefined ? {} : { afterSeq: args.after }),
+  })
   if (subscribed.kind === "error") return failed(dependencies, subscribed, args.json)
   const { events, lastSeq } = subscribed.value
   const stop = (): void => events.stop()
@@ -110,19 +148,14 @@ export async function runTopicVerb(dependencies: RemoteCommandDependencies, args
   const service = await connectVerb(dependencies)
   if (typeof service === "number") return service
   service.close()
-  const connection = createDeviceConnection({
-    version: packageJson.version,
-    stateDir: dependencies.stateDir,
-    ...(dependencies.timers === undefined ? {} : { timers: dependencies.timers }),
-  })
-  const topics = createTopics(connection, { version: packageJson.version, stateDir: dependencies.stateDir })
+  const opened = personTopics({ version: dependencies.version ?? "0.0.0", stateDir: dependencies.stateDir })
+  const topics = opened.members
   try {
     return parsed.verb === "send" ? await send(topics, parsed, dependencies) : await watch(topics, parsed, dependencies)
   } catch (error) {
     return reportFailure(dependencies, error)
   } finally {
-    topics.close()
-    connection.close()
+    opened.close()
   }
 }
 

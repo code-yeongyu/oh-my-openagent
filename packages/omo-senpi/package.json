@@ -15,6 +15,7 @@
     "#omo-thread-session-runtime": "./src/components/thread/client-runtime.ts",
     "#omo-wake-runtime": "./src/components/thread/wake/wake-runtime.ts",
     "#omo-sdk-enroll-runtime": "./src/components/omo-sdk/enroll/runtime-entry.ts",
+    "#omo-sdk-topics-runtime": "./src/components/omo-sdk/topics/runtime-entry.ts",
     "#omo-sdk-account-runtime": "./src/components/omo-sdk/account/runtime-entry.ts",
     "#omo-sdk-custody-runtime": "./src/components/omo-sdk/custody/runtime-entry.ts",
     "#omo-sdk-sign-in-runtime": "./src/components/omo-sdk/account/sign-in-runtime-entry.ts",

@@ -19,3 +19,6 @@ export {
   type UnitState,
 } from "@oh-my-opencode/device-service-core"
 export { createLocalSessions } from "./local-sessions"
+// #16192: application topics for `omo remote topic`, on a device-service connection of their own.
+export { personTopics } from "./person-topics"
+export type { TopicMembers, TopicMessage } from "./topics"

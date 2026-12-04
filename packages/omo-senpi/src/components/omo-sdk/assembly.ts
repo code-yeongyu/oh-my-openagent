@@ -126,6 +126,7 @@ function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreSe
     ...(ports.remoteTimers === undefined ? {} : { remoteTimers: ports.remoteTimers }),
     ...(ports.enroll === undefined ? {} : { enrollPorts: ports.enroll }),
     ...(assembly.loadEnrollRuntime === undefined ? {} : { loadEnrollRuntime: assembly.loadEnrollRuntime }),
+    ...(assembly.loadTopicsRuntime === undefined ? {} : { loadTopicsRuntime: assembly.loadTopicsRuntime }),
     ...(ports.onUnexpected === undefined ? {} : { onUnexpected: ports.onUnexpected }),
     principal,
     ...(assembly.signIn === undefined ? {} : { signIn: assembly.signIn }),

@@ -78,7 +78,10 @@ const Topic = Type.String({
   description: "1-64 letters, digits, '.', '_' or '-', starting with a letter or digit.",
 })
 export const DeviceServiceTopicsSend = Type.Object({
-  device: Type.String({ minLength: 1, description: "The target device: its id, here, its name or a unique id prefix." }),
+  device: Type.String({
+    minLength: 1,
+    description: "The target device: its id, here, its name or a unique id prefix.",
+  }),
   topic: Topic,
   body: Type.Unknown({ description: "Any JSON value; the target's service stores it as sent." }),
 })

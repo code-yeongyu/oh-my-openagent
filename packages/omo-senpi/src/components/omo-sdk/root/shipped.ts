@@ -157,6 +157,7 @@ export function shippedNamespaces(options: {
   readonly loadConfigRuntime?: RuntimeFileLoaders["loadConfigRuntime"]
   readonly enrollPorts?: Partial<Omit<EnrollPorts, "origin">>
   readonly loadEnrollRuntime?: RuntimeFileLoaders["loadEnrollRuntime"]
+  readonly loadTopicsRuntime?: RuntimeFileLoaders["loadTopicsRuntime"]
   readonly onUnexpected?: UnexpectedPort
   readonly principal: OmoPrincipal
   readonly signIn?: InProcessSignIn
@@ -184,6 +185,8 @@ export function shippedNamespaces(options: {
   const topics = deviceServiceTopics({
     stateDir,
     version: createOmoNativeProductConfig().packageVersion,
+    ...(options.loadTopicsRuntime === undefined ? {} : { loadTopicsRuntime: options.loadTopicsRuntime }),
+    ...(options.onUnexpected === undefined ? {} : { onUnexpected: options.onUnexpected }),
   })
   let enrollPorts: EnrollPorts | undefined
   // One loader for the enroll row: devices.enroll and devices.revoke both take their body from it.

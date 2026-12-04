@@ -58,7 +58,10 @@ export function deviceServicePort(recorder: Recorder, needed: boolean, row = "")
       if (!needed || service === "absent" || owner !== undefined) return
       owner = await startFakeOwner({
         stateDir,
-        world: { ...withStatus(defaultWorld(), recorder.given("deviceService")["status"]), machine: { devices: ["dev-peer-1"] } },
+        world: {
+          ...withStatus(defaultWorld(), recorder.given("deviceService")["status"]),
+          machine: { devices: ["dev-peer-1"] },
+        },
         now: clock.now,
         ...(service === "signed_out"
           ? {

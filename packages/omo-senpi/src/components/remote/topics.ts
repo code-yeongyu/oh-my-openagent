@@ -47,9 +47,14 @@ const isRemoteCode = (code: string): code is RemoteCode => (REMOTE_CODES as read
 // A refusal names nothing appended: the topic rule and the device service keep their own codes as details.
 const refusedFailure = (code: string, reason: string, topic: string): RemoteFailure => {
   if (code === "invalid_topic")
-    return remoteFailure("invalid_arguments", reason, "Use 1-64 letters, digits, '.', '_' or '-', starting with a letter or digit.", {
-      details: { topic, topic_code: code },
-    })
+    return remoteFailure(
+      "invalid_arguments",
+      reason,
+      "Use 1-64 letters, digits, '.', '_' or '-', starting with a letter or digit.",
+      {
+        details: { topic, topic_code: code },
+      },
+    )
   const mapped: RemoteCode = isRemoteCode(code) ? code : "host_error"
   return remoteFailure(mapped, reason, "Check the target device with omo remote devices, then retry.", {
     details: { topic, topic_code: code },
@@ -114,9 +119,14 @@ export function createTopics(
       if (listed.kind === "error") return listed
       const resolved = resolveDeviceRow(listed.value, request.device)
       if (resolved.kind !== "ok")
-        return remoteFailure(resolved.refusal.code, `No single device of this account answers to ${request.device}.`, nextActionFor(resolved.refusal.code), {
-          details: { ...resolved.refusal.details, id: request.device },
-        })
+        return remoteFailure(
+          resolved.refusal.code,
+          `No single device of this account answers to ${request.device}.`,
+          nextActionFor(resolved.refusal.code),
+          {
+            details: { ...resolved.refusal.details, id: request.device },
+          },
+        )
       const device = resolved.row.id
       return await withinDeadline(timers, opts, DEADLINES.drive, true, async () => {
         const answer = await sendApplicationTopicMessage(
@@ -125,16 +135,23 @@ export function createTopics(
         )
         if (answer.kind === "accepted") return ok({ device, topic: request.topic, seq: answer.seq })
         if (answer.kind === "refused") return refusedFailure(answer.code, answer.reason, request.topic)
-        return remoteFailure("unconfirmed", answer.reason, "Subscribe to the topic on the target before resending: it may have arrived.", {
-          uncertain: true,
-          details: { topic: request.topic },
-        })
+        return remoteFailure(
+          "unconfirmed",
+          answer.reason,
+          "Subscribe to the topic on the target before resending: it may have arrived.",
+          {
+            uncertain: true,
+            details: { topic: request.topic },
+          },
+        )
       })
     },
     subscribe: async (request) => {
       // The inbox is the device service's: prove a service runs here first, so a missing one answers host_unavailable
       // instead of a subscription that never receives anything.
-      const proven = await connection.member(undefined, DEADLINES.service, false, async (svc) => ok(svc.serviceVersion))
+      const proven = await connection.member(undefined, DEADLINES.service, false, async (svc) =>
+        ok(await svc.thisDevice()),
+      )
       if (proven.kind === "error") return proven
       const stream = streamOf()
       const registered = registerApplicationTopic({
@@ -147,9 +164,14 @@ export function createTopics(
         stream.events.stop()
         return registered.code === "invalid_topic"
           ? refusedFailure("invalid_topic", registered.reason, request.topic)
-          : remoteFailure("name_conflict", registered.reason, "Stop the other consumer of this topic on this device, then subscribe again.", {
-              details: { topic: request.topic, topic_code: registered.code },
-            })
+          : remoteFailure(
+              "name_conflict",
+              registered.reason,
+              "Stop the other consumer of this topic on this device, then subscribe again.",
+              {
+                details: { topic: request.topic, topic_code: registered.code },
+              },
+            )
       }
       const { registration } = registered
       streams.add(stream.events)
