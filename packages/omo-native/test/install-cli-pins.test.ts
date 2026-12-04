@@ -82,10 +82,12 @@ function updateFixture(): UpdateFixture {
       name: "@code-yeongyu/senpi",
       version: "2026.8.9",
       type: "module",
-      exports: { ".": "./dist/index.js" },
+      exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
     }),
   )
   writeFile(join(senpiRoot, "dist", "index.js"), "export const fixture = true\n")
+  writeFile(join(senpiRoot, "dist", "bundle", "runtime-manifest.json"), "{}\n")
+  writeFile(join(senpiRoot, "dist", "bundle", "cli.js"), "export {}\n")
   writeFile(join(senpiRoot, "dist", "core", "brand.js"), "export {}\n")
   writeFile(
     join(senpiRoot, "dist", "cli.js"),

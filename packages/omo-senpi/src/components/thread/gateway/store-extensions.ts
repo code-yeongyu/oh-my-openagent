@@ -27,6 +27,11 @@ export type ToolSessionOp = SessionOpCore & {
   readonly await?: { readonly statusOp: string; readonly expireOp: string; readonly timeoutMs: number }
   /** A file in `wakeDir` touched (temp + rename) after a committed successful call. */
   readonly wake?: string
+  /**
+   * The op delivers outside the account (a chat or channel send) and answers `{ delivery_id, destination }` on success:
+   * the calling session's openers are told of it (#15221 row 25). An op that reports its own sends leaves it unset.
+   */
+  readonly outbound?: true
 }
 
 /**
@@ -122,17 +127,22 @@ export type DeclaredSessionOp = ToolSessionOp & {
 export type SessionCaller = { readonly callerDurableId: string }
 
 /**
- * The session channel: reachable only from the session's own extension tools (never the SDK), so
- * the caller a session-callable op sees is always the one the engine resolved.
+ * The session channel: reachable from the session's own extension tools and from an SDK root built for that session
+ * principal (`threads.extensions.sessionOps` / `sessionCall`, #14953), never the public channel, so the caller a
+ * session-callable op sees is always the one the engine resolved.
  */
 export type StoreExtensionSessionApi = {
   /** Every session op declared in the store that the model calls as a tool (internal ops are not listed); a read that imports no module. */
   readonly sessionCallableOps: () => Promise<readonly DeclaredSessionOp[]>
-  /** Runs a declared op as `caller`, then its declared `await` when the result carries `await_request_id`; otherwise the op's own result. */
+  /**
+   * Runs a declared op as `caller`, then its declared `await` when the result carries `await_request_id`; otherwise the
+   * op's own result. A `signal` that aborts during the await ends it as `await_unresolved` without expiring the request.
+   */
   readonly extensionSessionAwait: <T = unknown>(
     name: string,
     op: string,
     args: unknown,
     caller: SessionCaller,
+    options?: { readonly signal?: AbortSignal },
   ) => Promise<StoreExtensionResult<T>>
 }

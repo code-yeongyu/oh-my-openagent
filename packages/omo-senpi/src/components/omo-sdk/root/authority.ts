@@ -1,7 +1,9 @@
+import type { CallGate } from "./agent-gate"
 import type { OmoFailure, OmoPrincipal, RootCallKey } from "../contract"
 import { ROOT_CALL_ANSWERS } from "../contract/call-answers"
 import { OMO_CODE_REGISTRY, type OmoCode } from "../contract/codes"
 import { PRINCIPAL_MATRIX } from "../contract/principal-matrix"
+import { HELD_ALLOWS } from "./held-allows"
 import { PENDING_CELLS } from "./pending-cells"
 
 /** The facts of a root a matrix line may be conditioned on: the root options it was built with. */
@@ -33,9 +35,10 @@ export function boundaryRefusals(
 ): ReadonlyMap<RootCallKey, OmoFailure["error"]> {
   const refusals = new Map<RootCallKey, OmoFailure["error"]>()
   for (const line of boundaryLines(facts)) {
-    const cell = line.cells[principal.kind]
-    if (cell.outcome !== "refuse") continue
-    const code = registered(cell.code) ? cell.code : "internal_error"
+    // An own cell only: a kind the matrix has no cell for is refused, never read off Object.prototype.
+    const cell = Object.hasOwn(line.cells, principal.kind) ? line.cells[principal.kind] : undefined
+    if (cell !== undefined && cell.outcome !== "refuse") continue
+    const code = cell === undefined ? "sender_not_allowed" : registered(cell.code) ? cell.code : "internal_error"
     for (const row of line.rows as RootCallKey[])
       if (!refusals.has(row))
         refusals.set(row, {
@@ -45,7 +48,15 @@ export function boundaryRefusals(
           details: { principal: principal.kind },
         })
   }
+  for (const entry of HELD_ALLOWS.filter((held) => held.principal === principal.kind))
+    refusals.set(entry.call, {
+      code: "sender_not_allowed",
+      message: entry.message,
+      next_action: entry.next_action,
+      details: { principal: principal.kind, reason: "held" },
+    })
   for (const call of UNLINED_CALLS) {
+    if (refusals.has(call)) continue
     if (PENDING_CELLS.some((pending) => pending.call === call && pending.principal === principal.kind)) continue
     refusals.set(call, {
       code: "sender_not_allowed",
@@ -55,4 +66,43 @@ export function boundaryRefusals(
     })
   }
   return refusals
+}
+
+export function inputFirstRefusal(principal: OmoPrincipal, key: RootCallKey): CallGate | undefined {
+  if (key !== "threads.read" && key !== "threads.handoff") return undefined
+  return (input) => preciseThreadRefusal(principal, key, input)
+}
+
+function preciseThreadRefusal(
+  principal: OmoPrincipal,
+  key: RootCallKey,
+  input: Readonly<Record<string, unknown>>,
+): OmoFailure["error"] | undefined {
+  if (key === "threads.read" && input.delivery_id !== undefined && principal.kind === "connector") {
+    const cell = PRINCIPAL_MATRIX.find((line) => line.slug === "receipt")?.cells.connector
+    if (cell?.outcome === "allow")
+      return {
+        code: "not_implemented",
+        message: "Connector-owned receipt reads require a trusted connector sender.",
+        next_action: "Use the sending session to query its own receipt.",
+      }
+  }
+  const slug =
+    key === "threads.read" && input.wait_ms !== undefined && input.delivery_id === undefined
+      ? "waiting-read"
+      : key === "threads.read" && input.thread === "self"
+        ? "self-address"
+        : key === "threads.handoff" && input.match === "fuzzy"
+          ? "fuzzy-target"
+          : undefined
+  if (!slug) return undefined
+  const cell = PRINCIPAL_MATRIX.find((l) => l.slug === slug)?.cells[principal.kind]
+  if (cell?.outcome !== "refuse") return undefined
+  const code = cell.code as keyof typeof OMO_CODE_REGISTRY
+  return {
+    code,
+    message: `${key}: ${code}`,
+    next_action: OMO_CODE_REGISTRY[code].next_action,
+    details: { principal: principal.kind },
+  }
 }

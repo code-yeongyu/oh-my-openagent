@@ -5,9 +5,17 @@
  */
 import type { EndpointKind } from "./endpoint-registry"
 
-export type ThreadControl = "send" | "read" | "rename" | "set_model" | "set_reasoning" | "interrupt"
+export type ThreadControl = "send" | "read" | "rename" | "set_model" | "set_reasoning" | "interrupt" | "close"
 
-const ALL_CONTROLS: readonly ThreadControl[] = ["send", "read", "rename", "set_model", "set_reasoning", "interrupt"]
+const ALL_CONTROLS: readonly ThreadControl[] = [
+  "send",
+  "read",
+  "rename",
+  "set_model",
+  "set_reasoning",
+  "interrupt",
+  "close",
+]
 
 /** The commands each control sends; a control is accepted when every one of them is. */
 const CONTROL_COMMANDS: Readonly<Record<ThreadControl, readonly string[]>> = {
@@ -17,6 +25,8 @@ const CONTROL_COMMANDS: Readonly<Record<ThreadControl, readonly string[]>> = {
   set_model: ["get_available_models", "set_model"],
   set_reasoning: ["get_available_thinking_levels", "set_thinking_level"],
   interrupt: ["interrupt"],
+  // A terminal takes it only with graceful: true (omo#14313); a plain close answers that retry (close-ladder.ts).
+  close: ["unload_session"],
 }
 
 /** senpi `session-control-commands.ts` before the session controls: a terminal that lists no `commands`. */

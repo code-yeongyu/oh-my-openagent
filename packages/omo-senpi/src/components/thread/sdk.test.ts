@@ -157,7 +157,7 @@ function fixture(
     firstPromptWaitMs: 0,
   })
   sdks.push(sdk)
-  return { sdk, store, wakes, releases, views }
+  return { sdk, store, wakes, releases, views, agentDir }
 }
 
 /** The remote surface with every device-service and alias-registry call it takes recorded by method name. */
@@ -214,6 +214,13 @@ describe("thread SDK: options are checked at the boundary", () => {
 })
 
 describe("thread SDK: sessions", () => {
+  test("SDK read rejects a malformed cursor before requesting the host view", async () => {
+    const { sdk, views } = fixture({ noHostAnswering: true })
+    const result = await sdk.read({ thread: "dur-host", cursor: "!" })
+    expect(views).toEqual([])
+    expect(result).toMatchObject({ kind: "error", error: { code: "cursor_invalid" } })
+  })
+
   test("#given a host and a terminal session #when listed and read #then rows carry surface and the live transcript comes from the session's endpoint", async () => {
     const { sdk } = fixture()
     const listed = await sdk.list({})
@@ -345,11 +352,15 @@ describe("thread SDK: a send with no remote surface resolves through the address
     },
   )
 
-  test("#given no remote surface #when the CLI sends to <other device>/<id> #then the address module's typed refusal answers and nothing is written", async () => {
+  // #15691: the device it names cannot be looked at, which is that cause, never a not_found that hides the device.
+  test("#given no remote surface #when the CLI sends to <other device>/<id> #then the address module's typed refusal names that device and nothing is written", async () => {
     const { sdk, store } = fixture({ sessions: [hexSession] })
     expect(await sdk.send({ thread: `b7c41e09d2a64f1e/${HEX}`, text: "ping" })).toMatchObject({
       kind: "error",
-      error: { code: "not_found", details: { kind: "thread" } },
+      error: {
+        code: "device_service_unavailable",
+        details: { reason: "no_device_service", device: "b7c41e09d2a64f1e" },
+      },
     })
     expect(await store.list()).toEqual([])
   })
@@ -445,6 +456,53 @@ describe("thread SDK: read reaches the account like the agent tools (#12833)", (
       "cli:501",
       "cli:501",
     ])
+  })
+
+  // Q's steer-all order (omo#14972): a parked session is woken by a send from the CLI or the gateway's seat sends, as by
+  // an agent's thread_send; the process has no carrier, so it records the wake for the device's running carrier.
+  test("#given a parked interactive thread #when omo thread send names it #then a wake is requested for it and the answer says no carrier here took it", async () => {
+    const { sdk, store } = fixture({ noHostAnswering: true, diskOnly: ["dur-parked"] })
+
+    const sent = await sdk.send({ thread: "dur-parked", text: "wake up" })
+
+    expect(sent).toMatchObject({ kind: "ok", delivery: { kind: "queued_offline", reason: "wake_unavailable" } })
+    expect((await store.woken.list()).map((row) => ({ durable_id: row.durable_id, state: row.state }))).toEqual([
+      { durable_id: "dur-parked", state: "requested" },
+    ])
+  })
+
+  // omo#15268, measured on two devices: `omo thread send` of b's thread b's engine had retired answered not_resumable
+  // (unknown_session): the person's prompt goes straight to b's session and never asked b's engine.
+  test("#given b's engine retired its thread #when omo thread send names it #then it answers target_retired naming b", async () => {
+    const account = remoteFixture.account({
+      rowState: "ended",
+      live: [],
+      retiredOnB: ["dur-on-b"],
+      aliases: new Map([["lane-b", { session_id: "dur-on-b", device: "b" }]]),
+    })
+    const { sdk } = fixture({ remote: account.remote })
+
+    expect(await sdk.send({ thread: "lane-b", text: "still there?" })).toMatchObject({
+      kind: "error",
+      error: { code: "target_retired", details: { thread: "dur-on-b", device: "b" } },
+    })
+  })
+
+  // omo#15268, measured on two devices: the engine retired this device's parked session at another device's request, and
+  // `omo thread send` here still queued a delivery for it (the CLI send skipped the retired check the tool makes).
+  test("#given a parked thread its engine retired #when omo thread send names it #then it is refused target_retired and nothing is queued or woken", async () => {
+    const { sdk, store, agentDir } = fixture({ noHostAnswering: true, diskOnly: ["dur-parked"] })
+    mkdirSync(join(agentDir, "retired-sessions"), { recursive: true })
+    writeFileSync(
+      join(agentDir, "retired-sessions", "dur-parked.json"),
+      JSON.stringify({ version: 1, retiredAt: "2026-11-29T09:14:25.517Z", reason: "requested" }),
+    )
+
+    expect(await sdk.send({ thread: "dur-parked", text: "wake up" })).toMatchObject({
+      kind: "error",
+      error: { code: "target_retired", details: { thread: "dur-parked" } },
+    })
+    expect(await store.woken.list()).toEqual([])
   })
 
   test("#given a published thread id and the account surface set #when omo thread send names that id #then it is delivered with no host listing, no alias call and no listing, and its one device-service call is the device read that stamps its sender device (#12860, #13004)", async () => {
@@ -786,7 +844,7 @@ describe("thread SDK: session controls (#13413)", () => {
     ])
   })
 
-  test("#given this device's host #when a script creates a thread with a first prompt that no drain takes #then the thread opens, the prompt is the script's own row, and the create fails prompt_not_started", async () => {
+  test("#given this device's host never registers the new session with the gateway #when a script creates a thread with a first prompt #then the prompt is the script's own row, taken back, and the create fails host_unavailable (#14648)", async () => {
     const { calls, controls, openSession } = controlled()
     // The host lists the session it opened, as a real one does once open_session answers.
     let listed: ThreadHostSession[] = []
@@ -808,7 +866,10 @@ describe("thread SDK: session controls (#13413)", () => {
     const created = await sdk.create({ prompt: "start the nightly build", idempotency_key: "nightly-1" })
     expect(created).toMatchObject({
       kind: "error",
-      error: { code: "prompt_not_started", details: { thread: "dur-new", delivery_id: expect.any(String) } },
+      error: {
+        code: "host_unavailable",
+        details: { reason: "control_endpoint_unregistered", thread: "dur-new", delivery_id: expect.any(String) },
+      },
     })
     expect(calls.filter(([what]) => what === "openSession")).toHaveLength(1)
     const rows = await store.list({ target_durable_id: "dur-new" })
@@ -818,8 +879,11 @@ describe("thread SDK: session controls (#13413)", () => {
         authority: row.envelope.authority,
         body: row.body,
         mode: row.mode_requested,
+        state: row.state,
       })),
-    ).toEqual([{ sender: "cli:501", authority: "creator", body: "start the nightly build", mode: "auto" }])
+    ).toEqual([
+      { sender: "cli:501", authority: "creator", body: "start the nightly build", mode: "auto", state: "refused" },
+    ])
   })
 
   test("#given a script with no session of its own #when it addresses self #then every control verb answers caller_context_missing and nothing runs", async () => {
@@ -829,6 +893,7 @@ describe("thread SDK: session controls (#13413)", () => {
       await sdk.interrupt({ thread: "self" }),
       await sdk.close({ thread: "self" }),
       await sdk.close({}),
+      await sdk.close({ thread: "dur-local", mine: true }),
       await sdk.rename({ thread: "self", name: "mine" }),
       await sdk.rename({ name: "mine" }),
       await sdk.set_model({ thread: "self", model: "opus" }),
@@ -874,12 +939,21 @@ describe("thread SDK: session controls (#13413)", () => {
         .filter((entry) => entry.device === "b" && entry.rpc !== undefined)
         .map((entry) => entry.rpc?.["type"])
         .filter((type) => type !== "get_state"),
-    ).toEqual(["interrupt", "set_session_name", "get_available_models", "set_model", "unload_session"])
+    ).toEqual([
+      "interrupt",
+      "set_session_name",
+      "get_available_models",
+      "set_model",
+      "unload_session",
+      "retire_session",
+    ])
   })
 
-  test("#given a thread that ended on device b #when a script closes it #then it answers closed false for device b and nothing reaches b's engine", async () => {
+  // omo#15268: the retirement is b's engine's to keep; one retire_session reaches it, and no session command does.
+  test("#given a thread that ended on device b #when a script closes it #then b's engine retires it by id and no session command reaches b", async () => {
     const account = remoteFixture.account({
       rowState: "ended",
+      live: [],
       aliases: new Map([["lane-b", { session_id: "dur-on-b", device: "b" }]]),
     })
     const { sdk } = fixture({ remote: account.remote })
@@ -887,11 +961,12 @@ describe("thread SDK: session controls (#13413)", () => {
       kind: "ok",
       thread: "dur-on-b",
       device: "b",
-      closed: false,
-      reason: "not_live",
+      closed: true,
+      reason: "retired",
       dropped_deliveries: [],
     })
     expect(account.sent.filter((entry) => entry.via === "session")).toEqual([])
+    expect(account.sent.filter((entry) => entry.rpc?.["type"] === "retire_session")).toHaveLength(1)
   })
 
   test("#given device b online #when a script creates a thread on b #then b's engine opens it and the result names device b", async () => {

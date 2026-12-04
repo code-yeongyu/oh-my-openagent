@@ -76,10 +76,12 @@ describe("thread SDK facade: the shipped contract", () => {
   test("#given a thread SDK #when its members are listed #then they are exactly the shipped ones and the principal is cli:<uid>", () => {
     const { sdk } = build({})
     expect(Object.keys(sdk).sort()).toEqual([
+      "backlog",
       "close",
       "create",
       "dispose",
       "extensionCall",
+      "handOver",
       "interrupt",
       "list",
       "locate",
@@ -88,7 +90,9 @@ describe("thread SDK facade: the shipped contract", () => {
       "registerStoreExtension",
       "release",
       "rename",
+      "resume",
       "send",
+      "setMetadata",
       "set_model",
       "warmDaemon",
     ])

@@ -13,7 +13,7 @@ import {
 } from "../../packages/omo-senpi/src/components/omo-sdk/contract"
 import { callInputOf } from "./call-input"
 import { conformanceProblems } from "./conformance"
-import { builtRows, CONTEXT, open, pair, run, scenario } from "./conformance-fixture"
+import { builtRows, CONTEXT, headEvidence, open, pair, run, scenario } from "./conformance-fixture"
 import { runEffectScenarios, type ScenarioRun } from "./conformance-run"
 import type { Contract } from "./contract-check"
 import type { ObservedCall, TableScenario } from "./expectation"
@@ -46,7 +46,7 @@ const shape = (table: TableScenario): string =>
   scenarioShapeProblems(table, rowOf(table.row), table.row.split(".")[0] ?? "", contract).join("\n")
 
 const problems = async (runs: readonly ScenarioRun[], target: readonly Row[] = builtRows): Promise<string> =>
-  conformanceProblems(target, open, await runEffectScenarios(target, runs), CONTEXT).join("\n")
+  conformanceProblems(target, open, [...(await headEvidence()), ...(await runEffectScenarios(target, runs))], CONTEXT).join("\n")
 const byIdRefused: readonly Row[] = builtRows.map((row) =>
   row.id === "threads.locate"
     ? {
@@ -182,7 +182,7 @@ describe("refusal_details: a subset of the failure's details, its reason from th
   })
 })
 
-describe("pending callbacks and call_options: the call waits, and its deadline reaches it", () => {
+describe("pending callbacks and wait: the call waits, and its deadline reaches it", () => {
   test("#given a pending entry that also states an answer #then the table check names it", () => {
     expect(shape(asking({ decide: [{ when: {}, answer: "apply", effects_before: 0, pending: true }] }))).toContain(
       "callbacks.decide[0] never answers, so it states no answer",
@@ -190,17 +190,17 @@ describe("pending callbacks and call_options: the call waits, and its deadline r
   })
 
   test("#given a fractional deadline_ms #then the table check names it", () => {
-    expect(shape({ ...scenario("by-id", undefined), call_options: { deadline_ms: 1.5 } })).toContain(
-      "call_options.deadline_ms is a whole number of milliseconds",
+    expect(shape({ ...scenario("by-id", undefined), wait: { deadline_ms: 1.5 } })).toContain(
+      "wait.deadline_ms is a whole number of milliseconds",
     )
   })
 
-  test("#given call_options and a pending callback #then the member gets deadline_ms beside its signal, and the clock hears it is blocked", async () => {
+  test("#given wait and a pending callback #then the member gets deadline_ms beside its signal, and the clock hears it is blocked", async () => {
     const seen: unknown[] = []
     let blocked = 0
     const table: TableScenario = {
       ...asking({ decide: [{ when: { id: "credentials" }, pending: true, effects_before: 0 }] }),
-      call_options: { deadline_ms: 50 },
+      wait: { deadline_ms: 50 },
     }
     const waiting = async (calls: ObservedCall[], input: unknown, options?: unknown): Promise<unknown> => {
       seen.push(options)

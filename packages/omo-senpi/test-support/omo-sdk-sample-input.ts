@@ -14,6 +14,7 @@ type Schema = {
   readonly maximum?: number
   readonly pattern?: string
   readonly required?: readonly string[]
+  readonly "x-callback"?: unknown
 }
 
 /**
@@ -30,13 +31,21 @@ export const FORMAT_CHECKED: Readonly<
   },
 }
 
-const PATTERN_SAMPLES: Readonly<Record<string, string>> = { "^[a-z][a-z0-9_]{1,40}$": "sample_name" }
+const PATTERN_SAMPLES: Readonly<Record<string, string>> = {
+  "^[a-z][a-z0-9_]{1,40}$": "sample_name",
+  // devices.enroll's grant id, agent session id and box provider (agent-skills#309).
+  "^[A-Za-z0-9_-]{1,64}$": "grant-sample",
+  "^[A-Za-z0-9_-]{8,128}$": "session-sample",
+  "^[a-z][a-z0-9-]{0,31}$": "instabox",
+}
 
 /**
  * A value its schema accepts, every optional field included unless `optional` is false, with `text` in every free string field a caller supplies
  * (a field with a const, an enum, a pattern or a format check gets a value of its own).
  */
 export function sampleOf(schema: Schema, text: string, field = "", optional = true): unknown {
+  // A callback field takes a function (contract/callback.ts): a string there is an input the core cannot call.
+  if (schema["x-callback"] !== undefined) return () => undefined
   if (schema.const !== undefined) return schema.const
   if (schema.enum !== undefined) return schema.enum[0]
   if (schema.anyOf !== undefined)

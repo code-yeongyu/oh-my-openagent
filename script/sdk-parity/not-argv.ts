@@ -10,7 +10,12 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
     tokens: ["alias", "device"],
     reason: "the local API's command target fields",
   },
-  "packages/omo-native/bin/lib/doctor.js": {
+  "packages/omo-native/account-sign-in-events.ts": {
+    tokens: ["code", "invite"],
+    reason:
+      "the sign-in routes `omo account sign-in --check` advertises in its ready event, read from stdout, not argv",
+  },
+  "packages/omo-native/bin/lib/engine-processes.js": {
     tokens: ["--internal-", "upgrade"],
     reason: "matches the command line of running engine processes, not omo's argv",
   },
@@ -18,11 +23,15 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
     tokens: ["inventory", "pending", "stages", "summary", "target_roots"],
     reason: "the keys of the value install.setup.plan answers, not argv",
   },
+  "packages/omo-native/bin/lib/process-list.js": {
+    tokens: ["-ww", "-axo"],
+    reason: "arguments of the ps child process the diagnostics core reads the process table with",
+  },
   "packages/omo-native/bin/lib/reflection-lock.generated.js": {
     tokens: ["--batch", "-c"],
     reason: "arguments of the git child process the memory core runs",
   },
-  "packages/omo-opencode/src/cli/service-auth/keychain-helper/owner-marker.ts": {
+  "packages/account-core/src/keychain-helper/owner-marker.ts": {
     tokens: ["-a", "-s"],
     reason: "arguments of the macOS security child process",
   },
@@ -48,10 +57,6 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
       "subscribe",
     ],
     reason: "engine RPC record types",
-  },
-  "packages/omo-senpi/src/components/thread/gateway/store.ts": {
-    tokens: ["--input-type"],
-    reason: "filters the runtime's execArgv for a worker",
   },
   "packages/omo-senpi/src/components/thread/remote/alias-registry.ts": {
     tokens: ["claim", "of", "release", "rename", "resolve"],

@@ -14,6 +14,59 @@ const Policy = Type.Optional(Type.Union([Type.Literal("upgrade"), Type.Literal("
 const Count = Type.Integer({ minimum: 1 })
 
 export const ConfigStatus = None
+export const ConfigExplain = Type.Object({ path: Type.String({ minLength: 1 }) })
+const ConfigEdit = Type.Object({
+  path: Type.Union([Type.String({ minLength: 1 }), Type.Array(Type.String({ minLength: 1 }), { minItems: 1 })]),
+  value: Type.Unknown(),
+  scope: Type.Optional(Type.Union([Type.Literal("user"), Type.Literal("project")])),
+})
+export const ConfigCheck = Type.Object({
+  edits: Type.Optional(Type.Array(ConfigEdit)),
+  session: Type.Optional(Type.String({ minLength: 1 })),
+})
+export const ConfigModelSwaps = Type.Object({ session: Type.Optional(Type.String({ minLength: 1 })) })
+const EditFile = Type.Union([
+  Type.Literal("omo_user"),
+  Type.Literal("omo_project"),
+  Type.Literal("engine_global"),
+  Type.Literal("engine_project"),
+])
+const PolicyRule = Type.Union([
+  Type.Literal("quota_swap"),
+  Type.Literal("curated_agent_model"),
+  Type.Literal("deep_low_changed"),
+  Type.Literal("deep_family"),
+  Type.Literal("unspecified_openai"),
+  Type.Literal("bulk_routing_rewrite"),
+  Type.Literal("speculative_compaction"),
+  Type.Literal("compaction_off_still_summarizes"),
+  Type.Literal("speculative_fraction_no_effect"),
+  Type.Literal("engine_fallback"),
+])
+const PolicyFinding = Type.Object({
+  rule: PolicyRule,
+  severity: Type.Union([Type.Literal("block"), Type.Literal("warn")]),
+  path: Type.String(),
+  message: Type.String(),
+  next_action: Type.String(),
+  details: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+})
+export const ConfigEditInput = Type.Object({
+  file: EditFile,
+  edits: Type.Array(Type.Object({ path: Type.String({ minLength: 1 }), value: Type.Unknown() }), { minItems: 1 }),
+  acknowledge: Type.Optional(Type.Array(PolicyRule)),
+})
+export const ConfigRevert = Type.Object({
+  receipt: Type.Object({
+    id: Type.String({ minLength: 1 }),
+    file: EditFile,
+    before_sha256: Type.String({ minLength: 1 }),
+    after_sha256: Type.String({ minLength: 1 }),
+    changed_paths: Type.Array(Type.String()),
+    findings: Type.Array(PolicyFinding),
+    created: Type.Boolean(),
+  }),
+})
 export const ConfigMigrate = Type.Object({ dry_run: Type.Optional(Type.Boolean()) })
 export const ConfigModelCapabilitiesRefresh = Type.Object({
   directory: Type.Optional(Path),

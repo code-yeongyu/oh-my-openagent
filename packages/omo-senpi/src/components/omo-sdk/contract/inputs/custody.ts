@@ -18,7 +18,7 @@ export type ReadableHandle = Readable | ReadableStream<Uint8Array>
 const Handle = Type.Unsafe<ReadableHandle>({ type: "object" })
 
 const Signal = Optional(Type.Unsafe<AbortSignal>({}))
-const UserCodeShape = Type.Object({
+export const UserCodeShape = Type.Object({
   verification_uri: Type.String(),
   user_code: Type.String(),
   matching_code: Type.String(),
@@ -54,11 +54,17 @@ export const AccountKeysStatus = Type.Object({})
 /** The ceremony's own callbacks; the phrase itself only ever reaches the terminal port (5.1). */
 export const SyncEnable = Type.Object({
   onCode: callback<(code: string) => void | Promise<void>>({ args: [Type.String()], answer: Nothing }),
-  confirm: callback<() => boolean | Promise<boolean>>({ args: [], answer: Type.Boolean() }),
+  confirm: callback<(question: { readonly account: string }) => boolean | Promise<boolean>>({
+    args: [Type.Object({ account: Type.String() })],
+    answer: Type.Boolean(),
+  }),
   signal: Signal,
 })
 export const SyncRecover = Type.Object({
-  confirm: callback<() => boolean | Promise<boolean>>({ args: [], answer: Type.Boolean() }),
+  confirm: callback<(question: { readonly account: string }) => boolean | Promise<boolean>>({
+    args: [Type.Object({ account: Type.String() })],
+    answer: Type.Boolean(),
+  }),
   signal: Signal,
 })
 

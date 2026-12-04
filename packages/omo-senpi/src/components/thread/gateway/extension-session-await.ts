@@ -9,6 +9,8 @@ export type SessionAwait = {
   readonly timeoutMs: number
   readonly status: () => Promise<StoreExtensionResult<unknown>>
   readonly expire: () => Promise<StoreExtensionResult<unknown>>
+  /** The caller stopped waiting (an SDK call's signal or deadline): the wait ends unresolved, and the request is not expired. */
+  readonly abort?: AbortSignal
   /** Test seam (the store's `_test.onAwaitArmed`): called once, when the watch is armed and a status read answered not final, just before the first wait. */
   readonly onArmed?: () => void
   /** Test seam: replaces `fs.watch`, so a test can model a watch that drops every event. */
@@ -86,9 +88,14 @@ export async function awaitSessionRequest(request: SessionAwait): Promise<StoreE
     woken = true
     wake?.()
   }
+  const aborted = (): boolean => request.abort?.aborted === true
+  const stopped = (): StoreExtensionResult<unknown> =>
+    unresolved(basename(request.file), "the caller stopped waiting before it had one")
+  if (aborted()) return stopped()
   if (!existsSync(dirname(request.file))) {
     const current = await settle(request.status)
-    return final(current) ? current : await expireAndRead(request)
+    if (final(current)) return current
+    return aborted() ? stopped() : await expireAndRead(request)
   }
   const name = basename(request.file)
   const watchers: FSWatcher[] = []
@@ -113,13 +120,10 @@ export async function awaitSessionRequest(request: SessionAwait): Promise<StoreE
       woken = false
       const current = await settle(request.status)
       if (final(current)) return current
+      if (aborted()) return stopped()
       const remaining = deadline - Date.now()
       if (remaining <= 0) break
       if (woken) continue
-      if (!announced) {
-        announced = true
-        request.onArmed?.()
-      }
       const arrived = await new Promise<boolean>((resolve) => {
         if (woken || wakeFileArrived()) {
           resolve(true)
@@ -128,8 +132,10 @@ export async function awaitSessionRequest(request: SessionAwait): Promise<StoreE
         const done = (value: boolean): void => {
           clearTimeout(timer)
           clearInterval(recheck)
+          request.abort?.removeEventListener("abort", onAbort)
           resolve(value)
         }
+        const onAbort = (): void => done(false)
         const timer = setTimeout(() => done(false), remaining)
         const recheck = setInterval(
           () => {
@@ -138,8 +144,18 @@ export async function awaitSessionRequest(request: SessionAwait): Promise<StoreE
           Math.min(WAKE_FILE_RECHECK_MS, remaining),
         )
         wake = () => done(true)
+        request.abort?.addEventListener("abort", onAbort, { once: true })
+        if (aborted()) {
+          done(false)
+          return
+        }
+        if (!announced) {
+          announced = true
+          request.onArmed?.()
+        }
       })
       wake = undefined
+      if (aborted()) return stopped()
       if (!arrived) break
     }
     return await expireAndRead(request)

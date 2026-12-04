@@ -13,7 +13,7 @@ import {
 } from "../../packages/omo-senpi/src/components/omo-sdk/contract"
 import { callInputOf } from "./call-input"
 import { conformanceProblems } from "./conformance"
-import { builtRows, CONTEXT, open, pair, run, scenario } from "./conformance-fixture"
+import { builtRows, CONTEXT, headEvidence, open, pair, run, scenario } from "./conformance-fixture"
 import { runEffectScenarios, type ScenarioRun } from "./conformance-run"
 import type { Contract } from "./contract-check"
 import type { ObservedCall, TableScenario } from "./expectation"
@@ -45,7 +45,7 @@ const withScenario = (table: TableScenario): ScenarioTableFile[] =>
 const tableProblems = (table: TableScenario): string => scenarioProblems(rows, contract, withScenario(table)).join("\n")
 
 const problems = async (runs: readonly ScenarioRun[]): Promise<string> =>
-  conformanceProblems(builtRows, open, await runEffectScenarios(builtRows, runs), CONTEXT).join("\n")
+  conformanceProblems(builtRows, open, [...(await headEvidence()), ...(await runEffectScenarios(builtRows, runs))], CONTEXT).join("\n")
 const host = (op: string): ObservedCall => ({ port: "host", op, args: {} })
 const base = scenario("by-id", undefined)
 

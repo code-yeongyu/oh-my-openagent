@@ -1,15 +1,10 @@
 import {
-  assertedExpectation,
-  type BehaviourChange,
   type Cell,
-  isPrincipal,
   type MatrixLine,
   PRINCIPAL_KINDS,
   type Refusal,
 } from "../../packages/omo-senpi/src/components/omo-sdk/contract"
 import type { Row } from "./schema"
-import type { ScenarioTableFile, TableScenario } from "./scenario-table"
-
 // Slice P1a-s (#14949): the principal matrix of the security design's section 4, its refusal scenarios and the approved
 // behaviour changes of its section 10, against the registry and the scenario table. Each check returns the problems it
 // finds; the tests assert the real tree has none and that each check fails on a fixture that breaks it.
@@ -41,6 +36,24 @@ export function matrixProblems(
         problems.push(`${at}: ${kind} is refused with ${cell.code}, not a code of design 4.4's source lists`)
     }
   }
+  return problems
+}
+
+// Two lines on one registry row must not disagree, allow against refuse, for any principal, unless an input or a root
+// option tells them apart: a later reader of the matrix by row would otherwise find both answers.
+export function overlapProblems(lines: readonly MatrixLine[]): string[] {
+  const problems: string[] = []
+  const plain = lines.filter((line) => line.input === undefined && line.root === undefined)
+  for (const [index, first] of plain.entries())
+    for (const second of plain.slice(index + 1))
+      for (const row of first.rows.filter((id) => second.rows.includes(id)))
+        for (const kind of PRINCIPAL_KINDS) {
+          const outcomes = new Set([first.cells[kind].outcome, second.cells[kind].outcome])
+          if (outcomes.has("allow") && outcomes.has("refuse"))
+            problems.push(
+              `row ${row}: lines ${first.section} ${first.slug} and ${second.section} ${second.slug} disagree for ${kind}, and no input or root option tells them apart`,
+            )
+        }
   return problems
 }
 
@@ -280,77 +293,7 @@ export function inventoryProblems(
   return problems
 }
 
-export function refusalScenarioProblems(
-  refusals: readonly Refusal[],
-  changes: readonly BehaviourChange[],
-  files: readonly ScenarioTableFile[],
-): string[] {
-  const problems: string[] = []
-  const byId = new Map(files.flatMap((file) => file.scenarios).map((scenario) => [scenario.id, scenario]))
-  const byChange = new Map(changes.map((change) => [change.id, change]))
-  const expected = new Set(refusals.map((refusal) => refusal.scenario))
-  for (const refusal of refusals) {
-    const scenario = byId.get(refusal.scenario)
-    const at = `refusal ${refusal.scenario}`
-    if (scenario === undefined) {
-      problems.push(`${at}: no scenario in the scenario table`)
-      continue
-    }
-    if (scenario.row !== refusal.row) problems.push(`${at}: the scenario is on row ${scenario.row}`)
-    if (scenario.principal?.kind !== refusal.principal || !isPrincipal(scenario.principal))
-      problems.push(`${at}: the scenario's root is not built for a ${refusal.principal} principal`)
-    if (scenario.change !== refusal.change)
-      problems.push(`${at}: the scenario is not tied to ${refusal.change ?? "no change"}`)
-    const change = refusal.change === undefined ? undefined : byChange.get(refusal.change)
-    if (change !== undefined && assertedExpectation(change).outcome === "allow") continue
-    if (scenario.kind !== "refusal" || scenario.refusal !== refusal.code)
-      problems.push(`${at}: the scenario must answer ${refusal.code}`)
-    if (scenario.expect.length === 0 || scenario.expect.some((expectation) => expectation.count !== 0))
-      problems.push(`${at}: a refusal is answered before any side effect; every expectation counts 0 calls`)
-  }
-  for (const scenario of files.flatMap((file) => file.scenarios))
-    if (scenario.principal !== undefined && scenario.change === undefined && !expected.has(scenario.id))
-      problems.push(`scenario ${scenario.id}: builds its root for a principal, but no cell of the matrix refuses it`)
-  return problems
-}
-
-const assertsChange = (scenario: TableScenario, change: BehaviourChange): boolean => {
-  const asserted = assertedExpectation(change)
-  if (asserted.outcome === "allow") return scenario.kind === "effect"
-  return scenario.kind === "refusal" && scenario.refusal === asserted.code
-}
-
-export function behaviourChangeProblems(
-  changes: readonly BehaviourChange[],
-  files: readonly ScenarioTableFile[],
-): string[] {
-  const problems: string[] = []
-  const ids = changes.map((change) => change.id)
-  if (canonical(ids) !== canonical(["B1", "B2", "B3", "B4", "B5", "B6", "B7"]))
-    problems.push(`behaviour changes: the owner approved exactly B1 to B7, the table has ${ids.join(", ")}`)
-  const byId = new Map(changes.map((change) => [change.id, change]))
-  for (const change of changes) {
-    if (change.exists === "today" && change.today.says.trim() === "")
-      problems.push(`${change.id}: exists today, so it carries today's expectation`)
-    if (change.exists === "new" && "today" in change) problems.push(`${change.id}: a new operation has no today`)
-    if (change.evidence_present) problems.push(`${change.id}: no change's evidence exists at this head`)
-  }
-  for (const scenario of files.flatMap((file) => file.scenarios)) {
-    if (scenario.change === undefined) continue
-    const change = byId.get(scenario.change as BehaviourChange["id"])
-    if (change === undefined) {
-      problems.push(`scenario ${scenario.id}: names ${scenario.change}, not an approved change`)
-      continue
-    }
-    if (!change.rows.includes(scenario.row))
-      problems.push(`scenario ${scenario.id}: ${change.id} does not cover ${scenario.row}`)
-    if (!assertsChange(scenario, change))
-      problems.push(
-        `scenario ${scenario.id}: asserts other than ${change.id}'s ${change.evidence_present || change.exists === "new" ? "approved" : "today"} expectation`,
-      )
-  }
-  return problems
-}
+export { refusalScenarioProblems, behaviourChangeProblems } from "./authority-scenarios"
 
 /** A disagreement with the document that a named revision of it settles; it must still occur, or it is stale. */
 export type AwaitingRevision = { readonly problem: string; readonly why: string }

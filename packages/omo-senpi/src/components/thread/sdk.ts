@@ -6,6 +6,8 @@ import { storeRefusal } from "../omo-sdk/root/extension-codes"
 import { threadToolFailureOf } from "../omo-sdk/root/thread-failures"
 import {
   parseThreadParams,
+  THREAD_LIST_KEYS as LIST_KEYS,
+  THREAD_READ_KEYS as READ_KEYS,
   unknownKeys,
   threadToolParamSchemas,
   type ThreadCloseInput,
@@ -21,6 +23,7 @@ import type { StoreExtensionApi, StoreExtensionRegistration } from "./gateway/st
 import type { RelayDeliverySuccess } from "./gateway/transport"
 import type { GatewayDeliveryMode, GatewayDeliveryResult, GatewayDeliverySuccess } from "./gateway/types"
 import type { ThreadCoreOptions } from "./sdk-core/context"
+import type { BacklogRequest, BacklogResult } from "./tools/backlog-ops"
 import type { Failure } from "./sdk-core/failures"
 import type { LocatedThread } from "./sdk-core/reads"
 export type {
@@ -34,19 +37,24 @@ export type {
 } from "./gateway/store-extensions"
 export type { LocatedThread } from "./sdk-core/reads"
 
-export type ThreadSdkOptions = ThreadCoreOptions
+/** The core's options a script passes; the root's own remote source is the SDK root's alone. */
+export type ThreadSdkOptions = Omit<ThreadCoreOptions, "remoteSource">
 
 /**
  * The SDK's boundary check: a script that calls `createThreadSdk()` with no options, or without one of the four fields
  * every operation reads, gets a TypeError naming the missing fields instead of a property read deep inside.
  */
+// `uid` is the OS account: a POSIX uid, or on Windows the account SID, which the root's principal check validates.
+const isAccountId = (value: unknown): boolean =>
+  typeof value === "number" || (typeof value === "string" && value !== "")
+
 export function assertThreadSdkOptions(options: unknown): asserts options is ThreadSdkOptions {
   const given = typeof options === "object" && options !== null ? (options as Record<string, unknown>) : {}
   const missing = [
     ...(["agentDir", "cwd", "user"] as const).filter(
       (field) => typeof given[field] !== "string" || (given[field] as string).length === 0,
     ),
-    ...(typeof given["uid"] === "number" ? [] : ["uid"]),
+    ...(isAccountId(given["uid"]) ? [] : ["uid"]),
   ]
   if (missing.length > 0)
     throw new TypeError(`createThreadSdk needs { agentDir, cwd, uid, user }; missing or invalid: ${missing.join(", ")}`)
@@ -65,7 +73,9 @@ export type ThreadSdk = StoreExtensionApi & {
   /** `cli:<uid>`: the principal every receipt, budget and send of this SDK is keyed by. */
   readonly principal: string
   /** `state`: the thread states to list; the default lists every state but archived. */
-  readonly list: (request?: Scoped & { readonly state?: readonly ThreadState[] }) => Promise<ThreadToolResult>
+  readonly list: (
+    request?: Scoped & { readonly state?: readonly ThreadState[]; readonly children_of?: string },
+  ) => Promise<ThreadToolResult>
   readonly read: (
     request: Scoped & { readonly thread: string; readonly max_bytes?: number; readonly cursor?: string },
   ) => Promise<ThreadToolResult>
@@ -90,10 +100,23 @@ export type ThreadSdk = StoreExtensionApi & {
    * itself, never as a session, so `self` is `caller_context_missing` and a created thread records no creator.
    */
   readonly create: (request: ThreadCreateInput) => Promise<ThreadToolResult>
+  /** Contract row 30: lifts an interrupted run's hold on the holding device, never a person's Stop or a parent's hold. */
+  readonly resume: (request: Scoped & { readonly thread: string }) => Promise<ThreadToolResult>
   readonly interrupt: (request: ThreadInterruptInput) => Promise<ThreadToolResult>
   readonly close: (request: ThreadCloseInput) => Promise<ThreadToolResult>
   readonly rename: (request: ThreadRenameInput) => Promise<ThreadToolResult>
   readonly set_model: (request: ThreadSetModelInput) => Promise<ThreadToolResult>
+  /** Hands `thread` to the thread `to` as its new opener, recorded on the old opener's, the new one's and the child's devices. */
+  readonly handOver: (request: Scoped & { readonly thread: string; readonly to: string }) => Promise<ThreadToolResult>
+  /** Sets `thread`'s one JSON metadata value (at most 4 KB, refused `metadata_too_large` above, never cut). */
+  readonly setMetadata: (
+    request: Scoped & { readonly thread: string; readonly value: unknown },
+  ) => Promise<ThreadToolResult>
+  /**
+   * Cancels or moves (in order, sender and idempotency key kept) the pending deliveries of a session on this device that is
+   * not mid-turn and holds at most 128 queued lines, without loading it (#15187). `caller` is a label kept with the answer.
+   */
+  readonly backlog: (request: BacklogRequest) => Promise<BacklogResult>
   /** senpi `release_session` on the host that serves `thread`; a thrown transport failure is answered as `host_unavailable`. */
   readonly release: (
     thread: LocatedThread,
@@ -129,8 +152,6 @@ const FACADE_FIELD: ReadonlyMap<string, string> = new Map(
   Object.entries(SEND_PROJECTION).map(([facade, root]) => [root, facade]),
 )
 
-const LIST_KEYS = ["all_scope", "state"] as const
-const READ_KEYS = ["thread", "max_bytes", "cursor", "all_scope"] as const
 const SEND_KEYS = [
   "thread",
   "text",
@@ -157,13 +178,13 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
   assertThreadSdkOptions(options)
   const { agentDir, cwd, uid, user, env, host, store, remote, now } = options
   const { provenanceWorkspaces, engineStatusAll, workerModuleUrl, firstPromptWaitMs } = options
-  const { root, releaseLocated } = assembleThreadFacade({
+  const { root, releaseLocated, handOver, setMetadata, backlog } = assembleThreadFacade({
     agentDir,
     cwd,
     uid,
     user,
     ...(env === undefined ? {} : { env }),
-    principal: { kind: "script", uid },
+    principal: typeof uid === "number" ? { kind: "script", uid } : { kind: "script", sid: uid },
     threads: {
       ...(provenanceWorkspaces === undefined ? {} : { provenanceWorkspaces }),
       ...(engineStatusAll === undefined ? {} : { engineStatusAll }),
@@ -217,19 +238,29 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
     locate: async (request) => {
       const located = await threads.locate(request)
       return located.kind === "ok"
-        ? { kind: "ok", thread: located.located }
+        ? // The facade is a script principal's root: its located thread carries the endpoint and the session file path.
+          { kind: "ok", thread: located.located as LocatedThread }
         : { kind: "error", error: threadToolFailureOf(located) }
     },
     create: async (request) => {
       // The facade takes the tool's create schema, narrower than the root's: what it refused, it still refuses as it did.
       const parsed = parseThreadParams(threadToolParamSchemas.thread_create, request)
       if (parsed.kind === "error") return parsed as ThreadToolResult
+      // thread_create({ thread, resume: true }) is the resume verb's alias form (contract row 30).
+      if (request.resume === true) {
+        const { resume: _alias, ...rest } = request
+        return asThreadResult(await threads.resume({ ...rest, thread: rest.thread ?? "" }))
+      }
       return asThreadResult(await threads.create(request))
     },
+    resume: async (request) => asThreadResult(await threads.resume(request)),
     interrupt: async (request) => asThreadResult(await threads.interrupt(request)),
     close: async (request) => asThreadResult(await threads.close(request)),
     rename: async (request) => asThreadResult(await threads.rename(request)),
     set_model: async (request) => asThreadResult(await threads.setModel(request)),
+    handOver,
+    setMetadata,
+    backlog,
     release: releaseLocated,
     warmDaemon: async () => {
       const warmed = await root.daemon.warm({})

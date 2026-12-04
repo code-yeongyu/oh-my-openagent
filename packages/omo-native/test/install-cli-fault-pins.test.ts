@@ -49,9 +49,13 @@ function faultFixture() {
   const app = join(root, "app")
   cpSync(join(SOURCE_ROOT, "bin"), join(app, "bin"), { recursive: true })
   writeFile(join(app, "package.json"), JSON.stringify({ name: "omo-ai", version: "test", type: "module" }))
+  // The child's own temp files (the compiled entry's trust stage among them) stay inside the fixture root.
+  const childTmp = join(root, "tmp")
+  mkdirSync(childTmp, { recursive: true, mode: 0o700 })
+  chmodSync(childTmp, 0o700)
   const env = {
     PATH: "/usr/bin:/bin",
-    ...(process.env.TMPDIR === undefined ? {} : { TMPDIR: process.env.TMPDIR }),
+    TMPDIR: childTmp,
     HOME: home,
     USERPROFILE: home,
     SENPI_CODING_AGENT_DIR: agentDir,
@@ -98,7 +102,7 @@ describe.skipIf(process.platform === "win32")("C1c fault pins: a setup stage who
     expect({ status: seen.status, imported: seen.imported, stderr: compiledStderr(seen.stderr) }).toEqual({
       status: 1,
       imported: ["google"],
-      stderr: "omo: ENOTDIR: not a directory, lstat '<ROOT>/agent/skills/fixture-skill'\n",
+      stderr: "omo setup: ENOTDIR\n",
     })
   })
 
@@ -112,7 +116,7 @@ describe.skipIf(process.platform === "win32")("C1c fault pins: a setup stage who
     expect(seen.status).toBe(1)
     expect(
       compiledStderr(seen.stderr).startsWith(
-        "omo: ENOTDIR: not a directory, lstat '<ROOT>/agent/skills/fixture-skill'\n",
+        "omo setup: ENOTDIR\n",
       ),
     ).toBe(true)
     expect(seen.stderr).toContain("at applyAssets (")
@@ -126,7 +130,7 @@ describe.skipIf(process.platform === "win32")("C1c fault pins: a setup stage who
     })
     const seen = outcome(result, fixture)
     expect({ status: seen.status, imported: seen.imported }).toEqual({ status: 1, imported: ["google"] })
-    expect(seen.stderr.startsWith("omo: ENOTDIR: not a directory, lstat '<ROOT>/agent/skills/fixture-skill'\n")).toBe(
+    expect(seen.stderr.startsWith("omo setup: ENOTDIR\n")).toBe(
       true,
     )
     expect(seen.stderr).toContain("at applyAssets (")
@@ -146,7 +150,7 @@ describe.skipIf(process.platform === "win32")("C1c fault pins: a setup stage who
         ],
         "status": 1,
         "stderr": 
-      "omo: ENOTDIR: not a directory, lstat '<ROOT>/agent/skills/fixture-skill'
+      "omo setup: ENOTDIR
       "
       ,
         "stdout": 

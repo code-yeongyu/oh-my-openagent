@@ -3,7 +3,9 @@ import { userInfo } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 
-import { integerOption, parseArgs, stateOption, THREAD_EXIT, THREAD_STATES } from "./thread-args.js"
+import { integerOption, parseArgs, stateOption, THREAD_EXIT, validateThreadArgs } from "./thread-args.js"
+import { escapeForDisplay } from "./display-escape.js"
+import { isReadCursor } from "./thread-read-cursor.js"
 import { humanLines } from "./thread-output.js"
 
 export { THREAD_EXIT } from "./thread-args.js"
@@ -16,12 +18,13 @@ export { THREAD_EXIT } from "./thread-args.js"
  */
 
 const USAGE = [
-  "usage: omo thread <list|send|read|close> [options] [--json]",
+  "usage: omo thread <list|send|read|close|resume> [options] [--json]",
   "",
   "  list      [--all-scope] [--state opening|running|idle|inactive|archived[,...]]  (repeatable; default: all but archived)",
   "  send      <target> <text> [--mode auto|steer|follow_up] [--expected-turn <n>] [--idempotency-key <k>] [--collapse-key <k>]",
-  "  read      <target> [--limit <items>] [--max-bytes <n>] [--cursor <c>]",
+  "  read      <target> [--limit <items>] [--from-start] [--max-bytes <n>] [--cursor <c>]",
   "  close     <target> [--force | --graceful [--wait-ms <n>]] [--idempotency-key <k>]",
+  "  resume    <target>  (interrupted runs only)",
   "",
   "  <target>/<session> takes a thread id, session id, alias, exact name, unique id prefix,",
   "                or <device>/<thread> (device: id, here, name or unique device id prefix)",
@@ -33,6 +36,12 @@ const USAGE = [
 const COMMON = ["--json", "--all-scope"]
 
 const COMMANDS = {
+  resume: {
+    values: [],
+    booleans: [],
+    arity: [1, 1],
+    call: (sdk, p, _o, scope) => sdk.resume({ ...scope, thread: p[0] }),
+  },
   list: {
     values: ["--state"],
     repeatable: ["--state"],
@@ -44,7 +53,7 @@ const COMMANDS = {
     },
   },
   send: {
-    values: ["--mode", "--expected-turn", "--idempotency-key", "--collapse-key"],
+    values: ["--delivery", "--mode", "--expected-turn", "--idempotency-key", "--collapse-key"],
     booleans: [],
     arity: [2, 2],
     call: (sdk, p, o, scope) =>
@@ -52,7 +61,7 @@ const COMMANDS = {
         ...scope,
         thread: p[0],
         text: p[1],
-        mode: o["--mode"],
+        mode: o["--delivery"] ?? o["--mode"],
         expected_turn_id: integerOption(o, "--expected-turn"),
         idempotency_key: o["--idempotency-key"],
         collapse_key: o["--collapse-key"],
@@ -60,13 +69,18 @@ const COMMANDS = {
   },
   read: {
     values: ["--limit", "--max-bytes", "--cursor"],
-    booleans: [],
+    booleans: ["--from-start"],
     arity: [1, 1],
-    call: async (sdk, p, o, scope) =>
-      lastItems(
-        await sdk.read({ ...scope, thread: p[0], max_bytes: integerOption(o, "--max-bytes"), cursor: o["--cursor"] }),
-        integerOption(o, "--limit"),
-      ),
+    // #15146: the window is the reader's, so --limit widens it past 60 and --from-start reads from the first message.
+    call: (sdk, p, o, scope, flags) =>
+      sdk.read({
+        ...scope,
+        thread: p[0],
+        max_bytes: integerOption(o, "--max-bytes"),
+        cursor: o["--cursor"],
+        limit: integerOption(o, "--limit"),
+        ...(flags.has("--from-start") ? { from_start: true } : {}),
+      }),
   },
   close: {
     values: ["--wait-ms", "--idempotency-key"],
@@ -85,36 +99,11 @@ const COMMANDS = {
   },
 }
 
-const INTEGER_FLAGS = ["--expected-turn", "--limit", "--max-bytes"]
-const CHOICE_FLAGS = { "--mode": ["auto", "steer", "follow_up"] }
-
-function lastItems(result, limit) {
-  if (limit === undefined || result.kind !== "ok") return result
-  return { ...result, items: result.items.slice(Math.max(0, result.items.length - limit)) }
-}
-
-function validate(name, parsed) {
-  const [min, max] = COMMANDS[name].arity
-  const count = parsed.positionals.length
-  if (count < min || count > max) return `expects ${min === max ? min : `${min}-${max}`} argument(s), got ${count}`
-  for (const flag of INTEGER_FLAGS)
-    if (Number.isNaN(integerOption(parsed.options, flag) ?? 0)) return `${flag} must be a non-negative integer`
-  const unknownState = (stateOption(parsed.options) ?? []).find((state) => !THREAD_STATES.includes(state))
-  if (unknownState !== undefined) return `--state must be one of ${THREAD_STATES.join(", ")}, got '${unknownState}'`
-  for (const [flag, choices] of Object.entries(CHOICE_FLAGS)) {
-    const value = parsed.options[flag]
-    if (value !== undefined && !choices.includes(value))
-      return `${flag} must be one of ${choices.join(", ")}, got '${value}'`
-  }
-  if (name === "send" && parsed.positionals[1].trim() === "") return "<text> is empty"
-  return undefined
-}
-
 /** With `--json`, a failure the CLI answers itself is printed in the SDK's error shape, so stdout is always one JSON value. */
 function refuse({ stdout, stderr }, json, code, line, nextAction) {
   if (json)
     stdout.write(`${JSON.stringify({ kind: "error", error: { code, message: line, next_action: nextAction } })}\n`)
-  stderr.write(`${line}\n`)
+  stderr.write(`${escapeForDisplay(line)}\n`)
 }
 
 /** `--json` among the options, before `--`: a usage error is still answered in JSON when the parse itself failed. */
@@ -126,7 +115,9 @@ function launchJson(args) {
 export function threadExitCode(result) {
   if (result?.kind === "ok") return THREAD_EXIT.ok
   const code = result?.error?.code
-  if (code === "host_unavailable") return THREAD_EXIT.unavailable
+  // Nothing answering: no host, no device service to reach another device through, or this device signed out (#15689).
+  if (code === "host_unavailable" || code === "device_service_unavailable" || code === "signed_out")
+    return THREAD_EXIT.unavailable
   if (code === "internal_error") return THREAD_EXIT.failed
   return THREAD_EXIT.refused
 }
@@ -168,7 +159,14 @@ export async function loadThreadSdk({
       error: `the plugin's thread SDK could not be loaded from ${join(pluginRoot, "runtime", "thread-sdk")}: ${error instanceof Error ? error.message : String(error)}`,
     }
   }
-  const who = identity ?? { uid: process.getuid?.() ?? 0, user: userInfo().username }
+  let who = identity
+  if (who === undefined) {
+    try {
+      who = { uid: module.processAccountId(), user: userInfo().username }
+    } catch (error) {
+      return { code: "unsupported", error: error instanceof Error ? error.message : String(error) }
+    }
+  }
   const remote = await cliRemoteSurface({ pluginRoot, env, cwd, stderr, reinstall, importThreadClient })
   return {
     sdk: module.createThreadSdk({
@@ -195,7 +193,7 @@ async function cliRemoteSurface({ pluginRoot, env, cwd, stderr, reinstall, impor
     client = await importThreadClient()
   } catch (error) {
     stderr.write(
-      `omo: the plugin's thread client could not be loaded from ${threadClientPath(pluginRoot)} (${error instanceof Error ? error.message : String(error)}); aliases and other devices' threads are unreachable, only this device's threads are.\n  next: ${reinstall ?? "Reinstall omo, then retry."}\n`,
+      `omo: the plugin's thread client could not be loaded from ${escapeForDisplay(threadClientPath(pluginRoot))} (${escapeForDisplay(error instanceof Error ? error.message : String(error))}); aliases and other devices' threads are unreachable, only this device's threads are.\n  next: ${escapeForDisplay(reinstall ?? "Reinstall omo, then retry.")}\n`,
     )
     return undefined
   }
@@ -211,7 +209,7 @@ async function cliRemoteSurface({ pluginRoot, env, cwd, stderr, reinstall, impor
     (await import(pathToFileURL(join(pluginRoot, "extensions", "omo-device-account.js")).href)).cliServiceAccess({
       env,
       cwd,
-      log: (line) => stderr.write(`omo: ${line}\n`),
+      log: (line) => stderr.write(`omo: ${escapeForDisplay(line)}\n`),
     })
   return client.createCliRemoteSurface({ version, loadAccess })
 }
@@ -256,7 +254,7 @@ export async function runThreadCommand(args, options) {
     values: command.values,
     repeatable: command.repeatable ?? [],
   })
-  const problem = parsed.error ?? validate(name, parsed)
+  const problem = parsed.error ?? validateThreadArgs(name, command, parsed)
   if (problem !== undefined) {
     refuse(
       options,
@@ -266,6 +264,16 @@ export async function runThreadCommand(args, options) {
       `Run omo thread --help for the ${name} options.`,
     )
     return THREAD_EXIT.usage
+  }
+  if (name === "read" && parsed.options["--cursor"] !== undefined && !isReadCursor(parsed.options["--cursor"])) {
+    refuse(
+      options,
+      json,
+      "cursor_invalid",
+      "omo thread read: the cursor was not issued by the reader.",
+      "Run omo thread read without --cursor to get a fresh cursor.",
+    )
+    return THREAD_EXIT.refused
   }
   const loaded = await loadThreadSdk(options)
   if (loaded.error !== undefined && loaded.code === "internal_error") {
@@ -291,12 +299,12 @@ export async function runThreadCommand(args, options) {
   }
   try {
     const scope = parsed.flags.has("--all-scope") ? { all_scope: true } : {}
-    const result = await command.call(loaded.sdk, parsed.positionals, parsed.options, scope)
+    const result = await command.call(loaded.sdk, parsed.positionals, parsed.options, scope, parsed.flags)
     const exitCode = threadExitCode(result)
     if (result.kind !== "ok") {
       if (json) stdout.write(`${JSON.stringify(result)}\n`)
       stderr.write(
-        `omo thread ${name}: ${result.error.code}: ${result.error.message}\n  next: ${result.error.next_action}\n`,
+        `omo thread ${name}: ${escapeForDisplay(String(result.error.code))}: ${escapeForDisplay(String(result.error.message))}\n  next: ${escapeForDisplay(String(result.error.next_action))}\n`,
       )
       return exitCode
     }
@@ -309,7 +317,7 @@ export async function runThreadCommand(args, options) {
       .dispose()
       .catch((error) =>
         stderr.write(
-          `omo thread: closing the gateway store failed: ${error instanceof Error ? error.message : String(error)}\n`,
+          `omo thread: closing the gateway store failed: ${escapeForDisplay(error instanceof Error ? error.message : String(error))}\n`,
         ),
       )
   }

@@ -1,15 +1,8 @@
-import type { Namespace, OmoPrincipal, OmoSdkRoot, RootCallKey } from "../contract"
+import type { CanonicalMember } from "../contract/root"
+import type { Namespace, OmoPrincipal, RootCallKey } from "../contract"
 
-type At<Node, Key extends string> = Key extends `${infer Head}.${infer Rest}`
-  ? Head extends keyof Node
-    ? At<Node[Head], Rest>
-    : never
-  : Key extends keyof Node
-    ? Node[Key]
-    : never
-
-/** The member of the root type that one registry key names, so a namespace's implementation is checked against it. */
-export type MemberOf<Key extends RootCallKey> = At<OmoSdkRoot, Key>
+/** Internal implementations receive canonical validated input. */
+export type MemberOf<Key extends RootCallKey> = CanonicalMember<Key>
 
 /** What one namespace module serves: a member per call it implements; every call it leaves out answers not_implemented. */
 export type Members = { readonly [Key in RootCallKey]?: MemberOf<Key> }
@@ -21,6 +14,11 @@ export type NamespaceServing = {
   readonly legacy?: readonly RootCallKey[]
   /** Synchronous: aborts what is in flight, as `close()` does today. */
   readonly close?: () => void
+  /**
+   * Synchronous: dispose() began. The namespace refuses every core use from now on, though the root waits for the
+   * admissions still pending before it calls `dispose`.
+   */
+  readonly disposing?: () => void
   /** Releases what the core holds (the gateway store, the remote sessions). */
   readonly dispose?: () => Promise<void>
   /**
@@ -50,7 +48,7 @@ export type NamespaceCore<N extends Namespace> = {
 export type CoreLoader<N extends Namespace> = (context: CoreContext) => Promise<NamespaceCore<N>>
 
 /** The namespaces whose core lives in the launcher library; every other namespace's core is this component's own. */
-export const LAUNCHER_NAMESPACES = ["diagnostics", "install"] as const satisfies readonly Namespace[]
+export const LAUNCHER_NAMESPACES = ["diagnostics", "install", "sync"] as const satisfies readonly Namespace[]
 export type LauncherNamespace = (typeof LAUNCHER_NAMESPACES)[number]
 
 /** A loader adds a launcher-side namespace; it never replaces a core this component serves itself. */

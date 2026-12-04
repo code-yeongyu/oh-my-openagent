@@ -1,7 +1,13 @@
 {
   "domain": "threads",
   "inert": {
-    "threads.create.fork_from": "every value is refused unsupported (details.reason fork_unsupported) until the engine forks on open (#13031); scenario threads.create/fork pins that refusal"
+    "threads.create.fork_from": "every value is refused unsupported (details.reason fork_unsupported) until the engine forks on open (#13031); scenario threads.create/fork pins that refusal",
+    "threads.close.role": "recorded only in the retirement mark (retired.ts, #15211): the close's port calls are the same with or without it; a later send's target_retired refusal names it (threads.send/retired)",
+    "threads.close.successor": "recorded only in the retirement mark (retired.ts, #15211): the close's port calls are the same with or without it; a later send's target_retired refusal points at it (threads.send/retired)",
+    "threads.close.mine": "it only refuses: with it a close goes ahead exactly as without it, or is refused not_creator (another session's thread) or caller_context_missing (a script) and nothing is closed; scenarios threads.close/mine-not-creator and threads.close/mine-from-script pin both",
+    "threads.resume.resume": "the alias marker thread_create's resume branch passes: threads.resume({ thread }) and threads.resume({ thread, resume: true }) are one call, so no scenario can differ in it",
+    "threads.create.all_scope": "a create already finds an existing thread in every workspace and on every device (#15073): true calls the same ports as no value, false is refused before any port",
+    "threads.send.attachments": "Supplying attachments is a pre-effect unsupported refusal until T1s provides a carrier (design amendment 24)."
   },
   "scenarios": [
     {
@@ -12,16 +18,26 @@
       "expect": [
         {
           "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "workspace"
-          }
+          "op": "list_sessions"
         },
         {
           "port": "remote",
           "op": "sessions.list"
         }
-      ]
+      ],
+      "answer": {
+        "kind": "ok",
+        "scope": "workspace",
+        "threads": {
+          "0": {
+            "thread": "t-1"
+          },
+          "1": {
+            "thread": "t-2"
+          },
+          "length": 2
+        }
+      }
     },
     {
       "id": "threads.list/all-scope",
@@ -33,16 +49,29 @@
       "expect": [
         {
           "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "all"
-          }
+          "op": "list_sessions"
         },
         {
           "port": "remote",
           "op": "sessions.list"
         }
-      ]
+      ],
+      "answer": {
+        "kind": "ok",
+        "scope": "all",
+        "threads": {
+          "0": {
+            "thread": "t-1"
+          },
+          "1": {
+            "thread": "t-3"
+          },
+          "2": {
+            "thread": "t-2"
+          },
+          "length": 3
+        }
+      }
     },
     {
       "id": "threads.list/state-filter",
@@ -50,30 +79,26 @@
       "kind": "effect",
       "input": {
         "state": [
-          "idle",
-          "archived"
+          "running"
         ]
       },
       "expect": [
         {
           "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "workspace",
-            "state": [
-              "idle",
-              "archived"
-            ]
-          }
+          "op": "list_sessions"
         },
         {
           "port": "remote",
-          "op": "sessions.list",
-          "args": {
-            "archived": true
-          }
+          "op": "sessions.list"
         }
-      ]
+      ],
+      "answer": {
+        "kind": "ok",
+        "scope": "workspace",
+        "threads": {
+          "length": 0
+        }
+      }
     },
     {
       "id": "threads.list/idempotent-repeat",
@@ -84,19 +109,29 @@
       },
       "expect": [
         {
-          "port": "store",
-          "op": "idempotency_get",
-          "args": {
-            "key": "k1"
-          },
-          "result": {
-            "stored": true
-          }
-        },
-        {
           "port": "host",
-          "op": "list_sessions",
-          "count": 0
+          "op": "list_sessions"
+        }
+      ],
+      "then": [
+        {
+          "input": {
+            "idempotency_key": "k1"
+          },
+          "expect": [
+            {
+              "port": "store",
+              "op": "idempotency_get",
+              "args": {
+                "key": "k1"
+              }
+            },
+            {
+              "port": "host",
+              "op": "list_sessions",
+              "count": 0
+            }
+          ]
         }
       ]
     },
@@ -110,17 +145,23 @@
       "expect": [
         {
           "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "workspace",
-            "workspace": "/w/app"
-          }
+          "op": "list_sessions"
         },
         {
           "port": "remote",
           "op": "sessions.list"
         }
-      ]
+      ],
+      "answer": {
+        "kind": "ok",
+        "scope": "workspace",
+        "threads": {
+          "0": {
+            "thread": "t-2"
+          },
+          "length": 1
+        }
+      }
     },
     {
       "id": "threads.list/device",
@@ -132,17 +173,23 @@
       "expect": [
         {
           "port": "host",
-          "op": "list_sessions",
-          "count": 0
+          "op": "list_sessions"
         },
         {
           "port": "remote",
-          "op": "sessions.list",
-          "args": {
-            "device": "studio"
-          }
+          "op": "sessions.list"
         }
-      ]
+      ],
+      "answer": {
+        "kind": "ok",
+        "scope": "workspace",
+        "threads": {
+          "0": {
+            "thread": "t-2"
+          },
+          "length": 1
+        }
+      }
     },
     {
       "id": "threads.list/project",
@@ -154,44 +201,48 @@
       "expect": [
         {
           "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "workspace"
-          }
+          "op": "list_sessions"
         },
         {
           "port": "remote",
-          "op": "sessions.list",
-          "args": {
-            "project": "/w/app"
-          }
+          "op": "sessions.list"
         }
-      ]
+      ],
+      "answer": {
+        "kind": "ok",
+        "scope": "workspace",
+        "threads": {
+          "length": 0
+        }
+      }
     },
     {
       "id": "threads.list/name",
       "row": "threads.list",
       "kind": "effect",
       "input": {
-        "name": "review"
+        "name": "lane t-1"
       },
       "expect": [
         {
           "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "workspace",
-            "name": "review"
-          }
+          "op": "list_sessions"
         },
         {
           "port": "remote",
-          "op": "sessions.list",
-          "args": {
-            "name": "review"
-          }
+          "op": "sessions.list"
         }
-      ]
+      ],
+      "answer": {
+        "kind": "ok",
+        "scope": "workspace",
+        "threads": {
+          "0": {
+            "thread": "t-1"
+          },
+          "length": 1
+        }
+      }
     },
     {
       "id": "threads.list/archived-only",
@@ -203,22 +254,20 @@
       "expect": [
         {
           "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "workspace",
-            "state": [
-              "archived"
-            ]
-          }
+          "op": "list_sessions"
         },
         {
           "port": "remote",
-          "op": "sessions.list",
-          "args": {
-            "archived": true
-          }
+          "op": "sessions.list"
         }
-      ]
+      ],
+      "answer": {
+        "kind": "ok",
+        "scope": "workspace",
+        "threads": {
+          "length": 0
+        }
+      }
     },
     {
       "id": "threads.list/bad-state",
@@ -240,387 +289,8 @@
       ]
     },
     {
-      "id": "threads.resolve/by-name",
-      "row": "threads.resolve",
-      "kind": "effect",
-      "input": {
-        "address": "review"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "workspace"
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.resolve",
-          "args": {
-            "address": "review"
-          }
-        }
-      ]
-    },
-    {
-      "id": "threads.resolve/all-scope",
-      "row": "threads.resolve",
-      "kind": "effect",
-      "input": {
-        "address": "review",
-        "all_scope": true
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "all"
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.resolve",
-          "args": {
-            "address": "review"
-          }
-        }
-      ]
-    },
-    {
-      "id": "threads.resolve/workspace",
-      "row": "threads.resolve",
-      "kind": "effect",
-      "input": {
-        "address": "review",
-        "workspace": "/w/app"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "workspace",
-            "workspace": "/w/app"
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.resolve",
-          "args": {
-            "address": "review"
-          }
-        }
-      ]
-    },
-    {
-      "id": "threads.resolve/missing",
-      "row": "threads.resolve",
-      "kind": "refusal",
-      "refusal": "not_found",
-      "input": {
-        "address": "nobody"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions"
-        },
-        {
-          "port": "remote",
-          "op": "sessions.resolve",
-          "result": {
-            "code": "not_found"
-          }
-        }
-      ]
-    },
-    {
-      "id": "threads.resolve/two-holders",
-      "row": "threads.resolve",
-      "kind": "refusal",
-      "refusal": "ambiguous_target",
-      "input": {
-        "address": "review"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "result": {
-            "names": [
-              "review",
-              "review"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "id": "threads.resolve/other-workspace",
-      "row": "threads.resolve",
-      "kind": "refusal",
-      "refusal": "scope_denied",
-      "input": {
-        "address": "elsewhere"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "workspace"
-          },
-          "result": {
-            "out_of_scope": [
-              "elsewhere"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "id": "threads.resolve/device-silent",
-      "row": "threads.resolve",
-      "kind": "refusal",
-      "refusal": "host_unavailable",
-      "input": {
-        "address": "studio/review"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.resolve",
-          "result": {
-            "listing": "incomplete"
-          }
-        }
-      ]
-    },
-    {
-      "id": "threads.read/newest",
+      "id": "threads.read/wait-settles",
       "row": "threads.read",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "get_messages",
-          "args": {
-            "thread": "t-1",
-            "max_bytes": 131072
-          }
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.read/older-page",
-      "row": "threads.read",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "cursor": "c1"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "get_messages",
-          "args": {
-            "thread": "t-1",
-            "cursor": "c1"
-          }
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.read/budget",
-      "row": "threads.read",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "max_bytes": 4096
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "get_messages",
-          "args": {
-            "thread": "t-1",
-            "max_bytes": 4096
-          }
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.read/all-scope",
-      "row": "threads.read",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "all_scope": true
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "all"
-          }
-        },
-        {
-          "port": "host",
-          "op": "get_messages",
-          "args": {
-            "thread": "t-1",
-            "max_bytes": 131072
-          }
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.read/idempotent-repeat",
-      "row": "threads.read",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "idempotency_key": "k1"
-      },
-      "expect": [
-        {
-          "port": "store",
-          "op": "idempotency_get",
-          "args": {
-            "key": "k1"
-          },
-          "result": {
-            "stored": true
-          }
-        },
-        {
-          "port": "host",
-          "op": "get_messages",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.read/limit",
-      "row": "threads.read",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "limit": 5
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "get_messages",
-          "args": {
-            "thread": "t-1",
-            "max_bytes": 131072
-          },
-          "result": {
-            "items": 9
-          }
-        },
-        {
-          "port": "host",
-          "op": "get_messages",
-          "args": {
-            "thread": "t-1",
-            "limit": 5
-          },
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.read/missing",
-      "row": "threads.read",
-      "kind": "refusal",
-      "refusal": "not_found",
-      "input": {
-        "thread": "nobody"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "get_messages",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.read/stale-cursor",
-      "row": "threads.read",
-      "kind": "refusal",
-      "refusal": "cursor_stale",
-      "input": {
-        "thread": "t-1",
-        "cursor": "c0"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "get_messages",
-          "args": {
-            "cursor": "c0"
-          },
-          "result": {
-            "revision_moved": true
-          }
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.read/bad-cursor",
-      "row": "threads.read",
-      "kind": "refusal",
-      "refusal": "cursor_invalid",
-      "input": {
-        "thread": "t-1",
-        "cursor": "%%"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "get_messages",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.read/other-workspace",
-      "row": "threads.read",
-      "kind": "refusal",
-      "refusal": "scope_denied",
-      "input": {
-        "thread": "elsewhere"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "get_messages",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.readAfterWait/settles",
-      "row": "threads.readAfterWait",
       "kind": "effect",
       "input": {
         "thread": "t-1",
@@ -629,10 +299,9 @@
       "expect": [
         {
           "port": "host",
-          "op": "wait_idle",
+          "op": "subscribe",
           "args": {
-            "thread": "t-1",
-            "wait_ms": 5000
+            "thread": "t-1"
           }
         },
         {
@@ -640,24 +309,41 @@
           "op": "get_messages",
           "args": {
             "thread": "t-1"
+          },
+          "result": {
+            "items": 9
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "items": {
+          "length": 9
+        },
+        "wait": {
+          "outcome": "settled"
+        }
+      }
     },
     {
-      "id": "threads.readAfterWait/page",
-      "row": "threads.readAfterWait",
+      "id": "threads.read/wait-page",
+      "row": "threads.read",
       "kind": "effect",
       "input": {
         "thread": "t-1",
         "wait_ms": 5000,
-        "cursor": "c1"
+        "cursor": "dDFvOjkua3FqNjE6Njow"
       },
       "expect": [
         {
           "port": "host",
-          "op": "wait_idle",
+          "op": "subscribe",
           "args": {
             "thread": "t-1"
           }
@@ -666,26 +352,41 @@
           "port": "host",
           "op": "get_messages",
           "args": {
-            "thread": "t-1",
-            "cursor": "c1"
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "answer": {
+        "kind": "ok",
+        "items": {
+          "5": {
+            "content": "\"message 5\""
+          },
+          "length": 6
+        }
+      }
     },
     {
-      "id": "threads.readAfterWait/budget",
-      "row": "threads.readAfterWait",
+      "id": "threads.read/wait-budget",
+      "row": "threads.read",
       "kind": "effect",
       "input": {
         "thread": "t-1",
         "wait_ms": 5000,
-        "max_bytes": 4096
+        "max_bytes": 32
       },
       "expect": [
         {
           "port": "host",
-          "op": "wait_idle",
+          "op": "subscribe",
           "args": {
             "thread": "t-1"
           }
@@ -694,50 +395,155 @@
           "port": "host",
           "op": "get_messages",
           "args": {
-            "thread": "t-1",
-            "max_bytes": 4096
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "answer": {
+        "kind": "ok",
+        "truncated": true
+      }
     },
     {
-      "id": "threads.readAfterWait/all-scope",
-      "row": "threads.readAfterWait",
+      "id": "threads.read/wait-limit",
+      "row": "threads.read",
       "kind": "effect",
       "input": {
         "thread": "t-1",
+        "wait_ms": 5000,
+        "limit": 5
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
+          }
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "items": {
+          "0": {
+            "seq": 1,
+            "content": "\"message 4\""
+          },
+          "4": {
+            "seq": 5,
+            "content": "\"message 8\""
+          },
+          "length": 5
+        }
+      }
+    },
+    {
+      "id": "threads.read/wait-from-start",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "from_start": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 80
+          }
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "answer": {
+        "kind": "ok",
+        "items": {
+          "0": {
+            "content": "\"message 0\""
+          }
+        }
+      }
+    },
+    {
+      "id": "threads.read/wait-all-scope",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-3",
         "wait_ms": 5000,
         "all_scope": true
       },
       "expect": [
         {
           "port": "host",
-          "op": "list_sessions",
+          "op": "subscribe",
           "args": {
-            "scope": "all"
-          }
-        },
-        {
-          "port": "host",
-          "op": "wait_idle",
-          "args": {
-            "thread": "t-1"
+            "thread": "t-3"
           }
         },
         {
           "port": "host",
           "op": "get_messages",
           "args": {
-            "thread": "t-1"
+            "thread": "t-3"
+          },
+          "result": {
+            "items": 9
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "answer": {
+        "kind": "ok",
+        "thread": "t-3"
+      }
     },
     {
-      "id": "threads.readAfterWait/idempotent-repeat",
-      "row": "threads.readAfterWait",
+      "id": "threads.read/wait-idempotent-repeat",
+      "row": "threads.read",
       "kind": "effect",
       "input": {
         "thread": "t-1",
@@ -746,26 +552,62 @@
       },
       "expect": [
         {
-          "port": "store",
-          "op": "idempotency_get",
+          "port": "host",
+          "op": "subscribe",
           "args": {
-            "key": "k1"
-          },
-          "result": {
-            "stored": true
+            "thread": "t-1"
           }
         },
         {
           "port": "host",
-          "op": "wait_idle",
-          "count": 0
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
+          }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "wait_ms": 5000,
+            "idempotency_key": "k1"
+          },
+          "expect": [
+            {
+              "port": "store",
+              "op": "idempotency_get",
+              "args": {
+                "key": "k1"
+              }
+            },
+            {
+              "port": "host",
+              "op": "subscribe",
+              "count": 0
+            }
+          ]
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "wait": {
+          "outcome": "settled"
+        }
+      }
     },
     {
-      "id": "threads.readAfterWait/times-out",
-      "row": "threads.readAfterWait",
+      "id": "threads.read/wait-times-out",
+      "row": "threads.read",
       "kind": "effect",
       "input": {
         "thread": "t-1",
@@ -774,20 +616,9 @@
       "expect": [
         {
           "port": "host",
-          "op": "wait_idle",
+          "op": "subscribe",
           "args": {
-            "thread": "t-1",
-            "wait_ms": 10
-          },
-          "result": {
-            "outcome": "timeout"
-          }
-        },
-        {
-          "port": "clock",
-          "op": "sleep",
-          "args": {
-            "ms": 10
+            "thread": "t-1"
           }
         },
         {
@@ -795,14 +626,36 @@
           "op": "get_messages",
           "args": {
             "thread": "t-1"
+          },
+          "result": {
+            "items": 9
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "watch": "pending"
+          }
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "wait": {
+          "outcome": "timeout"
+        }
+      }
     },
     {
-      "id": "threads.readAfterWait/missing",
-      "row": "threads.readAfterWait",
+      "id": "threads.read/wait-missing",
+      "row": "threads.read",
       "kind": "refusal",
       "refusal": "not_found",
       "input": {
@@ -812,33 +665,46 @@
       "expect": [
         {
           "port": "host",
-          "op": "wait_idle",
+          "op": "subscribe",
           "count": 0
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      }
     },
     {
-      "id": "threads.readAfterWait/no-wait",
-      "row": "threads.readAfterWait",
-      "kind": "refusal",
-      "refusal": "invalid_arguments",
-      "invalid": true,
+      "id": "threads.read/wait-no-wait",
+      "row": "threads.read",
+      "kind": "effect",
       "input": {
         "thread": "t-1"
       },
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "target": "this_device",
       "expect": [
         {
           "port": "host",
-          "op": "wait_idle",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "subscribe",
           "count": 0
         }
-      ],
-      "target": "this_device"
+      ]
     },
     {
-      "id": "threads.receipt/own-delivery",
-      "row": "threads.receipt",
+      "id": "threads.read/receipt-own-delivery",
+      "row": "threads.read",
       "kind": "effect",
       "input": {
         "thread": "t-1",
@@ -862,8 +728,8 @@
       "target": "this_device"
     },
     {
-      "id": "threads.receipt/all-scope",
-      "row": "threads.receipt",
+      "id": "threads.read/receipt-all-scope",
+      "row": "threads.read",
       "kind": "effect",
       "input": {
         "thread": "t-1",
@@ -872,28 +738,31 @@
       },
       "expect": [
         {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "all"
-          }
-        },
-        {
           "port": "store",
           "op": "read_receipt",
           "args": {
             "thread": "t-1",
-            "delivery_id": "d1"
+            "delivery_id": "d1",
+            "principal": "cli:501"
           }
+        },
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "count": 0
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "delivery_id": "d1"
+      }
     },
     {
-      "id": "threads.receipt/unknown-thread",
-      "row": "threads.receipt",
-      "kind": "refusal",
-      "refusal": "not_found",
+      "id": "threads.read/receipt-unknown-thread",
+      "row": "threads.read",
+      "kind": "effect",
       "input": {
         "thread": "nobody",
         "delivery_id": "d1"
@@ -902,10 +771,29 @@
         {
           "port": "store",
           "op": "read_receipt",
-          "count": 0
+          "args": {
+            "thread": "nobody",
+            "delivery_id": "d1"
+          }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "outcome": {
+          "kind": "outcome_unavailable"
+        }
+      },
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "receipt_outcome": {
+              "kind": "outcome_unavailable"
+            }
+          }
+        }
+      ]
     },
     {
       "id": "threads.entries/tail",
@@ -1244,85 +1132,6 @@
       "target": "this_device"
     },
     {
-      "id": "threads.follow/from-now",
-      "row": "threads.follow",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "args": {
-            "thread": "t-1"
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.follow/anchored",
-      "row": "threads.follow",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "from": {
-          "thread": "t-1",
-          "delivery_id": "d1"
-        }
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "args": {
-            "thread": "t-1",
-            "from": {
-              "delivery_id": "d1"
-            }
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.follow/missing",
-      "row": "threads.follow",
-      "kind": "refusal",
-      "refusal": "not_found",
-      "input": {
-        "thread": "nobody"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.follow/old-device",
-      "row": "threads.follow",
-      "kind": "refusal",
-      "refusal": "unsupported",
-      "input": {
-        "thread": "old/t-2"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "result": {
-            "code": "unsupported"
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
       "id": "threads.locate/here",
       "row": "threads.locate",
       "kind": "effect",
@@ -1366,6 +1175,31 @@
       "answer": {
         "thread": "t-1"
       },
+      "target": "this_device"
+    },
+    {
+      "id": "threads.locate/out-of-scope",
+      "row": "threads.locate",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        }
+      ],
       "target": "this_device"
     },
     {
@@ -1422,7 +1256,7 @@
         },
         {
           "port": "host",
-          "op": "prompt",
+          "op": "wake",
           "args": {
             "thread": "t-1"
           }
@@ -1452,10 +1286,9 @@
         },
         {
           "port": "host",
-          "op": "steer",
+          "op": "wake",
           "args": {
-            "thread": "t-1",
-            "turn_id": "turn-3"
+            "thread": "t-1"
           }
         }
       ],
@@ -1481,7 +1314,7 @@
         },
         {
           "port": "host",
-          "op": "follow_up",
+          "op": "wake",
           "args": {
             "thread": "t-1"
           }
@@ -1504,19 +1337,17 @@
           "op": "insert_delivery",
           "args": {
             "thread": "t-1",
-            "mode": "auto",
-            "summary": "ping"
-          }
-        },
-        {
-          "port": "host",
-          "op": "prompt",
-          "args": {
-            "thread": "t-1"
+            "mode": "auto"
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "not_carried": [
+          "summary"
+        ]
+      }
     },
     {
       "id": "threads.send/idempotent-repeat",
@@ -1545,7 +1376,7 @@
         },
         {
           "port": "host",
-          "op": "prompt",
+          "op": "wake",
           "count": 0
         }
       ],
@@ -1575,7 +1406,7 @@
         },
         {
           "port": "host",
-          "op": "prompt",
+          "op": "wake",
           "count": 0
         }
       ],
@@ -1594,9 +1425,7 @@
         {
           "port": "host",
           "op": "list_sessions",
-          "args": {
-            "scope": "all"
-          }
+          "args": {}
         },
         {
           "port": "store",
@@ -1608,7 +1437,7 @@
         },
         {
           "port": "host",
-          "op": "prompt",
+          "op": "wake",
           "args": {
             "thread": "t-1"
           }
@@ -1619,7 +1448,7 @@
     {
       "id": "threads.send/attachments",
       "row": "threads.send",
-      "kind": "effect",
+      "kind": "refusal",
       "input": {
         "thread": "t-1",
         "message": "status?",
@@ -1631,30 +1460,27 @@
       },
       "expect": [
         {
-          "port": "fs",
-          "op": "read",
-          "args": {
-            "path": "/w/a.png"
-          }
-        },
-        {
           "port": "store",
           "op": "insert_delivery",
-          "args": {
-            "thread": "t-1",
-            "mode": "auto",
-            "attachments": 1
-          }
+          "count": 0
         },
         {
-          "port": "host",
-          "op": "prompt",
-          "args": {
-            "thread": "t-1"
-          }
+          "port": "remote",
+          "op": "sessions.send",
+          "count": 0
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "refusal": "unsupported",
+      "answer": {
+        "kind": "error",
+        "error": {
+          "code": "unsupported",
+          "details": {
+            "feature": "attachments"
+          }
+        }
+      }
     },
     {
       "id": "threads.send/other-device",
@@ -1719,7 +1545,7 @@
         },
         {
           "port": "host",
-          "op": "steer",
+          "op": "wake",
           "count": 0
         }
       ],
@@ -1791,7 +1617,7 @@
         },
         {
           "port": "host",
-          "op": "prompt",
+          "op": "wake",
           "count": 0
         }
       ],
@@ -1816,7 +1642,7 @@
         },
         {
           "port": "host",
-          "op": "prompt",
+          "op": "wake",
           "count": 0
         }
       ],
@@ -1848,333 +1674,26 @@
       "target": "other_device"
     },
     {
-      "id": "threads.sendAndFollow/auto",
-      "row": "threads.sendAndFollow",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "message": "status?"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.send",
-          "args": {
-            "thread": "t-1",
-            "mode": "auto"
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "args": {
-            "thread": "t-1",
-            "from": "receipt"
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.sendAndFollow/steer",
-      "row": "threads.sendAndFollow",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "message": "status?",
-        "delivery": "steer",
-        "expected_turn_id": "turn-3"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.send",
-          "args": {
-            "thread": "t-1",
-            "mode": "steer",
-            "expected_turn_id": "turn-3"
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "args": {
-            "thread": "t-1",
-            "from": "receipt"
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.sendAndFollow/summary",
-      "row": "threads.sendAndFollow",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "message": "status?",
-        "summary": "ping"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.send",
-          "args": {
-            "thread": "t-1",
-            "summary": "ping"
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "args": {
-            "thread": "t-1",
-            "from": "receipt"
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.sendAndFollow/idempotent-repeat",
-      "row": "threads.sendAndFollow",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "message": "status?",
-        "idempotency_key": "k1"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.send",
-          "args": {
-            "idempotency_key": "k1"
-          },
-          "result": {
-            "deduplicated": true
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "args": {
-            "thread": "t-1",
-            "from": "receipt"
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.sendAndFollow/collapse",
-      "row": "threads.sendAndFollow",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "message": "status?",
-        "collapse_key": "alert"
-      },
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "collapse_key": "alert"
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "args": {
-            "thread": "t-1",
-            "from": "receipt"
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.sendAndFollow/all-scope",
-      "row": "threads.sendAndFollow",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "message": "status?",
-        "all_scope": true
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "all"
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.send",
-          "args": {
-            "thread": "t-1"
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "args": {
-            "thread": "t-1",
-            "from": "receipt"
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.sendAndFollow/attachments",
-      "row": "threads.sendAndFollow",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "message": "status?",
-        "attachments": [
-          {
-            "bytes": {
-              "$bytes": {
-                "fixture": "hi",
-                "length": 2,
-                "sha256": "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4"
-              }
-            },
-            "name": "a.txt"
-          }
-        ]
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.send",
-          "args": {
-            "thread": "t-1",
-            "attachments": 1
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "args": {
-            "thread": "t-1",
-            "from": "receipt"
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.sendAndFollow/deadline",
-      "row": "threads.sendAndFollow",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "message": "status?",
-        "deadline_ms": 100
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.send",
-          "args": {
-            "thread": "t-1"
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "args": {
-            "thread": "t-1"
-          }
-        },
-        {
-          "port": "clock",
-          "op": "sleep",
-          "args": {
-            "ms": 100
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.sendAndFollow/missing",
-      "row": "threads.sendAndFollow",
-      "kind": "refusal",
-      "refusal": "not_found",
-      "input": {
-        "thread": "nobody",
-        "message": "x"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.send",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.sendAndFollow/turn-moved",
-      "row": "threads.sendAndFollow",
-      "kind": "refusal",
-      "refusal": "turn_conflict",
-      "input": {
-        "thread": "t-1",
-        "message": "status?",
-        "delivery": "steer",
-        "expected_turn_id": "turn-1"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.send",
-          "result": {
-            "code": "turn_conflict"
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
       "id": "threads.create/new-here",
       "row": "threads.create",
-      "kind": "effect",
+      "kind": "refusal",
       "input": {},
       "expect": [
         {
           "port": "host",
           "op": "open_session",
-          "args": {
-            "cwd": "caller"
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.open",
           "count": 0
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "refusal": "invalid_arguments"
     },
     {
       "id": "threads.create/open-existing",
       "row": "threads.create",
       "kind": "effect",
       "input": {
-        "thread": "t-9"
+        "thread": "t-1"
       },
       "expect": [
         {
@@ -2184,18 +1703,21 @@
         {
           "port": "host",
           "op": "open_session",
-          "args": {
-            "thread": "t-9"
-          }
+          "count": 0
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1"
+      }
     },
     {
       "id": "threads.create/on-device",
       "row": "threads.create",
       "kind": "effect",
       "input": {
+        "name": "lane-new",
         "device": "studio",
         "cwd": "/w/app"
       },
@@ -2227,9 +1749,7 @@
         {
           "port": "host",
           "op": "open_session",
-          "args": {
-            "cwd": "caller"
-          }
+          "args": {}
         },
         {
           "port": "remote",
@@ -2253,7 +1773,6 @@
           "port": "host",
           "op": "open_session",
           "args": {
-            "cwd": "caller",
             "name": "review"
           }
         }
@@ -2265,16 +1784,10 @@
       "row": "threads.create",
       "kind": "effect",
       "input": {
+        "name": "lane-new",
         "cwd": "/w/app"
       },
       "expect": [
-        {
-          "port": "fs",
-          "op": "list",
-          "args": {
-            "path": "/w/app"
-          }
-        },
         {
           "port": "host",
           "op": "open_session",
@@ -2290,6 +1803,7 @@
       "row": "threads.create",
       "kind": "effect",
       "input": {
+        "name": "lane-new",
         "worktree": {
           "branch": "feat/x",
           "base": "dev"
@@ -2297,23 +1811,13 @@
       },
       "expect": [
         {
-          "port": "process",
-          "op": "spawn",
-          "args": {
-            "command": "git",
-            "args": [
-              "worktree",
-              "add"
-            ],
-            "branch": "feat/x",
-            "base": "dev"
-          }
-        },
-        {
           "port": "host",
           "op": "open_session",
           "args": {
-            "worktree": true
+            "worktree": {
+              "branch": "feat/x",
+              "base": "dev"
+            }
           }
         }
       ],
@@ -2324,6 +1828,7 @@
       "row": "threads.create",
       "kind": "effect",
       "input": {
+        "name": "lane-new",
         "skills": [
           "review"
         ]
@@ -2333,8 +1838,7 @@
           "port": "host",
           "op": "open_session",
           "args": {
-            "cwd": "caller",
-            "skills": [
+            "initialSkills": [
               "review"
             ]
           }
@@ -2347,6 +1851,7 @@
       "row": "threads.create",
       "kind": "effect",
       "input": {
+        "name": "lane-new",
         "model": "anthropic/m-1"
       },
       "expect": [
@@ -2354,8 +1859,8 @@
           "port": "host",
           "op": "open_session",
           "args": {
-            "cwd": "caller",
-            "model": "anthropic/m-1"
+            "modelId": "m-1",
+            "provider": "anthropic"
           }
         }
       ],
@@ -2366,6 +1871,7 @@
       "row": "threads.create",
       "kind": "effect",
       "input": {
+        "name": "lane-new",
         "reasoning": "high"
       },
       "expect": [
@@ -2373,9 +1879,27 @@
           "port": "host",
           "op": "open_session",
           "args": {
-            "cwd": "caller",
-            "reasoning": "high"
+            "thinkingLevel": "high"
           }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.create/metadata",
+      "row": "threads.create",
+      "kind": "effect",
+      "input": {
+        "name": "lane-new",
+        "metadata": {
+          "role": "worker"
+        }
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "open_session",
+          "args": {}
         }
       ],
       "target": "this_device"
@@ -2385,6 +1909,7 @@
       "row": "threads.create",
       "kind": "effect",
       "input": {
+        "name": "lane-new",
         "permission_preset": "read-only"
       },
       "expect": [
@@ -2392,12 +1917,19 @@
           "port": "host",
           "op": "open_session",
           "args": {
-            "cwd": "caller",
             "permission_preset": "read-only"
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "given": [
+        {
+          "port": "session",
+          "state": {
+            "mode": "full-access"
+          }
+        }
+      ]
     },
     {
       "id": "threads.create/prompt-text",
@@ -2410,9 +1942,7 @@
         {
           "port": "host",
           "op": "open_session",
-          "args": {
-            "cwd": "caller"
-          }
+          "args": {}
         },
         {
           "port": "store",
@@ -2423,7 +1953,7 @@
         },
         {
           "port": "host",
-          "op": "prompt"
+          "op": "wake"
         }
       ],
       "target": "this_device"
@@ -2443,21 +1973,18 @@
         {
           "port": "host",
           "op": "open_session",
-          "args": {
-            "cwd": "caller"
-          }
+          "args": {}
         },
         {
           "port": "store",
           "op": "insert_delivery",
           "args": {
-            "mode": "follow_up",
-            "summary": "hi"
+            "mode": "follow_up"
           }
         },
         {
           "port": "host",
-          "op": "follow_up"
+          "op": "wake"
         }
       ],
       "target": "this_device"
@@ -2474,9 +2001,7 @@
         {
           "port": "host",
           "op": "open_session",
-          "args": {
-            "cwd": "caller"
-          }
+          "args": {}
         },
         {
           "port": "store",
@@ -2487,7 +2012,7 @@
         },
         {
           "port": "host",
-          "op": "steer"
+          "op": "wake"
         }
       ],
       "target": "this_device"
@@ -2497,6 +2022,7 @@
       "row": "threads.create",
       "kind": "effect",
       "input": {
+        "name": "lane-new",
         "idempotency_key": "k1"
       },
       "expect": [
@@ -2524,6 +2050,7 @@
       "kind": "refusal",
       "refusal": "unsupported",
       "input": {
+        "name": "lane-new",
         "fork_from": "t-1"
       },
       "expect": [
@@ -2541,6 +2068,7 @@
       "kind": "refusal",
       "refusal": "scope_denied",
       "input": {
+        "name": "lane-new",
         "permission_preset": "full-access"
       },
       "expect": [
@@ -2558,6 +2086,7 @@
       "kind": "refusal",
       "refusal": "invalid_arguments",
       "input": {
+        "name": "lane-new",
         "cwd": "/nope"
       },
       "expect": [
@@ -2633,11 +2162,30 @@
       "target": "this_device"
     },
     {
+      "id": "threads.create/metadata-too-large",
+      "row": "threads.create",
+      "kind": "refusal",
+      "refusal": "metadata_too_large",
+      "input": {
+        "name": "lane-new",
+        "metadata": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "open_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
       "id": "threads.create/unknown-model",
       "row": "threads.create",
       "kind": "refusal",
       "refusal": "model_not_found",
       "input": {
+        "name": "lane-new",
         "model": "nobody/x"
       },
       "expect": [
@@ -2657,6 +2205,7 @@
       "kind": "refusal",
       "refusal": "thinking_level_unsupported",
       "input": {
+        "name": "lane-new",
         "reasoning": "max"
       },
       "expect": [
@@ -2676,6 +2225,7 @@
       "kind": "refusal",
       "refusal": "device_offline",
       "input": {
+        "name": "lane-new",
         "device": "laptop"
       },
       "expect": [
@@ -2696,138 +2246,6 @@
         }
       ],
       "target": "other_device"
-    },
-    {
-      "id": "threads.interrupt/newest-turn",
-      "row": "threads.interrupt",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "abort",
-          "args": {
-            "thread": "t-1"
-          }
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.interrupt/named-turn",
-      "row": "threads.interrupt",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "turn_id": "turn-3"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "abort",
-          "args": {
-            "thread": "t-1",
-            "turn_id": "turn-3"
-          }
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.interrupt/all-scope",
-      "row": "threads.interrupt",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "all_scope": true
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "all"
-          }
-        },
-        {
-          "port": "host",
-          "op": "abort",
-          "args": {
-            "thread": "t-1"
-          }
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.interrupt/idempotent-repeat",
-      "row": "threads.interrupt",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "idempotency_key": "k1"
-      },
-      "expect": [
-        {
-          "port": "store",
-          "op": "idempotency_get",
-          "args": {
-            "key": "k1"
-          },
-          "result": {
-            "stored": true
-          }
-        },
-        {
-          "port": "host",
-          "op": "abort",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.interrupt/missing",
-      "row": "threads.interrupt",
-      "kind": "refusal",
-      "refusal": "not_found",
-      "input": {
-        "thread": "nobody"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "abort",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.interrupt/not-live",
-      "row": "threads.interrupt",
-      "kind": "refusal",
-      "refusal": "not_resumable",
-      "input": {
-        "thread": "t-1"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "get_state",
-          "result": {
-            "live": false
-          }
-        },
-        {
-          "port": "host",
-          "op": "abort",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
     },
     {
       "id": "threads.close/named",
@@ -2881,8 +2299,7 @@
           "op": "close_session",
           "args": {
             "thread": "t-1",
-            "graceful": true,
-            "wait_ms": 30000
+            "graceful": true
           }
         }
       ],
@@ -2915,22 +2332,20 @@
       "row": "threads.close",
       "kind": "effect",
       "input": {
-        "thread": "t-1",
+        "thread": "t-3",
         "all_scope": true
       },
       "expect": [
         {
           "port": "host",
           "op": "list_sessions",
-          "args": {
-            "scope": "all"
-          }
+          "args": {}
         },
         {
           "port": "host",
           "op": "close_session",
           "args": {
-            "thread": "t-1"
+            "thread": "t-3"
           }
         }
       ],
@@ -2946,22 +2361,33 @@
       },
       "expect": [
         {
-          "port": "store",
-          "op": "idempotency_get",
-          "args": {
-            "key": "k1"
-          },
-          "result": {
-            "stored": true
-          }
-        },
-        {
           "port": "host",
-          "op": "close_session",
-          "count": 0
+          "op": "close_session"
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "idempotency_key": "k1"
+          },
+          "expect": [
+            {
+              "port": "store",
+              "op": "idempotency_get",
+              "args": {
+                "key": "k1"
+              }
+            },
+            {
+              "port": "host",
+              "op": "close_session",
+              "count": 0
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "threads.close/self-from-script",
@@ -2979,6 +2405,46 @@
       "target": "this_device"
     },
     {
+      "id": "threads.close/mine-from-script",
+      "row": "threads.close",
+      "kind": "refusal",
+      "refusal": "caller_context_missing",
+      "input": {
+        "thread": "t-1",
+        "mine": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "close_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.close/mine-not-creator",
+      "row": "threads.close",
+      "kind": "refusal",
+      "refusal": "not_creator",
+      "input": {
+        "thread": "t-1",
+        "mine": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "close_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      }
+    },
+    {
       "id": "threads.close/unread-messages",
       "row": "threads.close",
       "kind": "refusal",
@@ -2989,18 +2455,32 @@
       "expect": [
         {
           "port": "host",
-          "op": "get_state",
-          "result": {
-            "unread": 2
-          }
-        },
-        {
-          "port": "host",
           "op": "close_session",
           "count": 0
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "session": "ended"
+          }
+        },
+        {
+          "port": "store",
+          "state": {
+            "deliveries": [
+              {
+                "delivery_id": "held",
+                "target_durable_id": "t-1",
+                "state": "queued"
+              }
+            ]
+          }
+        }
+      ]
     },
     {
       "id": "threads.close/no-host",
@@ -3013,13 +2493,26 @@
       "expect": [
         {
           "port": "host",
-          "op": "close_session",
+          "op": "list_sessions",
           "result": {
             "error": "closed"
           }
+        },
+        {
+          "port": "host",
+          "op": "close_session",
+          "count": 0
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "offline": true
+          }
+        }
+      ]
     },
     {
       "id": "threads.unload/idle",
@@ -3404,179 +2897,12 @@
       "target": "this_device"
     },
     {
-      "id": "threads.setModel/exact",
-      "row": "threads.setModel",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "model": "anthropic/m-1"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "set_model",
-          "args": {
-            "thread": "t-1",
-            "model": "anthropic/m-1"
-          }
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.setModel/provider",
-      "row": "threads.setModel",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "model": "m-1",
-        "provider": "anthropic"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "set_model",
-          "args": {
-            "thread": "t-1",
-            "model": "m-1",
-            "provider": "anthropic"
-          }
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.setModel/all-scope",
-      "row": "threads.setModel",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "model": "anthropic/m-1",
-        "all_scope": true
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "scope": "all"
-          }
-        },
-        {
-          "port": "host",
-          "op": "set_model",
-          "args": {
-            "thread": "t-1",
-            "model": "anthropic/m-1"
-          }
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.setModel/idempotent-repeat",
-      "row": "threads.setModel",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "model": "anthropic/m-1",
-        "idempotency_key": "k1"
-      },
-      "expect": [
-        {
-          "port": "store",
-          "op": "idempotency_get",
-          "args": {
-            "key": "k1"
-          },
-          "result": {
-            "stored": true
-          }
-        },
-        {
-          "port": "host",
-          "op": "set_model",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.setModel/unknown",
-      "row": "threads.setModel",
-      "kind": "refusal",
-      "refusal": "model_not_found",
-      "input": {
-        "thread": "t-1",
-        "model": "nobody/x"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "set_model",
-          "result": {
-            "code": "model_unavailable"
-          }
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.setModel/several",
-      "row": "threads.setModel",
-      "kind": "refusal",
-      "refusal": "model_ambiguous",
-      "input": {
-        "thread": "t-1",
-        "model": "m"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "set_model",
-          "result": {
-            "code": "model_unavailable",
-            "candidates": [
-              "a/m-1",
-              "b/m-1"
-            ]
-          }
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.setModel/not-live",
-      "row": "threads.setModel",
-      "kind": "refusal",
-      "refusal": "not_resumable",
-      "input": {
-        "thread": "t-1",
-        "model": "anthropic/m-1"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "get_state",
-          "result": {
-            "live": false
-          }
-        },
-        {
-          "port": "host",
-          "op": "set_model",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
       "id": "threads.setReasoning/session",
       "row": "threads.setReasoning",
       "kind": "effect",
       "input": {
         "thread": "t-1",
-        "level": "high"
+        "reasoning": "high"
       },
       "expect": [
         {
@@ -3585,11 +2911,16 @@
           "args": {
             "thread": "t-1",
             "level": "high",
-            "scope": "session"
+            "scope": "turn"
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "level": "high",
+        "scope": "session"
+      }
     },
     {
       "id": "threads.setReasoning/turn",
@@ -3597,7 +2928,7 @@
       "kind": "effect",
       "input": {
         "thread": "t-1",
-        "level": "high",
+        "reasoning": "high",
         "scope": "turn"
       },
       "expect": [
@@ -3611,36 +2942,44 @@
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "level": "high",
+        "scope": "turn"
+      }
     },
     {
       "id": "threads.setReasoning/all-scope",
       "row": "threads.setReasoning",
       "kind": "effect",
       "input": {
-        "thread": "t-1",
-        "level": "high",
+        "thread": "t-3",
+        "reasoning": "high",
         "all_scope": true
       },
       "expect": [
         {
           "port": "host",
           "op": "list_sessions",
-          "args": {
-            "scope": "all"
-          }
+          "args": {}
         },
         {
           "port": "host",
           "op": "set_thinking_level",
           "args": {
-            "thread": "t-1",
+            "thread": "t-3",
             "level": "high",
-            "scope": "session"
+            "scope": "turn"
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "level": "high",
+        "scope": "session"
+      }
     },
     {
       "id": "threads.setReasoning/idempotent-repeat",
@@ -3648,27 +2987,44 @@
       "kind": "effect",
       "input": {
         "thread": "t-1",
-        "level": "high",
+        "reasoning": "high",
         "idempotency_key": "k1"
       },
       "expect": [
         {
-          "port": "store",
-          "op": "idempotency_get",
-          "args": {
-            "key": "k1"
-          },
-          "result": {
-            "stored": true
-          }
-        },
-        {
           "port": "host",
-          "op": "set_thinking_level",
-          "count": 0
+          "op": "set_thinking_level"
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "reasoning": "high",
+            "idempotency_key": "k1"
+          },
+          "expect": [
+            {
+              "port": "store",
+              "op": "idempotency_get",
+              "args": {
+                "key": "k1"
+              }
+            },
+            {
+              "port": "host",
+              "op": "set_thinking_level",
+              "count": 0
+            }
+          ]
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "level": "high",
+        "scope": "session"
+      }
     },
     {
       "id": "threads.setReasoning/unsupported-level",
@@ -3677,7 +3033,7 @@
       "refusal": "thinking_level_unsupported",
       "input": {
         "thread": "t-1",
-        "level": "max"
+        "reasoning": "max"
       },
       "expect": [
         {
@@ -3697,23 +3053,25 @@
       "refusal": "not_resumable",
       "input": {
         "thread": "t-1",
-        "level": "high"
+        "reasoning": "high"
       },
       "expect": [
-        {
-          "port": "host",
-          "op": "get_state",
-          "result": {
-            "live": false
-          }
-        },
         {
           "port": "host",
           "op": "set_thinking_level",
           "count": 0
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "session": "ended",
+            "thread": "t-1"
+          }
+        }
+      ]
     },
     {
       "id": "threads.rename/name",
@@ -3799,6 +3157,36 @@
       "target": "this_device"
     },
     {
+      "id": "threads.rename/out-of-scope",
+      "row": "threads.rename",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "t-1",
+        "name": "review"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "host",
+          "op": "rename_session",
+          "count": 0
+        }
+      ]
+    },
+    {
       "id": "threads.rename/idempotent-repeat",
       "row": "threads.rename",
       "kind": "effect",
@@ -3809,22 +3197,34 @@
       },
       "expect": [
         {
-          "port": "store",
-          "op": "idempotency_get",
-          "args": {
-            "key": "k1"
-          },
-          "result": {
-            "stored": true
-          }
-        },
-        {
           "port": "host",
-          "op": "rename_session",
-          "count": 0
+          "op": "rename_session"
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "name": "review",
+            "idempotency_key": "k1"
+          },
+          "expect": [
+            {
+              "port": "store",
+              "op": "idempotency_get",
+              "args": {
+                "key": "k1"
+              }
+            },
+            {
+              "port": "host",
+              "op": "rename_session",
+              "count": 0
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "threads.rename/self-from-script",
@@ -3908,136 +3308,6 @@
       "target": "this_device"
     },
     {
-      "id": "threads.aliases.resolve/held",
-      "row": "threads.aliases.resolve",
-      "kind": "effect",
-      "input": {
-        "alias": "rev"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "aliases.resolve",
-          "args": {
-            "alias": "rev"
-          }
-        }
-      ]
-    },
-    {
-      "id": "threads.aliases.resolve/free",
-      "row": "threads.aliases.resolve",
-      "kind": "refusal",
-      "refusal": "not_found",
-      "input": {
-        "alias": "free"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "aliases.resolve",
-          "args": {
-            "alias": "free"
-          },
-          "result": {
-            "code": "not_found"
-          }
-        }
-      ]
-    },
-    {
-      "id": "threads.aliases.set/named",
-      "row": "threads.aliases.set",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "alias": "rev"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "aliases.set",
-          "args": {
-            "thread": "t-1",
-            "alias": "rev"
-          }
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.aliases.set/self-from-script",
-      "row": "threads.aliases.set",
-      "kind": "refusal",
-      "refusal": "caller_context_missing",
-      "input": {
-        "alias": "rev"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "aliases.set",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.aliases.set/taken",
-      "row": "threads.aliases.set",
-      "kind": "refusal",
-      "refusal": "alias_taken",
-      "input": {
-        "thread": "t-1",
-        "alias": "rev"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "aliases.set",
-          "result": {
-            "code": "alias_taken"
-          }
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.aliases.clear/named",
-      "row": "threads.aliases.clear",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "aliases.clear",
-          "args": {
-            "thread": "t-1"
-          }
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.aliases.clear/missing",
-      "row": "threads.aliases.clear",
-      "kind": "refusal",
-      "refusal": "not_found",
-      "input": {
-        "thread": "nobody"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "aliases.clear",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
       "id": "threads.archive/archive",
       "row": "threads.archive",
       "kind": "effect",
@@ -4046,8 +3316,8 @@
       },
       "expect": [
         {
-          "port": "store",
-          "op": "set_archived",
+          "port": "host",
+          "op": "set_session_archived",
           "args": {
             "thread": "t-1",
             "archived": true
@@ -4066,8 +3336,8 @@
       },
       "expect": [
         {
-          "port": "store",
-          "op": "set_archived",
+          "port": "host",
+          "op": "set_session_archived",
           "args": {
             "thread": "t-1",
             "archived": false
@@ -4081,22 +3351,20 @@
       "row": "threads.archive",
       "kind": "effect",
       "input": {
-        "thread": "t-1",
+        "thread": "t-3",
         "all_scope": true
       },
       "expect": [
         {
           "port": "host",
           "op": "list_sessions",
-          "args": {
-            "scope": "all"
-          }
+          "args": {}
         },
         {
-          "port": "store",
-          "op": "set_archived",
+          "port": "host",
+          "op": "set_session_archived",
           "args": {
-            "thread": "t-1",
+            "thread": "t-3",
             "archived": true
           }
         }
@@ -4113,22 +3381,33 @@
       },
       "expect": [
         {
-          "port": "store",
-          "op": "idempotency_get",
-          "args": {
-            "key": "k1"
-          },
-          "result": {
-            "stored": true
-          }
-        },
-        {
-          "port": "store",
-          "op": "set_archived",
-          "count": 0
+          "port": "host",
+          "op": "set_session_archived"
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "idempotency_key": "k1"
+          },
+          "expect": [
+            {
+              "port": "store",
+              "op": "idempotency_get",
+              "args": {
+                "key": "k1"
+              }
+            },
+            {
+              "port": "host",
+              "op": "set_session_archived",
+              "count": 0
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "threads.archive/own-running-turn",
@@ -4147,12 +3426,16 @@
           }
         },
         {
-          "port": "store",
-          "op": "set_archived",
+          "port": "host",
+          "op": "set_session_archived",
           "count": 0
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      }
     },
     {
       "id": "threads.archive/missing",
@@ -4164,245 +3447,8 @@
       },
       "expect": [
         {
-          "port": "store",
-          "op": "set_archived",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.handoff/exact",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "input": {
-        "thread": "review",
-        "message": "take over"
-      },
-      "expect": [
-        {
           "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "exact"
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "mode": "auto"
-          }
-        },
-        {
-          "port": "host",
-          "op": "prompt"
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.handoff/fuzzy",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "input": {
-        "thread": "review",
-        "message": "take over",
-        "match": "fuzzy"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "fuzzy"
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "mode": "auto"
-          }
-        },
-        {
-          "port": "host",
-          "op": "prompt"
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.handoff/steer",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "input": {
-        "thread": "review",
-        "message": "take over",
-        "delivery": "steer",
-        "expected_turn_id": "turn-3"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "exact"
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "mode": "steer",
-            "expected_turn_id": "turn-3"
-          }
-        },
-        {
-          "port": "host",
-          "op": "steer"
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.handoff/summary",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "input": {
-        "thread": "review",
-        "message": "take over",
-        "summary": "handoff"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "exact"
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "mode": "auto",
-            "summary": "handoff"
-          }
-        },
-        {
-          "port": "host",
-          "op": "prompt"
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.handoff/idempotent-repeat",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "input": {
-        "thread": "review",
-        "message": "take over",
-        "idempotency_key": "k1"
-      },
-      "expect": [
-        {
-          "port": "store",
-          "op": "idempotency_get",
-          "args": {
-            "key": "k1"
-          },
-          "result": {
-            "stored": true
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.handoff/all-scope",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "input": {
-        "thread": "review",
-        "message": "take over",
-        "all_scope": true
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "exact",
-            "scope": "all"
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "mode": "auto"
-          }
-        },
-        {
-          "port": "host",
-          "op": "prompt"
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.handoff/close-runner-up",
-      "row": "threads.handoff",
-      "kind": "refusal",
-      "refusal": "ambiguous_target",
-      "input": {
-        "thread": "review",
-        "message": "take over",
-        "match": "fuzzy"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "fuzzy"
-          },
-          "result": {
-            "leader_margin": "below"
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.handoff/missing",
-      "row": "threads.handoff",
-      "kind": "refusal",
-      "refusal": "not_found",
-      "input": {
-        "thread": "nobody",
-        "message": "x"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions"
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
+          "op": "set_session_archived",
           "count": 0
         }
       ],
@@ -4566,126 +3612,8 @@
         },
         {
           "port": "host",
-          "op": "steer",
+          "op": "wake",
           "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.sendAndFollow/follow-up",
-      "row": "threads.sendAndFollow",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "message": "status?",
-        "delivery": "follow_up"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.send",
-          "args": {
-            "thread": "t-1",
-            "mode": "follow_up"
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "args": {
-            "thread": "t-1",
-            "from": "receipt"
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.sendAndFollow/steer-without-turn",
-      "row": "threads.sendAndFollow",
-      "kind": "refusal",
-      "refusal": "invalid_arguments",
-      "input": {
-        "thread": "t-1",
-        "message": "status?",
-        "delivery": "steer"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.send",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.handoff/follow-up",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "input": {
-        "thread": "review",
-        "message": "take over",
-        "delivery": "follow_up"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "exact"
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "mode": "follow_up"
-          }
-        },
-        {
-          "port": "host",
-          "op": "follow_up"
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.handoff/steer-without-turn",
-      "row": "threads.handoff",
-      "kind": "refusal",
-      "refusal": "invalid_arguments",
-      "input": {
-        "thread": "review",
-        "message": "take over",
-        "delivery": "steer"
-      },
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "count": 0
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.setModel/fragment",
-      "row": "threads.setModel",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "model": "m-1"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "set_model",
-          "args": {
-            "thread": "t-1",
-            "model": "m-1"
-          }
         }
       ],
       "target": "this_device"
@@ -4730,7 +3658,7 @@
         },
         {
           "port": "host",
-          "op": "prompt",
+          "op": "wake",
           "args": {
             "thread": "t-1"
           }
@@ -4739,39 +3667,11 @@
       "target": "this_device"
     },
     {
-      "id": "threads.sendAndFollow/delivery-auto",
-      "row": "threads.sendAndFollow",
-      "kind": "effect",
-      "input": {
-        "thread": "t-1",
-        "message": "status?",
-        "delivery": "auto"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.send",
-          "args": {
-            "thread": "t-1",
-            "mode": "auto"
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "args": {
-            "thread": "t-1",
-            "from": "receipt"
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
       "id": "threads.create/reasoning-off",
       "row": "threads.create",
       "kind": "effect",
       "input": {
+        "name": "lane-new",
         "reasoning": "off"
       },
       "expect": [
@@ -4779,8 +3679,7 @@
           "port": "host",
           "op": "open_session",
           "args": {
-            "cwd": "caller",
-            "reasoning": "off"
+            "thinkingLevel": "off"
           }
         }
       ],
@@ -4791,6 +3690,7 @@
       "row": "threads.create",
       "kind": "effect",
       "input": {
+        "name": "lane-new",
         "reasoning": "minimal"
       },
       "expect": [
@@ -4798,8 +3698,7 @@
           "port": "host",
           "op": "open_session",
           "args": {
-            "cwd": "caller",
-            "reasoning": "minimal"
+            "thinkingLevel": "minimal"
           }
         }
       ],
@@ -4810,6 +3709,7 @@
       "row": "threads.create",
       "kind": "effect",
       "input": {
+        "name": "lane-new",
         "reasoning": "low"
       },
       "expect": [
@@ -4817,8 +3717,7 @@
           "port": "host",
           "op": "open_session",
           "args": {
-            "cwd": "caller",
-            "reasoning": "low"
+            "thinkingLevel": "low"
           }
         }
       ],
@@ -4829,6 +3728,7 @@
       "row": "threads.create",
       "kind": "effect",
       "input": {
+        "name": "lane-new",
         "reasoning": "medium"
       },
       "expect": [
@@ -4836,8 +3736,7 @@
           "port": "host",
           "op": "open_session",
           "args": {
-            "cwd": "caller",
-            "reasoning": "medium"
+            "thinkingLevel": "medium"
           }
         }
       ],
@@ -4848,6 +3747,7 @@
       "row": "threads.create",
       "kind": "effect",
       "input": {
+        "name": "lane-new",
         "reasoning": "xhigh"
       },
       "expect": [
@@ -4855,8 +3755,7 @@
           "port": "host",
           "op": "open_session",
           "args": {
-            "cwd": "caller",
-            "reasoning": "xhigh"
+            "thinkingLevel": "xhigh"
           }
         }
       ],
@@ -4867,6 +3766,7 @@
       "row": "threads.create",
       "kind": "effect",
       "input": {
+        "name": "lane-new",
         "permission_preset": "workspace"
       },
       "expect": [
@@ -4874,18 +3774,26 @@
           "port": "host",
           "op": "open_session",
           "args": {
-            "cwd": "caller",
             "permission_preset": "workspace"
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "given": [
+        {
+          "port": "session",
+          "state": {
+            "mode": "full-access"
+          }
+        }
+      ]
     },
     {
       "id": "threads.create/permission-preset-accept-edits",
       "row": "threads.create",
       "kind": "effect",
       "input": {
+        "name": "lane-new",
         "permission_preset": "accept-edits"
       },
       "expect": [
@@ -4893,18 +3801,26 @@
           "port": "host",
           "op": "open_session",
           "args": {
-            "cwd": "caller",
             "permission_preset": "accept-edits"
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "given": [
+        {
+          "port": "session",
+          "state": {
+            "mode": "full-access"
+          }
+        }
+      ]
     },
     {
       "id": "threads.create/permission-preset-auto",
       "row": "threads.create",
       "kind": "effect",
       "input": {
+        "name": "lane-new",
         "permission_preset": "auto"
       },
       "expect": [
@@ -4912,18 +3828,26 @@
           "port": "host",
           "op": "open_session",
           "args": {
-            "cwd": "caller",
             "permission_preset": "auto"
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "given": [
+        {
+          "port": "session",
+          "state": {
+            "mode": "full-access"
+          }
+        }
+      ]
     },
     {
       "id": "threads.create/permission-preset-ask",
       "row": "threads.create",
       "kind": "effect",
       "input": {
+        "name": "lane-new",
         "permission_preset": "ask"
       },
       "expect": [
@@ -4931,12 +3855,19 @@
           "port": "host",
           "op": "open_session",
           "args": {
-            "cwd": "caller",
             "permission_preset": "ask"
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "given": [
+        {
+          "port": "session",
+          "state": {
+            "mode": "full-access"
+          }
+        }
+      ]
     },
     {
       "id": "threads.create/delivery-auto",
@@ -4950,9 +3881,7 @@
         {
           "port": "host",
           "op": "open_session",
-          "args": {
-            "cwd": "caller"
-          }
+          "args": {}
         },
         {
           "port": "store",
@@ -4963,7 +3892,7 @@
         },
         {
           "port": "host",
-          "op": "prompt"
+          "op": "wake"
         }
       ],
       "target": "this_device"
@@ -4980,9 +3909,7 @@
         {
           "port": "host",
           "op": "open_session",
-          "args": {
-            "cwd": "caller"
-          }
+          "args": {}
         },
         {
           "port": "store",
@@ -4993,7 +3920,7 @@
         },
         {
           "port": "host",
-          "op": "follow_up"
+          "op": "wake"
         }
       ],
       "target": "this_device"
@@ -5024,7 +3951,7 @@
       "kind": "effect",
       "input": {
         "thread": "t-1",
-        "level": "off"
+        "reasoning": "off"
       },
       "expect": [
         {
@@ -5033,11 +3960,16 @@
           "args": {
             "thread": "t-1",
             "level": "off",
-            "scope": "session"
+            "scope": "turn"
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "level": "off",
+        "scope": "session"
+      }
     },
     {
       "id": "threads.setReasoning/level-minimal",
@@ -5045,7 +3977,7 @@
       "kind": "effect",
       "input": {
         "thread": "t-1",
-        "level": "minimal"
+        "reasoning": "minimal"
       },
       "expect": [
         {
@@ -5054,11 +3986,16 @@
           "args": {
             "thread": "t-1",
             "level": "minimal",
-            "scope": "session"
+            "scope": "turn"
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "level": "minimal",
+        "scope": "session"
+      }
     },
     {
       "id": "threads.setReasoning/level-low",
@@ -5066,7 +4003,7 @@
       "kind": "effect",
       "input": {
         "thread": "t-1",
-        "level": "low"
+        "reasoning": "low"
       },
       "expect": [
         {
@@ -5075,11 +4012,16 @@
           "args": {
             "thread": "t-1",
             "level": "low",
-            "scope": "session"
+            "scope": "turn"
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "level": "low",
+        "scope": "session"
+      }
     },
     {
       "id": "threads.setReasoning/level-medium",
@@ -5087,7 +4029,7 @@
       "kind": "effect",
       "input": {
         "thread": "t-1",
-        "level": "medium"
+        "reasoning": "medium"
       },
       "expect": [
         {
@@ -5096,11 +4038,16 @@
           "args": {
             "thread": "t-1",
             "level": "medium",
-            "scope": "session"
+            "scope": "turn"
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "level": "medium",
+        "scope": "session"
+      }
     },
     {
       "id": "threads.setReasoning/level-xhigh",
@@ -5108,7 +4055,7 @@
       "kind": "effect",
       "input": {
         "thread": "t-1",
-        "level": "xhigh"
+        "reasoning": "xhigh"
       },
       "expect": [
         {
@@ -5117,11 +4064,16 @@
           "args": {
             "thread": "t-1",
             "level": "xhigh",
-            "scope": "session"
+            "scope": "turn"
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "level": "xhigh",
+        "scope": "session"
+      }
     },
     {
       "id": "threads.setReasoning/scope-session",
@@ -5129,7 +4081,7 @@
       "kind": "effect",
       "input": {
         "thread": "t-1",
-        "level": "high",
+        "reasoning": "high",
         "scope": "session"
       },
       "expect": [
@@ -5139,96 +4091,20 @@
           "args": {
             "thread": "t-1",
             "level": "high",
-            "scope": "session"
+            "scope": "turn"
           }
         }
       ],
-      "target": "this_device"
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "level": "high",
+        "scope": "session"
+      }
     },
     {
-      "id": "threads.handoff/match-exact",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "input": {
-        "thread": "review",
-        "message": "take over",
-        "match": "exact"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "exact"
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "mode": "auto"
-          }
-        },
-        {
-          "port": "host",
-          "op": "prompt"
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.handoff/delivery-auto",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "input": {
-        "thread": "review",
-        "message": "take over",
-        "delivery": "auto"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "list_sessions",
-          "args": {
-            "match": "exact"
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "mode": "auto"
-          }
-        },
-        {
-          "port": "host",
-          "op": "prompt"
-        }
-      ],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.read/on-other-device",
+      "id": "threads.read/wait-on-other-device",
       "row": "threads.read",
-      "kind": "effect",
-      "input": {
-        "thread": "studio/t-2"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.read",
-          "args": {
-            "thread": "studio/t-2",
-            "max_bytes": 131072
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.readAfterWait/on-other-device",
-      "row": "threads.readAfterWait",
       "kind": "effect",
       "input": {
         "thread": "studio/t-2",
@@ -5237,10 +4113,9 @@
       "expect": [
         {
           "port": "remote",
-          "op": "sessions.wait",
+          "op": "sessions.follow",
           "args": {
-            "thread": "studio/t-2",
-            "wait_ms": 5000
+            "thread": "studio/t-2"
           }
         },
         {
@@ -5248,14 +4123,19 @@
           "op": "sessions.read",
           "args": {
             "thread": "studio/t-2"
-          }
+          },
+          "count": 2
         }
       ],
-      "target": "other_device"
+      "target": "other_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      }
     },
     {
-      "id": "threads.receipt/on-other-device",
-      "row": "threads.receipt",
+      "id": "threads.read/receipt-on-other-device",
+      "row": "threads.read",
       "kind": "effect",
       "input": {
         "thread": "studio/t-2",
@@ -5352,24 +4232,6 @@
       "target": "other_device"
     },
     {
-      "id": "threads.follow/on-other-device",
-      "row": "threads.follow",
-      "kind": "effect",
-      "input": {
-        "thread": "studio/t-2"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "args": {
-            "thread": "studio/t-2"
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
       "id": "threads.locate/on-other-device",
       "row": "threads.locate",
       "kind": "effect",
@@ -5382,52 +4244,6 @@
           "op": "sessions.resolve",
           "args": {
             "scope": "workspace"
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.sendAndFollow/on-other-device",
-      "row": "threads.sendAndFollow",
-      "kind": "effect",
-      "input": {
-        "thread": "studio/t-2",
-        "message": "status?"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.send",
-          "args": {
-            "thread": "studio/t-2",
-            "mode": "auto"
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "args": {
-            "thread": "studio/t-2",
-            "from": "receipt"
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.interrupt/on-other-device",
-      "row": "threads.interrupt",
-      "kind": "effect",
-      "input": {
-        "thread": "studio/t-2"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.interrupt",
-          "args": {
-            "thread": "studio/t-2"
           }
         }
       ],
@@ -5447,6 +4263,10 @@
           "args": {
             "thread": "studio/t-2"
           }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.retire"
         }
       ],
       "target": "other_device"
@@ -5508,32 +4328,12 @@
       ]
     },
     {
-      "id": "threads.setModel/on-other-device",
-      "row": "threads.setModel",
-      "kind": "effect",
-      "input": {
-        "thread": "studio/t-2",
-        "model": "anthropic/m-1"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.setModel",
-          "args": {
-            "thread": "studio/t-2",
-            "model": "anthropic/m-1"
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
       "id": "threads.setReasoning/on-other-device",
       "row": "threads.setReasoning",
       "kind": "effect",
       "input": {
         "thread": "studio/t-2",
-        "level": "high"
+        "reasoning": "high"
       },
       "expect": [
         {
@@ -5542,11 +4342,16 @@
           "args": {
             "thread": "studio/t-2",
             "level": "high",
-            "scope": "session"
+            "scope": "turn"
           }
         }
       ],
-      "target": "other_device"
+      "target": "other_device",
+      "answer": {
+        "kind": "ok",
+        "level": "high",
+        "scope": "session"
+      }
     },
     {
       "id": "threads.rename/on-other-device",
@@ -5563,44 +4368,6 @@
           "args": {
             "thread": "studio/t-2",
             "name": "review"
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.aliases.set/on-other-device",
-      "row": "threads.aliases.set",
-      "kind": "effect",
-      "input": {
-        "thread": "studio/t-2",
-        "alias": "rev"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "aliases.set",
-          "args": {
-            "thread": "studio/t-2",
-            "alias": "rev"
-          }
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.aliases.clear/on-other-device",
-      "row": "threads.aliases.clear",
-      "kind": "effect",
-      "input": {
-        "thread": "studio/t-2"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "aliases.clear",
-          "args": {
-            "thread": "studio/t-2"
           }
         }
       ],
@@ -5624,101 +4391,6 @@
         }
       ],
       "target": "other_device"
-    },
-    {
-      "id": "threads.handoff/on-other-device",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "input": {
-        "thread": "studio/t-2",
-        "message": "take over"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.resolve",
-          "args": {
-            "match": "exact"
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "count": 0
-        },
-        {
-          "port": "remote",
-          "op": "sessions.send"
-        }
-      ],
-      "target": "other_device"
-    },
-    {
-      "id": "threads.follow/on-this-device-today",
-      "row": "threads.follow",
-      "kind": "refusal",
-      "target": "this_device",
-      "input": {
-        "thread": "t-1"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "args": {
-            "thread": "t-1"
-          },
-          "result": {
-            "code": "local_only"
-          }
-        },
-        {
-          "port": "host",
-          "op": "subscribe",
-          "count": 0
-        },
-        {
-          "port": "host",
-          "op": "prompt",
-          "count": 0
-        }
-      ],
-      "refusal": "local_only",
-      "retires_with": "T1d"
-    },
-    {
-      "id": "threads.sendAndFollow/on-this-device-today",
-      "row": "threads.sendAndFollow",
-      "kind": "refusal",
-      "target": "this_device",
-      "input": {
-        "thread": "t-1",
-        "message": "status?"
-      },
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.send",
-          "args": {
-            "thread": "t-1"
-          },
-          "result": {
-            "code": "local_only"
-          }
-        },
-        {
-          "port": "host",
-          "op": "subscribe",
-          "count": 0
-        },
-        {
-          "port": "host",
-          "op": "prompt",
-          "count": 0
-        }
-      ],
-      "refusal": "local_only",
-      "retires_with": "T1d"
     },
     {
       "id": "threads.wait/caller-cancels",
@@ -5759,7 +4431,7 @@
       "expect": [
         {
           "port": "host",
-          "op": "prompt",
+          "op": "wake",
           "count": 0
         }
       ],
@@ -5959,7 +4631,7 @@
         },
         {
           "port": "host",
-          "op": "prompt",
+          "op": "wake",
           "count": 0
         }
       ],
@@ -5984,7 +4656,7 @@
         },
         {
           "port": "host",
-          "op": "prompt",
+          "op": "wake",
           "count": 0
         }
       ],
@@ -6002,7 +4674,7 @@
       "expect": [
         {
           "port": "host",
-          "op": "prompt",
+          "op": "wake",
           "count": 0
         }
       ],
@@ -6024,6 +4696,7 @@
       "kind": "refusal",
       "refusal": "idempotency_in_progress",
       "input": {
+        "name": "lane-new",
         "idempotency_key": "k5"
       },
       "expect": [
@@ -6059,6 +4732,7 @@
       "kind": "refusal",
       "refusal": "partial_commit",
       "input": {
+        "name": "lane-new",
         "worktree": {
           "branch": "feat/y"
         }
@@ -6076,7 +4750,9 @@
           "port": "host",
           "op": "open_session",
           "args": {
-            "worktree": true
+            "worktree": {
+              "branch": "feat/y"
+            }
           },
           "result": {
             "error": "refused"
@@ -6091,6 +4767,7 @@
       "kind": "refusal",
       "refusal": "relay_requires_paid_plan",
       "input": {
+        "name": "lane-new",
         "device": "studio",
         "cwd": "/w/app"
       },
@@ -6109,12 +4786,73 @@
       "target": "other_device"
     },
     {
+      "id": "threads.create/device-service-unreachable",
+      "row": "threads.create",
+      "kind": "refusal",
+      "refusal": "device_service_unavailable",
+      "input": {
+        "name": "lane-new",
+        "device": "studio",
+        "cwd": "/w/app"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "service": "unreachable"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.open",
+          "args": {
+            "device": "studio"
+          },
+          "count": 0
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.create/signed-out",
+      "row": "threads.create",
+      "kind": "refusal",
+      "refusal": "signed_out",
+      "input": {
+        "name": "lane-new",
+        "device": "studio",
+        "cwd": "/w/app"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "service": "signed_out"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.open",
+          "args": {
+            "device": "studio"
+          },
+          "count": 0
+        }
+      ],
+      "target": "other_device"
+    },
+    {
       "id": "threads.create/lost-ack-then-retry",
       "row": "threads.create",
       "kind": "refusal",
       "refusal": "idempotency_uncertain",
       "target": "other_device",
       "input": {
+        "name": "lane-new",
         "device": "studio",
         "cwd": "/w/app",
         "idempotency_key": "k9"
@@ -6189,68 +4927,6 @@
       ]
     },
     {
-      "id": "threads.follow/on-this-device",
-      "row": "threads.follow",
-      "kind": "effect",
-      "target": "this_device",
-      "input": {
-        "thread": "t-1"
-      },
-      "expect": [
-        {
-          "port": "host",
-          "op": "subscribe",
-          "args": {
-            "thread": "t-1"
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "threads.sendAndFollow/on-this-device",
-      "row": "threads.sendAndFollow",
-      "kind": "effect",
-      "target": "this_device",
-      "input": {
-        "thread": "t-1",
-        "message": "status?"
-      },
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "thread": "t-1",
-            "mode": "auto"
-          }
-        },
-        {
-          "port": "host",
-          "op": "prompt",
-          "args": {
-            "thread": "t-1"
-          }
-        },
-        {
-          "port": "host",
-          "op": "subscribe",
-          "args": {
-            "thread": "t-1"
-          }
-        },
-        {
-          "port": "remote",
-          "op": "sessions.follow",
-          "count": 0
-        }
-      ]
-    },
-    {
       "id": "threads.send/session-live",
       "row": "threads.send",
       "kind": "effect",
@@ -6278,7 +4954,7 @@
         },
         {
           "port": "host",
-          "op": "prompt",
+          "op": "wake",
           "args": {
             "thread": "t-1"
           }
@@ -6313,7 +4989,7 @@
         },
         {
           "port": "host",
-          "op": "prompt",
+          "op": "wake",
           "count": 0
         }
       ],
@@ -6358,83 +5034,22 @@
       ]
     },
     {
-      "id": "threads.interrupt/session-live",
-      "row": "threads.interrupt",
-      "kind": "effect",
-      "target": "this_device",
-      "input": {
-        "thread": "t-1"
-      },
-      "given": [
-        {
-          "port": "host",
-          "state": {
-            "thread": "t-1",
-            "session": "live"
-          }
-        }
-      ],
-      "expect": [
-        {
-          "port": "host",
-          "op": "abort",
-          "args": {
-            "thread": "t-1"
-          }
-        }
-      ]
-    },
-    {
-      "id": "threads.interrupt/session-ended",
-      "row": "threads.interrupt",
+      "id": "threads.send/retired",
+      "row": "threads.send",
       "kind": "refusal",
-      "refusal": "not_resumable",
-      "target": "this_device",
+      "refusal": "target_retired",
       "input": {
-        "thread": "t-1"
+        "thread": "t-retired",
+        "message": "x"
       },
-      "given": [
-        {
-          "port": "host",
-          "state": {
-            "thread": "t-1",
-            "session": "ended"
-          }
-        }
-      ],
       "expect": [
         {
-          "port": "host",
-          "op": "abort",
+          "port": "store",
+          "op": "insert_delivery",
           "count": 0
         }
-      ]
-    },
-    {
-      "id": "threads.interrupt/device-offline",
-      "row": "threads.interrupt",
-      "kind": "refusal",
-      "refusal": "device_offline",
-      "target": "other_device",
-      "input": {
-        "thread": "studio/t-2"
-      },
-      "given": [
-        {
-          "port": "remote",
-          "state": {
-            "device": "studio",
-            "online": false
-          }
-        }
       ],
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.interrupt",
-          "count": 0
-        }
-      ]
+      "target": "this_device"
     },
     {
       "id": "threads.close/session-live",
@@ -6483,13 +5098,7 @@
       "expect": [
         {
           "port": "host",
-          "op": "get_state",
-          "args": {
-            "thread": "t-1"
-          },
-          "result": {
-            "live": false
-          }
+          "op": "list_sessions"
         },
         {
           "port": "host",
@@ -6499,8 +5108,8 @@
       ],
       "answer": {
         "kind": "ok",
-        "closed": false,
-        "reason": "not_live"
+        "closed": true,
+        "reason": "retired"
       }
     },
     {
@@ -6530,96 +5139,13 @@
       ]
     },
     {
-      "id": "threads.setModel/session-live",
-      "row": "threads.setModel",
-      "kind": "effect",
-      "target": "this_device",
-      "input": {
-        "thread": "t-1",
-        "model": "anthropic/m-1"
-      },
-      "given": [
-        {
-          "port": "host",
-          "state": {
-            "thread": "t-1",
-            "session": "live"
-          }
-        }
-      ],
-      "expect": [
-        {
-          "port": "host",
-          "op": "set_model",
-          "args": {
-            "thread": "t-1",
-            "model": "anthropic/m-1"
-          }
-        }
-      ]
-    },
-    {
-      "id": "threads.setModel/session-ended",
-      "row": "threads.setModel",
-      "kind": "refusal",
-      "refusal": "not_resumable",
-      "target": "this_device",
-      "input": {
-        "thread": "t-1",
-        "model": "anthropic/m-1"
-      },
-      "given": [
-        {
-          "port": "host",
-          "state": {
-            "thread": "t-1",
-            "session": "ended"
-          }
-        }
-      ],
-      "expect": [
-        {
-          "port": "host",
-          "op": "set_model",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "threads.setModel/device-offline",
-      "row": "threads.setModel",
-      "kind": "refusal",
-      "refusal": "device_offline",
-      "target": "other_device",
-      "input": {
-        "thread": "studio/t-2",
-        "model": "anthropic/m-1"
-      },
-      "given": [
-        {
-          "port": "remote",
-          "state": {
-            "device": "studio",
-            "online": false
-          }
-        }
-      ],
-      "expect": [
-        {
-          "port": "remote",
-          "op": "sessions.setModel",
-          "count": 0
-        }
-      ]
-    },
-    {
       "id": "threads.setReasoning/session-live",
       "row": "threads.setReasoning",
       "kind": "effect",
       "target": "this_device",
       "input": {
         "thread": "t-1",
-        "level": "high"
+        "reasoning": "high"
       },
       "given": [
         {
@@ -6639,7 +5165,12 @@
             "level": "high"
           }
         }
-      ]
+      ],
+      "answer": {
+        "kind": "ok",
+        "level": "high",
+        "scope": "session"
+      }
     },
     {
       "id": "threads.setReasoning/session-ended",
@@ -6649,7 +5180,7 @@
       "target": "this_device",
       "input": {
         "thread": "t-1",
-        "level": "high"
+        "reasoning": "high"
       },
       "given": [
         {
@@ -6676,7 +5207,7 @@
       "target": "other_device",
       "input": {
         "thread": "studio/t-2",
-        "level": "high"
+        "reasoning": "high"
       },
       "given": [
         {
@@ -6727,7 +5258,7 @@
     {
       "id": "threads.rename/session-ended",
       "row": "threads.rename",
-      "kind": "effect",
+      "kind": "refusal",
       "target": "this_device",
       "input": {
         "thread": "t-1",
@@ -6747,15 +5278,9 @@
           "port": "host",
           "op": "rename_session",
           "count": 0
-        },
-        {
-          "port": "fs",
-          "op": "write",
-          "args": {
-            "name": "review"
-          }
         }
-      ]
+      ],
+      "refusal": "not_resumable"
     },
     {
       "id": "threads.rename/device-offline",
@@ -6803,8 +5328,8 @@
       ],
       "expect": [
         {
-          "port": "store",
-          "op": "set_archived",
+          "port": "host",
+          "op": "set_session_archived",
           "args": {
             "thread": "t-1",
             "archived": true
@@ -6815,7 +5340,7 @@
     {
       "id": "threads.archive/session-ended",
       "row": "threads.archive",
-      "kind": "effect",
+      "kind": "refusal",
       "target": "this_device",
       "input": {
         "thread": "t-1"
@@ -6831,14 +5356,12 @@
       ],
       "expect": [
         {
-          "port": "store",
-          "op": "set_archived",
-          "args": {
-            "thread": "t-1",
-            "archived": true
-          }
+          "port": "host",
+          "op": "set_session_archived",
+          "count": 0
         }
-      ]
+      ],
+      "refusal": "not_resumable"
     },
     {
       "id": "threads.archive/device-offline",
@@ -6862,109 +5385,6 @@
         {
           "port": "remote",
           "op": "sessions.archive",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "threads.handoff/session-live",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "target": "this_device",
-      "input": {
-        "thread": "review",
-        "message": "take over"
-      },
-      "given": [
-        {
-          "port": "host",
-          "state": {
-            "thread": "t-1",
-            "session": "live"
-          }
-        }
-      ],
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "mode": "auto"
-          }
-        },
-        {
-          "port": "host",
-          "op": "prompt"
-        }
-      ]
-    },
-    {
-      "id": "threads.handoff/session-ended",
-      "row": "threads.handoff",
-      "kind": "effect",
-      "target": "this_device",
-      "input": {
-        "thread": "review",
-        "message": "take over"
-      },
-      "given": [
-        {
-          "port": "host",
-          "state": {
-            "thread": "t-1",
-            "session": "ended"
-          }
-        }
-      ],
-      "expect": [
-        {
-          "port": "host",
-          "op": "open_session",
-          "args": {
-            "thread": "t-1"
-          }
-        },
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "mode": "auto"
-          }
-        },
-        {
-          "port": "host",
-          "op": "prompt"
-        }
-      ]
-    },
-    {
-      "id": "threads.handoff/device-offline",
-      "row": "threads.handoff",
-      "kind": "refusal",
-      "refusal": "device_offline",
-      "target": "other_device",
-      "input": {
-        "thread": "studio/review",
-        "message": "take over"
-      },
-      "given": [
-        {
-          "port": "remote",
-          "state": {
-            "device": "studio",
-            "online": false
-          }
-        }
-      ],
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "count": 0
-        },
-        {
-          "port": "remote",
-          "op": "sessions.send",
           "count": 0
         }
       ]
@@ -7055,6 +5475,3569 @@
             "kind": "ok",
             "thread": "t-k8",
             "device": "b"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.resume/interrupted-run",
+      "row": "threads.resume",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "resume_session",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.resume/all-scope",
+      "row": "threads.resume",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "all_scope": true
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "host",
+          "op": "resume_session",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.resume/out-of-workspace",
+      "row": "threads.resume",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "resume_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.resume/missing",
+      "row": "threads.resume",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "thread": "nobody"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "resume_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.resume/on-other-device",
+      "row": "threads.resume",
+      "kind": "refusal",
+      "refusal": "unsupported",
+      "input": {
+        "thread": "studio/t-2"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "resume_session",
+          "count": 0
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.resolve/on-other-device",
+      "row": "threads.resolve",
+      "kind": "effect",
+      "input": {
+        "address": "studio/t-2"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "remote",
+          "op": "devices.list"
+        },
+        {
+          "port": "remote",
+          "op": "sessions.list",
+          "args": {
+            "device": "studio"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.list",
+          "count": 2
+        }
+      ],
+      "answer": {
+        "thread": "b/t-2"
+      },
+      "target": "other_device"
+    },
+    {
+      "id": "threads.resolve/all-scope",
+      "row": "threads.resolve",
+      "kind": "effect",
+      "input": {
+        "address": "t-2",
+        "all_scope": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "remote",
+          "op": "sessions.list",
+          "count": 2
+        },
+        {
+          "port": "remote",
+          "op": "devices.list"
+        },
+        {
+          "port": "remote",
+          "op": "aliases.resolve",
+          "args": {
+            "alias": "t-2"
+          }
+        }
+      ],
+      "answer": {
+        "thread": "b/t-2"
+      },
+      "target": "other_device"
+    },
+    {
+      "id": "threads.resolve/workspace",
+      "row": "threads.resolve",
+      "kind": "effect",
+      "input": {
+        "address": "lane t-2",
+        "workspace": "/work/studio"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "remote",
+          "op": "sessions.list",
+          "count": 2
+        },
+        {
+          "port": "remote",
+          "op": "devices.list"
+        },
+        {
+          "port": "remote",
+          "op": "aliases.resolve",
+          "args": {
+            "alias": "lane t-2"
+          }
+        }
+      ],
+      "answer": {
+        "thread": "b/t-2"
+      },
+      "target": "other_device"
+    },
+    {
+      "id": "threads.resolve/this-device",
+      "row": "threads.resolve",
+      "kind": "effect",
+      "input": {
+        "address": "t-1"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "here": [
+              "t-1",
+              "t-3"
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "remote",
+          "op": "sessions.list"
+        },
+        {
+          "port": "remote",
+          "op": "aliases.resolve",
+          "count": 0
+        }
+      ],
+      "answer": {
+        "thread": "t-1"
+      },
+      "target": "this_device"
+    },
+    {
+      "id": "threads.resolve/other-workspace",
+      "row": "threads.resolve",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "address": "t-1",
+        "workspace": "/w/app"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "here": [
+              "t-1",
+              "t-3"
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "remote",
+          "op": "aliases.resolve",
+          "args": {
+            "alias": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.resolve/out-of-workspace",
+      "row": "threads.resolve",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "address": "t-3"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "here": [
+              "t-1",
+              "t-3"
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "remote",
+          "op": "aliases.resolve",
+          "args": {
+            "alias": "t-3"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.resolve/out-of-workspace-all-scope",
+      "row": "threads.resolve",
+      "kind": "effect",
+      "input": {
+        "address": "t-3",
+        "all_scope": true
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "here": [
+              "t-1",
+              "t-3"
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "remote",
+          "op": "sessions.list"
+        },
+        {
+          "port": "remote",
+          "op": "aliases.resolve",
+          "count": 0
+        }
+      ],
+      "answer": {
+        "thread": "t-3"
+      },
+      "target": "this_device"
+    },
+    {
+      "id": "threads.resolve/by-name",
+      "row": "threads.resolve",
+      "kind": "effect",
+      "input": {
+        "address": "lane t-1"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "here": [
+              "t-1",
+              "t-3"
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "remote",
+          "op": "sessions.list",
+          "count": 2
+        }
+      ],
+      "answer": {
+        "thread": "here/t-1"
+      },
+      "target": "this_device"
+    },
+    {
+      "id": "threads.resolve/missing",
+      "row": "threads.resolve",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "address": "nobody"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "here": [
+              "t-1",
+              "t-3"
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "remote",
+          "op": "aliases.resolve",
+          "args": {
+            "alias": "nobody"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.resolve/two-holders",
+      "row": "threads.resolve",
+      "kind": "refusal",
+      "refusal": "ambiguous_target",
+      "input": {
+        "address": "lane t-1",
+        "all_scope": true
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "title": "lane t-1",
+            "here": [
+              "t-1",
+              "t-3"
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "remote",
+          "op": "sessions.list"
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.resolve/device-silent",
+      "row": "threads.resolve",
+      "kind": "refusal",
+      "refusal": "host_unavailable",
+      "input": {
+        "address": "studio/nothere"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "listingFails": true
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.list",
+          "result": {
+            "error": "host_unavailable"
+          }
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.extensions.sessionOps/lists-declared",
+      "row": "threads.extensions.sessionOps",
+      "kind": "effect",
+      "input": {},
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "extensions": [
+              {
+                "extension": "chat",
+                "op": "post",
+                "toolName": "post",
+                "registeredName": "ext_chat_post",
+                "description": "Post a message to the chat.",
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              },
+              {
+                "extension": "chat",
+                "op": "deliveryStatus",
+                "toolName": "status",
+                "registeredName": "ext_chat_status",
+                "description": "Read a posted message's delivery status.",
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "delivery_id"
+                  ],
+                  "properties": {
+                    "delivery_id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "store",
+          "op": "session_ops"
+        }
+      ],
+      "answer": {
+        "value": {
+          "extensions": [
+            {
+              "name": "chat",
+              "ops": [
+                {
+                  "op": "post",
+                  "tool": "ext_chat_post",
+                  "description": "Post a message to the chat.",
+                  "parameters": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "text"
+                    ],
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                },
+                {
+                  "op": "deliveryStatus",
+                  "tool": "ext_chat_status",
+                  "description": "Read a posted message's delivery status.",
+                  "parameters": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "delivery_id"
+                    ],
+                    "properties": {
+                      "delivery_id": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "threads.extensions.sessionOps/none-declared",
+      "row": "threads.extensions.sessionOps",
+      "kind": "effect",
+      "input": {},
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "session_ops"
+        }
+      ],
+      "answer": {
+        "value": {
+          "extensions": []
+        }
+      }
+    },
+    {
+      "id": "threads.extensions.sessionCall/stamps-session",
+      "row": "threads.extensions.sessionCall",
+      "kind": "effect",
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "input": {
+        "name": "chat",
+        "op": "post",
+        "args": {
+          "text": "hi"
+        }
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "session_call",
+          "args": {
+            "name": "chat",
+            "op": "post",
+            "args": {
+              "text": "hi"
+            },
+            "caller": "session-1"
+          }
+        }
+      ],
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "extensions": [
+              {
+                "extension": "chat",
+                "op": "post",
+                "toolName": "post",
+                "registeredName": "ext_chat_post",
+                "description": "Post a message to the chat.",
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.extensions.sessionCall/unknown-op",
+      "row": "threads.extensions.sessionCall",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "input": {
+        "name": "chat",
+        "op": "nope",
+        "args": {}
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "session_ops"
+        },
+        {
+          "port": "store",
+          "op": "session_call",
+          "count": 0
+        }
+      ],
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "extensions": [
+              {
+                "extension": "chat",
+                "op": "post",
+                "toolName": "post",
+                "registeredName": "ext_chat_post",
+                "description": "Post a message to the chat.",
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.extensions.sessionCall/schema-violation",
+      "row": "threads.extensions.sessionCall",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "input": {
+        "name": "chat",
+        "op": "post",
+        "args": {
+          "text": ""
+        }
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "session_call",
+          "args": {
+            "caller": "session-1"
+          },
+          "result": {
+            "code": "invalid_arguments"
+          }
+        }
+      ],
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "extensions": [
+              {
+                "extension": "chat",
+                "op": "post",
+                "toolName": "post",
+                "registeredName": "ext_chat_post",
+                "description": "Post a message to the chat.",
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.extensions.sessionCall/forged-caller",
+      "row": "threads.extensions.sessionCall",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "input": {
+        "name": "chat",
+        "op": "post",
+        "args": {
+          "text": "hi",
+          "caller_session_durable_id": "session-2"
+        }
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "session_call",
+          "args": {
+            "caller": "session-1"
+          },
+          "result": {
+            "code": "invalid_arguments"
+          }
+        }
+      ],
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "extensions": [
+              {
+                "extension": "chat",
+                "op": "post",
+                "toolName": "post",
+                "registeredName": "ext_chat_post",
+                "description": "Post a message to the chat.",
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.extensions.sessionCall/caller-cancels",
+      "row": "threads.extensions.sessionCall",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "input": {
+        "name": "chat",
+        "op": "post",
+        "args": {
+          "text": "hi"
+        }
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "session_call",
+          "count": 0
+        }
+      ],
+      "abort": {
+        "after_ms": 0
+      },
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "extensions": [
+              {
+                "extension": "chat",
+                "op": "post",
+                "toolName": "post",
+                "registeredName": "ext_chat_post",
+                "description": "Post a message to the chat.",
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.read/newest",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "truncated": false
+      }
+    },
+    {
+      "id": "threads.read/older-page",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "cursor": "dDFvOjkua3FqNjE6Njow"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "items": [
+          {
+            "seq": 1,
+            "role": "user",
+            "content": "\"message 0\""
+          },
+          {
+            "seq": 2,
+            "role": "assistant",
+            "content": "\"message 1\""
+          },
+          {
+            "seq": 3,
+            "role": "user",
+            "content": "\"message 2\""
+          },
+          {
+            "seq": 4,
+            "role": "assistant",
+            "content": "\"message 3\""
+          },
+          {
+            "seq": 5,
+            "role": "user",
+            "content": "\"message 4\""
+          },
+          {
+            "seq": 6,
+            "role": "assistant",
+            "content": "\"message 5\""
+          }
+        ],
+        "truncated": false
+      }
+    },
+    {
+      "id": "threads.read/budget",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "max_bytes": 32
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "truncated": true
+      }
+    },
+    {
+      "id": "threads.read/all-scope",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "all_scope": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.read/idempotent-repeat",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "idempotency_key": "k1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "source": "live_host"
+      },
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "max_bytes": 4096,
+            "idempotency_key": "k1"
+          },
+          "kind": "refusal",
+          "refusal": "idempotency_conflict",
+          "expect": [
+            {
+              "port": "host",
+              "op": "get_messages",
+              "count": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "threads.read/limit",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "limit": 5
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "items": {
+          "0": {
+            "seq": 1,
+            "content": "\"message 4\""
+          },
+          "4": {
+            "seq": 5,
+            "content": "\"message 8\""
+          },
+          "length": 5
+        }
+      }
+    },
+    {
+      "id": "threads.read/missing",
+      "row": "threads.read",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "thread": "nobody"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.read/stale-cursor",
+      "row": "threads.read",
+      "kind": "refusal",
+      "refusal": "cursor_stale",
+      "input": {
+        "thread": "t-1",
+        "cursor": "dDFvOjkua3FqNjE6Njow"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 10
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.read/bad-cursor",
+      "row": "threads.read",
+      "kind": "refusal",
+      "refusal": "cursor_invalid",
+      "input": {
+        "thread": "t-1",
+        "cursor": "%%"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.read/other-workspace",
+      "row": "threads.read",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "lane t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.read/budget-not-positive",
+      "row": "threads.read",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "invalid": true,
+      "input": {
+        "thread": "t-1",
+        "max_bytes": 0
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.read/other-workspace-by-id",
+      "row": "threads.read",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ],
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.read/other-workspace-all-scope",
+      "row": "threads.read",
+      "kind": "effect",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ],
+      "input": {
+        "thread": "t-1",
+        "all_scope": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.read/on-other-device",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "studio/t-2"
+      },
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.read",
+          "args": {
+            "thread": "studio/t-2"
+          },
+          "count": 2
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.read/from-start",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "from_start": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 80
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "items": {
+          "0": {
+            "content": "\"message 0\""
+          }
+        }
+      }
+    },
+    {
+      "id": "threads.handoff/exact",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "message": "take over"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "args": {
+            "thread": "t-1",
+            "mode": "auto"
+          }
+        },
+        {
+          "port": "host",
+          "op": "wake",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1"
+      }
+    },
+    {
+      "id": "threads.handoff/delivery-auto",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "message": "take over",
+        "delivery": "auto"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "args": {
+            "thread": "t-1",
+            "mode": "auto"
+          }
+        },
+        {
+          "port": "host",
+          "op": "wake",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/follow-up",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "message": "take over",
+        "delivery": "follow_up"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "args": {
+            "thread": "t-1",
+            "mode": "follow_up"
+          }
+        },
+        {
+          "port": "host",
+          "op": "wake",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/steer",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "message": "take over",
+        "delivery": "steer",
+        "expected_turn_id": "3"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "args": {
+            "thread": "t-1",
+            "mode": "steer",
+            "expected_turn_id": 3
+          }
+        },
+        {
+          "port": "host",
+          "op": "wake",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/steer-without-turn",
+      "row": "threads.handoff",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "input": {
+        "thread": "t-1",
+        "message": "take over",
+        "delivery": "steer"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/all-scope",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "t-3",
+        "message": "take over",
+        "all_scope": true
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "args": {
+            "thread": "t-3",
+            "mode": "auto"
+          }
+        },
+        {
+          "port": "host",
+          "op": "wake",
+          "args": {
+            "thread": "t-3"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/outside-workspace",
+      "row": "threads.handoff",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "t-3",
+        "message": "take over"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/idempotent-repeat",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "message": "take over",
+        "idempotency_key": "k1"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "args": {
+            "thread": "t-1",
+            "mode": "auto"
+          }
+        },
+        {
+          "port": "host",
+          "op": "wake",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "message": "take over",
+            "idempotency_key": "k1"
+          },
+          "kind": "effect",
+          "expect": [
+            {
+              "port": "store",
+              "op": "idempotency_get",
+              "args": {
+                "key": "k1"
+              }
+            },
+            {
+              "port": "store",
+              "op": "insert_delivery",
+              "count": 0
+            }
+          ]
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/session-ended",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "message": "take over"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "session": "ended"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "args": {
+            "thread": "t-1",
+            "mode": "auto"
+          }
+        },
+        {
+          "port": "host",
+          "op": "wake",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/missing",
+      "row": "threads.handoff",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "thread": "nobody",
+        "message": "take over"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/on-other-device",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "studio/t-2",
+        "message": "take over"
+      },
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.send",
+          "args": {
+            "thread": "studio/t-2"
+          }
+        },
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.handoff/device-offline",
+      "row": "threads.handoff",
+      "kind": "refusal",
+      "refusal": "device_offline",
+      "input": {
+        "thread": "studio/t-2",
+        "message": "take over"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "device": "studio",
+            "online": false
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        },
+        {
+          "port": "remote",
+          "op": "sessions.send",
+          "count": 0
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.handoff/caller-cancels",
+      "row": "threads.handoff",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": {
+        "thread": "t-1",
+        "message": "take over"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "abort": {
+        "after_ms": 0
+      }
+    },
+    {
+      "id": "threads.handoff/deadline-passes",
+      "row": "threads.handoff",
+      "kind": "refusal",
+      "refusal": "timeout",
+      "input": {
+        "thread": "t-1",
+        "message": "take over"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "result": "pending"
+        },
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "wait": {
+        "deadline_ms": 1
+      }
+    },
+    {
+      "id": "threads.handoff/match-exact",
+      "row": "threads.handoff",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "thread": "lane t",
+        "message": "take over",
+        "match": "exact"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/match-fuzzy",
+      "row": "threads.handoff",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "thread": "lane t",
+        "message": "take over",
+        "match": "fuzzy"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/session-live",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "message": "take over"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "session": "live"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "args": {
+            "thread": "t-1",
+            "mode": "auto"
+          }
+        },
+        {
+          "port": "host",
+          "op": "wake",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.handoff/fuzzy",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "lane t",
+        "message": "take over",
+        "match": "fuzzy"
+      },
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.send",
+          "args": {
+            "thread": "studio/t-2"
+          }
+        },
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        }
+      ],
+      "target": "other_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      }
+    },
+    {
+      "id": "threads.handoff/summary",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "message": "take over",
+        "summary": "handoff"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "args": {
+            "mode": "auto"
+          }
+        },
+        {
+          "port": "host",
+          "op": "wake"
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "not_carried": [
+          "summary"
+        ]
+      }
+    },
+    {
+      "id": "threads.handoff/close-runner-up",
+      "row": "threads.handoff",
+      "kind": "refusal",
+      "refusal": "ambiguous_target",
+      "input": {
+        "thread": "abcdefghijkl",
+        "message": "take over",
+        "match": "fuzzy"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "result": {
+            "names": [
+              "abcdefghijklmnopq",
+              "abcdefghijkvwxyz"
+            ]
+          }
+        },
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      }
+    },
+    {
+      "id": "threads.interrupt/newest-turn",
+      "row": "threads.interrupt",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "abort",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.interrupt/named-turn",
+      "row": "threads.interrupt",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "turn_id": "turn-3"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "abort",
+          "args": {
+            "thread": "t-1",
+            "turn_id": "turn-3"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.interrupt/all-scope",
+      "row": "threads.interrupt",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "all_scope": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "host",
+          "op": "abort",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.interrupt/outside-workspace",
+      "row": "threads.interrupt",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "host",
+          "op": "abort",
+          "count": 0
+        }
+      ],
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.interrupt/idempotent-repeat",
+      "row": "threads.interrupt",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "idempotency_key": "k1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "abort",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device",
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "idempotency_key": "k1"
+          },
+          "kind": "effect",
+          "expect": [
+            {
+              "port": "store",
+              "op": "idempotency_get",
+              "args": {
+                "key": "k1"
+              }
+            },
+            {
+              "port": "host",
+              "op": "abort",
+              "count": 0
+            }
+          ],
+          "answer": {
+            "kind": "ok",
+            "thread": "t-1",
+            "interrupted": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.interrupt/missing",
+      "row": "threads.interrupt",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "thread": "nobody"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "abort",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.interrupt/on-other-device",
+      "row": "threads.interrupt",
+      "kind": "effect",
+      "input": {
+        "thread": "studio/t-2"
+      },
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.interrupt",
+          "args": {
+            "thread": "studio/t-2"
+          }
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.interrupt/session-live",
+      "row": "threads.interrupt",
+      "kind": "effect",
+      "target": "this_device",
+      "input": {
+        "thread": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "session": "live"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "abort",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.interrupt/session-ended",
+      "row": "threads.interrupt",
+      "kind": "refusal",
+      "refusal": "not_resumable",
+      "target": "this_device",
+      "input": {
+        "thread": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "session": "ended"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "abort",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.interrupt/device-offline",
+      "row": "threads.interrupt",
+      "kind": "refusal",
+      "refusal": "device_offline",
+      "target": "other_device",
+      "input": {
+        "thread": "studio/t-2"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "device": "studio",
+            "online": false
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.interrupt",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.interrupt/caller-cancels",
+      "row": "threads.interrupt",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "abort",
+          "count": 0
+        },
+        {
+          "port": "remote",
+          "op": "sessions.interrupt",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "abort": {
+        "after_ms": 0
+      }
+    },
+    {
+      "id": "threads.interrupt/deadline-passes",
+      "row": "threads.interrupt",
+      "kind": "refusal",
+      "refusal": "timeout",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "result": "pending"
+        },
+        {
+          "port": "host",
+          "op": "abort",
+          "count": 0
+        },
+        {
+          "port": "remote",
+          "op": "sessions.interrupt",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "wait": {
+        "deadline_ms": 1
+      }
+    },
+    {
+      "id": "threads.interrupt/not-live",
+      "row": "threads.interrupt",
+      "kind": "refusal",
+      "refusal": "not_resumable",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "abort",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "session": "ended"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.setModel/exact",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/provider",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "m",
+        "provider": "google"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "google/m-2"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/all-scope",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1",
+        "all_scope": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        }
+      ],
+      "target": "this_device",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.setModel/out-of-scope",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "host",
+          "op": "set_model",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/idempotent-repeat",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1",
+        "idempotency_key": "k1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "model": {
+          "provider": "anthropic",
+          "id": "m-1"
+        }
+      },
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "model": "anthropic/m-1",
+            "idempotency_key": "k1"
+          },
+          "expect": [],
+          "answer": {
+            "kind": "ok",
+            "model": {
+              "provider": "anthropic",
+              "id": "m-1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.setModel/unknown",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "model_not_found",
+      "input": {
+        "thread": "t-1",
+        "model": "nobody/x"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/several",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "model_ambiguous",
+      "input": {
+        "thread": "t-1",
+        "model": "m"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/provider-disambiguates",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "m-1",
+        "provider": "a"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "a/m-1"
+          }
+        }
+      ],
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "models": [
+              "a/m-1",
+              "b/m-1"
+            ]
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/fragment",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "m-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/on-other-device",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "studio/t-2",
+        "model": "anthropic/m-1"
+      },
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.setModel",
+          "args": {
+            "thread": "studio/t-2",
+            "model": "anthropic/m-1"
+          }
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.setModel/session-live",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "target": "this_device",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "session": "live"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.setModel/session-ended",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "not_resumable",
+      "target": "this_device",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "session": "ended"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.setModel/device-offline",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "device_offline",
+      "target": "other_device",
+      "input": {
+        "thread": "studio/t-2",
+        "model": "anthropic/m-1"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "device": "studio",
+            "online": false
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.setModel",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.setModel/caller-cancels",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "count": 0
+        },
+        {
+          "port": "remote",
+          "op": "sessions.setModel",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "abort": {
+        "after_ms": 0
+      }
+    },
+    {
+      "id": "threads.setModel/deadline-passes",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "timeout",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "result": "pending"
+        },
+        {
+          "port": "host",
+          "op": "set_model",
+          "count": 0
+        },
+        {
+          "port": "remote",
+          "op": "sessions.setModel",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "wait": {
+        "deadline_ms": 1
+      }
+    },
+    {
+      "id": "threads.setModel/not-live",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "not_resumable",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "session": "ended",
+            "thread": "t-1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.setModel/reasoning-off",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1",
+        "reasoning": "off"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "args": {
+            "thread": "t-1",
+            "level": "off",
+            "scope": "turn"
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "model": {
+          "provider": "anthropic",
+          "id": "m-1"
+        }
+      }
+    },
+    {
+      "id": "threads.setModel/reasoning-minimal",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1",
+        "reasoning": "minimal"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "args": {
+            "thread": "t-1",
+            "level": "minimal",
+            "scope": "turn"
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "model": {
+          "provider": "anthropic",
+          "id": "m-1"
+        }
+      }
+    },
+    {
+      "id": "threads.setModel/reasoning-low",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1",
+        "reasoning": "low"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "args": {
+            "thread": "t-1",
+            "level": "low",
+            "scope": "turn"
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "model": {
+          "provider": "anthropic",
+          "id": "m-1"
+        }
+      }
+    },
+    {
+      "id": "threads.setModel/reasoning-medium",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1",
+        "reasoning": "medium"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "args": {
+            "thread": "t-1",
+            "level": "medium",
+            "scope": "turn"
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "model": {
+          "provider": "anthropic",
+          "id": "m-1"
+        }
+      }
+    },
+    {
+      "id": "threads.setModel/reasoning-high",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1",
+        "reasoning": "high"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "args": {
+            "thread": "t-1",
+            "level": "high",
+            "scope": "turn"
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "model": {
+          "provider": "anthropic",
+          "id": "m-1"
+        }
+      }
+    },
+    {
+      "id": "threads.setModel/reasoning-xhigh",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1",
+        "reasoning": "xhigh"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "args": {
+            "thread": "t-1",
+            "level": "xhigh",
+            "scope": "turn"
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "model": {
+          "provider": "anthropic",
+          "id": "m-1"
+        }
+      }
+    },
+    {
+      "id": "threads.setModel/reasoning-max",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1",
+        "reasoning": "max"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "args": {
+            "thread": "t-1",
+            "level": "max",
+            "scope": "turn"
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "model": {
+          "provider": "anthropic",
+          "id": "m-1"
+        }
+      }
+    },
+    {
+      "id": "threads.list/query",
+      "row": "threads.list",
+      "kind": "effect",
+      "input": {
+        "query": "t-2"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "remote",
+          "op": "sessions.list"
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "threads": {
+          "0": {
+            "thread": "t-2"
+          },
+          "length": 1
+        }
+      }
+    },
+    {
+      "id": "threads.list/limit",
+      "row": "threads.list",
+      "kind": "effect",
+      "input": {
+        "limit": 1
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "remote",
+          "op": "sessions.list"
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "threads": {
+          "0": {
+            "thread": "t-1"
+          },
+          "length": 1
+        },
+        "rows_omitted": 1
+      }
+    },
+    {
+      "id": "threads.list/children",
+      "row": "threads.list",
+      "kind": "effect",
+      "input": {
+        "children_of": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "remote",
+          "op": "sessions.list"
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "threads": {
+          "length": 0
+        }
+      }
+    },
+    {
+      "id": "threads.read/wait-trailing-window",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 80
+          }
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "answer": {
+        "kind": "ok",
+        "items": {
+          "0": {
+            "content": "\"message 20\""
+          },
+          "length": 60
+        }
+      }
+    },
+    {
+      "id": "threads.read/wait-outside-workspace",
+      "row": "threads.read",
+      "kind": "refusal",
+      "input": {
+        "thread": "t-3",
+        "wait_ms": 5000
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "subscribe",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "refusal": "scope_denied"
+    },
+    {
+      "id": "threads.read/trailing-window",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 80
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "items": {
+          "0": {
+            "content": "\"message 20\""
+          },
+          "length": 60
+        }
+      }
+    },
+    {
+      "id": "threads.archive/other-workspace-by-id",
+      "row": "threads.archive",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "t-3"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setReasoning/other-workspace-by-id",
+      "row": "threads.setReasoning",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "t-3",
+        "reasoning": "high"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.close/other-workspace-by-id",
+      "row": "threads.close",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "t-3"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.create/deadline-baseline",
+      "row": "threads.create",
+      "kind": "effect",
+      "input": {
+        "name": "review"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "open_session",
+          "args": {
+            "name": "review"
+          }
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "listing_elapsed_ms": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.create/deadline-before",
+      "row": "threads.create",
+      "kind": "refusal",
+      "input": {
+        "name": "review",
+        "deadline_ms": 1
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "open_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "listing_elapsed_ms": 5
+          }
+        }
+      ],
+      "refusal": "timeout"
+    },
+    {
+      "id": "threads.create/deadline-enough",
+      "row": "threads.create",
+      "kind": "effect",
+      "input": {
+        "name": "review",
+        "deadline_ms": 600
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "open_session",
+          "args": {
+            "name": "review"
+          }
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "listing_elapsed_ms": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.send/deadline-baseline",
+      "row": "threads.send",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "message": "status?"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "args": {
+            "thread": "t-1",
+            "mode": "auto"
+          }
+        },
+        {
+          "port": "host",
+          "op": "wake",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "listing_elapsed_ms": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.send/deadline-before",
+      "row": "threads.send",
+      "kind": "refusal",
+      "input": {
+        "thread": "t-1",
+        "message": "status?",
+        "deadline_ms": 1
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        },
+        {
+          "port": "host",
+          "op": "wake",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "listing_elapsed_ms": 5
+          }
+        }
+      ],
+      "refusal": "timeout"
+    },
+    {
+      "id": "threads.send/deadline-enough",
+      "row": "threads.send",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "message": "status?",
+        "deadline_ms": 600
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "args": {
+            "thread": "t-1",
+            "mode": "auto"
+          }
+        },
+        {
+          "port": "host",
+          "op": "wake",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "listing_elapsed_ms": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.read/deadline-baseline",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "truncated": false
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "listing_elapsed_ms": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.read/deadline-before",
+      "row": "threads.read",
+      "kind": "refusal",
+      "input": {
+        "thread": "t-1",
+        "deadline_ms": 1
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "listing_elapsed_ms": 5
+          }
+        }
+      ],
+      "refusal": "timeout"
+    },
+    {
+      "id": "threads.read/deadline-enough",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "deadline_ms": 600
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "truncated": false
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "listing_elapsed_ms": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.handoff/deadline-baseline",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "message": "take over"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "args": {
+            "thread": "t-1",
+            "mode": "auto"
+          }
+        },
+        {
+          "port": "host",
+          "op": "wake",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1"
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "listing_elapsed_ms": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.handoff/deadline-before",
+      "row": "threads.handoff",
+      "kind": "refusal",
+      "input": {
+        "thread": "t-1",
+        "message": "take over",
+        "deadline_ms": 1
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "count": 0
+        },
+        {
+          "port": "host",
+          "op": "wake",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "listing_elapsed_ms": 5
+          }
+        }
+      ],
+      "refusal": "timeout"
+    },
+    {
+      "id": "threads.handoff/deadline-enough",
+      "row": "threads.handoff",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "message": "take over",
+        "deadline_ms": 600
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "insert_delivery",
+          "args": {
+            "thread": "t-1",
+            "mode": "auto"
+          }
+        },
+        {
+          "port": "host",
+          "op": "wake",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1"
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "listing_elapsed_ms": 5
           }
         }
       ]

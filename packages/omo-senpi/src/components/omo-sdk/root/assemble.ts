@@ -1,7 +1,9 @@
+import type { CallGate } from "./agent-gate"
 import type { Namespace, OmoFailure, OmoSdkRoot, OmoStream, RootCallKey } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import { ROOT_CALL_ANSWERS } from "../contract/call-answers"
 import type { CoreContext, CoreLoaders, NamespaceServing } from "./members"
+import { inputFirstRefusal } from "./authority"
 import { notImplemented } from "./not-implemented"
 
 type Node = Record<string, unknown>
@@ -91,36 +93,78 @@ export const invalidInput = (key: RootCallKey): OmoFailure["error"] => ({
   next_action: OMO_CODE_REGISTRY.invalid_arguments.next_action,
 })
 
-/**
- * Calls whose unknown top-level input keys are dropped before the schema check, as their shipped members ignore them
- * today (design lane ruling on closed schemas). Closed list: slice P1a's follow-up fills it and pins each call; whether
- * such a key should be refused instead is a later, recorded decision.
- */
-const UNKNOWN_KEYS_DROPPED: readonly RootCallKey[] = []
+const validation = () => import("../contract/validate")
+export const inputShape = async (key: RootCallKey) => (await validation()).inputShape(key)
+export const admitted = async (key: RootCallKey, input: unknown) => (await validation()).admitted(key, input)
+export const copiedInput = async (key: RootCallKey, input: unknown) => (await validation()).copiedInput(key, input)
 
-/** The input as its schema sees it: for a call in the list, only the keys the schema names. */
-async function checkedInput(key: RootCallKey, input: unknown): Promise<unknown> {
-  if (!UNKNOWN_KEYS_DROPPED.includes(key) || typeof input !== "object" || input === null) return input
-  const { ROOT_CALLS } = await import("../contract/calls")
-  const named = Object.keys((ROOT_CALLS[key].input as { readonly properties?: object }).properties ?? {})
-  return Object.fromEntries(Object.entries(input).filter(([field]) => named.includes(field)))
+// An omitted input is the empty input and stays omitted for the member; any other value, null included, is checked as
+// given and replaced by its copy.
+async function admittedArgs(
+  key: RootCallKey,
+  args: readonly unknown[],
+  conflict: (error: OmoFailure["error"]) => void,
+): Promise<readonly unknown[] | undefined> {
+  const own = await (await validation()).admitted(key, args[0] === undefined ? {} : args[0], conflict)
+  if (own === undefined) return undefined
+  if (
+    (key === "threads.create" || key === "threads.read" || key === "threads.send" || key === "threads.handoff") &&
+    typeof own.deadline_ms === "number"
+  ) {
+    const opts = args[1] as { signal?: AbortSignal; deadline_ms?: number } | undefined
+    const { deadline_ms, ...input } = own
+    if (opts?.deadline_ms !== undefined && opts.deadline_ms !== deadline_ms) {
+      conflict({
+        code: "invalid_arguments",
+        message: "deadline_ms in the input and call options must agree.",
+        next_action: "Pass a single deadline in milliseconds.",
+      })
+      return undefined
+    }
+    return [input, { ...opts, deadline_ms }]
+  }
+  return args[0] === undefined ? args : [own, ...args.slice(1)]
 }
 
-// The call table's schemas load on the first checked call, not when the root is built (design lane ruling on the
-// runtime's cold import); contract/eager-tables.test.ts builds them all so a bad schema still fails in CI.
-async function accepts(key: RootCallKey, input: unknown): Promise<boolean> {
-  const { inputAccepts } = await import("../contract/validate")
-  return inputAccepts(key, await checkedInput(key, input))
+// A call with a shipped convention checks its own input; the root loads its shape first, so a dispose() that begins
+// meanwhile answers the disposed refusal here too, before the member runs.
+function legacyChecked(key: RootCallKey, member: Call, lifecycle: Lifecycle): Call {
+  const disposed = refusing(key, ROOT_DISPOSED, [])
+  return async (...args) => {
+    const admission = inputShape(key)
+    lifecycle.admitting(admission)
+    await admission
+    return lifecycle.isDisposed() ? disposed() : member(...args)
+  }
 }
 
-function checked(key: RootCallKey, member: Call, servings: readonly NamespaceServing[]): Call {
+/** The root's lifecycle as its calls see it: whether dispose() began, and the admissions still awaiting their input. */
+type Lifecycle = {
+  readonly isDisposed: () => boolean
+  readonly admitting: (admission: Promise<unknown>) => void
+}
+
+function checked(key: RootCallKey, member: Call, servings: readonly NamespaceServing[], lifecycle: Lifecycle): Call {
   const refuse = refusing(key, invalidInput(key), servings)
+  const disposed = refusing(key, ROOT_DISPOSED, [])
+  const run = async (args: readonly unknown[]) => {
+    let conflict: OmoFailure["error"] | undefined
+    const admission = admittedArgs(key, args, (error) => {
+      conflict = error
+    })
+    lifecycle.admitting(admission)
+    const given = await admission
+    // dispose() may have begun while the input was checked: the call then builds and reaches nothing.
+    if (lifecycle.isDisposed()) return disposed()
+    return given === undefined
+      ? conflict === undefined
+        ? refuse()
+        : refusing(key, conflict, servings)()
+      : member(...given)
+  }
   if (ROOT_CALL_ANSWERS[key] === "stream")
-    return (...args) =>
-      lazyStream(
-        async () => ((await accepts(key, args[0] ?? {})) ? member(...args) : refuse()) as OmoStream<unknown, unknown>,
-      )
-  return async (...args) => ((await accepts(key, args[0] ?? {})) ? member(...args) : refuse())
+    return (...args) => lazyStream(async () => (await run(args)) as OmoStream<unknown, unknown>)
+  return async (...args) => run(args)
 }
 
 function loaded(key: RootCallKey, loads: ReadonlyMap<string, Load>): Call | undefined {
@@ -138,6 +182,48 @@ function loaded(key: RootCallKey, loads: ReadonlyMap<string, Load>): Call | unde
   return async (...args) => (await target())(...args)
 }
 
+// The agent-session gate reads the input the member then gets: the caller's own enumerable data fields, copied once, so a
+// getter or a proxy cannot show the gate one value and the member another. A refused call reaches no member and no port.
+function gated(key: RootCallKey, gate: CallGate, call: Call, servings: readonly NamespaceServing[]): Call {
+  return (...args) => {
+    const input = ownData(args[0])
+    const answer = (refusal: OmoFailure["error"] | undefined) =>
+      refusal !== undefined
+        ? refusing(key, refusal, servings)()
+        : input === undefined
+          ? call(...args)
+          : call(input, ...args.slice(1))
+    const checked = gate(input ?? {})
+    return checked instanceof Promise ? checked.then(answer) : answer(checked)
+  }
+}
+
+function ownData(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined
+  const copy: Record<string, unknown> = {}
+  for (const key of Object.keys(value)) {
+    const field = Object.getOwnPropertyDescriptor(value, key)
+    if (field !== undefined && "value" in field) copy[key] = field.value
+  }
+  return copy
+}
+
+/** Design ruling on the disposed root: one answer for every call after close() or dispose(), fixed text. */
+export const ROOT_DISPOSED: OmoFailure["error"] = {
+  code: "internal_error",
+  message: "This omo SDK root was disposed; create a new root.",
+  next_action: "Create a new omo SDK root and call it again.",
+  details: { reason: "root_disposed" },
+}
+
+// A disposed root refuses at its boundary, before the principal's line, the input, any member or port; nothing is
+// recorded (no namespace is handed the refusal), since recording would reach a namespace's store. A call that entered
+// before dispose() runs to its answer.
+function openOnly(key: RootCallKey, call: Call, isDisposed: () => boolean): Call {
+  const refuse = refusing(key, ROOT_DISPOSED, [])
+  return (...args) => (isDisposed() ? refuse() : call(...args))
+}
+
 /**
  * The root object: every call of the root type, from the namespace module that serves it, else from the core the entry
  * supplies a loader for, else as not_implemented. The keys are computed, so the tree is assembled untyped and given its
@@ -148,28 +234,59 @@ export function assembleRoot(
   loaders: CoreLoaders,
   context: CoreContext,
   refusals: ReadonlyMap<RootCallKey, OmoFailure["error"]>,
+  gates: ReadonlyMap<RootCallKey, CallGate> = new Map(),
 ): OmoSdkRoot {
   const tree: Node = {}
   const loads = namespaceLoads(loaders, context)
+  let disposed = false
+  const pending = new Set<Promise<unknown>>()
+  const lifecycle: Lifecycle = {
+    isDisposed: () => disposed,
+    admitting: (admission) => {
+      pending.add(admission)
+      void admission.finally(() => pending.delete(admission)).catch(() => undefined)
+    },
+  }
   for (const key of Object.keys(ROOT_CALL_ANSWERS) as RootCallKey[]) {
     const refused = refusals.get(key)
-    if (refused !== undefined) {
-      place(tree, key, refusing(key, refused, servings))
-      continue
-    }
+    const first = refused === undefined ? undefined : inputFirstRefusal(context.principal, key)
     const serving = servings.find((candidate) => candidate.members[key] !== undefined)
     const member = serving?.members[key] ?? loaded(key, loads)
-    // The order of answers (design 4.4): the principal's line (placed above), then the input, then availability, then the
-    // port; an unbuilt call checks its input before it answers not_implemented.
-    if (member === undefined) place(tree, key, checked(key, notImplemented(key), servings))
-    else place(tree, key, serving?.legacy?.includes(key) === true ? member : checked(key, member as Call, servings))
+    // The order of answers (design 4.4): a disposed root first, then the principal's line, then the input, then
+    // availability, then the port; an unbuilt call checks its input before it answers not_implemented.
+    const call =
+      refused !== undefined
+        ? first === undefined
+          ? refusing(key, refused, servings)
+          : gated(key, first, refusing(key, refused, servings), servings)
+        : member === undefined
+          ? checked(key, notImplemented(key), servings, lifecycle)
+          : serving?.legacy?.includes(key) === true
+            ? legacyChecked(key, member as Call, lifecycle)
+            : checked(key, member as Call, servings, lifecycle)
+    const gate = refused === undefined ? gates.get(key) : undefined
+    place(
+      tree,
+      key,
+      openOnly(key, gate === undefined ? call : gated(key, gate, call, servings), () => disposed),
+    )
   }
+  // close() keeps the shipped surface's behavior (its account calls answer closed, its local reads still answer); a
+  // disposed root refuses every call (design ruling on the disposed root).
   const close = (): void => {
     for (const serving of servings) serving.close?.()
   }
-  const dispose = async (): Promise<void> => {
+  let disposing: Promise<void> | undefined
+  // dispose() marks the root first, so no admission that completes later reaches a member, then waits for the admissions
+  // still pending before it releases the namespaces' cores and ports.
+  const dispose = (): Promise<void> => {
+    disposed = true
+    for (const serving of servings) serving.disposing?.()
     close()
-    await Promise.all(servings.map((serving) => serving.dispose?.()))
+    disposing ??= Promise.allSettled([...pending])
+      .then(() => Promise.all(servings.map((serving) => serving.dispose?.())))
+      .then(() => undefined)
+    return disposing
   }
   return Object.assign(tree, { close, dispose }) as unknown as OmoSdkRoot
 }

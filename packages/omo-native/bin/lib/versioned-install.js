@@ -10,7 +10,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "./agent-dir.js"
 import { basename, dirname, isAbsolute, join } from "node:path"
 import { findBunBinary } from "./bun-runtime.js"
 import { findOmoOnPath, readLauncherVersion, realpathOrSelf, reportsVersion } from "./path-omo.js"
@@ -184,7 +184,7 @@ async function updateInto(input) {
   const now = input.now ?? Date.now
   const { versionsDir, current } = install
   const finalDir = join(versionsDir, target)
-  const bun = findBunBinary({ env, platform, homedir: () => env.HOME ?? homedir() })
+  const bun = findBunBinary({ env, platform, homedir: () => env.HOME ?? userHomeDir() })
   if (bun === undefined) return { kind: "no_bun", exitCode: 1 }
 
   const busy = liveForeignStages(versionsDir, target)

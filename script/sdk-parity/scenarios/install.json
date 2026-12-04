@@ -2218,7 +2218,7 @@
           "count": 0
         }
       ],
-      "call_options": {
+      "wait": {
         "deadline_ms": 50
       },
       "refusal_details": {
@@ -2271,7 +2271,7 @@
           "count": 0
         }
       ],
-      "call_options": {
+      "wait": {
         "deadline_ms": 50
       },
       "refusal_details": {
@@ -2359,7 +2359,7 @@
           "count": 0
         }
       ],
-      "call_options": {
+      "wait": {
         "deadline_ms": 50
       }
     },
@@ -2462,7 +2462,7 @@
           "count": 0
         }
       ],
-      "call_options": {
+      "wait": {
         "deadline_ms": 50
       }
     }

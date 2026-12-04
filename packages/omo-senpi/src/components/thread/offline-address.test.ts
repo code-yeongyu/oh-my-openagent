@@ -193,7 +193,14 @@ describe("thread send with no live endpoint anywhere", () => {
     sessionFile(agentDir, "dur-gone", process.cwd())
     const sdk = sdkOver(agentDir)
     const sent = await sdk.send({ thread: "dur-gone", text: "kept for later" })
-    expect(sent).toMatchObject({ kind: "ok", delivery: { kind: "queued_offline" }, endpoint_kind: null })
+    expect(sent).toMatchObject({
+      kind: "ok",
+      delivery: {
+        kind: "queued_offline",
+        next_action: { resume: "reopen", tool: "thread_create", thread: "dur-gone" },
+      },
+      endpoint_kind: null,
+    })
     const store = storeAt(agentDir)
     expect((await store.list({ target_durable_id: "dur-gone" })).map((row) => row.state)).toEqual(["queued"])
   })
@@ -244,6 +251,20 @@ describe("findDiskSessions", () => {
       { durable_id: "dur-far", cwd: elsewhere, name: "lane", source_host: null },
     ])
     expect(findDiskSessions(join(agentDir, "missing"), "lane", { all_scope: true })).toEqual([])
+  })
+
+  test("#given a sibling directory whose path extends the workspace's (<root>-tmp) #when a name is looked up in the workspace's scope #then only sessions in the workspace or below it are found (#14893)", () => {
+    const agentDir = agentDirectory()
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "thread-offline-sibling-")))
+    cleanups.push(() => rmSync(base, { recursive: true, force: true }))
+    const root = join(base, "fix-guard")
+    mkdirSync(join(root, "packages"), { recursive: true })
+    mkdirSync(join(base, "fix-guard-tmp"), { recursive: true })
+    const atRoot = sessionFile(agentDir, "dur-root", root, "lane")
+    const below = sessionFile(agentDir, "dur-below", join(root, "packages"), "lane")
+    sessionFile(agentDir, "dur-sibling", join(base, "fix-guard-tmp"), "lane")
+    const found = findDiskSessions(join(agentDir, "sessions"), "lane", { workspaceRoots: [root] })
+    expect(found.map((session) => session.session_path).sort()).toEqual([atRoot, below].sort())
   })
 })
 

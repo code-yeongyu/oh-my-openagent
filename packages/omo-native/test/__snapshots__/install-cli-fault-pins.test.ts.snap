@@ -11,9 +11,9 @@ Found your OpenCode setup
   logins        1 API key (google) - will be imported
   MCP servers   1 will be imported (docs)
 Notes:
-  WARN opencode: could not parse <ROOT>/xdg-config/opencode/opencode.json: EACCES: permission denied, open '<ROOT>/xdg-config/opencode/opencode.json'; its mcp servers were not imported
-  WARN opencode: could not parse <ROOT>/xdg-config/opencode/opencode.json: EACCES: permission denied, open '<ROOT>/xdg-config/opencode/opencode.json'; its custom providers were not imported
-  WARN opencode: could not parse <ROOT>/xdg-config/opencode/opencode.json: EACCES: permission denied, open '<ROOT>/xdg-config/opencode/opencode.json'; its model choices were not imported
+  WARN opencode: could not parse <ROOT>/xdg-config/opencode/opencode.json: EACCES; its mcp servers were not imported
+  WARN opencode: could not parse <ROOT>/xdg-config/opencode/opencode.json: EACCES; its custom providers were not imported
+  WARN opencode: could not parse <ROOT>/xdg-config/opencode/opencode.json: EACCES; its model choices were not imported
 Model-to-agent guidance: docs/guide/agent-model-matching.md
 OmO sends anonymous usage telemetry (no prompts, code, file paths, or account data) to improve the product.
 The data goes to PostHog in the United States (https://us.i.posthog.com) and the OmO telemetry collector (https://t.omo.dev).
@@ -44,9 +44,9 @@ Found your OpenCode setup
   logins        1 API key (google) - will be imported
   MCP servers   1 will be imported (docs)
 Notes:
-  WARN opencode: could not parse <ROOT>/xdg-config/opencode/opencode.json: EACCES: permission denied, open '<ROOT>/xdg-config/opencode/opencode.json'; its mcp servers were not imported
-  WARN opencode: could not parse <ROOT>/xdg-config/opencode/opencode.json: EACCES: permission denied, open '<ROOT>/xdg-config/opencode/opencode.json'; its custom providers were not imported
-  WARN opencode: could not parse <ROOT>/xdg-config/opencode/opencode.json: EACCES: permission denied, open '<ROOT>/xdg-config/opencode/opencode.json'; its model choices were not imported
+  WARN opencode: could not parse <ROOT>/xdg-config/opencode/opencode.json: EACCES; its mcp servers were not imported
+  WARN opencode: could not parse <ROOT>/xdg-config/opencode/opencode.json: EACCES; its custom providers were not imported
+  WARN opencode: could not parse <ROOT>/xdg-config/opencode/opencode.json: EACCES; its model choices were not imported
 Model-to-agent guidance: docs/guide/agent-model-matching.md
 OmO sends anonymous usage telemetry (no prompts, code, file paths, or account data) to improve the product.
 The data goes to PostHog in the United States (https://us.i.posthog.com) and the OmO telemetry collector (https://t.omo.dev).
@@ -76,7 +76,7 @@ exports[`C1c fault pins: a file setup cannot read #given OpenCode's auth unreada
 Found your OpenCode setup
   MCP servers   1 will be imported (docs)
 Notes:
-  WARN opencode: could not parse auth.json: EACCES: permission denied, open '<ROOT>/xdg/opencode/auth.json'
+  WARN opencode: could not parse auth.json: EACCES
 Model-to-agent guidance: docs/guide/agent-model-matching.md
 OmO sends anonymous usage telemetry (no prompts, code, file paths, or account data) to improve the product.
 The data goes to PostHog in the United States (https://us.i.posthog.com) and the OmO telemetry collector (https://t.omo.dev).
@@ -106,7 +106,7 @@ exports[`C1c fault pins: a file setup cannot read #given OpenCode's auth unreada
 Found your OpenCode setup
   MCP servers   1 will be imported (docs)
 Notes:
-  WARN opencode: could not parse auth.json: EACCES: permission denied, open '<ROOT>/xdg/opencode/auth.json'
+  WARN opencode: could not parse auth.json: EACCES
 Model-to-agent guidance: docs/guide/agent-model-matching.md
 OmO sends anonymous usage telemetry (no prompts, code, file paths, or account data) to improve the product.
 The data goes to PostHog in the United States (https://us.i.posthog.com) and the OmO telemetry collector (https://t.omo.dev).

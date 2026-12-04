@@ -202,7 +202,7 @@ describe("a read that fails through the setup file port stays that file's notice
     const failing = {
       ...REAL_SETUP_FS,
       read: (path: string) => {
-        throw new Error(`EACCES: permission denied, open '${path}'`)
+        throw Object.assign(new Error(`EACCES: permission denied, open '${path}'`), { code: "EACCES" })
       },
     }
     const detected = await setup.detect({}, { ...ports, fs: failing })
@@ -231,7 +231,7 @@ describe("one OpenCode config file that fails to read among readable ones", () =
     const fs = {
       ...REAL_SETUP_FS,
       read: (path: string) => {
-        if (path === unreadable) throw new Error(`EACCES: permission denied, open '${path}'`)
+        if (path === unreadable) throw Object.assign(new Error(`EACCES: permission denied, open '${path}'`), { code: "EACCES" })
         return REAL_SETUP_FS.read(path)
       },
     }

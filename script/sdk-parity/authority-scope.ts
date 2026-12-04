@@ -33,7 +33,6 @@ export const securityDesign = readFileSync(join(REPO_ROOT, "docs/reference/omo-s
 /** P1a's rows that carry a field this slice typed, with those fields. */
 const SHARED: Readonly<Record<string, readonly string[]>> = {
   "threads.send": ["author"],
-  "threads.sendAndFollow": ["author"],
   "threads.create": ["launch_spec", "prompt"],
   "threads.extensions.register": ["sessionCallable"],
   "daemon.ensure": ["launch_spec", "mcp_presenter_enforcement"],
