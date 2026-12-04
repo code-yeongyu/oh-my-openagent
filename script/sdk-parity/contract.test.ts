@@ -1,8 +1,9 @@
+import type { ThreadPublicInput } from "../../packages/omo-senpi/src/components/thread/contracts/aliases"
 import { describe, expect, test } from "bun:test"
 
 import type { SetupPlan } from "../../packages/omo-senpi/src/components/omo-sdk/contract/results/host"
 import type { ReleaseSessionReply } from "../../packages/omo-senpi/src/components/thread/gateway/adapter"
-import type { FollowOutcome } from "../../packages/omo-senpi/src/components/remote/types"
+import type { FollowEvent, FollowOutcome } from "../../packages/omo-senpi/src/components/remote/types"
 import type {
   CallOptions,
   OmoFailure,
@@ -67,7 +68,7 @@ type Leaves<T, Prefix extends string = ""> = {
 }[keyof T & string]
 type FollowEventOf<Stream> =
   Stream extends OmoStream<unknown, unknown> ? (Stream extends AsyncIterable<infer E> ? E : never) : never
-type FollowStep = FollowEventOf<ReturnType<OmoSdkRoot["threads"]["sendAndFollow"]>>
+type FollowStep = FollowEventOf<OmoStream<Exclude<FollowEvent, { kind: "end" | "failed" }>, FollowOutcome>>
 type AttachmentBytes = Extract<
   NonNullable<RootCallInput<"threads.send">["attachments"]>[number],
   { readonly bytes: unknown }
@@ -106,12 +107,18 @@ const rootTypeChecks: readonly true[] = [
     true
   >,
   true satisfies Equal<Exclude<Leaves<OmoSdkRoot>, "close" | "dispose">, RootCallKey>,
-  true satisfies Equal<Parameters<OmoSdkRoot["threads"]["setModel"]>[0], RootCallInput<"threads.setModel">>,
+  true satisfies Equal<
+    Parameters<OmoSdkRoot["threads"]["setModel"]>[0],
+    ThreadPublicInput<"threads.setModel", RootCallInput<"threads.setModel">>
+  >,
   true satisfies Equal<
     Extract<Awaited<ReturnType<OmoSdkRoot["devices"]["rename"]>>, OmoFailure>,
     OmoFailure & Extract<OmoValue<never>, OmoFailure>
   >,
-  true satisfies ReturnType<OmoSdkRoot["threads"]["sendAndFollow"]> extends OmoStream<unknown, unknown> ? true : false,
+  true satisfies Equal<
+    Extract<RootCallKey, "threads.receipt" | "threads.readAfterWait" | "threads.sendAndFollow">,
+    never
+  >,
   // Review 6061342489 H2: threads.release answers the engine's own reply as its value (design 4.4).
   true satisfies Equal<Awaited<ReturnType<OmoSdkRoot["threads"]["release"]>>, OmoValue<ReleaseSessionReply>>,
   // H3: one terminal event ends a follow; no nonterminal event carries the remote stream's own end or failure.

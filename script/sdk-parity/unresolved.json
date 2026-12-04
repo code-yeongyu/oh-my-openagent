@@ -158,12 +158,6 @@
       "issue": "new"
     },
     {
-      "id": "devices.list",
-      "gap": "no conformance scenario of its inputs yet",
-      "slice": "P1b",
-      "issue": "new"
-    },
-    {
       "id": "deviceService.bootstrap",
       "gap": "partial: remote module, `admin.ts`",
       "slice": "A2a",
@@ -215,6 +209,12 @@
       "id": "deviceService.wake",
       "gap": "partial: remote module",
       "slice": "A2a",
+      "issue": "new"
+    },
+    {
+      "id": "devices.list",
+      "gap": "no conformance scenario of its inputs yet",
+      "slice": "P1b",
       "issue": "new"
     },
     {
@@ -536,7 +536,7 @@
       "issue": "new"
     },
     {
-      "id": "threads.receipt",
+      "id": "threads.read",
       "gap": "A connector may read only its own retained receipt; that trusted sender identity is deferred to X1b (amendment 12).",
       "slice": "X1b",
       "issue": "#14954"
@@ -564,12 +564,6 @@
       "gap": "The trusted connector sender/custody port that may carry author is deferred to X1b (design amendment 12). Script, person, and session sends cannot supply author.",
       "slice": "X1b",
       "issue": "#14954"
-    },
-    {
-      "id": "threads.sendAndFollow",
-      "gap": "partial: remote module `sessions.send` then `follow` with the promised receipt (`R/follow.ts`)",
-      "slice": "T1c",
-      "issue": "new"
     },
     {
       "id": "threads.unload",

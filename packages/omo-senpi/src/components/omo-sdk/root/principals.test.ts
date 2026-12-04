@@ -49,7 +49,7 @@ describe("thread cells by principal", () => {
       const agentDir = mkdtempSync(join(tmpdir(), "pending-read-"))
       const { root } = assembleThreadFacade({ env: { HOME: agentDir }, cwd: agentDir, agentDir, principal })
       try {
-        const answer = await root.threads.readAfterWait({ thread: "self", wait_ms: 0 }, { signal: AbortSignal.abort() })
+        const answer = await root.threads.read({ thread: "self", wait_ms: 0 }, { signal: AbortSignal.abort() })
         expect(answer).toMatchObject({
           kind: "error",
           error: { code: principal.kind === "session" ? "cancelled" : "sender_not_allowed" },

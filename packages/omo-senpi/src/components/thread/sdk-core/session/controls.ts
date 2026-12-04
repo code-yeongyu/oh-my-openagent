@@ -101,7 +101,7 @@ export function sessionControls({ execute, options }: SessionExecution, forOpera
           const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
           if (located.kind === "error") return located.result
           if (located.kind === "not_live") return notLiveAnswer("control", located)
-          return await setThinkingLevelOn(located.control, value.level, value.scope)
+          return await setThinkingLevelOn(located.control, value.reasoning, value.scope)
         },
         call.signal,
       ),

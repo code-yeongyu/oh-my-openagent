@@ -1,3 +1,5 @@
+import { threadToolFailureOf } from "./thread-failures"
+import type { FacadeControls } from "./thread-namespace-types"
 import type { Members } from "./members"
 import type { ThreadCore } from "../../thread/sdk-core"
 import type { OmoFailure } from "../contract"
@@ -192,8 +194,6 @@ async function withOperatorCall<R>(use: Use, run: (m: OperatorMembers) => Promis
 const SESSION_KEYS = [
   "threads.list",
   "threads.read",
-  "threads.readAfterWait",
-  "threads.receipt",
   "threads.send",
   "threads.create",
   "threads.resume",
@@ -239,3 +239,31 @@ export async function loadedThreadCall<T>(
       }
     : await run(file)
 }
+
+/** The standalone facade uses already-located rows and ledger controls without exposing them as root calls. */
+export const facadeControls = ({ use }: { use: Use }): FacadeControls => ({
+  // The thread facade's release (design lane ruling on threads.release): the row its caller located, released where
+  // that row is served, with no second lookup. Reachable only through the internal assembly, never the public root.
+  releaseLocated: async (located, request) => {
+    const outcome = await use(async (core) => core.releaseRow(located, request))
+    return outcome.ran
+      ? outcome.value
+      : ({ success: false, error: "internal_error" } as Awaited<ReturnType<ThreadCore["releaseRow"]>>)
+  },
+  // The thread facade's ledger controls (#15221 row 25): a hand-over and a metadata write the script SDK keeps, reached
+  // through the internal assembly like the release above and not a public root call. A root refusal (the runtime file,
+  // a disposed root) reaches the facade as the thread failure it was made from.
+  handOver: async (request) => {
+    const outcome = await use(async (core) => core.handOver(request))
+    return outcome.ran ? outcome.value : { kind: "error", error: threadToolFailureOf(outcome.refusal) }
+  },
+  setMetadata: async (request) => {
+    const outcome = await use(async (core) => core.setMetadata(request))
+    return outcome.ran ? outcome.value : { kind: "error", error: threadToolFailureOf(outcome.refusal) }
+  },
+  // omo#15187: the backlog cancel/move, a script's or a person's only, reached like the ledger controls above.
+  backlog: async (request) => {
+    const outcome = await use(async (core) => core.backlog(request))
+    return outcome.ran ? outcome.value : { kind: "error", error: threadToolFailureOf(outcome.refusal) }
+  },
+})

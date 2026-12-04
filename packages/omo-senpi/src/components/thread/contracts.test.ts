@@ -25,7 +25,7 @@ const VALID_SAMPLES: Record<keyof typeof threadToolParamSchemas, unknown> = {
   },
   thread_rename: { thread: "019233a1-7c2e-7bbb", name: "payments-lane-2" },
   thread_set_model: { thread: "019233a1-7c2e-7bbb", model: "claude-opus-4" },
-  thread_set_reasoning: { thread: "019233a1-7c2e-7bbb", level: "high" },
+  thread_set_reasoning: { thread: "019233a1-7c2e-7bbb", reasoning: "high" },
   thread_archive: { thread: "019233a1-7c2e-7bbb", archived: false },
 }
 
@@ -170,7 +170,9 @@ describe("thread_set_reasoning params", () => {
   })
 
   test("#given the level field #when inspected #then it is exactly the seven wire thinking levels", () => {
-    const literals = threadToolParamSchemas.thread_set_reasoning.properties.level.anyOf.map((member) => member.const)
+    const literals = threadToolParamSchemas.thread_set_reasoning.properties.reasoning.anyOf.map(
+      (member) => member.const,
+    )
     expect(literals).toEqual(["off", "minimal", "low", "medium", "high", "xhigh", "max"])
   })
 })
@@ -216,13 +218,9 @@ const CENSUS_REFUSALS: readonly {
 }[] = [
   { tool: "thread_read", call: { thread: T, mode: "status" }, field: "mode" },
   { tool: "thread_read", call: { thread: T, query: "review" }, field: "query" },
-  { tool: "thread_read", call: { thread: T, timeout: 5000 }, field: "timeout", suggestion: "wait_ms" },
-  { tool: "thread_send", call: { thread: T, message: "hi", timeout: 60 }, field: "timeout" },
-  { tool: "thread_send", call: { thread: T, text: "hi" }, field: "text", suggestion: "message" },
   { tool: "thread_list", call: { message: "x" }, field: "message" },
   { tool: "thread_create", call: { _p: 1 }, field: "_p" },
   { tool: "thread_create", call: { bogus: 1 }, field: "bogus" },
-  { tool: "thread_set_reasoning", call: { thread: T, reasoning: "high" }, field: "reasoning", suggestion: "level" },
 ]
 
 // The census's predicted names (#15073) that name a field the tool has: each maps to that field, on every caller.
@@ -231,6 +229,15 @@ const CENSUS_MAPPED: readonly {
   readonly call: Record<string, unknown>
   readonly value: Record<string, unknown>
 }[] = [
+  { tool: "thread_read", call: { thread: T, timeout: 5000 }, value: { thread: T, deadline_ms: 5000 } },
+  {
+    tool: "thread_send",
+    call: { thread: T, message: "hi", timeout: 60 },
+    value: { thread: T, message: "hi", deadline_ms: 60 },
+  },
+  { tool: "thread_send", call: { thread: T, text: "hi" }, value: { thread: T, message: "hi" } },
+  { tool: "thread_set_reasoning", call: { thread: T, reasoning: "high" }, value: { thread: T, reasoning: "high" } },
+  { tool: "thread_set_reasoning", call: { thread_id: T, level: "high" }, value: { thread: T, reasoning: "high" } },
   { tool: "thread_read", call: { thread: T, tail: 6 }, value: { thread: T, limit: 6 } },
   { tool: "thread_read", call: { thread: T, lines: 6 }, value: { thread: T, limit: 6 } },
   { tool: "thread_read", call: { thread: T, count: 6 }, value: { thread: T, limit: 6 } },
@@ -321,10 +328,10 @@ describe("the census's wrong calls are refused with the corrected call (#15073)"
     },
   )
 
-  test("#given thread_send with timeout #when refused #then next_action says the send never waits for the reply", () => {
+  test("#given thread_send with wait #when refused #then next_action says the send never waits for the reply", () => {
     const outcome = parseThreadParams(
       threadToolParamSchemas.thread_send,
-      { thread: T, message: "hi", timeout: 60 },
+      { thread: T, message: "hi", wait: 60 },
       { tool: "thread_send" },
     )
     if (outcome.kind !== "error") throw new Error("accepted")
@@ -332,15 +339,16 @@ describe("the census's wrong calls are refused with the corrected call (#15073)"
   })
 
   test("#given no tool names itself (the SDK facade) #when a field is unknown #then the refusal is the shipped one, with no corrected call", () => {
-    const outcome = parseThreadParams(threadToolParamSchemas.thread_read, { thread: T, timeout: 5000 })
+    const outcome = parseThreadParams(threadToolParamSchemas.thread_read, { thread: T, unknown_limit: 5000 })
     if (outcome.kind !== "error") throw new Error("accepted")
-    expect(outcome.error.message).toBe('This tool takes no field "timeout" Nothing was done.')
+    expect(outcome.error.message).toBe('This tool takes no field "unknown_limit" Nothing was done.')
     expect(outcome.error.next_action).toBe(
-      'Call the tool again without "timeout"; it takes: thread, delivery_id, cursor, max_bytes, limit, from_start, wait_ms, all_scope, idempotency_key.',
+      'Call the tool again without "unknown_limit"; it takes: deadline_ms, thread, delivery_id, cursor, max_bytes, limit, from_start, wait_ms, all_scope, idempotency_key.',
     )
     expect(outcome.error.details).toEqual({
-      field: "timeout",
+      field: "unknown_limit",
       accepted: [
+        "deadline_ms",
         "thread",
         "delivery_id",
         "cursor",

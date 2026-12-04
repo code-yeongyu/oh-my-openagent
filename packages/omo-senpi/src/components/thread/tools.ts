@@ -1,3 +1,4 @@
+import { registeredThreadSchema } from "./contracts/aliases"
 import { type Static } from "typebox"
 import {
   parseThreadParams,
@@ -48,7 +49,7 @@ function buildThreadTools(options: ThreadToolSurfaceOptions) {
   ): AnyTool {
     return withThreadRenderers({
       ...metadata(name),
-      parameters: threadToolParamSchemas[name],
+      parameters: registeredThreadSchema(name, threadToolParamSchemas[name]),
       ...(name === "thread_create" ? { promptGuidelines: [THREAD_FAMILY_PROMPT_GUIDELINES] } : {}),
       permissionParser: sessionPermission(name, options),
       execute: async (id: string, args: unknown, signal, _update, ectx) => {
@@ -69,12 +70,13 @@ function buildThreadTools(options: ThreadToolSurfaceOptions) {
       v.resume ? sdk.resume(v as ThreadCreateInput & { thread: string }, o) : sdk.create(v, o),
     ),
     tool("thread_list", (sdk, v, o) => sdk.list(v, o)),
-    tool("thread_read", (sdk, v, o) =>
-      v.delivery_id !== undefined
-        ? sdk.receipt({ ...v, delivery_id: v.delivery_id }, o)
-        : v.wait_ms !== undefined
-          ? sdk.readAfterWait({ ...v, wait_ms: v.wait_ms }, o)
-          : sdk.read(v, o),
+    tool("thread_read", (sdk, { delivery_id, ...input }, o) =>
+      sdk.read(
+        delivery_id === undefined
+          ? input
+          : { thread: input.thread, delivery_id, all_scope: input.all_scope, deadline_ms: input.deadline_ms },
+        o,
+      ),
     ),
     tool("thread_send", (sdk, v, o) => sdk.send(v, o)),
     tool("thread_interrupt", (sdk, v, o) => sdk.interrupt(v, o)),

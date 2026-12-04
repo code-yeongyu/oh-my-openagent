@@ -197,13 +197,13 @@ describe("negative controls: tools and schemas (7.6)", () => {
   })
 
   test("#given a branch chosen by a present field (review M4) #then the SDK input must require it", async () => {
-    const receipt = row("threads.receipt")
+    const receipt = row("threads.read")
     const relaxed = {
       ...receipt,
-      input: { ...receipt.input, required: receipt.input.required.filter((field) => field !== "delivery_id") },
+      input: { ...receipt.input, formRequired: receipt.input.formRequired?.filter((field) => field !== "delivery_id") },
     }
     expect(toolProblems(await discoverOmoTools(), replaced(relaxed))).toContainEqual(
-      expect.stringContaining("(receipt -> threads.receipt) field delivery_id: required in the tool"),
+      expect.stringContaining("(receipt -> threads.read) field delivery_id: required in the tool"),
     )
   })
 

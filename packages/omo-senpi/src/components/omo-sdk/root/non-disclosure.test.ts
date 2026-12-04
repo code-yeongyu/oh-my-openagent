@@ -352,6 +352,12 @@ const LIVE_INPUTS: Partial<Record<RootCallKey, Readonly<Record<string, unknown>>
   "account.credentials.handOver": { what: "stored_credential", destination: { kind: "terminal" } },
 }
 const EXTRA_INPUTS: Partial<Record<RootCallKey, readonly Readonly<Record<string, unknown>>[]>> = {
+  "threads.read": [
+    { thread: INPUT_CANARY, cursor: INPUT_CANARY },
+    { thread: INPUT_CANARY, delivery_id: INPUT_CANARY },
+    { thread: INPUT_CANARY, wait_ms: 0 },
+    { thread: INPUT_CANARY, wait_ms: 1, idempotency_key: INPUT_CANARY },
+  ],
   "devices.enroll": [{ target: canaryTarget }, { target: canaryTarget, onUserCode: () => undefined }],
 }
 
@@ -500,7 +506,7 @@ const PRINCIPALS = [
   { kind: "service" },
 ] as const
 
-type Captured = { readonly key: RootCallKey; readonly answer: unknown }
+type Captured = { readonly key: RootCallKey; readonly answer: unknown; readonly branch?: "receipt" | "wait" | "plain" }
 
 // Which port each call touched (reach by case, design lane ruling): every port function is wrapped to record the call
 // running when it was invoked.
@@ -564,17 +570,40 @@ async function drive(key: RootCallKey, member: unknown, captured: Captured[]): P
       ...LIVE_INPUTS[key],
     })
   for (const input of EXTRA_INPUTS[key] ?? []) await driveOnce(key, member, captured, input)
+  if (key === "threads.send")
+    await driveOnce(key, member, captured, { thread: INPUT_CANARY, message: INPUT_CANARY }, false)
 }
 
-async function driveOnce(key: RootCallKey, member: unknown, captured: Captured[], input: unknown): Promise<void> {
+async function driveOnce(
+  key: RootCallKey,
+  member: unknown,
+  captured: Captured[],
+  input: unknown,
+  bounded = true,
+): Promise<void> {
   running = key
   try {
-    const answer = (member as (input: unknown, options: unknown) => unknown)(input, { deadline_ms: 5 })
+    const answer = (member as (input: unknown, options: unknown) => unknown)(
+      input,
+      bounded ? { deadline_ms: Reflect.get(Object(input), "deadline_ms") ?? 5 } : undefined,
+    )
     if (typeof answer === "object" && answer !== null && Symbol.asyncIterator in answer) {
       for await (const event of answer as AsyncIterable<unknown>) captured.push({ key, answer: event })
       return
     }
-    captured.push({ key, answer: await answer })
+    captured.push({
+      key,
+      answer: await answer,
+      ...(key === "threads.read"
+        ? {
+            branch: Reflect.has(Object(input), "delivery_id")
+              ? ("receipt" as const)
+              : Reflect.has(Object(input), "wait_ms")
+                ? ("wait" as const)
+                : ("plain" as const),
+          }
+        : {}),
+    })
   } catch (error) {
     captured.push({ key, answer: error })
   } finally {
@@ -749,7 +778,6 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
     script: [
       "threads.resolve",
       "threads.read",
-      "threads.receipt",
       "threads.locate",
       "threads.send",
       "threads.resume",
@@ -769,7 +797,6 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
     person: [
       "threads.resolve",
       "threads.read",
-      "threads.receipt",
       "threads.locate",
       "threads.send",
       "threads.resume",
@@ -789,8 +816,6 @@ const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Record<strin
     session: [
       "threads.resolve",
       "threads.read",
-      "threads.readAfterWait",
-      "threads.receipt",
       "threads.locate",
       "threads.send",
       "threads.resume",
@@ -979,6 +1004,13 @@ describe("the non-disclosure scan over the whole root", () => {
               .filter(([, fields]) => fields.length),
           )
           expect(actual).toEqual(SESSION_THREAD_INPUT_FIELDS)
+          for (const entry of captured.filter((c) => c.key === "threads.read")) {
+            const paths = canariesIn(entry.answer, "$", new Set(), [INPUT_CANARY])
+              .map((p) => p.slice(0, -(INPUT_CANARY.length + 2)))
+              .sort()
+            if (entry.branch === "receipt") expect(paths).toEqual(["$.delivery_id", "$.thread"])
+            else expect(paths.filter((p) => p !== "$.error.message")).toEqual([])
+          }
         }
         const echoed = captured.filter((entry) => isB8Echo(entry) && canariesIn(entry.answer).length > 0)
         const strict = captured.filter((entry) => !echoed.includes(entry))

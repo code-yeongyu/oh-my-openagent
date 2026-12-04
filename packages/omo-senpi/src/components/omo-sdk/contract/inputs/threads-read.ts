@@ -1,4 +1,4 @@
-import { Type } from "typebox"
+import { Type, type Static } from "typebox"
 
 import { ThreadListParams, ThreadReadParams } from "../../../thread/contracts/params"
 import { DeadlineMs, PositiveInteger, SendAnchor, Thread } from "./thread-fields"
@@ -22,18 +22,31 @@ export const ThreadsResolve = Type.Object({
   workspace: Type.Optional(Type.String({ minLength: 1 })),
 })
 
-export const ThreadsRead = Type.Object({
-  ...Type.Omit(ThreadReadParams, ["delivery_id", "wait_ms"]).properties,
-})
-
-export const ThreadsReadAfterWait = Type.Object({
-  ...Type.Omit(ThreadReadParams, ["delivery_id", "wait_ms"]).properties,
-  ...Type.Required(Type.Pick(ThreadReadParams, ["wait_ms"])).properties,
-})
-
-export const ThreadsReceipt = Type.Object({
-  ...Type.Pick(ThreadReadParams, ["thread", "all_scope"]).properties,
+const ThreadsReceipt = Type.Object({
+  ...Type.Pick(ThreadReadParams, ["thread", "all_scope", "deadline_ms"]).properties,
   ...Type.Required(Type.Pick(ThreadReadParams, ["delivery_id"])).properties,
+})
+
+type Transcript = Omit<Static<typeof ThreadReadParams>, "delivery_id"> & { delivery_id?: never }
+type Receipt = Static<typeof ThreadsReceipt> & {
+  [K in Exclude<keyof Transcript, keyof Static<typeof ThreadsReceipt> | "delivery_id">]?: never
+}
+
+/** delivery_id selects a receipt, not a window into a transcript. Keep the common property inventory for projections. */
+export const ThreadsRead = Type.Unsafe<Transcript | Receipt>({
+  ...ThreadReadParams,
+  anyOf: [
+    {
+      ...Type.Omit(ThreadReadParams, ["delivery_id", "wait_ms"]),
+      not: { anyOf: [{ required: ["delivery_id"] }, { required: ["wait_ms"] }] },
+    },
+    {
+      ...Type.Omit(ThreadReadParams, ["delivery_id"]),
+      required: ["thread", "wait_ms"],
+      not: { required: ["delivery_id"] },
+    },
+    { ...ThreadsReceipt, additionalProperties: false },
+  ],
 })
 
 export const ThreadsEntries = Type.Object({

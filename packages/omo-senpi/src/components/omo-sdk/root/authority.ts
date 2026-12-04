@@ -78,12 +78,23 @@ function preciseThreadRefusal(
   key: RootCallKey,
   input: Readonly<Record<string, unknown>>,
 ): OmoFailure["error"] | undefined {
+  if (key === "threads.read" && input.delivery_id !== undefined && principal.kind === "connector") {
+    const cell = PRINCIPAL_MATRIX.find((line) => line.slug === "receipt")?.cells.connector
+    if (cell?.outcome === "allow")
+      return {
+        code: "not_implemented",
+        message: "Connector-owned receipt reads require a trusted connector sender.",
+        next_action: "Use the sending session to query its own receipt.",
+      }
+  }
   const slug =
-    key === "threads.read" && input.thread === "self"
-      ? "self-address"
-      : key === "threads.handoff" && input.match === "fuzzy"
-        ? "fuzzy-target"
-        : undefined
+    key === "threads.read" && input.wait_ms !== undefined && input.delivery_id === undefined
+      ? "waiting-read"
+      : key === "threads.read" && input.thread === "self"
+        ? "self-address"
+        : key === "threads.handoff" && input.match === "fuzzy"
+          ? "fuzzy-target"
+          : undefined
   if (!slug) return undefined
   const cell = PRINCIPAL_MATRIX.find((l) => l.slug === slug)?.cells[principal.kind]
   if (cell?.outcome !== "refuse") return undefined

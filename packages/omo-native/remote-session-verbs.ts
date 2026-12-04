@@ -59,7 +59,7 @@ export async function runSession(
         dependencies.error("omo remote send: stdin was empty; pipe the message text in, or pass it as an argument")
         return REMOTE_EXIT.usage
       }
-      return sendTo(remote.client, thread, label, { ...args, text }, answer)
+      return sendTo(remote, thread, label, { ...args, text }, answer)
     }
     case "model": {
       const set = await sessions.setModel(thread, args.model)

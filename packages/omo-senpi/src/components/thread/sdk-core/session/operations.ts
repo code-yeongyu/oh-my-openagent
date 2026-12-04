@@ -1,3 +1,6 @@
+import { operatorSendArgs } from "../send"
+import { inSendResultOrder } from "../../contracts/send-result-order"
+import { sentThreadLink } from "../../tools/send-link"
 import { prepareCreate, type SdkCreateRequest } from "./first-prompt"
 import { listAcross } from "../../remote/lazy-ops"
 import { listInView, type CoreListRequest } from "../reads"
@@ -48,10 +51,14 @@ export function sessionOperations(surface: ThreadToolSurfaceOptions, operator?: 
       value,
       idempotencyKey,
       operator ?? { kind: "session", id: callerId },
-      value,
+      operator !== undefined && resolvedBy === undefined ? operatorSendArgs(value) : value,
       resolvedBy === "fuzzy" ? "fuzzy" : "exact",
       envelope,
     )
+    if (operator !== undefined && resolvedBy === undefined && routed.kind !== "error" && routed.sent.kind === "ok") {
+      const { thread_id, ...facts } = routed.sent
+      return inSendResultOrder({ ...facts, thread: thread_id, link: sentThreadLink(thread_id, current, routed.target) })
+    }
     return routed.kind === "error" ? routed : renderSend(options, current, routed.target, routed.sent, resolvedBy)
   }
   return {

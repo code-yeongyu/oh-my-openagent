@@ -66,6 +66,7 @@ export function hostPort(
   const durableOf = (routing: string, durable?: string): string => durable ?? routing.replace(/^rpc-/, "")
   const listView: NonNullable<ThreadHost["listView"]> = async (request = {}) => {
     const { result } = recorder.record("host", "list_sessions", { ...request })
+    if (typeof given["listing_elapsed_ms"] === "number") where.advance?.(given["listing_elapsed_ms"])
     if (result === "pending") {
       where.advance?.(60000)
       throw new Error("fixture host did not answer before the deadline")

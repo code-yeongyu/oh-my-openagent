@@ -363,10 +363,11 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_create({}). It takes: resume, all_scope, thread, device, alias, name, cwd, worktree, metadata, fork_from, skills, model, reasoning, permission_preset, prompt, delivery, idempotency_key.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_create({}). It takes: deadline_ms, resume, all_scope, thread, device, alias, name, cwd, worktree, metadata, fork_from, skills, model, reasoning, permission_preset, prompt, delivery, idempotency_key.",
         "details": {
           "field": "unknown_field",
           "accepted": [
+            "deadline_ms",
             "resume",
             "all_scope",
             "thread",
@@ -441,10 +442,11 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_handoff({\"thread\":\"missing-thread\",\"message\":\"hi\"}). It takes: thread, match, message, delivery, expected_turn_id, summary, idempotency_key, all_scope.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_handoff({\"thread\":\"missing-thread\",\"message\":\"hi\"}). It takes: deadline_ms, thread, match, message, delivery, expected_turn_id, summary, idempotency_key, all_scope.",
         "details": {
           "field": "unknown_field",
           "accepted": [
+            "deadline_ms",
             "thread",
             "match",
             "message",
@@ -485,10 +487,11 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_read({\"thread\":\"missing-thread\"}). It takes: thread, delivery_id, cursor, max_bytes, limit, from_start, wait_ms, all_scope, idempotency_key.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_read({\"thread\":\"missing-thread\"}). It takes: deadline_ms, thread, delivery_id, cursor, max_bytes, limit, from_start, wait_ms, all_scope, idempotency_key.",
         "details": {
           "field": "unknown_field",
           "accepted": [
+            "deadline_ms",
             "thread",
             "delivery_id",
             "cursor",
@@ -510,10 +513,11 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_send({\"thread\":\"missing-thread\",\"message\":\"hi\"}). It takes: thread, message, delivery, expected_turn_id, summary, idempotency_key, collapse_key, all_scope.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_send({\"thread\":\"missing-thread\",\"message\":\"hi\"}). It takes: deadline_ms, thread, message, delivery, expected_turn_id, summary, idempotency_key, collapse_key, all_scope.",
         "details": {
           "field": "unknown_field",
           "accepted": [
+            "deadline_ms",
             "thread",
             "message",
             "delivery",
@@ -556,17 +560,17 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_set_reasoning({\"thread\":\"missing-thread\",\"level\":\"high\"}). It takes: thread, level, scope, all_scope, idempotency_key.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_set_reasoning({\"thread\":\"missing-thread\",\"reasoning\":\"high\"}). It takes: thread, reasoning, scope, all_scope, idempotency_key.",
         "details": {
           "field": "unknown_field",
           "accepted": [
             "thread",
-            "level",
+            "reasoning",
             "scope",
             "all_scope",
             "idempotency_key"
           ],
-          "corrected_call": "tool.thread_set_reasoning({\"thread\":\"missing-thread\",\"level\":\"high\"})"
+          "corrected_call": "tool.thread_set_reasoning({\"thread\":\"missing-thread\",\"reasoning\":\"high\"})"
         }
       }
     }

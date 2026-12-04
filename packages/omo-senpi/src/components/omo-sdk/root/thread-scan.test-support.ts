@@ -80,13 +80,12 @@ export const HEALTHY_THREADS: Readonly<Record<string, HealthyRow>> = {
   },
   "threads.read": {
     kinds: {
-      script: ["cursor_invalid", "not_found"],
-      person: ["cursor_invalid", "not_found"],
-      session: ["cursor_invalid", "not_found"],
+      script: ["cursor_invalid", "not_found", "ok", "sender_not_allowed"],
+      person: ["cursor_invalid", "not_found", "ok", "sender_not_allowed"],
+      session: ["cursor_invalid", "not_found", "ok"],
     },
-    scanned: false,
-    owner: "T1a",
-    reason: "the scan's fake host holds no thread (and no extension) with the sample ids",
+    scanned: true,
+    port: "ports.store",
   },
   "threads.release": {
     kinds: {
@@ -147,23 +146,6 @@ export const HEALTHY_THREADS: Readonly<Record<string, HealthyRow>> = {
     owner: "T1a",
     reason: "the scan's fake host holds no thread (and no extension) with the sample ids",
   },
-  "threads.readAfterWait": {
-    scanned: false,
-    owner: "T2",
-    reason: "the fixture has no thread or declared extension with the sample address",
-    kinds: {
-      session: ["cursor_invalid", "not_found"],
-    },
-  },
-  "threads.receipt": {
-    scanned: true,
-    kinds: {
-      script: ["ok"],
-      person: ["ok"],
-      session: ["ok"],
-    },
-    port: "ports.store",
-  },
   "threads.handoff": {
     scanned: false,
     owner: "T2",
@@ -214,9 +196,7 @@ export const HEALTHY_THREADS: Readonly<Record<string, HealthyRow>> = {
 
 export const SESSION_THREAD_INPUT_FIELDS: Readonly<Record<string, readonly string[]>> = {
   "threads.resolve": ["$.error.message"],
-  "threads.read": ["$.error.message"],
-  "threads.readAfterWait": ["$.error.message"],
-  "threads.receipt": ["$.delivery_id", "$.thread"],
+  "threads.read": ["$.delivery_id", "$.error.message", "$.thread"],
   "threads.locate": ["$.error.message"],
   "threads.send": ["$.error.message"],
   "threads.resume": ["$.error.message"],

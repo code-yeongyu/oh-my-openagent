@@ -107,8 +107,8 @@ describe("nested input at the root's boundary", async () => {
     expect(await admitted("account.adopt", { credential: '{"accessToken":"secret"}' })).toBeUndefined()
   })
 
-  test("#given the call table #then 68 input fields are objects or arrays the boundary copies", () => {
-    expect(fields.length).toBe(68)
+  test("#given the call table #then every reviewed copied field retains its path and container kind", async () => {
+    expect(new Set((await import("./nested-input-fields.fixture.json")).default)).toEqual(new Set(fields))
   })
 
   test("#given a nested counting getter in each object or array field #when the call runs #then the field is read once", async () => {
@@ -492,7 +492,6 @@ describe("nested input at the root's boundary", async () => {
         "threads.extensions.sessionCall:args",
         "threads.runToCompletion:signal",
         "threads.send:attachments[].bytes",
-        "threads.sendAndFollow:attachments[].bytes",
         "toolkit.steer:proposals",
       ].toSorted(),
     )

@@ -3,6 +3,8 @@ import { Type } from "typebox"
 import {
   AllScope,
   CollapseKey,
+  DeadlineMs,
+  ThreadSetReasoningParams,
   ExpectedTurnId,
   IdempotencyKey,
   Message,
@@ -24,6 +26,7 @@ export { ThreadCreateParams, ThreadListParams }
 const THREAD_READ_WAIT_MAX_MS = 600_000
 
 export const ThreadReadParams = Type.Object({
+  deadline_ms: DeadlineMs,
   thread: ThreadAddress,
   delivery_id: Type.Optional(
     Type.String({
@@ -70,6 +73,7 @@ export const ThreadReadParams = Type.Object({
 })
 
 export const ThreadSendParams = Type.Object({
+  deadline_ms: DeadlineMs,
   thread: ThreadAddress,
   message: Message,
   delivery: Type.Optional(ThreadDeliveryMode),
@@ -147,6 +151,7 @@ const ThreadCloseParams = Type.Object({
 })
 
 export const ThreadHandoffParams = Type.Object({
+  deadline_ms: DeadlineMs,
   thread: Type.String({
     description:
       "Thread id or name to reopen after a pause; the fuzzy resolver also accepts partial names and workspace basenames, and a close runner-up returns ambiguous_target with candidates.",
@@ -209,20 +214,7 @@ export const ThreadSetModelParams = Type.Object({
   idempotency_key: IdempotencyKey,
 })
 
-export const ThreadSetReasoningParams = Type.Object({
-  thread: ThreadAddress,
-  level: thinkingLevel(
-    "Thinking level to apply; a level the thread's active model cannot run returns thinking_level_unsupported with the supported list and leaves the thread unchanged.",
-  ),
-  scope: Type.Optional(
-    Type.Union([Type.Literal("session"), Type.Literal("turn")], {
-      description:
-        "session (default) or turn; either changes only this thread's level and never the level the device remembers for the model.",
-    }),
-  ),
-  all_scope: AllScope,
-  idempotency_key: IdempotencyKey,
-})
+export { ThreadSetReasoningParams } from "./fields"
 
 const ThreadArchiveParams = Type.Object({
   thread: ThreadAddress,

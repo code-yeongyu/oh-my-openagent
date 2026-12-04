@@ -15,12 +15,6 @@ export type PendingCell = {
 
 export const PENDING_CELLS: readonly PendingCell[] = [
   {
-    call: "threads.readAfterWait",
-    principal: "session",
-    served_by: "thread_read tool with wait_ms (thread/tools.ts:447)",
-    owner: "T1b",
-  },
-  {
     call: "threads.messages",
     principal: "person",
     served_by: "omo host session read --messages (engine host-session-command)",

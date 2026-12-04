@@ -1,7 +1,6 @@
 import { allow, columns, type MatrixLine, NA, refuse } from "./types"
 
 // Section 4.1 of the security design (#14945): threads.
-const READS = ["threads.list", "threads.read", "threads.entries", "threads.get", "threads.wait"]
 const CONTROL = [
   "threads.resume",
   "threads.interrupt",
@@ -12,7 +11,7 @@ const CONTROL = [
   "threads.archive",
   "threads.handoff",
 ]
-const SEND = ["threads.send", "threads.sendAndFollow"]
+const SEND = ["threads.send"]
 const AUTHOR = { platform_user_id: "u1", display: "Ada" }
 const UNSUPPORTED_CONNECTOR = refuse("unsupported", { note: "connector_send: a connector client cannot send yet" })
 
@@ -30,30 +29,6 @@ export const THREAD_LINES: readonly MatrixLine[] = [
       ),
       connector: refuse("sender_not_allowed", { note: "new in revision 22, as for the reads of 4.1 and devices.list" }),
       service: refuse("sender_not_allowed", { note: "new in revision 22" }),
-    }),
-  },
-  {
-    section: "4.1",
-    capability: "List, read, entries, get, wait",
-    slug: "read",
-    rows: READS,
-    cells: columns({
-      people: allow(),
-      session: allow("the workspace is the default scope and not a boundary"),
-      connector: refuse("sender_not_allowed", { change: "B5" }),
-      service: refuse("sender_not_allowed", { note: "unreachable today" }),
-    }),
-  },
-  {
-    section: "4.1",
-    capability: "Read a delivery receipt",
-    slug: "receipt",
-    rows: ["threads.receipt"],
-    cells: columns({
-      people: allow("own deliveries only"),
-      session: allow("own deliveries only"),
-      connector: allow("own deliveries only"),
-      service: NA,
     }),
   },
   {

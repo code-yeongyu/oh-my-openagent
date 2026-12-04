@@ -1,0 +1,562 @@
+{
+  "threads.create": {
+    "tool": "thread_create",
+    "baseRow": "32b97fc524747e08ba8ba03733b8cb606e2487b2538e65e6b49c032557061f40",
+    "delta": [
+      {
+        "path": "input.properties.deadline_ms",
+        "after": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      {
+        "path": "tool.0.reads.16",
+        "after": "deadline_ms"
+      },
+      {
+        "path": "tool.0.reads.17",
+        "after": "thread_id"
+      },
+      {
+        "path": "tool.0.reads.18",
+        "after": "timeout"
+      },
+      {
+        "path": "tool.0.reads.19",
+        "after": "level"
+      },
+      {
+        "path": "tool.0.reads.20",
+        "after": "thinking"
+      },
+      {
+        "path": "tool.0.reads.21",
+        "after": "thinking_level"
+      },
+      {
+        "path": "tool.0.reads.22",
+        "after": "message"
+      },
+      {
+        "path": "tool.0.reads.23",
+        "after": "title"
+      },
+      {
+        "path": "tool.0.reads.24",
+        "after": "mode"
+      },
+      {
+        "path": "projection.thread_id",
+        "after": "thread"
+      },
+      {
+        "path": "projection.timeout",
+        "after": "deadline_ms"
+      },
+      {
+        "path": "projection.level",
+        "after": "reasoning"
+      },
+      {
+        "path": "projection.thinking",
+        "after": "reasoning"
+      },
+      {
+        "path": "projection.thinking_level",
+        "after": "reasoning"
+      },
+      {
+        "path": "projection.message",
+        "after": "prompt"
+      },
+      {
+        "path": "projection.title",
+        "after": "name"
+      },
+      {
+        "path": "projection.mode",
+        "after": "delivery"
+      }
+    ],
+    "baseTool": "c5d2815f81d0b74df4a0c682b5aa0a84e61c2016cdfa4cc8f5b26a706387130e",
+    "aliases": {
+      "thread_id": "thread",
+      "timeout": "deadline_ms",
+      "level": "reasoning",
+      "thinking": "reasoning",
+      "thinking_level": "reasoning",
+      "message": "prompt",
+      "title": "name",
+      "mode": "delivery"
+    }
+  },
+  "threads.read": {
+    "tool": "thread_read",
+    "baseRow": "3877bc3a90ae019414f803404127619f0961732503208a0f26489df88cebf10e",
+    "delta": [
+      {
+        "path": "today",
+        "before": "yes",
+        "after": "partial"
+      },
+      {
+        "path": "input.properties.wait_ms",
+        "after": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600000
+        }
+      },
+      {
+        "path": "input.properties.delivery_id",
+        "after": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      {
+        "path": "input.properties.deadline_ms",
+        "after": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      {
+        "path": "input.formRequired",
+        "after": [
+          "thread",
+          "delivery_id",
+          "wait_ms"
+        ]
+      },
+      {
+        "path": "tool.0.reads.7",
+        "after": "deadline_ms"
+      },
+      {
+        "path": "tool.0.reads.8",
+        "after": "thread_id"
+      },
+      {
+        "path": "tool.0.reads.9",
+        "after": "timeout"
+      },
+      {
+        "path": "tool.0.reads.10",
+        "after": "tail"
+      },
+      {
+        "path": "tool.0.reads.11",
+        "after": "last"
+      },
+      {
+        "path": "tool.0.reads.12",
+        "after": "count"
+      },
+      {
+        "path": "tool.0.reads.13",
+        "after": "lines"
+      },
+      {
+        "path": "tool.0.reads.14",
+        "after": "limit_bytes"
+      },
+      {
+        "path": "tool.0.reads.15",
+        "after": "bytes"
+      },
+      {
+        "path": "tool.1",
+        "after": {
+          "name": "thread_read",
+          "branch": "wait",
+          "when": {
+            "present": [
+              "wait_ms"
+            ],
+            "absent": [
+              "delivery_id"
+            ]
+          },
+          "reads": [
+            "thread",
+            "wait_ms",
+            "cursor",
+            "max_bytes",
+            "all_scope",
+            "idempotency_key",
+            "limit",
+            "from_start",
+            "deadline_ms",
+            "thread_id",
+            "timeout",
+            "tail",
+            "last",
+            "count",
+            "lines",
+            "limit_bytes",
+            "bytes"
+          ]
+        }
+      },
+      {
+        "path": "tool.2",
+        "after": {
+          "name": "thread_read",
+          "branch": "receipt",
+          "when": {
+            "present": [
+              "delivery_id"
+            ],
+            "absent": []
+          },
+          "reads": [
+            "thread",
+            "delivery_id",
+            "all_scope",
+            "deadline_ms",
+            "thread_id",
+            "timeout"
+          ]
+        }
+      },
+      {
+        "path": "projection.thread_id",
+        "after": "thread"
+      },
+      {
+        "path": "projection.timeout",
+        "after": "deadline_ms"
+      },
+      {
+        "path": "projection.tail",
+        "after": "limit"
+      },
+      {
+        "path": "projection.last",
+        "after": "limit"
+      },
+      {
+        "path": "projection.count",
+        "after": "limit"
+      },
+      {
+        "path": "projection.lines",
+        "after": "limit"
+      },
+      {
+        "path": "projection.limit_bytes",
+        "after": "max_bytes"
+      },
+      {
+        "path": "projection.bytes",
+        "after": "max_bytes"
+      },
+      {
+        "path": "scenarios.effect.0",
+        "before": "threads.read/newest",
+        "after": "threads.read/wait-settles"
+      },
+      {
+        "path": "scenarios.effect.1",
+        "before": "threads.read/older-page",
+        "after": "threads.read/wait-page"
+      },
+      {
+        "path": "scenarios.effect.2",
+        "before": "threads.read/budget",
+        "after": "threads.read/wait-budget"
+      },
+      {
+        "path": "scenarios.effect.3",
+        "before": "threads.read/all-scope",
+        "after": "threads.read/wait-limit"
+      },
+      {
+        "path": "scenarios.effect.4",
+        "before": "threads.read/idempotent-repeat",
+        "after": "threads.read/wait-from-start"
+      },
+      {
+        "path": "scenarios.effect.5",
+        "before": "threads.read/limit",
+        "after": "threads.read/wait-all-scope"
+      },
+      {
+        "path": "scenarios.effect.6",
+        "before": "threads.read/other-workspace-all-scope",
+        "after": "threads.read/wait-idempotent-repeat"
+      },
+      {
+        "path": "scenarios.effect.7",
+        "before": "threads.read/on-other-device",
+        "after": "threads.read/wait-times-out"
+      },
+      {
+        "path": "scenarios.effect.8",
+        "before": "threads.read/from-start",
+        "after": "threads.read/wait-no-wait"
+      },
+      {
+        "path": "scenarios.effect.9",
+        "before": "threads.read/trailing-window",
+        "after": "threads.read/receipt-own-delivery"
+      },
+      {
+        "path": "scenarios.effect.10",
+        "before": "threads.read/session-thread",
+        "after": "threads.read/receipt-all-scope"
+      },
+      {
+        "path": "scenarios.effect.11",
+        "before": "threads.read/session-self",
+        "after": "threads.read/receipt-unknown-thread"
+      },
+      {
+        "path": "scenarios.effect.12",
+        "after": "threads.read/wait-on-other-device"
+      },
+      {
+        "path": "scenarios.effect.13",
+        "after": "threads.read/receipt-on-other-device"
+      },
+      {
+        "path": "scenarios.effect.14",
+        "after": "threads.read/newest"
+      },
+      {
+        "path": "scenarios.effect.15",
+        "after": "threads.read/older-page"
+      },
+      {
+        "path": "scenarios.effect.16",
+        "after": "threads.read/budget"
+      },
+      {
+        "path": "scenarios.effect.17",
+        "after": "threads.read/all-scope"
+      },
+      {
+        "path": "scenarios.effect.18",
+        "after": "threads.read/idempotent-repeat"
+      },
+      {
+        "path": "scenarios.effect.19",
+        "after": "threads.read/limit"
+      },
+      {
+        "path": "scenarios.effect.20",
+        "after": "threads.read/other-workspace-all-scope"
+      },
+      {
+        "path": "scenarios.effect.21",
+        "after": "threads.read/on-other-device"
+      },
+      {
+        "path": "scenarios.effect.22",
+        "after": "threads.read/from-start"
+      },
+      {
+        "path": "scenarios.effect.23",
+        "after": "threads.read/wait-trailing-window"
+      },
+      {
+        "path": "scenarios.effect.24",
+        "after": "threads.read/trailing-window"
+      },
+      {
+        "path": "scenarios.effect.25",
+        "after": "threads.read/deadline-baseline"
+      },
+      {
+        "path": "scenarios.effect.26",
+        "after": "threads.read/deadline-enough"
+      },
+      {
+        "path": "scenarios.effect.27",
+        "after": "threads.read/session-thread"
+      },
+      {
+        "path": "scenarios.effect.28",
+        "after": "threads.read/session-self"
+      },
+      {
+        "path": "scenarios.effect.29",
+        "after": "threads.read/wait-session-settles"
+      },
+      {
+        "path": "scenarios.effect.30",
+        "after": "threads.read/receipt-session-own-delivery"
+      },
+      {
+        "path": "scenarios.refusal.0",
+        "before": "threads.read/missing",
+        "after": "threads.read/wait-missing"
+      },
+      {
+        "path": "scenarios.refusal.1",
+        "before": "threads.read/stale-cursor",
+        "after": "threads.read/missing"
+      },
+      {
+        "path": "scenarios.refusal.2",
+        "before": "threads.read/bad-cursor",
+        "after": "threads.read/stale-cursor"
+      },
+      {
+        "path": "scenarios.refusal.3",
+        "before": "threads.read/other-workspace",
+        "after": "threads.read/bad-cursor"
+      },
+      {
+        "path": "scenarios.refusal.4",
+        "before": "threads.read/budget-not-positive",
+        "after": "threads.read/other-workspace"
+      },
+      {
+        "path": "scenarios.refusal.5",
+        "before": "threads.read/other-workspace-by-id",
+        "after": "threads.read/budget-not-positive"
+      },
+      {
+        "path": "scenarios.refusal.6",
+        "before": "threads.read/read-refuses-connector",
+        "after": "threads.read/other-workspace-by-id"
+      },
+      {
+        "path": "scenarios.refusal.7",
+        "before": "threads.read/read-refuses-service",
+        "after": "threads.read/wait-outside-workspace"
+      },
+      {
+        "path": "scenarios.refusal.8",
+        "before": "threads.read/self-address-refuses-person",
+        "after": "threads.read/deadline-before"
+      },
+      {
+        "path": "scenarios.refusal.9",
+        "before": "threads.read/self-address-refuses-script",
+        "after": "threads.read/read-refuses-connector"
+      },
+      {
+        "path": "scenarios.refusal.10",
+        "before": "threads.read/self-address-refuses-connector",
+        "after": "threads.read/read-refuses-service"
+      },
+      {
+        "path": "scenarios.refusal.11",
+        "after": "threads.read/self-address-refuses-person"
+      },
+      {
+        "path": "scenarios.refusal.12",
+        "after": "threads.read/self-address-refuses-script"
+      },
+      {
+        "path": "scenarios.refusal.13",
+        "after": "threads.read/self-address-refuses-connector"
+      },
+      {
+        "path": "scenarios.refusal.14",
+        "after": "threads.read/waiting-read-refuses-person"
+      },
+      {
+        "path": "scenarios.refusal.15",
+        "after": "threads.read/waiting-read-refuses-script"
+      },
+      {
+        "path": "scenarios.refusal.16",
+        "after": "threads.read/waiting-read-refuses-connector"
+      },
+      {
+        "path": "scenarios.refusal.17",
+        "after": "threads.read/waiting-read-refuses-service"
+      }
+    ],
+    "baseTool": "ee5163c6c5a62dffa6decb5b656c162941489648800907dd9a6b6fbaf8ddfce6",
+    "aliases": {
+      "thread_id": "thread",
+      "timeout": "deadline_ms",
+      "tail": "limit",
+      "last": "limit",
+      "count": "limit",
+      "lines": "limit",
+      "limit_bytes": "max_bytes",
+      "bytes": "max_bytes"
+    }
+  },
+  "threads.send": {
+    "tool": "thread_send",
+    "baseRow": "6d41963063f069a5d56b87af21e820e6c6c8cef6f64955d3b4408ac698899cde",
+    "delta": [
+      {
+        "path": "input.properties.deadline_ms",
+        "after": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      {
+        "path": "cli.0.flags.--delivery",
+        "after": "delivery"
+      },
+      {
+        "path": "cli.1.flags.--timeout",
+        "after": "parse"
+      },
+      {
+        "path": "cli.1.parseOnly",
+        "after": {
+          "--timeout": "Legacy CLI seconds (1 to 600) bound the receipt-anchored follow, not the send or its call deadline."
+        }
+      },
+      {
+        "path": "tool.0.reads.8",
+        "after": "deadline_ms"
+      },
+      {
+        "path": "tool.0.reads.9",
+        "after": "thread_id"
+      },
+      {
+        "path": "tool.0.reads.10",
+        "after": "timeout"
+      },
+      {
+        "path": "tool.0.reads.11",
+        "after": "text"
+      },
+      {
+        "path": "tool.0.reads.12",
+        "after": "mode"
+      },
+      {
+        "path": "projection.thread_id",
+        "after": "thread"
+      },
+      {
+        "path": "projection.timeout",
+        "after": "deadline_ms"
+      },
+      {
+        "path": "projection.text",
+        "after": "message"
+      },
+      {
+        "path": "projection.mode",
+        "after": "delivery"
+      }
+    ],
+    "baseTool": "595d86043c8c4274cd46fd007b1fb154ac592dc6849f1212ef66a7aac90a325e",
+    "aliases": {
+      "thread_id": "thread",
+      "timeout": "deadline_ms",
+      "text": "message",
+      "mode": "delivery"
+    }
+  }
+}
