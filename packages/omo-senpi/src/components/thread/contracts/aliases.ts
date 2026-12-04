@@ -22,6 +22,10 @@ const tables = {
 } as const
 const THREAD_PARAM_ALIASES: Readonly<Record<string, Readonly<Record<string, string>>>> = tables
 
+export function threadFieldAliases(name: string | undefined): Readonly<Record<string, string>> {
+  return name && Object.hasOwn(tables, name) ? (THREAD_PARAM_ALIASES[name] ?? {}) : {}
+}
+
 /** Aliases carry JSON input (and SDK attachment bytes); compare the data, not object key order or toJSON. */
 function sameValue(a: unknown, b: unknown, depth = 0): boolean {
   if (a === b) return true
@@ -61,8 +65,7 @@ export function normalizeThreadFields(
   name: string | undefined,
   input: Record<string, unknown>,
 ): { value: Record<string, unknown> } | { alias: string; field: string } {
-  const aliases = name && Object.hasOwn(tables, name) ? THREAD_PARAM_ALIASES[name] : undefined
-  if (!aliases) return { value: input }
+  const aliases = threadFieldAliases(name)
   let value = input
   for (const [alias, field] of Object.entries(aliases)) {
     if (!Object.hasOwn(input, alias) || input[alias] === undefined) continue
