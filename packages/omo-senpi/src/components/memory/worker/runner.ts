@@ -231,6 +231,9 @@ export class SenpiSubprocessRunner implements ReflectionRunner {
       reservation: this.options.reservation,
       now: () => this.now().getTime(),
       ...(this.options.withWriterLock === undefined ? {} : { withWriterLock: this.options.withWriterLock }),
+      ...(this.options.integrateAfterHistoryReplace === undefined
+        ? {}
+        : { integrateAfterHistoryReplace: this.options.integrateAfterHistoryReplace }),
     }
   }
 }

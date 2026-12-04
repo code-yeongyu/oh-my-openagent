@@ -26,6 +26,8 @@ import {
 } from "./doctor-checks"
 import { resolveRuntimeMaxBytes, resolveRuntimeRetentionPolicy } from "../memory-runtime-retention"
 import { checkQuarantinedRuns, checkReceipts, type QuarantinedRun, type ReceiptSummaries } from "./doctor-receipts"
+import { checkEmptyLooseObjects } from "./doctor-loose-objects"
+import { checkRebasedIntegrations } from "./doctor-rebased-runs"
 import { checkGhostReservation } from "./doctor-reservation"
 import { factsParkedCauseSummary } from "./facts-failure-cause"
 import { factsRemediationHint, formatFactsAdvisory, readFactsOverview } from "./facts-status"
@@ -135,6 +137,8 @@ export async function runDoctor(deps: MemoryCommandDeps, ctx: MemoryCommandConte
     checks.push(
       ...(await checkFrontmatter(repoDir, audit)),
       await checkSoulSeed(repoDir),
+      await checkEmptyLooseObjects(repoDir),
+      await checkRebasedIntegrations(repoDir),
       await checkLocks(deps, identity.identityPaths.locks),
       await checkWorktrees(deps, identity),
       await checkAbandonedRuns(identity.identityPaths.reflection),
