@@ -355,7 +355,7 @@ describe("nested input at the root's boundary", async () => {
   ]
 
   test("#given the call table #then every any-value field holding free data has a case", async () => {
-    const callbacksSignalsBytes = /(?:^|\.)(?:signal|confirm|on[A-Z]\w*|bytes)$/
+    const callbacksSignalsBytes = /(?:^|\.)(?:signal|confirm|decide|on[A-Z]\w*|bytes)$/
     const found: string[] = []
     for (const key of Object.keys(ROOT_CALL_ANSWERS) as RootCallKey[])
       for (const path of (await inputShape(key)).anyValue)
@@ -480,6 +480,7 @@ describe("nested input at the root's boundary", async () => {
         "devices.enroll:onUserCode",
         "devices.enroll:target",
         "engine.schedule.run:signal",
+        "install.setup.apply:decide",
         "sync.enable:confirm",
         "sync.enable:onCode",
         "sync.enable:signal",

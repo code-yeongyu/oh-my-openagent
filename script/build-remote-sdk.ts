@@ -62,6 +62,10 @@ export const OUTPUTS: readonly SdkOutput[] = [
       "#omo-sdk-custody-runtime",
       "#omo-sdk-sign-in-runtime",
       "#omo-thread-session-runtime",
+      // installCore loads the install calls on first use from the bin/lib files omo-ai ships beside this bundle, so the
+      // setup stream and its engine coverage never reach the root (#14960).
+      "*/install-calls.js",
+      "*/install-setup-calls.js",
     ],
     define: { OMO_SDK_SCRIPT_BUNDLE: "true" },
   },

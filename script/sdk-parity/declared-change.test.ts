@@ -4,10 +4,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { sha256 } from "./baseline"
+import { type Baseline, sha256 } from "./baseline"
 import { type ExemptionProvider, loadBaseScenarioTable } from "./declared-change"
 import { candidateDigest, EXEMPTION_PROVIDERS, type GateInput, gateReport, renderReport } from "./gate"
-import { HEAD, input, liveGolden, PRODUCERS, rows, unresolved } from "./gate-fixture"
+import { HEAD, input, liveGolden, original, PRODUCERS, rows, unresolved } from "./gate-fixture"
 import type { Outcome } from "./scenario-run"
 import { SCENARIOS, type Scenario } from "./scenarios"
 import { readDeclaredVersions } from "./version-mask"
@@ -318,11 +318,25 @@ describe("the exempt mark and what it binds", () => {
     const base = liveGolden("native-version", declared)
     const bumped = { ...declared, engine: "2099.1.2" }
     const after = { ...base, stdout: `${base["stdout"]}`.split(declared.engine).join("2099.1.2") }
+    // A declaration is judged only on an unresolved capability, so install.version stays open here (slice C1c clears it).
+    const versionEntry = (JSON.parse(original) as Baseline).entries.filter((entry) => entry.id === "install.version")
+    const withVersionOpen = (entries: GateInput["head"]["unresolved"]) => [
+      ...entries.filter((entry) => entry.id !== "install.version"),
+      ...versionEntry,
+    ]
     const report = gateReport(
       input({
         scenarios: SCENARIOS.filter((scenario) => scenario.id === "native-version"),
-        base: { ...input().base, outcomes: { "native-version": base } },
-        head: { ...input().head, outcomes: { "native-version": after } },
+        base: {
+          ...input().base,
+          outcomes: { "native-version": base },
+          unresolved: withVersionOpen(input().base.unresolved ?? []),
+        },
+        head: {
+          ...input().head,
+          outcomes: { "native-version": after },
+          unresolved: withVersionOpen(input().head.unresolved),
+        },
         versions: { base: declared, head: bumped },
         body: "SDK-Parity-Changed: native-version answer\n",
       }),

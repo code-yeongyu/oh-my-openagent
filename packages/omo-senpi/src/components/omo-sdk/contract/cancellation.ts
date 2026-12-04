@@ -59,6 +59,10 @@ const HONOURED = new Set<string>([
   "sync.recover",
   "sync.enable",
   "sync.retirePin",
+  "install.setup.detect",
+  "install.setup.plan",
+  "install.setup.apply",
+  "install.update",
 ])
 
 export type Cancellation = "honoured" | "gap"

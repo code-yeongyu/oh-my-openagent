@@ -78,6 +78,7 @@ test("each generated-copy exclusion matches its bundle and nothing beside it", (
     "packages/omo-senpi/plugin/extensions/omo-telemetry-posthog.js",
     "packages/omo-codex/scripts/install-dist/install-local.mjs",
     "packages/omo-native/bin/lib/omo-sdk.generated.js",
+    "packages/omo-native/bin/lib/service-auth.generated.js",
   ]
   assert.equal(GENERATED_FILES.length, generated.length)
   for (const [i, file] of generated.entries()) {
@@ -89,6 +90,7 @@ test("each generated-copy exclusion matches its bundle and nothing beside it", (
     "packages/omo-senpi/plugin/scripts/build-extension-core.mjs",
     "packages/omo-codex/scripts/install-dist/install-remote.mjs",
     "packages/omo-native/bin/lib/setup-summary.js",
+    "packages/omo-native/bin/lib/service-auth.js",
   ]) {
     assert.equal(isSource(file), true, file)
   }

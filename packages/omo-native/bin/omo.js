@@ -7,6 +7,7 @@ import { maybeReexecUnderBun } from "./lib/bun-runtime.js"
 import { runAttachTui, runLauncher } from "./lib/launcher.js"
 import { removeLegacyServiceCredentials } from "./lib/legacy-service-credentials.js"
 import { runRemoteAttachLaunch } from "./lib/remote-attach-launch.js"
+import { reportFatal, reportSetupFatal } from "./lib/fatal.js"
 import { runSetup } from "./lib/setup-import.js"
 import { hostHelp } from "./lib/host-help.js"
 
@@ -48,8 +49,7 @@ async function main() {
         },
         runTui: runAttachTui,
         reportError: (error) => {
-          console.error(`omo: ${error.message}`)
-          process.exitCode = 1
+          process.exitCode = reportFatal(error)
         },
         exit: () => process.exit(),
       })
@@ -63,13 +63,10 @@ async function main() {
       const { runTelemetryCommand } = await import("./lib/telemetry-command.js")
       process.exitCode = runTelemetryCommand(process.argv.slice(3))
     } else if (process.argv[2] === "setup") {
-      // Setup reads other harnesses' credential files; its error text can quote them (#10983).
       try {
         await runSetup(process.argv.slice(3))
       } catch (error) {
-        const { describeReadFailure } = await import("./lib/read-failure.js")
-        console.error(`omo setup: ${describeReadFailure(error)}`)
-        process.exitCode = 1
+        process.exitCode = reportSetupFatal(error)
       }
     } else await runLauncher()
   }
@@ -78,6 +75,5 @@ async function main() {
 try {
   await main()
 } catch (error) {
-  console.error(`omo: ${error.message}`)
-  process.exitCode = 1
+  process.exitCode = reportFatal(error)
 }

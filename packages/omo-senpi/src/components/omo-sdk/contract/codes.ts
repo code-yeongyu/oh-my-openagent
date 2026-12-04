@@ -3,8 +3,8 @@ import { BOUNDARY_CODES } from "./code-boundary"
 import { THREAD_CODES } from "./code-thread"
 import { ENROLLMENT_CODES } from "./code-enrollment"
 
-// The code registry of design 4.4: every failure code a P1a row returns in its refusal scenarios, the namespaces that
-// may return it, and the form of its next_action (the SDK operation to call next, never a CLI verb). A code of the three
+// The code registry of design 4.4: every failure code a P1a row returns in its refusal scenarios
+// and the form of its next_action (the SDK operation to call next, never a CLI verb). A code of the three
 // source lists that no P1a row returns is in HELD_CODES with the reason; the check fails on a code in neither.
 export const OMO_CODE_REGISTRY = {
   ...ACCOUNT_DEVICE_CODES,

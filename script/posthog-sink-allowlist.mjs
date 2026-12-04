@@ -33,4 +33,5 @@ export const GENERATED_FILES = [
   /^packages\/omo-senpi\/plugin\/extensions\/[^/]+\.js$/,
   /^packages\/omo-codex\/scripts\/install-dist\/install-local\.mjs$/,
   /^packages\/omo-native\/bin\/lib\/omo-sdk\.generated\.js$/,
+  /^packages\/omo-native\/bin\/lib\/service-auth\.generated\.js$/,
 ]

@@ -101,6 +101,8 @@ const KEPT_AT: Partial<Record<RootCallKey, readonly string[]>> = {
   "devices.enroll": ["target"],
   // account.adopt's credential is a stream the caller opened (security design 5.3); the member reads it once.
   "account.adopt": ["credential"],
+  // install.setup.apply's plan is the value install.setup.plan answered; that core recognises it by identity.
+  "install.setup.apply": ["plan"],
 }
 
 function copyFields(
