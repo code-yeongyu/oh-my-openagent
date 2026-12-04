@@ -46,7 +46,12 @@ const shape = (table: TableScenario): string =>
   scenarioShapeProblems(table, rowOf(table.row), table.row.split(".")[0] ?? "", contract).join("\n")
 
 const problems = async (runs: readonly ScenarioRun[], target: readonly Row[] = builtRows): Promise<string> =>
-  conformanceProblems(target, open, [...(await headEvidence()), ...(await runEffectScenarios(target, runs))], CONTEXT).join("\n")
+  conformanceProblems(
+    target,
+    open,
+    [...(await headEvidence()), ...(await runEffectScenarios(target, runs))],
+    CONTEXT,
+  ).join("\n")
 const byIdRefused: readonly Row[] = builtRows.map((row) =>
   row.id === "threads.locate"
     ? {

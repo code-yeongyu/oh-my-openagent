@@ -231,7 +231,8 @@ describe("one OpenCode config file that fails to read among readable ones", () =
     const fs = {
       ...REAL_SETUP_FS,
       read: (path: string) => {
-        if (path === unreadable) throw Object.assign(new Error(`EACCES: permission denied, open '${path}'`), { code: "EACCES" })
+        if (path === unreadable)
+          throw Object.assign(new Error(`EACCES: permission denied, open '${path}'`), { code: "EACCES" })
         return REAL_SETUP_FS.read(path)
       },
     }

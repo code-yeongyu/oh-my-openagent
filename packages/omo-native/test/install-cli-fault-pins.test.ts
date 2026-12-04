@@ -114,11 +114,7 @@ describe.skipIf(process.platform === "win32")("C1c fault pins: a setup stage who
     })
     const seen = outcome(result, fixture)
     expect(seen.status).toBe(1)
-    expect(
-      compiledStderr(seen.stderr).startsWith(
-        "omo setup: ENOTDIR\n",
-      ),
-    ).toBe(true)
+    expect(compiledStderr(seen.stderr).startsWith("omo setup: ENOTDIR\n")).toBe(true)
     expect(seen.stderr).toContain("at applyAssets (")
   })
 
@@ -130,9 +126,7 @@ describe.skipIf(process.platform === "win32")("C1c fault pins: a setup stage who
     })
     const seen = outcome(result, fixture)
     expect({ status: seen.status, imported: seen.imported }).toEqual({ status: 1, imported: ["google"] })
-    expect(seen.stderr.startsWith("omo setup: ENOTDIR\n")).toBe(
-      true,
-    )
+    expect(seen.stderr.startsWith("omo setup: ENOTDIR\n")).toBe(true)
     expect(seen.stderr).toContain("at applyAssets (")
     expect(seen.stdout).not.toContain("at applyAssets (")
   })

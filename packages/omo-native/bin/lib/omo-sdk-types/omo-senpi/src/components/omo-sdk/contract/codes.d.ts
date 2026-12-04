@@ -49,7 +49,7 @@ export declare const OMO_CODE_REGISTRY: {
         readonly next_action: "Name the thread: self is an address only a session can use.";
     };
     readonly cancelled: {
-        readonly namespaces: readonly ["devices", "sync", "threads"];
+        readonly namespaces: readonly ["devices", "install", "sync", "threads"];
         readonly next_action: "Call it again if it is still wanted.";
     };
     readonly chain_count_limit: {
@@ -128,10 +128,6 @@ export declare const OMO_CODE_REGISTRY: {
         readonly namespaces: readonly ["daemon", "deviceService", "devices", "threads"];
         readonly next_action: "Call deviceService.status or daemon.status to see why, then retry.";
     };
-    readonly install_failed: {
-        readonly namespaces: readonly ["devices"];
-        readonly next_action: "omo could not be installed on the target; install it there, then call devices.enroll again.";
-    };
     readonly idempotency_conflict: {
         readonly namespaces: readonly ["daemon", "threads"];
         readonly next_action: "Retry with a new idempotency_key, or repeat the original arguments.";
@@ -144,8 +140,13 @@ export declare const OMO_CODE_REGISTRY: {
         readonly namespaces: readonly ["threads"];
         readonly next_action: "Read the target's current state before repeating; it may have run.";
     };
+    readonly install_failed: {
+        readonly namespaces: readonly ["devices", "install"];
+        readonly reasons: readonly ["engine_missing", "manager_not_started", "manager_failed", "not_moved", "file_held", "versioned", "binary_install"];
+        readonly next_action: "omo could not be installed: for install.update read details.reason, fix what it names and call it again; for devices.enroll install omo on the target, then enroll again.";
+    };
     readonly internal_error: {
-        readonly namespaces: readonly ["account", "devices", "diagnostics", "threads"];
+        readonly namespaces: readonly ["account", "devices", "diagnostics", "install", "threads"];
         readonly next_action: "Retry; if it fails again, report it with the details.";
     };
     readonly invalid_arguments: {
@@ -305,7 +306,7 @@ export declare const OMO_CODE_REGISTRY: {
         readonly next_action: "Pick a level from details.supported.";
     };
     readonly timeout: {
-        readonly namespaces: readonly ["daemon", "devices", "threads"];
+        readonly namespaces: readonly ["daemon", "devices", "install", "threads"];
         readonly next_action: "Retry the call; if it changes something, read the current state first.";
     };
     readonly transport_expired: {

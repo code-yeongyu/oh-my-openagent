@@ -45,7 +45,12 @@ const withScenario = (table: TableScenario): ScenarioTableFile[] =>
 const tableProblems = (table: TableScenario): string => scenarioProblems(rows, contract, withScenario(table)).join("\n")
 
 const problems = async (runs: readonly ScenarioRun[]): Promise<string> =>
-  conformanceProblems(builtRows, open, [...(await headEvidence()), ...(await runEffectScenarios(builtRows, runs))], CONTEXT).join("\n")
+  conformanceProblems(
+    builtRows,
+    open,
+    [...(await headEvidence()), ...(await runEffectScenarios(builtRows, runs))],
+    CONTEXT,
+  ).join("\n")
 const host = (op: string): ObservedCall => ({ port: "host", op, args: {} })
 const base = scenario("by-id", undefined)
 
