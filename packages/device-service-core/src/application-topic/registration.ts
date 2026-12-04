@@ -41,7 +41,7 @@ export type RegisterApplicationTopicOptions = {
   readonly onMalformed?: (line: string, reason: string) => void
 }
 
-export const applicationTopicRegistrationPath = (stateDir: string, topic: string): string =>
+const applicationTopicRegistrationPath = (stateDir: string, topic: string): string =>
   join(stateDir, "machine", "topic-registrations", `${topic}.json`)
 
 function holderOf(path: string): { readonly id: string; readonly pid: number } | undefined {

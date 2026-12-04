@@ -7,7 +7,6 @@ export {
 } from "./inbox.ts"
 export {
   type ApplicationTopicRegistration,
-  applicationTopicRegistrationPath,
   type RegisterApplicationTopicOptions,
   type RegisterApplicationTopicResult,
   registerApplicationTopic,
