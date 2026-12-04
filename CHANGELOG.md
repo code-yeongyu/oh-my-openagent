@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.94] - 2026-12-04
+
+### Fixed
+
+- Hotfix releases now verify the maintainer-authorized parent when starting tagged publication, so the workflow no longer rejects its own child as an unauthorized bot. Direct bot requests, altered release inputs and unauthorized reruns remain refused. ([#16178](https://github.com/code-yeongyu/oh-my-openagent/pull/16178))
+- Search uses the native grep engine in compiled distributions as well as npm installs. Large files are searched in full, and incomplete searches report their status and provide a continuation cursor. ([#16161](https://github.com/code-yeongyu/oh-my-openagent/pull/16161), [#16165](https://github.com/code-yeongyu/oh-my-openagent/pull/16165))
+- Eval preserves completed parallel results when another operation fails and includes command failure details. macOS hosts restore system command paths, and the Bun skill pre-read applies only to operations that need it. ([#16161](https://github.com/code-yeongyu/oh-my-openagent/pull/16161)) ([#16165](https://github.com/code-yeongyu/oh-my-openagent/pull/16165))
+
 ## [5.1.92] - 2026-12-02
 
 ### Fixed
