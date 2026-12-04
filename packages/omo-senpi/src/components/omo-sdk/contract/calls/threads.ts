@@ -1,4 +1,4 @@
-import { streamCall, threadCall, valueCall } from "../call-spec"
+import { threadCall, valueCall } from "../call-spec"
 import * as input from "../inputs/threads-control"
 import * as read from "../inputs/threads-read"
 import type * as result from "../results/threads"
@@ -7,18 +7,13 @@ import type * as result from "../results/threads"
 export const THREAD_CALLS = {
   "threads.list": threadCall<result.ThreadListResult>()(read.ThreadsList),
   "threads.resolve": threadCall<result.ThreadResolveResult>()(read.ThreadsResolve),
-  "threads.read": threadCall<result.ThreadReadResult>()(read.ThreadsRead),
-  "threads.readAfterWait": threadCall<result.ThreadReadAfterWaitResult>()(read.ThreadsReadAfterWait),
-  "threads.receipt": threadCall<result.ThreadReceiptResult>()(read.ThreadsReceipt),
+  "threads.read": threadCall<result.ThreadReadResult | result.ThreadReceiptResult>()(read.ThreadsRead),
   "threads.entries": threadCall<result.ThreadEntriesResult>()(read.ThreadsEntries),
   "threads.messages": threadCall<result.ThreadMessagesResult>()(read.ThreadsMessages),
   "threads.get": threadCall<result.ThreadGetResult>()(read.ThreadsGet),
   "threads.wait": threadCall<result.ThreadWaitResult>()(read.ThreadsWait),
   "threads.locate": threadCall<result.ThreadLocateResult>()(read.ThreadsLocate),
   "threads.send": threadCall<result.ThreadSendAnswer>()(input.ThreadsSend),
-  "threads.sendAndFollow": streamCall<result.ThreadFollowEvent, result.ThreadFollowOutcome>()(
-    input.ThreadsSendAndFollow,
-  ),
   "threads.create": threadCall<result.ThreadCreateResult>()(input.ThreadsCreate),
   "threads.resume": threadCall<result.ThreadResumeResult>()(input.ThreadsResume),
   "threads.interrupt": threadCall<result.ThreadInterruptResult>()(input.ThreadsInterrupt),

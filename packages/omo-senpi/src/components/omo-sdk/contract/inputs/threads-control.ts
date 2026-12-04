@@ -11,15 +11,13 @@ import {
   ThreadSetReasoningParams,
   threadToolParamSchemas,
 } from "../../../thread/contracts/params"
-import { Attachments, DeadlineMs, Thread } from "./thread-fields"
+import { Attachments, Thread } from "./thread-fields"
 import { Author, LaunchSpec, SessionCallable } from "./threads-authority"
 
 // The writing and control calls of first-party design 6.2, over the tool schemas themselves. The inputs that carry a
 // principal or a launch option (`author`, `launch_spec`, an extension's session-callable operations) are slice P1a-s's,
 // from inputs/threads-authority.ts.
 export const ThreadsSend = Type.Object({ ...ThreadSendParams.properties, attachments: Attachments, author: Author })
-
-export const ThreadsSendAndFollow = Type.Object({ ...ThreadsSend.properties, deadline_ms: DeadlineMs })
 
 /** The first message: the tool's string, or the object form of 6.2 (the remote module's `first`). */
 const FirstPrompt = Type.Optional(

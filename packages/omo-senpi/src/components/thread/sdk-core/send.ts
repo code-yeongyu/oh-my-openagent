@@ -45,6 +45,10 @@ const SEND_KEYS = [
   "summary",
 ] as const
 
+export function operatorSendArgs({ message, delivery, ...rest }: CoreSendRequest) {
+  return { ...rest, text: message, ...(delivery === undefined ? {} : { mode: delivery }) }
+}
+
 export function createSend(context: ThreadCoreContext) {
   const { options, surface, pipeline, controls } = context
   return (request: CoreSendRequest): Promise<CoreSendResult> =>
@@ -57,7 +61,7 @@ export function createSend(context: ThreadCoreContext) {
       const current = await viewForSend(controls, request.thread, () => hostView(surface, { offline: true }))
       // The relay leg keys its idempotency receipt on these args; they keep the names the shipped SDK stored (text, mode),
       // so a retry under the same key replays across an upgrade or a rollback instead of answering idempotency_conflict.
-      const { message, delivery, ...rest } = request
+      const { message, delivery } = request
       const routed = await sendThread(
         controls,
         pipeline,
@@ -74,7 +78,7 @@ export function createSend(context: ThreadCoreContext) {
         },
         request.idempotency_key ?? `auto:${randomUUID()}`,
         { kind: "operator", uid: options.uid, user: options.user },
-        { ...rest, text: message, ...(delivery === undefined ? {} : { mode: delivery }) },
+        operatorSendArgs(request),
       )
       // The resolver's refusal is mapped to the core's failure (code, message, next_action, details), as the SDK answered it
       // before the shared send operation: the refusal object itself carries a kind of its own.

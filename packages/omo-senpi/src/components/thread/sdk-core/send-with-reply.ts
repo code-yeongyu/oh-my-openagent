@@ -1,5 +1,4 @@
-import { nextActionFor, remoteFailure } from "../../remote/codes"
-import type { FollowOpts, RemoteClient, SendReceipt, SendRequest, ThreadHandle } from "../../remote/types"
+import type { FollowOpts, RemoteClient, SendReceipt, SendRequest, ThreadHandle } from "../../remote/index"
 
 /** Subscribe before dispatch so even a turn that finishes before its receipt arrives is observed.
  * The person client's follow port anchors on that same receipt; no second send or independent target lookup. */
@@ -10,7 +9,12 @@ export async function sendWithReply(
   options: Omit<FollowOpts, "from">,
 ) {
   if (options.signal?.aborted)
-    return remoteFailure("cancelled", "The call was cancelled before it started.", nextActionFor("cancelled"))
+    return {
+      kind: "error",
+      code: "cancelled",
+      message: "The call was cancelled before it started.",
+      next_action: "Call it again if it is still wanted.",
+    } as const
   const anchor = Promise.withResolvers<SendReceipt>()
   const stream = sessions.follow(thread, { ...options, from: anchor.promise })
   try {

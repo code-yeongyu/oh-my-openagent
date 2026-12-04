@@ -97,3 +97,6 @@ export const SENPI_LOADER_ALIASES: readonly [
   "@sinclair/typebox/compile",
   "@sinclair/typebox/value",
 ]
+
+/** Emit Node ESM using the same target as the published SDK chunks. */
+export function minifiedText(source: string, modernSdk: boolean, label: string): Promise<string>

@@ -48,12 +48,13 @@ export function operatorThreadCalls(
   const shared = sessionThreadCalls((run) => run(ops), { callerId: surface.callerSessionId() }, timers)
   return {
     members: {
+      "threads.send": shared["threads.send"],
+      "threads.create": shared["threads.create"],
       "threads.close": shared["threads.close"],
       "threads.rename": shared["threads.rename"],
       "threads.archive": shared["threads.archive"],
       "threads.setReasoning": shared["threads.setReasoning"],
       "threads.handoff": shared["threads.handoff"],
-      "threads.receipt": shared["threads.receipt"],
       "threads.list": shared["threads.list"],
       "threads.read": shared["threads.read"],
       "threads.interrupt": shared["threads.interrupt"],

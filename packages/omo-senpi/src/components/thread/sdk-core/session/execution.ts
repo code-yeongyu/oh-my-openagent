@@ -9,7 +9,6 @@ import { isReadCursor } from "../../../../../../omo-native/bin/lib/thread-read-c
 import { invalidReadCursor } from "../../reader"
 import { viewForSend } from "../../sdk-send"
 import { createGatewayServices } from "../../tools/gateway-services"
-import { receiptWindowRefusal } from "../../tools/read-window"
 import { readReceipt } from "../../remote/lazy-ops"
 import { sessionErrorText } from "../../tools/session-error"
 import type { HostEnsureFailure } from "../../wake/host-ensure"
@@ -91,8 +90,6 @@ export function createSessionExecution(
       typeof value.thread === "string"
     ) {
       // This branch precedes view()/ensureHost and the read tool's own receipt admission.
-      const refused = receiptWindowRefusal(value)
-      if (refused !== undefined) return refused
       try {
         const request = readReceipt(
           store,
@@ -214,6 +211,12 @@ export function createSessionExecution(
         if (settled === undefined) {
           if (!dispatched) return await notStarted()
           if (receipted) receipts.settleLate(scope, work, retrying)
+          if (signal.reason?.name === "TimeoutError" && name !== "thread_read" && name !== "thread_list")
+            return failure(
+              "idempotency_uncertain",
+              "The call passed its deadline after dispatch; its effect may have landed.",
+              "Check the original receipt before retrying.",
+            )
           return CANCELLED_WHILE_RUNNING
         }
         result = settled.value

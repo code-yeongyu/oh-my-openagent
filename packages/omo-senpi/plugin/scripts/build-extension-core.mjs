@@ -711,7 +711,10 @@ async function buildEntry(
       ...externals.flatMap((specifier) => ["--external", specifier]),
     ])
     await normalizeBuiltinImports(output, builtinModuleNames)
-    await minifyBundle(output)
+    await minifyBundle(
+      output,
+      entry === threadSdkEntryPath || SDK_RUNTIME_FILES.some((row) => resolve(packageRoot, row.entry) === entry),
+    )
     const inputs = await attachBuildMarker({
       output,
       entry,

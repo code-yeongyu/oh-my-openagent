@@ -28,10 +28,8 @@ export function sessionThreadCalls(run: RunSession, frame: CallFrame, timers?: P
   }
   return {
     "threads.list": (input = {}, opts) => call<result.ThreadListResult>(opts, (ops, c) => ops.list(input, c)),
-    "threads.read": (input, opts) => call<result.ThreadReadResult>(opts, (ops, c) => ops.read(input, c)),
-    "threads.readAfterWait": (input, opts) =>
-      call<result.ThreadReadAfterWaitResult>(opts, (ops, c) => ops.read(input, c)),
-    "threads.receipt": (input, opts) => call<result.ThreadReceiptResult>(opts, (ops, c) => ops.read(input, c)),
+    "threads.read": (input, opts) =>
+      call<result.ThreadReadResult | result.ThreadReceiptResult>(opts, (ops, c) => ops.read(input, c)),
     "threads.create": (input = {}, opts) =>
       typeof input.prompt === "object" && input.prompt.attachments !== undefined
         ? Promise.resolve(ATTACHMENT_REFUSAL)

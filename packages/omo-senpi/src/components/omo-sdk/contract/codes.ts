@@ -102,7 +102,7 @@ export const OMO_CODE_REGISTRY = {
   },
   delivered_unconfirmed: {
     namespaces: THREADS_ONLY,
-    next_action: "It may have run or may still run; call threads.read or threads.receipt before sending again.",
+    next_action: "It may have run or may still run; call threads.read with delivery_id before sending again.",
   },
   desktop_sign_in: {
     namespaces: ["account", "devices"],
@@ -190,11 +190,6 @@ export const OMO_CODE_REGISTRY = {
   invalid_value: {
     namespaces: ["config"],
     next_action: "pass a model id, a list of model ids, a reasoning token, or a value of the engine setting's type",
-  },
-  local_only: {
-    namespaces: THREADS_ONLY,
-    next_action: "Call it on the device that holds the thread.",
-    retires_with: "T1d",
   },
   loop_detected: {
     namespaces: THREADS_ONLY,
@@ -498,6 +493,7 @@ export type HeldCode =
 // produces it today (a grep of thread/, remote/ and omo-sdk/ finds no producer), it is part of an ok answer, or only a
 // principal P1a-s wires can meet it.
 export const HELD_CODES: Readonly<Record<string, HeldCode>> = {
+  local_only: { because: "held-rows", rows: ["remote.sessions.open", "remote.sessions.send"] },
   approval_route_locked: {
     because: "no-producer",
     note: "no producer in the source today (declared in THREAD_ERROR_CODES only); answering a dialog is attach's, held for P1a-s",

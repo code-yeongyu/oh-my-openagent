@@ -492,7 +492,6 @@ describe("nested input at the root's boundary", async () => {
         "threads.extensions.sessionCall:args",
         "threads.runToCompletion:signal",
         "threads.send:attachments[].bytes",
-        "threads.sendAndFollow:attachments[].bytes",
         "toolkit.steer:proposals",
       ].toSorted(),
     )

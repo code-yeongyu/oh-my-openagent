@@ -1,3 +1,4 @@
+import { minifiedText } from "../packages/omo-senpi/plugin/scripts/build-extension.mjs"
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import nodePath, { dirname, join, relative, resolve, sep } from "node:path"
@@ -127,7 +128,8 @@ async function bundle(output: SdkOutput): Promise<string> {
   if (!result.success) throw new Error(`${output.name} bundle failed`, { cause: result.logs })
   const built = result.outputs[0]
   if (!built) throw new Error(`${output.name} bundle was not produced`)
-  const text = `${HEADER}${await built.text()}`
+  const source = await built.text()
+  const text = `${HEADER}${output.name === "omo-sdk" ? await minifiedText(source, true, output.name) : source}`
   const size = Buffer.byteLength(text)
   if (size > output.ceiling)
     throw new Error(
