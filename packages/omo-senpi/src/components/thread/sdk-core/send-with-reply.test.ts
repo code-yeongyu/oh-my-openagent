@@ -1,8 +1,16 @@
-import { expect, test, mock } from "bun:test"
-import { sendWithReply } from "./send-with-reply"
+import { afterEach, expect, test, mock } from "bun:test"
+import { personSurface } from "../../remote/person-surface"
+import { clientOn, closeClients, fakeClock } from "../../remote/testing/fake-service"
+import type { RemoteClient } from "../../remote/client"
 import { remoteFailure } from "../../remote/codes"
 import { handleOf } from "../../remote/seams"
 import type { FollowOpts, SendReceipt, SendRequest, Opts } from "../../remote/types"
+
+afterEach(closeClients)
+const surfaceFor = (ports: Pick<RemoteClient["sessions"], "send" | "follow">) => {
+  const client = clientOn("unused", fakeClock())
+  return personSurface({ ...client, sessions: { ...client.sessions, ...ports } }, "test")
+}
 
 const thread = handleOf("dev", "s")
 const receipt: SendReceipt = {
@@ -44,7 +52,7 @@ test("the watch precedes one send and anchors even an early reply on the exact r
     w.trace.push("send")
     return { kind: "ok" as const, value: receipt }
   })
-  const result = await sendWithReply({ send, follow: w.follow }, thread, args, { deadlineMs: 91, signal })
+  const result = await surfaceFor({ send, follow: w.follow }).sendWithReply(thread, args, { deadlineMs: 91, signal })
   expect(w.trace).toEqual(["watch", "send"])
   expect(send.mock.calls).toEqual([[thread, args, { signal }]])
   expect(w.follow.mock.calls[0]?.[1]).toMatchObject({ deadlineMs: 91, signal })
@@ -56,7 +64,7 @@ test("an uncertain send settles its own anchor and closes the stream without ret
   const w = watch(),
     failure = remoteFailure("unconfirmed", "not confirmed", "Read the receipt.", { uncertain: true }),
     send = mock(async () => failure)
-  expect(await sendWithReply({ send, follow: w.follow }, thread, args, {})).toBe(failure)
+  expect(await surfaceFor({ send, follow: w.follow }).sendWithReply(thread, args, {})).toBe(failure)
   expect(await w.observed()).toBe(failure)
   expect(w.stream.stop).toHaveBeenCalledTimes(1)
   expect(send).toHaveBeenCalledTimes(1)
@@ -65,7 +73,9 @@ test("an uncertain send settles its own anchor and closes the stream without ret
 test("a signal cancelled before admission opens no watch and issues no send", async () => {
   const w = watch(),
     send = mock(async () => ({ kind: "ok" as const, value: receipt }))
-  expect(await sendWithReply({ send, follow: w.follow }, thread, args, { signal: AbortSignal.abort() })).toMatchObject({
+  expect(
+    await surfaceFor({ send, follow: w.follow }).sendWithReply(thread, args, { signal: AbortSignal.abort() }),
+  ).toMatchObject({
     kind: "error",
     code: "cancelled",
   })

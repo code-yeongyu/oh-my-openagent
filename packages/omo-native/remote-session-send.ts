@@ -1,10 +1,9 @@
-import type { RemoteClient, ThreadHandle } from "../omo-senpi/src/components/remote/index"
-import { sendWithReply } from "../omo-senpi/src/components/thread/sdk-core/send-with-reply"
+import type { ThreadHandle } from "../omo-senpi/src/components/remote/index"
 import { REMOTE_EXIT } from "./remote-exit"
 import { sendLines, sendWaitNotice, sessionEndedLine } from "./remote-render"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import type { SessionArgs } from "./remote-session-args"
-import type { Answer, Refusal } from "./remote-session-answer"
+import type { Answer, PersonRemote, Refusal } from "./remote-session-answer"
 
 type Send = Extract<SessionArgs, { readonly verb: "send" }>
 
@@ -17,7 +16,7 @@ const DEFAULT_WAIT_MS = 120_000
  * receipt as it settles (F1): only that send's turn prints, and only its end ends the wait (#13267).
  */
 export async function sendTo(
-  client: RemoteClient,
+  remote: PersonRemote,
   thread: ThreadHandle,
   label: string,
   args: Send,
@@ -32,11 +31,11 @@ export async function sendTo(
   }
   const request = { text: args.text, mode: args.delivery }
   if (!args.wait) {
-    const sent = await client.sessions.send(thread, request)
+    const sent = await remote.client.sessions.send(thread, request)
     return sent.kind === "error" ? refuse(sent) : answer.ok(sent.value, sendLines(label, sent.value))
   }
   const waitMs = args.timeout_seconds === undefined ? DEFAULT_WAIT_MS : args.timeout_seconds * 1000
-  const followed = await sendWithReply(client.sessions, thread, request, { deadlineMs: waitMs })
+  const followed = await remote.surface.sendWithReply(thread, request, { deadlineMs: waitMs })
   if (followed.kind === "error") return refuse(followed)
   const { receipt, stream } = followed
   try {

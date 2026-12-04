@@ -99,4 +99,9 @@ export const SENPI_LOADER_ALIASES: readonly [
 ]
 
 /** Emit Node ESM using the same target as the published SDK chunks. */
-export function minifiedText(source: string, modernSdk: boolean, label: string): Promise<string>
+export function minifiedText(
+  source: string,
+  modernSdk: boolean,
+  label: string,
+  options?: { inline?: false },
+): Promise<string>

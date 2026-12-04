@@ -2114,7 +2114,6 @@
     "packages/omo-senpi/src/components/thread/sdk-core/reads.ts",
     "packages/omo-senpi/src/components/thread/sdk-core/resolution.ts",
     "packages/omo-senpi/src/components/thread/sdk-core/runtime-entry.ts",
-    "packages/omo-senpi/src/components/thread/sdk-core/send-with-reply.ts",
     "packages/omo-senpi/src/components/thread/sdk-core/send.ts",
     "packages/omo-senpi/src/components/thread/sdk-core/session/controls.ts",
     "packages/omo-senpi/src/components/thread/sdk-core/session/execution.ts",

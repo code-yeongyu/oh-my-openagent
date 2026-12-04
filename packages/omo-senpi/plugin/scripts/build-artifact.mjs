@@ -33,11 +33,11 @@ export async function minifyBundle(output, modernSdk = false) {
   await minifyBundleInProcess(output, output, modernSdk)
 }
 
-export async function minifiedText(text, modernSdk, label) {
+export async function minifiedText(text, modernSdk, label, { inline = true } = {}) {
   const result = await minify(text, {
     // Published SDK consumers already require Node 24. Keep modern syntax rather than expanding it to ES5 forms.
     ...(modernSdk ? { ecma: 2022 } : {}),
-    compress: modernSdk ? { ecma: 2022, passes: 2 } : true,
+    compress: modernSdk ? { ecma: 2022, passes: 2, inline } : true,
     mangle: true,
     module: true,
   })

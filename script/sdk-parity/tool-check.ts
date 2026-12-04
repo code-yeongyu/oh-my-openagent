@@ -5,11 +5,13 @@ import type { FieldSchema, Row } from "./schema"
 // property, nested object, optionality, bound and default. A declared projection is the only accepted difference.
 // Descriptions are prose and are not compared.
 
+type RequiredClause = { readonly required?: readonly string[]; readonly anyOf?: readonly RequiredClause[] }
+
 export type DiscoveredTool = {
   readonly name: string
   readonly parameters: {
     readonly properties?: Readonly<Record<string, FieldSchema>>
-    readonly allOf?: readonly { readonly anyOf?: readonly { readonly required?: readonly string[] }[] }[]
+    readonly allOf?: readonly RequiredClause[]
     readonly required?: readonly string[]
   }
 }
@@ -37,7 +39,14 @@ export function readFields(
   reads: readonly string[],
 ): DiscoveredTool["parameters"] {
   const kept = new Set(reads)
+  const allOf = (parameters.allOf ?? []).flatMap((clause) => {
+    const required = clause.required?.filter((key) => kept.has(key))
+    // One alternative can satisfy the entire disjunction: retain all alternatives if this binding reads any.
+    const anyOf = clause.anyOf?.some((part) => part.required?.some((key) => kept.has(key))) ? clause.anyOf : undefined
+    return required?.length || anyOf ? [{ ...(required?.length ? { required } : {}), ...(anyOf ? { anyOf } : {}) }] : []
+  })
   return {
+    ...(allOf.length ? { allOf } : {}),
     properties: Object.fromEntries(Object.entries(parameters.properties ?? {}).filter(([name]) => kept.has(name))),
     required: (parameters.required ?? []).filter((name) => kept.has(name)),
   }
@@ -63,6 +72,17 @@ export function schemaDifferences(tool: unknown, sdk: unknown, path: string): st
     out.push(...schemaDifferences(props(a.properties)[key], props(b.properties)[key], `${path}.${key}`))
   if (a.items !== undefined || b.items !== undefined) out.push(...schemaDifferences(a.items, b.items, `${path}[]`))
   const variants = (value: unknown): unknown[] => (value as unknown[] | undefined) ?? []
+  const conjunction = (value: unknown) =>
+    variants(value)
+      .map((clause) => {
+        const c = clause as RequiredClause
+        return JSON.stringify([required(c.required), c.anyOf?.map((branch) => required(branch.required)).toSorted()])
+      })
+      .toSorted()
+  if (JSON.stringify(conjunction(a.allOf)) !== JSON.stringify(conjunction(b.allOf)))
+    out.push(
+      `${path}: allOf required constraints differ: ${JSON.stringify(conjunction(a.allOf))} vs ${JSON.stringify(conjunction(b.allOf))}`,
+    )
   const [left, right] = [variants(a.anyOf), variants(b.anyOf)]
   if (left.length !== right.length)
     out.push(`${path}: ${left.length} variants in the tool and ${right.length} in the SDK`)
@@ -113,7 +133,10 @@ export function toolProblems(discovered: readonly DiscoveredTool[], rows: readon
               JSON.stringify(spellings),
           ) === true
         const toolRequired =
-          tool.parameters.required?.includes(field) === true || group || entry.when.present.includes(sdkField)
+          tool.parameters.required?.includes(field) === true ||
+          tool.parameters.allOf?.some((c) => c.required?.includes(field)) === true ||
+          group ||
+          entry.when.present.includes(sdkField)
         const sdkRequired =
           row.input.required.includes(sdkField) ||
           (entry.when.present.includes(sdkField) && row.input.formRequired?.includes(sdkField) === true)
