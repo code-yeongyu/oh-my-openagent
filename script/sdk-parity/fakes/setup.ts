@@ -4,7 +4,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { assembleOmoSdk } from "../../../packages/omo-senpi/src/components/omo-sdk/assembly"
-import type { OmoSdkOptions } from "../../../packages/omo-senpi/src/components/omo-sdk/options"
+import type { RemoteThreadSurface } from "../../../packages/omo-senpi/src/components/thread/remote/ports"
+import type { OmoSdkOptions, OmoSdkPorts } from "../../../packages/omo-senpi/src/components/omo-sdk/options"
 import type { CoreLoaders } from "../../../packages/omo-senpi/src/components/omo-sdk/root/members"
 import type { ScenarioRun, ScenarioSetup } from "../conformance-run"
 import type { TableScenario } from "../expectation"
@@ -75,6 +76,21 @@ function callScoped(target: unknown, begin: () => Promise<void>, end: () => Prom
   })
 }
 
+// A session root's run context: the test's own, else the delivery a scenario states its session's run consumed
+// (`given: session {reply_to: {session_id, name?, device?}}`), which a reply may answer (security design 4.1).
+function callerOf(replyTo: unknown): Pick<OmoSdkPorts, "caller"> {
+  if (typeof replyTo !== "object" || replyTo === null) return {}
+  const sender = replyTo as { readonly session_id: string; readonly name?: string; readonly device?: string }
+  return { caller: { callerReplyTargets: () => [sender.session_id], callerReplySenders: () => [sender] } }
+}
+
+// The approval mode a scenario states its session runs in (`given: session {mode}`): the remote surface answers it, as
+// the thread component's surface answers the engine's (security design 4.1: a session creates in its own mode or a
+// narrower one).
+function withMode(remote: RemoteThreadSurface, mode: unknown): RemoteThreadSurface {
+  return typeof mode === "string" ? { ...remote, permissionPreset: () => mode } : remote
+}
+
 export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {}): ScenarioSetup {
   const recorder = createRecorder(scenario)
   const scenarioRoot = join(tmpdir(), `${FAKE_HOME_PREFIX}${randomUUID()}`)
@@ -94,7 +110,10 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
     process: processPort(recorder),
     fs: fsPort(recorder, { home, agentDir }),
   }
+  const store = storePort(recorder, () => FIXED_NOW)
+  let nextDelivery = 0
   const sdkOptions: OmoSdkOptions = {
+    threads: { makeDeliveryId: () => `00000000-0000-4000-8000-${String(++nextDelivery).padStart(12, "0")}` },
     env: {
       HOME: home,
       OMO_SERVICE_API_URL: "https://accounts.example.test",
@@ -110,9 +129,16 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
     ...(scenario.root as Partial<OmoSdkOptions> | undefined),
     ports: {
       ...accountPorts(recorder, { desktopLaunch: options.desktopLaunch === true, clock: deviceService.clock }),
-      host: hostPort(recorder, { agentDir, cwd: home, elsewhere }),
-      store: storePort(recorder, () => FIXED_NOW),
-      remote: remote.remote,
+      host: hostPort(recorder, {
+        agentDir,
+        cwd: home,
+        elsewhere,
+        advance: (ms) => deviceService.clock.advance(ms),
+        store,
+      }),
+      store,
+      remote: withMode(remote.remote, recorder.given("session")["mode"]),
+      ...callerOf(recorder.given("session")["reply_to"]),
       now: () => FIXED_NOW,
       remoteTimers: deviceService.clock,
       fileSystem: configFilesPort(recorder, { home, agentDir }),

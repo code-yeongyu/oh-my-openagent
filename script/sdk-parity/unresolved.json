@@ -488,28 +488,16 @@
       "issue": "new"
     },
     {
-      "id": "threads.archive",
-      "gap": "no SDK call",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
       "id": "threads.attach",
       "gap": "partial: remote module `attach`",
       "slice": "T1c",
       "issue": "new"
     },
     {
-      "id": "threads.close",
-      "gap": "partial: the key is accepted and not honoured (`T/sdk.ts:488-495`)",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
       "id": "threads.create",
-      "gap": "partial: the thread SDK creates; `omo remote open` skips the create orchestration (#13016 OMO-CTL-26); no `launch_spec`, no prompt metadata",
-      "slice": "T1b",
-      "issue": "new"
+      "gap": "Connector creates that keep or narrow the authenticated binding’s permission preset await X1b. Existing-host launch-spec selection is refused before effects.",
+      "slice": "X1b",
+      "issue": "#14954"
     },
     {
       "id": "threads.entries",
@@ -530,38 +518,8 @@
       "issue": "new"
     },
     {
-      "id": "threads.extensions.sessionCall",
-      "gap": "no SDK call",
-      "slice": "T1e",
-      "issue": "new"
-    },
-    {
-      "id": "threads.extensions.sessionOps",
-      "gap": "no SDK call",
-      "slice": "T1e",
-      "issue": "new"
-    },
-    {
       "id": "threads.get",
       "gap": "partial: remote module `sessions.get`",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
-      "id": "threads.handoff",
-      "gap": "no SDK call",
-      "slice": "T1c",
-      "issue": "new"
-    },
-    {
-      "id": "threads.interrupt",
-      "gap": "partial: the key is accepted and not honoured outside the tool's receipt",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
-      "id": "threads.list",
-      "gap": "partial: no `workspace`, `device`, `project`, `name`, `archived` in the thread SDK (remote module has them, `R/types.ts:68, 233-239`)",
       "slice": "T1b",
       "issue": "new"
     },
@@ -578,33 +536,15 @@
       "issue": "new"
     },
     {
-      "id": "threads.read",
-      "gap": "partial: no `idempotency_key`; `--limit` is sliced in the CLI (`N/bin/lib/thread.js:92-95`)",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
-      "id": "threads.readAfterWait",
-      "gap": "no SDK call",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
       "id": "threads.receipt",
-      "gap": "no SDK call",
-      "slice": "T1b",
-      "issue": "new"
+      "gap": "A connector may read only its own retained receipt; that trusted sender identity is deferred to X1b (amendment 12).",
+      "slice": "X1b",
+      "issue": "#14954"
     },
     {
       "id": "threads.release",
       "gap": "no conformance scenario of its inputs yet",
       "slice": "T1c",
-      "issue": "new"
-    },
-    {
-      "id": "threads.rename",
-      "gap": "no conformance scenario of its inputs yet",
-      "slice": "T1b",
       "issue": "new"
     },
     {
@@ -621,26 +561,14 @@
     },
     {
       "id": "threads.send",
-      "gap": "partial: own target construction (#13016); `summary` and attachments only in the remote module; the facade's names are `text`, `mode`",
-      "slice": "T1a",
-      "issue": "#13016"
+      "gap": "The trusted connector sender/custody port that may carry author is deferred to X1b (design amendment 12). Script, person, and session sends cannot supply author.",
+      "slice": "X1b",
+      "issue": "#14954"
     },
     {
       "id": "threads.sendAndFollow",
       "gap": "partial: remote module `sessions.send` then `follow` with the promised receipt (`R/follow.ts`)",
       "slice": "T1c",
-      "issue": "new"
-    },
-    {
-      "id": "threads.setModel",
-      "gap": "partial: `set_model` on the facade; the key is accepted and not honoured (`T/sdk.ts:501-506`)",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
-      "id": "threads.setReasoning",
-      "gap": "no SDK call",
-      "slice": "T1b",
       "issue": "new"
     },
     {
