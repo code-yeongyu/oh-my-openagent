@@ -1,4 +1,4 @@
-import { normalizeThreadFields, receiptWindowField } from "../../thread/contracts/aliases"
+import { normalizeThreadFields, receiptWindowField, threadFieldAliases } from "../../thread/contracts/aliases"
 import type { OmoFailure } from "./failure"
 import { Check } from "typebox/value"
 
@@ -82,6 +82,7 @@ type InputShape = {
   readonly anyValue: ReadonlySet<string>
   readonly cloned: ReadonlySet<string>
   readonly kept: ReadonlySet<string>
+  readonly aliases: ReadonlyMap<string, string>
 }
 
 // The any-value fields whose member clones the value with structuredClone (the store's extension facade does): the
@@ -111,8 +112,10 @@ function copyFields(
   const out: Record<string, unknown> = {}
   const pattern = `${path}.*`
   for (const key of Object.getOwnPropertyNames(value)) {
-    const at =
-      shape.described.has(pattern) && !shape.described.has(childPath(path, key)) ? pattern : childPath(path, key)
+    // Traverse the canonical schema path without changing the copied key used by conflict detection.
+    const field = path === "" ? (shape.aliases.get(key) ?? key) : key
+    const named = childPath(path, field)
+    const at = shape.described.has(pattern) && !shape.described.has(named) ? pattern : named
     // Defined, never assigned, so a field named __proto__ stays a field.
     Object.defineProperty(out, key, {
       value: copyValue((value as Record<string, unknown>)[key], at, shape, ancestors, depth + 1),
@@ -209,6 +212,9 @@ function collectShape(schema: unknown, path: string, described: Set<string>, any
 }
 
 const shapes = new Map<RootCallKey, InputShape>()
+const threadTool = (key: RootCallKey) =>
+  key.startsWith("threads.") ? "thread_" + key.slice(8).replace(/[A-Z]/g, (ch) => "_" + ch.toLowerCase()) : undefined
+
 /** The input shape of a root call, from its schema: the paths it describes and those that accept any value. */
 export async function inputShape(key: RootCallKey): Promise<InputShape> {
   const known = shapes.get(key)
@@ -216,7 +222,13 @@ export async function inputShape(key: RootCallKey): Promise<InputShape> {
   const described = new Set<string>()
   const anyValue = new Set<string>()
   collectShape(ROOT_CALLS[key].input, "", described, anyValue)
-  const shape = { described, anyValue, cloned: new Set(CLONED_AT[key] ?? []), kept: new Set(KEPT_AT[key] ?? []) }
+  const shape = {
+    described,
+    anyValue,
+    cloned: new Set(CLONED_AT[key] ?? []),
+    kept: new Set(KEPT_AT[key] ?? []),
+    aliases: new Map(Object.entries(threadFieldAliases(threadTool(key)))),
+  }
   shapes.set(key, shape)
   return shape
 }
@@ -233,10 +245,7 @@ export async function admitted(
   if (own === undefined) return undefined
   // The schema reads only the copy: what it describes is copied plain data, and it reads nothing inside a value it
   // accepts as any, so no caller code runs here (the security read's M7).
-  const tool = key.startsWith("threads.")
-    ? "thread_" + key.slice(8).replace(/[A-Z]/g, (ch) => "_" + ch.toLowerCase())
-    : undefined
-  const fields = normalizeThreadFields(tool, own)
+  const fields = normalizeThreadFields(threadTool(key), own)
   if ("alias" in fields) {
     conflict?.({
       code: "invalid_arguments",

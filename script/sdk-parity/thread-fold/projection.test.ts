@@ -8,6 +8,7 @@ import { runEffectScenarios } from "../conformance-run"
 import { scenarioRuns } from "../fakes/setup"
 import type { Row } from "../schema"
 import type { DiscoveredTool } from "../tool-check"
+import type { EffectEvidence } from "../conformance"
 const before: Row[] = JSON.parse(readFileSync(new URL("./descriptor-base-rows.json", import.meta.url), "utf8"))
 const original: DiscoveredTool[] = JSON.parse(
   readFileSync(new URL("./guidance-base-tools.json", import.meta.url), "utf8"),
@@ -57,6 +58,38 @@ test("only exact declared row/field/surface transformations qualify, with their 
         ),
       ),
     ).not.toEqual([])
+    if (b.id === "threads.send") {
+      const mutations = [
+        (calls: EffectEvidence["observed"]) => calls.filter((c) => c.port !== "host" || c.op !== "wake"),
+        (calls: EffectEvidence["observed"]) =>
+          calls.map((c) => (c.op === "wake" ? { ...c, args: { ...c.args, thread: "other" } } : c)),
+        (calls: EffectEvidence["observed"]) =>
+          calls.map((c) => (c.op === "insert_delivery" ? { ...c, port: "host" } : c)),
+        (calls: EffectEvidence["observed"]) => [...calls, ...calls.filter((c) => c.op === "wake")],
+        (calls: EffectEvidence["observed"]) => [
+          ...calls,
+          { port: "store", op: "insert_delivery", args: { thread: "other", mode: "auto" } },
+        ],
+      ]
+      for (const scenario of ["deadline-baseline", "deadline-enough"])
+        for (const mutate of mutations)
+          expect(
+            call(
+              h,
+              ht,
+              ev.map((e) => (e.scenario === b.id + "/" + scenario ? { ...e, observed: mutate(e.observed) } : e)),
+            ),
+          ).not.toEqual([])
+      expect(
+        call(
+          h,
+          ht,
+          ev.map((e) =>
+            e.scenario === b.id + "/deadline-enough" ? { ...e, expect: e.expect.filter((c) => c.op !== "wake") } : e,
+          ),
+        ),
+      ).not.toEqual([])
+    }
   }
   const gap = {
     id: "threads.receipt",
