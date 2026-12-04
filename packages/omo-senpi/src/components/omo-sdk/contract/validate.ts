@@ -1,4 +1,4 @@
-import { normalizeThreadFields, receiptWindowField } from "../../thread/contracts/aliases"
+import { normalizeThreadFields, receiptWindowField, threadFieldAliases } from "../../thread/contracts/aliases"
 import type { OmoFailure } from "./failure"
 import { Check } from "typebox/value"
 
@@ -62,7 +62,7 @@ const isPlainInput = (input: unknown): input is Record<string, unknown> => {
 const ownCopy = (input: unknown, shape: InputShape): Record<string, unknown> | undefined => {
   if (!isPlainInput(input)) return undefined
   try {
-    return copyFields(input, "", shape, new Set(), 0)
+    return copyFields(input, "", shape, new Set(), 0, new WeakMap())
   } catch {
     return undefined
   }
@@ -72,6 +72,7 @@ const ownCopy = (input: unknown, shape: InputShape): Record<string, unknown> | u
 const MAX_INPUT_DEPTH = 32
 
 const childPath = (path: string, key: string) => (path === "" ? key : `${path}.${key}`)
+type SnapshotCopies = WeakMap<object, Map<string, unknown>>
 
 /**
  * What the boundary needs of a call's input schema: the field paths it describes, and among them those that accept any
@@ -82,6 +83,7 @@ type InputShape = {
   readonly anyValue: ReadonlySet<string>
   readonly cloned: ReadonlySet<string>
   readonly kept: ReadonlySet<string>
+  readonly aliases: ReadonlyMap<string, string>
 }
 
 // The any-value fields whose member clones the value with structuredClone (the store's extension facade does): the
@@ -99,6 +101,8 @@ const KEPT_AT: Partial<Record<RootCallKey, readonly string[]>> = {
   "devices.enroll": ["target"],
   // account.adopt's credential is a stream the caller opened (security design 5.3); the member reads it once.
   "account.adopt": ["credential"],
+  // install.setup.apply's plan is the value install.setup.plan answered; that core recognises it by identity.
+  "install.setup.apply": ["plan"],
 }
 
 function copyFields(
@@ -107,15 +111,18 @@ function copyFields(
   shape: InputShape,
   ancestors: Set<object>,
   depth: number,
+  copies: SnapshotCopies,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   const pattern = `${path}.*`
   for (const key of Object.getOwnPropertyNames(value)) {
-    const at =
-      shape.described.has(pattern) && !shape.described.has(childPath(path, key)) ? pattern : childPath(path, key)
+    // Traverse the canonical schema path without changing the copied key used by conflict detection.
+    const field = path === "" ? (shape.aliases.get(key) ?? key) : key
+    const named = childPath(path, field)
+    const at = shape.described.has(pattern) && !shape.described.has(named) ? pattern : named
     // Defined, never assigned, so a field named __proto__ stays a field.
     Object.defineProperty(out, key, {
-      value: copyValue((value as Record<string, unknown>)[key], at, shape, ancestors, depth + 1),
+      value: copyValue((value as Record<string, unknown>)[key], at, shape, ancestors, depth + 1, copies),
       enumerable: true,
       writable: true,
       configurable: true,
@@ -127,11 +134,24 @@ function copyFields(
 // A non-plain value is kept as it is where the schema accepts any value, and where the schema describes nothing (an
 // unknown key, which the schema or the call refuses by name, or a shipped convention such as deviceService.status's
 // first-argument signal); where the schema describes an object or array it must be plain or an array.
-function copyValue(value: unknown, path: string, shape: InputShape, ancestors: Set<object>, depth: number): unknown {
+function copyValue(
+  value: unknown,
+  path: string,
+  shape: InputShape,
+  ancestors: Set<object>,
+  depth: number,
+  copies: SnapshotCopies,
+): unknown {
   if (shape.kept.has(path)) return value
   if (shape.cloned.has(path)) return structuredClone(value)
-  if (shape.anyValue.has(path)) return copyFree(value, ancestors, depth)
+  if (shape.anyValue.has(path)) return copyFree(value, path, ancestors, depth, copies)
   if (typeof value !== "object" || value === null) return value
+  const captured = copies.get(value) ?? new Map<string, unknown>()
+  const context = `${depth}:${path}`
+  if (captured.has(context)) {
+    if (ancestors.has(value) || depth > MAX_INPUT_DEPTH) throw new Error("input_shape")
+    return captured.get(context)
+  }
   const array = Array.isArray(value)
   if (!array && !isPlainInput(value)) {
     if (shape.described.has(path)) throw new Error("input_shape")
@@ -144,18 +164,32 @@ function copyValue(value: unknown, path: string, shape: InputShape, ancestors: S
     const items: unknown[] = []
     const length = (value as unknown[]).length
     for (let index = 0; index < length; index += 1)
-      items.push(copyValue((value as unknown[])[index], `${path}[]`, shape, ancestors, depth + 1))
+      items.push(copyValue((value as unknown[])[index], `${path}[]`, shape, ancestors, depth + 1, copies))
     copied = items
-  } else copied = copyFields(value, path, shape, ancestors, depth)
+  } else copied = copyFields(value, path, shape, ancestors, depth, copies)
   ancestors.delete(value)
+  captured.set(context, copied)
+  copies.set(value, captured)
   return copied
 }
 
 // Free data under a field that accepts any value (an extension's args, its tools' parameters): plain objects and arrays
 // are copied all the way down, each field read once, so the member never reads the caller's object; any other value (a
 // function, an AbortSignal, attachment bytes) is kept by identity, at any depth. The same cycle and depth refusal.
-function copyFree(value: unknown, ancestors: Set<object>, depth: number): unknown {
+function copyFree(
+  value: unknown,
+  path: string,
+  ancestors: Set<object>,
+  depth: number,
+  copies: SnapshotCopies,
+): unknown {
   if (typeof value !== "object" || value === null) return value
+  const captured = copies.get(value) ?? new Map<string, unknown>()
+  const context = `${depth}:${path}`
+  if (captured.has(context)) {
+    if (ancestors.has(value) || depth > MAX_INPUT_DEPTH) throw new Error("input_shape")
+    return captured.get(context)
+  }
   const array = Array.isArray(value)
   if (!array && !isPlainInput(value)) return value
   if (ancestors.has(value) || depth > MAX_INPUT_DEPTH) throw new Error("input_shape")
@@ -165,13 +199,13 @@ function copyFree(value: unknown, ancestors: Set<object>, depth: number): unknow
     const items: unknown[] = []
     const length = (value as unknown[]).length
     for (let index = 0; index < length; index += 1)
-      items.push(copyFree((value as unknown[])[index], ancestors, depth + 1))
+      items.push(copyFree((value as unknown[])[index], `${path}[]`, ancestors, depth + 1, copies))
     copied = items
   } else {
     const out: Record<string, unknown> = {}
     for (const key of Object.getOwnPropertyNames(value))
       Object.defineProperty(out, key, {
-        value: copyFree((value as Record<string, unknown>)[key], ancestors, depth + 1),
+        value: copyFree((value as Record<string, unknown>)[key], childPath(path, key), ancestors, depth + 1, copies),
         enumerable: true,
         writable: true,
         configurable: true,
@@ -179,6 +213,8 @@ function copyFree(value: unknown, ancestors: Set<object>, depth: number): unknow
     copied = out
   }
   ancestors.delete(value)
+  captured.set(context, copied)
+  copies.set(value, captured)
   return copied
 }
 
@@ -209,6 +245,9 @@ function collectShape(schema: unknown, path: string, described: Set<string>, any
 }
 
 const shapes = new Map<RootCallKey, InputShape>()
+const threadTool = (key: RootCallKey) =>
+  key.startsWith("threads.") ? "thread_" + key.slice(8).replace(/[A-Z]/g, (ch) => "_" + ch.toLowerCase()) : undefined
+
 /** The input shape of a root call, from its schema: the paths it describes and those that accept any value. */
 export async function inputShape(key: RootCallKey): Promise<InputShape> {
   const known = shapes.get(key)
@@ -216,7 +255,13 @@ export async function inputShape(key: RootCallKey): Promise<InputShape> {
   const described = new Set<string>()
   const anyValue = new Set<string>()
   collectShape(ROOT_CALLS[key].input, "", described, anyValue)
-  const shape = { described, anyValue, cloned: new Set(CLONED_AT[key] ?? []), kept: new Set(KEPT_AT[key] ?? []) }
+  const shape = {
+    described,
+    anyValue,
+    cloned: new Set(CLONED_AT[key] ?? []),
+    kept: new Set(KEPT_AT[key] ?? []),
+    aliases: new Map(Object.entries(threadFieldAliases(threadTool(key)))),
+  }
   shapes.set(key, shape)
   return shape
 }
@@ -233,10 +278,7 @@ export async function admitted(
   if (own === undefined) return undefined
   // The schema reads only the copy: what it describes is copied plain data, and it reads nothing inside a value it
   // accepts as any, so no caller code runs here (the security read's M7).
-  const tool = key.startsWith("threads.")
-    ? "thread_" + key.slice(8).replace(/[A-Z]/g, (ch) => "_" + ch.toLowerCase())
-    : undefined
-  const fields = normalizeThreadFields(tool, own)
+  const fields = normalizeThreadFields(threadTool(key), own)
   if ("alias" in fields) {
     conflict?.({
       code: "invalid_arguments",

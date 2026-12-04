@@ -17,6 +17,7 @@
     "packages/get-worker/test/install-sh-path-order.test.ts: command -v omo",
     "packages/get-worker/test/install-sh-path-order.test.ts: omo install",
     "packages/get-worker/test/install-sh-other-installs.test.ts: omo install x2",
+    "packages/omo-native/test/install-cancellation-publish.test.ts: /bin/omo",
     "packages/omo-native/test/setup-model-choices.test.ts: /bin/omo",
     "packages/omo-native/test/setup-summary.test.ts: /bin/omo",
     "packages/omo-opencode/src/cli/install-native/offer-native-setup.test.ts: /bin/omo",

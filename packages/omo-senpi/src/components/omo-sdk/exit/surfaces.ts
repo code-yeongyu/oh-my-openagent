@@ -1,5 +1,6 @@
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type { SurfaceExits } from "."
+import { INSTALL_SETUP, INSTALL_UPDATE } from "./install"
 import { DOCTOR } from "./diagnostics"
 import { ACCOUNT_SURFACE_EXITS } from "./account"
 
@@ -278,6 +279,8 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "remote wake": REMOTE,
   "remote topic send": REMOTE,
   "remote topic watch": REMOTE,
+  update: INSTALL_UPDATE,
+  setup: INSTALL_SETUP,
   "sync status": SYNC,
   "sync disable": SYNC,
   "sync approve": SYNC,
