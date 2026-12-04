@@ -22,13 +22,20 @@ const input = {
 function evidence() {
   return {
     parent: {
-      id: 42, run_attempt: 2, repository: { full_name: "owner/project" },
-      head_repository: { full_name: "owner/project" }, head_branch: "dev",
-      path: ".github/workflows/publish.yml", event: "workflow_dispatch",
-      actor: { login: "owner" }, triggering_actor: { login: "maintainer" },
+      id: 42,
+      run_attempt: 2,
+      repository: { full_name: "owner/project" },
+      head_repository: { full_name: "owner/project" },
+      head_branch: "dev",
+      path: ".github/workflows/publish.yml",
+      event: "workflow_dispatch",
+      actor: { login: "owner" },
+      triggering_actor: { login: "maintainer" },
     },
     jobs: ["gate-reuse", "prepare-release-state"].map((name) => ({
-      name, status: "completed", conclusion: "success",
+      name,
+      status: "completed",
+      conclusion: "success",
     })),
     artifacts: [{ name: authorityReceiptName(input), expired: false, workflow_run: { id: 42 } }],
     roles: { owner: "admin", maintainer: "maintain", writer: "write" },
@@ -45,8 +52,17 @@ describe("emergency child authority (#16169)", () => {
   })
 
   test.each([
-    "parentRun", "parentAttempt", "preparedSha", "version", "prs", "baseTag",
-    "reason", "incident", "skipPlatform", "publishLazycodex", "repository",
+    "parentRun",
+    "parentAttempt",
+    "preparedSha",
+    "version",
+    "prs",
+    "baseTag",
+    "reason",
+    "incident",
+    "skipPlatform",
+    "publishLazycodex",
+    "repository",
   ] as const)("a child cannot reuse the receipt after changing %s", (field) => {
     const changed = { ...input, [field]: `${input[field]}1` }
     expect(() => verifyParentAuthority(changed, evidence())).toThrow()
@@ -66,9 +82,15 @@ describe("emergency child authority (#16169)", () => {
 
   test("wrong parent attempt, repository and fork are refused", () => {
     for (const mutate of [
-      (proof: ReturnType<typeof evidence>) => { proof.parent.run_attempt = 1 },
-      (proof: ReturnType<typeof evidence>) => { proof.parent.repository.full_name = "other/project" },
-      (proof: ReturnType<typeof evidence>) => { proof.parent.head_repository.full_name = "fork/project" },
+      (proof: ReturnType<typeof evidence>) => {
+        proof.parent.run_attempt = 1
+      },
+      (proof: ReturnType<typeof evidence>) => {
+        proof.parent.repository.full_name = "other/project"
+      },
+      (proof: ReturnType<typeof evidence>) => {
+        proof.parent.head_repository.full_name = "fork/project"
+      },
     ]) {
       const proof = evidence()
       mutate(proof)
@@ -86,9 +108,15 @@ describe("emergency child authority (#16169)", () => {
 
   test("missing, expired or foreign receipts do not authorize publication", () => {
     for (const mutate of [
-      (proof: ReturnType<typeof evidence>) => { proof.artifacts = [] },
-      (proof: ReturnType<typeof evidence>) => { for (const receipt of proof.artifacts) receipt.expired = true },
-      (proof: ReturnType<typeof evidence>) => { for (const receipt of proof.artifacts) receipt.workflow_run.id = 41 },
+      (proof: ReturnType<typeof evidence>) => {
+        proof.artifacts = []
+      },
+      (proof: ReturnType<typeof evidence>) => {
+        for (const receipt of proof.artifacts) receipt.expired = true
+      },
+      (proof: ReturnType<typeof evidence>) => {
+        for (const receipt of proof.artifacts) receipt.workflow_run.id = 41
+      },
     ]) {
       const proof = evidence()
       mutate(proof)

@@ -17,9 +17,17 @@ export function authorityReceiptName(input) {
     throw new Error("a parent run and attempt are required")
   if (!/^[0-9a-f]{40}$/.test(input.preparedSha)) throw new Error("a full prepared source SHA is required")
   const values = [
-    input.repository, input.parentRun, input.parentAttempt, input.preparedSha,
-    input.version, input.prs, input.baseTag, input.reason, input.incident,
-    input.skipPlatform, input.publishLazycodex,
+    input.repository,
+    input.parentRun,
+    input.parentAttempt,
+    input.preparedSha,
+    input.version,
+    input.prs,
+    input.baseTag,
+    input.reason,
+    input.incident,
+    input.skipPlatform,
+    input.publishLazycodex,
   ]
   if (values.some((value) => typeof value !== "string" || value === ""))
     throw new Error("the emergency authority binding is incomplete")
@@ -33,24 +41,33 @@ export function verifyParentAuthority(input, evidence) {
   if (input.actor !== BOT) throw new Error("parent authority is only for the internal workflow bot")
   if (input.childSha !== input.preparedSha) throw new Error("child SHA differs from prepared source")
   if (
-    String(parent.id) !== input.parentRun || String(parent.run_attempt) !== input.parentAttempt ||
-    parent.repository?.full_name !== input.repository || parent.head_repository?.full_name !== input.repository ||
-    parent.path !== ".github/workflows/publish.yml" || parent.event !== "workflow_dispatch" ||
+    String(parent.id) !== input.parentRun ||
+    String(parent.run_attempt) !== input.parentAttempt ||
+    parent.repository?.full_name !== input.repository ||
+    parent.head_repository?.full_name !== input.repository ||
+    parent.path !== ".github/workflows/publish.yml" ||
+    parent.event !== "workflow_dispatch" ||
     parent.head_branch !== "dev"
-  ) throw new Error("parent is not the named publish.yml attempt on this repository's dev branch")
+  )
+    throw new Error("parent is not the named publish.yml attempt on this repository's dev branch")
   const actors = [parent.actor?.login, parent.triggering_actor?.login]
   if (actors.some((login) => !loginPattern.test(login ?? "") || !privileged(roles[login])))
     throw new Error("parent actor and triggering actor must still have admin or maintain permission")
-  if (input.triggeringActor !== BOT &&
-      (!loginPattern.test(input.triggeringActor) || !privileged(roles[input.triggeringActor])))
+  if (
+    input.triggeringActor !== BOT &&
+    (!loginPattern.test(input.triggeringActor) || !privileged(roles[input.triggeringActor]))
+  )
     throw new Error("child rerun requires admin or maintain permission")
   for (const name of ["gate-reuse", "prepare-release-state"]) {
     if (!jobs.some((job) => job.name === name && job.status === "completed" && job.conclusion === "success"))
       throw new Error(`parent ${name} did not succeed`)
   }
-  if (!artifacts.some((artifact) =>
-    artifact.name === name && artifact.expired === false &&
-    String(artifact.workflow_run?.id) === input.parentRun))
+  if (
+    !artifacts.some(
+      (artifact) =>
+        artifact.name === name && artifact.expired === false && String(artifact.workflow_run?.id) === input.parentRun,
+    )
+  )
     throw new Error("parent has no unexpired authority receipt for these exact release inputs")
   return [actors[0], input.triggeringActor === BOT ? actors[1] : input.triggeringActor]
 }
@@ -98,7 +115,10 @@ async function main() {
     roles[login] = (await api(`repos/${input.repository}/collaborators/${login}/permission`)).role_name
   }
   const actors = verifyParentAuthority(input, {
-    parent, jobs: jobPages.jobs, artifacts: artifactPages.artifacts, roles,
+    parent,
+    jobs: jobPages.jobs,
+    artifacts: artifactPages.artifacts,
+    roles,
   })
   console.log(actors.join(" "))
 }
