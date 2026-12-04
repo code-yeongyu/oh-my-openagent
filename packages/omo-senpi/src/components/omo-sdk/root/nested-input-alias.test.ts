@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { admitted } from "./assemble"
+import { admitted, copiedInput } from "./assemble"
 
 class Prompt {
   readonly message = "hello"
@@ -66,4 +66,32 @@ test("#given distinct canonical and alias structured prompts #then admission ref
   expect(
     await admitted("threads.create", { prompt: { message: "first" }, message: { message: "second" } }),
   ).toBeUndefined()
+})
+
+test("#given both spellings share a prompt #then its changing getter is captured once", async () => {
+  let reads = 0
+  const prompt = {
+    get message() {
+      return ++reads === 1 ? "hello" : "changed"
+    },
+  }
+
+  const own = await admitted("threads.create", { prompt, message: prompt })
+
+  expect(reads).toBe(1)
+  expect(own).toEqual({ prompt: { message: "hello" } })
+  expect(own?.prompt).not.toBe(prompt)
+})
+
+test("#given a shared object first seen at an unknown path #then its structured path still refuses class children", async () => {
+  const prompt = { message: "hello", attachments: [new Attachment()] }
+
+  expect(await copiedInput("threads.create", { unknown: prompt, prompt, message: prompt })).toBeUndefined()
+})
+
+test("#given both spellings share a cyclic prompt #then the snapshot refuses the cycle", async () => {
+  const prompt: Record<string, unknown> = { message: "hello" }
+  prompt["attachments"] = [prompt]
+
+  expect(await admitted("threads.create", { prompt, message: prompt })).toBeUndefined()
 })

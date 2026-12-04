@@ -4,7 +4,7 @@ import { caseDigest } from "./proof"
 import type { Row } from "../schema"
 import type { DiscoveredTool } from "../tool-check"
 import { callProblems, type EffectEvidence } from "../conformance"
-import { PORT_CONTEXT } from "../conformance-run"
+import { fixtureSetup, PORT_CONTEXT } from "../conformance-run"
 import { loadScenarioTable } from "../scenario-table"
 
 type Rule = {
@@ -84,6 +84,7 @@ export function projectionRule(
           kind: record.kind,
           input: record.input,
           given: record.given,
+          setup: record.setup,
           expect: record.expect,
           target: record.target,
           refusal: record.refusal,
@@ -94,6 +95,7 @@ export function projectionRule(
           kind: declared.kind,
           input: declared.input,
           given: declared.given ?? [],
+          setup: fixtureSetup(declared).setup,
           expect: declared.expect,
           target: declared.target,
           refusal: declared.refusal,

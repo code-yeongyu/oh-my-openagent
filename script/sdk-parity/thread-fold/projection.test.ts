@@ -30,6 +30,16 @@ test("only exact declared row/field/surface transformations qualify, with their 
     if (!h || !ht) throw Error(b.id)
     const call = (r: Row = h, t: DiscoveredTool = ht, rec = ev) => projectionRule(b.id, b, r, bt, t, rec)
     expect(call()).toEqual([])
+    for (const phase of ["baseline", "before", "enough"])
+      expect(
+        call(
+          h,
+          ht,
+          ev.map((e) =>
+            e.scenario === b.id + "/deadline-" + phase ? { ...e, setup: { wait: { deadline_ms: 1 } } } : e,
+          ),
+        ),
+      ).not.toEqual([])
     const swapped = structuredClone(h)
     Object.defineProperty(swapped, "slices", { value: Object.fromEntries(h.slices.map((s, i) => [i, s])) })
     expect(call(swapped)).toEqual([b.id + ": row changed outside exact vocabulary/fold transform"])

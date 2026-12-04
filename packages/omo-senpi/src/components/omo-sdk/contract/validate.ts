@@ -62,7 +62,7 @@ const isPlainInput = (input: unknown): input is Record<string, unknown> => {
 const ownCopy = (input: unknown, shape: InputShape): Record<string, unknown> | undefined => {
   if (!isPlainInput(input)) return undefined
   try {
-    return copyFields(input, "", shape, new Set(), 0)
+    return copyFields(input, "", shape, new Set(), 0, new WeakMap())
   } catch {
     return undefined
   }
@@ -72,6 +72,7 @@ const ownCopy = (input: unknown, shape: InputShape): Record<string, unknown> | u
 const MAX_INPUT_DEPTH = 32
 
 const childPath = (path: string, key: string) => (path === "" ? key : `${path}.${key}`)
+type SnapshotCopies = WeakMap<object, Map<string, unknown>>
 
 /**
  * What the boundary needs of a call's input schema: the field paths it describes, and among them those that accept any
@@ -108,6 +109,7 @@ function copyFields(
   shape: InputShape,
   ancestors: Set<object>,
   depth: number,
+  copies: SnapshotCopies,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   const pattern = `${path}.*`
@@ -118,7 +120,7 @@ function copyFields(
     const at = shape.described.has(pattern) && !shape.described.has(named) ? pattern : named
     // Defined, never assigned, so a field named __proto__ stays a field.
     Object.defineProperty(out, key, {
-      value: copyValue((value as Record<string, unknown>)[key], at, shape, ancestors, depth + 1),
+      value: copyValue((value as Record<string, unknown>)[key], at, shape, ancestors, depth + 1, copies),
       enumerable: true,
       writable: true,
       configurable: true,
@@ -130,11 +132,24 @@ function copyFields(
 // A non-plain value is kept as it is where the schema accepts any value, and where the schema describes nothing (an
 // unknown key, which the schema or the call refuses by name, or a shipped convention such as deviceService.status's
 // first-argument signal); where the schema describes an object or array it must be plain or an array.
-function copyValue(value: unknown, path: string, shape: InputShape, ancestors: Set<object>, depth: number): unknown {
+function copyValue(
+  value: unknown,
+  path: string,
+  shape: InputShape,
+  ancestors: Set<object>,
+  depth: number,
+  copies: SnapshotCopies,
+): unknown {
   if (shape.kept.has(path)) return value
   if (shape.cloned.has(path)) return structuredClone(value)
-  if (shape.anyValue.has(path)) return copyFree(value, ancestors, depth)
+  if (shape.anyValue.has(path)) return copyFree(value, path, ancestors, depth, copies)
   if (typeof value !== "object" || value === null) return value
+  const captured = copies.get(value) ?? new Map<string, unknown>()
+  const context = `${depth}:${path}`
+  if (captured.has(context)) {
+    if (ancestors.has(value) || depth > MAX_INPUT_DEPTH) throw new Error("input_shape")
+    return captured.get(context)
+  }
   const array = Array.isArray(value)
   if (!array && !isPlainInput(value)) {
     if (shape.described.has(path)) throw new Error("input_shape")
@@ -147,18 +162,32 @@ function copyValue(value: unknown, path: string, shape: InputShape, ancestors: S
     const items: unknown[] = []
     const length = (value as unknown[]).length
     for (let index = 0; index < length; index += 1)
-      items.push(copyValue((value as unknown[])[index], `${path}[]`, shape, ancestors, depth + 1))
+      items.push(copyValue((value as unknown[])[index], `${path}[]`, shape, ancestors, depth + 1, copies))
     copied = items
-  } else copied = copyFields(value, path, shape, ancestors, depth)
+  } else copied = copyFields(value, path, shape, ancestors, depth, copies)
   ancestors.delete(value)
+  captured.set(context, copied)
+  copies.set(value, captured)
   return copied
 }
 
 // Free data under a field that accepts any value (an extension's args, its tools' parameters): plain objects and arrays
 // are copied all the way down, each field read once, so the member never reads the caller's object; any other value (a
 // function, an AbortSignal, attachment bytes) is kept by identity, at any depth. The same cycle and depth refusal.
-function copyFree(value: unknown, ancestors: Set<object>, depth: number): unknown {
+function copyFree(
+  value: unknown,
+  path: string,
+  ancestors: Set<object>,
+  depth: number,
+  copies: SnapshotCopies,
+): unknown {
   if (typeof value !== "object" || value === null) return value
+  const captured = copies.get(value) ?? new Map<string, unknown>()
+  const context = `${depth}:${path}`
+  if (captured.has(context)) {
+    if (ancestors.has(value) || depth > MAX_INPUT_DEPTH) throw new Error("input_shape")
+    return captured.get(context)
+  }
   const array = Array.isArray(value)
   if (!array && !isPlainInput(value)) return value
   if (ancestors.has(value) || depth > MAX_INPUT_DEPTH) throw new Error("input_shape")
@@ -168,13 +197,13 @@ function copyFree(value: unknown, ancestors: Set<object>, depth: number): unknow
     const items: unknown[] = []
     const length = (value as unknown[]).length
     for (let index = 0; index < length; index += 1)
-      items.push(copyFree((value as unknown[])[index], ancestors, depth + 1))
+      items.push(copyFree((value as unknown[])[index], `${path}[]`, ancestors, depth + 1, copies))
     copied = items
   } else {
     const out: Record<string, unknown> = {}
     for (const key of Object.getOwnPropertyNames(value))
       Object.defineProperty(out, key, {
-        value: copyFree((value as Record<string, unknown>)[key], ancestors, depth + 1),
+        value: copyFree((value as Record<string, unknown>)[key], childPath(path, key), ancestors, depth + 1, copies),
         enumerable: true,
         writable: true,
         configurable: true,
@@ -182,6 +211,8 @@ function copyFree(value: unknown, ancestors: Set<object>, depth: number): unknow
     copied = out
   }
   ancestors.delete(value)
+  captured.set(context, copied)
+  copies.set(value, captured)
   return copied
 }
 
