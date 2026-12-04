@@ -13,6 +13,7 @@ import { unknownKeys } from "../contracts"
 
 export type CoreSendRequest = {
   readonly thread: string
+  readonly summary?: string | undefined
   readonly message: string
   readonly delivery?: GatewayDeliveryMode
   /** The facade passes a number, the tool schema a string; the delivery records it as written. */
@@ -41,6 +42,7 @@ const SEND_KEYS = [
   "all_scope",
   "idempotency_key",
   "collapse_key",
+  "summary",
 ] as const
 
 export function createSend(context: ThreadCoreContext) {
@@ -64,6 +66,7 @@ export function createSend(context: ThreadCoreContext) {
         {
           thread: request.thread,
           message,
+          ...(request.summary === undefined ? {} : { summary: request.summary }),
           delivery,
           all_scope: request.all_scope,
           expected_turn_id: request.expected_turn_id === undefined ? undefined : String(request.expected_turn_id),

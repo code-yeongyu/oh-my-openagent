@@ -3,6 +3,7 @@ import type { Namespace, OmoFailure, OmoSdkRoot, OmoStream, RootCallKey } from "
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import { ROOT_CALL_ANSWERS } from "../contract/call-answers"
 import type { CoreContext, CoreLoaders, NamespaceServing } from "./members"
+import { inputFirstRefusal } from "./authority"
 import { notImplemented } from "./not-implemented"
 
 type Node = Record<string, unknown>
@@ -370,9 +371,14 @@ function loaded(key: RootCallKey, loads: ReadonlyMap<string, Load>): Call | unde
 function gated(key: RootCallKey, gate: CallGate, call: Call, servings: readonly NamespaceServing[]): Call {
   return (...args) => {
     const input = ownData(args[0])
-    const refusal = gate(input ?? {})
-    if (refusal !== undefined) return refusing(key, refusal, servings)()
-    return input === undefined ? call(...args) : call(input, ...args.slice(1))
+    const answer = (refusal: OmoFailure["error"] | undefined) =>
+      refusal !== undefined
+        ? refusing(key, refusal, servings)()
+        : input === undefined
+          ? call(...args)
+          : call(input, ...args.slice(1))
+    const checked = gate(input ?? {})
+    return checked instanceof Promise ? checked.then(answer) : answer(checked)
   }
 }
 
@@ -427,13 +433,16 @@ export function assembleRoot(
   }
   for (const key of Object.keys(ROOT_CALL_ANSWERS) as RootCallKey[]) {
     const refused = refusals.get(key)
+    const first = refused === undefined ? undefined : inputFirstRefusal(context.principal, key)
     const serving = servings.find((candidate) => candidate.members[key] !== undefined)
     const member = serving?.members[key] ?? loaded(key, loads)
     // The order of answers (design 4.4): a disposed root first, then the principal's line, then the input, then
     // availability, then the port; an unbuilt call checks its input before it answers not_implemented.
     const call =
       refused !== undefined
-        ? refusing(key, refused, servings)
+        ? first === undefined
+          ? refusing(key, refused, servings)
+          : gated(key, first, refusing(key, refused, servings), servings)
         : member === undefined
           ? checked(key, notImplemented(key), servings, lifecycle)
           : serving?.legacy?.includes(key) === true

@@ -3,15 +3,15 @@ import type { ProvenanceWorkspaces } from "../../thread/gateway/provenance-resol
 import type { DeviceRow } from "../../remote/types"
 import type { RemoteThreadSurface } from "../../thread/remote/ports"
 import type { RootRemoteSource } from "../../thread/remote/root-remote"
+import type { SessionCaller } from "../../thread/sdk-core/context"
 import type { ThreadCore } from "../../thread/sdk-core"
 import type { ThreadHost } from "../../thread/tools/ports"
 import type { Endpoint, OmoFailure, OmoPrincipal, RootCallKey } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import type * as result from "../contract/results/threads"
 import type { UnexpectedPort } from "../unexpected-port"
-import { extensionFailure } from "./extension-codes"
+import { EXTENSION_UNEXPECTED, settledExtension, extensionFailure } from "./extension-codes"
 import type { Members, NamespaceServing } from "./members"
-import { notImplemented } from "./not-implemented"
 import { onRoot, threadFailure, threadToolFailureOf } from "./thread-failures"
 import type { RuntimeFileLoaders } from "./runtime-file"
 import type { SessionResolution } from "../../thread/sdk-core/resolution"
@@ -24,10 +24,13 @@ export type ThreadNamespaceOptions = {
   readonly provenanceWorkspaces?: ProvenanceWorkspaces
   readonly engineStatusAll?: () => Promise<string | undefined>
   readonly workerModuleUrl?: string | URL
+  readonly makeDeliveryId?: () => string
   readonly firstPromptWaitMs?: number
 }
 
 export type ThreadPorts = {
+  readonly caller?: Omit<SessionCaller, "id">
+  readonly remoteTimers?: Parameters<typeof waitSignal>[1]
   readonly host?: ThreadHost
   readonly store?: GatewayStore
   readonly remote?: RemoteThreadSurface
@@ -44,23 +47,8 @@ type Input = Readonly<Record<string, unknown>>
 
 // A field of the call's input schema the core does not act on yet is answered as not built, never silently dropped; a
 // field outside the schema is left to the core, which refuses it by name as invalid_arguments (#14316).
-async function unbuilt(key: RootCallKey, input: unknown, acted: readonly string[]): Promise<OmoFailure | undefined> {
-  if (typeof input !== "object" || input === null) return undefined
-  const { ROOT_CALLS } = await import("../contract/calls")
-  const schema = Object.keys((ROOT_CALLS[key].input as { readonly properties?: object }).properties ?? {})
-  const fields = Object.entries(input as Input)
-    .filter(([field, value]) => value !== undefined && schema.includes(field) && !acted.includes(field))
-    .map(([field]) => field)
-  if (fields.length === 0) return undefined
-  return {
-    kind: "error",
-    error: {
-      code: "not_implemented",
-      message: `${key} does not act on ${fields.join(", ")} in this release of the omo SDK.`,
-      next_action: "Call it without those fields, or use the omo command that offers them.",
-      details: { fields },
-    },
-  }
+async function unbuilt(key: RootCallKey, input: unknown, acted: readonly string[]) {
+  return (await import("#omo-thread-session-runtime")).threadOperations.unbuilt(key, input, acted)
 }
 
 /** The root's module-URL check (design lane ruling): an absolute file URL. */
@@ -74,34 +62,8 @@ export const isAbsoluteFileUrl = (value: string): boolean => {
 
 // A store extension operation that throws (its store failed unexpectedly) answers internal_error with fixed text: the
 // exception's own message and stack can carry what the store held, so they never reach the caller.
-const EXTENSION_UNEXPECTED: OmoFailure = {
-  kind: "error",
-  error: {
-    code: "internal_error",
-    message: "The store extension operation failed unexpectedly.",
-    next_action: "Call it again; if it fails again, run omo doctor.",
-  },
-}
-
-async function settledExtension<T>(run: () => Promise<T>): Promise<T | undefined> {
-  try {
-    return await run()
-  } catch {
-    return undefined
-  }
-}
-
 // With no account surface there is no listing to read the row from: answered with the code the remote client's resolve
 // answers when this device is signed out (remote/codes.ts: signed_out is host_unavailable).
-const NO_ACCOUNT: OmoFailure = {
-  kind: "error",
-  error: {
-    code: "host_unavailable",
-    message: "This device reaches no omo account, so no account listing holds the thread's row.",
-    next_action: "Sign in (omo login), then retry.",
-  },
-}
-
 // A session's answer never carries an unexpected exception's text (the B8 echo of the thread core's thrown(), admitted
 // only for a script and a person until slice T1b removes it): internal_error is answered with fixed text.
 /** The fixed answer for an unexpected exception (security ruling B8): no exception text in any field. */
@@ -117,9 +79,16 @@ const UNEXPECTED: OmoFailure = {
 const sessionFailure = (error: Parameters<typeof threadFailure>[0]): OmoFailure =>
   error.code === "internal_error" ? UNEXPECTED : threadFailure(error)
 
-const LIST = ["all_scope", "state", "children_of", "query", "limit"]
-const READ = ["thread", "max_bytes", "cursor", "limit", "from_start", "all_scope"]
-const SEND = ["thread", "message", "delivery", "expected_turn_id", "all_scope", "idempotency_key", "collapse_key"]
+const SEND = [
+  "thread",
+  "message",
+  "summary",
+  "delivery",
+  "expected_turn_id",
+  "all_scope",
+  "idempotency_key",
+  "collapse_key",
+]
 /** The members only the compatibility facades reach: the thread facade's release, ledger and backlog controls. */
 export type FacadeControls = {
   readonly releaseLocated: ThreadCore["releaseRow"]
@@ -166,7 +135,7 @@ export function threadsNamespace(options: {
 }): NamespaceServing & FacadeControls {
   // The thread runtime file loads on the first thread call, through the one path thread-runtime-file.ts owns (slice P1c,
   // #15031): every member reaches the core only through `use`, and the runtime's checked values through `runtimeOf`.
-  const { use, runtimeOf, disposing, dispose } = threadCoreAccess({
+  const { use, runtimeOf, disposing, dispose, sessionMembers, withOperator } = threadCoreAccess({
     loadThreadsRuntime: options.loadThreadsRuntime,
     onUnexpected: options.ports?.onUnexpected,
     construct: (runtime) =>
@@ -178,6 +147,9 @@ export function threadsNamespace(options: {
         env: env(options),
         ...options.threads,
         ...options.ports,
+        ...(options.principal.kind === "session"
+          ? { session: { ...options.ports?.caller, id: options.principal.session_id } }
+          : {}),
       }),
     // The caller's remote sessions and store are the root's to release even when no thread call ever built the core.
     disposePorts: async () => {
@@ -195,7 +167,7 @@ export function threadsNamespace(options: {
         session === undefined ? core.resolveDevice(device) : core.resolveDeviceForSession(device, session),
       )
       if (!resolved.ran) return resolved.refusal
-      if (resolved.value === undefined) return NO_ACCOUNT
+      if (resolved.value === undefined) return (await import("#omo-thread-session-runtime")).threadOperations.NO_ACCOUNT
       if (resolved.value.kind === "error") return (await import("./remote-failures")).remoteFailure(resolved.value)
       return { kind: "ok", value: resolved.value.value }
     } catch {
@@ -213,6 +185,7 @@ export function threadsNamespace(options: {
     }
     return {
       members: {
+        ...sessionMembers(),
         "threads.resolve": async (input) => {
           const decided = await use(async (core) => core.resolveForSession(input, session))
           if (!decided.ran) return decided.refusal
@@ -245,13 +218,33 @@ export function threadsNamespace(options: {
       backlog: async () => NO_SESSION_CONTROL,
     }
   const members: Members = {
-    "threads.list": async (input = {}) =>
-      (await unbuilt("threads.list", input, LIST)) ??
-      answered(await use(async (core) => onRoot((await core.list(input)) as result.ThreadListResult))),
-    "threads.read": async (input) =>
-      (await unbuilt("threads.read", input, READ)) ??
-      answered(await use(async (core) => onRoot((await core.read(input)) as result.ThreadReadResult))),
+    ...Object.fromEntries(
+      (
+        [
+          "threads.archive",
+          "threads.setReasoning",
+          "threads.close",
+          "threads.rename",
+          "threads.handoff",
+          "threads.receipt",
+          "threads.interrupt",
+          "threads.setModel",
+        ] as const
+      ).map((k) => [k, (input: never, opts: never) => withOperator(async (m) => await m[k](input, opts))]),
+    ),
+    "threads.list": async (input = {}, opts) => {
+      if (input.idempotency_key !== undefined || opts?.signal !== undefined || opts?.deadline_ms !== undefined)
+        return withOperator((m) => m["threads.list"](input, opts))
+      return answered(await use(async (core) => onRoot((await core.list(input)) as result.ThreadListResult)))
+    },
+    "threads.read": async (input, opts) => {
+      if (input.idempotency_key !== undefined || opts?.signal !== undefined || opts?.deadline_ms !== undefined)
+        return withOperator((m) => m["threads.read"](input, opts))
+      return answered(await use(async (core) => onRoot((await core.read(input)) as result.ThreadReadResult)))
+    },
     "threads.send": async (input) => {
+      if (input?.attachments !== undefined)
+        return (await import("#omo-thread-session-runtime")).threadOperations.ATTACHMENT_REFUSAL
       if (input?.author !== undefined) {
         const runtime = await runtimeOf()
         if (isFailure(runtime)) return runtime
@@ -266,21 +259,7 @@ export function threadsNamespace(options: {
     "threads.resolve": async (input) => {
       const row = await use(async (core) => core.resolveAccountRow(input))
       if (!row.ran) return row.refusal
-      const decided = row.value
-      if (decided.kind === "error") return threadFailure(decided.error)
-      if (decided.kind === "no_account") return NO_ACCOUNT
-      if (decided.kind === "remote_error") return (await import("./remote-failures")).remoteFailure(decided.failure)
-      if (decided.kind === "not_listed")
-        return {
-          kind: "error",
-          error: {
-            code: "not_found",
-            message: `${decided.thread} is not in the account's listing of its device.`,
-            next_action: "Run omo thread list --all-scope.",
-            details: { thread: decided.thread },
-          },
-        }
-      return decided
+      return (await import("#omo-thread-session-runtime")).threadOperations.resolveAnswer(row.value)
     },
     "threads.locate": async (input) =>
       answered(
@@ -295,7 +274,16 @@ export function threadsNamespace(options: {
         }),
       ),
     "threads.create": async (input) => {
-      if (typeof input?.prompt === "object") return notImplemented("threads.create")() as Promise<OmoFailure>
+      if (input?.launch_spec !== undefined)
+        return (await import("#omo-thread-session-runtime")).threadOperations.HOST_SPEC_FIXED
+      if (typeof input?.prompt === "object" && input.prompt.attachments !== undefined)
+        return (await import("#omo-thread-session-runtime")).threadOperations.ATTACHMENT_REFUSAL
+      if (typeof input?.prompt === "object" && input.prompt.author !== undefined)
+        return threadFailure({
+          code: "invalid_arguments",
+          message: "author is a connector's field.",
+          next_action: "Send without author.",
+        })
       const runtime = await runtimeOf()
       if (isFailure(runtime)) return runtime
       return (
@@ -321,14 +309,6 @@ export function threadsNamespace(options: {
         }),
       )
     },
-    "threads.interrupt": async (input) =>
-      answered(await use(async (core) => onRoot((await core.interrupt(input)) as result.ThreadInterruptResult))),
-    "threads.close": async (input = {}) =>
-      answered(await use(async (core) => onRoot((await core.close(input)) as result.ThreadCloseResult))),
-    "threads.rename": async (input = {}) =>
-      answered(await use(async (core) => onRoot((await core.rename(input)) as result.ThreadRenameResult))),
-    "threads.setModel": async (input) =>
-      answered(await use(async (core) => onRoot((await core.setModel(input)) as result.ThreadSetModelResult))),
     "threads.release": async (input) => {
       const refused = await unbuilt("threads.release", input, ["thread", "interrupt", "force"])
       if (refused !== undefined) return refused

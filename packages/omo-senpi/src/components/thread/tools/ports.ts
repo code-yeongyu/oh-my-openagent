@@ -284,6 +284,8 @@ export type ThreadToolSurfaceOptions = {
     readonly name?: string
     readonly device?: string
   }[]
+  readonly makeDeliveryId?: () => string
+  readonly waitTimers?: import("@oh-my-opencode/device-service-core/device-service").Timers
   readonly now?: () => number
   /**
    * How long a create waits for its first prompt to start on this device (`control/prompt-start.ts`); absent,

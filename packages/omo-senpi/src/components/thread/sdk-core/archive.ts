@@ -1,7 +1,7 @@
 import type { ThreadArchiveInput, ThreadToolResult } from "../contracts"
 import { locateControl } from "../control/locate"
-import { failure } from "./internals"
-import type { ThreadHostView, ThreadToolSurfaceOptions } from "./ports"
+import { failure } from "../tools/internals"
+import type { ThreadHostView, ThreadToolSurfaceOptions } from "../tools/ports"
 
 /**
  * `thread_archive`: sets the archived flag in the thread's session file (senpi `set_session_archived`) and nothing else:

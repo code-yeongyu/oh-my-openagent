@@ -162,7 +162,7 @@ export function loroWasmSourcePath() {
     `loro-crdt/bundler/${MEMORY_SYNC_WASM_NAME}`,
   )
 }
-const threadClientEntryPath = join(packageRoot, "src", "components", "thread", "live-surface.ts")
+const threadClientEntryPath = join(packageRoot, "src", "components", "thread", "client-runtime.ts")
 const wakeEntryPath = join(packageRoot, "src", "components", "thread", "wake", "wake-runtime.ts")
 const telemetryRecoveryEntryPath = join(packageRoot, "src", "components", "telemetry", "session-summary-recovery.ts")
 const feedbackEntryPath = join(packageRoot, "src", "components", "feedback", "runtime.ts")
@@ -278,6 +278,7 @@ const externalSpecifiers = [
   "#omo-memory-sync-runtime",
   "#omo-memory-sync-rpc-runtime",
   "#omo-thread-client-runtime",
+  "#omo-thread-session-runtime",
   "#omo-wake-runtime",
   "#omo-telemetry-recovery-runtime",
   // telemetry-core loads its immediate sender through this import; the plugin manifest maps it to the recovery sidecar.
@@ -439,7 +440,12 @@ export const omoSenpiBuildDefines = (version) => ({ OMO_SENPI_PACKAGE_VERSION: v
 // below (#14972), and the thread client sidecar, which the thread core loads on its first host operation (P1b size
 // ruling: an external file takes bytes out, a dynamic import inside a file does not). The plugin manifest maps both to
 // their shipped extensions. plugin/scripts/omo-sdk-static-set.mjs builds with the same list.
-const OMO_SDK_EXTERNALS = [...sdkExternalSpecifiers, "#omo-wake-runtime", "#omo-thread-client-runtime"]
+const OMO_SDK_EXTERNALS = [
+  ...sdkExternalSpecifiers,
+  "#omo-wake-runtime",
+  "#omo-thread-client-runtime",
+  "#omo-thread-session-runtime",
+]
 
 // Every SDK runtime file also leaves every OTHER SDK runtime file of the table external, lazy or not, so no file inlines
 // another (slice P1c, #15031; review 6076881626).
@@ -554,6 +560,7 @@ export async function buildExtension(options = {}) {
   const threadSdkInputs = await buildEntry(threadSdkEntryPath, threadSdkOutput, buildDefines, [
     ...sdkExternalSpecifiers,
     "#omo-thread-client-runtime",
+    "#omo-thread-session-runtime",
     "#omo-device-account-runtime",
     "#omo-wake-runtime",
   ])

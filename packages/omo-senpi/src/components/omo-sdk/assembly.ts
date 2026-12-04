@@ -6,7 +6,7 @@ import { custodyRuntime } from "./root/custody-runtime-file"
 import type { InProcessSignIn } from "./root/account-sign-in"
 import type { OmoPrincipal } from "./contract"
 import { assembleRoot } from "./root/assemble"
-import { agentGates } from "./root/agent-gate"
+import { agentGates, connectorCreateGate } from "./root/agent-gate"
 import { agentMarkerSet } from "./terminal-check/agent-markers"
 import { boundaryRefusals } from "./root/authority"
 import { rootPrincipal } from "./root-principal"
@@ -157,7 +157,11 @@ function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreSe
       principal,
     },
     boundaryRefusals(principal, originFacts(options)),
-    agentGates(markerEnv, { callerOrigin: callerOrigin(options, markerEnv) }),
+    connectorCreateGate(
+      principal,
+      ports.remote?.permissionPreset,
+      agentGates(markerEnv, { callerOrigin: callerOrigin(options, markerEnv) }),
+    ),
   )
   // The shipped serving placed the shipped API objects' own functions at these keys, so the tree is that surface too.
   return root as OmoSdk

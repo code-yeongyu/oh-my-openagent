@@ -1,3 +1,4 @@
+import type { Members } from "./members"
 import type { ThreadCore } from "../../thread/sdk-core"
 import type { OmoFailure } from "../contract"
 import type { UnexpectedPort } from "../unexpected-port"
@@ -56,6 +57,8 @@ export const CORE_CALLS = [
   "read",
   "send",
   "locate",
+  "sessionMembers",
+  "operatorMembers",
   "resolveForSession",
   "locateForSession",
   "resolveDeviceForSession",
@@ -89,7 +92,8 @@ export const isFailure = (value: object): value is OmoFailure => (value as { rea
  * What `use` answers: the root refused and the core never ran, or the core ran and answered (whatever kind its answer
  * is). Only `use` builds one, so no answer of the core can pass for the root's refusal or the other way round.
  */
-type CoreOutcome<R> = { readonly ran: false; readonly refusal: OmoFailure } | { readonly ran: true; readonly value: R }
+export type CoreOutcome<R> =
+  { readonly ran: false; readonly refusal: OmoFailure } | { readonly ran: true; readonly value: R }
 
 /** For a member that hands the core's answer on unchanged: its return expression, never a value it inspects. */
 export const answered = <R>(outcome: CoreOutcome<R>): R | OmoFailure => (outcome.ran ? outcome.value : outcome.refusal)
@@ -169,5 +173,51 @@ export function threadCoreAccess(
     const ready = await acquire()
     return isFailure(ready) ? ready : ready.runtime
   }
-  return { use, runtimeOf, disposing, dispose }
+  return {
+    use,
+    runtimeOf,
+    disposing,
+    dispose,
+    sessionMembers: () => sessionMembersFor(use),
+    withOperator: <R>(run: (m: OperatorMembers) => Promise<R>) => withOperatorCall(use, run),
+  }
+}
+
+type Use = <T>(run: (core: ThreadCore) => Promise<T>) => Promise<CoreOutcome<T>>
+type OperatorMembers = ReturnType<ThreadCore["operatorMembers"]>
+/** Load code, not a core method, before admission. use checks dispose and invokes both the provider and the actual operation in that same tick. */
+async function withOperatorCall<R>(use: Use, run: (m: OperatorMembers) => Promise<R>) {
+  const provider = await import("#omo-thread-session-runtime")
+  return answered(await use((core) => run(core.operatorMembers(provider.threadOperations))))
+}
+const SESSION_KEYS = [
+  "threads.list",
+  "threads.read",
+  "threads.readAfterWait",
+  "threads.receipt",
+  "threads.send",
+  "threads.create",
+  "threads.resume",
+  "threads.interrupt",
+  "threads.close",
+  "threads.rename",
+  "threads.handoff",
+  "threads.archive",
+  "threads.setModel",
+  "threads.setReasoning",
+  "threads.extensions.sessionCall",
+  "threads.extensions.sessionOps",
+] as const
+function sessionMembersFor(use: Use): Members {
+  return Object.fromEntries(
+    SESSION_KEYS.map((key) => [
+      key,
+      async (input: never, opts: never) => {
+        const provider = await import("#omo-thread-session-runtime")
+        return answered(
+          await use(async (core) => await core.sessionMembers(provider.threadOperations)[key](input, opts)),
+        )
+      },
+    ]),
+  )
 }

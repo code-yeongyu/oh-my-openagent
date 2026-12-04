@@ -1,3 +1,4 @@
+import type { OmoPrincipal } from "../contract"
 import type { OmoFailure, RootCallKey } from "../contract"
 import { type MatrixLine, PRINCIPAL_MATRIX } from "../contract/principal-matrix"
 import { agentMarkerSet } from "../terminal-check/agent-markers"
@@ -73,7 +74,7 @@ const refusal = (call: RootCallKey, line: MatrixLine): OmoFailure["error"] => ({
   details: { reason: "agent_session" },
 })
 
-export type CallGate = (input: Input) => OmoFailure["error"] | undefined
+export type CallGate = (input: Input) => OmoFailure["error"] | undefined | Promise<OmoFailure["error"] | undefined>
 
 export function agentGates(
   markerEnv: Readonly<Record<string, string | undefined>>,
@@ -87,4 +88,23 @@ export function agentGates(
       gates.set(call, (input) => before?.(input) ?? (applies(input, facts) ? refusal(call, line) : undefined))
     }
   return gates
+}
+
+/** X1b supplies the trusted connector sender. This guard can only refuse; a permitted request still reaches the unbuilt call. */
+export function connectorCreateGate(
+  principal: OmoPrincipal,
+  readMode: (() => string | undefined) | undefined,
+  gates: ReadonlyMap<RootCallKey, CallGate> = new Map(),
+): ReadonlyMap<RootCallKey, CallGate> {
+  if (principal.kind !== "connector") return gates
+  const out = new Map(gates),
+    prior = gates.get("threads.create")
+  out.set("threads.create", async (input) => {
+    const blocked = await prior?.(input)
+    if (blocked) return blocked
+    if (input.permission_preset === undefined) return undefined
+    const { threadOperations } = await import("#omo-thread-session-runtime")
+    return threadOperations.checkConnectorPreset(input.permission_preset, readMode)
+  })
+  return out
 }

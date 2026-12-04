@@ -1,3 +1,4 @@
+import type { Timers } from "@oh-my-opencode/device-service-core/device-service"
 import type { ThreadWaitOutcome } from "../contracts"
 import type { JsonObject, RemoteWatchHandlers } from "../remote/ports"
 import type { ControlRefusal } from "./port"
@@ -57,39 +58,40 @@ export async function waitForTurnEnd(
   refused: (reason: string) => ControlRefusal,
   timeoutMs: number,
   signal: AbortSignal | undefined,
+  clock: Timers = {
+    now: Date.now,
+    after: (ms, run) => {
+      const timer = setTimeout(run, ms)
+      return () => clearTimeout(timer)
+    },
+  },
 ): Promise<ThreadWaitOutcome> {
-  const started = Date.now()
+  const started = clock.now()
   let status = "unknown"
   let running = false
   // A live status (a status change or a resync) is newer than the baseline read: once one arrived, the baseline never
   // overrides it. A content record says nothing about the status, so it leaves the baseline in place.
   let live = false
   let turn: string | undefined
-  let finish!: (outcome: ThreadWaitOutcome["outcome"], status: string, turnId?: string) => void
-  const done = new Promise<ThreadWaitOutcome>((resolve) => {
-    let settled = false
-    finish = (outcome, at, turnId) => {
-      if (settled) return
-      settled = true
-      resolve({
-        outcome,
-        status: at,
-        waited_ms: Date.now() - started,
-        ...(turnId === undefined ? {} : { turn_id: turnId }),
-      })
-    }
-  })
+  const { promise: done, resolve } = Promise.withResolvers<ThreadWaitOutcome>()
+  const finish = (outcome: ThreadWaitOutcome["outcome"], at: string, turnId?: string) =>
+    resolve({
+      outcome,
+      status: at,
+      waited_ms: clock.now() - started,
+      ...(turnId === undefined ? {} : { turn_id: turnId }),
+    })
   if (signal?.aborted === true) return { outcome: "cancelled", status, waited_ms: 0 }
-  let quiet: ReturnType<typeof setTimeout> | undefined
-  const runSeen = (turnId: string | undefined) => {
+  let quiet: (() => void) | undefined
+  const runSeen = (turnId?: string) => {
     running = true
     turn = turnId ?? turn
-    clearTimeout(quiet)
+    quiet?.()
   }
   // The deadline and the abort cover the attach and its baseline read too, not only the wait after them.
   const onAbort = () => finish("cancelled", status, turn)
   signal?.addEventListener("abort", onAbort, { once: true })
-  const timer = setTimeout(() => finish("timeout", status, turn), timeoutMs)
+  const cancelDeadline = clock.after(timeoutMs, () => finish("timeout", status, turn))
   const watching = open({
     record: (record) => {
       const type = record["type"]
@@ -104,9 +106,8 @@ export async function waitForTurnEnd(
     status: (change) => {
       live = true
       status = change.to
-      if (IN_PROGRESS.has(change.to)) runSeen(undefined)
-      else if (running || (change.from !== undefined && IN_PROGRESS.has(change.from)))
-        finish("settled", change.to, turn)
+      if (IN_PROGRESS.has(status)) runSeen()
+      else if (running || (change.from !== undefined && IN_PROGRESS.has(change.from))) finish("settled", status, turn)
     },
     resynced: (resync) => {
       live = true
@@ -118,8 +119,8 @@ export async function waitForTurnEnd(
     },
   })
   const cleanup = () => {
-    clearTimeout(timer)
-    clearTimeout(quiet)
+    cancelDeadline()
+    quiet?.()
     signal?.removeEventListener("abort", onAbort)
   }
   let first: SessionWatchOutcome | ThreadWaitOutcome
@@ -149,9 +150,9 @@ export async function waitForTurnEnd(
     finish(end === "session_closed" ? "settled" : "ended", end === "session_closed" ? "closed" : end, turn),
   )
   const initial = live ? undefined : watch.initial
-  if (initial !== undefined) status = initial.status
-  if (initial !== undefined && IN_PROGRESS.has(initial.status)) runSeen(initial.currentTurnId)
-  else if (!running) quiet = setTimeout(() => finish("settled", status), QUIET_MS)
+  if (initial) status = initial.status
+  if (initial && IN_PROGRESS.has(status)) runSeen(initial.currentTurnId)
+  else if (!running) quiet = clock.after(QUIET_MS, () => finish("settled", status))
   try {
     return await done
   } finally {

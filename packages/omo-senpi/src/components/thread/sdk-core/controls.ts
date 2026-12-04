@@ -1,3 +1,4 @@
+import { MINE_WITHOUT_SESSION } from "./failures"
 import { join } from "node:path"
 import { randomUUID } from "node:crypto"
 
@@ -13,6 +14,7 @@ import {
   unknownKeys,
 } from "../contracts"
 import { resolve } from "../address"
+import type { SdkCreateRequest } from "./session/first-prompt"
 import { createThread } from "../control/create"
 import { handOverThreadOp, setThreadMetadataOp } from "../control/ledger-ops"
 import { locateControl } from "../control/locate"
@@ -22,9 +24,8 @@ import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAI
 import { createReceipts, type Retrying } from "../control/receipts"
 import { renameThread } from "../control/rename"
 import { resumeAddress, ResumeStopped } from "../control/resume"
-import { threadToolFailure } from "../errors"
 import { locate, sendToTarget } from "../sdk-send"
-import { BACKLOG_KEYS, transferBacklog, type BacklogRequest } from "../tools/backlog-ops"
+import { BACKLOG_KEYS, type BacklogRequest } from "../tools/backlog-ops"
 import { hostView } from "../tools/internals"
 import { createScopeRefusal } from "../control/create-scope"
 import { UNKNOWN_CALLER } from "../tools/ports"
@@ -37,16 +38,6 @@ type Scoped = { readonly all_scope?: boolean }
 /** A resume its caller stopped before resume_session was written; only the omo SDK root passes a stop. */
 type ResumeStoppedAnswer = { readonly kind: "stopped" }
 const RESUME_STOPPED: ResumeStoppedAnswer = { kind: "stopped" }
-
-const MINE_WITHOUT_SESSION: ThreadToolResult = {
-  kind: "error",
-  error: threadToolFailure(
-    "caller_context_missing",
-    "mine closes only threads the calling session opened, and a script is no session, so it has opened none.",
-    "Close the thread without mine, or close it with mine from the session that opened it (tool.thread_close() in an eval cell).",
-    { field: "mine" },
-  ),
-}
 
 const HAND_OVER_KEYS = ["thread", "to", "all_scope"] as const
 const METADATA_KEYS = ["thread", "value", "all_scope"] as const
@@ -75,6 +66,7 @@ export function createControls(context: ThreadCoreContext) {
     name: ControlName,
     request: I,
     body: (value: I, key: string, retrying: Retrying) => Promise<ThreadToolResult>,
+    receiptInput?: unknown,
   ): Promise<ThreadToolResult> {
     return guarded(async () => {
       const parsed = parseThreadParams(threadToolParamSchemas[name], request)
@@ -86,7 +78,7 @@ export function createControls(context: ThreadCoreContext) {
         operation: name,
         idempotency_key: key !== undefined && key.length > 0 ? key : `call:${randomUUID()}`,
       }
-      const admission = await receipts.admit(scope, value)
+      const admission = await receipts.admit(scope, receiptInput ?? value)
       if (admission.kind === "answer") return admission.result
       let result: ThreadToolResult
       try {
@@ -142,50 +134,59 @@ export function createControls(context: ThreadCoreContext) {
           throw error
         }
       }),
-    create: (request: ThreadCreateInput) =>
-      control("thread_create", request, async (value, key, retrying) => {
-        // The root's create takes no resume; the thread facade routes thread_create's resume form to `resume`.
-        if (value.resume !== undefined)
-          return fail(
-            "invalid_arguments",
-            "resume applies only to a resume.",
-            "Resume through the thread SDK's resume({ thread }), or create without it.",
-          )
-        if (value.all_scope === false) return createScopeRefusal()
-        return createThread(controls, await view(), value, {
-          operationId: key,
-          callerId: UNKNOWN_CALLER,
-          retrying,
-          view,
-          deliverPrompt: async (current, target, send, key) => {
-            // The script created the thread, so its first prompt carries the creator's authority (#14045), as the tool's does,
-            // and goes the way every send of this SDK goes: on another device as the person's own prompt (#15006).
-            const sent = await sendToTarget(
-              controls,
-              pipeline,
-              current,
-              target,
-              send,
-              key,
-              { kind: "operator", uid: options.uid, user: options.user },
-              send,
-              { authority: "creator" },
+    create: async (request: SdkCreateRequest) => {
+      const prepared = (await import("#omo-thread-session-runtime")).threadOperations.prepareCreate(request)
+      if ("failure" in prepared) return Promise.resolve(prepared.failure)
+      return control(
+        "thread_create",
+        prepared.value,
+        async (value, key, retrying) => {
+          // The root's create takes no resume; the thread facade routes thread_create's resume form to `resume`.
+          if (value.resume !== undefined)
+            return fail(
+              "invalid_arguments",
+              "resume applies only to a resume.",
+              "Resume through the thread SDK's resume({ thread }), or create without it.",
             )
-            if (sent.kind === "error") return { kind: "error", error: sent.error }
-            const { thread_id, ...facts } = sent
-            return { ...facts, thread: thread_id } as ThreadToolResult
-          },
-          awaitPromptStart: (deliveryId) =>
-            awaitPromptStart(
-              store,
-              deliveryId,
-              waitWithinCallBudget(
-                options.firstPromptWaitMs ?? FIRST_PROMPT_START_WAIT_MS,
-                FIRST_PROMPT_START_RESERVE_MS,
+          if (value.all_scope === false) return createScopeRefusal()
+          return createThread(controls, await view(), value, {
+            first: prepared.first,
+            operationId: key,
+            callerId: UNKNOWN_CALLER,
+            retrying,
+            view,
+            deliverPrompt: async (current, target, send, key) => {
+              // The script created the thread, so its first prompt carries the creator's authority (#14045), as the tool's does,
+              // and goes the way every send of this SDK goes: on another device as the person's own prompt (#15006).
+              const sent = await sendToTarget(
+                controls,
+                pipeline,
+                current,
+                target,
+                send,
+                key,
+                { kind: "operator", uid: options.uid, user: options.user },
+                send,
+                { authority: "creator" },
+              )
+              if (sent.kind === "error") return { kind: "error", error: sent.error }
+              const { thread_id, ...facts } = sent
+              return { ...facts, thread: thread_id } as ThreadToolResult
+            },
+            awaitPromptStart: (deliveryId) =>
+              awaitPromptStart(
+                store,
+                deliveryId,
+                waitWithinCallBudget(
+                  options.firstPromptWaitMs ?? FIRST_PROMPT_START_WAIT_MS,
+                  FIRST_PROMPT_START_RESERVE_MS,
+                ),
               ),
-            ),
-        })
-      }),
+          })
+        },
+        prepared.receiptInput,
+      )
+    },
     interrupt: (request: ThreadInterruptInput) =>
       control("thread_interrupt", request, async (value) => {
         const found = await located(value.thread, value.all_scope)
@@ -222,7 +223,14 @@ export function createControls(context: ThreadCoreContext) {
     // omo#15187: cancels or moves an unloaded session's pending deliveries in the gateway store, never loading it.
     backlog: (request: BacklogRequest) =>
       guarded(
-        async () => unknownKeys(request, BACKLOG_KEYS) ?? transferBacklog(controls, await view(), principal, request),
+        async () =>
+          unknownKeys(request, BACKLOG_KEYS) ??
+          (await import("#omo-thread-session-runtime")).threadOperations.transferBacklog(
+            controls,
+            await view(),
+            principal,
+            request,
+          ),
       ),
     setMetadata: (request: Scoped & { readonly thread: string; readonly value: unknown }): Promise<ThreadToolResult> =>
       guarded(
