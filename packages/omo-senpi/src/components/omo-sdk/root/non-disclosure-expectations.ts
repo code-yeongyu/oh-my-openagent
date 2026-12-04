@@ -34,9 +34,6 @@ const PORT_GAPS: readonly {
   readonly principals: readonly string[]
   readonly owner: string
 }[] = [
-  // The topic calls reach the device service through a local API connection of their own, not a root port.
-  { call: "deviceService.topics.send", principals: ["script", "person"], owner: "#16192" },
-  { call: "deviceService.topics.subscribe", principals: ["script", "person"], owner: "#16192" },
   { call: "config.explain", principals: ["script", "person"], owner: "config file-system port" },
   { call: "config.edit", principals: ["script", "person"], owner: "config file-system port" },
   { call: "config.revert", principals: ["script", "person"], owner: "config file-system port" },

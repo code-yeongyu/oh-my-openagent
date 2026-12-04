@@ -245,7 +245,7 @@ export async function runCompiledLauncher(
     return true
   }
   if (args[0] === "remote" && args[1] === "topic") {
-    await runRemoteTopicCommand(args, compiledPackageRoot ?? execDir)
+    await runRemoteTopicCommand(args)
     return true
   }
   if (args[0] === "remote") {

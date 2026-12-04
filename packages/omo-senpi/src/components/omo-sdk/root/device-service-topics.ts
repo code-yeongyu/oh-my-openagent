@@ -1,5 +1,6 @@
+import type { Timers } from "@oh-my-opencode/device-service-core/device-service"
 import type { JsonValue } from "../../../../../device-service-core/src/wire"
-import type { TopicMessage, TopicSubscription } from "../../remote/topics"
+import type { TopicMessage, TopicSubscription } from "../topics/core"
 import type { UnexpectedPort } from "../unexpected-port"
 import { type RuntimeFileExports, type RuntimeFileLoaders, runtimeFileAccess } from "./runtime-file"
 import type { CallOptions, OmoFailure, OmoStream, OmoStreamEvent } from "../contract"
@@ -45,6 +46,8 @@ export type DeviceServiceTopics = {
 export function deviceServiceTopics(options: {
   readonly stateDir: () => string | undefined
   readonly version: string
+  /** The root's remoteTimers port: the clock the topic calls' deadlines and connection run on (a test's virtual clock). */
+  readonly timers?: Timers
   readonly loadTopicsRuntime?: RuntimeFileLoaders["loadTopicsRuntime"]
   readonly onUnexpected?: UnexpectedPort
 }): DeviceServiceTopics {
@@ -66,7 +69,11 @@ export function deviceServiceTopics(options: {
     const loaded = await load()
     if (isFailure(loaded)) return loaded
     if (closed) return { kind: "error", error: CLOSED }
-    topics ??= loaded.personTopics({ version: options.version, stateDir })
+    topics ??= loaded.personTopics({
+      version: options.version,
+      stateDir,
+      ...(options.timers === undefined ? {} : { timers: options.timers }),
+    })
     return topics
   }
   return {
@@ -75,7 +82,7 @@ export function deviceServiceTopics(options: {
       if (stateDir === undefined) return { kind: "error", error: noHome() }
       const opened = await open(stateDir)
       if (isFailure(opened)) return opened
-      const signal = waitSignal(callOptions)
+      const signal = waitSignal(callOptions, options.timers)
       // The input schema takes any JSON value; one round trip hands the core plain JSON whatever the caller passed.
       const body: JsonValue = JSON.parse(JSON.stringify(input.body ?? null))
       const sent = await opened.members.send(
@@ -105,7 +112,7 @@ export function deviceServiceTopics(options: {
           if (answer.kind === "error") return yield { kind: "end", failure: remoteFailure(answer).error }
           const current = answer.value
           subscription = current
-          const signal = waitSignal(callOptions)
+          const signal = waitSignal(callOptions, options.timers)
           const onAbort = (): void => current.events.stop()
           signal?.addEventListener("abort", onAbort, { once: true })
           if (stopped || signal?.aborted === true) current.events.stop()

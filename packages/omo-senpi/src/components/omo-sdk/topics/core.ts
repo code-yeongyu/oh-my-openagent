@@ -4,17 +4,16 @@ import {
   sendApplicationTopicMessage,
 } from "@oh-my-opencode/device-service-core/application-topic"
 import { deviceServiceStateDir } from "@oh-my-opencode/device-service-core/state-dir"
-import type { JsonValue } from "../../../../device-service-core/src/wire"
+import type { JsonValue } from "../../../../../device-service-core/src/wire"
 import { resolveDeviceRow } from "@oh-my-opencode/thread-address-core"
-import { nextActionFor, REMOTE_CODES, type RemoteCode, remoteFailure } from "./codes"
-import { DEADLINES, withinDeadline } from "./deadlines"
-import { type DeviceConnection, ok } from "./device-connection"
-import type { Opts, R, RemoteFailure, RemoteStream } from "./types"
+import type { DeviceConnection } from "../../remote/device-connection"
+import type { Opts, R, RemoteFailure, RemoteStream } from "../../remote/types"
 
-// Application topics (#16192) over the device service's own inbox, the one core the SDK root and `omo remote topic`
-// share: send is the service's mesh.message op toward a device resolved on this account's roster; subscribe proves the
+// Application topics (#16192) over the device service's own inbox, the core of the SDK's deviceService.topics rows (which
+// `omo remote topic` calls): send is the service's mesh.message op toward a device resolved on this account's roster; subscribe proves the
 // device service on this device, then is its one consumer of a topic's inbox. It runs on a device connection alone,
-// never on the remote client, so it carries none of the session send path. Its callers are a person's only (security
+// never on the remote client, so it carries none of the session send path, and takes no other value from the remote
+// module: its failures are built here in the remote module's failure shape. Its callers are a person's only (security
 // design 4.2: an agent session has thread_send and no raw application-topic path).
 
 /** One application topic message as the device service appended it to this device's inbox. */
@@ -42,12 +41,21 @@ export type TopicMembers = {
   readonly subscribe: (request: TopicSubscribeRequest) => R<TopicSubscription>
 }
 
-const isRemoteCode = (code: string): code is RemoteCode => (REMOTE_CODES as readonly string[]).includes(code)
+const ok = <T>(value: T): { readonly kind: "ok"; readonly value: T } => ({ kind: "ok", value })
+const failure = (
+  code: RemoteFailure["code"],
+  message: string,
+  next_action: string,
+  extra: Pick<RemoteFailure, "details" | "uncertain">,
+): RemoteFailure => ({ kind: "error", code, message, next_action, ...extra })
+// The relay's drive ceiling and the endpoint command bound (remote/deadlines.ts DEADLINES.drive and .service).
+const SEND_MS = 125_000
+const PROVE_MS = 35_000
 
 // A refusal names nothing appended: the topic rule and the device service keep their own codes as details.
 const refusedFailure = (code: string, reason: string, topic: string): RemoteFailure => {
   if (code === "invalid_topic")
-    return remoteFailure(
+    return failure(
       "invalid_arguments",
       reason,
       "Use 1-64 letters, digits, '.', '_' or '-', starting with a letter or digit.",
@@ -55,8 +63,7 @@ const refusedFailure = (code: string, reason: string, topic: string): RemoteFail
         details: { topic, topic_code: code },
       },
     )
-  const mapped: RemoteCode = isRemoteCode(code) ? code : "host_error"
-  return remoteFailure(mapped, reason, "Check the target device with omo remote devices, then retry.", {
+  return failure("host_error", reason, "Check the target device with omo remote devices, then retry.", {
     details: { topic, topic_code: code },
   })
 }
@@ -108,7 +115,6 @@ export function createTopics(
   connection: Pick<DeviceConnection, "devicesList" | "member" | "timers">,
   deps: { readonly version: string; readonly stateDir?: string },
 ): TopicMembers & { readonly close: () => void } {
-  const { timers } = connection
   const streams = new Set<RemoteStream<TopicMessage>>()
   return {
     close: () => {
@@ -119,23 +125,27 @@ export function createTopics(
       if (listed.kind === "error") return listed
       const resolved = resolveDeviceRow(listed.value, request.device)
       if (resolved.kind !== "ok")
-        return remoteFailure(
+        return failure(
           resolved.refusal.code,
           `No single device of this account answers to ${request.device}.`,
-          nextActionFor(resolved.refusal.code),
+          "List this account's devices with omo remote devices, then name one by its id.",
           {
             details: { ...resolved.refusal.details, id: request.device },
           },
         )
       const device = resolved.row.id
-      return await withinDeadline(timers, opts, DEADLINES.drive, true, async () => {
+      return await connection.member(opts, SEND_MS, true, async () => {
         const answer = await sendApplicationTopicMessage(
           { device, topic: request.topic, body: request.body },
-          { version: deps.version, timers, ...(deps.stateDir === undefined ? {} : { stateDir: deps.stateDir }) },
+          {
+            version: deps.version,
+            timers: connection.timers,
+            ...(deps.stateDir === undefined ? {} : { stateDir: deps.stateDir }),
+          },
         )
         if (answer.kind === "accepted") return ok({ device, topic: request.topic, seq: answer.seq })
         if (answer.kind === "refused") return refusedFailure(answer.code, answer.reason, request.topic)
-        return remoteFailure(
+        return failure(
           "unconfirmed",
           answer.reason,
           "Subscribe to the topic on the target before resending: it may have arrived.",
@@ -149,9 +159,7 @@ export function createTopics(
     subscribe: async (request) => {
       // The inbox is the device service's: prove a service runs here first, so a missing one answers host_unavailable
       // instead of a subscription that never receives anything.
-      const proven = await connection.member(undefined, DEADLINES.service, false, async (svc) =>
-        ok(await svc.thisDevice()),
-      )
+      const proven = await connection.member(undefined, PROVE_MS, false, async (svc) => ok(await svc.thisDevice()))
       if (proven.kind === "error") return proven
       const stream = streamOf()
       const registered = registerApplicationTopic({
@@ -164,7 +172,7 @@ export function createTopics(
         stream.events.stop()
         return registered.code === "invalid_topic"
           ? refusedFailure("invalid_topic", registered.reason, request.topic)
-          : remoteFailure(
+          : failure(
               "name_conflict",
               registered.reason,
               "Stop the other consumer of this topic on this device, then subscribe again.",

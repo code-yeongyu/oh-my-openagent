@@ -27,7 +27,7 @@ export type {
 }
 export type { DeviceServiceStatus, ListedDevice }
 export type { ControlSessionWakeState as WakeState } from "../../../../../../device-service-core/src/wire"
-export type { TopicMessage, TopicSent } from "../../../remote/topics"
+export type { TopicMessage, TopicSent } from "../../topics/core"
 /** How a topic subscription ended: the last seq it delivered, the caller's next `afterSeq` (#16192). */
 export type TopicSubscriptionEnded = { readonly topic: string; readonly lastSeq: number }
 

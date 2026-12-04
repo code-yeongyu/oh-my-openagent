@@ -2,11 +2,11 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { defaultWorld, PEER } from "../../../../device-service-core/test/local-api/conformance/world.ts"
-import { createDeviceConnection } from "./device-connection"
-import { createTopics } from "./topics"
-import type { TopicMessage } from "./topics"
-import { closeClients, failureOf, fakeClock, startOwner } from "./testing/fake-service"
+import { defaultWorld, PEER } from "../../../../../device-service-core/test/local-api/conformance/world.ts"
+import { createDeviceConnection } from "../../remote/device-connection"
+import { createTopics } from "./core"
+import type { TopicMessage } from "./core"
+import { closeClients, failureOf, fakeClock, startOwner } from "../../remote/testing/fake-service"
 
 const opened: { close: () => void }[] = []
 const topicsOn = (stateDir: string) => {

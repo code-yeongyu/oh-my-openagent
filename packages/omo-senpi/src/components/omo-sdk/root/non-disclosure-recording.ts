@@ -49,6 +49,10 @@ export async function drive(key: RootCallKey, member: unknown, captured: Capture
     await driveOnce(key, member, captured, { thread: INPUT_CANARY, message: INPUT_CANARY }, false)
 }
 
+// A subscription has no end of its own: with no message on its topic it runs until its deadline, so its scan bound is
+// short (#16192); its answer is still the typed timeout the healthy table expects.
+const OPEN_ENDED_BOUND_MS: Partial<Record<RootCallKey, number>> = { "deviceService.topics.subscribe": 250 }
+
 async function driveOnce(
   key: RootCallKey,
   member: unknown,
@@ -61,7 +65,9 @@ async function driveOnce(
     const answer = (member as (input: unknown, options: unknown) => unknown)(
       input,
       // This bounds the content scan; it is not a latency requirement on real fake-owner IPC.
-      bounded ? { deadline_ms: Reflect.get(Object(input), "deadline_ms") ?? 5_000 } : undefined,
+      bounded
+        ? { deadline_ms: Reflect.get(Object(input), "deadline_ms") ?? OPEN_ENDED_BOUND_MS[key] ?? 5_000 }
+        : undefined,
     )
     if (typeof answer === "object" && answer !== null && Symbol.asyncIterator in answer) {
       for await (const event of answer as AsyncIterable<unknown>) captured.push({ key, answer: event })

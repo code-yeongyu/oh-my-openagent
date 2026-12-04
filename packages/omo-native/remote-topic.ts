@@ -1,21 +1,20 @@
-import type { JsonValue } from "../device-service-core/src/wire"
-import { exitCodeOf, type RemoteFailure } from "../omo-senpi/src/components/remote/index"
-import { personTopics, type TopicMembers, type TopicMessage } from "../omo-senpi/src/components/remote/admin"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { REMOTE_EXIT, UsageError } from "./remote-exit"
-import {
-  accountNotice,
-  connectVerb,
-  localRemoteDependencies,
-  type RemoteCommandDependencies,
-  reportFailure,
-} from "./remote-local"
-import { refusalLines } from "./remote-render"
-import { readProcessStdin } from "./remote-session-verbs"
 
-// `omo remote topic` (#16192): application topics over this device's service, one person-client call per verb.
-// `send <device> <topic> <json|->` sends a JSON body (`-` reads it from stdin); `watch <topic> [--after SEQ]
-// [--count N]` prints each message as it arrives until N arrived or the person stops it (Ctrl-C), then the resume seq.
+// `omo remote topic` (#16192): one call of the omo SDK's deviceService.topics rows per verb, as `omo remote endpoints`
+// runs on deviceService.endpoints. `send <device> <topic> <json|->` sends a JSON body (`-` reads it from stdin); `watch
+// <topic> [--after SEQ] [--count N]` prints each message as it arrives until N arrived or the person stops it (Ctrl-C),
+// then the seq to resume after. The SDK's boundary decides who may call them: a person's terminal, never an agent session.
+
+/** What the verb writes to and reads from; a launcher passes this process's stdio. */
+export type TopicDependencies = {
+  readonly output: (line: string) => void
+  readonly error: (line: string) => void
+  /** The body of `send ... -`; this process's stdin by default. */
+  readonly readStdin?: () => Promise<string>
+  /** The SDK root's environment; this process's by default (a test names its own device-service state dir). */
+  readonly env?: Readonly<Record<string, string | undefined>>
+}
 
 export type TopicArgs =
   | {
@@ -75,66 +74,31 @@ function parseTopic(args: readonly string[]): TopicArgs {
   throw new UsageError(USAGE)
 }
 
-function failed(dependencies: RemoteCommandDependencies, failure: RemoteFailure, json: boolean): number {
-  if (json) dependencies.output(JSON.stringify(failure))
-  for (const line of refusalLines(failure)) dependencies.error(line)
-  return exitCodeOf(failure)
+async function processStdin(): Promise<string> {
+  const chunks: Buffer[] = []
+  for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+  return Buffer.concat(chunks).toString("utf8")
 }
 
-async function send(
-  topics: TopicMembers,
-  args: Extract<TopicArgs, { verb: "send" }>,
-  dependencies: RemoteCommandDependencies,
-) {
-  const text = args.body === "-" ? await (dependencies.readStdin ?? readProcessStdin)() : args.body
-  let body: JsonValue
-  try {
-    body = JSON.parse(text)
-  } catch {
-    dependencies.error("omo remote topic send: the body is not JSON; quote a JSON value, or pipe it in with -")
-    return REMOTE_EXIT.usage
+type SdkFailure = { readonly code: string; readonly message: string; readonly next_action: string }
+
+const exitFor = (error: SdkFailure): number =>
+  error.code === "invalid_arguments"
+    ? REMOTE_EXIT.usage
+    : error.code === "device_service_unavailable" || error.code === "host_unavailable"
+      ? REMOTE_EXIT.unavailable
+      : REMOTE_EXIT.failed
+
+function failed(dependencies: TopicDependencies, error: SdkFailure, json: boolean): number {
+  if (json) dependencies.output(JSON.stringify({ kind: "error", error }))
+  else {
+    dependencies.error(escapeForDisplay(`${error.code}: ${error.message}`))
+    dependencies.error(escapeForDisplay(error.next_action))
   }
-  const sent = await topics.send({ device: args.device, topic: args.topic, body })
-  if (sent.kind === "error") return failed(dependencies, sent, args.json)
-  if (args.json) dependencies.output(JSON.stringify(sent.value))
-  else
-    dependencies.output(
-      escapeForDisplay(`Sent to ${sent.value.device} on ${sent.value.topic} as seq ${sent.value.seq}.`),
-    )
-  return REMOTE_EXIT.ok
+  return exitFor(error)
 }
 
-const line = (message: TopicMessage): string =>
-  escapeForDisplay(`${message.seq} ${new Date(message.atMs).toISOString()} ${JSON.stringify(message.body)}`)
-
-async function watch(
-  topics: TopicMembers,
-  args: Extract<TopicArgs, { verb: "watch" }>,
-  dependencies: RemoteCommandDependencies,
-) {
-  const subscribed = await topics.subscribe({
-    topic: args.topic,
-    ...(args.after === undefined ? {} : { afterSeq: args.after }),
-  })
-  if (subscribed.kind === "error") return failed(dependencies, subscribed, args.json)
-  const { events, lastSeq } = subscribed.value
-  const stop = (): void => events.stop()
-  process.once("SIGINT", stop)
-  let seen = 0
-  try {
-    for await (const message of events) {
-      dependencies.output(args.json ? JSON.stringify(message) : line(message))
-      seen += 1
-      if (args.count !== undefined && seen >= args.count) events.stop()
-    }
-  } finally {
-    process.removeListener("SIGINT", stop)
-  }
-  dependencies.error(`omo remote topic watch: stopped after seq ${lastSeq()}; resume with --after ${lastSeq()}`)
-  return REMOTE_EXIT.ok
-}
-
-export async function runTopicVerb(dependencies: RemoteCommandDependencies, args: readonly string[]): Promise<number> {
+export async function runTopicVerb(dependencies: TopicDependencies, args: readonly string[]): Promise<number> {
   let parsed: TopicArgs
   try {
     parsed = parseTopic(args)
@@ -143,19 +107,62 @@ export async function runTopicVerb(dependencies: RemoteCommandDependencies, args
     dependencies.error(escapeForDisplay(error.message))
     return REMOTE_EXIT.usage
   }
-  const signedOut = await accountNotice(dependencies)
-  if (signedOut !== undefined) return signedOut
-  const service = await connectVerb(dependencies)
-  if (typeof service === "number") return service
-  service.close()
-  const opened = personTopics({ version: dependencies.version ?? "0.0.0", stateDir: dependencies.stateDir })
-  const topics = opened.members
+  let body: unknown
+  if (parsed.verb === "send") {
+    const text = parsed.body === "-" ? await (dependencies.readStdin ?? processStdin)() : parsed.body
+    try {
+      body = JSON.parse(text)
+    } catch {
+      dependencies.error("omo remote topic send: the body is not JSON; quote a JSON value, or pipe it in with -")
+      return REMOTE_EXIT.usage
+    }
+  }
+  const { createOmoSdk } = await import("./sdk.ts")
+  const sdk = createOmoSdk(dependencies.env === undefined ? {} : { env: dependencies.env })
   try {
-    return parsed.verb === "send" ? await send(topics, parsed, dependencies) : await watch(topics, parsed, dependencies)
-  } catch (error) {
-    return reportFailure(dependencies, error)
+    if (parsed.verb === "send") {
+      const sent = await sdk.deviceService.topics.send({ device: parsed.device, topic: parsed.topic, body })
+      if (sent.kind === "error") return failed(dependencies, sent.error, parsed.json)
+      if (parsed.json) dependencies.output(JSON.stringify(sent.value))
+      else
+        dependencies.output(
+          escapeForDisplay(`Sent to ${sent.value.device} on ${sent.value.topic} as seq ${sent.value.seq}.`),
+        )
+      return REMOTE_EXIT.ok
+    }
+    const stream = sdk.deviceService.topics.subscribe({
+      topic: parsed.topic,
+      ...(parsed.after === undefined ? {} : { afterSeq: parsed.after }),
+    })
+    const stop = (): void => stream.stop()
+    process.once("SIGINT", stop)
+    let seen = 0
+    let lastSeq = parsed.after ?? 0
+    try {
+      for await (const event of stream) {
+        if (event.kind === "event") {
+          const message = event.event
+          dependencies.output(
+            parsed.json
+              ? JSON.stringify(message)
+              : escapeForDisplay(
+                  `${message.seq} ${new Date(message.atMs).toISOString()} ${JSON.stringify(message.body)}`,
+                ),
+          )
+          lastSeq = message.seq
+          seen += 1
+          if (parsed.count !== undefined && seen >= parsed.count) stream.stop()
+          continue
+        }
+        if ("failure" in event) return failed(dependencies, event.failure, parsed.json)
+      }
+    } finally {
+      process.removeListener("SIGINT", stop)
+    }
+    dependencies.error(`omo remote topic watch: stopped after seq ${lastSeq}; resume with --after ${lastSeq}`)
+    return REMOTE_EXIT.ok
   } finally {
-    opened.close()
+    sdk.close()
   }
 }
 
@@ -163,6 +170,12 @@ export async function runTopicVerb(dependencies: RemoteCommandDependencies, args
  * `omo remote topic ...` from a launcher (`args` starts at `remote`). The launchers route it here rather than through
  * remote-entry.ts, which the sign-in runtime shares, so no topic code reaches that runtime.
  */
-export async function runRemoteTopicCommand(args: readonly string[], packageRoot?: string): Promise<void> {
-  process.exitCode = await runTopicVerb(localRemoteDependencies(packageRoot), args.slice(2))
+export async function runRemoteTopicCommand(args: readonly string[]): Promise<void> {
+  process.exitCode = await runTopicVerb(
+    {
+      output: (line) => process.stdout.write(`${line}\n`),
+      error: (line) => process.stderr.write(`${line}\n`),
+    },
+    args.slice(2),
+  )
 }

@@ -94,6 +94,11 @@ const SDK_REMOTE_VALUE_REACHES = [
     target: "packages/omo-senpi/src/components/remote/device-connection.ts",
     values: ["createDeviceConnection"],
   },
+  {
+    file: "packages/omo-senpi/src/components/omo-sdk/topics/index.ts",
+    target: "packages/omo-senpi/src/components/remote/device-connection.ts",
+    values: ["createDeviceConnection"],
+  },
 ]
 
 describe("the omo SDK's one device listing", () => {
@@ -140,6 +145,7 @@ describe("the omo SDK's one device listing", () => {
         `${sdk}/device-service/endpoints.ts`,
         'import { createDeviceConnection } from "../../remote/device-connection.ts"\n',
       )
+      put(`${sdk}/topics/index.ts`, 'import { createDeviceConnection } from "../../remote/device-connection.ts"\n')
       put(`${sdk}/contract/code-sources.ts`, 'import { REMOTE_CODES } from "../../remote/codes.ts"\n')
       put(`${sdk}/contract/results/rows.ts`, 'import type { RemoteRow } from "../../../remote/types.ts"\n')
       const scan = (): ReturnType<typeof sdkRemoteValueReaches> => {

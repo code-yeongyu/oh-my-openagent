@@ -188,6 +188,7 @@ export function shippedNamespaces(options: {
   const topics = deviceServiceTopics({
     stateDir,
     version: createOmoNativeProductConfig().packageVersion,
+    ...(options.remoteTimers === undefined ? {} : { timers: options.remoteTimers }),
     ...(options.loadTopicsRuntime === undefined ? {} : { loadTopicsRuntime: options.loadTopicsRuntime }),
     ...(options.onUnexpected === undefined ? {} : { onUnexpected: options.onUnexpected }),
   })
