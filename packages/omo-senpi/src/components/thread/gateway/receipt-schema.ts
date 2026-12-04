@@ -21,7 +21,7 @@ export const RECEIPT_DDL = [
 // v19: a worker predating digest keys cannot claim a second slot for a caller-supplied key. Its unkeyed
 // deliveries remain compatible: the gateway independently generated the UUID that names the row and its key.
 export const RECEIPT_KEY_FORMAT = [
-  `CREATE TRIGGER receipt_key_format BEFORE INSERT ON receipts
+  `CREATE TRIGGER IF NOT EXISTS receipt_key_format BEFORE INSERT ON receipts
       WHEN NOT ((typeof(NEW.idempotency_key)='blob' AND length(NEW.idempotency_key)=32) OR
         (NEW.operation='deliver' AND NEW.delivery_id IS NOT NULL AND length(NEW.delivery_id)=36 AND
          NEW.delivery_id GLOB '????????-????-4???-[89ab]???-????????????' AND

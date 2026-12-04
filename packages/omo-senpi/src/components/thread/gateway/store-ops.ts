@@ -1192,11 +1192,12 @@ export async function claimRefusalNotice(
     )
       return false
     const key = `outcome-notice:${n.device}`
+    const stored = receiptStorageKey(ctx, key, "outcome_notice", n.row_id, request.now)
     if (
       ctx.sql.one(
         ["delivery_id"],
         "SELECT delivery_id FROM receipts WHERE principal = ? AND operation = 'outcome_notice' AND idempotency_key = ?",
-        [key, n.row_id],
+        [key, stored],
       ) !== undefined
     )
       return false
@@ -1211,7 +1212,7 @@ export async function claimRefusalNotice(
       "INSERT INTO receipts (principal, operation, idempotency_key, args_hash, status, delivery_id, owner_instance, created_at, updated_at, expires_at) VALUES (?, 'outcome_notice', ?, ?, 'completed', ?, ?, ?, ?, ?)",
       [
         key,
-        n.row_id,
+        stored,
         n.reason,
         n.row_id,
         ctx.config.instance_id,
