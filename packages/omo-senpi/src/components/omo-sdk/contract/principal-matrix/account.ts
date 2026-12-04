@@ -52,6 +52,21 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
   SERVICE_SWITCH_LINE,
   {
     section: "4.2",
+    capability:
+      "`deviceService.topics.send`, `deviceService.topics.subscribe` (application topics on the device service's inbox, #16192)",
+    slug: "service-topics",
+    rows: ["deviceService.topics.send", "deviceService.topics.subscribe"],
+    cells: columns({
+      people: allow("a local app, service or CLI running as the OS user"),
+      session: refuse("sender_not_allowed", {
+        note: "new: an agent session has thread_send and no raw application-topic path",
+      }),
+      connector: refuse("sender_not_allowed", { note: "new" }),
+      service: refuse("sender_not_allowed", { note: "new" }),
+    }),
+  },
+  {
+    section: "4.2",
     capability: "`deviceService.bootstrap`",
     slug: "bootstrap",
     rows: ["deviceService.bootstrap"],

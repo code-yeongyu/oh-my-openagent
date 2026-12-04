@@ -1,6 +1,8 @@
 {
   "domain": "deviceService",
-  "inert": {},
+  "inert": {
+    "deviceService.topics.subscribe.afterSeq": "afterSeq only filters which inbox lines are handed on; the inbox is read from the file, not through a request the fakes observe"
+  },
   "scenarios": [
     {
       "id": "deviceService.endpoints/cancelled",
@@ -650,6 +652,46 @@
           "count": 0
         }
       ]
+    },
+    {
+      "id": "deviceService.topics.send/appends-to-device-inbox",
+      "row": "deviceService.topics.send",
+      "kind": "effect",
+      "input": {
+        "device": "dev-peer-1",
+        "topic": "chat",
+        "body": {
+          "text": "hi"
+        }
+      },
+      "expect": [
+        {
+          "port": "deviceService",
+          "op": "service.topics.send"
+        }
+      ]
+    },
+    {
+      "id": "deviceService.topics.subscribe/proves-service-then-registers",
+      "row": "deviceService.topics.subscribe",
+      "kind": "effect",
+      "input": {
+        "topic": "chat"
+      },
+      "expect": [
+        {
+          "port": "deviceService",
+          "op": "service.topics.subscribe"
+        },
+        {
+          "port": "deviceService",
+          "op": "service.topics.send",
+          "count": 0
+        }
+      ],
+      "abort": {
+        "after_ms": 0
+      }
     }
   ]
 }

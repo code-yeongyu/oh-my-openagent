@@ -433,6 +433,135 @@
         "refusal": []
       },
       "modules": []
+    },
+    {
+      "id": "deviceService.topics.send",
+      "sdk": "deviceService.topics.send",
+      "kind": "capability",
+      "today": "yes",
+      "slices": [
+        "A2a"
+      ],
+      "tool": [],
+      "cli": [
+        {
+          "edition": "native",
+          "via": "launcher",
+          "route": [
+            "remote",
+            "topic",
+            "send"
+          ],
+          "flags": {
+            "--json": "render"
+          },
+          "positionals": {
+            "device": "device",
+            "topic": "topic",
+            "body": "body"
+          },
+          "values": []
+        }
+      ],
+      "planned": {},
+      "omitted": {
+        "tool": "Tool omitted: an agent session has thread_send and no raw application-topic path (security design 4.2)"
+      },
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "deviceService.topics.send/appends-to-device-inbox"
+        ],
+        "refusal": [
+          "deviceService.topics.send/service-topics-refuses-connector",
+          "deviceService.topics.send/service-topics-refuses-session",
+          "deviceService.topics.send/service-topics-refuses-service"
+        ]
+      },
+      "modules": [],
+      "input": {
+        "properties": {
+          "device": {
+            "type": "string",
+            "minLength": 1
+          },
+          "topic": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "body": {}
+        },
+        "required": [
+          "device",
+          "topic",
+          "body"
+        ]
+      }
+    },
+    {
+      "id": "deviceService.topics.subscribe",
+      "sdk": "deviceService.topics.subscribe",
+      "kind": "capability",
+      "today": "yes",
+      "slices": [
+        "A2a"
+      ],
+      "tool": [],
+      "cli": [
+        {
+          "edition": "native",
+          "via": "launcher",
+          "route": [
+            "remote",
+            "topic",
+            "watch"
+          ],
+          "flags": {
+            "--json": "render",
+            "--after": "afterSeq",
+            "--count": "process"
+          },
+          "positionals": {
+            "topic": "topic"
+          },
+          "values": []
+        }
+      ],
+      "planned": {},
+      "omitted": {
+        "tool": "Tool omitted: an agent session has thread_send and no raw application-topic path (security design 4.2)"
+      },
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "deviceService.topics.subscribe/proves-service-then-registers"
+        ],
+        "refusal": [
+          "deviceService.topics.subscribe/service-topics-refuses-connector",
+          "deviceService.topics.subscribe/service-topics-refuses-session",
+          "deviceService.topics.subscribe/service-topics-refuses-service"
+        ]
+      },
+      "modules": [],
+      "input": {
+        "properties": {
+          "topic": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "afterSeq": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "topic"
+        ]
+      }
     }
   ],
   "tables": [
@@ -525,6 +654,22 @@
         "none",
         "partial: remote module, `admin.ts`",
         "Tool omitted: it downloads and installs a service",
+        "A2a"
+      ]
+    },
+    {
+      "table": "6.5",
+      "position": 6,
+      "ids": [
+        "deviceService.topics.send",
+        "deviceService.topics.subscribe"
+      ],
+      "cells": [
+        "`deviceService.topics.send({ device, topic, body })`, `.topics.subscribe({ topic, afterSeq? })` (application topics on the device service's inbox, #16192), person and script only",
+        "`omo remote topic send <device> <topic> <json\\|->`; `omo remote topic watch <topic> [--after SEQ] [--count N]`",
+        "none",
+        "yes",
+        "Tool omitted: an agent session has thread_send and no raw application-topic path",
         "A2a"
       ]
     }

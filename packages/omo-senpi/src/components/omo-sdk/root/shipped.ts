@@ -6,6 +6,7 @@ import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { deviceServiceStateDir, deviceServiceStateDirIn } from "@oh-my-opencode/device-service-core/state-dir"
 import type { CallOptions, OmoFailure } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
+import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import { createDeviceServiceApi, type DeviceServiceApi, type DeviceServiceStatusPort } from "../device-service"
 import { createDevicesApi, type DeviceListing } from "../devices"
 import type { EnrollPorts } from "../enroll"
@@ -16,6 +17,7 @@ import type { MemberOf } from "./members"
 import type { OmoPrincipal } from "../contract"
 import { accountSignIn, type InProcessSignIn } from "./account-sign-in"
 import { configNamespace } from "./config"
+import { deviceServiceTopics } from "./device-service-topics"
 import type { NamespaceServing } from "./members"
 import type { CustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
 import type { RuntimeFileLoaders } from "./runtime-file"
@@ -158,6 +160,7 @@ export function shippedNamespaces(options: {
   readonly loadConfigRuntime?: RuntimeFileLoaders["loadConfigRuntime"]
   readonly enrollPorts?: Partial<Omit<EnrollPorts, "origin">>
   readonly loadEnrollRuntime?: RuntimeFileLoaders["loadEnrollRuntime"]
+  readonly loadTopicsRuntime?: RuntimeFileLoaders["loadTopicsRuntime"]
   readonly onUnexpected?: UnexpectedPort
   readonly principal: OmoPrincipal
   readonly signIn?: InProcessSignIn
@@ -181,6 +184,13 @@ export function shippedNamespaces(options: {
   const deviceService = createDeviceServiceApi({
     stateDir,
     ...(options.deviceServiceStatus === undefined ? {} : { status: options.deviceServiceStatus }),
+  })
+  const topics = deviceServiceTopics({
+    stateDir,
+    version: createOmoNativeProductConfig().packageVersion,
+    ...(options.remoteTimers === undefined ? {} : { timers: options.remoteTimers }),
+    ...(options.loadTopicsRuntime === undefined ? {} : { loadTopicsRuntime: options.loadTopicsRuntime }),
+    ...(options.onUnexpected === undefined ? {} : { onUnexpected: options.onUnexpected }),
   })
   const endpoints = endpointMembers({
     stateDir,
@@ -244,6 +254,8 @@ export function shippedNamespaces(options: {
         return { kind: "error", error: { ...error, next_action: OMO_CODE_REGISTRY[error.code].next_action } }
       },
       "deviceService.status": serviceStatus(deviceService),
+      "deviceService.topics.send": topics.send,
+      "deviceService.topics.subscribe": topics.subscribe,
       "deviceService.endpoints": endpoints.endpoints,
       "deviceService.unregisterEndpoint": endpoints.unregisterEndpoint,
       "config.status": config.status,
@@ -254,6 +266,9 @@ export function shippedNamespaces(options: {
       "config.revert": config.revert,
     },
     legacy: ["account.signIn"],
-    close: options.access.close,
+    close: () => {
+      options.access.close()
+      topics.close()
+    },
   }
 }

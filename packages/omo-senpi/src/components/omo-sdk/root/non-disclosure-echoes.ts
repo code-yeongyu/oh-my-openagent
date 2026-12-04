@@ -42,6 +42,7 @@ export const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Recor
       "devices.rename",
       "devices.resolve",
       "devices.revoke",
+      "deviceService.topics.send",
     ],
     person: [
       "threads.resolve",
@@ -61,6 +62,7 @@ export const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Recor
       "devices.rename",
       "devices.resolve",
       "devices.revoke",
+      "deviceService.topics.send",
     ],
     session: [
       "threads.resolve",
@@ -80,5 +82,6 @@ export const EXPECTED_INPUT_ECHO: Readonly<Record<"ok" | "fault", Readonly<Recor
       "threads.extensions.sessionCall",
     ],
   },
-  fault: {},
+  // A send names the caller's device back in the not_found refusal of the device resolver, as devices.resolve does.
+  fault: { script: ["deviceService.topics.send"], person: ["deviceService.topics.send"] },
 }

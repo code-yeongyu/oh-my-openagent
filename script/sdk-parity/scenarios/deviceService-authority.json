@@ -288,6 +288,130 @@
           "count": 0
         }
       ]
+    },
+    {
+      "id": "deviceService.topics.send/service-topics-refuses-connector",
+      "row": "deviceService.topics.send",
+      "input": {
+        "device": "dev-1",
+        "topic": "chat",
+        "body": {}
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "deviceService",
+          "op": "service.topics.send",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "deviceService.topics.send/service-topics-refuses-session",
+      "row": "deviceService.topics.send",
+      "input": {
+        "device": "dev-1",
+        "topic": "chat",
+        "body": {}
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "deviceService",
+          "op": "service.topics.send",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "deviceService.topics.send/service-topics-refuses-service",
+      "row": "deviceService.topics.send",
+      "input": {
+        "device": "dev-1",
+        "topic": "chat",
+        "body": {}
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "deviceService",
+          "op": "service.topics.send",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "deviceService.topics.subscribe/service-topics-refuses-connector",
+      "row": "deviceService.topics.subscribe",
+      "input": {
+        "topic": "chat"
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "deviceService",
+          "op": "service.topics.subscribe",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "deviceService.topics.subscribe/service-topics-refuses-session",
+      "row": "deviceService.topics.subscribe",
+      "input": {
+        "topic": "chat"
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "deviceService",
+          "op": "service.topics.subscribe",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "deviceService.topics.subscribe/service-topics-refuses-service",
+      "row": "deviceService.topics.subscribe",
+      "input": {
+        "topic": "chat"
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "deviceService",
+          "op": "service.topics.subscribe",
+          "count": 0
+        }
+      ]
     }
   ]
 }

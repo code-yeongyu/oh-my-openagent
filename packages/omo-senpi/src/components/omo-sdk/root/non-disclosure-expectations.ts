@@ -145,6 +145,19 @@ export const HEALTHY: Readonly<Record<string, HealthyRow>> = {
     port: "ports.deviceServiceStatus",
     scanned: true,
   },
+  "deviceService.topics.send": {
+    kinds: { script: ["not_found"], person: ["not_found"] },
+    scanned: false,
+    owner: "#16192",
+    reason: "the scan's fake roster holds no device with the sample id, so nothing is sent",
+  },
+  "deviceService.topics.subscribe": {
+    kinds: { script: ["timeout"], person: ["timeout"] },
+    scanned: false,
+    owner: "#16192",
+    reason:
+      "the scan's inbox holds no message for the sample topic, so the subscription ends at its deadline unanswered",
+  },
   "deviceService.endpoints": {
     kinds: { script: ["ok"], person: ["ok"], session: ["ok"], connector: ["ok"], service: ["ok"] },
     port: "deviceService",

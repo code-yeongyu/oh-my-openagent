@@ -103,8 +103,9 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
     scenario.row === "deviceService.unregisterEndpoint" ||
     scenario.row === "devices.list" ||
     scenario.row === "devices.enroll" ||
+    scenario.row.startsWith("deviceService.topics.") ||
     (scenario.given ?? []).some((entry) => entry.port === "deviceService")
-  const deviceService = deviceServicePort(recorder, usesDeviceService)
+  const deviceService = deviceServicePort(recorder, usesDeviceService, scenario.row)
   const fakes: ScenarioFakes = {
     recorder,
     home,

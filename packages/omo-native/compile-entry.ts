@@ -62,6 +62,7 @@ import { runAccountCommand } from "./account-cli"
 import { registerHelperCandidates } from "../account-core/src/keychain-helper/darwin-backend"
 import { runDeviceServiceBootstrapCommand } from "./device-service-bootstrap-entry"
 import { refreshSessionHostUnit, runRemoteAttachCommand, runRemoteCommand } from "./remote-entry"
+import { runRemoteTopicCommand } from "./remote-topic"
 import { sessionHostRuntimeVersion } from "./remote-cold-wake"
 import { runtimeGate } from "./release-version"
 import { runSyncCommand } from "./sync-cli"
@@ -241,6 +242,10 @@ export async function runCompiledLauncher(
   }
   if (args[0] === "__device-service-bootstrap") {
     await runDeviceServiceBootstrapCommand()
+    return true
+  }
+  if (args[0] === "remote" && args[1] === "topic") {
+    await runRemoteTopicCommand(args)
     return true
   }
   if (args[0] === "remote") {

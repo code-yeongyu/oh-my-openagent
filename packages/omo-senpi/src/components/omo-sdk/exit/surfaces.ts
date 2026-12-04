@@ -171,6 +171,8 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "remote sessions": REMOTE,
   "remote disable": REMOTE,
   "remote wake": REMOTE,
+  "remote topic send": REMOTE,
+  "remote topic watch": REMOTE,
   update: INSTALL_UPDATE,
   setup: INSTALL_SETUP,
   "sync status": SYNC,
