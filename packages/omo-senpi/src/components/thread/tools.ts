@@ -476,7 +476,7 @@ function buildThreadTools(surface: ThreadToolSurfaceOptions): {
               options.store,
               await listAcross(
                 options.remote,
-                await withBacklog(options.store, listThreads(options, current, value.all_scope, value.state)),
+                await withBacklog(options.store, await listThreads(options, current, value.all_scope, value.state)),
                 value.all_scope === true,
                 value.state,
               ),

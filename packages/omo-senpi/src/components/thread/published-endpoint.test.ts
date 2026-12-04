@@ -31,6 +31,26 @@ async function world() {
   return w
 }
 
+test("all_scope lists a published holder with no claim file as unknown when it stops answering (#16025)", async () => {
+  const w = await world()
+  const target = await w.owner("a", "/another-workspace", "target", true)
+  await w.owner("spectator", undefined, "spectator")
+  w.setVerdict(target.socketPath, { alive: false, reason: "live_unresponsive", paths: [] })
+  const list = await w.sdk.list({ all_scope: true })
+  expect(list).toMatchObject({ kind: "ok" })
+  if (list.kind !== "ok" || !("threads" in list)) throw new Error("expected thread list")
+  expect(list.threads.find((row) => row.thread === "target")).toMatchObject({
+    state: "unknown",
+    liveness: { kind: "unknown", reason: "host_not_answering" },
+  })
+  expect(await w.send("target", { all_scope: true })).toMatchObject({
+    kind: "error",
+    error: { code: "host_unavailable", details: { reason: "host_not_answering" } },
+  })
+  expect(await w.store.list()).toHaveLength(0)
+  expect(target.runtime.enqueueCalls).toHaveLength(0)
+})
+
 test("registered exact-id tool send delivers without global discovery", async () => {
   useTestTimeout(15000)
   const w = await world()

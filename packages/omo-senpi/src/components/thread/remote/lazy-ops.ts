@@ -9,6 +9,7 @@ import type * as Receipt from "./receipt"
 import type * as ReopenParked from "./reopen-parked"
 import type * as HolderRetire from "./holder-retire"
 import type * as CloseLocated from "../control/close-located"
+import type * as PublishedClaims from "../tools/published-claims"
 import type { SessionControl } from "../control/port"
 import type { DeliveryTransport } from "../gateway/transport"
 import type { HolderPort } from "../control/close-located"
@@ -24,6 +25,7 @@ type Runtime = Pick<
   Pick<typeof ReopenParked, "reopenParkedRow"> &
   Pick<typeof HolderRetire, "holderPort"> &
   Pick<typeof CloseLocated, "closeLocated"> &
+  Pick<typeof PublishedClaims, "publishedClaims"> &
   Pick<typeof MonitorSource, "createRemoteMonitorSource" | "resolveMonitorTarget">
 
 // The cross-device half ships in the thread client sidecar (`#omo-thread-client-runtime`), which every thread
@@ -34,6 +36,8 @@ export const listAcross = async (...args: Parameters<Runtime["listAcross"]>) =>
   await (await runtime()).listAcross(...args)
 export const readReceipt = async (...args: Parameters<Runtime["readReceipt"]>) =>
   await (await runtime()).readReceipt(...args)
+export const publishedClaims = async (...args: Parameters<Runtime["publishedClaims"]>) =>
+  await (await runtime()).publishedClaims(...args)
 export const planCreate = async (...args: Parameters<Runtime["planCreate"]>) =>
   await (await runtime()).planCreate(...args)
 export const renameAlias = async (...args: Parameters<Runtime["renameAlias"]>) =>

@@ -66,7 +66,7 @@ export async function transferBacklog(
 ): Promise<BacklogResult> {
   const refused = invalid(request)
   if (refused !== undefined) return refused
-  const listed = listThreads(options, current, true, THREAD_STATES)
+  const listed = await listThreads(options, current, true, THREAD_STATES)
   if (listed.kind !== "ok" || !("threads" in listed)) return listed as BacklogResult
   const rowOf = (id: string) => listed.threads.find((row) => row.thread === id)
   const destination = request.action === "move" ? (request.destination ?? null) : null

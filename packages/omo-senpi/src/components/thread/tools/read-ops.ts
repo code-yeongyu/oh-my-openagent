@@ -3,7 +3,7 @@ import { workspaceDirectories, workspaceEntries } from "../addressing"
 import type { ThreadReadInput, ThreadState, ThreadToolResult, ThreadWaitOutcome } from "../contracts"
 import { listDiskSessions } from "../disk-list"
 import { locateControl } from "../control/locate"
-import { createRelayControl, reopenParkedRow } from "../remote/lazy-ops"
+import { createRelayControl, publishedClaims, reopenParkedRow } from "../remote/lazy-ops"
 import { controlIdentity, controlRefusalOf, type SessionControl } from "../control/port"
 import { isEntryCursor, staleEntryCursor } from "../paged-reader"
 import { decodeTranscriptCursor, readTranscript, type ThreadTranscriptEntry } from "../reader"
@@ -29,12 +29,12 @@ import type { ThreadHostSession, ThreadHostView, ThreadToolSurfaceOptions } from
  * read, each inactive or archived (with `inactive_truncated`), when the filter shows either: a running or idle thread is
  * listed from its endpoint, never dropped. `states` filters the rows; the default lists every state but archived.
  */
-export function listThreads(
+export async function listThreads(
   options: ThreadToolSurfaceOptions,
   current: ThreadHostView,
   allScope: boolean | undefined,
   states?: readonly ThreadState[],
-): ThreadToolResult {
+): Promise<ThreadToolResult> {
   const root = options.callerWorkspaceRoot()
   const sessionsDirectory = options.sessionsDirectory?.()
   const scanned =
@@ -45,7 +45,10 @@ export function listThreads(
           // all_scope reads every workspace: the caller's workspace spellings (a git spawn) are not needed (#16107).
           allScope === true ? { all_scope: true } : { all_scope: allScope, workspaceRoots: workspaceDirectories(root) },
         )
-  const book = addressBook(options, current, scanned.sessions)
+  const book = addressBook(options, current, [
+    ...scanned.sessions,
+    ...(sessionsDirectory === undefined ? [] : await publishedClaims(options, current, sessionsDirectory)),
+  ])
   const scoped = allScope === true ? [] : workspaceEntries(toThreadAddressEntries(book), root)
   const inScope = (threadId: string) => allScope === true || scoped.some((entry) => entry.thread_id === threadId)
   const visible = current.sessions.filter((session) => inScope(session.durableSessionId ?? session.sessionId))
