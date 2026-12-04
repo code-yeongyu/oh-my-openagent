@@ -1,4 +1,3 @@
-import type { Timers } from "@oh-my-opencode/device-service-core/device-service"
 import type { ThreadWaitOutcome } from "../contracts"
 import type { JsonObject, RemoteWatchHandlers } from "../remote/ports"
 import type { ControlRefusal } from "./port"
@@ -58,7 +57,7 @@ export async function waitForTurnEnd(
   refused: (reason: string) => ControlRefusal,
   timeoutMs: number,
   signal: AbortSignal | undefined,
-  clock: Timers = {
+  clock: { readonly now: () => number; readonly after: (ms: number, fire: () => void) => () => void } = {
     now: Date.now,
     after: (ms, run) => {
       const timer = setTimeout(run, ms)

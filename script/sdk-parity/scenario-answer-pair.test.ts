@@ -30,7 +30,8 @@ test("the same host call can produce different declared read windows only under 
     expect(declaredAnswerPair(sample, other)).toBe(false)
 })
 test("a declared read pair is not head evidence: actual mismatch or an unstable rerun fails", () => {
-  const row = allRows(loadDomainFiles()).find((r) => r.id === sample.row)!
+  const row = allRows(loadDomainFiles()).find((r) => r.id === sample.row)
+  if (!row) throw new Error("missing thread list fixture")
   const records = [sample, limited].map((s) => ({
     scenario: s.id,
     row: s.row,

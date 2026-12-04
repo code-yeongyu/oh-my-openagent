@@ -1,3 +1,4 @@
+import { thrown, THREAD_CLIENT_UNAVAILABLE } from "./failures"
 import { addressReads } from "./resolution"
 import { liveReadResult, liveItems, readDegraded, listResult, withBacklog } from "../tools/read-ops"
 import {
@@ -79,7 +80,12 @@ export async function listInView(
     states,
   )
   const parentage = await withParentage(surface.store, across, request.children_of)
-  const filtered = (await import("#omo-thread-session-runtime")).threadOperations.filterListing(parentage, request)
+  const client = await import("#omo-thread-session-runtime").then(
+    ({ threadOperations }) => threadOperations,
+    () => undefined,
+  )
+  if (!client) return thrown(new Error(THREAD_CLIENT_UNAVAILABLE))
+  const filtered = client.filterListing(parentage, request)
   return narrowListing(filtered, request.query, request.limit)
 }
 

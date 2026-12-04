@@ -2,30 +2,6 @@ import type { RootCallKey, OmoFailure } from "../contract"
 import type { ThreadCore } from "../../thread/sdk-core"
 import { threadFailure } from "./thread-failures"
 
-type Input = Readonly<Record<string, unknown>>
-export async function unbuilt(
-  key: RootCallKey,
-  input: unknown,
-  acted: readonly string[],
-): Promise<OmoFailure | undefined> {
-  if (typeof input !== "object" || input === null) return undefined
-  const { ROOT_CALLS } = await import("../contract/calls")
-  const schema = Object.keys((ROOT_CALLS[key].input as { readonly properties?: object }).properties ?? {})
-  const fields = Object.entries(input as Input)
-    .filter(([field, value]) => value !== undefined && schema.includes(field) && !acted.includes(field))
-    .map(([field]) => field)
-  if (fields.length === 0) return undefined
-  return {
-    kind: "error",
-    error: {
-      code: "not_implemented",
-      message: `${key} does not act on ${fields.join(", ")} in this release of the omo SDK.`,
-      next_action: "Call it without those fields, or use the omo command that offers them.",
-      details: { fields },
-    },
-  }
-}
-
 export const NO_ACCOUNT: OmoFailure = {
   kind: "error",
   error: {
@@ -74,4 +50,28 @@ export const HOST_SPEC_FIXED: OmoFailure = {
     next_action: "Use the installation's trusted host launcher before creating the session.",
     details: { feature: "launch_spec" },
   },
+}
+
+type Input = Readonly<Record<string, unknown>>
+export async function unbuilt(
+  key: RootCallKey,
+  input: unknown,
+  acted: readonly string[],
+): Promise<OmoFailure | undefined> {
+  if (typeof input !== "object" || input === null) return undefined
+  const { ROOT_CALLS } = await import("../contract/calls")
+  const schema = Object.keys((ROOT_CALLS[key].input as { readonly properties?: object }).properties ?? {})
+  const fields = Object.entries(input as Input)
+    .filter(([field, value]) => value !== undefined && schema.includes(field) && !acted.includes(field))
+    .map(([field]) => field)
+  if (fields.length === 0) return undefined
+  return {
+    kind: "error",
+    error: {
+      code: "not_implemented",
+      message: `${key} does not act on ${fields.join(", ")} in this release of the omo SDK.`,
+      next_action: "Call it without those fields, or use the omo command that offers them.",
+      details: { fields },
+    },
+  }
 }

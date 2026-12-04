@@ -165,7 +165,7 @@ export async function setThreadMetadataOp(
 }
 
 /** Record the engine-resolved opener of a newly created thread. Scripts and a self-open have no opener. */
-export async function recordCreation(
+async function recordCreation(
   options: ThreadToolSurfaceOptions,
   view: ThreadHostView,
   runtimeId: string,
@@ -187,4 +187,17 @@ export async function recordCreation(
     options.store.recordThreadCreation({ creator_durable_id: creator, created_durable_id: createdId }),
   )
   return creator
+}
+
+/** The persisted thread_create result carries created_by even when a script created the thread. */
+export async function recordThreadCreator(
+  options: ThreadToolSurfaceOptions,
+  view: ThreadHostView,
+  runtimeId: string,
+  created: ThreadToolResult,
+  metadata?: unknown,
+): Promise<ThreadToolResult> {
+  if (created.kind !== "ok" || !("thread" in created) || typeof created.thread !== "string") return created
+  const creator = await recordCreation(options, view, runtimeId, created.thread, metadata)
+  return { ...created, created_by: creator === null ? null : { thread: creator } }
 }

@@ -70,6 +70,28 @@ export function boundaryRefusals(
 
 export function inputFirstRefusal(principal: OmoPrincipal, key: RootCallKey): CallGate | undefined {
   if (key !== "threads.read" && key !== "threads.handoff") return undefined
-  return async (input) =>
-    (await import("#omo-thread-session-runtime")).threadOperations.preciseThreadRefusal(principal, key, input)
+  return (input) => preciseThreadRefusal(principal, key, input)
+}
+
+function preciseThreadRefusal(
+  principal: OmoPrincipal,
+  key: RootCallKey,
+  input: Readonly<Record<string, unknown>>,
+): OmoFailure["error"] | undefined {
+  const slug =
+    key === "threads.read" && input.thread === "self"
+      ? "self-address"
+      : key === "threads.handoff" && input.match === "fuzzy"
+        ? "fuzzy-target"
+        : undefined
+  if (!slug) return undefined
+  const cell = PRINCIPAL_MATRIX.find((l) => l.slug === slug)?.cells[principal.kind]
+  if (cell?.outcome !== "refuse") return undefined
+  const code = cell.code as keyof typeof OMO_CODE_REGISTRY
+  return {
+    code,
+    message: `${key}: ${code}`,
+    next_action: OMO_CODE_REGISTRY[code].next_action,
+    details: { principal: principal.kind },
+  }
 }

@@ -47,8 +47,8 @@
     "packages/omo-senpi/plugin/extensions/omo-memory-doctor.js",
     "packages/omo-senpi/plugin/extensions/omo-memory-memfs.js",
     "packages/omo-senpi/plugin/extensions/omo-memory-palace.js",
-    "packages/omo-senpi/plugin/extensions/omo-memory-sync.js",
     "packages/omo-senpi/plugin/extensions/omo-memory-sync-rpc.js",
+    "packages/omo-senpi/plugin/extensions/omo-memory-sync.js",
     "packages/omo-senpi/plugin/extensions/omo-recall-store.js",
     "packages/omo-senpi/plugin/extensions/omo-session-history.js",
     "packages/omo-senpi/plugin/extensions/omo-task.js",
@@ -83,6 +83,7 @@
     "packages/omo-senpi/src/components/telemetry/otlp-runtime.ts",
     "packages/omo-senpi/src/components/telemetry/posthog-runtime.ts",
     "packages/omo-senpi/src/components/telemetry/session-summary-recovery.ts",
+    "packages/omo-senpi/src/components/thread/client-runtime.ts",
     "packages/omo-senpi/src/components/thread/live-surface.ts",
     "packages/omo-senpi/src/components/thread/sdk-core/runtime-entry.ts",
     "packages/omo-senpi/src/components/thread/wake/wake-runtime.ts",
@@ -107,10 +108,10 @@
     "packages/skills-loader-core/src/shared/skill-path-resolver.ts",
     "packages/telemetry-core/src/posthog-immediate-send.ts",
     "packages/utils/src/logger.ts",
+    "script/check-posthog-sinks.mjs",
+    "script/no-raw-tls-client-check.ts",
     "script/omo-native-trust-mutations.ts",
     "script/qa/rpc-relay-parity-live.ts",
-    "script/sdk-parity/gate-cli.ts",
-    "script/no-raw-tls-client-check.ts",
-    "script/check-posthog-sinks.mjs"
+    "script/sdk-parity/gate-cli.ts"
   ]
 }

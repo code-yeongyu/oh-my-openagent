@@ -1,5 +1,4 @@
 import { prepareCreate } from "./session/first-prompt"
-import { preciseThreadRefusal } from "../../omo-sdk/root/matrix-input-priority"
 import { filterListing } from "./session/filters"
 import {
   unbuilt,
@@ -14,12 +13,11 @@ import { transferBacklog } from "./backlog"
 
 /** Internal operations shared between the thread SDK and its session adapters through the existing client sidecar. */
 export const threadOperations = {
+  unbuilt,
   prepareCreate,
   ATTACHMENT_REFUSAL,
   HOST_SPEC_FIXED,
-  preciseThreadRefusal,
   filterListing,
-  unbuilt,
   NO_ACCOUNT,
   resolveAnswer,
   checkConnectorPreset,

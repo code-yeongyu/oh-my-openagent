@@ -103,7 +103,18 @@ export function connectorCreateGate(
     const blocked = await prior?.(input)
     if (blocked) return blocked
     if (input.permission_preset === undefined) return undefined
-    const { threadOperations } = await import("#omo-thread-session-runtime")
+    const file = await import("#omo-thread-session-runtime").then(
+      ({ threadOperations }) => threadOperations,
+      () => undefined,
+    )
+    if (!file)
+      return {
+        code: "scope_denied",
+        message: "The trusted connector preset is unavailable.",
+        next_action: "Restore the installation and retry.",
+        details: { reason: "permission_preset_unavailable" },
+      }
+    const threadOperations = file
     return threadOperations.checkConnectorPreset(input.permission_preset, readMode)
   })
   return out

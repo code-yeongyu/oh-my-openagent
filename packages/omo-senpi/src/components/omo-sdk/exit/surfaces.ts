@@ -250,8 +250,19 @@ const TELEMETRY: SurfaceExits = {
   rules: [{ code: "invalid_arguments", exit: 2 }],
 }
 
+/* The native host session verbs forward Senpi's status: an unavailable/usage refusal is nonzero, and a recorded engine status is passed through when present. */
+const HOST_SESSION: SurfaceExits = {
+  ok: 0,
+  refused: { exit: 1, codes: Object.keys(OMO_CODE_REGISTRY) },
+  rules: [{ code: "internal_error", exitFrom: "status" }],
+}
+
 export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   doctor: DOCTOR,
+  "host session list": HOST_SESSION,
+  "host session abort": HOST_SESSION,
+  "host session close": HOST_SESSION,
+  "host session model": HOST_SESSION,
   "thread list": THREAD,
   "thread read": THREAD,
   "thread send": THREAD,

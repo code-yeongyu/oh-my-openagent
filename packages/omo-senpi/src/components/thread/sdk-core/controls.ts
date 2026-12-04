@@ -1,3 +1,4 @@
+import { thrown, THREAD_CLIENT_UNAVAILABLE } from "./failures"
 import { MINE_WITHOUT_SESSION } from "./failures"
 import { join } from "node:path"
 import { randomUUID } from "node:crypto"
@@ -135,7 +136,12 @@ export function createControls(context: ThreadCoreContext) {
         }
       }),
     create: async (request: SdkCreateRequest) => {
-      const prepared = (await import("#omo-thread-session-runtime")).threadOperations.prepareCreate(request)
+      const client = await import("#omo-thread-session-runtime").then(
+        ({ threadOperations }) => threadOperations,
+        () => undefined,
+      )
+      if (!client) return thrown(new Error(THREAD_CLIENT_UNAVAILABLE))
+      const prepared = client.prepareCreate(request)
       if ("failure" in prepared) return Promise.resolve(prepared.failure)
       return control(
         "thread_create",
@@ -225,12 +231,13 @@ export function createControls(context: ThreadCoreContext) {
       guarded(
         async () =>
           unknownKeys(request, BACKLOG_KEYS) ??
-          (await import("#omo-thread-session-runtime")).threadOperations.transferBacklog(
-            controls,
-            await view(),
-            principal,
-            request,
-          ),
+          (
+            await import("#omo-thread-session-runtime")
+              .then(({ threadOperations }) => threadOperations)
+              .catch(() => {
+                throw new Error(THREAD_CLIENT_UNAVAILABLE)
+              })
+          ).transferBacklog(controls, await view(), principal, request),
       ),
     setMetadata: (request: Scoped & { readonly thread: string; readonly value: unknown }): Promise<ThreadToolResult> =>
       guarded(

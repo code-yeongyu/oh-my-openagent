@@ -1,5 +1,5 @@
 import type { SessionOps } from "../../omo-sdk/contract/results/authority"
-import { lazyThreadSession } from "../sdk-core/session/lazy"
+import { lazyThreadSession } from "../../omo-sdk/session-entry"
 import type { OmoSdkRoot } from "../../omo-sdk/contract"
 import { storeRefusal } from "../../omo-sdk/root/extension-codes"
 /**
@@ -9,22 +9,6 @@ import { storeRefusal } from "../../omo-sdk/root/extension-codes"
  * and calls the op through the store's session channel, which stamps that caller into the op's args
  * inside the op's transaction. There is never an argument fallback for the caller.
  */
-import { recordCreation } from "../control/ledger-ops"
-import type { ThreadToolResult } from "../contracts"
-import type { ThreadHostView } from "./ports"
-
-/** The persisted thread_create result carries created_by even when a script created the thread. */
-export async function recordThreadCreator(
-  options: ThreadToolSurfaceOptions,
-  view: ThreadHostView,
-  runtimeId: string,
-  created: ThreadToolResult,
-  metadata?: unknown,
-): Promise<ThreadToolResult> {
-  if (created.kind !== "ok" || !("thread" in created) || typeof created.thread !== "string") return created
-  const creator = await recordCreation(options, view, runtimeId, created.thread, metadata)
-  return { ...created, created_by: creator === null ? null : { thread: creator } }
-}
 
 import type { AgentToolResult } from "@code-yeongyu/senpi"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"

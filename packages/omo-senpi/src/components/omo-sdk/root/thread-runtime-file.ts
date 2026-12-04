@@ -187,8 +187,7 @@ type Use = <T>(run: (core: ThreadCore) => Promise<T>) => Promise<CoreOutcome<T>>
 type OperatorMembers = ReturnType<ThreadCore["operatorMembers"]>
 /** Load code, not a core method, before admission. use checks dispose and invokes both the provider and the actual operation in that same tick. */
 async function withOperatorCall<R>(use: Use, run: (m: OperatorMembers) => Promise<R>) {
-  const provider = await import("#omo-thread-session-runtime")
-  return answered(await use((core) => run(core.operatorMembers(provider.threadOperations))))
+  return loadedThreadCall((ops) => use((core) => run(core.operatorMembers(ops))).then(answered))
 }
 const SESSION_KEYS = [
   "threads.list",
@@ -213,11 +212,30 @@ function sessionMembersFor(use: Use): Members {
     SESSION_KEYS.map((key) => [
       key,
       async (input: never, opts: never) => {
-        const provider = await import("#omo-thread-session-runtime")
-        return answered(
-          await use(async (core) => await core.sessionMembers(provider.threadOperations)[key](input, opts)),
+        return loadedThreadCall((ops) =>
+          use(async (core) => await core.sessionMembers(ops)[key](input, opts)).then(answered),
         )
       },
     ]),
   )
+}
+
+/** Only failure to import the private sidecar is translated; a thrown operation is still its own failure. */
+export async function loadedThreadCall<T>(
+  run: (ops: typeof import("../../thread/sdk-core/client-operations").threadOperations) => T | Promise<T>,
+): Promise<T | OmoFailure> {
+  const file = await import("#omo-thread-session-runtime").then(
+    ({ threadOperations }) => threadOperations,
+    () => undefined,
+  )
+  return file === undefined
+    ? {
+        kind: "error",
+        error: {
+          code: "internal_error",
+          message: "The thread client of this omo installation could not be loaded.",
+          next_action: "Reinstall omo, then call it again.",
+        },
+      }
+    : await run(file)
 }

@@ -7,8 +7,8 @@ export function lazyThreadSession(surface: ThreadToolSurfaceOptions, timers?: Pa
   let loading: Promise<ReturnType<typeof bindThreadSession>> | undefined
   return {
     get: () =>
-      (loading ??= import("#omo-thread-session-runtime").then((client) =>
-        client.threadOperations.bindThreadSession(surface, timers),
+      (loading ??= import("#omo-thread-session-runtime").then(({ threadOperations }) =>
+        threadOperations.bindThreadSession(surface, timers),
       )),
     dispose: () => {
       if (loading)

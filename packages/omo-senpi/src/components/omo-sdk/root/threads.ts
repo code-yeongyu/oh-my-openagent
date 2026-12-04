@@ -16,7 +16,7 @@ import { onRoot, threadFailure, threadToolFailureOf } from "./thread-failures"
 import type { RuntimeFileLoaders } from "./runtime-file"
 import type { SessionResolution } from "../../thread/sdk-core/resolution"
 import { mayReadThreads } from "./refusal-candidates"
-import { answered, isFailure, threadCoreAccess } from "./thread-runtime-file"
+import { loadedThreadCall, answered, isFailure, threadCoreAccess } from "./thread-runtime-file"
 import { stoppedBy, waitSignal } from "./wait-signal"
 
 /** The thread options of design 4.1: the facade's own options of the same meaning. */
@@ -43,12 +43,12 @@ export type ThreadPorts = {
   readonly onUnexpected?: UnexpectedPort
 }
 
-type Input = Readonly<Record<string, unknown>>
-
 // A field of the call's input schema the core does not act on yet is answered as not built, never silently dropped; a
 // field outside the schema is left to the core, which refuses it by name as invalid_arguments (#14316).
-async function unbuilt(key: RootCallKey, input: unknown, acted: readonly string[]) {
-  return (await import("#omo-thread-session-runtime")).threadOperations.unbuilt(key, input, acted)
+async function unbuilt(key: RootCallKey, input: unknown, acted: readonly string[]): Promise<OmoFailure | undefined> {
+  if (!input || typeof input !== "object" || Object.keys(input).every((field) => acted.includes(field)))
+    return undefined
+  return loadedThreadCall((o) => o.unbuilt(key, input, acted))
 }
 
 /** The root's module-URL check (design lane ruling): an absolute file URL. */
@@ -167,7 +167,7 @@ export function threadsNamespace(options: {
         session === undefined ? core.resolveDevice(device) : core.resolveDeviceForSession(device, session),
       )
       if (!resolved.ran) return resolved.refusal
-      if (resolved.value === undefined) return (await import("#omo-thread-session-runtime")).threadOperations.NO_ACCOUNT
+      if (resolved.value === undefined) return await loadedThreadCall((o) => o.NO_ACCOUNT)
       if (resolved.value.kind === "error") return (await import("./remote-failures")).remoteFailure(resolved.value)
       return { kind: "ok", value: resolved.value.value }
     } catch {
@@ -243,8 +243,7 @@ export function threadsNamespace(options: {
       return answered(await use(async (core) => onRoot((await core.read(input)) as result.ThreadReadResult)))
     },
     "threads.send": async (input) => {
-      if (input?.attachments !== undefined)
-        return (await import("#omo-thread-session-runtime")).threadOperations.ATTACHMENT_REFUSAL
+      if (input?.attachments !== undefined) return await loadedThreadCall((o) => o.ATTACHMENT_REFUSAL)
       if (input?.author !== undefined) {
         const runtime = await runtimeOf()
         if (isFailure(runtime)) return runtime
@@ -259,7 +258,7 @@ export function threadsNamespace(options: {
     "threads.resolve": async (input) => {
       const row = await use(async (core) => core.resolveAccountRow(input))
       if (!row.ran) return row.refusal
-      return (await import("#omo-thread-session-runtime")).threadOperations.resolveAnswer(row.value)
+      return await loadedThreadCall((o) => o.resolveAnswer(row.value))
     },
     "threads.locate": async (input) =>
       answered(
@@ -274,10 +273,9 @@ export function threadsNamespace(options: {
         }),
       ),
     "threads.create": async (input) => {
-      if (input?.launch_spec !== undefined)
-        return (await import("#omo-thread-session-runtime")).threadOperations.HOST_SPEC_FIXED
+      if (input?.launch_spec !== undefined) return await loadedThreadCall((o) => o.HOST_SPEC_FIXED)
       if (typeof input?.prompt === "object" && input.prompt.attachments !== undefined)
-        return (await import("#omo-thread-session-runtime")).threadOperations.ATTACHMENT_REFUSAL
+        return await loadedThreadCall((o) => o.ATTACHMENT_REFUSAL)
       if (typeof input?.prompt === "object" && input.prompt.author !== undefined)
         return threadFailure({
           code: "invalid_arguments",

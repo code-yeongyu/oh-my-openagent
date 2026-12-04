@@ -14,5 +14,4 @@ export {
 } from "../omo-senpi/src/components/remote/index.ts"
 
 /** @public */
-export const openRemote: OpenRemote = (options = {}) =>
-  remoteClientForPerson({ version, ...options })
+export const openRemote: OpenRemote = (options = {}) => remoteClientForPerson({ version, ...options })

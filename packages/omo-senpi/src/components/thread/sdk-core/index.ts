@@ -19,7 +19,7 @@ export function createThreadCore(options: ThreadCoreOptions) {
   const context = createThreadCoreContext(options)
   const reads = createReads(context)
   const lifecycle = createLifecycle(context, reads.locate)
-  type Provider = (typeof import("#omo-thread-session-runtime"))["threadOperations"]
+  type Provider = typeof import("./client-operations").threadOperations
   type Session = ReturnType<Provider["bindThreadSession"]>
   let operator: ReturnType<Provider["operatorThreadCalls"]> | undefined,
     bound: Session | undefined,

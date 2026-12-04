@@ -82,10 +82,12 @@ test("the integrated planner reports a missing author on the in-scope send row",
   expect(plannedFieldsFor(damaged, files).fields.size).toBe(0)
 })
 test("a refusal, a different or extra condition, or a root selector is not the grant", () => {
+  const author = PRINCIPAL_MATRIX.find((l) => l.slug === "author")
+  if (!author) throw new Error("missing author matrix fixture")
   const wrong: readonly Partial<MatrixLine>[] = [
     {
       cells: {
-        ...PRINCIPAL_MATRIX.find((l) => l.slug === "author")!.cells,
+        ...author.cells,
         connector: { outcome: "refuse", code: "invalid_arguments" },
       },
     },
