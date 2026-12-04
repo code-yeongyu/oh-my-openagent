@@ -1,6 +1,6 @@
 # 社交媒体 & 社区
 
-小红书、抖音、Twitter/X、微博、B站、V2EX、Reddit。
+小红书、抖音、Twitter/X、微博、V2EX、Reddit。
 
 ## 小红书 / XiaoHongShu (xhs-cli)
 
@@ -109,18 +109,6 @@ curl -s -H "Authorization: Bearer ${JINA_API_KEY}" "https://r.jina.ai/https://we
 ```
 
 > 微博主要通过网页抓取，推荐使用通用网页读取方式。
-
-## B站 / Bilibili
-
-```bash
-# 获取视频元数据
-yt-dlp --dump-json "https://www.bilibili.com/video/BVxxx"
-
-# 下载字幕
-yt-dlp --write-sub --write-auto-sub --sub-lang "zh-Hans,zh,en" --convert-subs vtt --skip-download -o "/tmp/%(id)s" "URL"
-```
-
-> **注意**: 服务器 IP 可能遇到 412 错误。使用 `--cookies-from-browser chrome` 或配置代理。
 
 ## V2EX (公开 API)
 

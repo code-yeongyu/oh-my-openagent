@@ -21,7 +21,7 @@ User request
   +- YouTube/Vimeo/TikTok subtitles or metadata ------- TIER 1  insane-search (yt-dlp)
   +- archive snapshot of a dead or changed page ------- TIER 1  insane-search (surrogates, provenance-tagged)
   |
-  +- Chinese platform (xhs/douyin/weibo/bilibili/v2ex/wechat)  TIER 1.5 agent-reach
+  +- Chinese platform (xhs/douyin/weibo/v2ex/wechat)  TIER 1.5 agent-reach
   +- podcast transcript ------------------------------- TIER 1.5 agent-reach
   +- Twitter feed / LinkedIn profile / GitHub via CLI - TIER 1.5 agent-reach
   |
@@ -63,9 +63,9 @@ The full engine harness (rules R1-R7, the Phase 0 official-API index, the no-sit
 
 | Category | Platforms | Entry |
 |---|---|---|
-| social | xhs (Xiaohongshu), douyin, weibo, bilibili, V2EX, Reddit, Twitter/X | [references/agent-reach/social.md](references/agent-reach/social.md) |
+| social | xhs (Xiaohongshu), douyin, weibo, V2EX, Reddit, Twitter/X | [references/agent-reach/social.md](references/agent-reach/social.md) |
 | web | Jina Reader, WeChat articles, RSS | [references/agent-reach/web.md](references/agent-reach/web.md) |
-| video | YouTube, Bilibili, podcast transcripts, Douyin video | [references/agent-reach/video.md](references/agent-reach/video.md) |
+| video | YouTube, podcast transcripts, Douyin video | [references/agent-reach/video.md](references/agent-reach/video.md) |
 | career | LinkedIn | [references/agent-reach/career.md](references/agent-reach/career.md) |
 | dev | GitHub (gh CLI) | [references/agent-reach/dev.md](references/agent-reach/dev.md) |
 | search | Exa AI | [references/agent-reach/search.md](references/agent-reach/search.md) |
@@ -73,7 +73,6 @@ The full engine harness (rules R1-R7, the Phase 0 official-API index, the no-sit
 ```bash
 mcporter call 'douyin.parse_douyin_video_info(share_link: "<URL>")'   # douyin, zero-config
 curl -s -H "Authorization: Bearer ${JINA_API_KEY}" "https://r.jina.ai/https://weibo.com/<uid>/<pid>"   # weibo via Jina (key required)
-yt-dlp --dump-json "<bilibili-url>"                            # Bilibili (overseas: add --cookies-from-browser)
 curl -s "https://www.v2ex.com/api/topics/hot.json"            # V2EX public API
 ```
 
