@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.95] - 2026-12-04
+
+**One setting turns telemetry off in every OmO product.** `"telemetry": { "enabled": false }` at the top level of `~/.omo/omo.jsonc`, or the new `omo telemetry off`, now stops telemetry in OmO Native (the CLI and the engines OmO Desktop runs), the OpenCode plugin and its CLI, and the Codex adapter (installer and plugin). It is a hard off: a project's `.omo/omo.jsonc`, a profile (including Desktop's `omo-desktop` profile), a `[opencode]`/`[codex]` block or a consent answer no longer turn telemetry back on while it is `false`. The OpenCode plugin and its CLI honour the key for the first time; before, only `[opencode].telemetry` or an environment variable turned them off. `omo telemetry on` and `omo telemetry status` set it back and show it. The environment opt-outs are unchanged. ([#15911](https://github.com/code-yeongyu/oh-my-openagent/pull/15911))
+
+### Fixed
+
+- Cross-workspace thread listings retain published ownership when a host stops answering, so list and send agree on its unknown liveness even without a reservation file. A modern remote device with no engine endpoints now reports the actionable `no_primary_endpoint` refusal before dispatch. ([#16186](https://github.com/code-yeongyu/oh-my-openagent/pull/16186))
+- Hotfix releases now verify the maintainer-authorized parent when starting tagged publication, so the workflow no longer rejects its own child as an unauthorized bot. Direct bot requests, altered release inputs and unauthorized reruns remain refused. ([#16178](https://github.com/code-yeongyu/oh-my-openagent/pull/16178))
+- Search uses the native grep engine in compiled distributions as well as npm installs. Large files are searched in full, and incomplete searches report their status and provide a continuation cursor. ([#16161](https://github.com/code-yeongyu/oh-my-openagent/pull/16161), [#16165](https://github.com/code-yeongyu/oh-my-openagent/pull/16165))
+- Eval preserves completed parallel results when another operation fails and includes command failure details. macOS hosts restore system command paths, and the Bun skill pre-read applies only to operations that need it. ([#16161](https://github.com/code-yeongyu/oh-my-openagent/pull/16161)) ([#16165](https://github.com/code-yeongyu/oh-my-openagent/pull/16165))
+- The account goldens no longer depend on whether the recording Mac has the desktop app, and read Windows paths inside JSON output correctly. (Test-only; [#15935](https://github.com/code-yeongyu/oh-my-openagent/pull/15935))
+- The session-host carrier test expects no persistent cold start on Windows, which has no session host unit. (Test-only; [#15934](https://github.com/code-yeongyu/oh-my-openagent/pull/15934))
+
+### Changed
+
+- The SDK parity gate accepts `SDK-Parity-Row-Removed: <removed-id> -> <replacement-id>` when an unresolved registry row leaves both head records and the replacement keeps its exported SDK call. The report and digest bind both IDs. Naming a replacement does not clear its own unresolved entry or certify its conformance. ([#16184](https://github.com/code-yeongyu/oh-my-openagent/pull/16184))
+- The omo SDK root drops duplicate thread calls: `threads.follow` (use `threads.attach().events`), `threads.aliases.set` / `.clear` (use `threads.rename({ alias })`) and `threads.aliases.resolve` (use `threads.resolve({ address })`). These calls were unimplemented proposals. `threads.readAfterWait` stays until the wait behavior is implemented in `threads.read`. ([#16146](https://github.com/code-yeongyu/oh-my-openagent/pull/16146))
+- Use `threads.read({thread, delivery_id})` for an exact receipt or pass `wait_ms` for a session's waiting transcript. `threads.receipt`, `readAfterWait`, and `sendAndFollow` have been retired. An anchored `threads.wait` is still distinct; remote CLI send watches the same delivery once unless `--no-wait` is given. ([#16145](https://github.com/code-yeongyu/oh-my-openagent/issues/16145)) ([#16145](https://github.com/code-yeongyu/oh-my-openagent/pull/16145))
+- Thread tools and the SDK accept the documented thread, message, window, delivery, reasoning and deadline aliases. Conflicting spellings are refused before dispatch. SDK/tool `timeout` is in milliseconds; `omo remote send --timeout` still sets the follow timeout in seconds. ([#15221](https://github.com/code-yeongyu/oh-my-openagent/issues/15221)) ([#16145](https://github.com/code-yeongyu/oh-my-openagent/pull/16145))
+- Thread tools and session-callable extension tools use the SDK’s session authority and receipt handling. A repeated keyed action through the tool and SDK acts once. Existing-host roots refuse a caller-supplied launch spec before opening a thread. Sends refuse attachments before delivery; a successful send with a summary returns `not_carried: ["summary"]` without forwarding the summary. The trusted connector sender and its own receipt lookup remain deferred to X1b. ([#14954](https://github.com/code-yeongyu/oh-my-openagent/issues/14954)) ([#14954](https://github.com/code-yeongyu/oh-my-openagent/pull/14954))
+- Remote model, interrupt and close now refuse an ended session before sending a command; send remains unchanged. A fuzzy handoff keeps an exact ambiguity and its candidates. The standalone script SDK no longer exposes host exception text when a local rename fails. ([#14954](https://github.com/code-yeongyu/oh-my-openagent/pull/14954))
+
 ## [5.1.92] - 2026-12-02
 
 ### Fixed
