@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test"
+import type {
+  authorityReceiptName as ReceiptName,
+  verifyParentAuthority as VerifyAuthority,
+} from "./release-parent-authority.d.mts"
 import { authorityReceiptName, verifyParentAuthority } from "./release-parent-authority.mjs"
 
 const BOT = "github-actions[bot]"
-const input = {
+const input: Parameters<typeof ReceiptName>[0] & Parameters<typeof VerifyAuthority>[0] = {
   repository: "owner/project",
   parentRun: "42",
   parentAttempt: "2",
